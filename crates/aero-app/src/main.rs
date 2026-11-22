@@ -2,24 +2,18 @@
 //!
 //! High-performance pure-Rust web browser integrating Brave Shields,
 //! Chrome multi-tab OmniBox UI, and Firefox Reader mode.
-//! Features native interactive X11 GUI and fallback headless CLI runner.
+//! Features native interactive cross-platform desktop GUI (macOS, Linux, Windows)
+//! and fallback headless CLI runner.
 
 #![allow(unused)]
 
 use aero_ui::AeroBrowser;
 use std::env;
 
-use x11rb::connection::Connection;
-use x11rb::protocol::xproto::{
-    AtomEnum, CreateWindowAux, CreateGCAux, EventMask, Gcontext, ImageFormat,
-    KeyButMask, PropMode, Window, WindowClass, ConnectionExt as _,
-};
-use x11rb::protocol::Event;
-use x11rb::wrapper::ConnectionExt as _;
+use minifb::{Key, KeyRepeat, MouseButton, MouseMode, Window, WindowOptions};
 
 const DEFAULT_WIDTH: usize = 1024;
 const DEFAULT_HEIGHT: usize = 720;
-const LINES_PER_CHUNK: usize = 16;
 
 fn save_ppm(path: &str, surface: &[u32], width: usize, height: usize) -> std::io::Result<()> {
     use std::io::Write;
@@ -43,6 +37,7 @@ fn print_banner() {
     println!("   AERO BROWSER v1.0.0 (Pure Rust Engine & UI)");
     println!("   Brave Shields • Chrome Tabs & Omnibox • Firefox Reader");
     println!("   Zero WebKit • Zero Blink • Zero Chromium dependencies");
+    println!("   Cross-Platform Desktop: macOS • Linux • Windows • NovaOS");
     println!("============================================================");
 }
 
@@ -57,9 +52,9 @@ fn print_help() {
     println!("  --headless               Run headless rasterizer test without GUI window");
     println!("  --open-devtools          Open Developer Tools immediately on startup");
     println!("  --dock-side <side>       Set DevTools dock side: bottom, right, left, undocked");
-    println!("  --open-devtools-tab <tab> Open specific DevTools tab (e.g. elements, console, sources, network, performance, memory, application, shields, lighthouse)");
+    println!("  --open-devtools-tab <tab> Open specific DevTools tab");
     println!("  --open-devtools-options  Open DevTools options popover with dock side selectors");
-    println!("  --screenshot <path>      Render frame and save directly to PNG image");
+    println!("  --screenshot <path>      Render frame and save directly to PPM image");
     println!();
     println!("Examples:");
     println!("  aero                                              Launch Aero Browser homepage");
@@ -92,7 +87,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 return Ok(());
             }
             "--version" | "-v" => {
-                println!("Aero Browser 1.0.0 (Pure-Rust Engine, NovaOS & Linux)");
+                println!("Aero Browser 1.0.0 (Pure-Rust Engine, Cross-Platform Desktop & NovaOS)");
                 return Ok(());
             }
             "--shields" | "-s" => {
@@ -108,10 +103,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             "--headless" => {
                 headless = true;
             }
-            "--open-menu" => {
+            "--menu" => {
                 open_menu = true;
             }
-            "--open-more-tools" => {
+            "--more-tools" => {
                 open_more_tools = true;
             }
             "--open-devtools" => {
@@ -119,8 +114,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             }
             "--open-devtools-tab" => {
                 if i + 1 < args.len() {
+                    open_devtools_tab = Some(args[i + 1].clone());
                     i += 1;
-                    open_devtools_tab = Some(args[i].clone());
                 }
             }
             "--open-devtools-options" => {
@@ -128,23 +123,23 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             }
             "--dock-side" => {
                 if i + 1 < args.len() {
+                    dock_side_arg = Some(args[i + 1].clone());
                     i += 1;
-                    dock_side_arg = Some(args[i].clone());
                 }
             }
             "--open-bookmark" => {
                 if i + 1 < args.len() {
+                    open_bookmark_name = Some(args[i + 1].clone());
                     i += 1;
-                    open_bookmark_name = Some(args[i].clone());
                 }
             }
             "--screenshot" => {
                 if i + 1 < args.len() {
+                    screenshot_path = Some(args[i + 1].clone());
                     i += 1;
-                    screenshot_path = Some(args[i].clone());
                 }
             }
-            url if !url.starts_with('-') => {
+            url if !url.starts_with("--") => {
                 initial_url = url;
             }
             _ => {}
@@ -214,332 +209,227 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         return Ok(());
     }
 
-    let has_display = env::var("DISPLAY").is_ok();
-
-    if headless || !has_display {
-        println!("[Aero] Running in headless mode (offscreen rasterization)...");
-        let mut surface = vec![0u32; DEFAULT_WIDTH * DEFAULT_HEIGHT];
-        browser.render(&mut surface, DEFAULT_WIDTH, DEFAULT_HEIGHT);
-        let non_zero = surface.iter().filter(|&&p| p != 0).count();
-        println!("[Aero] Headless test passed. Rendered {} non-zero pixels at {}x{}.",
-                 non_zero, DEFAULT_WIDTH, DEFAULT_HEIGHT);
+    if headless {
+        run_headless(&mut browser, DEFAULT_WIDTH, DEFAULT_HEIGHT);
         return Ok(());
     }
 
-    // Launch native interactive X11 desktop GUI
-    match run_x11_gui(&mut browser, DEFAULT_WIDTH, DEFAULT_HEIGHT) {
-        Ok(()) => {
-            println!("[Aero] Browser session ended cleanly.");
-            Ok(())
-        }
-        Err(err) => {
-            eprintln!("[Aero] X11 GUI encountered error: {}. Falling back to CLI summary.", err);
-            Ok(())
-        }
-    }
+    // Launch cross-platform desktop GUI (macOS, Linux, Windows)
+    run_desktop_gui(&mut browser, DEFAULT_WIDTH, DEFAULT_HEIGHT)
 }
 
-fn present_frame<C: Connection>(
-    conn: &C,
-    win: Window,
-    gc: Gcontext,
-    depth: u8,
-    width: usize,
-    height: usize,
-    surface: &[u32],
-) -> Result<(), Box<dyn std::error::Error>> {
-    use x11rb::protocol::xproto::ConnectionExt as _;
-    let bytes: &[u8] = bytemuck_slice(surface);
-    let bytes_per_line = width * 4;
-    let total_lines = height;
-
-    for y in (0..total_lines).step_by(LINES_PER_CHUNK) {
-        let chunk_lines = (total_lines - y).min(LINES_PER_CHUNK);
-        let start = y * bytes_per_line;
-        let end = start + chunk_lines * bytes_per_line;
-        let slice = &bytes[start..end];
-
-        conn.put_image(
-            ImageFormat::Z_PIXMAP,
-            win,
-            gc,
-            width as u16,
-            chunk_lines as u16,
-            0,
-            y as i16,
-            0,
-            depth,
-            slice,
-        )?;
-    }
-    conn.flush()?;
-    Ok(())
+fn run_headless(browser: &mut AeroBrowser, width: usize, height: usize) {
+    println!("[Aero] Running in headless mode (offscreen rasterization)...");
+    let mut surface = vec![0u32; width * height];
+    browser.render(&mut surface, width, height);
+    let non_zero = surface.iter().filter(|&&p| p != 0).count();
+    println!(
+        "[Aero] Headless test passed. Rendered {} non-zero pixels at {}x{}.",
+        non_zero, width, height
+    );
 }
 
-fn run_x11_gui(browser: &mut AeroBrowser, initial_width: usize, initial_height: usize) -> Result<(), Box<dyn std::error::Error>> {
-    println!("[Aero] Connecting to X11 display server...");
-    let (conn, screen_num) = x11rb::connect(None)?;
-    let screen = &conn.setup().roots[screen_num];
-    let root = screen.root;
-    let depth = screen.root_depth;
-
+fn run_desktop_gui(browser: &mut AeroBrowser, initial_width: usize, initial_height: usize) -> Result<(), Box<dyn std::error::Error>> {
     let mut width = initial_width;
     let mut height = initial_height;
 
-    let win = conn.generate_id()?;
-    let gc = conn.generate_id()?;
+    let mut window = match Window::new(
+        "Aero Browser - Fast & Private Web (Pure Rust Engine)",
+        width,
+        height,
+        WindowOptions {
+            resize: true,
+            ..WindowOptions::default()
+        },
+    ) {
+        Ok(w) => w,
+        Err(e) => {
+            eprintln!("[Aero] Note: Could not open native window ({}). Falling back to headless mode.", e);
+            run_headless(browser, width, height);
+            return Ok(());
+        }
+    };
 
-    let event_mask = EventMask::EXPOSURE
-        | EventMask::KEY_PRESS
-        | EventMask::KEY_RELEASE
-        | EventMask::BUTTON_PRESS
-        | EventMask::BUTTON_RELEASE
-        | EventMask::POINTER_MOTION
-        | EventMask::STRUCTURE_NOTIFY;
-
-    let win_values = CreateWindowAux::new()
-        .background_pixel(screen.black_pixel)
-        .event_mask(event_mask);
-
-    let screen_w = screen.width_in_pixels as usize;
-    let screen_h = screen.height_in_pixels as usize;
-    let win_x = ((screen_w.saturating_sub(width)) / 2) as i16;
-    let win_y = ((screen_h.saturating_sub(height)) / 2) as i16;
-
-    conn.create_window(
-        depth,
-        win,
-        root,
-        win_x,
-        win_y,
-        width as u16,
-        height as u16,
-        0,
-        WindowClass::INPUT_OUTPUT,
-        screen.root_visual,
-        &win_values,
-    )?;
-
-    // Set Window Title
-    let title = "Aero Browser - Fast & Private Web (Pure Rust Engine)";
-    conn.change_property8(
-        PropMode::REPLACE,
-        win,
-        AtomEnum::WM_NAME,
-        AtomEnum::STRING,
-        title.as_bytes(),
-    )?;
-
-    // Intercept WM_DELETE_WINDOW for clean closure
-    let wm_protocols = conn.intern_atom(false, b"WM_PROTOCOLS")?.reply()?.atom;
-    let wm_delete_window = conn.intern_atom(false, b"WM_DELETE_WINDOW")?.reply()?.atom;
-    conn.change_property32(
-        PropMode::REPLACE,
-        win,
-        wm_protocols,
-        AtomEnum::ATOM,
-        &[wm_delete_window],
-    )?;
-
-    // Create Graphics Context
-    let gc_values = CreateGCAux::new().graphics_exposures(0);
-    conn.create_gc(gc, win, &gc_values)?;
-
-    // Map and show the window
-    conn.map_window(win)?;
-    conn.flush()?;
-
-    println!("[Aero] Native desktop window created ({}x{}). Responsive auto-adjust enabled.", width, height);
+    window.set_target_fps(60);
+    println!("[Aero] Native cross-platform desktop window created ({}x{}).", width, height);
 
     let mut surface = vec![0u32; width * height];
     let mut needs_redraw = true;
+    let mut prev_left_down = false;
 
-    loop {
+    while window.is_open() && !window.is_key_down(Key::Escape) {
+        // 1. Dynamic Window Resizing
+        let (cur_w, cur_h) = window.get_size();
+        if (cur_w != width || cur_h != height) && cur_w >= 320 && cur_h >= 240 {
+            width = cur_w;
+            height = cur_h;
+            surface = vec![0u32; width * height];
+            needs_redraw = true;
+        }
+
+        // 2. Mouse Input Handling
+        if let Some((mx, my)) = window.get_mouse_pos(MouseMode::Discard) {
+            let px = mx as i32;
+            let py = my as i32;
+            let left_down = window.get_mouse_down(MouseButton::Left);
+
+            if left_down && !prev_left_down {
+                // Mouse down: handle drag docking first, then click
+                let down_handled = browser.handle_mouse_down(px, py, width, height);
+                if down_handled {
+                    needs_redraw = true;
+                } else if browser.handle_click(px, py, width, height) {
+                    needs_redraw = true;
+                }
+            } else if !left_down && prev_left_down {
+                // Mouse release
+                if browser.handle_mouse_up(px, py, width, height) {
+                    needs_redraw = true;
+                }
+            } else if left_down {
+                // Drag move
+                if browser.handle_mouse_move(px, py, width, height) {
+                    needs_redraw = true;
+                }
+            }
+            prev_left_down = left_down;
+        }
+
+        // 3. Scroll Wheel
+        if let Some((_sx, sy)) = window.get_scroll_wheel() {
+            if sy != 0.0 {
+                if browser.handle_scroll(-sy * 40.0) {
+                    needs_redraw = true;
+                }
+            }
+        }
+
+        // 4. Keyboard Navigation & Typing
+        for key in window.get_keys_pressed(KeyRepeat::Yes) {
+            match key {
+                Key::Enter => {
+                    if browser.handle_key(10, '\n') {
+                        needs_redraw = true;
+                    }
+                }
+                Key::Backspace => {
+                    if browser.handle_key(8, '\x08') {
+                        needs_redraw = true;
+                    }
+                }
+                Key::Escape => {
+                    if browser.handle_key(27, '\x1b') {
+                        needs_redraw = true;
+                    }
+                }
+                Key::Up => {
+                    if browser.handle_key(38, 'k') {
+                        needs_redraw = true;
+                    }
+                }
+                Key::Down => {
+                    if browser.handle_key(40, 'j') {
+                        needs_redraw = true;
+                    }
+                }
+                Key::PageUp => {
+                    if browser.handle_key(33, ' ') {
+                        needs_redraw = true;
+                    }
+                }
+                Key::PageDown => {
+                    if browser.handle_key(34, ' ') {
+                        needs_redraw = true;
+                    }
+                }
+                Key::Space => {
+                    if browser.handle_key(b' ', ' ') {
+                        needs_redraw = true;
+                    }
+                }
+                _ => {
+                    let shift = window.is_key_down(Key::LeftShift) || window.is_key_down(Key::RightShift);
+                    if let Some(ch) = minifb_key_to_char(key, shift) {
+                        if browser.handle_key(ch as u8, ch) {
+                            needs_redraw = true;
+                        }
+                    }
+                }
+            }
+        }
+
+        // 5. Animations
+        if browser.is_animating() {
+            if browser.tick_animation() {
+                needs_redraw = true;
+            }
+        }
+
+        // 6. Presentation
         if needs_redraw {
             browser.render(&mut surface, width, height);
-            present_frame(&conn, win, gc, depth, width, height, &surface)?;
             needs_redraw = false;
         }
 
-        let event = if browser.is_animating() {
-            match conn.poll_for_event()? {
-                Some(ev) => Some(ev),
-                None => {
-                    std::thread::sleep(std::time::Duration::from_millis(100));
-                    if browser.tick_animation() {
-                        needs_redraw = true;
-                    }
-                    None
-                }
-            }
-        } else {
-            Some(conn.wait_for_event()?)
-        };
-
-        if let Some(event) = event {
-            match event {
-                Event::ConfigureNotify(ev) => {
-                    let new_w = ev.width as usize;
-                    let new_h = ev.height as usize;
-                    if (new_w != width || new_h != height) && new_w >= 320 && new_h >= 240 {
-                        width = new_w;
-                        height = new_h;
-                        surface = vec![0u32; width * height];
-                        needs_redraw = true;
-                    }
-                }
-                Event::Expose(_) => {
-                    needs_redraw = true;
-                }
-                Event::ButtonPress(ev) => {
-                    match ev.detail {
-                        1 => {
-                            // Left button down: check for devtools drag first
-                            let down_handled = browser.handle_mouse_down(ev.event_x as i32, ev.event_y as i32, width, height);
-                            if down_handled {
-                                needs_redraw = true;
-                            } else {
-                                let changed = browser.handle_click(ev.event_x as i32, ev.event_y as i32, width, height);
-                                if changed {
-                                    needs_redraw = true;
-                                }
-                            }
-                        }
-                        4 => {
-                            // Mouse Wheel Up
-                            if browser.handle_scroll(-40.0) {
-                                needs_redraw = true;
-                            }
-                        }
-                        5 => {
-                            // Mouse Wheel Down
-                            if browser.handle_scroll(40.0) {
-                                needs_redraw = true;
-                            }
-                        }
-                        _ => {}
-                    }
-                }
-                Event::ButtonRelease(ev) => {
-                    if ev.detail == 1 {
-                        if browser.handle_mouse_up(ev.event_x as i32, ev.event_y as i32, width, height) {
-                            needs_redraw = true;
-                        }
-                    }
-                }
-                Event::MotionNotify(ev) => {
-                    if browser.handle_mouse_move(ev.event_x as i32, ev.event_y as i32, width, height) {
-                        needs_redraw = true;
-                    }
-                }
-                Event::KeyPress(ev) => {
-                    // Map common keycodes
-                    let (key_code, ch) = match ev.detail {
-                        // Typical X11 keycodes on standard PC-105:
-                        36 | 104 => (10u8, '\n'),   // Enter / Return / KP_Enter
-                        22 => (8u8, '\x08'),        // Backspace
-                        9 => (27u8, '\x1b'),        // Escape
-                        111 => (38u8, 'k'),         // Up Arrow
-                        116 => (40u8, 'j'),         // Down Arrow
-                        112 => (33u8, ' '),         // Prior / PageUp
-                        117 => (34u8, ' '),         // Next / PageDown
-                        65 => (b' ' as u8, ' '),    // Space
-                        code => {
-                            // Map standard alphanumeric scan codes
-                            let ch = keycode_to_ascii(code, ev.state);
-                            (ch as u8, ch)
-                        }
-                    };
-
-                    if ch != '\0' || key_code != 0 {
-                        if browser.handle_key(key_code, ch) {
-                            needs_redraw = true;
-                        }
-                    }
-                }
-                Event::ClientMessage(ev) => {
-                    let data = ev.data.as_data32();
-                    if data[0] == wm_delete_window {
-                        println!("[Aero] Window close requested by user.");
-                        break;
-                    }
-                }
-                Event::DestroyNotify(_) => {
-                    break;
-                }
-                _ => {}
-            }
-        }
+        window.update_with_buffer(&surface, width, height)?;
     }
 
+    println!("[Aero] Browser desktop session completed.");
     Ok(())
 }
 
-fn bytemuck_slice(slice: &[u32]) -> &[u8] {
-    unsafe {
-        std::slice::from_raw_parts(
-            slice.as_ptr() as *const u8,
-            slice.len() * std::mem::size_of::<u32>(),
-        )
-    }
-}
+fn minifb_key_to_char(key: Key, shift: bool) -> Option<char> {
+    match key {
+        Key::Key0 => Some(if shift { ')' } else { '0' }),
+        Key::Key1 => Some(if shift { '!' } else { '1' }),
+        Key::Key2 => Some(if shift { '@' } else { '2' }),
+        Key::Key3 => Some(if shift { '#' } else { '3' }),
+        Key::Key4 => Some(if shift { '$' } else { '4' }),
+        Key::Key5 => Some(if shift { '%' } else { '5' }),
+        Key::Key6 => Some(if shift { '^' } else { '6' }),
+        Key::Key7 => Some(if shift { '&' } else { '7' }),
+        Key::Key8 => Some(if shift { '*' } else { '8' }),
+        Key::Key9 => Some(if shift { '(' } else { '9' }),
 
-fn keycode_to_ascii(keycode: u8, state: KeyButMask) -> char {
-    let shift = state.contains(KeyButMask::SHIFT);
-    match keycode {
-        // Number row (10..19: 1..0)
-        10 => if shift { '!' } else { '1' },
-        11 => if shift { '@' } else { '2' },
-        12 => if shift { '#' } else { '3' },
-        13 => if shift { '$' } else { '4' },
-        14 => if shift { '%' } else { '5' },
-        15 => if shift { '^' } else { '6' },
-        16 => if shift { '&' } else { '7' },
-        17 => if shift { '*' } else { '8' },
-        18 => if shift { '(' } else { '9' },
-        19 => if shift { ')' } else { '0' },
-        20 => if shift { '_' } else { '-' },
-        21 => if shift { '+' } else { '=' },
+        Key::A => Some(if shift { 'A' } else { 'a' }),
+        Key::B => Some(if shift { 'B' } else { 'b' }),
+        Key::C => Some(if shift { 'C' } else { 'c' }),
+        Key::D => Some(if shift { 'D' } else { 'd' }),
+        Key::E => Some(if shift { 'E' } else { 'e' }),
+        Key::F => Some(if shift { 'F' } else { 'f' }),
+        Key::G => Some(if shift { 'G' } else { 'g' }),
+        Key::H => Some(if shift { 'H' } else { 'h' }),
+        Key::I => Some(if shift { 'I' } else { 'i' }),
+        Key::J => Some(if shift { 'J' } else { 'j' }),
+        Key::K => Some(if shift { 'K' } else { 'k' }),
+        Key::L => Some(if shift { 'L' } else { 'l' }),
+        Key::M => Some(if shift { 'M' } else { 'm' }),
+        Key::N => Some(if shift { 'N' } else { 'n' }),
+        Key::O => Some(if shift { 'O' } else { 'o' }),
+        Key::P => Some(if shift { 'P' } else { 'p' }),
+        Key::Q => Some(if shift { 'Q' } else { 'q' }),
+        Key::R => Some(if shift { 'R' } else { 'r' }),
+        Key::S => Some(if shift { 'S' } else { 's' }),
+        Key::T => Some(if shift { 'T' } else { 't' }),
+        Key::U => Some(if shift { 'U' } else { 'u' }),
+        Key::V => Some(if shift { 'V' } else { 'v' }),
+        Key::W => Some(if shift { 'W' } else { 'w' }),
+        Key::X => Some(if shift { 'X' } else { 'x' }),
+        Key::Y => Some(if shift { 'Y' } else { 'y' }),
+        Key::Z => Some(if shift { 'Z' } else { 'z' }),
 
-        // QWERTY row 1 (24..35)
-        24 => if shift { 'Q' } else { 'q' },
-        25 => if shift { 'W' } else { 'w' },
-        26 => if shift { 'E' } else { 'e' },
-        27 => if shift { 'R' } else { 'r' },
-        28 => if shift { 'T' } else { 't' },
-        29 => if shift { 'Y' } else { 'y' },
-        30 => if shift { 'U' } else { 'u' },
-        31 => if shift { 'I' } else { 'i' },
-        32 => if shift { 'O' } else { 'o' },
-        33 => if shift { 'P' } else { 'p' },
-        34 => if shift { '{' } else { '[' },
-        35 => if shift { '}' } else { ']' },
+        Key::Minus => Some(if shift { '_' } else { '-' }),
+        Key::Equal => Some(if shift { '+' } else { '=' }),
+        Key::LeftBracket => Some(if shift { '{' } else { '[' }),
+        Key::RightBracket => Some(if shift { '}' } else { ']' }),
+        Key::Semicolon => Some(if shift { ':' } else { ';' }),
+        Key::Apostrophe => Some(if shift { '"' } else { '\'' }),
+        Key::Comma => Some(if shift { '<' } else { ',' }),
+        Key::Period => Some(if shift { '>' } else { '.' }),
+        Key::Slash => Some(if shift { '?' } else { '/' }),
+        Key::Backslash => Some(if shift { '|' } else { '\\' }),
+        Key::Backquote => Some(if shift { '~' } else { '`' }),
 
-        // QWERTY row 2 (38..48)
-        38 => if shift { 'A' } else { 'a' },
-        39 => if shift { 'S' } else { 's' },
-        40 => if shift { 'D' } else { 'd' },
-        41 => if shift { 'F' } else { 'f' },
-        42 => if shift { 'G' } else { 'g' },
-        43 => if shift { 'H' } else { 'h' },
-        44 => if shift { 'J' } else { 'j' },
-        45 => if shift { 'K' } else { 'k' },
-        46 => if shift { 'L' } else { 'l' },
-        47 => if shift { ':' } else { ';' },
-        48 => if shift { '"' } else { '\'' },
-
-        // QWERTY row 3 (52..61)
-        52 => if shift { 'Z' } else { 'z' },
-        53 => if shift { 'X' } else { 'x' },
-        54 => if shift { 'C' } else { 'c' },
-        55 => if shift { 'V' } else { 'v' },
-        56 => if shift { 'B' } else { 'b' },
-        57 => if shift { 'N' } else { 'n' },
-        58 => if shift { 'M' } else { 'm' },
-        59 => if shift { '<' } else { ',' },
-        60 => if shift { '>' } else { '.' },
-        61 => if shift { '?' } else { '/' },
-
-        _ => '\0',
+        _ => None,
     }
 }
