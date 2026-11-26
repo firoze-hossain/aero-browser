@@ -17,6 +17,7 @@ pub mod chrome;
 pub mod devtools;
 pub mod shields_panel;
 pub mod tab;
+pub mod vortex_bridge;
 
 pub use bookmarks::{Bookmark, BookmarkManager};
 pub use browser::{AeroBrowser, LayoutGeometry};
@@ -29,6 +30,7 @@ pub use devtools::{
 };
 pub use shields_panel::render_shields_flyout;
 pub use tab::{Tab, TabManager};
+pub use vortex_bridge::VortexOverlayState;
 
 #[cfg(test)]
 mod tests {

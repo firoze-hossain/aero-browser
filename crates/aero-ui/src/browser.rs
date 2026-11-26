@@ -34,6 +34,7 @@ use crate::devtools::{
 };
 use crate::shields_panel::render_shields_flyout;
 use crate::tab::{Tab, TabManager};
+use crate::vortex_bridge::{render_vortex_overlay, VortexOverlayState};
 
 /// Layout geometry computed for browser viewport and DevTools panel across all 4 dock orientations.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -70,6 +71,7 @@ pub struct AeroBrowser {
     pub playback_frame: usize,
     pub is_subscribed: bool,
     pub likes: u32,
+    pub vortex: VortexOverlayState,
 }
 
 impl AeroBrowser {
@@ -101,6 +103,7 @@ impl AeroBrowser {
             playback_frame: 0,
             is_subscribed: false,
             likes: 4300,
+            vortex: VortexOverlayState::new(),
         }
     }
 
@@ -129,8 +132,11 @@ impl AeroBrowser {
         }
     }
 
-    /// Returns true if the page has active live animations (video playing or blinking text cursor).
+    /// Returns true if the page has active live animations (video playing, blinking text cursor, or Vortex poll).
     pub fn is_animating(&self) -> bool {
+        if self.vortex.has_pending() {
+            return true;
+        }
         let active_url = self.active_tab().url.as_str();
         let is_yt = active_url.contains("youtube.com") || active_url.contains("youtube");
         if is_yt {
@@ -141,16 +147,17 @@ impl AeroBrowser {
         }
     }
 
-    /// Advances the live playback timer, audio spectrum waveform, and blinking text cursor.
+    /// Advances the live playback timer, audio spectrum waveform, blinking text cursor, and Vortex events.
     pub fn tick_animation(&mut self) -> bool {
+        let vortex_dirty = self.vortex.poll();
         let active_url = self.active_tab().url.clone();
         let is_yt = active_url.contains("youtube.com") || active_url.contains("youtube");
         if !is_yt {
-            return false;
+            return vortex_dirty;
         }
 
         self.playback_frame = self.playback_frame.wrapping_add(1);
-        let mut changed = false;
+        let mut changed = vortex_dirty;
 
         let is_watch = active_url.contains("watch?v=") || active_url.contains("/watch");
         if is_watch && self.video_playing {
@@ -416,6 +423,10 @@ impl AeroBrowser {
             self.video_playing = true;
             self.playback_sec = 134; // Start at realistic 02:14
             self.playback_frame = 0;
+        }
+        self.vortex.reset_for_url(&target_url);
+        if VortexOverlayState::should_show_on_url(&target_url) {
+            self.vortex.request_preview(&target_url);
         }
         self.refresh_current_page();
     }
@@ -902,6 +913,13 @@ impl AeroBrowser {
                     }
                 }
 
+                // Floating Vortex IDM Video Badge & Quality Dropdown (must intercept before play/pause click)
+                let geo = self.layout_geometry(width, height);
+                let page_title = self.active_tab().title.clone();
+                if self.vortex.handle_click(x, y, &geo, &active_url, &page_title) {
+                    return true;
+                }
+
                 // YouTube Interactive Navigation & Click Handling
                 if active_url.contains("youtube.com") || active_url.contains("youtube") {
                     let vy = y - TOTAL_CHROME_HEIGHT;
@@ -1000,6 +1018,13 @@ impl AeroBrowser {
                                     // Like button
                                     self.likes = self.likes.saturating_add(1);
                                     self.refresh_current_page();
+                                    return true;
+                                } else if vx >= 575 && vx <= 695 {
+                                    // In-page "Download" action pill opens the Vortex IDM selector
+                                    self.vortex.dropdown_open = !self.vortex.dropdown_open;
+                                    if self.vortex.dropdown_open {
+                                        self.vortex.request_preview(&active_url);
+                                    }
                                     return true;
                                 }
                             }
@@ -1470,6 +1495,10 @@ impl AeroBrowser {
                 render_bookmark_folder_dropdown(surface, width, height, fx, &self.bookmarks.items[folder_idx]);
             }
         }
+
+        self.vortex.poll();
+        let active_url = self.active_tab().url.clone();
+        render_vortex_overlay(surface, width, height, &geo, &self.vortex, &active_url);
 
         // 6. Render Main Hamburger Toggle Menu if active (Image 3)
         if self.show_main_menu {
