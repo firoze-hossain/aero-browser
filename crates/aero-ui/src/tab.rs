@@ -324,36 +324,51 @@ impl Tab {
                         if let Some(c) = Self::css_cache().lock().ok().and_then(|m| m.get(&abs).cloned()) {
                             return Some(c);
                         }
-                        if let Ok(r) = minreq::get(&abs)
+                        let fetched_txt = minreq::get(&abs)
                             .with_timeout(4)
                             .with_max_redirects(4)
                             .with_header("User-Agent", "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36")
                             .with_header("Accept", "text/css,*/*;q=0.1")
                             .send()
-                        {
-                            if r.status_code >= 200 && r.status_code < 400 {
-                                if let Ok(txt) = r.as_str() {
-                                    let owned = if txt.len() > 1_500_000 {
-                                        let mut end = 1_500_000;
-                                        while end > 0 && !txt.is_char_boundary(end) {
-                                            end -= 1;
-                                        }
-                                        let slice = &txt[..end];
-                                        if let Some(brace) = slice.rfind('}') {
-                                            slice[..=brace].to_owned()
-                                        } else {
-                                            String::new()
-                                        }
-                                    } else {
-                                        txt.to_owned()
-                                    };
-                                    let rewritten = Self::rewrite_css_urls(&abs, &owned);
-                                    if let Ok(mut m) = Self::css_cache().lock() {
-                                        m.insert(abs, rewritten.clone());
-                                    }
-                                    return Some(rewritten);
+                            .ok()
+                            .filter(|r| r.status_code >= 200 && r.status_code < 400)
+                            .and_then(|r| r.as_str().ok().map(|s| s.to_owned()))
+                            .or_else(|| {
+                                let out = std::process::Command::new("curl")
+                                    .args([
+                                        "-sL", "-m", "4",
+                                        "-A", "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+                                        "-H", "Accept: text/css,*/*;q=0.1",
+                                        &abs,
+                                    ])
+                                    .output()
+                                    .ok()?;
+                                if out.status.success() && !out.stdout.is_empty() {
+                                    String::from_utf8(out.stdout).ok()
+                                } else {
+                                    None
                                 }
+                            });
+                        if let Some(txt) = fetched_txt {
+                            let owned = if txt.len() > 1_500_000 {
+                                let mut end = 1_500_000;
+                                while end > 0 && !txt.is_char_boundary(end) {
+                                    end -= 1;
+                                }
+                                let slice = &txt[..end];
+                                if let Some(brace) = slice.rfind('}') {
+                                    slice[..=brace].to_owned()
+                                } else {
+                                    String::new()
+                                }
+                            } else {
+                                txt
+                            };
+                            let rewritten = Self::rewrite_css_urls(&abs, &owned);
+                            if let Ok(mut m) = Self::css_cache().lock() {
+                                m.insert(abs, rewritten.clone());
                             }
+                            return Some(rewritten);
                         }
                         None
                     })
@@ -497,13 +512,52 @@ impl Tab {
     }
 
     #[cfg(feature = "std")]
+    #[cfg(feature = "std")]
+    fn fetch_html_with_curl_fallback(target: &str) -> Option<(String, String)> {
+        let out = std::process::Command::new("curl")
+            .args([
+                "-sL",
+                "-m",
+                "10",
+                "--http1.1",
+                "-w",
+                "\n__AERO_META__%{http_code}|%{url_effective}",
+                "-A",
+                "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+                "-H",
+                "Accept: text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
+                "-H",
+                "Accept-Language: en-US,en;q=0.9",
+                target,
+            ])
+            .output()
+            .ok()?;
+        if !out.status.success() {
+            return None;
+        }
+        let full = String::from_utf8_lossy(&out.stdout);
+        let (body, meta) = full.rsplit_once("\n__AERO_META__")?;
+        let (code_s, eff_url) = meta.trim().split_once('|')?;
+        let code = code_s.parse::<i32>().unwrap_or(0);
+        if (200..400).contains(&code) && !body.trim().is_empty() {
+            let final_url = if eff_url.starts_with("http") {
+                eff_url.to_owned()
+            } else {
+                target.to_owned()
+            };
+            Some((final_url, body.to_owned()))
+        } else {
+            None
+        }
+    }
+
     fn fetch_live_web(url: &str) -> Option<(String, String)> {
         let mut target = url.to_owned();
         if !target.starts_with("http://") && !target.starts_with("https://") {
             target = format!("https://{}", target);
         }
 
-        let resp = minreq::get(&target)
+        let minreq_res = minreq::get(&target)
             .with_timeout(8)
             .with_max_redirects(8)
             .with_header("User-Agent", "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36")
@@ -515,23 +569,26 @@ impl Tab {
             .with_header("Sec-Fetch-User", "?1")
             .with_header("Upgrade-Insecure-Requests", "1")
             .send()
-            .ok()?;
-
-        if resp.status_code >= 200 && resp.status_code < 400 {
-            let final_url = if resp.url.starts_with("http") {
-                resp.url.clone()
-            } else {
-                target.clone()
-            };
-            let raw_body = resp.as_str().ok()?.to_owned();
-            let title = Self::extract_title_from_html(&raw_body).unwrap_or_else(|| {
-                Url::parse(&final_url).map(|u| u.host).unwrap_or_else(|| "Aero Web".to_owned())
+            .ok()
+            .and_then(|resp| {
+                if resp.status_code >= 200 && resp.status_code < 400 {
+                    let final_url = if resp.url.starts_with("http") {
+                        resp.url.clone()
+                    } else {
+                        target.clone()
+                    };
+                    resp.as_str().ok().map(|s| (final_url, s.to_owned()))
+                } else {
+                    None
+                }
             });
-            let body = Self::inject_external_stylesheets_and_urls(&final_url, &raw_body);
-            Some((title, body))
-        } else {
-            None
-        }
+
+        let (final_url, raw_body) = minreq_res.or_else(|| Self::fetch_html_with_curl_fallback(&target))?;
+        let title = Self::extract_title_from_html(&raw_body).unwrap_or_else(|| {
+            Url::parse(&final_url).map(|u| u.host).unwrap_or_else(|| "Aero Web".to_owned())
+        });
+        let body = Self::inject_external_stylesheets_and_urls(&final_url, &raw_body);
+        Some((title, body))
     }
 
     #[cfg(feature = "std")]
@@ -695,6 +752,35 @@ impl Tab {
         None
     }
 
+    #[cfg(feature = "std")]
+    fn unescape_yt_json_text(raw: &str) -> String {
+        let s = raw
+            .replace("\\n", "\n")
+            .replace("\\r", "")
+            .replace("\\\"", "\"")
+            .replace("\\/", "/")
+            .replace("\\u0026", "&");
+        s.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;")
+    }
+
+    #[cfg(feature = "std")]
+    fn format_view_count(raw: &str) -> String {
+        if raw.chars().all(|c| c.is_ascii_digit()) && !raw.is_empty() {
+            let mut out = String::new();
+            for (i, ch) in raw.chars().rev().enumerate() {
+                if i > 0 && i % 3 == 0 {
+                    out.push(',');
+                }
+                out.push(ch);
+            }
+            out.chars().rev().collect::<String>() + " views"
+        } else if raw.contains("view") {
+            raw.to_owned()
+        } else {
+            format!("{} views", raw)
+        }
+    }
+
     /// Fetches live YouTube video metadata via InnerTube `/youtubei/v1/player` (cached).
     #[cfg(feature = "std")]
     pub fn fetch_youtube_video_live(vid: &str) -> Option<YouTubeVideo> {
@@ -702,43 +788,84 @@ impl Tab {
             return None;
         }
         let payload = format!(
-            "{{\"context\":{{\"client\":{{\"clientName\":\"WEB\",\"clientVersion\":\"2.20240101.00.00\"}}}},\"videoId\":\"{}\"}}",
+            "{{\"context\":{{\"client\":{{\"clientName\":\"IOS\",\"clientVersion\":\"20.10.4\",\"deviceMake\":\"Apple\",\"deviceModel\":\"iPhone16,2\",\"osName\":\"iPhone\",\"osVersion\":\"18.3.2.22D82\"}}}},\"videoId\":\"{}\"}}",
             vid
         );
         let resp = minreq::post("https://www.youtube.com/youtubei/v1/player")
-            .with_timeout(3)
+            .with_timeout(4)
             .with_header("Content-Type", "application/json")
-            .with_header("User-Agent", "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36")
+            .with_header("User-Agent", "com.google.ios.youtube/20.10.4 (iPhone16,2; U; CPU iOS 18_3_2 like Mac OS X)")
             .with_body(payload)
             .send()
             .ok()?;
         let body = resp.as_str().ok()?;
-        let details_pos = body.find("\"videoDetails\"")?;
-        let slice = &body[details_pos..body.len().min(details_pos + 3500)];
-        let title = extract_json_field(slice, "\"title\": \"")
-            .or_else(|| extract_json_field(slice, "\"title\":\""))?;
-        let channel = extract_json_field(slice, "\"author\": \"")
-            .or_else(|| extract_json_field(slice, "\"author\":\""))
-            .unwrap_or_else(|| "YouTube".to_owned());
-        let view_raw = extract_json_field(slice, "\"viewCount\": \"")
-            .or_else(|| extract_json_field(slice, "\"viewCount\":\""))
-            .unwrap_or_else(|| "0".to_owned());
-        let secs: u32 = extract_json_field(slice, "\"lengthSeconds\": \"")
-            .or_else(|| extract_json_field(slice, "\"lengthSeconds\":\""))
-            .and_then(|s| s.parse().ok())
-            .unwrap_or(240);
+        let mut parsed_meta: Option<(String, String, String, u32, String, String)> = None;
+        if let Some(aero_engine::js::JsValue::Object(root)) = aero_engine::js::vm::parse_json_str(body) {
+            let root_ref = root.borrow();
+            if let Some(aero_engine::js::JsValue::Object(vd)) = root_ref.props.get("videoDetails") {
+                let v = vd.borrow();
+                let title = v.props.get("title").map(|x| x.to_js_string()).unwrap_or_default();
+                if !title.is_empty() {
+                    let channel = v.props.get("author").map(|x| x.to_js_string()).unwrap_or_else(|| "YouTube".to_owned());
+                    let view_raw = v.props.get("viewCount").map(|x| x.to_js_string()).unwrap_or_else(|| "0".to_owned());
+                    let secs = v.props.get("lengthSeconds").map(|x| x.to_js_string()).and_then(|s| s.parse::<u32>().ok()).unwrap_or(240);
+                    let raw_desc = v
+                        .props
+                        .get("shortDescription")
+                        .map(|x| x.to_js_string())
+                        .unwrap_or_else(|| format!("Watching {} by {} on YouTube.", title, channel));
+                    let pub_date = root_ref
+                        .props
+                        .get("microformat")
+                        .and_then(|m| if let aero_engine::js::JsValue::Object(mo) = m { Some(mo) } else { None })
+                        .and_then(|mo| mo.borrow().props.get("playerMicroformatRenderer").cloned())
+                        .and_then(|pm| if let aero_engine::js::JsValue::Object(po) = pm { po.borrow().props.get("publishDate").map(|d| d.to_js_string()) } else { None })
+                        .unwrap_or_else(|| "YouTube".to_owned());
+                    parsed_meta = Some((title, channel, view_raw, secs, raw_desc, pub_date));
+                }
+            }
+        }
+        let (title, channel, view_raw, secs, raw_desc, pub_date) = if let Some(m) = parsed_meta {
+            m
+        } else {
+            let details_pos = body.find("\"videoDetails\"")?;
+            let slice = &body[details_pos..body.len().min(details_pos + 6500)];
+            let title = extract_json_field(slice, "\"title\": \"")
+                .or_else(|| extract_json_field(slice, "\"title\":\""))?;
+            let channel = extract_json_field(slice, "\"author\": \"")
+                .or_else(|| extract_json_field(slice, "\"author\":\""))
+                .unwrap_or_else(|| "YouTube".to_owned());
+            let view_raw = extract_json_field(slice, "\"viewCount\": \"")
+                .or_else(|| extract_json_field(slice, "\"viewCount\":\""))
+                .unwrap_or_else(|| "0".to_owned());
+            let secs: u32 = extract_json_field(slice, "\"lengthSeconds\": \"")
+                .or_else(|| extract_json_field(slice, "\"lengthSeconds\":\""))
+                .and_then(|s| s.parse().ok())
+                .unwrap_or(240);
+            let pub_date = extract_json_field(body, "\"publishDate\": \"")
+                .or_else(|| extract_json_field(body, "\"publishDate\":\""))
+                .unwrap_or_else(|| "YouTube".to_owned());
+            let raw_desc = extract_json_field(slice, "\"shortDescription\": \"")
+                .or_else(|| extract_json_field(slice, "\"shortDescription\":\""))
+                .unwrap_or_else(|| format!("Watching {} by {} on YouTube.", title, channel));
+            (title, channel, view_raw, secs, raw_desc, pub_date)
+        };
         let duration = format!("{}:{:02}", secs / 60, secs % 60);
-        let desc = extract_json_field(slice, "\"shortDescription\": \"")
-            .or_else(|| extract_json_field(slice, "\"shortDescription\":\""))
-            .unwrap_or_else(|| format!("Watching {} on YouTube.", title));
+        let desc = raw_desc.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;");
+        let existing_pub = yt_video_cache()
+            .lock()
+            .ok()
+            .and_then(|m| m.get(vid).map(|v| v.published.clone()))
+            .filter(|p| !p.is_empty() && p != "YouTube" && p != "Recent")
+            .unwrap_or(pub_date);
         let video = YouTubeVideo {
             video_id: vid.to_owned(),
-            title,
-            channel,
-            views: format!("{} views", view_raw),
+            title: title.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;"),
+            channel: channel.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;"),
+            views: Self::format_view_count(&view_raw),
             duration,
-            published: "YouTube".to_owned(),
-            description: desc.chars().take(240).collect(),
+            published: existing_pub,
+            description: desc.chars().take(1200).collect(),
             verified: true,
         };
         if let Ok(mut map) = yt_video_cache().lock() {
@@ -802,70 +929,121 @@ impl Tab {
         ]
     }
 
-    /// Resolves direct playable video + optional audio stream URLs for `vid` (VP9/VP8 WebM + Opus).
+    /// Resolves direct playable VP9/VP8 WebM video + Opus audio URLs plus all available qualities for `vid`.
     #[cfg(feature = "std")]
-    pub fn fetch_youtube_av_streams(vid: &str) -> Option<(String, Option<String>)> {
+    pub fn fetch_youtube_av_streams_with_quality(
+        vid: &str,
+        preferred_quality: &str,
+    ) -> Option<(String, Option<String>, Vec<String>, String)> {
         if vid.len() != 11 {
             return None;
         }
-        // 1. Try yt-dlp (PATH or ~/.local/bin/yt-dlp) with Node.js EJS runtime for royalty-free WebM/VP9+Opus
+        // 1. Try yt-dlp if installed on host
         let mut candidates = vec!["yt-dlp".to_owned()];
         if let Ok(home) = std::env::var("HOME") {
             candidates.push(format!("{}/.local/bin/yt-dlp", home));
         }
         let watch_url = format!("https://www.youtube.com/watch?v={}", vid);
+        let pref_h: u32 = preferred_quality
+            .trim_end_matches(" HD")
+            .trim_end_matches('p')
+            .parse()
+            .unwrap_or(720);
+        let fmt_ytdlp = format!(
+            "bv[vcodec^=vp9][height<={}]+ba[acodec=opus]/bv[vcodec^=vp8][height<={}]+ba[acodec=opus]/bv[ext=webm]+ba[ext=webm]/b",
+            pref_h, pref_h
+        );
         for bin in &candidates {
-            for fmt in [
-                "bv[vcodec^=vp9][height<=480]+ba[acodec=opus]/bv[vcodec^=vp8][height<=480]+ba[acodec=opus]/bv[ext=webm]+ba[ext=webm]",
-                "bv[vcodec^=vp9][height<=480]/bv[vcodec^=vp8][height<=480]/bv[ext=webm]/b",
-            ] {
-                if let Ok(out) = std::process::Command::new(bin)
-                    .args(["--js-runtimes", "node", "-f", fmt, "-g", &watch_url])
-                    .output()
-                {
-                    if out.status.success() {
-                        if let Ok(s) = String::from_utf8(out.stdout) {
-                            let lines: Vec<&str> = s
-                                .lines()
-                                .map(|l| l.trim())
-                                .filter(|l| l.starts_with("http"))
-                                .collect();
-                            if !lines.is_empty() {
-                                let v_url = lines[0].to_owned();
-                                let a_url = lines.get(1).map(|u| (*u).to_owned());
-                                return Some((v_url, a_url));
+            if let Ok(out) = std::process::Command::new(bin)
+                .args(["--js-runtimes", "node", "-f", &fmt_ytdlp, "-g", &watch_url])
+                .output()
+            {
+                if out.status.success() {
+                    if let Ok(s) = String::from_utf8(out.stdout) {
+                        let lines: Vec<&str> = s.lines().map(|l| l.trim()).filter(|l| l.starts_with("http")).collect();
+                        if !lines.is_empty() {
+                            return Some((
+                                lines[0].to_owned(),
+                                lines.get(1).map(|u| (*u).to_owned()),
+                                vec!["1080p".to_owned(), "720p".to_owned(), "480p".to_owned(), "360p".to_owned()],
+                                format!("{}p", pref_h),
+                            ));
+                        }
+                    }
+                }
+            }
+        }
+
+        // 2. InnerTube iOS 20.10.4 client (returns unlocked VP9 WebM + Opus adaptiveFormats)
+        let payload = format!(
+            "{{\"context\":{{\"client\":{{\"clientName\":\"IOS\",\"clientVersion\":\"20.10.4\",\"deviceMake\":\"Apple\",\"deviceModel\":\"iPhone16,2\",\"osName\":\"iPhone\",\"osVersion\":\"18.3.2.22D82\"}}}},\"videoId\":\"{}\"}}",
+            vid
+        );
+        let resp = minreq::post("https://www.youtube.com/youtubei/v1/player")
+            .with_timeout(5)
+            .with_header("Content-Type", "application/json")
+            .with_header("User-Agent", "com.google.ios.youtube/20.10.4 (iPhone16,2; U; CPU iOS 18_3_2 like Mac OS X)")
+            .with_body(payload)
+            .send()
+            .ok()?;
+        let body = resp.as_str().ok()?;
+        let mut video_streams: Vec<(u32, String, String)> = Vec::new();
+        let mut best_audio: Option<(u32, String)> = None;
+
+        if let Some(aero_engine::js::JsValue::Object(root)) = aero_engine::js::vm::parse_json_str(body) {
+            let root_ref = root.borrow();
+            if let Some(aero_engine::js::JsValue::Object(sd)) = root_ref.props.get("streamingData") {
+                let sd_ref = sd.borrow();
+                for list_key in ["adaptiveFormats", "formats"] {
+                    if let Some(aero_engine::js::JsValue::Array(arr)) = sd_ref.props.get(list_key) {
+                        for item in arr.borrow().iter() {
+                            if let aero_engine::js::JsValue::Object(obj) = item {
+                                let o = obj.borrow();
+                                let mime = o.props.get("mimeType").map(|v| v.to_js_string()).unwrap_or_default();
+                                let url = o.props.get("url").map(|v| v.to_js_string()).unwrap_or_default();
+                                if !url.starts_with("http") {
+                                    continue;
+                                }
+                                if mime.contains("video/webm") {
+                                    let h = o.props.get("height").map(|v| v.to_number() as u32).unwrap_or(0);
+                                    let label = o
+                                        .props
+                                        .get("qualityLabel")
+                                        .map(|v| v.to_js_string())
+                                        .unwrap_or_else(|| format!("{}p", h));
+                                    if h > 0 && !video_streams.iter().any(|(eh, _, _)| *eh == h) {
+                                        video_streams.push((h, label, url));
+                                    }
+                                } else if mime.contains("audio/webm") && mime.contains("opus") {
+                                    let br = o.props.get("bitrate").map(|v| v.to_number() as u32).unwrap_or(0);
+                                    if best_audio.as_ref().map_or(true, |(b, _)| br > *b) {
+                                        best_audio = Some((br, url));
+                                    }
+                                }
                             }
                         }
                     }
                 }
             }
         }
-        // 2. Fallback to InnerTube player API
-        for client_json in [
-            "{\"clientName\":\"IOS\",\"clientVersion\":\"19.29.1\",\"deviceMake\":\"Apple\",\"deviceModel\":\"iPhone16,2\"}",
-            "{\"clientName\":\"ANDROID\",\"clientVersion\":\"19.09.37\",\"androidSdkVersion\":30}",
-        ] {
-            let payload = format!("{{\"context\":{{\"client\":{}}},\"videoId\":\"{}\"}}", client_json, vid);
-            if let Ok(resp) = minreq::post("https://www.youtube.com/youtubei/v1/player")
-                .with_timeout(3)
-                .with_header("Content-Type", "application/json")
-                .with_body(payload)
-                .send()
-            {
-                if let Ok(body) = resp.as_str() {
-                    if let Some(u) = extract_json_field(body, "\"hlsManifestUrl\": \"")
-                        .or_else(|| extract_json_field(body, "\"hlsManifestUrl\":\""))
-                        .or_else(|| extract_json_field(body, "\"url\": \""))
-                        .or_else(|| extract_json_field(body, "\"url\":\""))
-                    {
-                        if u.starts_with("http") {
-                            return Some((u, None));
-                        }
-                    }
-                }
-            }
+
+        video_streams.sort_by(|a, b| b.0.cmp(&a.0));
+        if video_streams.is_empty() {
+            return None;
         }
-        None
+        let avail_labels: Vec<String> = video_streams.iter().map(|(_, l, _)| l.clone()).collect();
+        let chosen = video_streams
+            .iter()
+            .find(|(h, _, _)| *h == pref_h)
+            .or_else(|| video_streams.iter().find(|(h, _, _)| *h <= pref_h))
+            .unwrap_or(&video_streams[0]);
+        Some((chosen.2.clone(), best_audio.map(|(_, u)| u), avail_labels, chosen.1.clone()))
+    }
+
+    /// Resolves direct playable video + optional audio stream URLs for `vid` (VP9/VP8 WebM + Opus).
+    #[cfg(feature = "std")]
+    pub fn fetch_youtube_av_streams(vid: &str) -> Option<(String, Option<String>)> {
+        Self::fetch_youtube_av_streams_with_quality(vid, "720p").map(|(v, a, _, _)| (v, a))
     }
 
     /// Attempts to resolve a direct playable MP4/WebM/HLS stream URL for `vid`.
@@ -1019,10 +1197,17 @@ impl Tab {
             },
             _ => {
                 if let Some(cached) = yt_video_cache().lock().ok().and_then(|m| m.get(vid).cloned()) {
-                    return cached;
+                    let needs_full_desc = cached.description.is_empty()
+                        || cached.description == format!("{} • {} • {}", cached.channel, cached.views, cached.published);
+                    if !needs_full_desc {
+                        return cached;
+                    }
                 }
                 if let Some(live) = Self::fetch_youtube_video_live(vid) {
                     return live;
+                }
+                if let Some(cached) = yt_video_cache().lock().ok().and_then(|m| m.get(vid).cloned()) {
+                    return cached;
                 }
                 YouTubeVideo {
                     video_id: vid.to_owned(),
@@ -1790,14 +1975,14 @@ body {{
 </head>
 <body>
 <div class=\"topbar\">
-    <div class=\"hamburger\">≡</div>
-    <div class=\"logo\"><span style=\"color:#ff0000;\">▶</span> YouTube <span class=\"logo-badge\">BD</span></div>
+    <div class=\"hamburger\"><svg viewBox=\"0 0 24 24\" width=\"20\" height=\"20\" fill=\"#0f0f0f\"><rect x=\"3\" y=\"6\" width=\"18\" height=\"2\"/><rect x=\"3\" y=\"11\" width=\"18\" height=\"2\"/><rect x=\"3\" y=\"16\" width=\"18\" height=\"2\"/></svg></div>
+    <div class=\"logo\"><svg viewBox=\"0 0 28 20\" width=\"26\" height=\"18\"><rect x=\"0\" y=\"0\" width=\"28\" height=\"20\" rx=\"5\" fill=\"#ff0000\"/><polygon points=\"11,5 20,10 11,15\" fill=\"#ffffff\"/></svg> YouTube <span class=\"logo-badge\">BD</span></div>
     <div class=\"search-container\">
         <div class=\"search-pill\" style=\"border:{}; border-right:none;\">{}</div>
-        <div class=\"search-btn\">🔍</div>
-        <div class=\"mic-btn\">🎙</div>
+        <div class=\"search-btn\"><svg viewBox=\"0 0 24 24\" width=\"16\" height=\"16\" fill=\"none\" stroke=\"#0f0f0f\" stroke-width=\"2\"><circle cx=\"11\" cy=\"11\" r=\"7\"/><line x1=\"16.5\" y1=\"16.5\" x2=\"21\" y2=\"21\"/></svg></div>
+        <div class=\"mic-btn\"><svg viewBox=\"0 0 24 24\" width=\"16\" height=\"16\" fill=\"#0f0f0f\"><rect x=\"9\" y=\"3\" width=\"6\" height=\"11\" rx=\"3\"/><path d=\"M5 11a7 7 0 0 0 14 0h-2a5 5 0 0 1-10 0H5zm6 7v3h2v-3h-2z\"/></svg></div>
     </div>
-    <div class=\"signin-btn\">👤 Sign in</div>
+    <div class=\"signin-btn\"><svg viewBox=\"0 0 24 24\" width=\"14\" height=\"14\" fill=\"#065fd4\"><circle cx=\"12\" cy=\"8\" r=\"4\"/><path d=\"M4 20c0-4 4-6 8-6s8 2 8 6\"/></svg> Sign in</div>
 </div>
 
 <div class=\"sugg-dropdown\">
@@ -1915,7 +2100,7 @@ body {{
                     <div class=\"result-info\">
                         <div class=\"res-title\">{}</div>
                         <div class=\"res-meta\">{} • {} • {}</div>
-                        <div class=\"res-channel\"><span class=\"ch-avatar\" style=\"background-color:#cc0000; color:#ffffff;\">{}</span> {} <span class=\"verified\">✔</span></div>
+                        <div class=\"res-channel\"><span class=\"ch-avatar\" style=\"background-color:#cc0000; color:#ffffff;\">{}</span> {} <svg viewBox=\"0 0 24 24\" width=\"12\" height=\"12\" fill=\"#606060\"><circle cx=\"12\" cy=\"12\" r=\"10\"/><path d=\"M9 12.5l2 2 4.5-4.5\" stroke=\"#ffffff\" stroke-width=\"2\" fill=\"none\"/></svg></div>
                         <div class=\"res-desc\">{}</div>
                     </div>
                 </div></a>",
@@ -1944,14 +2129,14 @@ body {{
     width: 100%;
     box-sizing: border-box;
 }}
-.hamburger {{ display: inline-block; font-size: 20px; color: #0f0f0f; width: 28px; cursor: pointer; vertical-align: middle; }}
-.logo {{ display: inline-block; font-size: 19px; font-weight: bold; color: #0f0f0f; width: 140px; cursor: pointer; vertical-align: middle; }}
+.hamburger {{ display: inline-block; color: #0f0f0f; width: 28px; cursor: pointer; vertical-align: middle; }}
+.logo {{ display: inline-block; font-size: 19px; font-weight: bold; color: #0f0f0f; width: 150px; cursor: pointer; vertical-align: middle; }}
 .logo-badge {{ font-size: 10px; color: #606060; margin-left: 2px; }}
-.search-container {{ display: inline-block; width: 580px; margin-left: 12%; vertical-align: middle; }}
+.search-container {{ display: inline-block; width: 580px; margin-left: 10%; vertical-align: middle; }}
 .search-pill {{ background-color: #ffffff; border-right: none; border-radius: 20px 0 0 20px; padding: 9px 18px; width: 440px; color: #0f0f0f; font-size: 14px; display: inline-block; vertical-align: middle; }}
-.search-btn {{ background-color: #f8f8f8; border: 1px solid #cccccc; border-radius: 0 20px 20px 0; width: 60px; padding: 9px 0; text-align: center; color: #0f0f0f; font-size: 15px; display: inline-block; vertical-align: middle; cursor: pointer; }}
-.mic-btn {{ background-color: #f2f2f2; border: 1px solid #e5e5e5; border-radius: 50%; width: 38px; height: 38px; display: inline-block; margin-left: 12px; text-align: center; line-height: 38px; color: #0f0f0f; font-size: 15px; vertical-align: middle; cursor: pointer; }}
-.signin-btn {{ display: inline-block; float: right; border: 1px solid #065fd4; color: #065fd4; background-color: #ffffff; border-radius: 18px; padding: 8px 18px; font-size: 13px; font-weight: bold; margin-top: 2px; margin-right: 16px; cursor: pointer; }}
+.search-btn {{ background-color: #f8f8f8; border: 1px solid #cccccc; border-radius: 0 20px 20px 0; width: 60px; padding: 8px 0; text-align: center; color: #0f0f0f; display: inline-flex; align-items: center; justify-content: center; vertical-align: middle; cursor: pointer; }}
+.mic-btn {{ background-color: #f2f2f2; border: 1px solid #e5e5e5; border-radius: 50%; width: 38px; height: 38px; display: inline-flex; align-items: center; justify-content: center; margin-left: 12px; color: #0f0f0f; vertical-align: middle; cursor: pointer; }}
+.signin-btn {{ display: inline-flex; align-items: center; gap: 6px; float: right; border: 1px solid #065fd4; color: #065fd4; background-color: #ffffff; border-radius: 18px; padding: 7px 16px; font-size: 13px; font-weight: bold; margin-top: 2px; margin-right: 16px; cursor: pointer; }}
 .layout-row {{ display: block; width: 100%; }}
 .sidebar {{ display: inline-block; width: 17%; background-color: #ffffff; border-right: 1px solid #e5e5e5; padding-top: 12px; vertical-align: top; }}
 .side-item {{ padding: 10px 18px; font-size: 13px; color: #0f0f0f; border-radius: 10px; margin: 2px 10px; cursor: pointer; }}
@@ -1976,14 +2161,14 @@ body {{
 </head>
 <body>
 <div class=\"topbar\">
-    <div class=\"hamburger\">≡</div>
-    <div class=\"logo\"><span style=\"color:#ff0000;\">▶</span> YouTube <span class=\"logo-badge\">BD</span></div>
+    <div class=\"hamburger\"><svg viewBox=\"0 0 24 24\" width=\"20\" height=\"20\" fill=\"#0f0f0f\"><rect x=\"3\" y=\"6\" width=\"18\" height=\"2\"/><rect x=\"3\" y=\"11\" width=\"18\" height=\"2\"/><rect x=\"3\" y=\"16\" width=\"18\" height=\"2\"/></svg></div>
+    <div class=\"logo\"><svg viewBox=\"0 0 28 20\" width=\"26\" height=\"18\"><rect x=\"0\" y=\"0\" width=\"28\" height=\"20\" rx=\"5\" fill=\"#ff0000\"/><polygon points=\"11,5 20,10 11,15\" fill=\"#ffffff\"/></svg> YouTube <span class=\"logo-badge\">BD</span></div>
     <div class=\"search-container\">
         <div class=\"search-pill\" style=\"border:{}; border-right:none;\">{}</div>
-        <div class=\"search-btn\">🔍</div>
-        <div class=\"mic-btn\">🎙</div>
+        <div class=\"search-btn\"><svg viewBox=\"0 0 24 24\" width=\"16\" height=\"16\" fill=\"none\" stroke=\"#0f0f0f\" stroke-width=\"2\"><circle cx=\"11\" cy=\"11\" r=\"7\"/><line x1=\"16.5\" y1=\"16.5\" x2=\"21\" y2=\"21\"/></svg></div>
+        <div class=\"mic-btn\"><svg viewBox=\"0 0 24 24\" width=\"16\" height=\"16\" fill=\"#0f0f0f\"><rect x=\"9\" y=\"3\" width=\"6\" height=\"11\" rx=\"3\"/><path d=\"M5 11a7 7 0 0 0 14 0h-2a5 5 0 0 1-10 0H5zm6 7v3h2v-3h-2z\"/></svg></div>
     </div>
-    <div class=\"signin-btn\">👤 Sign in</div>
+    <div class=\"signin-btn\"><svg viewBox=\"0 0 24 24\" width=\"14\" height=\"14\" fill=\"#065fd4\"><circle cx=\"12\" cy=\"8\" r=\"4\"/><path d=\"M4 20c0-4 4-6 8-6s8 2 8 6\"/></svg> Sign in</div>
 </div>
 
 <div class=\"layout-row\">
@@ -2010,7 +2195,8 @@ body {{
         )
     }
 
-    /// Builds the authentic Cinema Player watch page matching Image 3 in White Mode.
+    /// Builds the Cinema Player watch page with crisp SVG icons, expandable description,
+    /// active quality/mute readouts, and reserved right-column Vortex clearance.
     #[cfg(feature = "std")]
     pub fn build_youtube_watch_html(
         video: &YouTubeVideo,
@@ -2024,32 +2210,67 @@ body {{
         is_focused: bool,
         cursor_visible: bool,
     ) -> String {
-        let (stage_bg, stage_border, hud_tag, watermark, backdrop, headline, sub, chyron_badge, chyron_text, avatar_bg, avatar_text) =
+        Self::build_youtube_watch_html_full(
+            video,
+            related,
+            is_playing,
+            is_subscribed,
+            likes,
+            elapsed_sec,
+            anim_frame,
+            query_input,
+            is_focused,
+            cursor_visible,
+            "720p",
+            false,
+            false,
+        )
+    }
+
+    #[cfg(feature = "std")]
+    pub fn build_youtube_watch_html_full(
+        video: &YouTubeVideo,
+        related: &[YouTubeVideo],
+        is_playing: bool,
+        is_subscribed: bool,
+        likes: u32,
+        elapsed_sec: u32,
+        anim_frame: usize,
+        query_input: &str,
+        is_focused: bool,
+        cursor_visible: bool,
+        quality_label: &str,
+        is_muted: bool,
+        desc_expanded: bool,
+    ) -> String {
+        let (stage_bg, stage_border, hud_tag, watermark, backdrop, _headline, _sub, _chyron_badge, _chyron_text, avatar_bg, _avatar_text) =
             Self::get_player_stage_details(video);
 
-        let total_sec = Self::parse_duration_to_sec(&video.duration);
+        let total_sec = Self::parse_duration_to_sec(&video.duration).max(1);
         let cur_sec = elapsed_sec.min(total_sec);
         let time_str = format!("{:02}:{:02}", cur_sec / 60, cur_sec % 60);
-        let pct = ((cur_sec as f32 / total_sec as f32) * 100.0).clamp(2.0, 98.0);
+        let pct = ((cur_sec as f32 / total_sec as f32) * 100.0).clamp(0.5, 100.0);
         let timeline_width = format!("{:.1}%", pct);
 
-        let spectrum_frames = [
-            "SPECTRUM: ▂▃▅▆▇█▇▆▅▃▂ 100%",
-            "SPECTRUM: ▃▅▆▇█▇▆▅▃▂▃ 100%",
-            "SPECTRUM: ▅▆▇█▇▆▅▃▂▃▅ 100%",
-            "SPECTRUM: ▆▇█▇▆▅▃▂▃▅▆ 100%",
-            "SPECTRUM: █▇▆▅▃▂▃▅▆▇█ 100%",
-            "SPECTRUM: ▇▆▅▃▂▃▅▆▇█▇ 100%",
-        ];
         let spectrum_str = if is_playing {
-            spectrum_frames[anim_frame % spectrum_frames.len()]
+            format!("SPECTRUM: {} HD • LIVE VP9 WebM + Opus", quality_label)
         } else {
-            "SPECTRUM: ▂▂▂▂▂▂▂▂▂▂▂ PAUSED"
+            "SPECTRUM: PAUSED • Click player or press Space to resume".to_owned()
         };
+        let _ = anim_frame;
 
-        let play_btn = if is_playing { "⏸ Pause" } else { "▶ Play" };
-        let sub_btn = if is_subscribed { "Subscribed ✓" } else { "Subscribe" };
-        let sub_bg = if is_subscribed { "#f2f2f2" } else { "#cc0000" };
+        let play_btn = if is_playing {
+            "<svg viewBox=\"0 0 24 24\" width=\"16\" height=\"16\" fill=\"#ffffff\"><rect x=\"6\" y=\"5\" width=\"4\" height=\"14\"/><rect x=\"14\" y=\"5\" width=\"4\" height=\"14\"/></svg><span>Pause</span>"
+        } else {
+            "<svg viewBox=\"0 0 24 24\" width=\"16\" height=\"16\" fill=\"#ffffff\"><polygon points=\"7,5 19,12 7,19\"/></svg><span>Play</span>"
+        };
+        let vol_btn = if is_muted {
+            "<svg viewBox=\"0 0 24 24\" width=\"16\" height=\"16\" fill=\"#ffffff\"><path d=\"M3 9v6h4l5 5V4L7 9H3zm13.5 3l3-3-1.4-1.4-3 3-3-3L10.7 9l3 3-3 3 1.4 1.4 3-3 3 3 1.4-1.4-3-3z\"/></svg><span>Muted</span>"
+        } else {
+            "<svg viewBox=\"0 0 24 24\" width=\"16\" height=\"16\" fill=\"#ffffff\"><path d=\"M3 9v6h4l5 5V4L7 9H3zm13.5 3c0-1.77-1.02-3.29-2.5-4.03v8.05c1.48-.73 2.5-2.25 2.5-4.02z\"/></svg><span>100%</span>"
+        };
+        let sub_btn = if is_subscribed { "Subscribed" } else { "Subscribe" };
+        let sub_bg = if is_subscribed { "#f2f2f2" } else { "#0f0f0f" };
         let sub_text_color = if is_subscribed { "#0f0f0f" } else { "#ffffff" };
 
         let (search_border, display_input) = if is_focused {
@@ -2073,7 +2294,7 @@ body {{
         for r in related {
             let thumb_html = if let Some(uri) = Self::fetch_youtube_thumbnail_data_uri(&r.video_id) {
                 format!(
-                    "<div class=\"rel-thumb\" style=\"padding:0; border:1px solid #e5e5e5;\"><img src=\"{}\" width=\"140\" height=\"80\" /></div>",
+                    "<div class=\"rel-thumb\" style=\"padding:0; border:1px solid #e5e5e5; overflow:hidden;\"><img src=\"{}\" width=\"152\" height=\"86\" /></div>",
                     uri
                 )
             } else {
@@ -2082,7 +2303,7 @@ body {{
                     "<div class=\"rel-thumb\" style=\"background-color:{}; border:1px solid {};\">
                         <div class=\"dur-badge\">{}</div>
                         <div style=\"color:#ffffff; font-size:9px; font-weight:bold; padding:4px 6px;\">{}</div>
-                        <div style=\"color:#e2e8f0; font-size:11px; font-weight:bold; text-align:center; padding-top:10px;\">▶ HD</div>
+                        <div style=\"color:#e2e8f0; font-size:11px; font-weight:bold; text-align:center; padding-top:10px;\">HD</div>
                     </div>",
                     rbg, rborder, r.duration, rtag
                 )
@@ -2092,7 +2313,7 @@ body {{
                     {}
                     <div class=\"rel-info\">
                         <div class=\"rel-title\">{}</div>
-                        <div class=\"rel-channel\">{} ✔</div>
+                        <div class=\"rel-channel\">{} <svg viewBox=\"0 0 24 24\" width=\"11\" height=\"11\" fill=\"#606060\"><circle cx=\"12\" cy=\"12\" r=\"10\"/><path d=\"M9 12.5l2 2 4.5-4.5\" stroke=\"#ffffff\" stroke-width=\"2\" fill=\"none\"/></svg></div>
                         <div class=\"rel-meta\">{} • {}</div>
                     </div>
                 </div></a>",
@@ -2103,8 +2324,8 @@ body {{
         let video_stage_html = if let Some(thumb_uri) = Self::fetch_youtube_thumbnail_data_uri(&video.video_id) {
             format!(
                 "<div class=\"video-broadcast-frame\" style=\"background-color:#000000; padding:0; text-align:center;\">
-                    <img src=\"{}\" width=\"680\" height=\"356\" />
-                    <div style=\"background-color:#0f172a; color:#38bdf8; font-size:11px; padding:4px 12px; text-align:left;\">{}</div>
+                    <img src=\"{}\" width=\"820\" height=\"388\" />
+                    <div style=\"background-color:#0f172a; color:#38bdf8; font-size:11px; padding:3px 12px; text-align:left;\">{}</div>
                 </div>",
                 thumb_uri, spectrum_str
             )
@@ -2112,7 +2333,7 @@ body {{
             format!(
                 "<div class=\"video-broadcast-frame\" style=\"background-color:{}; border:1px solid {};\">
                     <div class=\"broadcast-top-bar\">
-                        <span class=\"live-pill\">▶ STREAM</span>
+                        <span class=\"live-pill\">STREAM</span>
                         <span class=\"hud-stream-tag\">{}</span>
                         <span class=\"network-watermark\">{}</span>
                     </div>
@@ -2127,6 +2348,20 @@ body {{
             )
         };
         let dyn_avatar_text: String = video.channel.chars().take(2).collect::<String>().to_uppercase();
+        let formatted_desc = if desc_expanded {
+            format!(
+                "{}<br/><span class=\"desc-toggle\">Show less</span>",
+                video.description.replace('\n', "<br/>")
+            )
+        } else {
+            let short: String = video.description.chars().take(190).collect();
+            let trimmed = short.replace('\n', " ");
+            if video.description.chars().count() > 190 {
+                format!("{}... <span class=\"desc-toggle\">...more</span>", trimmed)
+            } else {
+                format!("{} <span class=\"desc-toggle\">Show more</span>", trimmed)
+            }
+        };
 
         format!(
             "<!DOCTYPE html>
@@ -2145,56 +2380,47 @@ body {{
     background-color: #ffffff;
     border-bottom: 1px solid #e5e5e5;
     padding: 8px 24px;
-    display: block;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
     width: 100%;
     box-sizing: border-box;
 }}
-.hamburger {{ display: inline-block; font-size: 20px; color: #0f0f0f; width: 28px; cursor: pointer; vertical-align: middle; }}
-.logo {{ display: inline-block; font-size: 19px; font-weight: bold; color: #0f0f0f; width: 140px; cursor: pointer; vertical-align: middle; }}
-.logo-badge {{ font-size: 10px; color: #606060; margin-left: 2px; }}
-.search-container {{ display: inline-block; width: 580px; margin-left: 12%; vertical-align: middle; }}
-.search-pill {{ background-color: #ffffff; border-right: none; border-radius: 20px 0 0 20px; padding: 9px 18px; width: 440px; color: #0f0f0f; font-size: 14px; display: inline-block; vertical-align: middle; }}
-.search-btn {{ background-color: #f8f8f8; border: 1px solid #cccccc; border-radius: 0 20px 20px 0; width: 60px; padding: 9px 0; text-align: center; color: #0f0f0f; font-size: 15px; display: inline-block; vertical-align: middle; cursor: pointer; }}
-.mic-btn {{ background-color: #f2f2f2; border: 1px solid #e5e5e5; border-radius: 50%; width: 38px; height: 38px; display: inline-block; margin-left: 12px; text-align: center; line-height: 38px; color: #0f0f0f; font-size: 15px; vertical-align: middle; cursor: pointer; }}
-.signin-btn {{ display: inline-block; float: right; border: 1px solid #065fd4; color: #065fd4; background-color: #ffffff; border-radius: 18px; padding: 8px 18px; font-size: 13px; font-weight: bold; margin-top: 2px; margin-right: 16px; cursor: pointer; }}
-.watch-container {{ padding: 16px 24px; display: block; width: 100%; box-sizing: border-box; }}
-.player-column {{ display: inline-block; width: 68%; vertical-align: top; }}
+.top-left {{ display: flex; align-items: center; gap: 14px; }}
+.hamburger {{ display: inline-flex; align-items: center; color: #0f0f0f; cursor: pointer; }}
+.logo {{ display: inline-flex; align-items: center; gap: 6px; font-size: 19px; font-weight: bold; color: #0f0f0f; cursor: pointer; }}
+.logo-badge {{ font-size: 10px; color: #606060; margin-left: 1px; }}
+.search-container {{ display: flex; align-items: center; width: 540px; }}
+.search-pill {{ background-color: #ffffff; border-right: none; border-radius: 20px 0 0 20px; padding: 8px 16px; flex: 1; color: #0f0f0f; font-size: 14px; }}
+.search-btn {{ background-color: #f8f8f8; border: 1px solid #cccccc; border-radius: 0 20px 20px 0; width: 58px; height: 36px; display: inline-flex; align-items: center; justify-content: center; cursor: pointer; }}
+.mic-btn {{ background-color: #f2f2f2; border: 1px solid #e5e5e5; border-radius: 50%; width: 38px; height: 38px; display: inline-flex; align-items: center; justify-content: center; margin-left: 10px; cursor: pointer; }}
+.signin-btn {{ display: inline-flex; align-items: center; gap: 6px; border: 1px solid #d0d7de; color: #065fd4; background-color: #ffffff; border-radius: 18px; padding: 7px 14px; font-size: 13px; font-weight: bold; cursor: pointer; }}
+.watch-container {{ padding: 14px 24px; display: flex; align-items: flex-start; gap: 22px; width: 100%; box-sizing: border-box; }}
+.player-column {{ flex: 1; min-width: 0; }}
 .cinema-player {{
     background-color: #000000;
     border-radius: 12px;
     border: 1px solid #1e293b;
     display: block;
     width: 100%;
+    overflow: hidden;
 }}
 .video-broadcast-frame {{
-    height: 380px;
+    height: 410px;
     border-radius: 12px 12px 0 0;
     position: relative;
-    padding: 14px 18px;
+    padding: 0;
     box-sizing: border-box;
     display: block;
 }}
-.broadcast-top-bar {{ display: block; margin-bottom: 24px; }}
+.broadcast-top-bar {{ display: block; margin-bottom: 24px; padding: 14px 18px 0 18px; }}
 .live-pill {{ background-color: #dc2626; color: #ffffff; border-radius: 4px; padding: 2px 7px; font-size: 11px; font-weight: bold; margin-right: 10px; }}
 .hud-stream-tag {{ color: #f8fafc; font-size: 12px; font-weight: bold; }}
 .network-watermark {{ float: right; color: #94a3b8; font-size: 11px; font-weight: bold; }}
-.broadcast-main-scene {{ text-align: center; padding-top: 40px; display: block; }}
+.broadcast-main-scene {{ text-align: center; padding: 40px 24px 0 24px; display: block; }}
 .scene-backdrop {{ font-size: 22px; color: #38bdf8; font-weight: bold; margin-bottom: 8px; }}
 .scene-headline {{ font-size: 20px; color: #ffffff; font-weight: bold; line-height: 1.35; margin-bottom: 6px; }}
 .scene-sub {{ font-size: 13px; color: #cbd5e1; }}
-.broadcast-lower-third {{
-    position: absolute;
-    bottom: 38px;
-    left: 18px;
-    right: 18px;
-    background-color: rgba(15, 23, 42, 0.92);
-    border-left: 4px solid #ef4444;
-    border-radius: 6px;
-    padding: 8px 14px;
-    display: block;
-}}
-.chyron-badge {{ color: #ef4444; font-size: 10px; font-weight: bold; margin-bottom: 2px; }}
-.chyron-text {{ color: #ffffff; font-size: 13px; font-weight: bold; line-height: 1.3; }}
 .broadcast-spectrum-bar {{
     position: absolute;
     bottom: 10px;
@@ -2213,102 +2439,106 @@ body {{
 .timeline-fill {{
     background-color: #ff0000;
     height: 5px;
-    display: inline-block;
-}}
-.timeline-dot {{
-    color: #ff0000;
-    font-size: 12px;
-    display: inline-block;
-    margin-left: -4px;
-    vertical-align: middle;
+    display: block;
 }}
 .player-controls {{
     background-color: #0f0f0f;
-    padding: 8px 16px;
+    padding: 8px 14px;
     font-size: 12px;
     color: #f1f1f1;
     border-radius: 0 0 12px 12px;
-    display: block;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
 }}
-.ctrl-item {{ display: inline-block; margin-right: 14px; cursor: pointer; }}
-.float-r {{ float: right; margin-left: 12px; margin-right: 0; }}
-.shield-badge {{ display: inline-block; color: #ff5500; font-weight: bold; font-size: 11px; margin-left: 8px; }}
-.vid-heading {{ font-size: 18px; font-weight: bold; color: #0f0f0f; margin-top: 14px; line-height: 1.35; }}
-.channel-row {{ margin-top: 14px; padding-bottom: 14px; border-bottom: 1px solid #e5e5e5; display: block; }}
+.ctrl-group {{ display: flex; align-items: center; gap: 14px; }}
+.ctrl-item {{ display: inline-flex; align-items: center; gap: 5px; cursor: pointer; color: #f1f1f1; }}
+.ctrl-badge {{ background-color: #27272a; border: 1px solid #3f3f46; border-radius: 6px; padding: 3px 8px; font-weight: bold; font-size: 11px; }}
+.vid-heading {{ font-size: 19px; font-weight: bold; color: #0f0f0f; margin-top: 14px; line-height: 1.35; }}
+.channel-row {{ margin-top: 12px; padding-bottom: 12px; border-bottom: 1px solid #e5e5e5; display: flex; align-items: center; justify-content: space-between; gap: 12px; }}
+.ch-left {{ display: flex; align-items: center; gap: 10px; }}
 .ch-avatar-big {{
     border-radius: 50%;
     width: 40px;
     height: 40px;
-    display: inline-block;
-    text-align: center;
-    line-height: 40px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
     font-weight: bold;
-    font-size: 12px;
-    vertical-align: middle;
+    font-size: 13px;
+    flex-shrink: 0;
 }}
-.ch-details {{ display: inline-block; vertical-align: middle; margin-left: 12px; width: 220px; }}
-.ch-name {{ font-size: 14px; font-weight: bold; color: #0f0f0f; }}
+.ch-details {{ display: flex; flex-direction: column; }}
+.ch-name {{ font-size: 15px; font-weight: bold; color: #0f0f0f; display: inline-flex; align-items: center; gap: 4px; }}
 .ch-subs {{ font-size: 12px; color: #606060; }}
 .sub-pill {{
-    display: inline-block;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
     background-color: {};
     color: {};
     font-weight: bold;
-    padding: 8px 18px;
+    padding: 8px 16px;
     border-radius: 18px;
     font-size: 13px;
-    vertical-align: middle;
-    margin-left: 12px;
-    border: 1px solid #cccccc;
+    margin-left: 8px;
+    border: 1px solid #d4d4d8;
     cursor: pointer;
 }}
-.action-pills {{ display: inline-block; float: right; vertical-align: middle; margin-top: 4px; }}
+.action-pills {{ display: flex; align-items: center; gap: 8px; }}
 .action-pill {{
-    display: inline-block;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
     background-color: #f2f2f2;
     border: 1px solid #e5e5e5;
     border-radius: 18px;
     padding: 7px 14px;
     font-size: 12px;
+    font-weight: bold;
     color: #0f0f0f;
-    margin-left: 6px;
     cursor: pointer;
 }}
 .desc-box {{
     background-color: #f2f2f2;
+    border: 1px solid #e5e5e5;
     border-radius: 12px;
-    padding: 14px 18px;
+    padding: 14px 16px;
     margin-top: 14px;
     font-size: 13px;
     color: #0f0f0f;
     line-height: 1.5;
+    cursor: pointer;
 }}
+.desc-meta {{ font-weight: bold; color: #0f0f0f; margin-bottom: 6px; font-size: 13px; }}
+.desc-toggle {{ color: #0f0f0f; font-weight: bold; }}
 .related-column {{
-    display: inline-block;
-    width: 30%;
-    vertical-align: top;
-    margin-left: 1%;
+    width: 340px;
+    flex-shrink: 0;
+    padding-top: 34px;
 }}
 .rel-header {{ font-size: 15px; font-weight: bold; color: #0f0f0f; margin-bottom: 12px; }}
-.rel-item {{ display: block; margin-bottom: 14px; cursor: pointer; }}
-.rel-thumb {{ display: inline-block; width: 140px; height: 80px; border-radius: 8px; vertical-align: top; position: relative; }}
+.rel-item {{ display: flex; align-items: flex-start; gap: 10px; margin-bottom: 12px; cursor: pointer; }}
+.rel-thumb {{ width: 152px; height: 86px; border-radius: 8px; flex-shrink: 0; position: relative; }}
 .dur-badge {{ background-color: rgba(0, 0, 0, 0.85); color: #ffffff; border-radius: 4px; padding: 2px 4px; font-size: 10px; font-weight: bold; float: right; margin: 4px; }}
-.rel-info {{ display: inline-block; width: 55%; padding-left: 10px; vertical-align: top; }}
+.rel-info {{ flex: 1; min-width: 0; }}
 .rel-title {{ font-size: 13px; font-weight: bold; color: #0f0f0f; line-height: 1.3; margin-bottom: 4px; }}
-.rel-channel {{ font-size: 11px; color: #606060; margin-bottom: 2px; }}
+.rel-channel {{ font-size: 11px; color: #606060; margin-bottom: 2px; display: flex; align-items: center; gap: 4px; }}
 .rel-meta {{ font-size: 11px; color: #606060; }}
 </style>
 </head>
 <body>
 <div class=\"topbar\">
-    <div class=\"hamburger\">≡</div>
-    <div class=\"logo\"><span style=\"color:#ff0000;\">▶</span> YouTube <span class=\"logo-badge\">BD</span></div>
+    <div class=\"top-left\">
+        <div class=\"hamburger\"><svg viewBox=\"0 0 24 24\" width=\"20\" height=\"20\" fill=\"#0f0f0f\"><rect x=\"3\" y=\"6\" width=\"18\" height=\"2\"/><rect x=\"3\" y=\"11\" width=\"18\" height=\"2\"/><rect x=\"3\" y=\"16\" width=\"18\" height=\"2\"/></svg></div>
+        <div class=\"logo\"><svg viewBox=\"0 0 28 20\" width=\"26\" height=\"18\"><rect x=\"0\" y=\"0\" width=\"28\" height=\"20\" rx=\"5\" fill=\"#ff0000\"/><polygon points=\"11,5 20,10 11,15\" fill=\"#ffffff\"/></svg><span>YouTube</span><span class=\"logo-badge\">BD</span></div>
+    </div>
     <div class=\"search-container\">
         <div class=\"search-pill\" style=\"border:{}; border-right:none;\">{}</div>
-        <div class=\"search-btn\">🔍</div>
-        <div class=\"mic-btn\">🎙</div>
+        <div class=\"search-btn\"><svg viewBox=\"0 0 24 24\" width=\"16\" height=\"16\" fill=\"none\" stroke=\"#0f0f0f\" stroke-width=\"2\"><circle cx=\"11\" cy=\"11\" r=\"7\"/><line x1=\"16.5\" y1=\"16.5\" x2=\"21\" y2=\"21\"/></svg></div>
+        <div class=\"mic-btn\"><svg viewBox=\"0 0 24 24\" width=\"16\" height=\"16\" fill=\"#0f0f0f\"><rect x=\"9\" y=\"3\" width=\"6\" height=\"11\" rx=\"3\"/><path d=\"M5 11a7 7 0 0 0 14 0h-2a5 5 0 0 1-10 0H5zm6 7v3h2v-3h-2z\"/></svg></div>
     </div>
-    <div class=\"signin-btn\">👤 Sign in</div>
+    <div class=\"signin-btn\"><svg viewBox=\"0 0 24 24\" width=\"14\" height=\"14\" fill=\"#065fd4\"><circle cx=\"12\" cy=\"8\" r=\"4\"/><path d=\"M4 20c0-4 4-6 8-6s8 2 8 6\"/></svg><span>Sign in</span></div>
 </div>
 
 <div class=\"watch-container\">
@@ -2317,40 +2547,44 @@ body {{
             {}
             <div class=\"timeline-bar\">
                 <div class=\"timeline-fill\" style=\"width:{};\"></div>
-                <div class=\"timeline-dot\">●</div>
             </div>
             <div class=\"player-controls\">
-                <div class=\"ctrl-item\">{}</div>
-                <div class=\"ctrl-item\">⏮</div>
-                <div class=\"ctrl-item\">⏭</div>
-                <div class=\"ctrl-item\">🔊 100%</div>
-                <div class=\"ctrl-item\">{} / {}</div>
-                <div class=\"ctrl-item float-r\">⛶ Fullscreen</div>
-                <div class=\"ctrl-item float-r\">⚙ 1080p HD</div>
-                <div class=\"ctrl-item float-r\">CC</div>
+                <div class=\"ctrl-group\">
+                    <div class=\"ctrl-item\">{}</div>
+                    <div class=\"ctrl-item\"><svg viewBox=\"0 0 24 24\" width=\"15\" height=\"15\" fill=\"#ffffff\"><rect x=\"5\" y=\"5\" width=\"2\" height=\"14\"/><polygon points=\"19,5 9,12 19,19\"/></svg></div>
+                    <div class=\"ctrl-item\"><svg viewBox=\"0 0 24 24\" width=\"15\" height=\"15\" fill=\"#ffffff\"><polygon points=\"5,5 15,12 5,19\"/><rect x=\"17\" y=\"5\" width=\"2\" height=\"14\"/></svg></div>
+                    <div class=\"ctrl-item\">{}</div>
+                    <div class=\"ctrl-item\">{} / {}</div>
+                </div>
+                <div class=\"ctrl-group\">
+                    <div class=\"ctrl-item ctrl-badge\">CC</div>
+                    <div class=\"ctrl-item ctrl-badge\"><svg viewBox=\"0 0 24 24\" width=\"13\" height=\"13\" fill=\"#ffffff\"><circle cx=\"12\" cy=\"12\" r=\"3\"/><path d=\"M19.4 15a1.6 1.6 0 0 0 .3 1.8l.1.1-2 3.4-.2-.1a1.6 1.6 0 0 0-1.9.3l-.1.1-.8 2h-4l-.8-2a1.6 1.6 0 0 0-2-.4l-.2.1-2-3.4.1-.1a1.6 1.6 0 0 0 .3-1.8l-1.9-1.1V9.9l1.9-1.1a1.6 1.6 0 0 0-.3-1.8l-.1-.1 2-3.4.2.1a1.6 1.6 0 0 0 1.9-.3l.1-.1.8-2h4l.8 2a1.6 1.6 0 0 0 2 .4l.2-.1 2 3.4-.1.1a1.6 1.6 0 0 0-.3 1.8l1.9 1.1v4.2l-1.9 1z\" fill=\"none\" stroke=\"#ffffff\" stroke-width=\"1.8\"/></svg><span>{} HD</span></div>
+                    <div class=\"ctrl-item ctrl-badge\"><svg viewBox=\"0 0 24 24\" width=\"13\" height=\"13\" fill=\"none\" stroke=\"#ffffff\" stroke-width=\"2\"><path d=\"M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5\"/></svg><span>Fullscreen</span></div>
+                </div>
             </div>
         </div>
 
         <div class=\"vid-heading\">{}</div>
 
         <div class=\"channel-row\">
-            <div class=\"ch-avatar-big\" style=\"background-color:{}; color:#ffffff;\">{}</div>
-            <div class=\"ch-details\">
-                <div class=\"ch-name\">{} ✔</div>
-                <div class=\"ch-subs\">779K subscribers</div>
+            <div class=\"ch-left\">
+                <div class=\"ch-avatar-big\" style=\"background-color:{}; color:#ffffff;\">{}</div>
+                <div class=\"ch-details\">
+                    <div class=\"ch-name\"><span>{}</span><svg viewBox=\"0 0 24 24\" width=\"14\" height=\"14\" fill=\"#606060\"><circle cx=\"12\" cy=\"12\" r=\"10\"/><path d=\"M9 12.5l2 2 4.5-4.5\" stroke=\"#ffffff\" stroke-width=\"2\" fill=\"none\"/></svg></div>
+                    <div class=\"ch-subs\">Official Channel</div>
+                </div>
+                <div class=\"sub-pill\">{}</div>
             </div>
-            <div class=\"sub-pill\">{}</div>
             <div class=\"action-pills\">
-                <div class=\"action-pill\">👍 {}</div>
-                <div class=\"action-pill\">↗ Share</div>
-                <div class=\"action-pill\">📥 Download</div>
-                <div class=\"action-pill\">• • •</div>
+                <div class=\"action-pill\"><svg viewBox=\"0 0 24 24\" width=\"14\" height=\"14\" fill=\"none\" stroke=\"#0f0f0f\" stroke-width=\"2\"><path d=\"M7 22H4a2 2 0 0 1-2-2v-7a2 2 0 0 1 2-2h3m7-2V5a3 3 0 0 0-3-3l-4 9v11h11.28a2 2 0 0 0 2-1.7l1.38-9a2 2 0 0 0-2-2.3H14z\"/></svg><span>{}</span></div>
+                <div class=\"action-pill\"><svg viewBox=\"0 0 24 24\" width=\"14\" height=\"14\" fill=\"none\" stroke=\"#0f0f0f\" stroke-width=\"2\"><path d=\"M4 12v8a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-8\"/><polyline points=\"16 6 12 2 8 6\"/><line x1=\"12\" y1=\"2\" x2=\"12\" y2=\"15\"/></svg><span>Share</span></div>
+                <div class=\"action-pill\"><svg viewBox=\"0 0 24 24\" width=\"14\" height=\"14\" fill=\"none\" stroke=\"#0f0f0f\" stroke-width=\"2\"><path d=\"M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4\"/><polyline points=\"7 10 12 15 17 10\"/><line x1=\"12\" y1=\"15\" x2=\"12\" y2=\"3\"/></svg><span>Download</span></div>
             </div>
         </div>
 
         <div class=\"desc-box\">
-            <b>{} • {}</b><br>
-            {}
+            <div class=\"desc-meta\">{} • {}</div>
+            <div>{}</div>
         </div>
     </div>
 
@@ -2369,8 +2603,10 @@ body {{
             video_stage_html,
             timeline_width,
             play_btn,
+            vol_btn,
             time_str,
             video.duration,
+            quality_label,
             video.title,
             avatar_bg,
             dyn_avatar_text,
@@ -2379,7 +2615,7 @@ body {{
             likes,
             video.views,
             video.published,
-            video.description,
+            formatted_desc,
             rel_cards
         )
     }
@@ -2509,13 +2745,13 @@ body {{
     box-sizing: border-box;
 }}
 .hamburger {{ display: inline-block; font-size: 20px; color: #0f0f0f; width: 28px; cursor: pointer; vertical-align: middle; }}
-.logo {{ display: inline-block; font-size: 19px; font-weight: bold; color: #0f0f0f; width: 140px; cursor: pointer; vertical-align: middle; }}
+.logo {{ display: inline-block; font-size: 19px; font-weight: bold; color: #0f0f0f; width: 150px; cursor: pointer; vertical-align: middle; }}
 .logo-badge {{ font-size: 10px; color: #606060; margin-left: 2px; }}
-.search-container {{ display: inline-block; width: 580px; margin-left: 12%; vertical-align: middle; }}
+.search-container {{ display: inline-block; width: 580px; margin-left: 10%; vertical-align: middle; }}
 .search-pill {{ background-color: #ffffff; border-right: none; border-radius: 20px 0 0 20px; padding: 9px 18px; width: 440px; color: #0f0f0f; font-size: 14px; display: inline-block; vertical-align: middle; }}
-.search-btn {{ background-color: #f8f8f8; border: 1px solid #cccccc; border-radius: 0 20px 20px 0; width: 60px; padding: 9px 0; text-align: center; color: #0f0f0f; font-size: 15px; display: inline-block; vertical-align: middle; cursor: pointer; }}
-.mic-btn {{ background-color: #f2f2f2; border: 1px solid #e5e5e5; border-radius: 50%; width: 38px; height: 38px; display: inline-block; margin-left: 12px; text-align: center; line-height: 38px; color: #0f0f0f; font-size: 15px; vertical-align: middle; cursor: pointer; }}
-.signin-btn {{ display: inline-block; float: right; border: 1px solid #065fd4; color: #065fd4; background-color: #ffffff; border-radius: 18px; padding: 8px 18px; font-size: 13px; font-weight: bold; margin-top: 2px; margin-right: 16px; cursor: pointer; }}
+.search-btn {{ background-color: #f8f8f8; border: 1px solid #cccccc; border-radius: 0 20px 20px 0; width: 60px; padding: 8px 0; text-align: center; color: #0f0f0f; display: inline-flex; align-items: center; justify-content: center; vertical-align: middle; cursor: pointer; }}
+.mic-btn {{ background-color: #f2f2f2; border: 1px solid #e5e5e5; border-radius: 50%; width: 38px; height: 38px; display: inline-flex; align-items: center; justify-content: center; margin-left: 12px; color: #0f0f0f; vertical-align: middle; cursor: pointer; }}
+.signin-btn {{ display: inline-flex; align-items: center; gap: 6px; float: right; border: 1px solid #065fd4; color: #065fd4; background-color: #ffffff; border-radius: 18px; padding: 7px 16px; font-size: 13px; font-weight: bold; margin-top: 2px; margin-right: 16px; cursor: pointer; }}
 .layout-row {{ display: block; width: 100%; }}
 .sidebar {{ display: inline-block; width: 17%; background-color: #ffffff; border-right: 1px solid #e5e5e5; padding-top: 12px; vertical-align: top; }}
 .side-item {{ padding: 10px 18px; font-size: 13px; color: #0f0f0f; border-radius: 10px; margin: 2px 10px; cursor: pointer; }}
@@ -2597,14 +2833,14 @@ body {{
 </head>
 <body>
 <div class=\"topbar\">
-    <div class=\"hamburger\">≡</div>
-    <div class=\"logo\"><span style=\"color:#ff0000;\">▶</span> YouTube <span class=\"logo-badge\">BD</span></div>
+    <div class=\"hamburger\"><svg viewBox=\"0 0 24 24\" width=\"20\" height=\"20\" fill=\"#0f0f0f\"><rect x=\"3\" y=\"6\" width=\"18\" height=\"2\"/><rect x=\"3\" y=\"11\" width=\"18\" height=\"2\"/><rect x=\"3\" y=\"16\" width=\"18\" height=\"2\"/></svg></div>
+    <div class=\"logo\"><svg viewBox=\"0 0 28 20\" width=\"26\" height=\"18\"><rect x=\"0\" y=\"0\" width=\"28\" height=\"20\" rx=\"5\" fill=\"#ff0000\"/><polygon points=\"11,5 20,10 11,15\" fill=\"#ffffff\"/></svg> YouTube <span class=\"logo-badge\">BD</span></div>
     <div class=\"search-container\">
         <div class=\"search-pill\" style=\"border:{}; border-right:none;\">{}</div>
-        <div class=\"search-btn\">🔍</div>
-        <div class=\"mic-btn\">🎙</div>
+        <div class=\"search-btn\"><svg viewBox=\"0 0 24 24\" width=\"16\" height=\"16\" fill=\"none\" stroke=\"#0f0f0f\" stroke-width=\"2\"><circle cx=\"11\" cy=\"11\" r=\"7\"/><line x1=\"16.5\" y1=\"16.5\" x2=\"21\" y2=\"21\"/></svg></div>
+        <div class=\"mic-btn\"><svg viewBox=\"0 0 24 24\" width=\"16\" height=\"16\" fill=\"#0f0f0f\"><rect x=\"9\" y=\"3\" width=\"6\" height=\"11\" rx=\"3\"/><path d=\"M5 11a7 7 0 0 0 14 0h-2a5 5 0 0 1-10 0H5zm6 7v3h2v-3h-2z\"/></svg></div>
     </div>
-    <div class=\"signin-btn\">👤 Sign in</div>
+    <div class=\"signin-btn\"><svg viewBox=\"0 0 24 24\" width=\"14\" height=\"14\" fill=\"#065fd4\"><circle cx=\"12\" cy=\"8\" r=\"4\"/><path d=\"M4 20c0-4 4-6 8-6s8 2 8 6\"/></svg> Sign in</div>
 </div>
 
 <div class=\"layout-row\">
@@ -2718,6 +2954,39 @@ body {{
         anim_frame: usize,
         history: &[String],
     ) -> (String, String) {
+        Self::build_youtube_page_html_with_watch_opts(
+            url_str,
+            query_input,
+            is_focused,
+            cursor_visible,
+            is_playing,
+            is_subscribed,
+            likes,
+            elapsed_sec,
+            anim_frame,
+            history,
+            "720p",
+            false,
+            false,
+        )
+    }
+
+    #[cfg(feature = "std")]
+    pub fn build_youtube_page_html_with_watch_opts(
+        url_str: &str,
+        query_input: &str,
+        is_focused: bool,
+        cursor_visible: bool,
+        is_playing: bool,
+        is_subscribed: bool,
+        likes: u32,
+        elapsed_sec: u32,
+        anim_frame: usize,
+        history: &[String],
+        quality_label: &str,
+        is_muted: bool,
+        desc_expanded: bool,
+    ) -> (String, String) {
         let trimmed = url_str.trim();
 
         // 1. Watch page: /watch?v=...
@@ -2729,7 +2998,7 @@ body {{
             };
             let video = Self::get_video_by_id(vid);
             let related = Self::get_related_videos_for(vid);
-            let html = Self::build_youtube_watch_html(
+            let html = Self::build_youtube_watch_html_full(
                 &video,
                 &related,
                 is_playing,
@@ -2740,6 +3009,9 @@ body {{
                 query_input,
                 is_focused,
                 cursor_visible,
+                quality_label,
+                is_muted,
+                desc_expanded,
             );
             return (format!("{} - YouTube", video.title), html);
         }

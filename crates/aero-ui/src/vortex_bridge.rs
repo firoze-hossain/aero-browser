@@ -98,17 +98,16 @@ impl VortexOverlayState {
             || url.contains(".webm")
     }
 
-    /// Computes `(x, y, w, h)` of the floating pill docked at top-right of the player viewport.
+    /// Computes `(x, y, w, h)` of the floating pill docked cleanly in the right sidebar header strip
+    /// (outside the video canvas so it never overlaps the playing stream or player controls).
     pub fn pill_rect(geo: &LayoutGeometry) -> (i32, i32, i32, i32) {
         let vp_x = geo.vp_x as i32;
         let vp_y = geo.vp_y as i32;
         let vp_w = geo.vp_w as i32;
-        // `.player-column` uses 68% width inside `.watch-container` with 24px horizontal padding
-        let player_right = vp_x + ((vp_w * 68) / 100).max(320) - 24;
         let pill_w = 198;
-        let pill_h = 28;
-        let x = (player_right - pill_w - 8).max(vp_x + 16);
-        let y = vp_y + 74;
+        let pill_h = 26;
+        let x = (vp_x + vp_w - pill_w - 24).max(vp_x + 16);
+        let y = vp_y + 56;
         (x, y, pill_w, pill_h)
     }
 
@@ -378,27 +377,32 @@ pub fn render_vortex_overlay(
     }
 
     let (px, py, pw, ph) = VortexOverlayState::pill_rect(geo);
-    // Dark glass IDM pill
+    // Dark glass IDM pill docked outside the video player canvas
     fill_rounded_rect(surface, width, height, px, py, pw, ph, 7, Color::rgb(13, 21, 35));
     draw_border(surface, width, height, px, py, pw, ph, 1, 7, Color::rgb(56, 189, 248));
 
-    // Left emerald badge icon box
-    fill_rounded_rect(surface, width, height, px + 5, py + 4, 20, 20, 5, Color::rgb(16, 185, 129));
-    render_text(surface, width, height, px + 11, py + 7, "v", Color::WHITE, 12.0, true);
+    // Left emerald download arrow icon box (pure pixel geometry, crisp at any DPI)
+    fill_rounded_rect(surface, width, height, px + 5, py + 4, 18, 18, 4, Color::rgb(16, 185, 129));
+    fill_rect(surface, width, height, px + 13, py + 7, 2, 7, Color::WHITE);
+    fill_rect(surface, width, height, px + 11, py + 12, 6, 2, Color::WHITE);
+    fill_rect(surface, width, height, px + 10, py + 16, 8, 2, Color::WHITE);
 
     render_text(
         surface,
         width,
         height,
-        px + 31,
-        py + 8,
+        px + 29,
+        py + 7,
         "Download with Vortex",
         Color::rgb(241, 245, 249),
         11.5,
         true,
     );
-    fill_rect(surface, width, height, px + pw - 22, py + 6, 1, ph - 12, Color::rgb(71, 85, 105));
-    render_text(surface, width, height, px + pw - 15, py + 8, "v", Color::rgb(125, 211, 252), 11.0, true);
+    fill_rect(surface, width, height, px + pw - 22, py + 5, 1, ph - 10, Color::rgb(71, 85, 105));
+    // Crisp downward chevron for quality dropdown
+    fill_rect(surface, width, height, px + pw - 15, py + 10, 7, 2, Color::rgb(125, 211, 252));
+    fill_rect(surface, width, height, px + pw - 14, py + 12, 5, 2, Color::rgb(125, 211, 252));
+    fill_rect(surface, width, height, px + pw - 13, py + 14, 3, 2, Color::rgb(125, 211, 252));
 
     let opts = state.effective_options(page_url);
     if state.dropdown_open {

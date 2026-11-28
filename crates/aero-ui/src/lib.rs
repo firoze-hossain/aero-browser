@@ -226,6 +226,37 @@ mod tests {
     }
 
     #[test]
+    fn test_youtube_fullscreen_quality_and_vortex_separation() {
+        let mut browser = AeroBrowser::new();
+        browser.navigate("https://www.youtube.com/watch?v=bY1cozLiK14");
+        let geo = browser.layout_geometry(1280, 720);
+
+        // Vortex pill is docked above Up Next right column (not inside left video canvas)
+        let (vpx, vpy, _, _) = VortexOverlayState::pill_rect(&geo);
+        let player_right = 24 + (geo.vp_w as i32 - 410);
+        assert!(vpx >= player_right || vpy < 130, "Vortex pill must not collide with video stage");
+
+        // Toggle Fullscreen via keyboard shortcut 'f'
+        assert!(browser.handle_key_with_mods(0, 'f', false));
+        assert!(browser.video_fullscreen);
+
+        // Quality popup toggle + Escape dismisses popup then exits fullscreen
+        browser.quality_menu_open = true;
+        assert!(browser.handle_key_with_mods(27, '\0', false));
+        assert!(!browser.quality_menu_open);
+        assert!(browser.video_fullscreen);
+        assert!(browser.handle_key_with_mods(27, '\0', false));
+        assert!(!browser.video_fullscreen);
+
+        // Toggle Description expand & Mute shortcut
+        assert!(browser.handle_key_with_mods(0, 'm', false));
+        assert!(browser.video_muted);
+        browser.desc_expanded = true;
+        browser.refresh_current_page();
+        assert!(browser.active_tab().html_source.contains("Show less"));
+    }
+
+    #[test]
     fn test_youtube_video_streaming_and_playback_ticking() {
         let mut browser = AeroBrowser::new();
         browser.navigate("https://www.youtube.com/watch?v=bY1cozLiK14");

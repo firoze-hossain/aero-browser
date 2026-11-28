@@ -925,14 +925,14 @@ impl<'a> LayoutBox<'a> {
 
         let container_right = self.dimensions.content.x + avail_child_w;
 
+        let mut lines_to_align: Vec<(Vec<usize>, f32)> = Vec::new();
         for idx in 0..self.children.len() {
             let is_br = self.children[idx]
                 .get_styled_node()
                 .and_then(|s| s.node.tag_name())
                 .map_or(false, |t| t.eq_ignore_ascii_case("br"));
             if is_br {
-                Self::align_inline_row(&mut self.children, &row_indices, self.dimensions.content.x, avail_child_w, cur_x, &text_align);
-                row_indices.clear();
+                lines_to_align.push((core::mem::take(&mut row_indices), cur_x));
                 cur_x = self.dimensions.content.x;
                 cur_y += max_row_h.max(16.0);
                 max_row_h = 0.0;
@@ -947,8 +947,7 @@ impl<'a> LayoutBox<'a> {
 
             let mb = self.children[idx].dimensions.margin_box();
             if !nowrap && cur_x + mb.width > container_right && cur_x > self.dimensions.content.x {
-                Self::align_inline_row(&mut self.children, &row_indices, self.dimensions.content.x, avail_child_w, cur_x, &text_align);
-                row_indices.clear();
+                lines_to_align.push((core::mem::take(&mut row_indices), cur_x));
                 let prev_x = cur_x;
                 let prev_y = cur_y;
                 cur_x = self.dimensions.content.x;
@@ -964,7 +963,14 @@ impl<'a> LayoutBox<'a> {
             cur_x += mb.width;
             max_w = max_w.max(cur_x - self.dimensions.content.x);
         }
-        Self::align_inline_row(&mut self.children, &row_indices, self.dimensions.content.x, avail_child_w, cur_x, &text_align);
+        if !row_indices.is_empty() {
+            lines_to_align.push((row_indices, cur_x));
+        }
+
+        let align_w = if explicit_width > 0.0 { explicit_width } else { max_w };
+        for (line_idxs, end_x) in &lines_to_align {
+            Self::align_inline_row(&mut self.children, line_idxs, self.dimensions.content.x, align_w, *end_x, &text_align);
+        }
 
         if explicit_width > 0.0 {
             self.dimensions.content.width = explicit_width;

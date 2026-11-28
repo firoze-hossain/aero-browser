@@ -251,31 +251,47 @@ pub fn render_chrome_full(
     let lock_col = if is_secure { Color::rgb(74, 222, 128) } else { Color::rgb(251, 146, 60) };
     draw_lock_icon(surface, surface_w, surface_h, omni_x + 10, omni_y + 8, lock_col);
 
-    // Omnibox Display Text + Selection Highlight + Cursor
+    // Omnibox Display Text + Selection Highlight + Cursor (measured via proportional TTF widths)
     let url_display = if omnibox_focused {
         omnibox_text
     } else {
         &active_tab.url
     };
-    let max_omni_chars = ((omni_w - 64) / 8).max(8) as usize;
-    let total_chars = url_display.chars().count();
-    let scroll_chars = if omnibox_focused && omnibox_cursor > max_omni_chars {
-        omnibox_cursor - max_omni_chars
-    } else {
-        0
-    };
-    let visible_text: String = url_display.chars().skip(scroll_chars).take(max_omni_chars).collect();
+    let max_omni_px = (omni_w - 64).max(80) as f32;
+    let chars: Vec<char> = url_display.chars().collect();
+    let clamped_cursor = omnibox_cursor.min(chars.len());
+    let mut scroll_chars = 0usize;
+    if omnibox_focused && clamped_cursor > 0 {
+        while scroll_chars < clamped_cursor {
+            let sub: String = chars[scroll_chars..clamped_cursor].iter().collect();
+            if aero_engine::font::measure_text(&sub, 13.0).0 <= max_omni_px {
+                break;
+            }
+            scroll_chars += 1;
+        }
+    }
+    let mut end_chars = scroll_chars;
+    while end_chars < chars.len() {
+        let candidate: String = chars[scroll_chars..=end_chars].iter().collect();
+        if aero_engine::font::measure_text(&candidate, 13.0).0 > max_omni_px {
+            break;
+        }
+        end_chars += 1;
+    }
+    let visible_text: String = chars[scroll_chars..end_chars].iter().collect();
 
     if omnibox_focused && omnibox_select_all && !visible_text.is_empty() {
-        let sel_w = (visible_text.chars().count() as i32 * 8).min(omni_w - 60);
+        let sel_w = (aero_engine::font::measure_text(&visible_text, 13.0).0.round() as i32).clamp(2, omni_w - 60);
         fill_rect(surface, surface_w, surface_h, omni_x + 29, omni_y + 6, sel_w + 2, 18, Color::rgb(51, 90, 150));
     }
 
     render_text(surface, surface_w, surface_h, omni_x + 30, omni_y + 8, &visible_text, Color::TEXT_MAIN, 13.0, false);
 
     if omnibox_focused {
-        let vis_cursor = omnibox_cursor.saturating_sub(scroll_chars).min(max_omni_chars);
-        let cursor_x = omni_x + 30 + (vis_cursor * 8) as i32;
+        let vis_end = clamped_cursor.min(end_chars).max(scroll_chars);
+        let before_cursor: String = chars[scroll_chars..vis_end].iter().collect();
+        let caret_offset = aero_engine::font::measure_text(&before_cursor, 13.0).0.round() as i32;
+        let cursor_x = omni_x + 30 + caret_offset.clamp(0, (omni_w - 58).max(4));
         fill_rect(surface, surface_w, surface_h, cursor_x, omni_y + 7, 2, 16, Color::BRAVE_ORANGE);
     }
 

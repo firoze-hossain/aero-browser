@@ -1078,7 +1078,7 @@ body {{ background-color: #0b0f19; color: #f1f5f9; padding: 40px 20px; font-fami
 h1 {{ color: #ef4444; font-size: 24px; margin-bottom: 12px; }}
 p {{ color: #94a3b8; font-size: 14px; line-height: 1.5; }}
 .url-tag {{ background-color: #0f172a; padding: 4px 10px; border-radius: 4px; color: #38bdf8; font-family: monospace; }}
-.btn {{ background-color: #3b82f6; color: #fff; padding: 8px 18px; border-radius: 6px; display: inline-block; margin-top: 16px; font-weight: bold; }}
+.btn {{ background-color: #3b82f6; color: #fff; padding: 9px 22px; border-radius: 6px; display: inline-block; margin-top: 16px; font-weight: bold; text-decoration: none; }}
 </style>
 </head>
 <body>
@@ -1087,11 +1087,11 @@ p {{ color: #94a3b8; font-size: 14px; line-height: 1.5; }}
     <p>Aero Browser could not establish a connection to <span class=\"url-tag\">{}</span>.</p>
     <p>{}</p>
     <p>The server may be temporarily unavailable, or your computer's internet connection may be offline.</p>
-    <div class=\"btn\">Try Again</div>
+    <a href=\"{}\" class=\"btn\">Try Again</a>
 </div>
 </body>
 </html>",
-            url, error
+            url, error, url
         )
     }
 

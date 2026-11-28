@@ -127,9 +127,16 @@ pub struct AeroBrowser {
     pub search_cursor_visible: bool,
     pub video_playing: bool,
     pub playback_sec: u32,
+    pub playback_total_sec: u32,
     pub playback_frame: usize,
     pub is_subscribed: bool,
     pub likes: u32,
+    pub video_quality: String,
+    pub available_qualities: Vec<String>,
+    pub quality_menu_open: bool,
+    pub video_fullscreen: bool,
+    pub desc_expanded: bool,
+    pub video_muted: bool,
     pub vortex: VortexOverlayState,
     pub pending_window_action: Option<WindowAction>,
     pub is_maximized: bool,
@@ -138,6 +145,12 @@ pub struct AeroBrowser {
     pub yt_search_history: Vec<String>,
     #[cfg(feature = "std")]
     pub live_stream_frame: Option<std::sync::Arc<std::sync::Mutex<Option<Vec<u32>>>>>,
+    #[cfg(feature = "std")]
+    pub live_stream_dims: Option<std::sync::Arc<std::sync::Mutex<(usize, usize)>>>,
+    #[cfg(feature = "std")]
+    pub live_stream_qualities: Option<std::sync::Arc<std::sync::Mutex<Vec<String>>>>,
+    #[cfg(feature = "std")]
+    pub live_stream_paused: Option<std::sync::Arc<std::sync::atomic::AtomicBool>>,
     #[cfg(feature = "std")]
     pub live_stream_stop: Option<std::sync::Arc<std::sync::atomic::AtomicBool>>,
 }
@@ -172,10 +185,22 @@ impl AeroBrowser {
             page_search_query: String::new(),
             search_cursor_visible: true,
             video_playing: true,
-            playback_sec: 134,
+            playback_sec: 0,
+            playback_total_sec: 240,
             playback_frame: 0,
             is_subscribed: false,
             likes: 4300,
+            video_quality: "720p".to_owned(),
+            available_qualities: vec![
+                "1080p".to_owned(),
+                "720p".to_owned(),
+                "480p".to_owned(),
+                "360p".to_owned(),
+            ],
+            quality_menu_open: false,
+            video_fullscreen: false,
+            desc_expanded: false,
+            video_muted: false,
             vortex: VortexOverlayState::new(),
             pending_window_action: None,
             is_maximized: false,
@@ -189,6 +214,12 @@ impl AeroBrowser {
             #[cfg(feature = "std")]
             live_stream_frame: None,
             #[cfg(feature = "std")]
+            live_stream_dims: None,
+            #[cfg(feature = "std")]
+            live_stream_qualities: None,
+            #[cfg(feature = "std")]
+            live_stream_paused: None,
+            #[cfg(feature = "std")]
             live_stream_stop: None,
         }
     }
@@ -199,7 +230,7 @@ impl AeroBrowser {
         if active_url.contains("youtube.com") || active_url.contains("youtube") {
             #[cfg(feature = "std")]
             {
-                let (title, html) = Tab::build_youtube_page_html_with_history(
+                let (title, html) = Tab::build_youtube_page_html_with_watch_opts(
                     &active_url,
                     &self.page_search_query,
                     self.page_input_focused,
@@ -210,7 +241,14 @@ impl AeroBrowser {
                     self.playback_sec,
                     self.playback_frame,
                     &self.yt_search_history,
+                    &self.video_quality,
+                    self.video_muted,
+                    self.desc_expanded,
                 );
+                if let Some(vid) = active_url.split("v=").nth(1).and_then(|s| s.split('&').next()) {
+                    let v = Tab::get_video_by_id(vid);
+                    self.playback_total_sec = Tab::parse_duration_to_sec(&v.duration).max(1);
+                }
                 let tab = self.tab_mgr.active_tab_mut();
                 tab.title = title;
                 tab.html_source = html;
@@ -246,12 +284,28 @@ impl AeroBrowser {
 
         self.playback_frame = self.playback_frame.wrapping_add(1);
         let mut changed = vortex_dirty;
+        let mut need_html_refresh = false;
+
+        #[cfg(feature = "std")]
+        if let Some(ref paused) = self.live_stream_paused {
+            paused.store(!self.video_playing, std::sync::atomic::Ordering::Relaxed);
+        }
+        #[cfg(feature = "std")]
+        if let Some(ref q_arc) = self.live_stream_qualities {
+            if let Ok(mut q_guard) = q_arc.try_lock() {
+                if !q_guard.is_empty() && *q_guard != self.available_qualities {
+                    self.available_qualities = q_guard.clone();
+                    q_guard.clear();
+                    changed = true;
+                }
+            }
+        }
 
         let is_watch = active_url.contains("watch?v=") || active_url.contains("/watch");
         if is_watch && self.video_playing {
-            // Advance seconds: every 10 frames (~1 sec when ticking at 100ms)
-            if self.playback_frame % 10 == 0 {
+            if self.playback_frame % 10 == 0 && self.playback_sec < self.playback_total_sec {
                 self.playback_sec = self.playback_sec.saturating_add(1);
+                need_html_refresh = true;
             }
             changed = true;
         }
@@ -261,10 +315,11 @@ impl AeroBrowser {
             if new_cursor != self.search_cursor_visible {
                 self.search_cursor_visible = new_cursor;
                 changed = true;
+                need_html_refresh = true;
             }
         }
 
-        if changed {
+        if need_html_refresh {
             self.refresh_current_page();
         }
         changed
@@ -507,13 +562,16 @@ impl AeroBrowser {
         self.tab_mgr.navigate_active(&target_url, &self.shields.stats);
         self.omnibox_text = self.tab_mgr.active_tab().url.clone();
         self.cached_dom = None;
+        self.quality_menu_open = false;
         if target_url.contains("watch?v=") || target_url.contains("/watch") {
             self.video_playing = true;
             self.playback_sec = 0;
             self.playback_frame = 0;
+            self.desc_expanded = false;
             #[cfg(feature = "std")]
             self.start_live_video_stream(&target_url);
         } else {
+            self.video_fullscreen = false;
             #[cfg(feature = "std")]
             self.stop_live_video_stream();
         }
@@ -1130,10 +1188,12 @@ impl AeroBrowser {
                     }
                 }
 
-                // Floating Vortex IDM Video Badge & Quality Dropdown (must intercept before play/pause click)
+                // Floating Vortex IDM Video Badge & Quality Dropdown (hidden during Fullscreen and docked above Up Next at scroll top)
                 let geo = self.layout_geometry(width, height);
                 let page_title = self.active_tab().title.clone();
-                if self.vortex.handle_click(x, y, &geo, &active_url, &page_title) {
+                let show_floating_vortex = !(self.video_fullscreen && active_url.contains("watch?v="))
+                    && (self.active_tab().scroll_y < 40.0 || self.vortex.dropdown_open);
+                if show_floating_vortex && self.vortex.handle_click(x, y, &geo, &active_url, &page_title) {
                     return true;
                 }
 
@@ -1216,28 +1276,149 @@ impl AeroBrowser {
                         }
                     }
 
-                    // 3. Main Content Views (vx > 200)
+                    // 3. Main Content Views
                     // 3A. Watch Page: watch?v=...
                     if active_url.contains("watch?v=") || active_url.contains("/watch") {
-                        if vx >= 200 && vx <= 720 {
-                            // Cinema player screen / controls (vy: 55..450)
-                            if vy >= 55 && vy <= 450 {
+                        let scroll_i = self.active_tab().scroll_y as i32;
+                        let vp_w = geo.vp_w as i32;
+                        let vp_h = geo.vp_h as i32;
+                        let (px, stage_y, pw, stage_h) = if self.video_fullscreen {
+                            (0, 0, vp_w, (vp_h - 52).max(160))
+                        } else {
+                            (24, 69 - scroll_i, (vp_w - 410).max(320), 410)
+                        };
+                        let ctrl_y = stage_y + stage_h + 6;
+                        let ctrl_h = 44;
+
+                        // Quality popup selector hit-test
+                        if self.quality_menu_open {
+                            let q_count = self.available_qualities.len().clamp(1, 6) as i32;
+                            let qm_w = 152;
+                            let qm_h = 26 + q_count * 26 + 8;
+                            let qm_x = (px + pw - qm_w - 92).max(px + 12);
+                            let qm_y = (ctrl_y - qm_h - 6).max(8);
+                            if vx >= qm_x && vx <= qm_x + qm_w && vy >= qm_y && vy <= qm_y + qm_h {
+                                let row = vy - (qm_y + 26);
+                                if row >= 0 {
+                                    let idx = (row / 26) as usize;
+                                    if let Some(q) = self.available_qualities.get(idx).cloned() {
+                                        self.video_quality = q;
+                                        self.quality_menu_open = false;
+                                        self.refresh_current_page();
+                                        #[cfg(feature = "std")]
+                                        self.start_live_video_stream(&active_url);
+                                        return true;
+                                    }
+                                }
+                                return true;
+                            }
+                            self.quality_menu_open = false;
+                            return true;
+                        }
+
+                        // Fullscreen interactive controls & timeline
+                        if self.video_fullscreen {
+                            if vy >= stage_y && vy < stage_y + stage_h {
+                                self.video_playing = !self.video_playing;
+                                return true;
+                            }
+                            if vy >= stage_y + stage_h - 4 && vy <= stage_y + stage_h + 8 {
+                                let ratio = ((vx - px) as f32 / pw.max(1) as f32).clamp(0.0, 1.0);
+                                self.playback_sec = (ratio * self.playback_total_sec.max(1) as f32) as u32;
+                                return true;
+                            }
+                            if vy >= stage_y + stage_h + 8 && vy <= vp_h {
+                                if vx < px + 88 {
+                                    self.video_playing = !self.video_playing;
+                                } else if vx < px + 120 {
+                                    self.playback_sec = 0;
+                                } else if vx < px + 154 {
+                                    // Next Up Next video
+                                    let next_url = self.cached_display_list.as_ref().and_then(|dl| {
+                                        dl.hit_regions.iter().find_map(|hr| match &hr.action {
+                                            aero_engine::render::HitAction::Link(u) if u.contains("watch?v=") => Some(u.clone()),
+                                            _ => None,
+                                        })
+                                    });
+                                    if let Some(nu) = next_url {
+                                        self.navigate(&nu);
+                                    }
+                                } else if vx < px + 230 {
+                                    self.video_muted = !self.video_muted;
+                                    #[cfg(feature = "std")]
+                                    self.start_live_video_stream(&active_url);
+                                } else if vx >= px + pw - 120 {
+                                    self.video_fullscreen = false;
+                                    self.quality_menu_open = false;
+                                    self.refresh_current_page();
+                                    #[cfg(feature = "std")]
+                                    self.start_live_video_stream(&active_url);
+                                } else if vx >= px + pw - 230 {
+                                    self.quality_menu_open = !self.quality_menu_open;
+                                }
+                                return true;
+                            }
+                            return true;
+                        }
+
+                        // Normal Watch Page: Stage, Timeline, Control Bar, Actions, Description, Up Next
+                        if vx >= px && vx <= px + pw {
+                            // 1) Timeline scrubber bar
+                            if vy >= stage_y + stage_h - 3 && vy <= stage_y + stage_h + 8 {
+                                let ratio = ((vx - px) as f32 / pw.max(1) as f32).clamp(0.0, 1.0);
+                                self.playback_sec = (ratio * self.playback_total_sec.max(1) as f32) as u32;
+                                return true;
+                            }
+                            // 2) Cinema Video Stage click -> Play/Pause
+                            if vy >= stage_y && vy < stage_y + stage_h - 3 {
                                 self.video_playing = !self.video_playing;
                                 self.refresh_current_page();
                                 return true;
-                            } else if vy >= 450 && vy <= 540 {
-                                if vx >= 280 && vx <= 430 {
-                                    // Subscribe pill toggle
+                            }
+                            // 3) Control bar (Play, Prev, Next, Mute, CC, Quality, Fullscreen)
+                            if vy > stage_y + stage_h + 8 && vy <= ctrl_y + ctrl_h {
+                                if vx < px + 86 {
+                                    self.video_playing = !self.video_playing;
+                                    self.refresh_current_page();
+                                } else if vx < px + 116 {
+                                    self.playback_sec = 0;
+                                    self.refresh_current_page();
+                                } else if vx < px + 148 {
+                                    let dom = self.cached_dom.get_or_insert_with(|| {
+                                        HtmlParser::parse(&self.tab_mgr.active_tab().html_source)
+                                    });
+                                    if let Some(next_href) = dom.get_elements_by_tag_name("a").into_iter().filter_map(|a| a.element_data()?.href().map(|s| s.to_owned())).find(|h| h.contains("watch?v=")) {
+                                        self.navigate(&next_href);
+                                    }
+                                } else if vx < px + 228 {
+                                    self.video_muted = !self.video_muted;
+                                    self.refresh_current_page();
+                                    #[cfg(feature = "std")]
+                                    self.start_live_video_stream(&active_url);
+                                } else if vx >= px + pw - 108 {
+                                    self.video_fullscreen = true;
+                                    self.quality_menu_open = false;
+                                    #[cfg(feature = "std")]
+                                    self.start_live_video_stream(&active_url);
+                                } else if vx >= px + pw - 210 {
+                                    self.quality_menu_open = !self.quality_menu_open;
+                                }
+                                return true;
+                            }
+                            // 4) Channel & Action pills row below title
+                            if vy >= ctrl_y + ctrl_h + 36 && vy <= ctrl_y + ctrl_h + 112 {
+                                if vx >= px + 170 && vx <= px + 340 {
                                     self.is_subscribed = !self.is_subscribed;
                                     self.refresh_current_page();
                                     return true;
-                                } else if vx >= 430 && vx <= 530 {
-                                    // Like button
+                                } else if vx >= px + pw - 290 && vx < px + pw - 195 {
                                     self.likes = self.likes.saturating_add(1);
                                     self.refresh_current_page();
                                     return true;
-                                } else if vx >= 575 && vx <= 695 {
-                                    // In-page "Download" action pill opens the Vortex IDM selector
+                                } else if vx >= px + pw - 195 && vx < px + pw - 110 {
+                                    self.clipboard_text = active_url.clone();
+                                    return true;
+                                } else if vx >= px + pw - 110 {
                                     self.vortex.dropdown_open = !self.vortex.dropdown_open;
                                     if self.vortex.dropdown_open {
                                         self.vortex.request_preview(&active_url);
@@ -1245,8 +1426,23 @@ impl AeroBrowser {
                                     return true;
                                 }
                             }
-                        } else if vx >= 720 && vy >= 80 {
-                            // Up Next related column (dynamic DOM links)
+                            // 5) Expand / Collapse Video Description box
+                            if vy >= ctrl_y + ctrl_h + 114 {
+                                self.desc_expanded = !self.desc_expanded;
+                                self.refresh_current_page();
+                                return true;
+                            }
+                        } else if vx > px + pw + 12 && vy >= 80 {
+                            // Up Next related column (prefer exact DisplayList HitAction, fallback by row index)
+                            if let Some(aero_engine::render::HitAction::Link(href)) = self
+                                .cached_display_list
+                                .as_ref()
+                                .and_then(|dl| dl.hit_test_action(x as f32, vy as f32 + self.active_tab().scroll_y))
+                                .cloned()
+                            {
+                                self.navigate(&href);
+                                return true;
+                            }
                             let links: Vec<String> = {
                                 let dom = self.cached_dom.get_or_insert_with(|| {
                                     HtmlParser::parse(&self.tab_mgr.active_tab().html_source)
@@ -1257,7 +1453,7 @@ impl AeroBrowser {
                                     .filter(|h| h.contains("watch?v="))
                                     .collect()
                             };
-                            let rel_idx = ((vy - 80) / 94) as usize;
+                            let rel_idx = ((vy + scroll_i - 108).max(0) / 98) as usize;
                             if let Some(target_url) = links.get(rel_idx) {
                                 let target = target_url.clone();
                                 self.navigate(&target);
@@ -1678,8 +1874,18 @@ impl AeroBrowser {
                 }
             }
         } else {
-            // Escape dismisses any open menu, submenu, dropdown, or shields flyout
+            let is_watch = self.active_tab().url.contains("watch?v=") || self.active_tab().url.contains("/watch");
+            // Escape dismisses any open menu, submenu, dropdown, shields flyout, quality menu, or fullscreen video
             if key_code == 27 {
+                if self.quality_menu_open {
+                    self.quality_menu_open = false;
+                    return true;
+                }
+                if self.video_fullscreen {
+                    self.video_fullscreen = false;
+                    self.refresh_current_page();
+                    return true;
+                }
                 if self.show_more_tools_submenu {
                     self.show_more_tools_submenu = false;
                     return true;
@@ -1694,6 +1900,31 @@ impl AeroBrowser {
                 }
                 if self.show_shields_flyout {
                     self.show_shields_flyout = false;
+                    return true;
+                }
+            }
+
+            if is_watch {
+                if ch == 'f' || ch == 'F' {
+                    self.video_fullscreen = !self.video_fullscreen;
+                    self.quality_menu_open = false;
+                    let u = self.active_tab().url.clone();
+                    self.refresh_current_page();
+                    #[cfg(feature = "std")]
+                    self.start_live_video_stream(&u);
+                    return true;
+                }
+                if ch == 'm' || ch == 'M' {
+                    self.video_muted = !self.video_muted;
+                    let u = self.active_tab().url.clone();
+                    self.refresh_current_page();
+                    #[cfg(feature = "std")]
+                    self.start_live_video_stream(&u);
+                    return true;
+                }
+                if key_code == b' ' {
+                    self.video_playing = !self.video_playing;
+                    self.refresh_current_page();
                     return true;
                 }
             }
@@ -1831,38 +2062,14 @@ impl AeroBrowser {
                     let is_watch = cur_url.contains("watch?v=");
                     self.tab_mgr.active_tab_mut().max_scroll = (content_height - geo.vp_h as f32).max(0.0);
 
-                    // Composite live decoded video stream frames onto the cinema stage if active
-                    #[cfg(feature = "std")]
-                    if self.video_playing && is_watch {
-                        if let Some(ref frame_arc) = self.live_stream_frame {
-                            if let Ok(guard) = frame_arc.lock() {
-                                if let Some(ref frame_px) = *guard {
-                                    let fw = 680usize;
-                                    let fh = 356usize;
-                                    let dx = 25usize;
-                                    let raw_y = 62i32 - cur_scroll_y as i32;
-                                    if frame_px.len() >= fw * fh {
-                                        for row in 0..fh {
-                                            let py_i = raw_y + row as i32;
-                                            if py_i < 0 {
-                                                continue;
-                                            }
-                                            let py = py_i as usize;
-                                            if py >= geo.vp_h {
-                                                break;
-                                            }
-                                            let dst_start = py * width + dx;
-                                            let src_start = row * fw;
-                                            let copy_w = fw.min(width.saturating_sub(dx));
-                                            if dst_start + copy_w <= vp_slice.len() {
-                                                vp_slice[dst_start..dst_start + copy_w]
-                                                    .copy_from_slice(&frame_px[src_start..src_start + copy_w]);
-                                            }
-                                        }
-                                    }
-                                }
-                            }
-                        }
+                    // Composite live decoded video stream frames + smooth interactive player HUD
+                    if is_watch {
+                        self.paint_watch_video_overlays(
+                            vp_slice,
+                            width,
+                            geo.vp_h,
+                            cur_scroll_y as i32,
+                        );
                     }
                 }
             } else {
@@ -1888,7 +2095,12 @@ impl AeroBrowser {
                     active_tab.scroll_y,
                 );
                 self.cached_display_list = Some(dl);
+                let scroll_y_val = active_tab.scroll_y;
+                let cur_u = active_tab.url.clone();
                 self.tab_mgr.active_tab_mut().max_scroll = (content_height - geo.vp_h as f32).max(0.0);
+                if cur_u.contains("watch?v=") || cur_u.contains("/watch") {
+                    self.paint_watch_video_overlays(&mut vp_buffer, geo.vp_w, geo.vp_h, scroll_y_val as i32);
+                }
 
                 // Blit row-by-row into surface
                 for row in 0..geo.vp_h {
@@ -2013,7 +2225,11 @@ impl AeroBrowser {
 
         self.vortex.poll();
         let active_url = self.active_tab().url.clone();
-        render_vortex_overlay(surface, width, height, &geo, &self.vortex, &active_url);
+        let show_vortex = !(self.video_fullscreen && active_url.contains("watch?v="))
+            && (self.active_tab().scroll_y < 40.0 || self.vortex.dropdown_open || self.vortex.status_text.is_some());
+        if show_vortex {
+            render_vortex_overlay(surface, width, height, &geo, &self.vortex, &active_url);
+        }
 
         // 6. Render Main Hamburger Toggle Menu if active (Image 3)
         if self.show_main_menu {
@@ -2046,6 +2262,142 @@ impl AeroBrowser {
         self.yt_search_history.truncate(8);
     }
 
+    /// Renders live video stream frames (scaled smoothly for both embedded Cinema and Fullscreen),
+    /// real-time progress scrubber + timer HUD, and popup Quality Selector without re-parsing HTML.
+    fn paint_watch_video_overlays(
+        &self,
+        vp_slice: &mut [u32],
+        vp_w: usize,
+        vp_h: usize,
+        scroll_i: i32,
+    ) {
+        let (px, stage_y, pw, stage_h) = if self.video_fullscreen {
+            (0i32, 0i32, vp_w as i32, (vp_h as i32 - 52).max(160))
+        } else {
+            (24i32, 69 - scroll_i, ((vp_w as i32) - 410).max(320), 410i32)
+        };
+
+        if self.video_fullscreen {
+            vp_slice.fill(0x00000000);
+        }
+
+        // 1. Blit live decoded stream frame if present (scaling smoothly with aspect fit)
+        #[cfg(feature = "std")]
+        if let Some(ref frame_arc) = self.live_stream_frame {
+            let (src_w, src_h) = self
+                .live_stream_dims
+                .as_ref()
+                .and_then(|d| d.lock().ok().map(|g| *g))
+                .unwrap_or((864, 410));
+            if let Ok(guard) = frame_arc.lock() {
+                if let Some(ref frame_px) = *guard {
+                    if src_w > 0 && src_h > 0 && frame_px.len() >= src_w * src_h {
+                        let dst_w = pw.max(1) as usize;
+                        let dst_h = stage_h.max(1) as usize;
+                        for dy in 0..dst_h {
+                            let py_i = stage_y + dy as i32;
+                            if py_i < 0 {
+                                continue;
+                            }
+                            let py = py_i as usize;
+                            if py >= vp_h {
+                                break;
+                            }
+                            let sy = (dy * src_h) / dst_h;
+                            let src_row = sy * src_w;
+                            let row_off = py * vp_w;
+                            if dst_w == src_w && px >= 0 {
+                                let dx0 = px as usize;
+                                let copy_w = dst_w.min(vp_w.saturating_sub(dx0));
+                                if row_off + dx0 + copy_w <= vp_slice.len() {
+                                    vp_slice[row_off + dx0..row_off + dx0 + copy_w]
+                                        .copy_from_slice(&frame_px[src_row..src_row + copy_w]);
+                                }
+                            } else {
+                                for dx in 0..dst_w {
+                                    let px_i = px + dx as i32;
+                                    if px_i < 0 {
+                                        continue;
+                                    }
+                                    let ux = px_i as usize;
+                                    if ux >= vp_w {
+                                        break;
+                                    }
+                                    let sx = (dx * src_w) / dst_w;
+                                    if row_off + ux < vp_slice.len() {
+                                        vp_slice[row_off + ux] = frame_px[src_row + sx];
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // 2. Live Progress Scrubber Bar (always crisp & in sync without DOM re-layout)
+        let bar_y = stage_y + stage_h;
+        let total = self.playback_total_sec.max(1);
+        let pct = (self.playback_sec.min(total) as f32 / total as f32).clamp(0.0, 1.0);
+        let fill_w = (pw as f32 * pct).round() as i32;
+        fill_rect(vp_slice, vp_w, vp_h, px, bar_y, pw, 5, Color::rgb(51, 51, 51));
+        if fill_w > 0 {
+            fill_rect(vp_slice, vp_w, vp_h, px, bar_y, fill_w, 5, Color::rgb(255, 0, 0));
+            let knob_x = (px + fill_w - 4).clamp(px, px + pw - 8);
+            fill_rounded_rect(vp_slice, vp_w, vp_h, knob_x, bar_y - 2, 8, 9, 4, Color::rgb(255, 0, 0));
+        }
+
+        // 3. Fullscreen Bottom Cinema Control Bar
+        if self.video_fullscreen {
+            let cy = bar_y + 5;
+            let ch = (vp_h as i32 - cy).max(40);
+            fill_rect(vp_slice, vp_w, vp_h, 0, cy, vp_w as i32, ch, Color::rgb(15, 15, 15));
+            let state_lbl = if self.video_playing { "Pause" } else { "Play" };
+            let time_lbl = format!(
+                "{:02}:{:02} / {:02}:{:02}",
+                self.playback_sec / 60,
+                self.playback_sec % 60,
+                total / 60,
+                total % 60
+            );
+            let vol_lbl = if self.video_muted { "Muted" } else { "Audio On" };
+            aero_engine::font::render_text(vp_slice, vp_w, vp_h, px + 18, cy + 14, state_lbl, Color::WHITE, 13.0, true);
+            aero_engine::font::render_text(vp_slice, vp_w, vp_h, px + 92, cy + 14, "|<", Color::WHITE, 13.0, true);
+            aero_engine::font::render_text(vp_slice, vp_w, vp_h, px + 124, cy + 14, ">|", Color::WHITE, 13.0, true);
+            aero_engine::font::render_text(vp_slice, vp_w, vp_h, px + 160, cy + 14, vol_lbl, Color::rgb(203, 213, 225), 12.5, false);
+            aero_engine::font::render_text(vp_slice, vp_w, vp_h, px + 245, cy + 14, &time_lbl, Color::rgb(226, 232, 240), 12.5, false);
+
+            let q_btn_x = px + pw - 220;
+            fill_rounded_rect(vp_slice, vp_w, vp_h, q_btn_x, cy + 9, 98, 26, 6, Color::rgb(39, 39, 42));
+            aero_engine::font::render_text(vp_slice, vp_w, vp_h, q_btn_x + 12, cy + 15, &format!("{} HD", self.video_quality), Color::WHITE, 12.0, true);
+
+            let ex_btn_x = px + pw - 112;
+            fill_rounded_rect(vp_slice, vp_w, vp_h, ex_btn_x, cy + 9, 96, 26, 6, Color::rgb(39, 39, 42));
+            aero_engine::font::render_text(vp_slice, vp_w, vp_h, ex_btn_x + 10, cy + 15, "Exit Full", Color::WHITE, 12.0, true);
+        }
+
+        // 4. Quality Selection Popup Menu
+        if self.quality_menu_open {
+            let count = self.available_qualities.len().clamp(1, 6) as i32;
+            let qm_w = 152;
+            let qm_h = 26 + count * 26 + 8;
+            let qm_x = (px + pw - qm_w - 92).max(px + 12);
+            let qm_y = (bar_y - qm_h - 4).max(8);
+            fill_rounded_rect(vp_slice, vp_w, vp_h, qm_x, qm_y, qm_w, qm_h, 8, Color::rgb(18, 24, 38));
+            draw_border(vp_slice, vp_w, vp_h, qm_x, qm_y, qm_w, qm_h, 1, 8, Color::rgb(71, 85, 105));
+            aero_engine::font::render_text(vp_slice, vp_w, vp_h, qm_x + 12, qm_y + 7, "Video Quality", Color::rgb(148, 163, 184), 11.5, true);
+            fill_rect(vp_slice, vp_w, vp_h, qm_x + 8, qm_y + 24, qm_w - 16, 1, Color::rgb(51, 65, 85));
+            for (i, q) in self.available_qualities.iter().take(6).enumerate() {
+                let ry = qm_y + 28 + (i as i32) * 26;
+                let active = *q == self.video_quality;
+                let row_bg = if active { Color::rgb(30, 58, 138) } else { Color::rgb(26, 34, 54) };
+                fill_rounded_rect(vp_slice, vp_w, vp_h, qm_x + 6, ry, qm_w - 12, 22, 5, row_bg);
+                let lbl = if active { format!("* {} HD", q) } else { format!("  {} HD", q) };
+                aero_engine::font::render_text(vp_slice, vp_w, vp_h, qm_x + 12, ry + 5, &lbl, Color::WHITE, 11.5, active);
+            }
+        }
+    }
+
     /// Stops any active background GStreamer video/audio stream pipeline.
     #[cfg(feature = "std")]
     pub fn stop_live_video_stream(&mut self) {
@@ -2053,10 +2405,13 @@ impl AeroBrowser {
             stop.store(true, std::sync::atomic::Ordering::Relaxed);
         }
         self.live_stream_stop = None;
+        self.live_stream_paused = None;
         self.live_stream_frame = None;
+        self.live_stream_dims = None;
+        self.live_stream_qualities = None;
     }
 
-    /// Starts non-blocking live video + audio streaming via `gst-launch-1.0` when a stream URL is resolved.
+    /// Starts non-blocking live VP9 WebM + Opus Range-chunked GStreamer playback at the selected quality/size.
     #[cfg(feature = "std")]
     pub fn start_live_video_stream(&mut self, watch_url: &str) {
         self.stop_live_video_stream();
@@ -2071,81 +2426,188 @@ impl AeroBrowser {
         if vid.len() != 11 {
             return;
         }
+        let target_w = if self.video_fullscreen { 1280usize } else { 864usize };
+        let target_h = if self.video_fullscreen { 668usize } else { 410usize };
+        let quality_pref = self.video_quality.clone();
+        let is_muted = self.video_muted;
+
         let frame_buf = std::sync::Arc::new(std::sync::Mutex::new(None));
+        let dims_buf = std::sync::Arc::new(std::sync::Mutex::new((target_w, target_h)));
+        let quals_buf = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+        let paused_flag = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(!self.video_playing));
         let stop_flag = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+
         self.live_stream_frame = Some(frame_buf.clone());
+        self.live_stream_dims = Some(dims_buf.clone());
+        self.live_stream_qualities = Some(quals_buf.clone());
+        self.live_stream_paused = Some(paused_flag.clone());
         self.live_stream_stop = Some(stop_flag.clone());
 
         std::thread::spawn(move || {
-            use std::io::Read;
+            use std::io::{Read, Write};
             use std::process::{Command, Stdio};
-            let Some((video_url, audio_url)) = Tab::fetch_youtube_av_streams(&vid) else {
+            use std::sync::atomic::Ordering::Relaxed;
+
+            let Some((video_url, audio_url, avail_quals, _chosen_q)) =
+                Tab::fetch_youtube_av_streams_with_quality(&vid, &quality_pref)
+            else {
                 return;
             };
-            if stop_flag.load(std::sync::atomic::Ordering::Relaxed) {
+            if let Ok(mut qg) = quals_buf.lock() {
+                *qg = avail_quals;
+            }
+            if stop_flag.load(Relaxed) {
                 return;
             }
-            let v_loc = format!("location={}", video_url);
-            let mut gst_args: Vec<String> = vec![
-                "-q".into(),
-                "souphttpsrc".into(),
-                v_loc,
-                "!".into(),
-                "decodebin".into(),
-                "!".into(),
-                "queue".into(),
-                "!".into(),
-                "videoconvert".into(),
-                "!".into(),
-                "videoscale".into(),
-                "!".into(),
-                "video/x-raw,format=BGRx,width=680,height=356".into(),
-                "!".into(),
-                "fdsink".into(),
-                "fd=1".into(),
-                "sync=true".into(),
-            ];
-            if let Some(au) = audio_url {
-                gst_args.extend([
-                    "souphttpsrc".into(),
-                    format!("location={}", au),
-                    "!".into(),
-                    "decodebin".into(),
-                    "!".into(),
-                    "queue".into(),
-                    "!".into(),
-                    "audioconvert".into(),
-                    "!".into(),
-                    "audioresample".into(),
-                    "!".into(),
-                    "autoaudiosink".into(),
-                ]);
-            }
-            let Ok(mut child) = Command::new("gst-launch-1.0")
-                .args(&gst_args)
+
+            let ua_ios = "com.google.ios.youtube/20.10.4 (iPhone16,2; U; CPU iOS 18_3_2 like Mac OS X)";
+            let spawn_range_feeder = |url: String, mut sink: std::process::ChildStdin, stop: std::sync::Arc<std::sync::atomic::AtomicBool>, paused: std::sync::Arc<std::sync::atomic::AtomicBool>| {
+                std::thread::spawn(move || {
+                    let chunk: u64 = 524_288;
+                    let mut off: u64 = 0;
+                    while !stop.load(Relaxed) {
+                        while paused.load(Relaxed) && !stop.load(Relaxed) {
+                            std::thread::sleep(std::time::Duration::from_millis(40));
+                        }
+                        if stop.load(Relaxed) {
+                            break;
+                        }
+                        let range_arg = format!("{}-{}", off, off + chunk - 1);
+                        let Ok(out) = Command::new("curl")
+                            .args(["-sL", "--http1.1", "-m", "8", "-A", ua_ios, "-r", &range_arg, &url])
+                            .output()
+                        else {
+                            break;
+                        };
+                        if !out.status.success() || out.stdout.is_empty() {
+                            break;
+                        }
+                        if sink.write_all(&out.stdout).is_err() {
+                            break;
+                        }
+                        let len = out.stdout.len() as u64;
+                        off += len;
+                        if len < chunk {
+                            break;
+                        }
+                    }
+                });
+            };
+
+            // Start Opus audio pipeline if unmuted
+            let mut audio_child = if !is_muted {
+                if let Some(au) = audio_url {
+                    let ac = Command::new("gst-launch-1.0")
+                        .args([
+                            "-q",
+                            "fdsrc",
+                            "fd=0",
+                            "!",
+                            "matroskademux",
+                            "!",
+                            "opusdec",
+                            "!",
+                            "audioconvert",
+                            "!",
+                            "audioresample",
+                            "!",
+                            "autoaudiosink",
+                        ])
+                        .stdin(Stdio::piped())
+                        .stdout(Stdio::null())
+                        .stderr(Stdio::null())
+                        .spawn()
+                        .ok();
+                    if let Some(mut child) = ac {
+                        if let Some(ain) = child.stdin.take() {
+                            spawn_range_feeder(au, ain, stop_flag.clone(), paused_flag.clone());
+                        }
+                        Some(child)
+                    } else {
+                        None
+                    }
+                } else {
+                    None
+                }
+            } else {
+                None
+            };
+
+            // Start VP9 WebM video pipeline
+            let caps = format!(
+                "video/x-raw,format=BGRx,width={},height={}",
+                target_w, target_h
+            );
+            let Ok(mut vchild) = Command::new("gst-launch-1.0")
+                .args([
+                    "-q",
+                    "fdsrc",
+                    "fd=0",
+                    "!",
+                    "matroskademux",
+                    "!",
+                    "vp9dec",
+                    "!",
+                    "videoconvert",
+                    "!",
+                    "videoscale",
+                    "!",
+                    &caps,
+                    "!",
+                    "fdsink",
+                    "fd=1",
+                ])
+                .stdin(Stdio::piped())
                 .stdout(Stdio::piped())
                 .stderr(Stdio::null())
                 .spawn()
             else {
+                if let Some(ref mut ac) = audio_child {
+                    let _ = ac.kill();
+                }
                 return;
             };
-            if let Some(mut stdout) = child.stdout.take() {
-                let frame_bytes = 680 * 356 * 4;
+
+            if let Some(vin) = vchild.stdin.take() {
+                spawn_range_feeder(video_url, vin, stop_flag.clone(), paused_flag.clone());
+            }
+
+            if let Some(mut stdout) = vchild.stdout.take() {
+                let frame_bytes = target_w * target_h * 4;
                 let mut raw = vec![0u8; frame_bytes];
-                while !stop_flag.load(std::sync::atomic::Ordering::Relaxed) {
+                let frame_dur = std::time::Duration::from_micros(41_666);
+                let mut next_tick = std::time::Instant::now();
+                while !stop_flag.load(Relaxed) {
+                    while paused_flag.load(Relaxed) && !stop_flag.load(Relaxed) {
+                        std::thread::sleep(std::time::Duration::from_millis(40));
+                        next_tick = std::time::Instant::now();
+                    }
+                    if stop_flag.load(Relaxed) {
+                        break;
+                    }
                     if stdout.read_exact(&mut raw).is_err() {
                         break;
                     }
-                    let mut px = Vec::with_capacity(680 * 356);
+                    let mut px = Vec::with_capacity(target_w * target_h);
                     for c in raw.chunks_exact(4) {
                         px.push(((c[2] as u32) << 16) | ((c[1] as u32) << 8) | (c[0] as u32));
                     }
                     if let Ok(mut guard) = frame_buf.lock() {
                         *guard = Some(px);
                     }
+                    next_tick += frame_dur;
+                    let now = std::time::Instant::now();
+                    if next_tick > now {
+                        std::thread::sleep(next_tick - now);
+                    } else if now.duration_since(next_tick) > std::time::Duration::from_millis(250) {
+                        next_tick = now;
+                    }
                 }
             }
-            let _ = child.kill();
+            let _ = vchild.kill();
+            if let Some(ref mut ac) = audio_child {
+                let _ = ac.kill();
+            }
         });
     }
 }
