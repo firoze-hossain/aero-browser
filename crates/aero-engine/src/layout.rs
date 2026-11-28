@@ -631,6 +631,19 @@ impl<'a> LayoutBox<'a> {
             self.dimensions.content.width = explicit_width;
         }
 
+        let avail_child_w = if explicit_width > 0.0 {
+            explicit_width
+        } else {
+            (containing_block.content.width
+                - self.dimensions.margin.left
+                - self.dimensions.margin.right
+                - self.dimensions.border.left
+                - self.dimensions.border.right
+                - self.dimensions.padding.left
+                - self.dimensions.padding.right)
+                .max(40.0)
+        };
+
         let has_block_children = self
             .children
             .iter()
@@ -642,6 +655,7 @@ impl<'a> LayoutBox<'a> {
                 let mut child_cb = self.dimensions;
                 child_cb.content.x = self.dimensions.content.x;
                 child_cb.content.y = cur_y;
+                child_cb.content.width = avail_child_w;
                 child.layout(child_cb);
 
                 let mb = child.dimensions.margin_box();
@@ -659,16 +673,13 @@ impl<'a> LayoutBox<'a> {
         let mut max_row_h: f32 = 20.0;
         let mut max_w: f32 = 0.0;
 
-        let container_right = if explicit_width > 0.0 {
-            self.dimensions.content.x + explicit_width
-        } else {
-            containing_block.content.x + containing_block.content.width
-        };
+        let container_right = self.dimensions.content.x + avail_child_w;
 
         for child in &mut self.children {
             let mut child_cb = self.dimensions;
             child_cb.content.x = cur_x;
             child_cb.content.y = cur_y;
+            child_cb.content.width = avail_child_w;
             child.layout(child_cb);
 
             let mb = child.dimensions.margin_box();

@@ -7,7 +7,7 @@
 
 #![allow(unused)]
 
-use aero_ui::{AeroBrowser, WindowAction};
+use aero_ui::{AeroBrowser, AeroCursor, WindowAction};
 use std::env;
 use std::num::NonZeroU32;
 use std::rc::Rc;
@@ -284,19 +284,23 @@ impl ApplicationHandler for AeroDesktopApp {
             }
             WindowEvent::CursorMoved { position, .. } => {
                 self.cursor_pos = (position.x, position.y);
-                let hover_changed = self.browser.handle_hover(
-                    position.x as i32,
-                    position.y as i32,
-                    self.width,
-                    self.height,
-                );
+                let px = position.x as i32;
+                let py = position.y as i32;
+                if let Some(ref win) = self.window {
+                    let cursor = match self.browser.cursor_icon_at(px, py, self.width, self.height) {
+                        AeroCursor::Default => winit::window::CursorIcon::Default,
+                        AeroCursor::Pointer => winit::window::CursorIcon::Pointer,
+                        AeroCursor::Text => winit::window::CursorIcon::Text,
+                        AeroCursor::ResizeEW => winit::window::CursorIcon::EwResize,
+                        AeroCursor::ResizeNS => winit::window::CursorIcon::NsResize,
+                        AeroCursor::ResizeNWSE => winit::window::CursorIcon::NwseResize,
+                        AeroCursor::ResizeNESW => winit::window::CursorIcon::NeswResize,
+                    };
+                    win.set_cursor(cursor);
+                }
+                let hover_changed = self.browser.handle_hover(px, py, self.width, self.height);
                 let drag_changed = if self.left_down {
-                    self.browser.handle_mouse_move(
-                        position.x as i32,
-                        position.y as i32,
-                        self.width,
-                        self.height,
-                    )
+                    self.browser.handle_mouse_move(px, py, self.width, self.height)
                 } else {
                     false
                 };
@@ -434,7 +438,7 @@ impl ApplicationHandler for AeroDesktopApp {
                         Key::Character(ref s) => {
                             for ch in s.chars() {
                                 if !ch.is_control() {
-                                    if self.browser.handle_key_with_mods(ch as u8, ch, false) {
+                                    if self.browser.handle_key_with_mods(0, ch, false) {
                                         changed = true;
                                     }
                                 }

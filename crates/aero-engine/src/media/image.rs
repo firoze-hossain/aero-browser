@@ -182,10 +182,12 @@ impl ImageSurface {
         })
     }
 
-    /// Auto-detects image format (PNG, BMP, PPM) and decodes into `ImageSurface`.
+    /// Auto-detects image format (PNG, JPEG, BMP, PPM) and decodes into `ImageSurface`.
     pub fn decode_auto(data: &[u8]) -> Option<Self> {
         if data.starts_with(b"\x89PNG\r\n\x1a\n") {
             Self::decode_png(data)
+        } else if data.len() >= 3 && data[0] == 0xFF && data[1] == 0xD8 && data[2] == 0xFF {
+            Self::decode_jpeg(data)
         } else if data.starts_with(b"BM") {
             Self::decode_bmp(data)
         } else if data.starts_with(b"P6") {
@@ -193,6 +195,11 @@ impl ImageSurface {
         } else {
             None
         }
+    }
+
+    /// Pure-Rust, `no_std + alloc` baseline JPEG (SOF0) decoder for real web/YouTube thumbnails.
+    pub fn decode_jpeg(data: &[u8]) -> Option<Self> {
+        decode_jpeg_baseline(data)
     }
 
     /// Pure-Rust, `no_std + alloc` PNG decoder (RGB, RGBA, Grayscale, Indexed PLTE).
@@ -661,4 +668,406 @@ fn decode_huffman_block(
         }
     }
     Some(())
+}
+
+// --- Pure-Rust Baseline JPEG (SOF0) Decoder ---
+
+const ZIGZAG: [usize; 64] = [
+    0, 1, 8, 16, 9, 2, 3, 10, 17, 24, 32, 25, 18, 11, 4, 5, 12, 19, 26, 33, 40, 48, 41, 34, 27,
+    20, 13, 6, 7, 14, 21, 28, 35, 42, 49, 56, 57, 50, 43, 36, 29, 22, 15, 23, 30, 37, 44, 51, 58,
+    59, 52, 45, 38, 31, 39, 46, 53, 60, 61, 54, 47, 55, 62, 63,
+];
+
+#[derive(Clone, Default)]
+struct JpegHuff {
+    codes: Vec<(u16, u8, u8)>, // (code, len, sym)
+}
+
+impl JpegHuff {
+    fn from_dht(counts: &[u8; 16], syms: &[u8]) -> Self {
+        let mut codes = Vec::new();
+        let mut code = 0u16;
+        let mut idx = 0usize;
+        for bits in 1..=16u8 {
+            let cnt = counts[(bits - 1) as usize] as usize;
+            for _ in 0..cnt {
+                if idx < syms.len() {
+                    codes.push((code, bits, syms[idx]));
+                    idx += 1;
+                }
+                code += 1;
+            }
+            code <<= 1;
+        }
+        JpegHuff { codes }
+    }
+}
+
+struct JpegBitReader<'a> {
+    data: &'a [u8],
+    pos: usize,
+    bit_buf: u32,
+    bit_cnt: u8,
+}
+
+impl<'a> JpegBitReader<'a> {
+    fn new(data: &'a [u8], pos: usize) -> Self {
+        JpegBitReader {
+            data,
+            pos,
+            bit_buf: 0,
+            bit_cnt: 0,
+        }
+    }
+
+    fn fill(&mut self, need: u8) {
+        while self.bit_cnt < need {
+            let b = if self.pos < self.data.len() {
+                let v = self.data[self.pos];
+                self.pos += 1;
+                if v == 0xFF {
+                    if self.pos < self.data.len() && self.data[self.pos] == 0x00 {
+                        self.pos += 1; // byte stuffing
+                    } else if self.pos < self.data.len() && (0xD0..=0xD7).contains(&self.data[self.pos]) {
+                        self.pos += 1; // RSTn marker
+                        continue;
+                    }
+                }
+                v
+            } else {
+                0
+            };
+            self.bit_buf = (self.bit_buf << 8) | (b as u32);
+            self.bit_cnt += 8;
+        }
+    }
+
+    fn read_bits(&mut self, n: u8) -> u32 {
+        if n == 0 {
+            return 0;
+        }
+        self.fill(n);
+        self.bit_cnt -= n;
+        (self.bit_buf >> self.bit_cnt) & ((1u32 << n) - 1)
+    }
+
+    fn decode_huff(&mut self, table: &JpegHuff) -> Option<u8> {
+        let mut code = 0u16;
+        let mut ci = 0usize;
+        for len in 1..=16u8 {
+            code = (code << 1) | (self.read_bits(1) as u16);
+            while ci < table.codes.len() && table.codes[ci].1 == len {
+                if table.codes[ci].0 == code {
+                    return Some(table.codes[ci].2);
+                }
+                ci += 1;
+            }
+        }
+        None
+    }
+
+    fn receive_extend(&mut self, s: u8) -> i32 {
+        if s == 0 {
+            return 0;
+        }
+        let v = self.read_bits(s) as i32;
+        if v < (1 << (s - 1)) {
+            v + (-1 << s) + 1
+        } else {
+            v
+        }
+    }
+}
+
+#[derive(Clone, Copy, Default)]
+struct JpegComp {
+    id: u8,
+    h_samp: u8,
+    v_samp: u8,
+    qt_idx: usize,
+    dc_idx: usize,
+    ac_idx: usize,
+    dc_pred: i32,
+}
+
+fn decode_jpeg_baseline(data: &[u8]) -> Option<ImageSurface> {
+    if data.len() < 4 || data[0] != 0xFF || data[1] != 0xD8 {
+        return None;
+    }
+    let mut pos = 2usize;
+    let mut width = 0usize;
+    let mut height = 0usize;
+    let mut qtables = [[0i32; 64]; 4];
+    let mut dc_huff: [Option<JpegHuff>; 4] = [None, None, None, None];
+    let mut ac_huff: [Option<JpegHuff>; 4] = [None, None, None, None];
+    let mut comps: Vec<JpegComp> = Vec::new();
+    let mut restart_interval = 0usize;
+
+    while pos + 1 < data.len() {
+        if data[pos] != 0xFF {
+            pos += 1;
+            continue;
+        }
+        while pos < data.len() && data[pos] == 0xFF {
+            pos += 1;
+        }
+        if pos >= data.len() {
+            break;
+        }
+        let marker = data[pos];
+        pos += 1;
+        if marker == 0xD9 {
+            break; // EOI
+        }
+        if marker == 0x00 || (0xD0..=0xD8).contains(&marker) {
+            continue;
+        }
+        if pos + 2 > data.len() {
+            break;
+        }
+        let seg_len = u16::from_be_bytes([data[pos], data[pos + 1]]) as usize;
+        if seg_len < 2 || pos + seg_len > data.len() {
+            break;
+        }
+        let seg = &data[pos + 2..pos + seg_len];
+        pos += seg_len;
+
+        match marker {
+            0xDB => {
+                // DQT
+                let mut p = 0;
+                while p + 65 <= seg.len() {
+                    let info = seg[p];
+                    let prec = (info >> 4) & 0xF;
+                    let idx = (info & 0xF) as usize;
+                    p += 1;
+                    if prec == 0 && idx < 4 && p + 64 <= seg.len() {
+                        for k in 0..64 {
+                            qtables[idx][ZIGZAG[k]] = seg[p + k] as i32;
+                        }
+                        p += 64;
+                    } else {
+                        break;
+                    }
+                }
+            }
+            0xC0 => {
+                // SOF0 Baseline DCT
+                if seg.len() < 6 {
+                    return None;
+                }
+                height = u16::from_be_bytes([seg[1], seg[2]]) as usize;
+                width = u16::from_be_bytes([seg[3], seg[4]]) as usize;
+                let ncomp = seg[5] as usize;
+                comps.clear();
+                for i in 0..ncomp {
+                    if 6 + i * 3 + 3 > seg.len() {
+                        return None;
+                    }
+                    let id = seg[6 + i * 3];
+                    let samp = seg[6 + i * 3 + 1];
+                    let qt = seg[6 + i * 3 + 2] as usize;
+                    comps.push(JpegComp {
+                        id,
+                        h_samp: (samp >> 4).max(1),
+                        v_samp: (samp & 0xF).max(1),
+                        qt_idx: qt.min(3),
+                        ..Default::default()
+                    });
+                }
+            }
+            0xC4 => {
+                // DHT
+                let mut p = 0;
+                while p + 17 <= seg.len() {
+                    let info = seg[p];
+                    let class = (info >> 4) & 1;
+                    let idx = (info & 0xF) as usize;
+                    let mut counts = [0u8; 16];
+                    counts.copy_from_slice(&seg[p + 1..p + 17]);
+                    let total: usize = counts.iter().map(|&c| c as usize).sum();
+                    p += 17;
+                    if p + total > seg.len() || idx >= 4 {
+                        break;
+                    }
+                    let h = JpegHuff::from_dht(&counts, &seg[p..p + total]);
+                    if class == 0 {
+                        dc_huff[idx] = Some(h);
+                    } else {
+                        ac_huff[idx] = Some(h);
+                    }
+                    p += total;
+                }
+            }
+            0xDD => {
+                if seg.len() >= 2 {
+                    restart_interval = u16::from_be_bytes([seg[0], seg[1]]) as usize;
+                }
+            }
+            0xDA => {
+                // SOS
+                if seg.is_empty() || width == 0 || height == 0 || comps.is_empty() {
+                    return None;
+                }
+                let nscan = seg[0] as usize;
+                for i in 0..nscan {
+                    if 1 + i * 2 + 2 > seg.len() {
+                        break;
+                    }
+                    let cid = seg[1 + i * 2];
+                    let tbl = seg[1 + i * 2 + 1];
+                    if let Some(c) = comps.iter_mut().find(|c| c.id == cid) {
+                        c.dc_idx = ((tbl >> 4) & 3) as usize;
+                        c.ac_idx = (tbl & 3) as usize;
+                    }
+                }
+                break;
+            }
+            _ => {}
+        }
+    }
+
+    if width == 0 || height == 0 || comps.is_empty() {
+        return None;
+    }
+
+    let max_h = comps.iter().map(|c| c.h_samp as usize).max().unwrap_or(1);
+    let max_v = comps.iter().map(|c| c.v_samp as usize).max().unwrap_or(1);
+    let mcu_w = max_h * 8;
+    let mcu_h = max_v * 8;
+    let mcus_x = (width + mcu_w - 1) / mcu_w;
+    let mcus_y = (height + mcu_h - 1) / mcu_h;
+
+    let mut reader = JpegBitReader::new(data, pos);
+    let mut pixels = vec![0u32; width * height];
+    let mut mcu_count = 0usize;
+
+    for my in 0..mcus_y {
+        for mx in 0..mcus_x {
+            if restart_interval > 0 && mcu_count > 0 && mcu_count % restart_interval == 0 {
+                reader.bit_cnt = 0;
+                for c in &mut comps {
+                    c.dc_pred = 0;
+                }
+            }
+            mcu_count += 1;
+
+            let mut comp_blocks: Vec<Vec<[i32; 64]>> = Vec::with_capacity(comps.len());
+            for c_idx in 0..comps.len() {
+                let h_s = comps[c_idx].h_samp as usize;
+                let v_s = comps[c_idx].v_samp as usize;
+                let mut blocks = Vec::with_capacity(h_s * v_s);
+                for _ in 0..(h_s * v_s) {
+                    let mut coeffs = [0i32; 64];
+                    let dc_t = dc_huff[comps[c_idx].dc_idx].as_ref()?;
+                    let ac_t = ac_huff[comps[c_idx].ac_idx].as_ref()?;
+                    let s = reader.decode_huff(dc_t)?;
+                    let diff = reader.receive_extend(s);
+                    comps[c_idx].dc_pred += diff;
+                    coeffs[0] = comps[c_idx].dc_pred * qtables[comps[c_idx].qt_idx][0];
+
+                    let mut k = 1usize;
+                    while k < 64 {
+                        let rs = reader.decode_huff(ac_t)?;
+                        if rs == 0 {
+                            break;
+                        }
+                        let run = (rs >> 4) as usize;
+                        let sz = rs & 0xF;
+                        if rs == 0xF0 {
+                            k += 16;
+                            continue;
+                        }
+                        k += run;
+                        if k >= 64 {
+                            break;
+                        }
+                        let val = reader.receive_extend(sz);
+                        let zz = ZIGZAG[k];
+                        coeffs[zz] = val * qtables[comps[c_idx].qt_idx][zz];
+                        k += 1;
+                    }
+                    blocks.push(idct_8x8(&coeffs));
+                }
+                comp_blocks.push(blocks);
+            }
+
+            // Convert MCU YCbCr -> RGB
+            for py in 0..mcu_h {
+                let gy = my * mcu_h + py;
+                if gy >= height {
+                    continue;
+                }
+                for px in 0..mcu_w {
+                    let gx = mx * mcu_w + px;
+                    if gx >= width {
+                        continue;
+                    }
+                    let sample_comp = |ci: usize| -> i32 {
+                        let c = &comps[ci];
+                        let cx = (px * c.h_samp as usize) / max_h;
+                        let cy = (py * c.v_samp as usize) / max_v;
+                        let bx = cx / 8;
+                        let by = cy / 8;
+                        let blk = &comp_blocks[ci][by * (c.h_samp as usize) + bx];
+                        blk[(cy % 8) * 8 + (cx % 8)]
+                    };
+                    let y_val = sample_comp(0);
+                    let (r, g, b) = if comps.len() >= 3 {
+                        let cb = sample_comp(1) - 128;
+                        let cr = sample_comp(2) - 128;
+                        let r = (y_val + ((359 * cr) >> 8)).clamp(0, 255) as u8;
+                        let g = (y_val - ((88 * cb + 183 * cr) >> 8)).clamp(0, 255) as u8;
+                        let b = (y_val + ((454 * cb) >> 8)).clamp(0, 255) as u8;
+                        (r, g, b)
+                    } else {
+                        let l = y_val.clamp(0, 255) as u8;
+                        (l, l, l)
+                    };
+                    pixels[gy * width + gx] = Color::rgb(r, g, b).to_argb();
+                }
+            }
+        }
+    }
+
+    Some(ImageSurface {
+        width,
+        height,
+        pixels,
+    })
+}
+
+fn idct_8x8(coeffs: &[i32; 64]) -> [i32; 64] {
+    // Fixed-point 8x8 separable IDCT (scaled by 2^10)
+    const COS: [i32; 64] = [
+        1024, 1024, 1024, 1024, 1024, 1024, 1024, 1024,
+        1420, 1202, 804, 283, -283, -804, -1202, -1420,
+        1338, 554, -554, -1338, -1338, -554, 554, 1338,
+        1202, -283, -1420, -804, 804, 1420, 283, -1202,
+        1024, -1024, -1024, 1024, 1024, -1024, -1024, 1024,
+        804, -1420, 283, 1202, -1202, -283, 1420, -804,
+        554, -1338, 1338, -554, -554, 1338, -1338, 554,
+        283, -804, 1202, -1420, 1420, -1202, 804, -283,
+    ];
+    let mut tmp = [0i32; 64];
+    for row in 0..8 {
+        for x in 0..8 {
+            let mut sum = 0i64;
+            for u in 0..8 {
+                sum += (coeffs[row * 8 + u] as i64) * (COS[u * 8 + x] as i64);
+            }
+            tmp[row * 8 + x] = (sum >> 10) as i32;
+        }
+    }
+    let mut out = [0i32; 64];
+    for col in 0..8 {
+        for y in 0..8 {
+            let mut sum = 0i64;
+            for v in 0..8 {
+                sum += (tmp[v * 8 + col] as i64) * (COS[v * 8 + y] as i64);
+            }
+            out[y * 8 + col] = (((sum >> 13) + 128).clamp(0, 255)) as i32;
+        }
+    }
+    out
 }

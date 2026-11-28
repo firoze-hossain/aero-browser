@@ -36,6 +36,18 @@ use crate::shields_panel::render_shields_flyout;
 use crate::tab::{Tab, TabManager};
 use crate::vortex_bridge::{render_vortex_overlay, VortexOverlayState};
 
+/// Pointer cursor hint for smooth native OS cursor feedback.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum AeroCursor {
+    Default,
+    Pointer,
+    Text,
+    ResizeEW,
+    ResizeNS,
+    ResizeNWSE,
+    ResizeNESW,
+}
+
 /// Configurable web search engine (defaults to Google; switchable dynamically).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SearchEngine {
@@ -121,6 +133,11 @@ pub struct AeroBrowser {
     pub is_maximized: bool,
     pub hovered_chrome_target: ChromeClickTarget,
     pub search_engine: SearchEngine,
+    pub yt_search_history: Vec<String>,
+    #[cfg(feature = "std")]
+    pub live_stream_frame: Option<std::sync::Arc<std::sync::Mutex<Option<Vec<u32>>>>>,
+    #[cfg(feature = "std")]
+    pub live_stream_stop: Option<std::sync::Arc<std::sync::atomic::AtomicBool>>,
 }
 
 impl AeroBrowser {
@@ -160,6 +177,15 @@ impl AeroBrowser {
             is_maximized: false,
             hovered_chrome_target: ChromeClickTarget::None,
             search_engine: SearchEngine::Google,
+            yt_search_history: vec![
+                "rust osdev novaos".to_owned(),
+                "4k nature documentary".to_owned(),
+                "lofi hip hop radio".to_owned(),
+            ],
+            #[cfg(feature = "std")]
+            live_stream_frame: None,
+            #[cfg(feature = "std")]
+            live_stream_stop: None,
         }
     }
 
@@ -169,7 +195,7 @@ impl AeroBrowser {
         if active_url.contains("youtube.com") || active_url.contains("youtube") {
             #[cfg(feature = "std")]
             {
-                let (title, html) = Tab::build_youtube_page_html(
+                let (title, html) = Tab::build_youtube_page_html_with_history(
                     &active_url,
                     &self.page_search_query,
                     self.page_input_focused,
@@ -179,6 +205,7 @@ impl AeroBrowser {
                     self.likes,
                     self.playback_sec,
                     self.playback_frame,
+                    &self.yt_search_history,
                 );
                 let tab = self.tab_mgr.active_tab_mut();
                 tab.title = title;
@@ -477,8 +504,13 @@ impl AeroBrowser {
         self.cached_dom = None;
         if target_url.contains("watch?v=") || target_url.contains("/watch") {
             self.video_playing = true;
-            self.playback_sec = 134; // Start at realistic 02:14
+            self.playback_sec = 0;
             self.playback_frame = 0;
+            #[cfg(feature = "std")]
+            self.start_live_video_stream(&target_url);
+        } else {
+            #[cfg(feature = "std")]
+            self.stop_live_video_stream();
         }
         self.vortex.reset_for_url(&target_url);
         if VortexOverlayState::should_show_on_url(&target_url) {
@@ -519,6 +551,46 @@ impl AeroBrowser {
         self.page_input_focused = false;
         self.cached_dom = None;
         idx
+    }
+
+    /// Returns the appropriate native OS cursor icon for `(x, y)` (smooth Pointer/Text/Resize feedback).
+    pub fn cursor_icon_at(&self, x: i32, y: i32, width: usize, height: usize) -> AeroCursor {
+        let w = width as i32;
+        let h = height as i32;
+        let m = 6;
+        if (x <= m && y <= m) || (x >= w - m && y >= h - m) {
+            return AeroCursor::ResizeNWSE;
+        }
+        if (x >= w - m && y <= m) || (x <= m && y >= h - m) {
+            return AeroCursor::ResizeNESW;
+        }
+        if x <= m || x >= w - m {
+            return AeroCursor::ResizeEW;
+        }
+        if y <= m || y >= h - m {
+            return AeroCursor::ResizeNS;
+        }
+        match hit_test_chrome(x, y, width, &self.tab_mgr, &self.bookmarks) {
+            ChromeClickTarget::OmniboxFocus => return AeroCursor::Text,
+            ChromeClickTarget::None | ChromeClickTarget::WindowDrag => {}
+            _ => return AeroCursor::Pointer,
+        }
+        if y >= TOTAL_CHROME_HEIGHT {
+            let vy = y - TOTAL_CHROME_HEIGHT;
+            let active_url = self.active_tab().url.as_str();
+            if active_url.contains("youtube.com") || active_url.contains("youtube") {
+                if vy <= 56 && x >= 240 && x <= 740 {
+                    return AeroCursor::Text;
+                }
+                if vy <= 56 && x > 740 && x <= 820 {
+                    return AeroCursor::Pointer;
+                }
+                if vy > 56 {
+                    return AeroCursor::Pointer;
+                }
+            }
+        }
+        AeroCursor::Default
     }
 
     /// Updates hover state for chrome buttons (window controls, etc.).
@@ -1157,22 +1229,22 @@ impl AeroBrowser {
                                     return true;
                                 }
                             }
-                        } else if vx >= 720 {
-                            // Up Next related column
-                            if vy >= 80 && vy <= 170 {
-                                self.navigate("https://www.youtube.com/watch?v=rel_hajj");
-                                return true;
-                            } else if vy > 170 && vy <= 260 {
-                                self.navigate("https://www.youtube.com/watch?v=rel_sirah");
-                                return true;
-                            } else if vy > 260 && vy <= 350 {
-                                self.navigate("https://www.youtube.com/watch?v=rel_marriage");
-                                return true;
-                            } else if vy > 350 && vy <= 440 {
-                                self.navigate("https://www.youtube.com/watch?v=rel_destroy");
-                                return true;
-                            } else if vy > 440 && vy <= 530 {
-                                self.navigate("https://www.youtube.com/watch?v=rel_humble");
+                        } else if vx >= 720 && vy >= 80 {
+                            // Up Next related column (dynamic DOM links)
+                            let links: Vec<String> = {
+                                let dom = self.cached_dom.get_or_insert_with(|| {
+                                    HtmlParser::parse(&self.tab_mgr.active_tab().html_source)
+                                });
+                                dom.get_elements_by_tag_name("a")
+                                    .into_iter()
+                                    .filter_map(|a| a.element_data()?.href().map(|s| s.to_owned()))
+                                    .filter(|h| h.contains("watch?v="))
+                                    .collect()
+                            };
+                            let rel_idx = ((vy - 80) / 94) as usize;
+                            if let Some(target_url) = links.get(rel_idx) {
+                                let target = target_url.clone();
+                                self.navigate(&target);
                                 return true;
                             }
                         }
@@ -1181,21 +1253,21 @@ impl AeroBrowser {
 
                     // 3B. Search Results Page: search_query=... or ?q=...
                     if active_url.contains("search_query=") || active_url.contains("?q=") {
-                        if vx >= 200 {
-                            if vy >= 55 && vy <= 200 {
-                                self.navigate("https://www.youtube.com/watch?v=bY1cozLiK14");
-                                return true;
-                            } else if vy > 200 && vy <= 350 {
-                                self.navigate("https://www.youtube.com/watch?v=4NlKj7Saogc");
-                                return true;
-                            } else if vy > 350 && vy <= 500 {
-                                self.navigate("https://www.youtube.com/watch?v=pagi23");
-                                return true;
-                            } else if vy > 500 && vy <= 650 {
-                                self.navigate("https://www.youtube.com/watch?v=LWzPB04DhCg");
-                                return true;
-                            } else if vy > 650 && vy <= 800 {
-                                self.navigate("https://www.youtube.com/watch?v=XsNGS_bxzwg");
+                        if vx >= 200 && vy >= 55 {
+                            let links: Vec<String> = {
+                                let dom = self.cached_dom.get_or_insert_with(|| {
+                                    HtmlParser::parse(&self.tab_mgr.active_tab().html_source)
+                                });
+                                dom.get_elements_by_tag_name("a")
+                                    .into_iter()
+                                    .filter_map(|a| a.element_data()?.href().map(|s| s.to_owned()))
+                                    .filter(|h| h.contains("watch?v="))
+                                    .collect()
+                            };
+                            let card_idx = ((vy - 55) / 204) as usize;
+                            if let Some(target_url) = links.get(card_idx).or_else(|| links.first()) {
+                                let target = target_url.clone();
+                                self.navigate(&target);
                                 return true;
                             }
                         }
@@ -1262,13 +1334,34 @@ impl AeroBrowser {
                         return false;
                     }
 
-                    // 3D. Clean Landing Page (Image 1 & 2)
+                    // 3D. Clean Landing Page & Interactive Search History Dropdown
                     if vx >= 200 {
-                        // Dropdown suggestion box (Image 2)
-                        if vy >= 55 && vy <= 180 && vx >= 240 && vx <= 760 {
-                            self.page_input_focused = false;
-                            self.navigate("https://www.youtube.com/results?search_query=naki+in+bangla");
-                            return true;
+                        // Interactive Search Dropdown when focused (History + Remove + Clear All + Live Predictions)
+                        if self.page_input_focused && vx >= 240 && vx <= 760 && vy >= 56 && vy <= 260 {
+                            let items = Tab::youtube_dropdown_items(&self.page_search_query, &self.yt_search_history);
+                            let rel_y = vy - 60;
+                            let row_idx = (rel_y / 32) as usize;
+                            if row_idx < items.len() {
+                                let (is_history, ref text) = items[row_idx];
+                                // Clicking 'x' on the right removes this specific search from history
+                                if is_history && vx >= 690 {
+                                    let target = text.clone();
+                                    self.yt_search_history.retain(|h| h != &target);
+                                    self.refresh_current_page();
+                                    return true;
+                                }
+                                let q = text.clone();
+                                self.page_search_query = q.clone();
+                                self.record_yt_search(&q);
+                                self.page_input_focused = false;
+                                self.navigate(&format!("https://www.youtube.com/results?search_query={}", q.replace(' ', "+")));
+                                return true;
+                            } else {
+                                // Footer row: "Clear all history"
+                                self.yt_search_history.clear();
+                                self.refresh_current_page();
+                                return true;
+                            }
                         }
 
                         // Welcome card / center search pill (Image 1)
@@ -1414,10 +1507,11 @@ impl AeroBrowser {
                 13 | 10 => {
                     self.page_input_focused = false;
                     let q = if self.page_search_query.trim().is_empty() {
-                        "rust programming"
+                        "rust programming".to_owned()
                     } else {
-                        self.page_search_query.trim()
+                        self.page_search_query.trim().to_owned()
                     };
+                    self.record_yt_search(&q);
                     let url = format!("https://www.youtube.com/results?search_query={}", q.replace(' ', "+"));
                     self.navigate(&url);
                     true
@@ -1479,7 +1573,7 @@ impl AeroBrowser {
                     }
                     true
                 }
-                46 => {
+                46 if ch == '\0' => {
                     // Delete forward
                     if self.omnibox_select_all {
                         self.omnibox_text.clear();
@@ -1495,7 +1589,7 @@ impl AeroBrowser {
                     }
                     true
                 }
-                37 => {
+                37 if ch == '\0' => {
                     // Left arrow
                     self.omnibox_select_all = false;
                     if self.omnibox_cursor > 0 {
@@ -1503,7 +1597,7 @@ impl AeroBrowser {
                     }
                     true
                 }
-                39 => {
+                39 if ch == '\0' => {
                     // Right arrow
                     self.omnibox_select_all = false;
                     let len = self.omnibox_text.chars().count();
@@ -1512,13 +1606,13 @@ impl AeroBrowser {
                     }
                     true
                 }
-                36 => {
+                36 if ch == '\0' => {
                     // Home
                     self.omnibox_select_all = false;
                     self.omnibox_cursor = 0;
                     true
                 }
-                35 => {
+                35 if ch == '\0' => {
                     // End
                     self.omnibox_select_all = false;
                     self.omnibox_cursor = self.omnibox_text.chars().count();
@@ -1640,15 +1734,48 @@ impl AeroBrowser {
                 let vp_len = geo.vp_h * width;
                 if surface.len() >= vp_offset + vp_len {
                     let vp_slice = &mut surface[vp_offset..vp_offset + vp_len];
-                    let active_tab = self.tab_mgr.active_tab();
-                    let (content_height, _) = render_html_to_surface(
-                        &active_tab.html_source,
-                        vp_slice,
-                        width,
-                        geo.vp_h,
-                        active_tab.scroll_y,
-                    );
+                    let (content_height, is_watch, cur_scroll_y) = {
+                        let active_tab = self.tab_mgr.active_tab();
+                        let (ch, _) = render_html_to_surface(
+                            &active_tab.html_source,
+                            vp_slice,
+                            width,
+                            geo.vp_h,
+                            active_tab.scroll_y,
+                        );
+                        (ch, active_tab.url.contains("watch?v="), active_tab.scroll_y)
+                    };
                     self.tab_mgr.active_tab_mut().max_scroll = (content_height - geo.vp_h as f32).max(0.0);
+
+                    // Composite live decoded video stream frames onto the cinema stage if active
+                    #[cfg(feature = "std")]
+                    if self.video_playing && is_watch {
+                        if let Some(ref frame_arc) = self.live_stream_frame {
+                            if let Ok(guard) = frame_arc.lock() {
+                                if let Some(ref frame_px) = *guard {
+                                    let fw = 680usize;
+                                    let fh = 356usize;
+                                    let dx = 25usize;
+                                    let dy = (62i32 - cur_scroll_y as i32).max(0) as usize;
+                                    if frame_px.len() >= fw * fh {
+                                        for row in 0..fh {
+                                            let py = dy + row;
+                                            if py >= geo.vp_h {
+                                                break;
+                                            }
+                                            let dst_start = py * width + dx;
+                                            let src_start = row * fw;
+                                            let copy_w = fw.min(width.saturating_sub(dx));
+                                            if dst_start + copy_w <= vp_slice.len() {
+                                                vp_slice[dst_start..dst_start + copy_w]
+                                                    .copy_from_slice(&frame_px[src_start..src_start + copy_w]);
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
                 }
             } else {
                 // Viewport has custom width/offset (Right or Left dock)
@@ -1805,4 +1932,88 @@ fn char_to_byte_idx(s: &str, char_idx: usize) -> usize {
         .nth(char_idx)
         .map(|(i, _)| i)
         .unwrap_or(s.len())
+}
+
+impl AeroBrowser {
+    /// Records a YouTube search query at the front of `yt_search_history` (deduplicated, max 8).
+    pub fn record_yt_search(&mut self, query: &str) {
+        let q = query.trim();
+        if q.is_empty() {
+            return;
+        }
+        self.yt_search_history.retain(|h| !h.eq_ignore_ascii_case(q));
+        self.yt_search_history.insert(0, q.to_owned());
+        self.yt_search_history.truncate(8);
+    }
+
+    /// Stops any active background GStreamer video/audio stream pipeline.
+    #[cfg(feature = "std")]
+    pub fn stop_live_video_stream(&mut self) {
+        if let Some(ref stop) = self.live_stream_stop {
+            stop.store(true, std::sync::atomic::Ordering::Relaxed);
+        }
+        self.live_stream_stop = None;
+        self.live_stream_frame = None;
+    }
+
+    /// Starts non-blocking live video + audio streaming via `gst-launch-1.0` when a stream URL is resolved.
+    #[cfg(feature = "std")]
+    pub fn start_live_video_stream(&mut self, watch_url: &str) {
+        self.stop_live_video_stream();
+        let vid = watch_url
+            .split("v=")
+            .nth(1)
+            .unwrap_or("")
+            .split('&')
+            .next()
+            .unwrap_or("")
+            .to_owned();
+        if vid.len() != 11 {
+            return;
+        }
+        let frame_buf = std::sync::Arc::new(std::sync::Mutex::new(None));
+        let stop_flag = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+        self.live_stream_frame = Some(frame_buf.clone());
+        self.live_stream_stop = Some(stop_flag.clone());
+
+        std::thread::spawn(move || {
+            use std::io::Read;
+            use std::process::{Command, Stdio};
+            let Some(stream_url) = Tab::fetch_youtube_stream_url(&vid) else {
+                return;
+            };
+            if stop_flag.load(std::sync::atomic::Ordering::Relaxed) {
+                return;
+            }
+            let pipeline = format!(
+                "souphttpsrc location=\"{}\" ! decodebin name=d d. ! queue ! videoconvert ! videoscale ! video/x-raw,format=BGRx,width=680,height=356 ! fdsink fd=1 d. ! queue ! audioconvert ! audioresample ! autoaudiosink",
+                stream_url
+            );
+            let Ok(mut child) = Command::new("gst-launch-1.0")
+                .args(["-q", &pipeline])
+                .stdout(Stdio::piped())
+                .stderr(Stdio::null())
+                .spawn()
+            else {
+                return;
+            };
+            if let Some(mut stdout) = child.stdout.take() {
+                let frame_bytes = 680 * 356 * 4;
+                let mut raw = vec![0u8; frame_bytes];
+                while !stop_flag.load(std::sync::atomic::Ordering::Relaxed) {
+                    if stdout.read_exact(&mut raw).is_err() {
+                        break;
+                    }
+                    let mut px = Vec::with_capacity(680 * 356);
+                    for c in raw.chunks_exact(4) {
+                        px.push(((c[2] as u32) << 16) | ((c[1] as u32) << 8) | (c[0] as u32));
+                    }
+                    if let Ok(mut guard) = frame_buf.lock() {
+                        *guard = Some(px);
+                    }
+                }
+            }
+            let _ = child.kill();
+        });
+    }
 }

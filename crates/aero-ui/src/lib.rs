@@ -20,7 +20,7 @@ pub mod tab;
 pub mod vortex_bridge;
 
 pub use bookmarks::{Bookmark, BookmarkManager};
-pub use browser::{AeroBrowser, LayoutGeometry, SearchEngine, WindowAction};
+pub use browser::{AeroBrowser, AeroCursor, LayoutGeometry, SearchEngine, WindowAction};
 pub use chrome::{
     hit_test_chrome, render_chrome, ChromeClickTarget, BOOKMARKS_HEIGHT, NAVBAR_HEIGHT,
     TAB_STRIP_HEIGHT, TOTAL_CHROME_HEIGHT,
@@ -178,6 +178,12 @@ mod tests {
         assert!(browser.omnibox_select_all);
         browser.handle_key_with_mods(8, '\x08', false);
         assert_eq!(browser.omnibox_text, "");
+
+        // Typing '.' (even with ASCII key_code 46) inserts '.' instead of triggering Delete
+        for c in "youtube.com".chars() {
+            browser.handle_key_with_mods(c as u8, c, false);
+        }
+        assert_eq!(browser.omnibox_text, "youtube.com");
     }
 
     #[test]
@@ -203,12 +209,29 @@ mod tests {
     }
 
     #[test]
+    fn test_youtube_search_history_remove_and_clear_all() {
+        let mut browser = AeroBrowser::new();
+        let initial_len = browser.yt_search_history.len();
+        browser.record_yt_search("aero engine rust");
+        assert_eq!(browser.yt_search_history[0], "aero engine rust");
+        assert_eq!(browser.yt_search_history.len(), initial_len + 1);
+
+        // Remove specific item
+        browser.yt_search_history.retain(|h| h != "aero engine rust");
+        assert_eq!(browser.yt_search_history.len(), initial_len);
+
+        // Clear all
+        browser.yt_search_history.clear();
+        assert!(browser.yt_search_history.is_empty());
+    }
+
+    #[test]
     fn test_youtube_video_streaming_and_playback_ticking() {
         let mut browser = AeroBrowser::new();
         browser.navigate("https://www.youtube.com/watch?v=bY1cozLiK14");
 
         assert!(browser.video_playing);
-        assert_eq!(browser.playback_sec, 134); // 02:14
+        assert_eq!(browser.playback_sec, 0);
         assert!(browser.is_animating());
 
         // Simulate 20 animation ticks (2 seconds)
@@ -216,8 +239,8 @@ mod tests {
             browser.tick_animation();
         }
 
-        assert_eq!(browser.playback_sec, 136); // 02:16
-        assert!(browser.active_tab().html_source.contains("02:16"));
+        assert_eq!(browser.playback_sec, 2); // 00:02
+        assert!(browser.active_tab().html_source.contains("00:02"));
         assert!(browser.active_tab().html_source.contains("SPECTRUM:"));
 
         // Toggle play/pause

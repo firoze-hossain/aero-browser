@@ -216,66 +216,158 @@ impl Tab {
         ]
     }
 
-    /// Fetches live YouTube search results over HTTPS from YouTube `ytInitialData`.
+    /// Fetches live YouTube search results over HTTPS via YouTube InnerTube `/youtubei/v1/search`.
     #[cfg(feature = "std")]
     pub fn fetch_youtube_search_live(query: &str) -> Option<Vec<YouTubeVideo>> {
-        let encoded = query.trim().replace(' ', "+");
-        if encoded.is_empty() {
+        let q_clean = query.trim().replace('"', "");
+        if q_clean.is_empty() {
             return None;
         }
-        let url = format!("https://www.youtube.com/results?search_query={}", encoded);
-        let resp = minreq::get(&url)
+        let payload = format!(
+            "{{\"context\":{{\"client\":{{\"clientName\":\"WEB\",\"clientVersion\":\"2.20240101.00.00\"}}}},\"query\":\"{}\"}}",
+            q_clean
+        );
+        let resp = minreq::post("https://www.youtube.com/youtubei/v1/search")
             .with_timeout(3)
+            .with_header("Content-Type", "application/json")
             .with_header("User-Agent", "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36")
-            .with_header("Accept-Language", "en-US,en;q=0.9")
+            .with_body(payload)
             .send()
             .ok()?;
         let body = resp.as_str().ok()?;
         let mut videos = Vec::new();
         let mut search_pos = 0usize;
-        while videos.len() < 8 {
-            let needle = "\"videoRenderer\":{\"videoId\":\"";
-            let rel = match body[search_pos..].find(needle) {
-                Some(i) => i,
-                None => break,
+        while videos.len() < 6 {
+            let (rel, needle_len) = if let Some(i) = body[search_pos..].find("\"videoId\": \"") {
+                (i, 12)
+            } else if let Some(i) = body[search_pos..].find("\"videoId\":\"") {
+                (i, 11)
+            } else {
+                break;
             };
-            let vid_start = search_pos + rel + needle.len();
+            let vid_start = search_pos + rel + needle_len;
             let vid_end = match body[vid_start..].find('"') {
                 Some(i) => vid_start + i,
                 None => break,
             };
             let video_id = body[vid_start..vid_end].to_owned();
-            let window_end = (vid_end + 2500).min(body.len());
+            if video_id.len() < 6 || videos.iter().any(|v: &YouTubeVideo| v.video_id == video_id) {
+                search_pos = vid_end + 1;
+                continue;
+            }
+            let window_end = (vid_end + 4500).min(body.len());
             let slice = &body[vid_end..window_end];
 
-            let title = extract_json_field(slice, "\"title\":{\"runs\":[{\"text\":\"")
-                .unwrap_or_else(|| format!("Video {}", video_id));
-            let channel = extract_json_field(slice, "\"ownerText\":{\"runs\":[{\"text\":\"")
-                .unwrap_or_else(|| "YouTube Creator".to_owned());
-            let duration = extract_json_field(slice, "\"lengthText\":{\"accessibility\":{\"accessibilityData\":{\"label\":\"")
-                .or_else(|| extract_json_field(slice, "\"simpleText\":\""))
-                .unwrap_or_else(|| "10:00".to_owned());
-            let views = extract_json_field(slice, "\"viewCountText\":{\"simpleText\":\"")
+            let title = extract_json_text_after(slice, "\"title\"")
+                .unwrap_or_else(|| format!("{} — Video {}", q_clean, video_id));
+            let channel = extract_json_text_after(slice, "\"ownerText\"")
+                .or_else(|| extract_json_text_after(slice, "\"longBylineText\""))
+                .unwrap_or_else(|| "YouTube".to_owned());
+            let duration = extract_json_simple_after(slice, "\"lengthText\"")
+                .unwrap_or_else(|| "4:20".to_owned());
+            let views = extract_json_simple_after(slice, "\"viewCountText\"")
                 .unwrap_or_else(|| "Live".to_owned());
+            let published = extract_json_simple_after(slice, "\"publishedTimeText\"")
+                .unwrap_or_else(|| "YouTube".to_owned());
 
-            if !videos.iter().any(|v: &YouTubeVideo| v.video_id == video_id) {
-                videos.push(YouTubeVideo {
-                    video_id,
-                    title,
-                    channel,
-                    views,
-                    duration,
-                    published: "YouTube".to_owned(),
-                    description: format!("Live YouTube stream for '{}'", query),
-                    verified: true,
-                });
+            let description = format!("{} • {} • {}", channel, views, published);
+            let v = YouTubeVideo {
+                video_id: video_id.clone(),
+                title,
+                channel,
+                views,
+                duration,
+                published,
+                description,
+                verified: true,
+            };
+            if let Ok(mut map) = yt_video_cache().lock() {
+                map.insert(video_id, v.clone());
             }
+            videos.push(v);
             search_pos = vid_end + 1;
         }
         if videos.is_empty() { None } else { Some(videos) }
     }
 
-    /// Returns dynamic YouTube search suggestions for `query_input` (live autocomplete + fallback).
+    /// Fetches a real YouTube video thumbnail (`mqdefault.jpg`) as a `data:image/jpeg;base64,...` URI (cached).
+    #[cfg(feature = "std")]
+    pub fn fetch_youtube_thumbnail_data_uri(video_id: &str) -> Option<String> {
+        if video_id.len() != 11 {
+            return None;
+        }
+        if let Some(cached) = yt_thumb_cache().lock().ok()?.get(video_id).cloned() {
+            return Some(cached);
+        }
+        let url = format!("https://i.ytimg.com/vi/{}/mqdefault.jpg", video_id);
+        let resp = minreq::get(&url).with_timeout(2).send().ok()?;
+        if resp.status_code >= 200 && resp.status_code < 300 {
+            let bytes = resp.as_bytes();
+            if bytes.len() >= 3 && bytes[0] == 0xFF && bytes[1] == 0xD8 {
+                let b64 = aero_engine::net::encode_base64(bytes);
+                let uri = format!("data:image/jpeg;base64,{}", b64);
+                if let Ok(mut map) = yt_thumb_cache().lock() {
+                    map.insert(video_id.to_owned(), uri.clone());
+                }
+                return Some(uri);
+            }
+        }
+        None
+    }
+
+    /// Fetches live YouTube video metadata via InnerTube `/youtubei/v1/player` (cached).
+    #[cfg(feature = "std")]
+    pub fn fetch_youtube_video_live(vid: &str) -> Option<YouTubeVideo> {
+        if vid.len() != 11 {
+            return None;
+        }
+        let payload = format!(
+            "{{\"context\":{{\"client\":{{\"clientName\":\"WEB\",\"clientVersion\":\"2.20240101.00.00\"}}}},\"videoId\":\"{}\"}}",
+            vid
+        );
+        let resp = minreq::post("https://www.youtube.com/youtubei/v1/player")
+            .with_timeout(3)
+            .with_header("Content-Type", "application/json")
+            .with_header("User-Agent", "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36")
+            .with_body(payload)
+            .send()
+            .ok()?;
+        let body = resp.as_str().ok()?;
+        let details_pos = body.find("\"videoDetails\"")?;
+        let slice = &body[details_pos..body.len().min(details_pos + 3500)];
+        let title = extract_json_field(slice, "\"title\": \"")
+            .or_else(|| extract_json_field(slice, "\"title\":\""))?;
+        let channel = extract_json_field(slice, "\"author\": \"")
+            .or_else(|| extract_json_field(slice, "\"author\":\""))
+            .unwrap_or_else(|| "YouTube".to_owned());
+        let view_raw = extract_json_field(slice, "\"viewCount\": \"")
+            .or_else(|| extract_json_field(slice, "\"viewCount\":\""))
+            .unwrap_or_else(|| "0".to_owned());
+        let secs: u32 = extract_json_field(slice, "\"lengthSeconds\": \"")
+            .or_else(|| extract_json_field(slice, "\"lengthSeconds\":\""))
+            .and_then(|s| s.parse().ok())
+            .unwrap_or(240);
+        let duration = format!("{}:{:02}", secs / 60, secs % 60);
+        let desc = extract_json_field(slice, "\"shortDescription\": \"")
+            .or_else(|| extract_json_field(slice, "\"shortDescription\":\""))
+            .unwrap_or_else(|| format!("Watching {} on YouTube.", title));
+        let video = YouTubeVideo {
+            video_id: vid.to_owned(),
+            title,
+            channel,
+            views: format!("{} views", view_raw),
+            duration,
+            published: "YouTube".to_owned(),
+            description: desc.chars().take(240).collect(),
+            verified: true,
+        };
+        if let Ok(mut map) = yt_video_cache().lock() {
+            map.insert(vid.to_owned(), video.clone());
+        }
+        Some(video)
+    }
+
+    /// Returns dynamic YouTube search suggestions for `query_input` (0ms cached + async background fetch).
     #[cfg(feature = "std")]
     pub fn dynamic_youtube_suggestions(query_input: &str) -> Vec<String> {
         let q = query_input.trim();
@@ -287,37 +379,92 @@ impl Tab {
                 "tech news 2026".to_owned(),
             ];
         }
-        // Live YouTube autocomplete query (1s timeout)
-        let url = format!(
-            "https://suggestqueries.google.com/complete/search?client=firefox&ds=yt&q={}",
-            q.replace(' ', "+")
-        );
-        if let Ok(resp) = minreq::get(&url).with_timeout(1).send() {
-            if let Ok(body) = resp.as_str() {
-                if let Some(aero_engine::js::JsValue::Array(root)) =
-                    aero_engine::js::vm::parse_json_str(body)
-                {
-                    if let Some(aero_engine::js::JsValue::Array(suggs)) = root.borrow().get(1) {
-                        let live: Vec<String> = suggs
-                            .borrow()
-                            .iter()
-                            .take(4)
-                            .map(|v| v.to_js_string())
-                            .filter(|s| !s.is_empty())
-                            .collect();
-                        if !live.is_empty() {
-                            return live;
+        let key = q.to_lowercase();
+        if let Some(cached) = yt_suggest_cache().lock().ok().and_then(|m| m.get(&key).cloned()) {
+            return cached;
+        }
+        // Spawn non-blocking background fetch so typing and cursor blinking stay 60fps smooth
+        let q_bg = q.to_owned();
+        let key_bg = key.clone();
+        std::thread::spawn(move || {
+            let url = format!(
+                "https://suggestqueries.google.com/complete/search?client=firefox&ds=yt&q={}",
+                q_bg.replace(' ', "+")
+            );
+            if let Ok(resp) = minreq::get(&url).with_timeout(2).send() {
+                if let Ok(body) = resp.as_str() {
+                    if let Some(aero_engine::js::JsValue::Array(root)) =
+                        aero_engine::js::vm::parse_json_str(body)
+                    {
+                        if let Some(aero_engine::js::JsValue::Array(suggs)) = root.borrow().get(1) {
+                            let live: Vec<String> = suggs
+                                .borrow()
+                                .iter()
+                                .take(5)
+                                .map(|v| v.to_js_string())
+                                .filter(|s| !s.is_empty())
+                                .collect();
+                            if !live.is_empty() {
+                                if let Ok(mut map) = yt_suggest_cache().lock() {
+                                    map.insert(key_bg, live);
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        });
+        vec![
+            q.to_owned(),
+            format!("{} song", q),
+            format!("{} video", q),
+            format!("{} live", q),
+        ]
+    }
+
+    /// Attempts to resolve a direct playable MP4/HLS stream URL for `vid`.
+    #[cfg(feature = "std")]
+    pub fn fetch_youtube_stream_url(vid: &str) -> Option<String> {
+        if vid.len() != 11 {
+            return None;
+        }
+        for client_json in [
+            "{\"clientName\":\"IOS\",\"clientVersion\":\"19.29.1\",\"deviceMake\":\"Apple\",\"deviceModel\":\"iPhone16,2\"}",
+            "{\"clientName\":\"ANDROID\",\"clientVersion\":\"19.09.37\",\"androidSdkVersion\":30}",
+        ] {
+            let payload = format!("{{\"context\":{{\"client\":{}}},\"videoId\":\"{}\"}}", client_json, vid);
+            if let Ok(resp) = minreq::post("https://www.youtube.com/youtubei/v1/player")
+                .with_timeout(3)
+                .with_header("Content-Type", "application/json")
+                .with_body(payload)
+                .send()
+            {
+                if let Ok(body) = resp.as_str() {
+                    if let Some(u) = extract_json_field(body, "\"hlsManifestUrl\": \"")
+                        .or_else(|| extract_json_field(body, "\"url\": \"https://"))
+                    {
+                        if u.starts_with("http") {
+                            return Some(u);
                         }
                     }
                 }
             }
         }
-        vec![
-            q.to_owned(),
-            format!("{} tutorial", q),
-            format!("{} live stream", q),
-            format!("{} full video", q),
-        ]
+        // Fallback to yt-dlp if installed on host
+        if let Ok(out) = std::process::Command::new("yt-dlp")
+            .args(["-f", "18", "-g", &format!("https://www.youtube.com/watch?v={}", vid)])
+            .output()
+        {
+            if out.status.success() {
+                if let Ok(s) = String::from_utf8(out.stdout) {
+                    let line = s.lines().next().unwrap_or("").trim();
+                    if line.starts_with("http") {
+                        return Some(line.to_owned());
+                    }
+                }
+            }
+        }
+        None
     }
 
     #[cfg(feature = "std")]
@@ -463,16 +610,24 @@ impl Tab {
                 description: "Are we destroying our own spiritual well-being? Islamic reminders.".to_owned(),
                 verified: true,
             },
-            _ => YouTubeVideo {
-                video_id: vid.to_owned(),
-                title: format!("Featured Video: {}", vid),
-                channel: "Aero Media Official".to_owned(),
-                views: "100K views".to_owned(),
-                duration: "15:00".to_owned(),
-                published: "Recently".to_owned(),
-                description: "Aero Browser media broadcast.".to_owned(),
-                verified: true,
-            },
+            _ => {
+                if let Some(cached) = yt_video_cache().lock().ok().and_then(|m| m.get(vid).cloned()) {
+                    return cached;
+                }
+                if let Some(live) = Self::fetch_youtube_video_live(vid) {
+                    return live;
+                }
+                YouTubeVideo {
+                    video_id: vid.to_owned(),
+                    title: format!("YouTube Video ({})", vid),
+                    channel: "YouTube".to_owned(),
+                    views: "Live".to_owned(),
+                    duration: "04:00".to_owned(),
+                    published: "YouTube".to_owned(),
+                    description: "Streaming video on Aero Browser.".to_owned(),
+                    verified: true,
+                }
+            }
         }
     }
 
@@ -612,6 +767,22 @@ impl Tab {
     }
     #[cfg(feature = "std")]
     pub fn get_related_videos_for(video_id: &str) -> Vec<YouTubeVideo> {
+        if let Some(cached) = yt_related_cache().lock().ok().and_then(|m| m.get(video_id).cloned()) {
+            return cached;
+        }
+        if video_id.len() == 11 {
+            let main_vid = Self::get_video_by_id(video_id);
+            if let Some(mut live) = Self::fetch_youtube_search_live(&main_vid.title) {
+                live.retain(|v| v.video_id != video_id);
+                live.truncate(5);
+                if !live.is_empty() {
+                    if let Ok(mut map) = yt_related_cache().lock() {
+                        map.insert(video_id.to_owned(), live.clone());
+                    }
+                    return live;
+                }
+            }
+        }
         vec![
             Self::get_video_by_id("rel_hajj"),
             Self::get_video_by_id("rel_sirah"),
@@ -910,6 +1081,30 @@ impl Tab {
         }
     }
 
+    /// Builds combined dropdown items `(is_history, text)` for YouTube search bar.
+    #[cfg(feature = "std")]
+    pub fn youtube_dropdown_items(query_input: &str, history: &[String]) -> Vec<(bool, String)> {
+        let q = query_input.trim().to_lowercase();
+        let mut items: Vec<(bool, String)> = Vec::new();
+        for h in history {
+            if q.is_empty() || h.to_lowercase().contains(&q) {
+                items.push((true, h.clone()));
+            }
+            if items.len() >= 4 {
+                break;
+            }
+        }
+        for s in Self::dynamic_youtube_suggestions(query_input) {
+            if items.len() >= 6 {
+                break;
+            }
+            if !items.iter().any(|(_, existing)| existing.eq_ignore_ascii_case(&s)) {
+                items.push((false, s));
+            }
+        }
+        items
+    }
+
     /// Builds the clean initial landing page matching Image 1 & 2 in White Mode (Light Theme).
     #[cfg(feature = "std")]
     pub fn build_youtube_clean_home_html(
@@ -917,6 +1112,24 @@ impl Tab {
         suggestions_open: bool,
         is_focused: bool,
         cursor_visible: bool,
+    ) -> String {
+        Self::build_youtube_clean_home_html_with_history(
+            query_input,
+            suggestions_open,
+            is_focused,
+            cursor_visible,
+            &[],
+        )
+    }
+
+    /// Builds the clean YouTube landing page with interactive search history, remove (×), and clear-all.
+    #[cfg(feature = "std")]
+    pub fn build_youtube_clean_home_html_with_history(
+        query_input: &str,
+        suggestions_open: bool,
+        is_focused: bool,
+        cursor_visible: bool,
+        history: &[String],
     ) -> String {
         let (search_border, display_input) = if is_focused {
             let cursor = if cursor_visible { "|" } else { " " };
@@ -936,12 +1149,26 @@ impl Tab {
         };
 
         let sugg_display = if suggestions_open || is_focused { "block" } else { "none" };
-        let suggs = Self::dynamic_youtube_suggestions(query_input);
-        let s0 = suggs.first().map(String::as_str).unwrap_or("search");
-        let s1 = suggs.get(1).map(String::as_str).unwrap_or("trending");
-        let s2 = suggs.get(2).map(String::as_str).unwrap_or("live");
-        let s3 = suggs.get(3).map(String::as_str).unwrap_or("music");
-        let base_q = if query_input.is_empty() { s0 } else { query_input };
+        let items = Self::youtube_dropdown_items(query_input, history);
+        let mut sugg_rows_html = String::new();
+        for (is_hist, text) in &items {
+            if *is_hist {
+                sugg_rows_html.push_str(&format!(
+                    "<div class=\"sugg-item\"><span class=\"sugg-text\">🕒 {}</span><span class=\"sugg-remove\">×</span></div>\n",
+                    text
+                ));
+            } else {
+                sugg_rows_html.push_str(&format!(
+                    "<div class=\"sugg-item\"><span class=\"sugg-text\">🔍 {}</span></div>\n",
+                    text
+                ));
+            }
+        }
+        let base_q = if query_input.is_empty() {
+            items.first().map(|(_, t)| t.as_str()).unwrap_or("rust programming")
+        } else {
+            query_input
+        };
 
         format!(
             "<!DOCTYPE html>
@@ -1167,11 +1394,8 @@ body {{
 </div>
 
 <div class=\"sugg-dropdown\">
-    <div class=\"sugg-item\">🔍 <b>{}</b></div>
-    <div class=\"sugg-item\">🔍 {}</div>
-    <div class=\"sugg-item\">🔍 {}</div>
-    <div class=\"sugg-item\">🔍 {}</div>
-    <div class=\"sugg-footer\">Dynamic Search Predictions</div>
+    {}
+    <div class=\"sugg-footer\"><span style=\"color:#065fd4;\">Clear search history</span> • Dynamic predictions</div>
 </div>
 
 <div class=\"layout-row\">
@@ -1208,7 +1432,7 @@ body {{
 </div>
 </body>
 </html>",
-            sugg_display, search_border, display_input, s0, s1, s2, s3, base_q
+            sugg_display, search_border, display_input, sugg_rows_html, base_q
         )
     }
 
@@ -1239,29 +1463,56 @@ body {{
         };
 
         let mut cards = String::new();
-        for v in videos {
-            let (bg_color, border_color, badge_bg, badge_color, tag, headline, subtext, avatar_bg, avatar_text) =
-                Self::get_video_thumbnail_details(v);
-
-            cards.push_str(&format!(
-                "<div class=\"result-card\">
-                    <div class=\"thumb-widescreen\" style=\"background-color:{}; border:1px solid {};\">
+        for (idx, v) in videos.iter().enumerate() {
+            let thumb_html = if idx < 5 {
+                if let Some(data_uri) = Self::fetch_youtube_thumbnail_data_uri(&v.video_id) {
+                    format!(
+                        "<div class=\"thumb-widescreen\" style=\"padding:0; border:1px solid #e5e5e5;\"><img src=\"{}\" width=\"320\" height=\"180\" /></div>",
+                        data_uri
+                    )
+                } else {
+                    let (bg_color, border_color, badge_bg, badge_color, tag, _, _, _, _) =
+                        Self::get_video_thumbnail_details(v);
+                    format!(
+                        "<div class=\"thumb-widescreen\" style=\"background-color:{}; border:1px solid {};\">
+                            <div class=\"thumb-top\">
+                                <span class=\"thumb-tag\" style=\"background-color:{}; color:{};\">{}</span>
+                                <span class=\"dur-badge\">{}</span>
+                            </div>
+                            <div class=\"thumb-headline\">{}</div>
+                            <div class=\"thumb-subtext\">{}</div>
+                        </div>",
+                        bg_color, border_color, badge_bg, badge_color, tag, v.duration, v.title, v.channel
+                    )
+                }
+            } else {
+                let (bg_color, border_color, badge_bg, badge_color, tag, _, _, _, _) =
+                    Self::get_video_thumbnail_details(v);
+                format!(
+                    "<div class=\"thumb-widescreen\" style=\"background-color:{}; border:1px solid {};\">
                         <div class=\"thumb-top\">
                             <span class=\"thumb-tag\" style=\"background-color:{}; color:{};\">{}</span>
                             <span class=\"dur-badge\">{}</span>
                         </div>
                         <div class=\"thumb-headline\">{}</div>
                         <div class=\"thumb-subtext\">{}</div>
-                    </div>
+                    </div>",
+                    bg_color, border_color, badge_bg, badge_color, tag, v.duration, v.title, v.channel
+                )
+            };
+
+            let avatar_text: String = v.channel.chars().take(2).collect::<String>().to_uppercase();
+            cards.push_str(&format!(
+                "<a href=\"https://www.youtube.com/watch?v={}\" style=\"text-decoration:none;\"><div class=\"result-card\">
+                    {}
                     <div class=\"result-info\">
                         <div class=\"res-title\">{}</div>
-                        <div class=\"res-meta\">{} • {}</div>
-                        <div class=\"res-channel\"><span class=\"ch-avatar\" style=\"background-color:{}; color:#ffffff;\">{}</span> {} <span class=\"verified\">✔</span></div>
+                        <div class=\"res-meta\">{} • {} • {}</div>
+                        <div class=\"res-channel\"><span class=\"ch-avatar\" style=\"background-color:#cc0000; color:#ffffff;\">{}</span> {} <span class=\"verified\">✔</span></div>
                         <div class=\"res-desc\">{}</div>
                     </div>
-                </div>",
-                bg_color, border_color, badge_bg, badge_color, tag, v.duration, headline, subtext,
-                v.title, v.views, v.published, avatar_bg, avatar_text, v.channel, v.description
+                </div></a>",
+                v.video_id, thumb_html, v.title, v.views, v.published, v.duration, avatar_text, v.channel, v.description
             ));
         }
 
@@ -1413,23 +1664,62 @@ body {{
 
         let mut rel_cards = String::new();
         for r in related {
-            let (rbg, rborder, _, _, rtag, rhead, _, _, _) = Self::get_video_thumbnail_details(r);
-            rel_cards.push_str(&format!(
-                "<div class=\"rel-item\">
-                    <div class=\"rel-thumb\" style=\"background-color:{}; border:1px solid {};\">
+            let thumb_html = if let Some(uri) = Self::fetch_youtube_thumbnail_data_uri(&r.video_id) {
+                format!(
+                    "<div class=\"rel-thumb\" style=\"padding:0; border:1px solid #e5e5e5;\"><img src=\"{}\" width=\"140\" height=\"80\" /></div>",
+                    uri
+                )
+            } else {
+                let (rbg, rborder, _, _, rtag, _, _, _, _) = Self::get_video_thumbnail_details(r);
+                format!(
+                    "<div class=\"rel-thumb\" style=\"background-color:{}; border:1px solid {};\">
                         <div class=\"dur-badge\">{}</div>
                         <div style=\"color:#ffffff; font-size:9px; font-weight:bold; padding:4px 6px;\">{}</div>
                         <div style=\"color:#e2e8f0; font-size:11px; font-weight:bold; text-align:center; padding-top:10px;\">▶ HD</div>
-                    </div>
+                    </div>",
+                    rbg, rborder, r.duration, rtag
+                )
+            };
+            rel_cards.push_str(&format!(
+                "<a href=\"https://www.youtube.com/watch?v={}\" style=\"text-decoration:none;\"><div class=\"rel-item\">
+                    {}
                     <div class=\"rel-info\">
                         <div class=\"rel-title\">{}</div>
                         <div class=\"rel-channel\">{} ✔</div>
                         <div class=\"rel-meta\">{} • {}</div>
                     </div>
-                </div>",
-                rbg, rborder, r.duration, rtag, r.title, r.channel, r.views, r.published
+                </div></a>",
+                r.video_id, thumb_html, r.title, r.channel, r.views, r.published
             ));
         }
+
+        let video_stage_html = if let Some(thumb_uri) = Self::fetch_youtube_thumbnail_data_uri(&video.video_id) {
+            format!(
+                "<div class=\"video-broadcast-frame\" style=\"background-color:#000000; padding:0; text-align:center;\">
+                    <img src=\"{}\" width=\"680\" height=\"356\" />
+                    <div style=\"background-color:#0f172a; color:#38bdf8; font-size:11px; padding:4px 12px; text-align:left;\">{}</div>
+                </div>",
+                thumb_uri, spectrum_str
+            )
+        } else {
+            format!(
+                "<div class=\"video-broadcast-frame\" style=\"background-color:{}; border:1px solid {};\">
+                    <div class=\"broadcast-top-bar\">
+                        <span class=\"live-pill\">▶ STREAM</span>
+                        <span class=\"hud-stream-tag\">{}</span>
+                        <span class=\"network-watermark\">{}</span>
+                    </div>
+                    <div class=\"broadcast-main-scene\">
+                        <div class=\"scene-backdrop\">{}</div>
+                        <div class=\"scene-headline\">{}</div>
+                        <div class=\"scene-sub\">{}</div>
+                    </div>
+                    <div class=\"broadcast-spectrum-bar\">{}</div>
+                </div>",
+                stage_bg, stage_border, hud_tag, watermark, backdrop, video.title, video.channel, spectrum_str
+            )
+        };
+        let dyn_avatar_text: String = video.channel.chars().take(2).collect::<String>().to_uppercase();
 
         format!(
             "<!DOCTYPE html>
@@ -1617,25 +1907,7 @@ body {{
 <div class=\"watch-container\">
     <div class=\"player-column\">
         <div class=\"cinema-player\">
-            <div class=\"video-broadcast-frame\" style=\"background-color:{}; border:1px solid {};\">
-                <div class=\"broadcast-top-bar\">
-                    <span class=\"live-pill\">🔴 LIVE</span>
-                    <span class=\"hud-stream-tag\">{}</span>
-                    <span class=\"network-watermark\">{}</span>
-                </div>
-                <div class=\"broadcast-main-scene\">
-                    <div class=\"scene-backdrop\">{}</div>
-                    <div class=\"scene-headline\">{}</div>
-                    <div class=\"scene-sub\">{}</div>
-                </div>
-                <div class=\"broadcast-lower-third\">
-                    <div class=\"chyron-badge\">{}</div>
-                    <div class=\"chyron-text\">{}</div>
-                </div>
-                <div class=\"broadcast-spectrum-bar\">
-                    {}
-                </div>
-            </div>
+            {}
             <div class=\"timeline-bar\">
                 <div class=\"timeline-fill\" style=\"width:{};\"></div>
                 <div class=\"timeline-dot\">●</div>
@@ -1670,7 +1942,7 @@ body {{
         </div>
 
         <div class=\"desc-box\">
-            <b>{} views • {}</b><br>
+            <b>{} • {}</b><br>
             {}
         </div>
     </div>
@@ -1687,23 +1959,14 @@ body {{
             sub_text_color,
             search_border,
             display_input,
-            stage_bg,
-            stage_border,
-            hud_tag,
-            watermark,
-            backdrop,
-            headline,
-            sub,
-            chyron_badge,
-            chyron_text,
-            spectrum_str,
+            video_stage_html,
             timeline_width,
             play_btn,
             time_str,
             video.duration,
             video.title,
             avatar_bg,
-            avatar_text,
+            dyn_avatar_text,
             video.channel,
             sub_btn,
             likes,
@@ -2021,6 +2284,33 @@ body {{
         elapsed_sec: u32,
         anim_frame: usize,
     ) -> (String, String) {
+        Self::build_youtube_page_html_with_history(
+            url_str,
+            query_input,
+            is_focused,
+            cursor_visible,
+            is_playing,
+            is_subscribed,
+            likes,
+            elapsed_sec,
+            anim_frame,
+            &[],
+        )
+    }
+
+    #[cfg(feature = "std")]
+    pub fn build_youtube_page_html_with_history(
+        url_str: &str,
+        query_input: &str,
+        is_focused: bool,
+        cursor_visible: bool,
+        is_playing: bool,
+        is_subscribed: bool,
+        likes: u32,
+        elapsed_sec: u32,
+        anim_frame: usize,
+        history: &[String],
+    ) -> (String, String) {
         let trimmed = url_str.trim();
 
         // 1. Watch page: /watch?v=...
@@ -2084,7 +2374,13 @@ body {{
             ""
         };
         let sugg_open = trimmed.contains("sugg=true") || is_focused;
-        let html = Self::build_youtube_clean_home_html(q_input, sugg_open, is_focused, cursor_visible);
+        let html = Self::build_youtube_clean_home_html_with_history(
+            q_input,
+            sugg_open,
+            is_focused,
+            cursor_visible,
+            history,
+        );
         ("YouTube".to_owned(), html)
     }
 
@@ -2250,11 +2546,55 @@ impl TabManager {
 }
 
 #[cfg(feature = "std")]
+fn yt_suggest_cache() -> &'static std::sync::Mutex<std::collections::HashMap<String, Vec<String>>> {
+    static CACHE: std::sync::OnceLock<std::sync::Mutex<std::collections::HashMap<String, Vec<String>>>> =
+        std::sync::OnceLock::new();
+    CACHE.get_or_init(|| std::sync::Mutex::new(std::collections::HashMap::new()))
+}
+
+#[cfg(feature = "std")]
+fn yt_video_cache() -> &'static std::sync::Mutex<std::collections::HashMap<String, YouTubeVideo>> {
+    static CACHE: std::sync::OnceLock<std::sync::Mutex<std::collections::HashMap<String, YouTubeVideo>>> =
+        std::sync::OnceLock::new();
+    CACHE.get_or_init(|| std::sync::Mutex::new(std::collections::HashMap::new()))
+}
+
+#[cfg(feature = "std")]
+fn yt_thumb_cache() -> &'static std::sync::Mutex<std::collections::HashMap<String, String>> {
+    static CACHE: std::sync::OnceLock<std::sync::Mutex<std::collections::HashMap<String, String>>> =
+        std::sync::OnceLock::new();
+    CACHE.get_or_init(|| std::sync::Mutex::new(std::collections::HashMap::new()))
+}
+
+#[cfg(feature = "std")]
+fn yt_related_cache() -> &'static std::sync::Mutex<std::collections::HashMap<String, Vec<YouTubeVideo>>> {
+    static CACHE: std::sync::OnceLock<std::sync::Mutex<std::collections::HashMap<String, Vec<YouTubeVideo>>>> =
+        std::sync::OnceLock::new();
+    CACHE.get_or_init(|| std::sync::Mutex::new(std::collections::HashMap::new()))
+}
+
+#[cfg(feature = "std")]
 fn extract_json_field(slice: &str, prefix: &str) -> Option<String> {
     let start = slice.find(prefix)? + prefix.len();
     let rest = &slice[start..];
     let end = rest.find('"')?;
     Some(rest[..end].replace("\\\"", "\""))
+}
+
+#[cfg(feature = "std")]
+fn extract_json_text_after(slice: &str, key: &str) -> Option<String> {
+    let pos = slice.find(key)?;
+    let sub = &slice[pos..slice.len().min(pos + 600)];
+    extract_json_field(sub, "\"text\": \"")
+        .or_else(|| extract_json_field(sub, "\"text\":\""))
+}
+
+#[cfg(feature = "std")]
+fn extract_json_simple_after(slice: &str, key: &str) -> Option<String> {
+    let pos = slice.find(key)?;
+    let sub = &slice[pos..slice.len().min(pos + 600)];
+    extract_json_field(sub, "\"simpleText\": \"")
+        .or_else(|| extract_json_field(sub, "\"simpleText\":\""))
 }
 
 impl Tab {
