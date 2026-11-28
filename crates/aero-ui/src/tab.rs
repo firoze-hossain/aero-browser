@@ -422,12 +422,45 @@ impl Tab {
         ]
     }
 
-    /// Attempts to resolve a direct playable MP4/HLS stream URL for `vid`.
+    /// Resolves direct playable video + optional audio stream URLs for `vid` (VP9/VP8 WebM + Opus).
     #[cfg(feature = "std")]
-    pub fn fetch_youtube_stream_url(vid: &str) -> Option<String> {
+    pub fn fetch_youtube_av_streams(vid: &str) -> Option<(String, Option<String>)> {
         if vid.len() != 11 {
             return None;
         }
+        // 1. Try yt-dlp (PATH or ~/.local/bin/yt-dlp) with Node.js EJS runtime for royalty-free WebM/VP9+Opus
+        let mut candidates = vec!["yt-dlp".to_owned()];
+        if let Ok(home) = std::env::var("HOME") {
+            candidates.push(format!("{}/.local/bin/yt-dlp", home));
+        }
+        let watch_url = format!("https://www.youtube.com/watch?v={}", vid);
+        for bin in &candidates {
+            for fmt in [
+                "bv[vcodec^=vp9][height<=480]+ba[acodec=opus]/bv[vcodec^=vp8][height<=480]+ba[acodec=opus]/bv[ext=webm]+ba[ext=webm]",
+                "bv[vcodec^=vp9][height<=480]/bv[vcodec^=vp8][height<=480]/bv[ext=webm]/b",
+            ] {
+                if let Ok(out) = std::process::Command::new(bin)
+                    .args(["--js-runtimes", "node", "-f", fmt, "-g", &watch_url])
+                    .output()
+                {
+                    if out.status.success() {
+                        if let Ok(s) = String::from_utf8(out.stdout) {
+                            let lines: Vec<&str> = s
+                                .lines()
+                                .map(|l| l.trim())
+                                .filter(|l| l.starts_with("http"))
+                                .collect();
+                            if !lines.is_empty() {
+                                let v_url = lines[0].to_owned();
+                                let a_url = lines.get(1).map(|u| (*u).to_owned());
+                                return Some((v_url, a_url));
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        // 2. Fallback to InnerTube player API
         for client_json in [
             "{\"clientName\":\"IOS\",\"clientVersion\":\"19.29.1\",\"deviceMake\":\"Apple\",\"deviceModel\":\"iPhone16,2\"}",
             "{\"clientName\":\"ANDROID\",\"clientVersion\":\"19.09.37\",\"androidSdkVersion\":30}",
@@ -441,30 +474,24 @@ impl Tab {
             {
                 if let Ok(body) = resp.as_str() {
                     if let Some(u) = extract_json_field(body, "\"hlsManifestUrl\": \"")
-                        .or_else(|| extract_json_field(body, "\"url\": \"https://"))
+                        .or_else(|| extract_json_field(body, "\"hlsManifestUrl\":\""))
+                        .or_else(|| extract_json_field(body, "\"url\": \""))
+                        .or_else(|| extract_json_field(body, "\"url\":\""))
                     {
                         if u.starts_with("http") {
-                            return Some(u);
+                            return Some((u, None));
                         }
                     }
                 }
             }
         }
-        // Fallback to yt-dlp if installed on host
-        if let Ok(out) = std::process::Command::new("yt-dlp")
-            .args(["-f", "18", "-g", &format!("https://www.youtube.com/watch?v={}", vid)])
-            .output()
-        {
-            if out.status.success() {
-                if let Ok(s) = String::from_utf8(out.stdout) {
-                    let line = s.lines().next().unwrap_or("").trim();
-                    if line.starts_with("http") {
-                        return Some(line.to_owned());
-                    }
-                }
-            }
-        }
         None
+    }
+
+    /// Attempts to resolve a direct playable MP4/WebM/HLS stream URL for `vid`.
+    #[cfg(feature = "std")]
+    pub fn fetch_youtube_stream_url(vid: &str) -> Option<String> {
+        Self::fetch_youtube_av_streams(vid).map(|(v, _)| v)
     }
 
     #[cfg(feature = "std")]

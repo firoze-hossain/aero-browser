@@ -20,3 +20,4 @@ aero-engine = { path = "../aero-engine", default-features = false }
 aero-ui = { path = "../aero-ui", default-features = false }
 winit = "0.30"
 softbuffer = "0.4"
+arboard = "3.7"

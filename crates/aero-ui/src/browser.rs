@@ -1756,10 +1756,14 @@ impl AeroBrowser {
                                     let fw = 680usize;
                                     let fh = 356usize;
                                     let dx = 25usize;
-                                    let dy = (62i32 - cur_scroll_y as i32).max(0) as usize;
+                                    let raw_y = 62i32 - cur_scroll_y as i32;
                                     if frame_px.len() >= fw * fh {
                                         for row in 0..fh {
-                                            let py = dy + row;
+                                            let py_i = raw_y + row as i32;
+                                            if py_i < 0 {
+                                                continue;
+                                            }
+                                            let py = py_i as usize;
                                             if py >= geo.vp_h {
                                                 break;
                                             }
@@ -1979,18 +1983,50 @@ impl AeroBrowser {
         std::thread::spawn(move || {
             use std::io::Read;
             use std::process::{Command, Stdio};
-            let Some(stream_url) = Tab::fetch_youtube_stream_url(&vid) else {
+            let Some((video_url, audio_url)) = Tab::fetch_youtube_av_streams(&vid) else {
                 return;
             };
             if stop_flag.load(std::sync::atomic::Ordering::Relaxed) {
                 return;
             }
-            let pipeline = format!(
-                "souphttpsrc location=\"{}\" ! decodebin name=d d. ! queue ! videoconvert ! videoscale ! video/x-raw,format=BGRx,width=680,height=356 ! fdsink fd=1 d. ! queue ! audioconvert ! audioresample ! autoaudiosink",
-                stream_url
-            );
+            let v_loc = format!("location={}", video_url);
+            let mut gst_args: Vec<String> = vec![
+                "-q".into(),
+                "souphttpsrc".into(),
+                v_loc,
+                "!".into(),
+                "decodebin".into(),
+                "!".into(),
+                "queue".into(),
+                "!".into(),
+                "videoconvert".into(),
+                "!".into(),
+                "videoscale".into(),
+                "!".into(),
+                "video/x-raw,format=BGRx,width=680,height=356".into(),
+                "!".into(),
+                "fdsink".into(),
+                "fd=1".into(),
+                "sync=true".into(),
+            ];
+            if let Some(au) = audio_url {
+                gst_args.extend([
+                    "souphttpsrc".into(),
+                    format!("location={}", au),
+                    "!".into(),
+                    "decodebin".into(),
+                    "!".into(),
+                    "queue".into(),
+                    "!".into(),
+                    "audioconvert".into(),
+                    "!".into(),
+                    "audioresample".into(),
+                    "!".into(),
+                    "autoaudiosink".into(),
+                ]);
+            }
             let Ok(mut child) = Command::new("gst-launch-1.0")
-                .args(["-q", &pipeline])
+                .args(&gst_args)
                 .stdout(Stdio::piped())
                 .stderr(Stdio::null())
                 .spawn()

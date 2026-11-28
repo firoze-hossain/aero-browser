@@ -391,32 +391,46 @@ impl ApplicationHandler for AeroDesktopApp {
                 let mut changed = false;
 
                 if ctrl {
-                    if let Key::Character(ref s) = event.logical_key {
-                        let lower = s.to_lowercase();
-                        match lower.as_str() {
-                            "v" => {
+                    use winit::keyboard::{KeyCode, PhysicalKey};
+                    let action_char = match event.physical_key {
+                        PhysicalKey::Code(KeyCode::KeyV) => Some('v'),
+                        PhysicalKey::Code(KeyCode::KeyC) => Some('c'),
+                        PhysicalKey::Code(KeyCode::KeyX) => Some('x'),
+                        PhysicalKey::Code(KeyCode::KeyA) => Some('a'),
+                        PhysicalKey::Code(KeyCode::KeyL) => Some('l'),
+                        PhysicalKey::Code(KeyCode::KeyT) => Some('t'),
+                        PhysicalKey::Code(KeyCode::KeyW) => Some('w'),
+                        _ => {
+                            if let Key::Character(ref s) = event.logical_key {
+                                s.to_lowercase().chars().next()
+                            } else {
+                                None
+                            }
+                        }
+                    };
+                    if let Some(ch) = action_char {
+                        match ch {
+                            'v' => {
                                 if let Some(txt) = read_system_clipboard() {
                                     changed = self.browser.paste_text(&txt);
                                 } else {
                                     changed = self.browser.handle_key_with_mods(0, 'v', true);
                                 }
                             }
-                            "c" => {
+                            'c' => {
                                 if let Some(copied) = self.browser.copy_text() {
                                     write_system_clipboard(&copied);
                                     changed = true;
                                 }
                             }
-                            "x" => {
+                            'x' => {
                                 if let Some(copied) = self.browser.copy_text() {
                                     write_system_clipboard(&copied);
                                 }
                                 changed = self.browser.handle_key_with_mods(0, 'x', true);
                             }
                             _ => {
-                                if let Some(ch) = lower.chars().next() {
-                                    changed = self.browser.handle_key_with_mods(ch as u8, ch, true);
-                                }
+                                changed = self.browser.handle_key_with_mods(ch as u8, ch, true);
                             }
                         }
                     }
@@ -484,8 +498,17 @@ impl ApplicationHandler for AeroDesktopApp {
                         win.request_redraw();
                     }
                 }
+            } else if self.browser.video_playing && self.browser.live_stream_frame.is_some() {
+                if let Some(ref win) = self.window {
+                    win.request_redraw();
+                }
             }
-            event_loop.set_control_flow(ControlFlow::WaitUntil(self.last_anim_tick + Duration::from_millis(100)));
+            let interval = if self.browser.video_playing && self.browser.live_stream_frame.is_some() {
+                Duration::from_millis(33)
+            } else {
+                Duration::from_millis(100)
+            };
+            event_loop.set_control_flow(ControlFlow::WaitUntil(now + interval));
         } else {
             event_loop.set_control_flow(ControlFlow::Wait);
         }
@@ -511,27 +534,21 @@ fn detect_resize_edge(px: i32, py: i32, w: i32, h: i32) -> Option<ResizeDirectio
     }
 }
 
-fn read_system_clipboard() -> Option<String> {
-    use std::process::Command;
-    #[cfg(target_os = "linux")]
-    let candidates: &[(&str, &[&str])] = &[
-        ("wl-paste", &["--no-newline"]),
-        ("xclip", &["-o", "-selection", "clipboard"]),
-        ("xsel", &["--clipboard", "--output"]),
-    ];
-    #[cfg(target_os = "macos")]
-    let candidates: &[(&str, &[&str])] = &[("pbpaste", &[])];
-    #[cfg(target_os = "windows")]
-    let candidates: &[(&str, &[&str])] = &[("powershell", &["-NoProfile", "-Command", "Get-Clipboard"])];
+fn system_clipboard() -> &'static std::sync::Mutex<Option<arboard::Clipboard>> {
+    static CLIP: std::sync::OnceLock<std::sync::Mutex<Option<arboard::Clipboard>>> = std::sync::OnceLock::new();
+    CLIP.get_or_init(|| std::sync::Mutex::new(arboard::Clipboard::new().ok()))
+}
 
-    for (cmd, args) in candidates {
-        if let Ok(out) = Command::new(cmd).args(*args).output() {
-            if out.status.success() {
-                if let Ok(s) = String::from_utf8(out.stdout) {
-                    let trimmed = s.trim_end_matches(&['\r', '\n'][..]).to_owned();
-                    if !trimmed.is_empty() {
-                        return Some(trimmed);
-                    }
+fn read_system_clipboard() -> Option<String> {
+    if let Ok(mut guard) = system_clipboard().lock() {
+        if guard.is_none() {
+            *guard = arboard::Clipboard::new().ok();
+        }
+        if let Some(ref mut cb) = *guard {
+            if let Ok(txt) = cb.get_text() {
+                let trimmed = txt.trim_end_matches(&['\r', '\n'][..]).to_owned();
+                if !trimmed.is_empty() {
+                    return Some(trimmed);
                 }
             }
         }
@@ -540,29 +557,12 @@ fn read_system_clipboard() -> Option<String> {
 }
 
 fn write_system_clipboard(text: &str) {
-    use std::io::Write;
-    use std::process::{Command, Stdio};
-    #[cfg(target_os = "linux")]
-    let candidates: &[(&str, &[&str])] = &[
-        ("wl-copy", &[]),
-        ("xclip", &["-i", "-selection", "clipboard"]),
-        ("xsel", &["--clipboard", "--input"]),
-    ];
-    #[cfg(target_os = "macos")]
-    let candidates: &[(&str, &[&str])] = &[("pbcopy", &[])];
-    #[cfg(target_os = "windows")]
-    let candidates: &[(&str, &[&str])] = &[("clip", &[])];
-
-    for (cmd, args) in candidates {
-        if let Ok(mut child) = Command::new(cmd).args(*args).stdin(Stdio::piped()).spawn() {
-            if let Some(mut stdin) = child.stdin.take() {
-                let _ = stdin.write_all(text.as_bytes());
-            }
-            if let Ok(status) = child.wait() {
-                if status.success() {
-                    return;
-                }
-            }
+    if let Ok(mut guard) = system_clipboard().lock() {
+        if guard.is_none() {
+            *guard = arboard::Clipboard::new().ok();
+        }
+        if let Some(ref mut cb) = *guard {
+            let _ = cb.set_text(text.to_owned());
         }
     }
 }
