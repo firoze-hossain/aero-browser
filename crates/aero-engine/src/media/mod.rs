@@ -14,4 +14,7 @@ pub mod streaming;
 pub use container::{parse_mp4_metadata, sniff_container, ContainerFormat, MediaContainerInfo};
 pub use image::ImageSurface;
 pub use player::{MediaPlayer, PlaybackState};
-pub use streaming::{parse_webvtt, CaptionCue, HlsPlaylist, MediaSegment, MediaSourceBuffer, StreamVariant};
+pub use streaming::{
+    parse_webvtt, CaptionCue, DashManifest, HlsPlaylist, MediaSegment, MediaSourceBuffer,
+    StreamVariant,
+};

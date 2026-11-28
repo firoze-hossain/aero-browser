@@ -288,9 +288,126 @@ impl JsRuntime {
                 Ok(JsValue::String(v.to_json_string()))
             })),
         );
+        json_obj.props.insert(
+            "parse".to_owned(),
+            JsValue::NativeFunc(Rc::new(|_, _, args| {
+                let s = args.first().map(|v| v.to_js_string()).unwrap_or_default();
+                parse_json_str(&s).ok_or_else(|| "SyntaxError: Invalid JSON".to_owned())
+            })),
+        );
         self.global
             .borrow_mut()
             .define("JSON", JsValue::Object(Rc::new(RefCell::new(json_obj))));
+
+        // Object.keys / values / entries / assign
+        let mut object_cls = JsObject::default();
+        object_cls.props.insert(
+            "keys".to_owned(),
+            JsValue::NativeFunc(Rc::new(|_, _, args| {
+                if let Some(JsValue::Object(o)) = args.first() {
+                    let keys: Vec<JsValue> = o.borrow().props.keys().map(|k| JsValue::String(k.clone())).collect();
+                    Ok(JsValue::Array(Rc::new(RefCell::new(keys))))
+                } else {
+                    Ok(JsValue::Array(Rc::new(RefCell::new(Vec::new()))))
+                }
+            })),
+        );
+        object_cls.props.insert(
+            "values".to_owned(),
+            JsValue::NativeFunc(Rc::new(|_, _, args| {
+                if let Some(JsValue::Object(o)) = args.first() {
+                    let vals: Vec<JsValue> = o.borrow().props.values().cloned().collect();
+                    Ok(JsValue::Array(Rc::new(RefCell::new(vals))))
+                } else {
+                    Ok(JsValue::Array(Rc::new(RefCell::new(Vec::new()))))
+                }
+            })),
+        );
+        object_cls.props.insert(
+            "entries".to_owned(),
+            JsValue::NativeFunc(Rc::new(|_, _, args| {
+                if let Some(JsValue::Object(o)) = args.first() {
+                    let entries: Vec<JsValue> = o
+                        .borrow()
+                        .props
+                        .iter()
+                        .map(|(k, v)| {
+                            JsValue::Array(Rc::new(RefCell::new(vec![
+                                JsValue::String(k.clone()),
+                                v.clone(),
+                            ])))
+                        })
+                        .collect();
+                    Ok(JsValue::Array(Rc::new(RefCell::new(entries))))
+                } else {
+                    Ok(JsValue::Array(Rc::new(RefCell::new(Vec::new()))))
+                }
+            })),
+        );
+        object_cls.props.insert(
+            "assign".to_owned(),
+            JsValue::NativeFunc(Rc::new(|_, _, args| {
+                let target = args.first().cloned().unwrap_or(JsValue::Undefined);
+                if let JsValue::Object(ref to) = target {
+                    for src in args.iter().skip(1) {
+                        if let JsValue::Object(so) = src {
+                            for (k, v) in &so.borrow().props {
+                                to.borrow_mut().props.insert(k.clone(), v.clone());
+                            }
+                        }
+                    }
+                }
+                Ok(target)
+            })),
+        );
+        self.global
+            .borrow_mut()
+            .define("Object", JsValue::Object(Rc::new(RefCell::new(object_cls))));
+
+        // Promise.resolve / Promise.reject
+        let mut promise_cls = JsObject::default();
+        promise_cls.props.insert(
+            "resolve".to_owned(),
+            JsValue::NativeFunc(Rc::new(|_, _, args| {
+                let val = args.first().cloned().unwrap_or(JsValue::Undefined);
+                Ok(make_resolved_promise(val, true))
+            })),
+        );
+        promise_cls.props.insert(
+            "reject".to_owned(),
+            JsValue::NativeFunc(Rc::new(|_, _, args| {
+                let val = args.first().cloned().unwrap_or(JsValue::Undefined);
+                Ok(make_resolved_promise(val, false))
+            })),
+        );
+        self.global
+            .borrow_mut()
+            .define("Promise", JsValue::Object(Rc::new(RefCell::new(promise_cls))));
+
+        // URL constructor
+        let mut url_cls = JsObject::default();
+        url_cls.props.insert(
+            "__ctor__".to_owned(),
+            JsValue::NativeFunc(Rc::new(|_, this, args| {
+                let raw = args.first().map(|v| v.to_js_string()).unwrap_or_default();
+                if let (JsValue::Object(o), Some(parsed)) = (this, crate::net::Url::parse(&raw)) {
+                    let mut b = o.borrow_mut();
+                    b.props.insert("href".to_owned(), JsValue::String(parsed.display_string()));
+                    b.props.insert("protocol".to_owned(), JsValue::String(format!("{}:", parsed.scheme)));
+                    b.props.insert("hostname".to_owned(), JsValue::String(parsed.host));
+                    b.props.insert("port".to_owned(), JsValue::String(format!("{}", parsed.port)));
+                    b.props.insert("pathname".to_owned(), JsValue::String(parsed.path));
+                    b.props.insert(
+                        "search".to_owned(),
+                        JsValue::String(parsed.query.map(|q| format!("?{}", q)).unwrap_or_default()),
+                    );
+                }
+                Ok(JsValue::Undefined)
+            })),
+        );
+        self.global
+            .borrow_mut()
+            .define("URL", JsValue::Object(Rc::new(RefCell::new(url_cls))));
 
         // parseInt / parseFloat / isNaN
         self.global.borrow_mut().define(
@@ -704,7 +821,8 @@ impl JsRuntime {
         self.tick_step()?;
         match expr {
             Expr::Number(n) => Ok(JsValue::Number(*n)),
-            Expr::String(s) | Expr::Template(s) => Ok(JsValue::String(s.clone())),
+            Expr::String(s) => Ok(JsValue::String(s.clone())),
+            Expr::Template(s) => self.eval_template(s, env, this_val),
             Expr::Bool(b) => Ok(JsValue::Bool(*b)),
             Expr::Null => Ok(JsValue::Null),
             Expr::Undefined => Ok(JsValue::Undefined),
@@ -1014,6 +1132,77 @@ impl JsRuntime {
                     }
                     Ok(JsValue::Undefined)
                 })),
+                "reduce" => JsValue::NativeFunc(Rc::new(|rt, this, args| {
+                    let cb = args.first().cloned().unwrap_or(JsValue::Undefined);
+                    let mut acc = args.get(1).cloned();
+                    if let JsValue::Array(a) = this {
+                        let items = a.borrow().clone();
+                        for (i, item) in items.into_iter().enumerate() {
+                            if let Some(cur) = acc {
+                                acc = Some(rt.call_value(cb.clone(), JsValue::Undefined, vec![cur, item, JsValue::Number(i as f64)])?);
+                            } else {
+                                acc = Some(item);
+                            }
+                        }
+                    }
+                    Ok(acc.unwrap_or(JsValue::Undefined))
+                })),
+                "find" => JsValue::NativeFunc(Rc::new(|rt, this, args| {
+                    let cb = args.first().cloned().unwrap_or(JsValue::Undefined);
+                    if let JsValue::Array(a) = this {
+                        let items = a.borrow().clone();
+                        for (i, item) in items.into_iter().enumerate() {
+                            if rt.call_value(cb.clone(), JsValue::Undefined, vec![item.clone(), JsValue::Number(i as f64)])?.is_truthy() {
+                                return Ok(item);
+                            }
+                        }
+                    }
+                    Ok(JsValue::Undefined)
+                })),
+                "some" => JsValue::NativeFunc(Rc::new(|rt, this, args| {
+                    let cb = args.first().cloned().unwrap_or(JsValue::Undefined);
+                    if let JsValue::Array(a) = this {
+                        let items = a.borrow().clone();
+                        for (i, item) in items.into_iter().enumerate() {
+                            if rt.call_value(cb.clone(), JsValue::Undefined, vec![item, JsValue::Number(i as f64)])?.is_truthy() {
+                                return Ok(JsValue::Bool(true));
+                            }
+                        }
+                    }
+                    Ok(JsValue::Bool(false))
+                })),
+                "every" => JsValue::NativeFunc(Rc::new(|rt, this, args| {
+                    let cb = args.first().cloned().unwrap_or(JsValue::Undefined);
+                    if let JsValue::Array(a) = this {
+                        let items = a.borrow().clone();
+                        for (i, item) in items.into_iter().enumerate() {
+                            if !rt.call_value(cb.clone(), JsValue::Undefined, vec![item, JsValue::Number(i as f64)])?.is_truthy() {
+                                return Ok(JsValue::Bool(false));
+                            }
+                        }
+                    }
+                    Ok(JsValue::Bool(true))
+                })),
+                "includes" => JsValue::NativeFunc(Rc::new(|_, this, args| {
+                    let needle = args.first().cloned().unwrap_or(JsValue::Undefined);
+                    if let JsValue::Array(a) = this {
+                        return Ok(JsValue::Bool(a.borrow().iter().any(|x| strict_eq(x, &needle))));
+                    }
+                    Ok(JsValue::Bool(false))
+                })),
+                "slice" => JsValue::NativeFunc(Rc::new(|_, this, args| {
+                    if let JsValue::Array(a) = this {
+                        let b = a.borrow();
+                        let len = b.len() as i32;
+                        let start = args.first().map(|v| v.to_number() as i32).unwrap_or(0);
+                        let end = args.get(1).map(|v| v.to_number() as i32).unwrap_or(len);
+                        let s = if start < 0 { (len + start).max(0) } else { start.min(len) } as usize;
+                        let e = if end < 0 { (len + end).max(0) } else { end.min(len) } as usize;
+                        let slice = if s < e { b[s..e].to_vec() } else { Vec::new() };
+                        return Ok(JsValue::Array(Rc::new(RefCell::new(slice))));
+                    }
+                    Ok(JsValue::Array(Rc::new(RefCell::new(Vec::new()))))
+                })),
                 _ => JsValue::Undefined,
             },
             JsValue::String(s) => match prop {
@@ -1030,6 +1219,29 @@ impl JsRuntime {
                 "includes" => JsValue::NativeFunc(Rc::new(|_, this, args| {
                     let needle = args.first().map(|v| v.to_js_string()).unwrap_or_default();
                     Ok(JsValue::Bool(this.to_js_string().contains(&needle)))
+                })),
+                "startsWith" => JsValue::NativeFunc(Rc::new(|_, this, args| {
+                    let needle = args.first().map(|v| v.to_js_string()).unwrap_or_default();
+                    Ok(JsValue::Bool(this.to_js_string().starts_with(&needle)))
+                })),
+                "endsWith" => JsValue::NativeFunc(Rc::new(|_, this, args| {
+                    let needle = args.first().map(|v| v.to_js_string()).unwrap_or_default();
+                    Ok(JsValue::Bool(this.to_js_string().ends_with(&needle)))
+                })),
+                "replace" => JsValue::NativeFunc(Rc::new(|_, this, args| {
+                    let from = args.first().map(|v| v.to_js_string()).unwrap_or_default();
+                    let to = args.get(1).map(|v| v.to_js_string()).unwrap_or_default();
+                    Ok(JsValue::String(this.to_js_string().replacen(&from, &to, 1)))
+                })),
+                "replaceAll" => JsValue::NativeFunc(Rc::new(|_, this, args| {
+                    let from = args.first().map(|v| v.to_js_string()).unwrap_or_default();
+                    let to = args.get(1).map(|v| v.to_js_string()).unwrap_or_default();
+                    Ok(JsValue::String(this.to_js_string().replace(&from, &to)))
+                })),
+                "indexOf" => JsValue::NativeFunc(Rc::new(|_, this, args| {
+                    let needle = args.first().map(|v| v.to_js_string()).unwrap_or_default();
+                    let idx = this.to_js_string().find(&needle).map(|i| i as f64).unwrap_or(-1.0);
+                    Ok(JsValue::Number(idx))
                 })),
                 "split" => JsValue::NativeFunc(Rc::new(|_, this, args| {
                     let sep = args.first().map(|v| v.to_js_string()).unwrap_or_default();
@@ -1253,4 +1465,229 @@ fn pow_f64(base: f64, exp: i32) -> f64 {
         res *= base;
     }
     if exp < 0 { 1.0 / res } else { res }
+}
+
+impl JsRuntime {
+    fn eval_template(
+        &mut self,
+        tpl: &str,
+        env: &Rc<RefCell<Env>>,
+        this_val: JsValue,
+    ) -> Result<JsValue, String> {
+        let mut out = String::new();
+        let chars: Vec<char> = tpl.chars().collect();
+        let mut i = 0;
+        while i < chars.len() {
+            if chars[i] == '$' && chars.get(i + 1) == Some(&'{') {
+                i += 2;
+                let mut depth = 1usize;
+                let mut expr_src = String::new();
+                while i < chars.len() && depth > 0 {
+                    if chars[i] == '{' {
+                        depth += 1;
+                    } else if chars[i] == '}' {
+                        depth -= 1;
+                        if depth == 0 {
+                            i += 1;
+                            break;
+                        }
+                    }
+                    expr_src.push(chars[i]);
+                    i += 1;
+                }
+                let tokens = crate::js::lexer::tokenize(&expr_src);
+                let mut parser = crate::js::parser::Parser::new(tokens);
+                if let Ok(expr) = parser.parse_expr() {
+                    let val = self.eval_expr(&expr, env, this_val.clone())?;
+                    out.push_str(&val.to_js_string());
+                }
+            } else {
+                out.push(chars[i]);
+                i += 1;
+            }
+        }
+        Ok(JsValue::String(out))
+    }
+}
+
+fn make_resolved_promise(val: JsValue, ok: bool) -> JsValue {
+    let mut obj = JsObject::default();
+    obj.props.insert("__fulfilled__".to_owned(), JsValue::Bool(ok));
+    obj.props.insert("__value__".to_owned(), val);
+    obj.props.insert(
+        "then".to_owned(),
+        JsValue::NativeFunc(Rc::new(|rt, this, args| {
+            if let JsValue::Object(o) = this {
+                let (fulfilled, v) = {
+                    let b = o.borrow();
+                    let f = b.props.get("__fulfilled__").map(|x| x.is_truthy()).unwrap_or(true);
+                    let v = b.props.get("__value__").cloned().unwrap_or(JsValue::Undefined);
+                    (f, v)
+                };
+                if fulfilled {
+                    if let Some(cb) = args.first() {
+                        let next = rt.call_value(cb.clone(), JsValue::Undefined, vec![v])?;
+                        return Ok(make_resolved_promise(next, true));
+                    }
+                }
+                return Ok(make_resolved_promise(v, fulfilled));
+            }
+            Ok(JsValue::Undefined)
+        })),
+    );
+    obj.props.insert(
+        "catch".to_owned(),
+        JsValue::NativeFunc(Rc::new(|rt, this, args| {
+            if let JsValue::Object(o) = this {
+                let (fulfilled, v) = {
+                    let b = o.borrow();
+                    let f = b.props.get("__fulfilled__").map(|x| x.is_truthy()).unwrap_or(true);
+                    let v = b.props.get("__value__").cloned().unwrap_or(JsValue::Undefined);
+                    (f, v)
+                };
+                if !fulfilled {
+                    if let Some(cb) = args.first() {
+                        let next = rt.call_value(cb.clone(), JsValue::Undefined, vec![v])?;
+                        return Ok(make_resolved_promise(next, true));
+                    }
+                }
+                return Ok(make_resolved_promise(v, fulfilled));
+            }
+            Ok(JsValue::Undefined)
+        })),
+    );
+    JsValue::Object(Rc::new(RefCell::new(obj)))
+}
+
+/// Pure-Rust, `no_std + alloc` JSON parser for `JSON.parse`.
+pub fn parse_json_str(src: &str) -> Option<JsValue> {
+    let chars: Vec<char> = src.chars().collect();
+    let mut pos = 0;
+    let val = parse_json_val(&chars, &mut pos)?;
+    skip_json_ws(&chars, &mut pos);
+    Some(val)
+}
+
+fn skip_json_ws(chars: &[char], pos: &mut usize) {
+    while *pos < chars.len() && chars[*pos].is_whitespace() {
+        *pos += 1;
+    }
+}
+
+fn parse_json_val(chars: &[char], pos: &mut usize) -> Option<JsValue> {
+    skip_json_ws(chars, pos);
+    let c = *chars.get(*pos)?;
+    match c {
+        'n' if chars[*pos..].starts_with(&['n', 'u', 'l', 'l']) => {
+            *pos += 4;
+            Some(JsValue::Null)
+        }
+        't' if chars[*pos..].starts_with(&['t', 'r', 'u', 'e']) => {
+            *pos += 4;
+            Some(JsValue::Bool(true))
+        }
+        'f' if chars[*pos..].starts_with(&['f', 'a', 'l', 's', 'e']) => {
+            *pos += 5;
+            Some(JsValue::Bool(false))
+        }
+        '"' => parse_json_string(chars, pos).map(JsValue::String),
+        '[' => {
+            *pos += 1;
+            let mut arr = Vec::new();
+            skip_json_ws(chars, pos);
+            if chars.get(*pos) == Some(&']') {
+                *pos += 1;
+                return Some(JsValue::Array(Rc::new(RefCell::new(arr))));
+            }
+            loop {
+                arr.push(parse_json_val(chars, pos)?);
+                skip_json_ws(chars, pos);
+                match chars.get(*pos) {
+                    Some(&',') => *pos += 1,
+                    Some(&']') => {
+                        *pos += 1;
+                        break;
+                    }
+                    _ => return None,
+                }
+            }
+            Some(JsValue::Array(Rc::new(RefCell::new(arr))))
+        }
+        '{' => {
+            *pos += 1;
+            let mut obj = JsObject::default();
+            skip_json_ws(chars, pos);
+            if chars.get(*pos) == Some(&'}') {
+                *pos += 1;
+                return Some(JsValue::Object(Rc::new(RefCell::new(obj))));
+            }
+            loop {
+                skip_json_ws(chars, pos);
+                let key = parse_json_string(chars, pos)?;
+                skip_json_ws(chars, pos);
+                if chars.get(*pos) != Some(&':') {
+                    return None;
+                }
+                *pos += 1;
+                let val = parse_json_val(chars, pos)?;
+                obj.props.insert(key, val);
+                skip_json_ws(chars, pos);
+                match chars.get(*pos) {
+                    Some(&',') => *pos += 1,
+                    Some(&'}') => {
+                        *pos += 1;
+                        break;
+                    }
+                    _ => return None,
+                }
+            }
+            Some(JsValue::Object(Rc::new(RefCell::new(obj))))
+        }
+        '-' | '0'..='9' => {
+            let start = *pos;
+            if chars[*pos] == '-' {
+                *pos += 1;
+            }
+            while *pos < chars.len()
+                && (chars[*pos].is_ascii_digit()
+                    || matches!(chars[*pos], '.' | 'e' | 'E' | '+' | '-'))
+            {
+                *pos += 1;
+            }
+            let s: String = chars[start..*pos].iter().collect();
+            s.parse::<f64>().ok().map(JsValue::Number)
+        }
+        _ => None,
+    }
+}
+
+fn parse_json_string(chars: &[char], pos: &mut usize) -> Option<String> {
+    if chars.get(*pos) != Some(&'"') {
+        return None;
+    }
+    *pos += 1;
+    let mut s = String::new();
+    while *pos < chars.len() {
+        let c = chars[*pos];
+        *pos += 1;
+        if c == '"' {
+            return Some(s);
+        }
+        if c == '\\' && *pos < chars.len() {
+            let esc = chars[*pos];
+            *pos += 1;
+            match esc {
+                'n' => s.push('\n'),
+                'r' => s.push('\r'),
+                't' => s.push('\t'),
+                '\\' => s.push('\\'),
+                '"' => s.push('"'),
+                '/' => s.push('/'),
+                other => s.push(other),
+            }
+        } else {
+            s.push(c);
+        }
+    }
+    None
 }

@@ -196,3 +196,83 @@ impl MediaSourceBuffer {
         self.total_bytes_buffered = 0;
     }
 }
+
+/// Parsed MPEG-DASH (`.mpd`) manifest representation.
+#[derive(Debug, Clone, Default)]
+pub struct DashManifest {
+    pub media_presentation_duration_sec: f64,
+    pub representations: Vec<StreamVariant>,
+}
+
+impl DashManifest {
+    /// Parses an MPEG-DASH `.mpd` XML manifest into adaptive representations.
+    pub fn parse(xml: &str) -> Self {
+        let mut manifest = DashManifest::default();
+        let doc = crate::html::HtmlParser::parse(xml);
+        if let Some(mpd) = doc.get_elements_by_tag_name("mpd").first() {
+            if let Some(dur) = mpd.element_data().and_then(|e| e.get_attr("mediapresentationduration")) {
+                manifest.media_presentation_duration_sec = parse_iso8601_duration(dur);
+            }
+        }
+        for rep in doc.get_elements_by_tag_name("representation") {
+            if let Some(elem) = rep.element_data() {
+                let bw = elem
+                    .get_attr("bandwidth")
+                    .and_then(|s| s.parse::<u64>().ok())
+                    .unwrap_or(0);
+                let w = elem
+                    .get_attr("width")
+                    .and_then(|s| s.parse::<u32>().ok())
+                    .unwrap_or(0);
+                let h = elem
+                    .get_attr("height")
+                    .and_then(|s| s.parse::<u32>().ok())
+                    .unwrap_or(0);
+                let codecs = elem.get_attr("codecs").unwrap_or("").to_owned();
+                let uri = rep
+                    .get_elements_by_tag_name("baseurl")
+                    .first()
+                    .map(|n| n.text_content().trim().to_owned())
+                    .unwrap_or_default();
+                manifest.representations.push(StreamVariant {
+                    bandwidth_bps: bw,
+                    width: w,
+                    height: h,
+                    codecs,
+                    uri,
+                });
+            }
+        }
+        manifest
+    }
+
+    pub fn select_variant_abr(&self, max_bandwidth_bps: u64) -> Option<&StreamVariant> {
+        self.representations
+            .iter()
+            .filter(|v| v.bandwidth_bps <= max_bandwidth_bps)
+            .max_by_key(|v| v.bandwidth_bps)
+            .or_else(|| self.representations.iter().min_by_key(|v| v.bandwidth_bps))
+    }
+}
+
+fn parse_iso8601_duration(s: &str) -> f64 {
+    // Handles e.g. "PT1M30.5S" or "PT45S"
+    let s = s.trim().trim_start_matches("PT");
+    let mut total = 0.0f64;
+    let mut num = String::new();
+    for c in s.chars() {
+        if c.is_ascii_digit() || c == '.' {
+            num.push(c);
+        } else {
+            let v = num.parse::<f64>().unwrap_or(0.0);
+            num.clear();
+            match c {
+                'H' | 'h' => total += v * 3600.0,
+                'M' | 'm' => total += v * 60.0,
+                'S' | 's' => total += v,
+                _ => {}
+            }
+        }
+    }
+    total
+}

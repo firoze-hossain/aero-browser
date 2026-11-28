@@ -97,10 +97,30 @@ impl DisplayList {
         self.items.push(item);
     }
 
-    /// Rasterizes all display items into the target 32-bit XRGB pixel surface with scrolling offset.
+    /// Rasterizes all display items into the target 32-bit XRGB pixel surface with viewport culling.
     pub fn paint(&self, surface: &mut [u32], surface_w: usize, surface_h: usize, scroll_y: f32) {
         let mut clip_stack: Vec<(i32, i32, i32, i32)> = Vec::new();
+        let sh_f = surface_h as f32;
         for item in &self.items {
+            // Fast viewport culling for off-screen primitives
+            let visible = match item {
+                DisplayItem::SolidColor { rect, .. }
+                | DisplayItem::RoundedRect { rect, .. }
+                | DisplayItem::Border { rect, .. }
+                | DisplayItem::LinearGradient { rect, .. }
+                | DisplayItem::Image { rect, .. } => {
+                    let sy = rect.y - scroll_y;
+                    sy + rect.height >= 0.0 && sy <= sh_f
+                }
+                DisplayItem::TextRun { y, font_size, .. } => {
+                    let sy = *y - scroll_y;
+                    sy + (*font_size * 1.5).max(20.0) >= 0.0 && sy <= sh_f
+                }
+                DisplayItem::PushClip { .. } | DisplayItem::PopClip => true,
+            };
+            if !visible {
+                continue;
+            }
             let active_clip = clip_stack.last().copied();
             match item {
                 DisplayItem::PushClip { rect } => {
@@ -221,12 +241,49 @@ pub fn build_display_list(layout_root: &LayoutBox) -> DisplayList {
 }
 
 fn render_layout_box(list: &mut DisplayList, layout_box: &LayoutBox) {
+    let styled = layout_box.get_styled_node();
+    if styled.map_or(false, |s| s.visibility_hidden() || s.opacity() <= 0.0) {
+        return;
+    }
+
+    let clips = styled.map_or(false, |s| {
+        matches!(
+            s.overflow(),
+            crate::style::Overflow::Hidden | crate::style::Overflow::Scroll | crate::style::Overflow::Auto
+        )
+    });
+
     render_background(list, layout_box);
     render_borders(list, layout_box);
+
+    if clips {
+        list.push(DisplayItem::PushClip {
+            rect: layout_box.dimensions.padding_box(),
+        });
+    }
+
     render_content(list, layout_box);
 
-    for child in &layout_box.children {
-        render_layout_box(list, child);
+    // Sort children by CSS z-index for proper stacking order
+    if layout_box.children.len() > 1 {
+        let mut indices: Vec<usize> = (0..layout_box.children.len()).collect();
+        indices.sort_by_key(|&i| {
+            layout_box.children[i]
+                .get_styled_node()
+                .map(|s| s.z_index())
+                .unwrap_or(0)
+        });
+        for idx in indices {
+            render_layout_box(list, &layout_box.children[idx]);
+        }
+    } else {
+        for child in &layout_box.children {
+            render_layout_box(list, child);
+        }
+    }
+
+    if clips {
+        list.push(DisplayItem::PopClip);
     }
 }
 
@@ -339,6 +396,23 @@ fn render_content(list: &mut DisplayList, layout_box: &LayoutBox) {
                         font_size,
                         bold,
                     });
+
+                    // Render underline / line-through text decoration
+                    if let Some(Value::Keyword(deco)) = styled.value("text-decoration") {
+                        if deco.contains("underline") {
+                            let (_, lh) = crate::font::font_cell_size(font_size);
+                            list.push(DisplayItem::SolidColor {
+                                rect: Rect::new(text_x, text_y + lh - 2.0, line_w, 1.0),
+                                color,
+                            });
+                        } else if deco.contains("line-through") {
+                            let (_, lh) = crate::font::font_cell_size(font_size);
+                            list.push(DisplayItem::SolidColor {
+                                rect: Rect::new(text_x, text_y + lh * 0.5, line_w, 1.0),
+                                color,
+                            });
+                        }
+                    }
                 }
             }
         } else if let Some(tag) = styled.node.tag_name() {
@@ -353,7 +427,6 @@ fn render_content(list: &mut DisplayList, layout_box: &LayoutBox) {
                     color: Color::BORDER_COLOR,
                 });
             } else if tag == "button" {
-                // Render button label text if children have text
                 let btn_text = styled.node.text_content();
                 if !btn_text.trim().is_empty() {
                     list.push(DisplayItem::TextRun {
@@ -364,6 +437,47 @@ fn render_content(list: &mut DisplayList, layout_box: &LayoutBox) {
                         font_size: 14.0,
                         bold: true,
                     });
+                }
+            } else if tag == "input" || tag == "textarea" {
+                if let Some(elem) = styled.node.element_data() {
+                    let val = elem
+                        .get_attr("value")
+                        .or_else(|| elem.get_attr("placeholder"))
+                        .unwrap_or("");
+                    if !val.is_empty() {
+                        let text_col = if elem.has_attr("value") {
+                            color
+                        } else {
+                            Color::TEXT_MUTED
+                        };
+                        list.push(DisplayItem::TextRun {
+                            text: val.to_owned(),
+                            x: layout_box.dimensions.content.x + 4.0,
+                            y: layout_box.dimensions.content.y + 2.0,
+                            color: text_col,
+                            font_size: 14.0,
+                            bold: false,
+                        });
+                    }
+                }
+            } else if tag == "svg" {
+                let w = (layout_box.dimensions.content.width as usize).max(16);
+                let h = (layout_box.dimensions.content.height as usize).max(16);
+                let svg_surf = crate::media::ImageSurface::render_svg_node(styled.node, w, h);
+                list.push(DisplayItem::Image {
+                    rect: layout_box.dimensions.content,
+                    surface: svg_surf,
+                });
+            } else if tag == "img" {
+                if let Some(src) = styled.node.element_data().and_then(|e| e.src()) {
+                    if let Some(data_uri) = crate::net::DataUri::parse(src) {
+                        if let Some(img) = crate::media::ImageSurface::decode_auto(&data_uri.data) {
+                            list.push(DisplayItem::Image {
+                                rect: layout_box.dimensions.content,
+                                surface: img,
+                            });
+                        }
+                    }
                 }
             }
         }

@@ -24,6 +24,7 @@ use alloc::{
 pub mod css;
 pub mod dom;
 pub mod engine;
+pub mod extensions;
 pub mod font;
 pub mod html;
 pub mod js;
@@ -32,21 +33,27 @@ pub mod media;
 pub mod net;
 pub mod reader;
 pub mod render;
+pub mod security;
 pub mod shields;
 pub mod style;
 
 pub use css::{Color, CssParser, StyleSheet, Value};
 pub use dom::{ElementData, Node, NodeType};
-pub use engine::WebPage;
+pub use engine::{EngineMetrics, WebPage};
+pub use extensions::{
+    ContentScriptRule, ExtensionManifest, ExtensionManager, ExtensionNetAction,
+    InstalledExtension, RunAt,
+};
 pub use html::HtmlParser;
 pub use js::{JsRuntime, JsValue};
 pub use layout::{build_layout_tree, Dimensions, EdgeSizes, LayoutBox, Rect};
-pub use media::{ImageSurface, MediaPlayer, PlaybackState};
-pub use net::{CookieJar, InternalPages, ResourceCache, ResourceFetcher, Url};
+pub use media::{DashManifest, ImageSurface, MediaPlayer, PlaybackState};
+pub use net::{BlobStore, CookieJar, DataUri, InternalPages, ResourceCache, ResourceFetcher, Url};
 pub use reader::{ArticleContent, ReaderEngine, ReaderTheme};
 pub use render::{build_display_list, DisplayItem, DisplayList};
+pub use security::{allows_mixed_content, check_cors, ContentSecurityPolicy, Origin, PermissionPolicy, ResourceKind};
 pub use shields::{ShieldConfig, ShieldEngine, ShieldStats, UrlAction};
-pub use style::{build_style_tree, Display, Position, StyledNode};
+pub use style::{build_style_tree, Display, Overflow, Position, StyledNode};
 
 pub(crate) fn extract_embedded_styles(node: &Node, stylesheet: &mut StyleSheet) {
     if let Some(tag) = node.tag_name() {
@@ -344,5 +351,98 @@ mod tests {
         player.tick(2.0);
         assert_eq!(player.state, PlaybackState::Playing);
         assert_eq!(player.active_caption(), Some("Hello Aero!"));
+    }
+
+    #[test]
+    fn test_enterprise_security_csp_cors_and_mixed_content() {
+        let origin = Origin::from_url(&Url::parse("https://novaos.org").unwrap());
+        let csp = ContentSecurityPolicy::parse("default-src 'self'; script-src 'self' https://cdn.novaos.org; img-src * data:");
+        assert!(csp.allows(ResourceKind::Script, &Url::parse("https://cdn.novaos.org/app.js").unwrap(), &origin));
+        assert!(!csp.allows(ResourceKind::Script, &Url::parse("https://evil.com/x.js").unwrap(), &origin));
+        assert!(csp.allows(ResourceKind::Image, &Url::parse("data:image/png;base64,AA==").unwrap(), &origin));
+
+        // Active http:// script on https:// page is blocked by mixed content
+        assert!(!allows_mixed_content(&origin, &Url::parse("http://novaos.org/s.js").unwrap(), ResourceKind::Script));
+        assert!(check_cors(Some("https://novaos.org"), &origin, &Origin::from_url(&Url::parse("https://api.novaos.org").unwrap())));
+    }
+
+    #[test]
+    fn test_data_uri_svg_and_incremental_scroll_cache() {
+        let data_uri = DataUri::parse("data:text/plain;base64,SGVsbG8=").unwrap();
+        assert_eq!(data_uri.data, b"Hello");
+
+        let html = r##"
+            <html><body>
+                <svg width="40" height="40"><rect x="0" y="0" width="40" height="40" fill="#ff5500"/></svg>
+                <p id="out"></p>
+                <script>
+                    const obj = JSON.parse('{"name":"Aero","ver":2}');
+                    document.getElementById("out").textContent = `${obj.name} v${obj.ver}`;
+                </script>
+            </body></html>
+        "##;
+        let mut page = WebPage::new();
+        page.load_html(Some("https://novaos.org"), html, None);
+        assert_eq!(page.dom.borrow().get_element_by_id("out").unwrap().text_content(), "Aero v2");
+
+        let mut surface = vec![0u32; 400 * 300];
+        page.render(&mut surface, 400, 300);
+        assert_eq!(page.metrics.reflow_count, 1);
+        assert_eq!(page.metrics.paint_count, 1);
+
+        // Scrolling reuses cached DisplayList without reflow!
+        page.scroll_by(20.0, 300);
+        page.render(&mut surface, 400, 300);
+        assert_eq!(page.metrics.reflow_count, 1);
+        assert_eq!(page.metrics.paint_count, 2);
+    }
+
+    #[test]
+    fn test_webextensions_manifest_css_and_isolated_content_script() {
+        let manifest_json = r#"{
+            "manifest_version": 3,
+            "name": "Aero Dark Enhancer",
+            "version": "1.2.0",
+            "permissions": ["storage", "webRequest"],
+            "content_scripts": [{
+                "matches": ["*://*.youtube.com/*"],
+                "css": ["dark.css"],
+                "js": ["enhance.js"],
+                "run_at": "document_end"
+            }]
+        }"#;
+        let manifest = ExtensionManifest::parse("aero-dark", manifest_json).unwrap();
+        assert_eq!(manifest.manifest_version, 3);
+        assert_eq!(manifest.content_scripts.len(), 1);
+
+        let mut ext = InstalledExtension::new(manifest);
+        ext.add_file("dark.css", "#banner { background-color: #ff5500; }");
+        ext.add_file(
+            "enhance.js",
+            r#"
+                chrome.storage.local.set({ theme: "oled" });
+                const m = chrome.runtime.getManifest();
+                document.getElementById("banner").textContent = m.name + " v" + m.version;
+            "#,
+        );
+        ext.blocked_url_patterns.push("doubleclick.net".to_owned());
+
+        let mut page = WebPage::new();
+        page.extensions.install(ext);
+        assert!(matches!(
+            page.extensions.evaluate_request("https://ad.doubleclick.net/pixel"),
+            ExtensionNetAction::Block { .. }
+        ));
+
+        let html = r#"<html><body><div id="banner">Default</div></body></html>"#;
+        page.load_html(Some("https://www.youtube.com/watch?v=1"), html, None);
+        assert_eq!(
+            page.dom.borrow().get_element_by_id("banner").unwrap().text_content(),
+            "Aero Dark Enhancer v1.2.0"
+        );
+        assert_eq!(
+            page.extensions.extensions[0].storage.get("theme").map(String::as_str),
+            Some("oled")
+        );
     }
 }

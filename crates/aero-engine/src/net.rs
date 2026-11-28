@@ -60,6 +60,30 @@ impl Url {
             });
         }
 
+        // Support data: URIs (e.g. data:image/png;base64,...)
+        if input_trimmed.starts_with("data:") {
+            return Some(Url {
+                raw: input_trimmed.to_owned(),
+                scheme: "data".to_owned(),
+                host: String::new(),
+                port: 0,
+                path: input_trimmed[5..].to_owned(),
+                query: None,
+            });
+        }
+
+        // Support blob: URIs
+        if input_trimmed.starts_with("blob:") {
+            return Some(Url {
+                raw: input_trimmed.to_owned(),
+                scheme: "blob".to_owned(),
+                host: String::new(),
+                port: 0,
+                path: input_trimmed[5..].to_owned(),
+                query: None,
+            });
+        }
+
         let (scheme, rest) = if let Some(idx) = input_trimmed.find("://") {
             let s = input_trimmed[..idx].to_lowercase();
             let r = &input_trimmed[idx + 3..];
@@ -1631,4 +1655,116 @@ pub struct HttpResponse {
 /// Pluggable network transport trait (implemented by NovaOS syscalls or `std` HTTP/TLS).
 pub trait ResourceFetcher {
     fn fetch(&mut self, url: &str) -> Result<HttpResponse, String>;
+}
+
+/// Decodes a standard or URL-safe Base64 string into raw bytes (`no_std + alloc`).
+pub fn decode_base64(input: &str) -> Option<Vec<u8>> {
+    let mut out = Vec::with_capacity((input.len() * 3) / 4);
+    let mut buf = 0u32;
+    let mut bits = 0u8;
+    for b in input.bytes() {
+        if b.is_ascii_whitespace() || b == b'=' {
+            continue;
+        }
+        let val = match b {
+            b'A'..=b'Z' => b - b'A',
+            b'a'..=b'z' => b - b'a' + 26,
+            b'0'..=b'9' => b - b'0' + 52,
+            b'+' | b'-' => 62,
+            b'/' | b'_' => 63,
+            _ => return None,
+        };
+        buf = (buf << 6) | (val as u32);
+        bits += 6;
+        if bits >= 8 {
+            bits -= 8;
+            out.push(((buf >> bits) & 0xFF) as u8);
+        }
+    }
+    Some(out)
+}
+
+/// Decodes a percent-encoded URL string (`%20`, `+`, etc.).
+pub fn percent_decode(input: &str) -> Vec<u8> {
+    let bytes = input.as_bytes();
+    let mut out = Vec::with_capacity(bytes.len());
+    let mut i = 0;
+    while i < bytes.len() {
+        if bytes[i] == b'%' && i + 2 < bytes.len() {
+            if let (Some(h), Some(l)) = (hex_val(bytes[i + 1]), hex_val(bytes[i + 2])) {
+                out.push((h << 4) | l);
+                i += 3;
+                continue;
+            }
+        }
+        out.push(bytes[i]);
+        i += 1;
+    }
+    out
+}
+
+fn hex_val(b: u8) -> Option<u8> {
+    match b {
+        b'0'..=b'9' => Some(b - b'0'),
+        b'a'..=b'f' => Some(b - b'a' + 10),
+        b'A'..=b'F' => Some(b - b'A' + 10),
+        _ => None,
+    }
+}
+
+/// Parsed `data:[<mediatype>][;base64],<data>` URI.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DataUri {
+    pub mime_type: String,
+    pub data: Vec<u8>,
+}
+
+impl DataUri {
+    pub fn parse(uri: &str) -> Option<Self> {
+        let rest = uri.trim().strip_prefix("data:")?;
+        let (meta, payload) = rest.split_once(',')?;
+        let is_base64 = meta.split(';').any(|p| p.eq_ignore_ascii_case("base64"));
+        let mime_type = meta
+            .split(';')
+            .next()
+            .filter(|s| !s.is_empty() && !s.eq_ignore_ascii_case("base64"))
+            .unwrap_or("text/plain")
+            .to_lowercase();
+        let data = if is_base64 {
+            decode_base64(payload)?
+        } else {
+            percent_decode(payload)
+        };
+        Some(DataUri { mime_type, data })
+    }
+}
+
+/// In-memory `blob:` URL store.
+#[derive(Debug, Clone, Default)]
+pub struct BlobStore {
+    pub blobs: Vec<(String, String, Vec<u8>)>, // (url, mime, data)
+    pub next_id: u64,
+}
+
+impl BlobStore {
+    pub fn new() -> Self {
+        BlobStore {
+            blobs: Vec::new(),
+            next_id: 1,
+        }
+    }
+
+    pub fn create(&mut self, mime: &str, data: Vec<u8>) -> String {
+        let url = format!("blob:aero://local/{}", self.next_id);
+        self.next_id += 1;
+        self.blobs.push((url.clone(), mime.to_owned(), data));
+        url
+    }
+
+    pub fn get(&self, url: &str) -> Option<(&str, &[u8])> {
+        self.blobs
+            .iter()
+            .find(|(u, _, _)| u == url)
+            .map(|(_, m, d)| (m.as_str(), d.as_slice()))
+    }
 }
