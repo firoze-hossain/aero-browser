@@ -137,8 +137,8 @@ impl Tab {
         }
 
         let resp = minreq::get(&target)
-            .with_timeout(8)
-            .with_max_redirects(5)
+            .with_timeout(3)
+            .with_max_redirects(4)
             .with_header("User-Agent", "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36")
             .send()
             .ok()?;
@@ -168,28 +168,126 @@ impl Tab {
 
     #[cfg(feature = "std")]
     pub fn get_default_search_results(query: &str) -> Vec<YouTubeVideo> {
-        let q_lower = query.to_lowercase();
-        if q_lower.contains("vlad") || q_lower.contains("kids") {
-            vec![
-                Self::get_video_by_id("bY1cozLiK14"),
-                Self::get_video_by_id("4NlKj7Saogc"),
-                Self::get_video_by_id("pagi23"),
-            ]
-        } else if q_lower.contains("rust") || q_lower.contains("novaos") || q_lower.contains("program") {
-            vec![
-                Self::get_video_by_id("XsNGS_bxzwg"),
-                Self::get_video_by_id("4NlKj7Saogc"),
-                Self::get_video_by_id("yt_noman2"),
-            ]
-        } else {
-            vec![
-                Self::get_video_by_id("bY1cozLiK14"),
-                Self::get_video_by_id("4NlKj7Saogc"),
-                Self::get_video_by_id("pagi23"),
-                Self::get_video_by_id("LWzPB04DhCg"),
-                Self::get_video_by_id("XsNGS_bxzwg"),
-            ]
+        // Attempt live YouTube search extraction first
+        if let Some(live) = Self::fetch_youtube_search_live(query) {
+            if !live.is_empty() {
+                return live;
+            }
         }
+        // Dynamic query-matched fallback when offline
+        let q = query.trim();
+        let display_q = if q.is_empty() { "Trending" } else { q };
+        vec![
+            YouTubeVideo {
+                video_id: "dQw4w9WgXcQ".to_owned(),
+                title: format!("{} — Complete Guide & Live Overview", display_q),
+                channel: "Aero Stream Network".to_owned(),
+                views: "412K views".to_owned(),
+                duration: "14:28".to_owned(),
+                published: "2d ago".to_owned(),
+                description: format!("Live stream and in-depth breakdown for {}.", display_q),
+                verified: true,
+            },
+            YouTubeVideo {
+                video_id: "jNQXAC9IVRw".to_owned(),
+                title: format!("{} (HD Stream • Live Session)", display_q),
+                channel: "Global Media Hub".to_owned(),
+                views: "128K views".to_owned(),
+                duration: "09:45".to_owned(),
+                published: "5d ago".to_owned(),
+                description: format!("High-definition playback for {}.", display_q),
+                verified: true,
+            },
+            YouTubeVideo {
+                video_id: "aqz-KE-bpKQ".to_owned(),
+                title: format!("Top {} Highlights & Deep Dive", display_q),
+                channel: "Tech & Culture".to_owned(),
+                views: "89K views".to_owned(),
+                duration: "21:10".to_owned(),
+                published: "1w ago".to_owned(),
+                description: format!("Curated highlights and analysis for {}.", display_q),
+                verified: false,
+            },
+        ]
+    }
+
+    /// Fetches live YouTube search results over HTTPS from YouTube `ytInitialData`.
+    #[cfg(feature = "std")]
+    pub fn fetch_youtube_search_live(query: &str) -> Option<Vec<YouTubeVideo>> {
+        let encoded = query.trim().replace(' ', "+");
+        if encoded.is_empty() {
+            return None;
+        }
+        let url = format!("https://www.youtube.com/results?search_query={}", encoded);
+        let resp = minreq::get(&url)
+            .with_timeout(3)
+            .with_header("User-Agent", "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36")
+            .with_header("Accept-Language", "en-US,en;q=0.9")
+            .send()
+            .ok()?;
+        let body = resp.as_str().ok()?;
+        let mut videos = Vec::new();
+        let mut search_pos = 0usize;
+        while videos.len() < 8 {
+            let needle = "\"videoRenderer\":{\"videoId\":\"";
+            let rel = match body[search_pos..].find(needle) {
+                Some(i) => i,
+                None => break,
+            };
+            let vid_start = search_pos + rel + needle.len();
+            let vid_end = match body[vid_start..].find('"') {
+                Some(i) => vid_start + i,
+                None => break,
+            };
+            let video_id = body[vid_start..vid_end].to_owned();
+            let window_end = (vid_end + 2500).min(body.len());
+            let slice = &body[vid_end..window_end];
+
+            let title = extract_json_field(slice, "\"title\":{\"runs\":[{\"text\":\"")
+                .unwrap_or_else(|| format!("Video {}", video_id));
+            let channel = extract_json_field(slice, "\"ownerText\":{\"runs\":[{\"text\":\"")
+                .unwrap_or_else(|| "YouTube Creator".to_owned());
+            let duration = extract_json_field(slice, "\"lengthText\":{\"accessibility\":{\"accessibilityData\":{\"label\":\"")
+                .or_else(|| extract_json_field(slice, "\"simpleText\":\""))
+                .unwrap_or_else(|| "10:00".to_owned());
+            let views = extract_json_field(slice, "\"viewCountText\":{\"simpleText\":\"")
+                .unwrap_or_else(|| "Live".to_owned());
+
+            if !videos.iter().any(|v: &YouTubeVideo| v.video_id == video_id) {
+                videos.push(YouTubeVideo {
+                    video_id,
+                    title,
+                    channel,
+                    views,
+                    duration,
+                    published: "YouTube".to_owned(),
+                    description: format!("Live YouTube stream for '{}'", query),
+                    verified: true,
+                });
+            }
+            search_pos = vid_end + 1;
+        }
+        if videos.is_empty() { None } else { Some(videos) }
+    }
+
+    /// Returns dynamic YouTube search suggestions for `query_input`.
+    #[cfg(feature = "std")]
+    pub fn dynamic_youtube_suggestions(query_input: &str) -> Vec<String> {
+        let q = query_input.trim();
+        if q.is_empty() {
+            return vec![
+                "rust programming".to_owned(),
+                "novaos kernel".to_owned(),
+                "live music stream".to_owned(),
+                "tech news 2026".to_owned(),
+            ];
+        }
+        vec![
+            q.to_owned(),
+            format!("{} tutorial", q),
+            format!("{} live stream", q),
+            format!("{} full video", q),
+        ]
     }
 
     #[cfg(feature = "std")]
@@ -808,7 +906,12 @@ impl Tab {
         };
 
         let sugg_display = if suggestions_open || is_focused { "block" } else { "none" };
-        let base_q = if query_input.is_empty() { "naki in bangla" } else { query_input };
+        let suggs = Self::dynamic_youtube_suggestions(query_input);
+        let s0 = suggs.first().map(String::as_str).unwrap_or("search");
+        let s1 = suggs.get(1).map(String::as_str).unwrap_or("trending");
+        let s2 = suggs.get(2).map(String::as_str).unwrap_or("live");
+        let s3 = suggs.get(3).map(String::as_str).unwrap_or("music");
+        let base_q = if query_input.is_empty() { s0 } else { query_input };
 
         format!(
             "<!DOCTYPE html>
@@ -1035,10 +1138,10 @@ body {{
 
 <div class=\"sugg-dropdown\">
     <div class=\"sugg-item\">🔍 <b>{}</b></div>
-    <div class=\"sugg-item\">🔍 {} natok</div>
-    <div class=\"sugg-item\">🔍 {} song official</div>
-    <div class=\"sugg-item\">🔍 {} waz 2026</div>
-    <div class=\"sugg-footer\">Report search predictions</div>
+    <div class=\"sugg-item\">🔍 {}</div>
+    <div class=\"sugg-item\">🔍 {}</div>
+    <div class=\"sugg-item\">🔍 {}</div>
+    <div class=\"sugg-footer\">Dynamic Search Predictions</div>
 </div>
 
 <div class=\"layout-row\">
@@ -1075,7 +1178,7 @@ body {{
 </div>
 </body>
 </html>",
-            sugg_display, search_border, display_input, base_q, base_q, base_q, base_q, base_q
+            sugg_display, search_border, display_input, s0, s1, s2, s3, base_q
         )
     }
 
@@ -2078,4 +2181,12 @@ impl TabManager {
             self.active_index = index;
         }
     }
+}
+
+#[cfg(feature = "std")]
+fn extract_json_field(slice: &str, prefix: &str) -> Option<String> {
+    let start = slice.find(prefix)? + prefix.len();
+    let rest = &slice[start..];
+    let end = rest.find('"')?;
+    Some(rest[..end].replace("\\\"", "\""))
 }

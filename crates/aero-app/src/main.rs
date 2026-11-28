@@ -256,6 +256,9 @@ fn run_desktop_gui(browser: &mut AeroBrowser, initial_width: usize, initial_heig
     let mut surface = vec![0u32; width * height];
     let mut needs_redraw = true;
     let mut prev_left_down = false;
+    let mut is_maximized = false;
+    let mut dragging_window = false;
+    let mut drag_last_pos: (f32, f32) = (0.0, 0.0);
 
     while window.is_open() && !window.is_key_down(Key::Escape) {
         // 1. Dynamic Window Resizing
@@ -267,28 +270,74 @@ fn run_desktop_gui(browser: &mut AeroBrowser, initial_width: usize, initial_heig
             needs_redraw = true;
         }
 
-        // 2. Mouse Input Handling
+        // 2. Mouse Input Handling (including Window Dragging & Window Controls)
         if let Some((mx, my)) = window.get_mouse_pos(MouseMode::Discard) {
             let px = mx as i32;
             let py = my as i32;
             let left_down = window.get_mouse_down(MouseButton::Left);
 
             if left_down && !prev_left_down {
-                // Mouse down: handle drag docking first, then click
                 let down_handled = browser.handle_mouse_down(px, py, width, height);
                 if down_handled {
                     needs_redraw = true;
                 } else if browser.handle_click(px, py, width, height) {
                     needs_redraw = true;
                 }
+                if let Some(action) = browser.pending_window_action.take() {
+                    match action {
+                        aero_ui::WindowAction::Close => break,
+                        aero_ui::WindowAction::Minimize => {
+                            minimize_native_window();
+                        }
+                        aero_ui::WindowAction::ToggleMaximize => {
+                            is_maximized = !is_maximized;
+                            let (new_w, new_h, borderless) = if is_maximized {
+                                let (sw, sh) = detect_screen_size();
+                                (sw, sh, true)
+                            } else {
+                                (initial_width, initial_height, false)
+                            };
+                            if let Ok(mut new_win) = Window::new(
+                                "Aero Browser - Fast & Private Web (Pure Rust Engine)",
+                                new_w,
+                                new_h,
+                                WindowOptions {
+                                    resize: true,
+                                    borderless,
+                                    ..WindowOptions::default()
+                                },
+                            ) {
+                                new_win.set_target_fps(60);
+                                if is_maximized {
+                                    new_win.set_position(0, 0);
+                                }
+                                window = new_win;
+                                width = new_w;
+                                height = new_h;
+                                surface = vec![0u32; width * height];
+                                needs_redraw = true;
+                            }
+                        }
+                        aero_ui::WindowAction::DragStart => {
+                            dragging_window = true;
+                            drag_last_pos = (mx, my);
+                        }
+                    }
+                }
             } else if !left_down && prev_left_down {
-                // Mouse release
+                dragging_window = false;
                 if browser.handle_mouse_up(px, py, width, height) {
                     needs_redraw = true;
                 }
             } else if left_down {
-                // Drag move
-                if browser.handle_mouse_move(px, py, width, height) {
+                if dragging_window {
+                    let dx = (mx - drag_last_pos.0) as isize;
+                    let dy = (my - drag_last_pos.1) as isize;
+                    if dx != 0 || dy != 0 {
+                        let (wx, wy) = window.get_position();
+                        window.set_position(wx + dx, wy + dy);
+                    }
+                } else if browser.handle_mouse_move(px, py, width, height) {
                     needs_redraw = true;
                 }
             }
@@ -304,53 +353,115 @@ fn run_desktop_gui(browser: &mut AeroBrowser, initial_width: usize, initial_heig
             }
         }
 
-        // 4. Keyboard Navigation & Typing
+        // 4. Keyboard Navigation, Copy/Paste/Edit & Shortcuts
+        let ctrl = window.is_key_down(Key::LeftCtrl)
+            || window.is_key_down(Key::RightCtrl)
+            || window.is_key_down(Key::LeftSuper)
+            || window.is_key_down(Key::RightSuper);
+        let shift = window.is_key_down(Key::LeftShift) || window.is_key_down(Key::RightShift);
+
         for key in window.get_keys_pressed(KeyRepeat::Yes) {
+            if ctrl {
+                match key {
+                    Key::V => {
+                        if let Some(text) = read_system_clipboard() {
+                            if browser.paste_text(&text) {
+                                needs_redraw = true;
+                            }
+                        } else if browser.handle_key_with_mods(0, 'v', true) {
+                            needs_redraw = true;
+                        }
+                        continue;
+                    }
+                    Key::C => {
+                        if let Some(copied) = browser.copy_text() {
+                            write_system_clipboard(&copied);
+                            needs_redraw = true;
+                        }
+                        continue;
+                    }
+                    Key::X => {
+                        if let Some(copied) = browser.copy_text() {
+                            write_system_clipboard(&copied);
+                        }
+                        if browser.handle_key_with_mods(0, 'x', true) {
+                            needs_redraw = true;
+                        }
+                        continue;
+                    }
+                    _ => {}
+                }
+            }
+
             match key {
                 Key::Enter => {
-                    if browser.handle_key(10, '\n') {
+                    if browser.handle_key_with_mods(10, '\n', ctrl) {
                         needs_redraw = true;
                     }
                 }
                 Key::Backspace => {
-                    if browser.handle_key(8, '\x08') {
+                    if browser.handle_key_with_mods(8, '\x08', ctrl) {
+                        needs_redraw = true;
+                    }
+                }
+                Key::Delete => {
+                    if browser.handle_key_with_mods(46, '\0', ctrl) {
+                        needs_redraw = true;
+                    }
+                }
+                Key::Left => {
+                    if browser.handle_key_with_mods(37, '\0', ctrl) {
+                        needs_redraw = true;
+                    }
+                }
+                Key::Right => {
+                    if browser.handle_key_with_mods(39, '\0', ctrl) {
+                        needs_redraw = true;
+                    }
+                }
+                Key::Home => {
+                    if browser.handle_key_with_mods(36, '\0', ctrl) {
+                        needs_redraw = true;
+                    }
+                }
+                Key::End => {
+                    if browser.handle_key_with_mods(35, '\0', ctrl) {
                         needs_redraw = true;
                     }
                 }
                 Key::Escape => {
-                    if browser.handle_key(27, '\x1b') {
+                    if browser.handle_key_with_mods(27, '\x1b', ctrl) {
                         needs_redraw = true;
                     }
                 }
                 Key::Up => {
-                    if browser.handle_key(38, 'k') {
+                    if browser.handle_key_with_mods(38, 'k', ctrl) {
                         needs_redraw = true;
                     }
                 }
                 Key::Down => {
-                    if browser.handle_key(40, 'j') {
+                    if browser.handle_key_with_mods(40, 'j', ctrl) {
                         needs_redraw = true;
                     }
                 }
                 Key::PageUp => {
-                    if browser.handle_key(33, ' ') {
+                    if browser.handle_key_with_mods(33, ' ', ctrl) {
                         needs_redraw = true;
                     }
                 }
                 Key::PageDown => {
-                    if browser.handle_key(34, ' ') {
+                    if browser.handle_key_with_mods(34, ' ', ctrl) {
                         needs_redraw = true;
                     }
                 }
                 Key::Space => {
-                    if browser.handle_key(b' ', ' ') {
+                    if browser.handle_key_with_mods(b' ', ' ', ctrl) {
                         needs_redraw = true;
                     }
                 }
                 _ => {
-                    let shift = window.is_key_down(Key::LeftShift) || window.is_key_down(Key::RightShift);
                     if let Some(ch) = minifb_key_to_char(key, shift) {
-                        if browser.handle_key(ch as u8, ch) {
+                        if browser.handle_key_with_mods(ch as u8, ch, ctrl) {
                             needs_redraw = true;
                         }
                     }
@@ -432,4 +543,99 @@ fn minifb_key_to_char(key: Key, shift: bool) -> Option<char> {
 
         _ => None,
     }
+}
+
+fn read_system_clipboard() -> Option<String> {
+    use std::process::Command;
+    #[cfg(target_os = "linux")]
+    let candidates: &[(&str, &[&str])] = &[
+        ("wl-paste", &["--no-newline"]),
+        ("xclip", &["-o", "-selection", "clipboard"]),
+        ("xsel", &["--clipboard", "--output"]),
+    ];
+    #[cfg(target_os = "macos")]
+    let candidates: &[(&str, &[&str])] = &[("pbpaste", &[])];
+    #[cfg(target_os = "windows")]
+    let candidates: &[(&str, &[&str])] = &[("powershell", &["-NoProfile", "-Command", "Get-Clipboard"])];
+
+    for (cmd, args) in candidates {
+        if let Ok(out) = Command::new(cmd).args(*args).output() {
+            if out.status.success() {
+                if let Ok(s) = String::from_utf8(out.stdout) {
+                    let trimmed = s.trim_end_matches(&['\r', '\n'][..]).to_owned();
+                    if !trimmed.is_empty() {
+                        return Some(trimmed);
+                    }
+                }
+            }
+        }
+    }
+    None
+}
+
+fn write_system_clipboard(text: &str) {
+    use std::io::Write;
+    use std::process::{Command, Stdio};
+    #[cfg(target_os = "linux")]
+    let candidates: &[(&str, &[&str])] = &[
+        ("wl-copy", &[]),
+        ("xclip", &["-i", "-selection", "clipboard"]),
+        ("xsel", &["--clipboard", "--input"]),
+    ];
+    #[cfg(target_os = "macos")]
+    let candidates: &[(&str, &[&str])] = &[("pbcopy", &[])];
+    #[cfg(target_os = "windows")]
+    let candidates: &[(&str, &[&str])] = &[("clip", &[])];
+
+    for (cmd, args) in candidates {
+        if let Ok(mut child) = Command::new(cmd).args(*args).stdin(Stdio::piped()).spawn() {
+            if let Some(mut stdin) = child.stdin.take() {
+                let _ = stdin.write_all(text.as_bytes());
+            }
+            if let Ok(status) = child.wait() {
+                if status.success() {
+                    return;
+                }
+            }
+        }
+    }
+}
+
+fn minimize_native_window() {
+    use std::process::Command;
+    #[cfg(target_os = "linux")]
+    {
+        let _ = Command::new("xdotool")
+            .args(["getactivewindow", "windowminimize"])
+            .status();
+    }
+    #[cfg(target_os = "macos")]
+    {
+        let _ = Command::new("osascript")
+            .args(["-e", "tell application \"System Events\" to set miniaturized of first window of (first process whose frontmost is true) to true"])
+            .status();
+    }
+}
+
+fn detect_screen_size() -> (usize, usize) {
+    #[cfg(target_os = "linux")]
+    {
+        if let Ok(out) = std::process::Command::new("xrandr").arg("--current").output() {
+            if let Ok(text) = String::from_utf8(out.stdout) {
+                for line in text.lines() {
+                    if let Some(pos) = line.find('*') {
+                        let before = line[..pos].trim();
+                        if let Some(res) = before.split_whitespace().last() {
+                            if let Some((w_s, h_s)) = res.split_once('x') {
+                                if let (Ok(w), Ok(h)) = (w_s.parse::<usize>(), h_s.parse::<usize>()) {
+                                    return (w, h.saturating_sub(48));
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+    (1600, 900)
 }

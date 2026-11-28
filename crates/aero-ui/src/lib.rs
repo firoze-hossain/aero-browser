@@ -20,7 +20,7 @@ pub mod tab;
 pub mod vortex_bridge;
 
 pub use bookmarks::{Bookmark, BookmarkManager};
-pub use browser::{AeroBrowser, LayoutGeometry};
+pub use browser::{AeroBrowser, LayoutGeometry, WindowAction};
 pub use chrome::{
     hit_test_chrome, render_chrome, ChromeClickTarget, BOOKMARKS_HEIGHT, NAVBAR_HEIGHT,
     TAB_STRIP_HEIGHT, TOTAL_CHROME_HEIGHT,
@@ -147,7 +147,37 @@ mod tests {
         browser.handle_key(13, '\n');
         assert!(!browser.page_input_focused);
         assert_eq!(browser.active_tab().url, "https://www.youtube.com/results?search_query=vla");
-        assert!(browser.active_tab().html_source.contains("Vlad"));
+        assert!(browser.active_tab().html_source.to_lowercase().contains("vla"));
+    }
+
+    #[test]
+    fn test_omnibox_copy_paste_edit_and_new_tab_no_hang() {
+        let mut browser = AeroBrowser::new();
+        // Open YouTube in tab 1 and focus in-page search
+        browser.navigate("https://www.youtube.com");
+        browser.page_input_focused = true;
+
+        // Open new tab: must clear page_input_focused and focus Omnibox with select-all
+        browser.new_tab("about:newtab");
+        assert!(!browser.page_input_focused);
+        assert!(browser.omnibox_focused);
+        assert!(browser.omnibox_select_all);
+
+        // Paste a URL into Omnibox
+        assert!(browser.paste_text("https://novaos.org"));
+        assert_eq!(browser.omnibox_text, "https://novaos.org");
+
+        // Copy & edit with Left arrow + Backspace + insert
+        assert_eq!(browser.copy_text().as_deref(), Some("https://novaos.org"));
+        browser.handle_key_with_mods(37, '\0', false); // Left
+        browser.handle_key_with_mods(0, 'X', false);
+        assert_eq!(browser.omnibox_text, "https://novaos.orXg");
+
+        // Ctrl+A then Backspace clears
+        browser.handle_key_with_mods(0, 'a', true);
+        assert!(browser.omnibox_select_all);
+        browser.handle_key_with_mods(8, '\x08', false);
+        assert_eq!(browser.omnibox_text, "");
     }
 
     #[test]

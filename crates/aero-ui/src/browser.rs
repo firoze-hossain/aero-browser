@@ -36,6 +36,15 @@ use crate::shields_panel::render_shields_flyout;
 use crate::tab::{Tab, TabManager};
 use crate::vortex_bridge::{render_vortex_overlay, VortexOverlayState};
 
+/// Window control action requested by the browser chrome.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum WindowAction {
+    Minimize,
+    ToggleMaximize,
+    Close,
+    DragStart,
+}
+
 /// Layout geometry computed for browser viewport and DevTools panel across all 4 dock orientations.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct LayoutGeometry {
@@ -61,6 +70,9 @@ pub struct AeroBrowser {
     pub open_bookmark_folder: Option<usize>,
     pub omnibox_text: String,
     pub omnibox_focused: bool,
+    pub omnibox_cursor: usize,
+    pub omnibox_select_all: bool,
+    pub clipboard_text: String,
     pub cached_dom: Option<Node>,
     // In-page interactive YouTube search and streaming playback state
     pub page_input_focused: bool,
@@ -72,6 +84,7 @@ pub struct AeroBrowser {
     pub is_subscribed: bool,
     pub likes: u32,
     pub vortex: VortexOverlayState,
+    pub pending_window_action: Option<WindowAction>,
 }
 
 impl AeroBrowser {
@@ -92,8 +105,11 @@ impl AeroBrowser {
             show_main_menu: false,
             show_more_tools_submenu: false,
             open_bookmark_folder: None,
-            omnibox_text,
+            omnibox_text: omnibox_text.clone(),
             omnibox_focused: false,
+            omnibox_cursor: omnibox_text.chars().count(),
+            omnibox_select_all: false,
+            clipboard_text: String::new(),
             cached_dom: None,
             page_input_focused: false,
             page_search_query: String::new(),
@@ -104,6 +120,7 @@ impl AeroBrowser {
             is_subscribed: false,
             likes: 4300,
             vortex: VortexOverlayState::new(),
+            pending_window_action: None,
         }
     }
 
@@ -453,10 +470,14 @@ impl AeroBrowser {
         res
     }
 
-    /// Opens a new tab with given URL.
+    /// Opens a new tab with given URL and focuses the Omnibox for immediate typing.
     pub fn new_tab(&mut self, url: &str) -> usize {
         let idx = self.tab_mgr.new_tab(url, &self.shields.stats);
         self.omnibox_text = self.tab_mgr.active_tab().url.clone();
+        self.omnibox_cursor = self.omnibox_text.chars().count();
+        self.omnibox_select_all = url == "about:newtab" || url.is_empty();
+        self.omnibox_focused = url == "about:newtab" || url.is_empty();
+        self.page_input_focused = false;
         self.cached_dom = None;
         idx
     }
@@ -758,20 +779,25 @@ impl AeroBrowser {
             ChromeClickTarget::TabSelect(idx) => {
                 self.tab_mgr.active_index = idx;
                 self.omnibox_text = self.tab_mgr.active_tab().url.clone();
+                self.omnibox_cursor = self.omnibox_text.chars().count();
+                self.omnibox_select_all = false;
                 self.cached_dom = None;
                 self.omnibox_focused = false;
+                self.page_input_focused = false;
                 true
             }
             ChromeClickTarget::TabClose(idx) => {
                 self.tab_mgr.close_tab(idx);
                 self.omnibox_text = self.tab_mgr.active_tab().url.clone();
+                self.omnibox_cursor = self.omnibox_text.chars().count();
+                self.omnibox_select_all = false;
                 self.cached_dom = None;
                 self.omnibox_focused = false;
+                self.page_input_focused = false;
                 true
             }
             ChromeClickTarget::NewTab => {
                 self.new_tab("about:newtab");
-                self.omnibox_focused = false;
                 true
             }
             ChromeClickTarget::NavBack => {
@@ -795,6 +821,8 @@ impl AeroBrowser {
             }
             ChromeClickTarget::OmniboxFocus => {
                 self.omnibox_focused = true;
+                self.omnibox_select_all = true;
+                self.omnibox_cursor = self.omnibox_text.chars().count();
                 self.page_input_focused = false;
                 self.refresh_current_page();
                 true
@@ -838,6 +866,22 @@ impl AeroBrowser {
                 self.show_main_menu = false;
                 self.show_more_tools_submenu = false;
                 self.omnibox_focused = false;
+                true
+            }
+            ChromeClickTarget::WindowMinimize => {
+                self.pending_window_action = Some(WindowAction::Minimize);
+                true
+            }
+            ChromeClickTarget::WindowMaximize => {
+                self.pending_window_action = Some(WindowAction::ToggleMaximize);
+                true
+            }
+            ChromeClickTarget::WindowClose => {
+                self.pending_window_action = Some(WindowAction::Close);
+                true
+            }
+            ChromeClickTarget::WindowDrag => {
+                self.pending_window_action = Some(WindowAction::DragStart);
                 true
             }
             ChromeClickTarget::None => {
@@ -1182,15 +1226,110 @@ impl AeroBrowser {
         }
     }
 
-    /// Handles keyboard input.
+    /// Handles keyboard input (legacy compatibility wrapper).
     pub fn handle_key(&mut self, key_code: u8, ch: char) -> bool {
+        self.handle_key_with_mods(key_code, ch, false)
+    }
+
+    /// Pastes text into the active input (Omnibox or in-page search).
+    pub fn paste_text(&mut self, text: &str) -> bool {
+        let clean: String = text.chars().filter(|c| !c.is_control()).collect();
+        if clean.is_empty() {
+            return false;
+        }
+        if self.omnibox_focused {
+            if self.omnibox_select_all {
+                self.omnibox_text.clear();
+                self.omnibox_cursor = 0;
+                self.omnibox_select_all = false;
+            }
+            let byte_idx = char_to_byte_idx(&self.omnibox_text, self.omnibox_cursor);
+            self.omnibox_text.insert_str(byte_idx, &clean);
+            self.omnibox_cursor += clean.chars().count();
+            return true;
+        }
+        if self.page_input_focused {
+            self.page_search_query.push_str(&clean);
+            self.refresh_current_page();
+            return true;
+        }
+        false
+    }
+
+    /// Copies text from the active input (Omnibox or in-page search).
+    pub fn copy_text(&mut self) -> Option<String> {
+        if self.omnibox_focused {
+            self.clipboard_text = self.omnibox_text.clone();
+            return Some(self.clipboard_text.clone());
+        }
+        if self.page_input_focused {
+            self.clipboard_text = self.page_search_query.clone();
+            return Some(self.clipboard_text.clone());
+        }
+        None
+    }
+
+    /// Handles keyboard input with modifier keys (`ctrl`).
+    /// Key codes: 8/127=Backspace, 10/13=Enter, 27=Esc, 35=End, 36=Home, 37=Left, 38=Up, 39=Right, 40=Down, 46=Delete.
+    pub fn handle_key_with_mods(&mut self, key_code: u8, ch: char, ctrl: bool) -> bool {
+        if ctrl {
+            let lower = ch.to_ascii_lowercase();
+            match lower {
+                'l' => {
+                    self.omnibox_focused = true;
+                    self.page_input_focused = false;
+                    self.omnibox_select_all = true;
+                    self.omnibox_cursor = self.omnibox_text.chars().count();
+                    return true;
+                }
+                't' => {
+                    self.new_tab("about:newtab");
+                    return true;
+                }
+                'w' => {
+                    let active = self.tab_mgr.active_index;
+                    self.tab_mgr.close_tab(active);
+                    self.omnibox_text = self.tab_mgr.active_tab().url.clone();
+                    self.omnibox_cursor = self.omnibox_text.chars().count();
+                    self.omnibox_select_all = false;
+                    self.omnibox_focused = false;
+                    self.page_input_focused = false;
+                    self.cached_dom = None;
+                    return true;
+                }
+                'a' => {
+                    if self.omnibox_focused {
+                        self.omnibox_select_all = true;
+                        self.omnibox_cursor = self.omnibox_text.chars().count();
+                        return true;
+                    }
+                }
+                'c' => {
+                    return self.copy_text().is_some();
+                }
+                'x' => {
+                    if self.omnibox_focused {
+                        self.clipboard_text = self.omnibox_text.clone();
+                        self.omnibox_text.clear();
+                        self.omnibox_cursor = 0;
+                        self.omnibox_select_all = false;
+                        return true;
+                    }
+                }
+                'v' => {
+                    let clip = self.clipboard_text.clone();
+                    return self.paste_text(&clip);
+                }
+                _ => {}
+            }
+        }
+
         if self.page_input_focused {
             match key_code {
                 13 | 10 => {
-                    // Enter pressed: commit in-page YouTube search
                     self.page_input_focused = false;
                     let q = if self.page_search_query.trim().is_empty() {
-                        "naki in bangla"
+                        "rust programming"
                     } else {
                         self.page_search_query.trim()
                     };
@@ -1199,13 +1338,11 @@ impl AeroBrowser {
                     true
                 }
                 8 | 127 => {
-                    // Backspace: delete character from search query
                     self.page_search_query.pop();
                     self.refresh_current_page();
                     true
                 }
                 27 => {
-                    // Escape: cancel in-page search focus
                     self.page_input_focused = false;
                     self.refresh_current_page();
                     true
@@ -1223,20 +1360,20 @@ impl AeroBrowser {
         } else if self.omnibox_focused {
             match key_code {
                 13 | 10 => {
-                    // Enter pressed: commit navigation
                     self.omnibox_focused = false;
+                    self.omnibox_select_all = false;
                     let input = self.omnibox_text.trim().to_owned();
                     if !input.is_empty() {
                         let final_url = if input.starts_with("about:")
                             || input.starts_with("http://")
                             || input.starts_with("https://")
                             || input.starts_with("file://")
+                            || input.starts_with("data:")
                         {
                             input
                         } else if input.contains('.') && !input.contains(' ') {
                             format!("https://{}", input)
                         } else {
-                            // Default search query
                             format!("https://search.brave.com/search?q={}", input)
                         };
                         self.navigate(&final_url);
@@ -1244,19 +1381,81 @@ impl AeroBrowser {
                     true
                 }
                 8 | 127 => {
-                    // Backspace
-                    self.omnibox_text.pop();
+                    if self.omnibox_select_all {
+                        self.omnibox_text.clear();
+                        self.omnibox_cursor = 0;
+                        self.omnibox_select_all = false;
+                    } else if self.omnibox_cursor > 0 {
+                        let prev = self.omnibox_cursor - 1;
+                        let start = char_to_byte_idx(&self.omnibox_text, prev);
+                        let end = char_to_byte_idx(&self.omnibox_text, self.omnibox_cursor);
+                        self.omnibox_text.replace_range(start..end, "");
+                        self.omnibox_cursor = prev;
+                    }
+                    true
+                }
+                46 => {
+                    // Delete forward
+                    if self.omnibox_select_all {
+                        self.omnibox_text.clear();
+                        self.omnibox_cursor = 0;
+                        self.omnibox_select_all = false;
+                    } else {
+                        let len = self.omnibox_text.chars().count();
+                        if self.omnibox_cursor < len {
+                            let start = char_to_byte_idx(&self.omnibox_text, self.omnibox_cursor);
+                            let end = char_to_byte_idx(&self.omnibox_text, self.omnibox_cursor + 1);
+                            self.omnibox_text.replace_range(start..end, "");
+                        }
+                    }
+                    true
+                }
+                37 => {
+                    // Left arrow
+                    self.omnibox_select_all = false;
+                    if self.omnibox_cursor > 0 {
+                        self.omnibox_cursor -= 1;
+                    }
+                    true
+                }
+                39 => {
+                    // Right arrow
+                    self.omnibox_select_all = false;
+                    let len = self.omnibox_text.chars().count();
+                    if self.omnibox_cursor < len {
+                        self.omnibox_cursor += 1;
+                    }
+                    true
+                }
+                36 => {
+                    // Home
+                    self.omnibox_select_all = false;
+                    self.omnibox_cursor = 0;
+                    true
+                }
+                35 => {
+                    // End
+                    self.omnibox_select_all = false;
+                    self.omnibox_cursor = self.omnibox_text.chars().count();
                     true
                 }
                 27 => {
-                    // Escape: cancel edit
                     self.omnibox_focused = false;
+                    self.omnibox_select_all = false;
                     self.omnibox_text = self.tab_mgr.active_tab().url.clone();
+                    self.omnibox_cursor = self.omnibox_text.chars().count();
                     true
                 }
                 _ => {
-                    if !ch.is_control() {
-                        self.omnibox_text.push(ch);
+                    if !ch.is_control() && ch != '\0' {
+                        if self.omnibox_select_all {
+                            self.omnibox_text.clear();
+                            self.omnibox_cursor = 0;
+                            self.omnibox_select_all = false;
+                        }
+                        let byte_idx = char_to_byte_idx(&self.omnibox_text, self.omnibox_cursor);
+                        self.omnibox_text.insert(byte_idx, ch);
+                        self.omnibox_cursor += 1;
                         true
                     } else {
                         false
@@ -1328,7 +1527,7 @@ impl AeroBrowser {
         }
 
         // 1. Render Chrome Banner (Tabs, Nav Bar, Omnibox, Bookmarks)
-        render_chrome(
+        crate::chrome::render_chrome_with_cursor(
             surface,
             width,
             height,
@@ -1340,6 +1539,8 @@ impl AeroBrowser {
             self.shields.stats.trackers_blocked,
             &self.omnibox_text,
             self.omnibox_focused,
+            self.omnibox_cursor,
+            self.omnibox_select_all,
         );
 
         // 2. Compute Viewport and DevTools layout geometry based on DockSide
@@ -1510,4 +1711,11 @@ impl AeroBrowser {
             render_more_tools_submenu(surface, width, height);
         }
     }
+}
+
+fn char_to_byte_idx(s: &str, char_idx: usize) -> usize {
+    s.char_indices()
+        .nth(char_idx)
+        .map(|(i, _)| i)
+        .unwrap_or(s.len())
 }

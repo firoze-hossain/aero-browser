@@ -48,6 +48,10 @@ pub enum ChromeClickTarget {
     ToggleMainMenu,
     BookmarkFolderClick(usize),
     BookmarkClick(String),
+    WindowMinimize,
+    WindowMaximize,
+    WindowClose,
+    WindowDrag,
     None,
 }
 
@@ -65,14 +69,48 @@ pub fn render_chrome(
     omnibox_text: &str,
     omnibox_focused: bool,
 ) {
+    render_chrome_with_cursor(
+        surface,
+        surface_w,
+        surface_h,
+        tab_mgr,
+        bookmarks,
+        shields_open,
+        main_menu_open,
+        open_bookmark_folder,
+        trackers_blocked,
+        omnibox_text,
+        omnibox_focused,
+        omnibox_text.chars().count(),
+        false,
+    );
+}
+
+/// Renders the complete browser chrome banner with explicit Omnibox cursor & selection state.
+pub fn render_chrome_with_cursor(
+    surface: &mut [u32],
+    surface_w: usize,
+    surface_h: usize,
+    tab_mgr: &TabManager,
+    bookmarks: &BookmarkManager,
+    shields_open: bool,
+    main_menu_open: bool,
+    open_bookmark_folder: Option<usize>,
+    trackers_blocked: u64,
+    omnibox_text: &str,
+    omnibox_focused: bool,
+    omnibox_cursor: usize,
+    omnibox_select_all: bool,
+) {
     let w = surface_w as i32;
 
     // 1. Tab Strip (y: 0..34)
     fill_rect(surface, surface_w, surface_h, 0, 0, w, TAB_STRIP_HEIGHT, Color::rgb(15, 23, 42));
 
-    let available_tab_w = w - 80;
+    let win_controls_w = 114;
+    let available_tab_w = (w - 80 - win_controls_w).max(120);
     let tab_count = tab_mgr.tabs.len().max(1) as i32;
-    let tab_w = (available_tab_w / tab_count).clamp(120, 200);
+    let tab_w = (available_tab_w / tab_count).clamp(110, 200);
     let mut tab_x = 8;
 
     for (idx, tab) in tab_mgr.tabs.iter().enumerate() {
@@ -106,6 +144,20 @@ pub fn render_chrome(
     fill_rounded_rect(surface, surface_w, surface_h, new_tab_x, 6, 26, 24, 4, Color::rgb(30, 41, 59));
     render_text(surface, surface_w, surface_h, new_tab_x + 9, 10, "+", Color::WHITE, 14.0, true);
 
+    // Window Controls (Minimize _, Maximize □, Close ×) at top-right of Tab Strip
+    let min_x = w - 110;
+    let max_x = w - 74;
+    let cls_x = w - 38;
+    // Minimize (_)
+    fill_rounded_rect(surface, surface_w, surface_h, min_x, 5, 32, 24, 4, Color::rgb(24, 33, 54));
+    fill_rect(surface, surface_w, surface_h, min_x + 10, 19, 12, 2, Color::rgb(203, 213, 225));
+    // Maximize (□)
+    fill_rounded_rect(surface, surface_w, surface_h, max_x, 5, 32, 24, 4, Color::rgb(24, 33, 54));
+    draw_border(surface, surface_w, surface_h, max_x + 10, 11, 12, 11, 1, 0, Color::rgb(203, 213, 225));
+    // Close (×)
+    fill_rounded_rect(surface, surface_w, surface_h, cls_x, 5, 32, 24, 4, Color::rgb(127, 29, 29));
+    draw_close_x(surface, surface_w, surface_h, cls_x + 16, 17, Color::WHITE);
+
     // 2. Navigation Bar (y: 34..74)
     let nav_y = TAB_STRIP_HEIGHT;
     fill_rect(surface, surface_w, surface_h, 0, nav_y, w, NAVBAR_HEIGHT, Color::rgb(30, 41, 59));
@@ -128,8 +180,8 @@ pub fn render_chrome(
     let omni_h = 30;
     let omni_y = nav_y + 5;
 
-    let omni_bg = if omnibox_focused { Color::rgb(15, 23, 42) } else { Color::rgb(20, 27, 45) };
-    let omni_border = if omnibox_focused { Color::CHROME_BLUE } else { Color::rgb(51, 65, 85) };
+    let omni_bg = if omnibox_focused { Color::rgb(12, 16, 28) } else { Color::rgb(20, 27, 45) };
+    let omni_border = if omnibox_focused { Color::BRAVE_ORANGE } else { Color::rgb(51, 65, 85) };
 
     fill_rounded_rect(surface, surface_w, surface_h, omni_x, omni_y, omni_w, omni_h, 14, omni_bg);
     draw_border(surface, surface_w, surface_h, omni_x, omni_y, omni_w, omni_h, 1, 14, omni_border);
@@ -139,18 +191,32 @@ pub fn render_chrome(
     let lock_col = if is_secure { Color::rgb(74, 222, 128) } else { Color::rgb(251, 146, 60) };
     draw_lock_icon(surface, surface_w, surface_h, omni_x + 10, omni_y + 8, lock_col);
 
-    // Omnibox Display Text
+    // Omnibox Display Text + Selection Highlight + Cursor
     let url_display = if omnibox_focused {
         omnibox_text
     } else {
         &active_tab.url
     };
-    render_text(surface, surface_w, surface_h, omni_x + 30, omni_y + 8, url_display, Color::TEXT_MAIN, 13.0, false);
+    let max_omni_chars = ((omni_w - 64) / 8).max(8) as usize;
+    let total_chars = url_display.chars().count();
+    let scroll_chars = if omnibox_focused && omnibox_cursor > max_omni_chars {
+        omnibox_cursor - max_omni_chars
+    } else {
+        0
+    };
+    let visible_text: String = url_display.chars().skip(scroll_chars).take(max_omni_chars).collect();
+
+    if omnibox_focused && omnibox_select_all && !visible_text.is_empty() {
+        let sel_w = (visible_text.chars().count() as i32 * 8).min(omni_w - 60);
+        fill_rect(surface, surface_w, surface_h, omni_x + 29, omni_y + 6, sel_w + 2, 18, Color::rgb(51, 90, 150));
+    }
+
+    render_text(surface, surface_w, surface_h, omni_x + 30, omni_y + 8, &visible_text, Color::TEXT_MAIN, 13.0, false);
 
     if omnibox_focused {
-        // Blinking cursor simulation
-        let cursor_x = omni_x + 30 + (url_display.len() * 8) as i32;
-        fill_rect(surface, surface_w, surface_h, cursor_x, omni_y + 7, 2, 16, Color::CHROME_BLUE);
+        let vis_cursor = omnibox_cursor.saturating_sub(scroll_chars).min(max_omni_chars);
+        let cursor_x = omni_x + 30 + (vis_cursor * 8) as i32;
+        fill_rect(surface, surface_w, surface_h, cursor_x, omni_y + 7, 2, 16, Color::BRAVE_ORANGE);
     }
 
     // Bookmark star icon inside Omnibox right edge
@@ -504,9 +570,21 @@ pub fn hit_test_chrome(
 
     // 1. Tab Strip
     if y >= 0 && y < TAB_STRIP_HEIGHT {
-        let available_tab_w = w - 80;
+        // Window Controls at top-right
+        if x >= w - 110 && x < w - 78 && y >= 4 && y <= 30 {
+            return ChromeClickTarget::WindowMinimize;
+        }
+        if x >= w - 74 && x < w - 42 && y >= 4 && y <= 30 {
+            return ChromeClickTarget::WindowMaximize;
+        }
+        if x >= w - 38 && x < w - 4 && y >= 4 && y <= 30 {
+            return ChromeClickTarget::WindowClose;
+        }
+
+        let win_controls_w = 114;
+        let available_tab_w = (w - 80 - win_controls_w).max(120);
         let tab_count = tab_mgr.tabs.len().max(1) as i32;
-        let tab_w = (available_tab_w / tab_count).clamp(120, 200);
+        let tab_w = (available_tab_w / tab_count).clamp(110, 200);
         let mut tab_x = 8;
 
         for idx in 0..tab_mgr.tabs.len() {
@@ -523,6 +601,8 @@ pub fn hit_test_chrome(
         if x >= tab_x + 4 && x < tab_x + 30 {
             return ChromeClickTarget::NewTab;
         }
+
+        return ChromeClickTarget::WindowDrag;
     }
 
     // 2. Navigation Bar

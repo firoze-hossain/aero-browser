@@ -215,6 +215,7 @@ body {
 }
 .search-prompt {
     display: inline-block;
+    width: 460px;
     color: #94a3b8;
 }
 .shortcuts-row {
