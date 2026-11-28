@@ -103,6 +103,28 @@ impl Url {
         })
     }
 
+    /// Resolves a relative or absolute reference against this base URL (RFC 3986).
+    pub fn resolve(&self, reference: &str) -> Option<Url> {
+        let r = reference.trim();
+        if r.is_empty() {
+            return Some(self.clone());
+        }
+        if r.contains("://") || r.starts_with("about:") || r.starts_with("data:") {
+            return Url::parse(r);
+        }
+        if let Some(after_slashes) = r.strip_prefix("//") {
+            return Url::parse(&format!("{}://{}", self.scheme, after_slashes));
+        }
+        if r.starts_with('/') {
+            return Url::parse(&format!("{}://{}:{}{}", self.scheme, self.host, self.port, r));
+        }
+        let base_dir = match self.path.rfind('/') {
+            Some(idx) => &self.path[..=idx],
+            None => "/",
+        };
+        Url::parse(&format!("{}://{}:{}{}{}", self.scheme, self.host, self.port, base_dir, r))
+    }
+
     /// Formatted display string suitable for Omnibox presentation.
     pub fn display_string(&self) -> String {
         if self.scheme == "about" {
@@ -1472,4 +1494,141 @@ h1 {
 </body>
 </html>".to_owned()
     }
+}
+
+/// HTTP Cookie entry with Brave Shields third-party isolation metadata.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Cookie {
+    pub name: String,
+    pub value: String,
+    pub domain: String,
+    pub path: String,
+    pub secure: bool,
+    pub http_only: bool,
+}
+
+/// Pure-Rust Cookie Jar with third-party blocking support.
+#[derive(Debug, Clone, Default)]
+pub struct CookieJar {
+    pub cookies: Vec<Cookie>,
+}
+
+impl CookieJar {
+    pub fn new() -> Self {
+        CookieJar { cookies: Vec::new() }
+    }
+
+    /// Parses and stores a `Set-Cookie` header for `request_host`.
+    pub fn set_from_header(&mut self, header: &str, request_host: &str, is_third_party: bool, block_third_party: bool) {
+        if is_third_party && block_third_party {
+            return;
+        }
+        let mut parts = header.split(';');
+        let kv = match parts.next() {
+            Some(p) => p.trim(),
+            None => return,
+        };
+        let (name, value) = match kv.split_once('=') {
+            Some((k, v)) => (k.trim().to_owned(), v.trim().to_owned()),
+            None => return,
+        };
+        let mut domain = request_host.to_lowercase();
+        let mut path = "/".to_owned();
+        let mut secure = false;
+        let mut http_only = false;
+
+        for attr in parts {
+            let a = attr.trim();
+            if a.eq_ignore_ascii_case("secure") {
+                secure = true;
+            } else if a.eq_ignore_ascii_case("httponly") {
+                http_only = true;
+            } else if let Some((ak, av)) = a.split_once('=') {
+                if ak.trim().eq_ignore_ascii_case("domain") {
+                    domain = av.trim().trim_start_matches('.').to_lowercase();
+                } else if ak.trim().eq_ignore_ascii_case("path") {
+                    path = av.trim().to_owned();
+                }
+            }
+        }
+
+        if let Some(existing) = self.cookies.iter_mut().find(|c| c.name == name && c.domain == domain && c.path == path) {
+            existing.value = value;
+            existing.secure = secure;
+            existing.http_only = http_only;
+        } else {
+            self.cookies.push(Cookie { name, value, domain, path, secure, http_only });
+        }
+    }
+
+    /// Builds the `Cookie:` header value for a target URL.
+    pub fn header_for_url(&self, url: &Url) -> Option<String> {
+        let host = url.host.to_lowercase();
+        let is_https = url.scheme == "https";
+        let mut pairs = Vec::new();
+        for c in &self.cookies {
+            if c.secure && !is_https {
+                continue;
+            }
+            let domain_ok = host == c.domain || host.ends_with(&format!(".{}", c.domain));
+            let path_ok = url.path.starts_with(&c.path);
+            if domain_ok && path_ok {
+                pairs.push(format!("{}={}", c.name, c.value));
+            }
+        }
+        if pairs.is_empty() {
+            None
+        } else {
+            Some(pairs.join("; "))
+        }
+    }
+}
+
+/// Cached HTTP/resource payload.
+#[derive(Debug, Clone)]
+pub struct CachedResource {
+    pub url: String,
+    pub content_type: String,
+    pub body: Vec<u8>,
+    pub etag: Option<String>,
+}
+
+/// In-memory resource cache for stylesheets, scripts, and media segments.
+#[derive(Debug, Clone, Default)]
+pub struct ResourceCache {
+    pub entries: Vec<CachedResource>,
+}
+
+impl ResourceCache {
+    pub fn new() -> Self {
+        ResourceCache { entries: Vec::new() }
+    }
+
+    pub fn get(&self, url: &str) -> Option<&CachedResource> {
+        self.entries.iter().find(|e| e.url == url)
+    }
+
+    pub fn insert(&mut self, resource: CachedResource) {
+        if let Some(existing) = self.entries.iter_mut().find(|e| e.url == resource.url) {
+            *existing = resource;
+        } else {
+            if self.entries.len() >= 128 {
+                self.entries.remove(0);
+            }
+            self.entries.push(resource);
+        }
+    }
+}
+
+/// Platform-independent HTTP response structure.
+#[derive(Debug, Clone)]
+pub struct HttpResponse {
+    pub status: u16,
+    pub content_type: String,
+    pub body: Vec<u8>,
+}
+
+/// Pluggable network transport trait (implemented by NovaOS syscalls or `std` HTTP/TLS).
+pub trait ResourceFetcher {
+    fn fetch(&mut self, url: &str) -> Result<HttpResponse, String>;
 }

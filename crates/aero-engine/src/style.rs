@@ -1,6 +1,8 @@
 //! # Aero Style Tree & Property Resolution
 //!
-//! Maps DOM nodes to cascading CSS rules to produce a fully resolved StyledNode tree.
+//! Maps DOM nodes to cascading CSS3 rules (with combinators, specificity,
+//! `!important`, CSS custom properties `--var`/`var()`, and property inheritance)
+//! to produce a fully resolved `StyledNode` tree.
 
 #![allow(unused)]
 
@@ -8,10 +10,10 @@
 extern crate alloc;
 #[cfg(not(feature = "std"))]
 use alloc::{
-    string::{String, ToString},
-    vec::Vec,
     borrow::ToOwned,
     format,
+    string::{String, ToString},
+    vec::Vec,
 };
 
 use crate::css::{Color, CssParser, Declaration, Rule, Specificity, StyleSheet, Value};
@@ -22,7 +24,34 @@ use crate::dom::{ElementData, Node, NodeType};
 pub enum Display {
     Inline,
     Block,
+    InlineBlock,
+    Flex,
+    InlineFlex,
+    Grid,
+    InlineGrid,
+    Table,
+    TableRow,
+    TableCell,
     None,
+}
+
+/// CSS positioning scheme.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Position {
+    Static,
+    Relative,
+    Absolute,
+    Fixed,
+    Sticky,
+}
+
+/// CSS overflow behavior.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Overflow {
+    Visible,
+    Hidden,
+    Scroll,
+    Auto,
 }
 
 /// A node in the computed style tree.
@@ -45,21 +74,35 @@ impl<'a> StyledNode<'a> {
 
     pub fn display(&self) -> Display {
         match self.value("display") {
-            Some(Value::Keyword(k)) => match k.as_str() {
+            Some(Value::Keyword(k)) => match k.to_lowercase().as_str() {
                 "block" => Display::Block,
+                "inline-block" => Display::InlineBlock,
+                "flex" => Display::Flex,
+                "inline-flex" => Display::InlineFlex,
+                "grid" => Display::Grid,
+                "inline-grid" => Display::InlineGrid,
+                "table" => Display::Table,
+                "table-row" => Display::TableRow,
+                "table-cell" => Display::TableCell,
                 "none" => Display::None,
                 _ => Display::Inline,
             },
             _ => {
-                // HTML default display values
                 if let Some(tag) = self.node.tag_name() {
-                    let tag_lower = tag.to_lowercase();
-                    match tag_lower.as_str() {
-                        "head" | "title" | "meta" | "link" | "style" | "script" => Display::None,
+                    match tag.to_lowercase().as_str() {
+                        "head" | "title" | "meta" | "link" | "style" | "script" | "template" => {
+                            Display::None
+                        }
                         "div" | "p" | "h1" | "h2" | "h3" | "h4" | "h5" | "h6" | "header"
-                        | "footer" | "section" | "article" | "nav" | "main" | "ul" | "ol"
-                        | "li" | "form" | "table" | "pre" | "blockquote" | "hr"
-                        | "html" | "body" => Display::Block,
+                        | "footer" | "section" | "article" | "nav" | "main" | "aside"
+                        | "ul" | "ol" | "li" | "dl" | "dt" | "dd" | "form" | "fieldset"
+                        | "figure" | "figcaption" | "pre" | "blockquote" | "hr" | "html"
+                        | "body" | "address" | "details" | "summary" => Display::Block,
+                        "table" => Display::Table,
+                        "tr" => Display::TableRow,
+                        "td" | "th" => Display::TableCell,
+                        "button" | "input" | "select" | "textarea" | "img" | "video"
+                        | "canvas" | "svg" => Display::InlineBlock,
                         _ => Display::Inline,
                     }
                 } else if matches!(self.node.node_type, NodeType::Document) {
@@ -69,6 +112,52 @@ impl<'a> StyledNode<'a> {
                 }
             }
         }
+    }
+
+    pub fn position(&self) -> Position {
+        match self.value("position") {
+            Some(Value::Keyword(k)) => match k.to_lowercase().as_str() {
+                "relative" => Position::Relative,
+                "absolute" => Position::Absolute,
+                "fixed" => Position::Fixed,
+                "sticky" => Position::Sticky,
+                _ => Position::Static,
+            },
+            _ => Position::Static,
+        }
+    }
+
+    pub fn overflow(&self) -> Overflow {
+        match self.value("overflow").or_else(|| self.value("overflow-y")) {
+            Some(Value::Keyword(k)) => match k.to_lowercase().as_str() {
+                "hidden" => Overflow::Hidden,
+                "scroll" => Overflow::Scroll,
+                "auto" => Overflow::Auto,
+                _ => Overflow::Visible,
+            },
+            _ => Overflow::Visible,
+        }
+    }
+
+    pub fn z_index(&self) -> i32 {
+        match self.value("z-index") {
+            Some(Value::Number(n)) => *n as i32,
+            _ => 0,
+        }
+    }
+
+    pub fn opacity(&self) -> f32 {
+        match self.value("opacity") {
+            Some(Value::Number(n)) => n.clamp(0.0, 1.0),
+            _ => 1.0,
+        }
+    }
+
+    pub fn visibility_hidden(&self) -> bool {
+        matches!(
+            self.value("visibility"),
+            Some(Value::Keyword(k)) if k.eq_ignore_ascii_case("hidden") || k.eq_ignore_ascii_case("collapse")
+        )
     }
 
     pub fn lookup(&self, name: &str, fallback: &str) -> Value {
@@ -90,62 +179,102 @@ impl<'a> StyledNode<'a> {
     }
 }
 
-/// Builds a styled tree from a DOM tree and a list of applied stylesheets.
+/// Builds a styled tree from a DOM tree and a stylesheet with full cascade & inheritance.
 pub fn build_style_tree<'a>(
     root: &'a Node,
     stylesheet: &StyleSheet,
     parent_style: Option<&StyledNode<'a>>,
 ) -> StyledNode<'a> {
-    let mut specified_values = match &root.node_type {
-        NodeType::Element(elem) => match_rules(elem, stylesheet),
+    let mut ancestors: Vec<&'a Node> = Vec::new();
+    build_style_tree_inner(root, stylesheet, parent_style, &mut ancestors, &[], 0)
+}
+
+fn build_style_tree_inner<'a>(
+    node: &'a Node,
+    stylesheet: &StyleSheet,
+    parent_style: Option<&StyledNode<'a>>,
+    ancestors: &mut Vec<&'a Node>,
+    siblings: &'a [Node],
+    elem_idx: usize,
+) -> StyledNode<'a> {
+    let mut specified_values = match &node.node_type {
+        NodeType::Element(_) => match_rules_in_tree(node, ancestors, siblings, elem_idx, stylesheet),
         _ => Vec::new(),
     };
 
-    // Parse inline style="..." attribute if present
-    if let Some(elem) = root.element_data() {
+    // Parse inline style="..." attribute if present (beats normal author rules)
+    if let Some(elem) = node.element_data() {
         if let Some(inline_css) = elem.get_attr("style") {
             let inline_decls = CssParser::parse_inline_declarations(inline_css);
             for decl in inline_decls {
-                // Inline styles override stylesheet rules
-                if let Some(pos) = specified_values.iter().position(|(k, _)| k == &decl.name) {
-                    specified_values[pos] = (decl.name, decl.value);
-                } else {
-                    specified_values.push((decl.name, decl.value));
-                }
+                set_property(&mut specified_values, decl.name, decl.value);
             }
         }
     }
 
-    // Property inheritance from parent for typography & text properties
+    // Inherit CSS custom properties (`--*`) and standard inheritable properties
     if let Some(parent) = parent_style {
-        inherit_property(&mut specified_values, parent, "color");
-        inherit_property(&mut specified_values, parent, "font-size");
-        inherit_property(&mut specified_values, parent, "font-weight");
-        inherit_property(&mut specified_values, parent, "line-height");
-        inherit_property(&mut specified_values, parent, "text-align");
+        for (k, v) in &parent.specified_values {
+            if k.starts_with("--") && !specified_values.iter().any(|(ek, _)| ek == k) {
+                specified_values.push((k.clone(), v.clone()));
+            }
+        }
+        const INHERITED: &[&str] = &[
+            "color",
+            "font-size",
+            "font-weight",
+            "font-family",
+            "font-style",
+            "line-height",
+            "text-align",
+            "text-decoration",
+            "letter-spacing",
+            "white-space",
+            "visibility",
+            "cursor",
+            "list-style-type",
+        ];
+        for prop in INHERITED {
+            inherit_property(&mut specified_values, parent, prop);
+        }
     }
 
+    // Resolve `var(--name, fallback)` and `inherit` / `currentColor`
+    resolve_variables_and_keywords(&mut specified_values, parent_style);
+
     let mut current_styled = StyledNode {
-        node: root,
+        node,
         specified_values,
         children: Vec::new(),
     };
 
-    let children = root
-        .children
-        .iter()
-        .map(|child| build_style_tree(child, stylesheet, Some(&current_styled)))
-        .collect();
+    ancestors.push(node);
+    let mut children = Vec::with_capacity(node.children.len());
+    for (idx, child) in node.children.iter().enumerate() {
+        children.push(build_style_tree_inner(
+            child,
+            stylesheet,
+            Some(&current_styled),
+            ancestors,
+            &node.children,
+            idx,
+        ));
+    }
+    ancestors.pop();
 
     current_styled.children = children;
     current_styled
 }
 
-fn inherit_property(
-    values: &mut Vec<(String, Value)>,
-    parent: &StyledNode,
-    name: &str,
-) {
+fn set_property(values: &mut Vec<(String, Value)>, name: String, value: Value) {
+    if let Some(pos) = values.iter().position(|(k, _)| k == &name) {
+        values[pos] = (name, value);
+    } else {
+        values.push((name, value));
+    }
+}
+
+fn inherit_property(values: &mut Vec<(String, Value)>, parent: &StyledNode, name: &str) {
     if !values.iter().any(|(k, _)| k == name) {
         if let Some(parent_val) = parent.value(name) {
             values.push((name.to_owned(), parent_val.clone()));
@@ -153,39 +282,119 @@ fn inherit_property(
     }
 }
 
-fn match_rules(elem: &ElementData, stylesheet: &StyleSheet) -> Vec<(String, Value)> {
+fn resolve_variables_and_keywords(values: &mut Vec<(String, Value)>, parent_style: Option<&StyledNode>) {
+    let snapshot = values.clone();
+    for (k, v) in values.iter_mut() {
+        if let Value::Keyword(ref kw) = v {
+            if kw.eq_ignore_ascii_case("inherit") {
+                if let Some(parent) = parent_style {
+                    if let Some(pv) = parent.value(k) {
+                        *v = pv.clone();
+                    }
+                }
+            } else if kw.eq_ignore_ascii_case("currentcolor") {
+                if let Some((_, col_val)) = snapshot.iter().find(|(sk, _)| sk == "color") {
+                    *v = col_val.clone();
+                }
+            } else if kw.contains("var(") {
+                if let Some(resolved) = resolve_var_expr(kw, &snapshot) {
+                    *v = CssParser::parse_value_from_str(&resolved);
+                }
+            }
+        }
+    }
+}
+
+fn resolve_var_expr(expr: &str, vars: &[(String, Value)]) -> Option<String> {
+    let start = expr.find("var(")?;
+    let rest = &expr[start + 4..];
+    let end = rest.rfind(')')?;
+    let inner = &rest[..end];
+    let (var_name, fallback) = if let Some(comma) = inner.find(',') {
+        (inner[..comma].trim(), Some(inner[comma + 1..].trim()))
+    } else {
+        (inner.trim(), None)
+    };
+    if let Some((_, val)) = vars.iter().find(|(k, _)| k == var_name) {
+        let s = match val {
+            Value::Keyword(s) | Value::Text(s) => s.clone(),
+            Value::Number(n) => format!("{}", n),
+            Value::Length(n, u) => match u {
+                crate::css::Unit::Px => format!("{}px", n),
+                crate::css::Unit::Percent => format!("{}%", n),
+                _ => format!("{}px", val.to_px()),
+            },
+            Value::ColorValue(c) => format!("rgba({},{},{},{})", c.r, c.g, c.b, c.a as f32 / 255.0),
+        };
+        return Some(s);
+    }
+    fallback.map(|f| f.to_owned())
+}
+
+fn match_rules_in_tree<'a>(
+    node: &'a Node,
+    ancestors: &[&'a Node],
+    siblings: &'a [Node],
+    elem_idx: usize,
+    stylesheet: &StyleSheet,
+) -> Vec<(String, Value)> {
     let mut matched_rules: Vec<MatchedRule> = Vec::new();
 
-    for rule in &stylesheet.rules {
-        for selector in &rule.selectors {
-            if selector.matches(elem) {
-                matched_rules.push(MatchedRule {
-                    specificity: selector.specificity(),
-                    rule,
-                });
-                break;
+    for (order, rule) in stylesheet.rules.iter().enumerate() {
+        let mut best_spec: Option<Specificity> = None;
+        if !rule.complex_selectors.is_empty() {
+            for sel in &rule.complex_selectors {
+                if sel.matches_in_tree(node, ancestors, siblings, elem_idx) {
+                    let spec = sel.specificity();
+                    if best_spec.map_or(true, |b| spec > b) {
+                        best_spec = Some(spec);
+                    }
+                }
             }
+        } else if let Some(elem) = node.element_data() {
+            for sel in &rule.selectors {
+                if sel.matches(elem) {
+                    let spec = sel.specificity();
+                    if best_spec.map_or(true, |b| spec > b) {
+                        best_spec = Some(spec);
+                    }
+                }
+            }
+        }
+        if let Some(specificity) = best_spec {
+            matched_rules.push(MatchedRule {
+                specificity,
+                order,
+                rule,
+            });
         }
     }
 
-    // Sort by CSS specificity tuple (a, b, c)
-    matched_rules.sort_by(|a, b| a.specificity.cmp(&b.specificity));
+    // Sort by CSS specificity (a, b, c) then source order
+    matched_rules.sort_by(|a, b| a.specificity.cmp(&b.specificity).then(a.order.cmp(&b.order)));
 
-    let mut values: Vec<(String, Value)> = Vec::new();
+    let mut normal_values: Vec<(String, Value)> = Vec::new();
+    let mut important_values: Vec<(String, Value)> = Vec::new();
+
     for matched in matched_rules {
         for decl in &matched.rule.declarations {
-            if let Some(pos) = values.iter().position(|(k, _)| k == &decl.name) {
-                values[pos] = (decl.name.clone(), decl.value.clone());
+            if decl.important {
+                set_property(&mut important_values, decl.name.clone(), decl.value.clone());
             } else {
-                values.push((decl.name.clone(), decl.value.clone()));
+                set_property(&mut normal_values, decl.name.clone(), decl.value.clone());
             }
         }
     }
 
-    values
+    for (k, v) in important_values {
+        set_property(&mut normal_values, k, v);
+    }
+
+    normal_values
 }
 
 struct MatchedRule<'a> {
     specificity: Specificity,
+    order: usize,
     rule: &'a Rule,
 }

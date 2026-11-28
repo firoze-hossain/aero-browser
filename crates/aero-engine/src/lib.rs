@@ -23,9 +23,12 @@ use alloc::{
 
 pub mod css;
 pub mod dom;
+pub mod engine;
 pub mod font;
 pub mod html;
+pub mod js;
 pub mod layout;
+pub mod media;
 pub mod net;
 pub mod reader;
 pub mod render;
@@ -34,15 +37,18 @@ pub mod style;
 
 pub use css::{Color, CssParser, StyleSheet, Value};
 pub use dom::{ElementData, Node, NodeType};
+pub use engine::WebPage;
 pub use html::HtmlParser;
+pub use js::{JsRuntime, JsValue};
 pub use layout::{build_layout_tree, Dimensions, EdgeSizes, LayoutBox, Rect};
-pub use net::{InternalPages, Url};
+pub use media::{ImageSurface, MediaPlayer, PlaybackState};
+pub use net::{CookieJar, InternalPages, ResourceCache, ResourceFetcher, Url};
 pub use reader::{ArticleContent, ReaderEngine, ReaderTheme};
 pub use render::{build_display_list, DisplayItem, DisplayList};
 pub use shields::{ShieldConfig, ShieldEngine, ShieldStats, UrlAction};
-pub use style::{build_style_tree, StyledNode};
+pub use style::{build_style_tree, Display, Position, StyledNode};
 
-fn extract_embedded_styles(node: &Node, stylesheet: &mut StyleSheet) {
+pub(crate) fn extract_embedded_styles(node: &Node, stylesheet: &mut StyleSheet) {
     if let Some(tag) = node.tag_name() {
         if tag.eq_ignore_ascii_case("style") {
             let css_text = node.text_content();
@@ -238,5 +244,105 @@ mod tests {
         // Verify non-zero pixels were drawn onto the surface
         let non_zero = surface.iter().filter(|&&p| p != 0).count();
         assert!(non_zero > 100);
+    }
+
+    #[test]
+    fn test_css3_combinators_variables_and_query_selector() {
+        let html = r#"
+            <div id="app" style="--accent: #ff5500;">
+                <header><h1 class="title">Aero</h1></header>
+                <ul class="list">
+                    <li data-kind="primary">One</li>
+                    <li data-kind="secondary">Two</li>
+                </ul>
+            </div>
+        "#;
+        let doc = HtmlParser::parse(html);
+        assert_eq!(doc.query_selector("header > h1.title").unwrap().text_content(), "Aero");
+        assert_eq!(doc.query_selector("ul.list li[data-kind^='sec']").unwrap().text_content(), "Two");
+        assert_eq!(doc.query_selector_all("ul.list > li").len(), 2);
+
+        let css = ":root { --bg: #1e293b; } .box { background-color: var(--bg); width: calc(100px + 50px); }";
+        let sheet = CssParser::parse(css);
+        assert_eq!(sheet.rules.len(), 2);
+    }
+
+    #[test]
+    fn test_flexbox_and_grid_layout() {
+        let html = r#"
+            <div style="display: flex; justify-content: space-between; width: 400px;">
+                <div style="width: 100px; height: 40px;">A</div>
+                <div style="width: 100px; height: 40px;">B</div>
+            </div>
+            <div style="display: grid; grid-template-columns: repeat(2, 1fr); gap: 10px; width: 410px;">
+                <div style="height: 30px;">G1</div>
+                <div style="height: 30px;">G2</div>
+            </div>
+        "#;
+        let doc = HtmlParser::parse(html);
+        let sheet = css::default_user_agent_stylesheet();
+        let styled = build_style_tree(&doc, &sheet, None);
+        let mut layout_root = build_layout_tree(&styled);
+        let mut vp = Dimensions::default();
+        vp.content.width = 800.0;
+        layout_root.layout(vp);
+
+        let flex_box = &layout_root.children[0];
+        assert_eq!(flex_box.children.len(), 2);
+        assert!(flex_box.children[1].dimensions.content.x >= 300.0);
+
+        let grid_box = &layout_root.children[1];
+        assert_eq!(grid_box.children.len(), 2);
+        assert!((grid_box.children[0].dimensions.content.width - 200.0).abs() < 1.0);
+        assert!((grid_box.children[1].dimensions.content.x - 210.0).abs() < 1.0);
+    }
+
+    #[test]
+    fn test_aerojs_and_live_dom_mutation() {
+        let html = r#"
+            <html>
+            <head><title>JS Test</title></head>
+            <body>
+                <div id="msg">Initial</div>
+                <script>
+                    let nums = [1, 2, 3];
+                    let doubled = nums.map(x => x * 2);
+                    let el = document.getElementById("msg");
+                    el.textContent = "Sum=" + doubled.join(",");
+                </script>
+            </body>
+            </html>
+        "#;
+        let mut page = WebPage::new();
+        page.load_html(Some("https://novaos.org"), html, None);
+        let msg = page.dom.borrow().get_element_by_id("msg").unwrap().text_content();
+        assert_eq!(msg, "Sum=2,4,6");
+
+        let mut surface = vec![0u32; 640 * 480];
+        let (h, dl) = page.render(&mut surface, 640, 480);
+        assert!(h > 0.0);
+        assert!(!dl.items.is_empty());
+    }
+
+    #[test]
+    fn test_media_engine_hls_webvtt_and_player() {
+        let m3u8 = "#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=800000,RESOLUTION=640x360\nlow.m3u8\n#EXT-X-STREAM-INF:BANDWIDTH=2500000,RESOLUTION=1920x1080\nhd.m3u8\n";
+        let pl = media::HlsPlaylist::parse(m3u8);
+        assert!(pl.is_master);
+        assert_eq!(pl.variants.len(), 2);
+        assert_eq!(pl.select_variant_abr(1_000_000).unwrap().uri, "low.m3u8");
+        assert_eq!(pl.select_variant_abr(5_000_000).unwrap().uri, "hd.m3u8");
+
+        let vtt = "WEBVTT\n\n00:01.000 --> 00:04.500\nHello Aero!\n";
+        let cues = media::parse_webvtt(vtt);
+        assert_eq!(cues.len(), 1);
+
+        let mut player = MediaPlayer::new();
+        player.captions = cues;
+        player.load("https://example.com/video.mp4", 60.0);
+        player.play();
+        player.tick(2.0);
+        assert_eq!(player.state, PlaybackState::Playing);
+        assert_eq!(player.active_caption(), Some("Hello Aero!"));
     }
 }

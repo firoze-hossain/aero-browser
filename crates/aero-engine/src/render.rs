@@ -20,6 +20,15 @@ use crate::font::{blend_pixel, render_text};
 use crate::layout::{BoxType, LayoutBox, Rect};
 use crate::style::StyledNode;
 
+#[inline(always)]
+fn round_i32(v: f32) -> i32 {
+    if v >= 0.0 {
+        (v + 0.5) as i32
+    } else {
+        (v - 0.5) as i32
+    }
+}
+
 /// Atomic drawing operation in a browser frame.
 #[derive(Debug, Clone)]
 pub enum DisplayItem {
@@ -62,6 +71,15 @@ pub enum DisplayItem {
         top_color: Color,
         bottom_color: Color,
     },
+    /// Image / Video / Canvas surface blit.
+    Image {
+        rect: Rect,
+        surface: crate::media::ImageSurface,
+    },
+    /// Push a clipping rectangle onto the rasterizer stack.
+    PushClip { rect: Rect },
+    /// Pop the top clipping rectangle.
+    PopClip,
 }
 
 /// Ordered list of display commands for a page frame.
@@ -81,21 +99,45 @@ impl DisplayList {
 
     /// Rasterizes all display items into the target 32-bit XRGB pixel surface with scrolling offset.
     pub fn paint(&self, surface: &mut [u32], surface_w: usize, surface_h: usize, scroll_y: f32) {
+        let mut clip_stack: Vec<(i32, i32, i32, i32)> = Vec::new();
         for item in &self.items {
+            let active_clip = clip_stack.last().copied();
             match item {
+                DisplayItem::PushClip { rect } => {
+                    let cx0 = round_i32(rect.x).max(0);
+                    let cy0 = round_i32(rect.y - scroll_y).max(0);
+                    let cx1 = round_i32(rect.x + rect.width).min(surface_w as i32);
+                    let cy1 = round_i32((rect.y - scroll_y) + rect.height).min(surface_h as i32);
+                    let next = if let Some((px0, py0, px1, py1)) = active_clip {
+                        (cx0.max(px0), cy0.max(py0), cx1.min(px1), cy1.min(py1))
+                    } else {
+                        (cx0, cy0, cx1, cy1)
+                    };
+                    clip_stack.push(next);
+                }
+                DisplayItem::PopClip => {
+                    clip_stack.pop();
+                }
+                DisplayItem::Image { rect, surface: img } => {
+                    let rx = round_i32(rect.x);
+                    let ry = round_i32(rect.y - scroll_y);
+                    let rw = round_i32(rect.width).max(0);
+                    let rh = round_i32(rect.height).max(0);
+                    img.blit_scaled(surface, surface_w, surface_h, rx, ry, rw, rh);
+                }
                 DisplayItem::SolidColor { rect, color } => {
-                    let rx = (rect.x.round() as i32).max(0);
-                    let ry = ((rect.y - scroll_y).round() as i32);
-                    let rw = (rect.width.round() as i32).max(0);
-                    let rh = (rect.height.round() as i32).max(0);
-
+                    let rx = round_i32(rect.x).max(0);
+                    let ry = round_i32(rect.y - scroll_y);
+                    let rw = round_i32(rect.width).max(0);
+                    let rh = round_i32(rect.height).max(0);
+                    let (rx, ry, rw, rh) = apply_clip(rx, ry, rw, rh, active_clip);
                     fill_rect(surface, surface_w, surface_h, rx, ry, rw, rh, *color);
                 }
                 DisplayItem::RoundedRect { rect, color, tl, tr, br, bl } => {
-                    let rx = (rect.x.round() as i32).max(0);
-                    let ry = ((rect.y - scroll_y).round() as i32);
-                    let rw = (rect.width.round() as i32).max(0);
-                    let rh = (rect.height.round() as i32).max(0);
+                    let rx = round_i32(rect.x).max(0);
+                    let ry = round_i32(rect.y - scroll_y);
+                    let rw = round_i32(rect.width).max(0);
+                    let rh = round_i32(rect.height).max(0);
 
                     fill_rounded_rect(
                         surface,
@@ -113,10 +155,10 @@ impl DisplayList {
                     );
                 }
                 DisplayItem::Border { rect, color, top, right, bottom, left, tl, tr, br, bl } => {
-                    let rx = (rect.x.round() as i32).max(0);
-                    let ry = ((rect.y - scroll_y).round() as i32);
-                    let rw = (rect.width.round() as i32).max(0);
-                    let rh = (rect.height.round() as i32).max(0);
+                    let rx = round_i32(rect.x).max(0);
+                    let ry = round_i32(rect.y - scroll_y);
+                    let rw = round_i32(rect.width).max(0);
+                    let rh = round_i32(rect.height).max(0);
 
                     if *tl > 0.0 || *tr > 0.0 || *br > 0.0 || *bl > 0.0 {
                         draw_rounded_border(
@@ -153,16 +195,16 @@ impl DisplayList {
                     }
                 }
                 DisplayItem::TextRun { text, x, y, color, font_size, bold } => {
-                    let px = x.round() as i32;
-                    let py = (y - scroll_y).round() as i32;
+                    let px = round_i32(*x);
+                    let py = round_i32(*y - scroll_y);
 
                     render_text(surface, surface_w, surface_h, px, py, text, *color, *font_size, *bold);
                 }
                 DisplayItem::LinearGradient { rect, top_color, bottom_color } => {
-                    let rx = (rect.x.round() as i32).max(0);
-                    let ry = ((rect.y - scroll_y).round() as i32);
-                    let rw = (rect.width.round() as i32).max(0);
-                    let rh = (rect.height.round() as i32).max(0);
+                    let rx = round_i32(rect.x).max(0);
+                    let ry = round_i32(rect.y - scroll_y);
+                    let rw = round_i32(rect.width).max(0);
+                    let rh = round_i32(rect.height).max(0);
 
                     fill_gradient(surface, surface_w, surface_h, rx, ry, rw, rh, *top_color, *bottom_color);
                 }
@@ -276,21 +318,28 @@ fn render_content(list: &mut DisplayList, layout_box: &LayoutBox) {
             let trimmed = text.trim();
             if !trimmed.is_empty() {
                 let is_center = styled.lookup("text-align", "left") == crate::css::Value::Keyword("center".to_owned());
-                let text_w = crate::font::measure_text(trimmed, font_size).0;
-                let text_x = if is_center {
-                    layout_box.dimensions.content.x + (layout_box.dimensions.content.width - text_w).max(0.0) / 2.0
-                } else {
-                    layout_box.dimensions.content.x
-                };
+                let avail_w = layout_box.dimensions.content.width.max(40.0);
+                let lines = crate::font::wrap_text(trimmed, font_size, avail_w);
+                let (_, line_h) = crate::font::font_cell_size(font_size);
 
-                list.push(DisplayItem::TextRun {
-                    text: trimmed.to_owned(),
-                    x: text_x,
-                    y: layout_box.dimensions.content.y,
-                    color,
-                    font_size,
-                    bold,
-                });
+                for (line_idx, line) in lines.iter().enumerate() {
+                    let line_w = crate::font::measure_text(line, font_size).0;
+                    let text_x = if is_center {
+                        layout_box.dimensions.content.x + (layout_box.dimensions.content.width - line_w).max(0.0) / 2.0
+                    } else {
+                        layout_box.dimensions.content.x
+                    };
+                    let text_y = layout_box.dimensions.content.y + (line_idx as f32 * line_h);
+
+                    list.push(DisplayItem::TextRun {
+                        text: line.clone(),
+                        x: text_x,
+                        y: text_y,
+                        color,
+                        font_size,
+                        bold,
+                    });
+                }
             }
         } else if let Some(tag) = styled.node.tag_name() {
             if tag == "hr" {
@@ -318,6 +367,24 @@ fn render_content(list: &mut DisplayList, layout_box: &LayoutBox) {
                 }
             }
         }
+    }
+}
+
+fn apply_clip(
+    x: i32,
+    y: i32,
+    w: i32,
+    h: i32,
+    clip: Option<(i32, i32, i32, i32)>,
+) -> (i32, i32, i32, i32) {
+    if let Some((cx0, cy0, cx1, cy1)) = clip {
+        let nx0 = x.max(cx0);
+        let ny0 = y.max(cy0);
+        let nx1 = (x + w).min(cx1);
+        let ny1 = (y + h).min(cy1);
+        (nx0, ny0, (nx1 - nx0).max(0), (ny1 - ny0).max(0))
+    } else {
+        (x, y, w, h)
     }
 }
 

@@ -1,7 +1,8 @@
 //! # Aero DOM (Document Object Model)
 //!
-//! Pure-Rust, lightweight representation of HTML nodes, elements, attributes,
-//! and hierarchy trees with fast traversal and query selectors.
+//! Pure-Rust, `no_std + alloc` compatible representation of HTML5 nodes, elements,
+//! attributes, and hierarchy trees with CSS selector querying (`querySelector`,
+//! `querySelectorAll`), DOM mutation, and HTML serialization.
 
 #![allow(unused)]
 
@@ -9,10 +10,11 @@
 extern crate alloc;
 #[cfg(not(feature = "std"))]
 use alloc::{
-    string::{String, ToString},
-    vec::Vec,
     borrow::ToOwned,
     format,
+    string::{String, ToString},
+    vec,
+    vec::Vec,
 };
 
 /// Type of DOM node in the document tree.
@@ -57,6 +59,31 @@ impl ElementData {
         None
     }
 
+    /// Checks whether an attribute is present on this element (case-insensitive).
+    pub fn has_attr(&self, name: &str) -> bool {
+        self.get_attr(name).is_some()
+    }
+
+    /// Sets or updates an attribute value (case-insensitive key).
+    pub fn set_attr(&mut self, name: &str, value: &str) {
+        let name_lower = name.to_lowercase();
+        for (k, v) in &mut self.attributes {
+            if k.to_lowercase() == name_lower {
+                *v = value.to_owned();
+                return;
+            }
+        }
+        self.attributes.push((name_lower, value.to_owned()));
+    }
+
+    /// Removes an attribute by name (case-insensitive).
+    pub fn remove_attr(&mut self, name: &str) -> bool {
+        let name_lower = name.to_lowercase();
+        let before = self.attributes.len();
+        self.attributes.retain(|(k, _)| k.to_lowercase() != name_lower);
+        self.attributes.len() != before
+    }
+
     /// Returns the element's `id` attribute if set.
     pub fn id(&self) -> Option<&str> {
         self.get_attr("id")
@@ -73,6 +100,41 @@ impl ElementData {
     /// Checks if this element possesses the specified CSS class.
     pub fn has_class(&self, class_name: &str) -> bool {
         self.classes().iter().any(|&c| c == class_name)
+    }
+
+    /// Adds a CSS class if not already present.
+    pub fn add_class(&mut self, class_name: &str) {
+        if class_name.is_empty() || self.has_class(class_name) {
+            return;
+        }
+        let mut updated = self.get_attr("class").unwrap_or("").trim().to_owned();
+        if !updated.is_empty() {
+            updated.push(' ');
+        }
+        updated.push_str(class_name);
+        self.set_attr("class", &updated);
+    }
+
+    /// Removes a CSS class if present.
+    pub fn remove_class(&mut self, class_name: &str) {
+        if let Some(existing) = self.get_attr("class") {
+            let filtered: Vec<&str> = existing
+                .split_whitespace()
+                .filter(|&c| c != class_name)
+                .collect();
+            self.set_attr("class", &filtered.join(" "));
+        }
+    }
+
+    /// Toggles a CSS class and returns true if it is now present.
+    pub fn toggle_class(&mut self, class_name: &str) -> bool {
+        if self.has_class(class_name) {
+            self.remove_class(class_name);
+            false
+        } else {
+            self.add_class(class_name);
+            true
+        }
     }
 
     /// Returns the hyperlink destination `href` if this element has one.
@@ -168,6 +230,85 @@ impl Node {
         self.children.push(child);
     }
 
+    /// Inserts a child node at `index` (clamped to `children.len()`).
+    pub fn insert_at(&mut self, index: usize, child: Node) {
+        let idx = index.min(self.children.len());
+        self.children.insert(idx, child);
+    }
+
+    /// Removes and returns the child node at `index`, if valid.
+    pub fn remove_child_at(&mut self, index: usize) -> Option<Node> {
+        if index < self.children.len() {
+            Some(self.children.remove(index))
+        } else {
+            None
+        }
+    }
+
+    /// Replaces all children with a single text node (or updates text content directly).
+    pub fn set_text_content(&mut self, text: &str) {
+        match &mut self.node_type {
+            NodeType::Text(ref mut s) | NodeType::Comment(ref mut s) => {
+                *s = text.to_owned();
+            }
+            NodeType::Element(_) | NodeType::Document => {
+                self.children.clear();
+                if !text.is_empty() {
+                    self.children.push(Node::new_text(text));
+                }
+            }
+        }
+    }
+
+    /// Extracts the document `<title>` text if present.
+    pub fn title(&self) -> Option<String> {
+        self.get_elements_by_tag_name("title")
+            .first()
+            .map(|n| n.text_content().trim().to_owned())
+            .filter(|s| !s.is_empty())
+    }
+
+    /// Collects external stylesheet URLs from `<link rel="stylesheet" href="...">`.
+    pub fn collect_stylesheet_urls(&self) -> Vec<String> {
+        let mut urls = Vec::new();
+        for link in self.get_elements_by_tag_name("link") {
+            if let Some(elem) = link.element_data() {
+                let is_css = elem
+                    .get_attr("rel")
+                    .map_or(false, |r| r.split_whitespace().any(|w| w.eq_ignore_ascii_case("stylesheet")));
+                if is_css {
+                    if let Some(href) = elem.href() {
+                        urls.push(href.to_owned());
+                    }
+                }
+            }
+        }
+        urls
+    }
+
+    /// Collects `<script>` sources in document order: `(Option<src>, inline_code)`.
+    pub fn collect_scripts(&self) -> Vec<(Option<String>, String)> {
+        let mut scripts = Vec::new();
+        for script in self.get_elements_by_tag_name("script") {
+            if let Some(elem) = script.element_data() {
+                if let Some(t) = elem.get_attr("type") {
+                    let tl = t.trim().to_lowercase();
+                    if !tl.is_empty()
+                        && tl != "text/javascript"
+                        && tl != "application/javascript"
+                        && tl != "module"
+                    {
+                        continue;
+                    }
+                }
+                let src = elem.src().map(|s| s.to_owned());
+                let code = script.text_content();
+                scripts.push((src, code));
+            }
+        }
+        scripts
+    }
+
     /// Recursive search for the first element matching `id`.
     pub fn get_element_by_id(&self, id: &str) -> Option<&Node> {
         if let Some(elem) = self.element_data() {
@@ -177,6 +318,21 @@ impl Node {
         }
         for child in &self.children {
             if let Some(found) = child.get_element_by_id(id) {
+                return Some(found);
+            }
+        }
+        None
+    }
+
+    /// Mutable recursive search for the first element matching `id`.
+    pub fn get_element_by_id_mut(&mut self, id: &str) -> Option<&mut Node> {
+        if let Some(elem) = self.element_data() {
+            if elem.id() == Some(id) {
+                return Some(self);
+            }
+        }
+        for child in &mut self.children {
+            if let Some(found) = child.get_element_by_id_mut(id) {
                 return Some(found);
             }
         }
@@ -220,6 +376,48 @@ impl Node {
         }
     }
 
+    /// Returns the first descendant element matching a CSS selector string.
+    pub fn query_selector<'a>(&'a self, selector: &str) -> Option<&'a Node> {
+        self.query_selector_all(selector).into_iter().next()
+    }
+
+    /// Returns all descendant elements matching a CSS selector string.
+    pub fn query_selector_all<'a>(&'a self, selector: &str) -> Vec<&'a Node> {
+        let parsed = crate::css::CssParser::parse_selector_list(selector);
+        let mut results = Vec::new();
+        let mut ancestors: Vec<&'a Node> = Vec::new();
+        self.collect_matching_selectors(&parsed, &mut ancestors, &mut results, true);
+        results
+    }
+
+    fn collect_matching_selectors<'a>(
+        &'a self,
+        selectors: &[crate::css::ComplexSelector],
+        ancestors: &mut Vec<&'a Node>,
+        results: &mut Vec<&'a Node>,
+        is_root: bool,
+    ) {
+        if !is_root && self.is_element() {
+            let parent = ancestors.last().copied();
+            let siblings = parent.map(|p| p.children.as_slice()).unwrap_or(&[]);
+            let elem_idx = siblings
+                .iter()
+                .position(|c| core::ptr::eq(c, self))
+                .unwrap_or(0);
+            if selectors
+                .iter()
+                .any(|sel| sel.matches_in_tree(self, ancestors, siblings, elem_idx))
+            {
+                results.push(self);
+            }
+        }
+        ancestors.push(self);
+        for child in &self.children {
+            child.collect_matching_selectors(selectors, ancestors, results, false);
+        }
+        ancestors.pop();
+    }
+
     /// Extracts all concatenated plain text contained within this node and its descendants.
     pub fn text_content(&self) -> String {
         let mut text = String::new();
@@ -238,4 +436,85 @@ impl Node {
             NodeType::Comment(_) => {}
         }
     }
+
+    /// Serializes the children of this node back to an HTML string (`innerHTML`).
+    pub fn inner_html(&self) -> String {
+        let mut out = String::new();
+        for child in &self.children {
+            child.serialize_html(&mut out);
+        }
+        out
+    }
+
+    /// Serializes this node and its subtree back to an HTML string (`outerHTML`).
+    pub fn outer_html(&self) -> String {
+        let mut out = String::new();
+        self.serialize_html(&mut out);
+        out
+    }
+
+    fn serialize_html(&self, out: &mut String) {
+        match &self.node_type {
+            NodeType::Document => {
+                for child in &self.children {
+                    child.serialize_html(out);
+                }
+            }
+            NodeType::Text(t) => out.push_str(t),
+            NodeType::Comment(c) => {
+                out.push_str("<!--");
+                out.push_str(c);
+                out.push_str("-->");
+            }
+            NodeType::Element(elem) => {
+                out.push('<');
+                out.push_str(&elem.tag_name);
+                for (k, v) in &elem.attributes {
+                    out.push(' ');
+                    out.push_str(k);
+                    out.push_str("=\"");
+                    for ch in v.chars() {
+                        match ch {
+                            '"' => out.push_str("&quot;"),
+                            '&' => out.push_str("&amp;"),
+                            '<' => out.push_str("&lt;"),
+                            '>' => out.push_str("&gt;"),
+                            _ => out.push(ch),
+                        }
+                    }
+                    out.push('"');
+                }
+                out.push('>');
+                if !is_void_tag(&elem.tag_name) {
+                    for child in &self.children {
+                        child.serialize_html(out);
+                    }
+                    out.push_str("</");
+                    out.push_str(&elem.tag_name);
+                    out.push('>');
+                }
+            }
+        }
+    }
+}
+
+/// Returns true if `tag` is an HTML5 void element.
+pub fn is_void_tag(tag: &str) -> bool {
+    matches!(
+        tag,
+        "area"
+            | "base"
+            | "br"
+            | "col"
+            | "embed"
+            | "hr"
+            | "img"
+            | "input"
+            | "link"
+            | "meta"
+            | "param"
+            | "source"
+            | "track"
+            | "wbr"
+    )
 }

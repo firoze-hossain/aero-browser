@@ -8,10 +8,11 @@
 extern crate alloc;
 #[cfg(not(feature = "std"))]
 use alloc::{
-    string::{String, ToString},
-    vec::Vec,
     borrow::ToOwned,
     format,
+    string::{String, ToString},
+    vec,
+    vec::Vec,
 };
 
 use crate::css::Color;
@@ -230,6 +231,73 @@ pub fn measure_text(text: &str, font_size: f32) -> (f32, f32) {
     } else {
         (char_count * 8.0, 16.0)
     }
+}
+
+/// Returns `(char_width, line_height)` in pixels for a given font size.
+pub fn font_cell_size(font_size: f32) -> (f32, f32) {
+    if font_size <= 11.0 {
+        (8.0, 12.0)
+    } else if font_size >= 24.0 {
+        (16.0, 34.0)
+    } else {
+        (8.0, 20.0)
+    }
+}
+
+/// Word-wraps `text` into lines that fit within `max_width` pixels.
+pub fn wrap_text(text: &str, font_size: f32, max_width: f32) -> Vec<String> {
+    if max_width <= 0.0 {
+        return vec![text.to_owned()];
+    }
+    let (char_w, _) = font_cell_size(font_size);
+    let max_chars = ((max_width / char_w) as usize).max(1);
+    let mut lines = Vec::new();
+
+    for raw_line in text.split('\n') {
+        let mut current = String::new();
+        for word in raw_line.split_whitespace() {
+            let word_len = word.chars().count();
+            let cur_len = current.chars().count();
+            if cur_len == 0 {
+                if word_len <= max_chars {
+                    current.push_str(word);
+                } else {
+                    // Break long word across lines
+                    let mut chunk = String::new();
+                    for ch in word.chars() {
+                        chunk.push(ch);
+                        if chunk.chars().count() >= max_chars {
+                            lines.push(chunk);
+                            chunk = String::new();
+                        }
+                    }
+                    current = chunk;
+                }
+            } else if cur_len + 1 + word_len <= max_chars {
+                current.push(' ');
+                current.push_str(word);
+            } else {
+                lines.push(current);
+                current = word.to_owned();
+            }
+        }
+        if !current.is_empty() || lines.is_empty() {
+            lines.push(current);
+        }
+    }
+    lines
+}
+
+/// Measures wrapped text bounding box `(max_line_width, total_height)`.
+pub fn measure_text_wrapped(text: &str, font_size: f32, max_width: f32) -> (f32, f32) {
+    let lines = wrap_text(text, font_size, max_width);
+    let (char_w, line_h) = font_cell_size(font_size);
+    let max_w = lines
+        .iter()
+        .map(|l| l.chars().count() as f32 * char_w)
+        .fold(0.0f32, f32::max);
+    let total_h = (lines.len() as f32) * line_h;
+    (max_w, total_h)
 }
 
 /// Blends a single foreground pixel with an alpha channel onto a background 32-bit XRGB pixel.
