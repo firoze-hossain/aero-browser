@@ -119,7 +119,7 @@ pub fn render_html_to_surface(
             }
             None
         })
-        .unwrap_or(Color::rgb(11, 15, 25)); // #0b0f19
+        .unwrap_or(Color::rgb(255, 255, 255)); // W3C standard white default canvas
 
     let bg_xrgb = bg_color.to_xrgb();
     for p in surface.iter_mut() {
@@ -444,5 +444,47 @@ mod tests {
             page.extensions.extensions[0].storage.get("theme").map(String::as_str),
             Some("oled")
         );
+    }
+
+    #[test]
+    fn test_pseudo_element_isolation_and_percent_height_clip() {
+        let html = r#"
+            <html>
+                <head>
+                    <style>
+                        .hdr:before { opacity: 0; }
+                        .wrap { height: 100%; overflow: hidden; }
+                        a { background-color: #0000; }
+                        .hidden { display: none; }
+                        @media (min-width: 48rem) { .md\:block { display: block; } }
+                    </style>
+                </head>
+                <body>
+                    <div class="wrap">
+                        <header class="hdr"><a href="https://example.com">Visible Header</a></header>
+                        <div class="hidden md:block">Responsive Visible</div>
+                        <div style="height: 220px;"><p>Below 100px Content</p></div>
+                    </div>
+                </body>
+            </html>
+        "#;
+        let mut surface = vec![0u32; 800 * 600];
+        let (total_h, dl) = render_html_to_surface(html, &mut surface, 800, 600, 0.0);
+        assert!(total_h > 200.0, "height: 100% must not clip block height to 100px");
+        let has_opaque_black_bg = dl.items.iter().any(|item| {
+            matches!(item, render::DisplayItem::SolidColor { color, .. } if color.a == 0)
+        });
+        assert!(!has_opaque_black_bg, "transparent #0000 background must not emit SolidColor");
+        let texts: Vec<String> = dl
+            .items
+            .iter()
+            .filter_map(|item| match item {
+                render::DisplayItem::TextRun { text, .. } => Some(text.clone()),
+                _ => None,
+            })
+            .collect();
+        assert!(texts.iter().any(|t| t.contains("Visible Header")));
+        assert!(texts.iter().any(|t| t.contains("Responsive Visible")));
+        assert!(texts.iter().any(|t| t.contains("Below 100px Content")));
     }
 }

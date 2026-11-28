@@ -119,6 +119,7 @@ pub struct AeroBrowser {
     pub omnibox_select_all: bool,
     pub clipboard_text: String,
     pub cached_dom: Option<Node>,
+    pub cached_vp_pixels: Option<(usize, usize, i32, String, usize, bool, Vec<u32>, f32)>,
     // In-page interactive YouTube search and streaming playback state
     pub page_input_focused: bool,
     pub page_search_query: String,
@@ -164,6 +165,7 @@ impl AeroBrowser {
             omnibox_select_all: false,
             clipboard_text: String::new(),
             cached_dom: None,
+            cached_vp_pixels: None,
             page_input_focused: false,
             page_search_query: String::new(),
             search_cursor_visible: true,
@@ -211,6 +213,7 @@ impl AeroBrowser {
                 tab.title = title;
                 tab.html_source = html;
                 self.cached_dom = None;
+                self.cached_vp_pixels = None;
             }
         }
     }
@@ -910,6 +913,7 @@ impl AeroBrowser {
                 self.omnibox_cursor = self.omnibox_text.chars().count();
                 self.omnibox_select_all = false;
                 self.cached_dom = None;
+                self.cached_vp_pixels = None;
                 self.omnibox_focused = false;
                 self.page_input_focused = false;
                 true
@@ -920,6 +924,7 @@ impl AeroBrowser {
                 self.omnibox_cursor = self.omnibox_text.chars().count();
                 self.omnibox_select_all = false;
                 self.cached_dom = None;
+                self.cached_vp_pixels = None;
                 self.omnibox_focused = false;
                 self.page_input_focused = false;
                 true
@@ -962,6 +967,7 @@ impl AeroBrowser {
             ChromeClickTarget::ToggleReader => {
                 self.tab_mgr.active_tab_mut().toggle_reader_mode();
                 self.cached_dom = None;
+                self.cached_vp_pixels = None;
                 true
             }
             ChromeClickTarget::ToggleDevTools => {
@@ -1473,6 +1479,7 @@ impl AeroBrowser {
                     self.omnibox_focused = false;
                     self.page_input_focused = false;
                     self.cached_dom = None;
+                self.cached_vp_pixels = None;
                     return true;
                 }
                 'a' => {
@@ -1734,7 +1741,33 @@ impl AeroBrowser {
                 let vp_len = geo.vp_h * width;
                 if surface.len() >= vp_offset + vp_len {
                     let vp_slice = &mut surface[vp_offset..vp_offset + vp_len];
-                    let (content_height, is_watch, cur_scroll_y) = {
+                    let (cur_url, cur_html_len, cur_scroll_y, cur_reader) = {
+                        let active_tab = self.tab_mgr.active_tab();
+                        (
+                            active_tab.url.clone(),
+                            active_tab.html_source.len(),
+                            active_tab.scroll_y,
+                            active_tab.reader_mode,
+                        )
+                    };
+                    let scroll_i = cur_scroll_y as i32;
+                    let cache_hit = match self.cached_vp_pixels {
+                        Some((cw, ch, cs, ref cu, clen, creader, ref buf, _)) => {
+                            cw == width
+                                && ch == geo.vp_h
+                                && cs == scroll_i
+                                && cu == &cur_url
+                                && clen == cur_html_len
+                                && creader == cur_reader
+                                && buf.len() == vp_len
+                        }
+                        None => false,
+                    };
+                    let content_height = if cache_hit {
+                        let (_, _, _, _, _, _, ref buf, ch) = *self.cached_vp_pixels.as_ref().unwrap();
+                        vp_slice.copy_from_slice(buf);
+                        ch
+                    } else {
                         let active_tab = self.tab_mgr.active_tab();
                         let (ch, _) = render_html_to_surface(
                             &active_tab.html_source,
@@ -1743,8 +1776,19 @@ impl AeroBrowser {
                             geo.vp_h,
                             active_tab.scroll_y,
                         );
-                        (ch, active_tab.url.contains("watch?v="), active_tab.scroll_y)
+                        self.cached_vp_pixels = Some((
+                            width,
+                            geo.vp_h,
+                            scroll_i,
+                            cur_url.clone(),
+                            cur_html_len,
+                            cur_reader,
+                            vp_slice.to_vec(),
+                            ch,
+                        ));
+                        ch
                     };
+                    let is_watch = cur_url.contains("watch?v=");
                     self.tab_mgr.active_tab_mut().max_scroll = (content_height - geo.vp_h as f32).max(0.0);
 
                     // Composite live decoded video stream frames onto the cinema stage if active

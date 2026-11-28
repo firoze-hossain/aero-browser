@@ -11,10 +11,13 @@ extern crate alloc;
 #[cfg(not(feature = "std"))]
 use alloc::{
     borrow::ToOwned,
+    collections::BTreeMap,
     format,
     string::{String, ToString},
     vec::Vec,
 };
+#[cfg(feature = "std")]
+use std::collections::BTreeMap;
 
 use crate::css::{Color, CssParser, Declaration, Rule, Specificity, StyleSheet, Value};
 use crate::dom::{ElementData, Node, NodeType};
@@ -169,13 +172,86 @@ impl<'a> StyledNode<'a> {
     pub fn color(&self) -> Color {
         self.value("color")
             .and_then(|v| v.to_color())
-            .unwrap_or(Color::TEXT_MAIN)
+            .unwrap_or(Color::rgb(17, 24, 39))
     }
 
     pub fn background_color(&self) -> Option<Color> {
         self.value("background-color")
             .and_then(|v| v.to_color())
             .or_else(|| self.value("background").and_then(|v| v.to_color()))
+    }
+}
+
+struct RuleIndex<'a> {
+    stylesheet: &'a StyleSheet,
+    by_id: BTreeMap<String, Vec<usize>>,
+    by_class: BTreeMap<String, Vec<usize>>,
+    by_tag: BTreeMap<String, Vec<usize>>,
+    universal: Vec<usize>,
+}
+
+impl<'a> RuleIndex<'a> {
+    fn new(stylesheet: &'a StyleSheet) -> Self {
+        let mut by_id: BTreeMap<String, Vec<usize>> = BTreeMap::new();
+        let mut by_class: BTreeMap<String, Vec<usize>> = BTreeMap::new();
+        let mut by_tag: BTreeMap<String, Vec<usize>> = BTreeMap::new();
+        let mut universal: Vec<usize> = Vec::new();
+
+        for (order, rule) in stylesheet.rules.iter().enumerate() {
+            if !rule.complex_selectors.is_empty() {
+                // If a rule has multiple selectors, index each unique bucket
+                let mut added_univ = false;
+                for sel in &rule.complex_selectors {
+                    if let Some((rm, _)) = sel.parts.last() {
+                        if let Some(ref id) = rm.id {
+                            by_id.entry(id.clone()).or_default().push(order);
+                        } else if let Some(cls) = rm.classes.first() {
+                            by_class.entry(cls.clone()).or_default().push(order);
+                        } else if let Some(ref tag) = rm.tag_name {
+                            if tag != "*" {
+                                by_tag.entry(tag.clone()).or_default().push(order);
+                            } else if !added_univ {
+                                universal.push(order);
+                                added_univ = true;
+                            }
+                        } else if !added_univ {
+                            universal.push(order);
+                            added_univ = true;
+                        }
+                    } else if !added_univ {
+                        universal.push(order);
+                        added_univ = true;
+                    }
+                }
+            } else {
+                let mut added_univ = false;
+                for sel in &rule.selectors {
+                    if let Some(ref id) = sel.id {
+                        by_id.entry(id.clone()).or_default().push(order);
+                    } else if let Some(cls) = sel.classes.first() {
+                        by_class.entry(cls.clone()).or_default().push(order);
+                    } else if let Some(ref tag) = sel.tag_name {
+                        if tag != "*" {
+                            by_tag.entry(tag.clone()).or_default().push(order);
+                        } else if !added_univ {
+                            universal.push(order);
+                            added_univ = true;
+                        }
+                    } else if !added_univ {
+                        universal.push(order);
+                        added_univ = true;
+                    }
+                }
+            }
+        }
+
+        RuleIndex {
+            stylesheet,
+            by_id,
+            by_class,
+            by_tag,
+            universal,
+        }
     }
 }
 
@@ -186,19 +262,20 @@ pub fn build_style_tree<'a>(
     parent_style: Option<&StyledNode<'a>>,
 ) -> StyledNode<'a> {
     let mut ancestors: Vec<&'a Node> = Vec::new();
-    build_style_tree_inner(root, stylesheet, parent_style, &mut ancestors, &[], 0)
+    let index = RuleIndex::new(stylesheet);
+    build_style_tree_inner(root, &index, parent_style, &mut ancestors, &[], 0)
 }
 
 fn build_style_tree_inner<'a>(
     node: &'a Node,
-    stylesheet: &StyleSheet,
+    index: &RuleIndex<'_>,
     parent_style: Option<&StyledNode<'a>>,
     ancestors: &mut Vec<&'a Node>,
     siblings: &'a [Node],
     elem_idx: usize,
 ) -> StyledNode<'a> {
     let mut specified_values = match &node.node_type {
-        NodeType::Element(_) => match_rules_in_tree(node, ancestors, siblings, elem_idx, stylesheet),
+        NodeType::Element(_) => match_rules_in_tree(node, ancestors, siblings, elem_idx, index),
         _ => Vec::new(),
     };
 
@@ -212,13 +289,8 @@ fn build_style_tree_inner<'a>(
         }
     }
 
-    // Inherit CSS custom properties (`--*`) and standard inheritable properties
+    // Inherit standard inheritable properties (only copy `--*` custom properties when needed)
     if let Some(parent) = parent_style {
-        for (k, v) in &parent.specified_values {
-            if k.starts_with("--") && !specified_values.iter().any(|(ek, _)| ek == k) {
-                specified_values.push((k.clone(), v.clone()));
-            }
-        }
         const INHERITED: &[&str] = &[
             "color",
             "font-size",
@@ -239,8 +311,13 @@ fn build_style_tree_inner<'a>(
         }
     }
 
-    // Resolve `var(--name, fallback)` and `inherit` / `currentColor`
-    resolve_variables_and_keywords(&mut specified_values, parent_style);
+    // Resolve `var(--name, fallback)` and `inherit` / `currentColor` without cloning all `--*` vars
+    let has_var_or_kw = specified_values.iter().any(|(_, v)| {
+        matches!(v, Value::Keyword(kw) if kw.contains("var(") || kw.eq_ignore_ascii_case("inherit") || kw.eq_ignore_ascii_case("currentcolor"))
+    });
+    if has_var_or_kw {
+        resolve_variables_and_keywords(&mut specified_values, parent_style);
+    }
 
     let mut current_styled = StyledNode {
         node,
@@ -253,7 +330,7 @@ fn build_style_tree_inner<'a>(
     for (idx, child) in node.children.iter().enumerate() {
         children.push(build_style_tree_inner(
             child,
-            stylesheet,
+            index,
             Some(&current_styled),
             ancestors,
             &node.children,
@@ -283,7 +360,16 @@ fn inherit_property(values: &mut Vec<(String, Value)>, parent: &StyledNode, name
 }
 
 fn resolve_variables_and_keywords(values: &mut Vec<(String, Value)>, parent_style: Option<&StyledNode>) {
+    let mut parent_vars: Vec<(String, Value)> = Vec::new();
+    if let Some(parent) = parent_style {
+        for (k, v) in &parent.specified_values {
+            if k.starts_with("--") {
+                parent_vars.push((k.clone(), v.clone()));
+            }
+        }
+    }
     let snapshot = values.clone();
+    let mut unresolved_vars: Vec<String> = Vec::new();
     for (k, v) in values.iter_mut() {
         if let Value::Keyword(ref kw) = v {
             if kw.eq_ignore_ascii_case("inherit") {
@@ -297,9 +383,22 @@ fn resolve_variables_and_keywords(values: &mut Vec<(String, Value)>, parent_styl
                     *v = col_val.clone();
                 }
             } else if kw.contains("var(") {
-                if let Some(resolved) = resolve_var_expr(kw, &snapshot) {
+                if let Some(resolved) = resolve_var_expr(kw, &snapshot)
+                    .or_else(|| resolve_var_expr(kw, &parent_vars))
+                {
                     *v = CssParser::parse_value_from_str(&resolved);
+                } else if k == "color" || k == "background-color" {
+                    // Discard unresolved color vars so parent/UA contrast colors remain intact
+                    unresolved_vars.push(k.clone());
                 }
+            }
+        }
+    }
+    if !unresolved_vars.is_empty() {
+        values.retain(|(k, _)| !unresolved_vars.iter().any(|u| u == k));
+        if let Some(parent) = parent_style {
+            if unresolved_vars.iter().any(|u| u == "color") {
+                inherit_property(values, parent, "color");
             }
         }
     }
@@ -336,14 +435,52 @@ fn match_rules_in_tree<'a>(
     ancestors: &[&'a Node],
     siblings: &'a [Node],
     elem_idx: usize,
-    stylesheet: &StyleSheet,
+    index: &RuleIndex<'a>,
 ) -> Vec<(String, Value)> {
+    let elem = match node.element_data() {
+        Some(e) => e,
+        None => return Vec::new(),
+    };
+
+    let mut cand_orders: Vec<usize> = Vec::with_capacity(64);
+    cand_orders.extend_from_slice(&index.universal);
+    if let Some(list) = index.by_tag.get(&elem.tag_name.to_lowercase()) {
+        cand_orders.extend_from_slice(list);
+    }
+    if let Some(id) = elem.id() {
+        if let Some(list) = index.by_id.get(id) {
+            cand_orders.extend_from_slice(list);
+        }
+    }
+    if !index.by_class.is_empty() {
+        for cls in elem.classes() {
+            if let Some(list) = index.by_class.get(cls) {
+                cand_orders.extend_from_slice(list);
+            }
+        }
+    }
+    cand_orders.sort_unstable();
+    cand_orders.dedup();
+
     let mut matched_rules: Vec<MatchedRule> = Vec::new();
 
-    for (order, rule) in stylesheet.rules.iter().enumerate() {
+    for order in cand_orders {
+        let rule = &index.stylesheet.rules[order];
         let mut best_spec: Option<Specificity> = None;
         if !rule.complex_selectors.is_empty() {
             for sel in &rule.complex_selectors {
+                if let Some((rightmost, _)) = sel.parts.last() {
+                    if let Some(ref tag) = rightmost.tag_name {
+                        if tag != "*" && !elem.tag_name.eq_ignore_ascii_case(tag) {
+                            continue;
+                        }
+                    }
+                    if let Some(ref id) = rightmost.id {
+                        if elem.id() != Some(id.as_str()) {
+                            continue;
+                        }
+                    }
+                }
                 if sel.matches_in_tree(node, ancestors, siblings, elem_idx) {
                     let spec = sel.specificity();
                     if best_spec.map_or(true, |b| spec > b) {
@@ -351,7 +488,7 @@ fn match_rules_in_tree<'a>(
                     }
                 }
             }
-        } else if let Some(elem) = node.element_data() {
+        } else {
             for sel in &rule.selectors {
                 if sel.matches(elem) {
                     let spec = sel.specificity();

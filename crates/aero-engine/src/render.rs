@@ -290,6 +290,9 @@ fn render_layout_box(list: &mut DisplayList, layout_box: &LayoutBox) {
 fn render_background(list: &mut DisplayList, layout_box: &LayoutBox) {
     if let Some(styled) = layout_box.get_styled_node() {
         if let Some(bg_color) = styled.background_color() {
+            if bg_color.a == 0 {
+                return;
+            }
             let base_radius = styled
                 .value("border-radius")
                 .map(|v| v.to_px())
@@ -502,17 +505,44 @@ fn apply_clip(
     }
 }
 
+fn blend_xrgb(dst: u32, color: Color) -> u32 {
+    if color.a == 255 {
+        return color.to_xrgb();
+    }
+    let a = color.a as u32;
+    let inv = 255 - a;
+    let dr = (dst >> 16) & 0xff;
+    let dg = (dst >> 8) & 0xff;
+    let db = dst & 0xff;
+    let r = (color.r as u32 * a + dr * inv) / 255;
+    let g = (color.g as u32 * a + dg * inv) / 255;
+    let b = (color.b as u32 * a + db * inv) / 255;
+    (r << 16) | (g << 8) | b
+}
+
 fn fill_rect(surface: &mut [u32], sw: usize, sh: usize, x: i32, y: i32, w: i32, h: i32, color: Color) {
+    if color.a == 0 {
+        return;
+    }
     let x0 = x.clamp(0, sw as i32) as usize;
     let y0 = y.clamp(0, sh as i32) as usize;
     let x1 = (x + w).clamp(0, sw as i32) as usize;
     let y1 = (y + h).clamp(0, sh as i32) as usize;
 
-    let xrgb = color.to_xrgb();
-    for cy in y0..y1 {
-        let row_start = cy * sw;
-        for cx in x0..x1 {
-            surface[row_start + cx] = xrgb;
+    if color.a == 255 {
+        let xrgb = color.to_xrgb();
+        for cy in y0..y1 {
+            let row_start = cy * sw;
+            for cx in x0..x1 {
+                surface[row_start + cx] = xrgb;
+            }
+        }
+    } else {
+        for cy in y0..y1 {
+            let row_start = cy * sw;
+            for cx in x0..x1 {
+                surface[row_start + cx] = blend_xrgb(surface[row_start + cx], color);
+            }
         }
     }
 }
@@ -556,7 +586,7 @@ fn fill_rounded_rect(
     bl: i32,
     color: Color,
 ) {
-    if w <= 0 || h <= 0 {
+    if w <= 0 || h <= 0 || color.a == 0 {
         return;
     }
     if tl <= 0 && tr <= 0 && br <= 0 && bl <= 0 {
@@ -569,7 +599,6 @@ fn fill_rounded_rect(
     let tr = tr.min(max_r).max(0);
     let br = br.min(max_r).max(0);
     let bl = bl.min(max_r).max(0);
-    let xrgb = color.to_xrgb();
 
     for cy in 0..h {
         let py = y + cy;
@@ -584,7 +613,8 @@ fn fill_rounded_rect(
             }
 
             if is_inside_rounded_corners(cx, cy, w, h, tl, tr, br, bl) {
-                surface[py as usize * sw + px as usize] = xrgb;
+                let idx = py as usize * sw + px as usize;
+                surface[idx] = blend_xrgb(surface[idx], color);
             }
         }
     }

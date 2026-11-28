@@ -908,9 +908,11 @@ impl<'a> LayoutBox<'a> {
     fn calculate_block_height(&mut self) {
         if let Some(style) = self.get_styled_node() {
             if let Some(h_val) = style.value("height") {
-                let h = h_val.to_px();
-                if h > 0.0 {
-                    self.dimensions.content.height = h;
+                if !matches!(h_val, Value::Length(_, Unit::Percent)) {
+                    let h = h_val.to_px();
+                    if h > 0.0 {
+                        self.dimensions.content.height = h;
+                    }
                 }
             } else if self.dimensions.content.height == 0.0 {
                 if let Some(tag) = style.node.tag_name() {
@@ -928,15 +930,19 @@ impl<'a> LayoutBox<'a> {
                 }
             }
             if let Some(min_h) = style.value("min-height") {
-                let mh = min_h.to_px();
-                if self.dimensions.content.height < mh {
-                    self.dimensions.content.height = mh;
+                if !matches!(min_h, Value::Length(_, Unit::Percent)) {
+                    let mh = min_h.to_px();
+                    if self.dimensions.content.height < mh {
+                        self.dimensions.content.height = mh;
+                    }
                 }
             }
             if let Some(max_h) = style.value("max-height") {
-                let mh = max_h.to_px();
-                if mh > 0.0 && self.dimensions.content.height > mh {
-                    self.dimensions.content.height = mh;
+                if !matches!(max_h, Value::Length(_, Unit::Percent)) {
+                    let mh = max_h.to_px();
+                    if mh > 0.0 && self.dimensions.content.height > mh {
+                        self.dimensions.content.height = mh;
+                    }
                 }
             }
         }

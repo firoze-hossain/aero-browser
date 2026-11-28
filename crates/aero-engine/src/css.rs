@@ -378,6 +378,7 @@ pub enum PseudoClass {
     Disabled,
     Enabled,
     Checked,
+    Unsupported,
 }
 
 /// Simple CSS selector representation.
@@ -416,6 +417,9 @@ impl SimpleSelector {
     }
 
     pub fn matches(&self, elem: &ElementData) -> bool {
+        if self.pseudo_element.is_some() {
+            return false;
+        }
         if let Some(ref tag) = self.tag_name {
             if tag != "*" && elem.tag_name != *tag {
                 return false;
@@ -447,8 +451,11 @@ impl SimpleSelector {
         if !self.matches(elem) {
             return false;
         }
+        if self.pseudo_classes.is_empty() {
+            return true;
+        }
 
-        // Compute 1-based element index among element siblings
+        // Compute 1-based element index among element siblings only when needed
         let elem_siblings: Vec<usize> = siblings
             .iter()
             .enumerate()
@@ -483,8 +490,12 @@ impl SimpleSelector {
                 PseudoClass::Disabled => elem.has_attr("disabled"),
                 PseudoClass::Enabled => !elem.has_attr("disabled"),
                 PseudoClass::Checked => elem.has_attr("checked"),
-                // Interactive states default to false in static cascade (overridden by live state)
-                PseudoClass::Hover | PseudoClass::Focus | PseudoClass::Active | PseudoClass::Visited => false,
+                // Interactive/unsupported states default to false in static cascade
+                PseudoClass::Hover
+                | PseudoClass::Focus
+                | PseudoClass::Active
+                | PseudoClass::Visited
+                | PseudoClass::Unsupported => false,
             };
             if !ok {
                 return false;
@@ -740,7 +751,7 @@ impl CssParser {
 
     fn parse_stylesheet(&mut self) -> StyleSheet {
         let mut sheet = StyleSheet::new();
-        while self.pos < self.chars.len() {
+        while self.pos < self.chars.len() && sheet.rules.len() < 2500 {
             self.consume_whitespace();
             if self.pos >= self.chars.len() {
                 break;
@@ -777,8 +788,8 @@ impl CssParser {
         if self.peek() == Some('{') {
             self.next();
             let block = self.consume_balanced_braces();
-            if name == "media" || name == "supports" {
-                if name == "supports" || self.eval_media_query(&prelude) {
+            if name == "media" || name == "supports" || name == "layer" {
+                if name != "media" || self.eval_media_query(&prelude) {
                     let inner = Self::parse_with_viewport(&block, self.viewport_w, self.viewport_h);
                     sheet.extend(inner);
                 }
@@ -827,6 +838,32 @@ impl CssParser {
             let rest = &q[idx + 10..];
             if let Some(px) = extract_first_px(rest) {
                 if self.viewport_w > px {
+                    return false;
+                }
+            }
+        }
+        if let Some(idx) = q.find("width <=") {
+            if let Some(px) = extract_first_px(&q[idx + 8..]) {
+                if self.viewport_w > px {
+                    return false;
+                }
+            }
+        } else if let Some(idx) = q.find("width <") {
+            if let Some(px) = extract_first_px(&q[idx + 7..]) {
+                if self.viewport_w >= px {
+                    return false;
+                }
+            }
+        }
+        if let Some(idx) = q.find("width >=") {
+            if let Some(px) = extract_first_px(&q[idx + 8..]) {
+                if self.viewport_w < px {
+                    return false;
+                }
+            }
+        } else if let Some(idx) = q.find("width >") {
+            if let Some(px) = extract_first_px(&q[idx + 7..]) {
+                if self.viewport_w <= px {
                     return false;
                 }
             }
@@ -928,6 +965,7 @@ impl CssParser {
         let mut has_part = false;
 
         while self.pos < self.chars.len() {
+            let start_pos = self.pos;
             match self.peek() {
                 Some('#') => {
                     self.next();
@@ -960,9 +998,20 @@ impl CssParser {
                             selector.pseudo_element = Some(pe);
                             has_part = true;
                         }
-                    } else if let Some(pc) = self.parse_pseudo_class() {
-                        selector.pseudo_classes.push(pc);
-                        has_part = true;
+                    } else {
+                        // Single-colon legacy pseudo-elements (`:before`, `:after`, `:first-line`, `:first-letter`)
+                        let save_pos = self.pos;
+                        let pe_name = self.parse_identifier().to_lowercase();
+                        if matches!(pe_name.as_str(), "before" | "after" | "first-line" | "first-letter") {
+                            selector.pseudo_element = Some(pe_name);
+                            has_part = true;
+                        } else {
+                            self.pos = save_pos;
+                            if let Some(pc) = self.parse_pseudo_class() {
+                                selector.pseudo_classes.push(pc);
+                                has_part = true;
+                            }
+                        }
                     }
                 }
                 Some('*') => {
@@ -975,6 +1024,10 @@ impl CssParser {
                     has_part = true;
                 }
                 _ => break,
+            }
+            if self.pos == start_pos {
+                self.next();
+                break;
             }
         }
 
@@ -1050,7 +1103,7 @@ impl CssParser {
                     let mut p = CssParser::new(inner_trim);
                     p.parse_simple_selector().map(|s| PseudoClass::Not(Box::new(s)))
                 }
-                _ => None,
+                _ => Some(PseudoClass::Unsupported),
             }
         } else {
             match name.as_str() {
@@ -1067,7 +1120,7 @@ impl CssParser {
                 "disabled" => Some(PseudoClass::Disabled),
                 "enabled" => Some(PseudoClass::Enabled),
                 "checked" => Some(PseudoClass::Checked),
-                _ => None,
+                _ => Some(PseudoClass::Unsupported),
             }
         }
     }
@@ -1377,7 +1430,12 @@ impl CssParser {
     fn parse_identifier(&mut self) -> String {
         let mut ident = String::new();
         while let Some(c) = self.peek() {
-            if c.is_alphanumeric() || c == '-' || c == '_' {
+            if c == '\\' {
+                self.next();
+                if let Some(esc) = self.next() {
+                    ident.push(esc);
+                }
+            } else if c.is_alphanumeric() || c == '-' || c == '_' {
                 ident.push(c);
                 self.next();
             } else {
@@ -1434,15 +1492,24 @@ impl CssParser {
 }
 
 fn extract_first_px(s: &str) -> Option<f32> {
+    let trimmed = s.trim();
     let mut num = String::new();
-    for c in s.trim().chars() {
-        if c.is_ascii_digit() || c == '.' {
+    let mut unit = String::new();
+    for c in trimmed.chars() {
+        if unit.is_empty() && (c.is_ascii_digit() || c == '.') {
             num.push(c);
-        } else if !num.is_empty() {
+        } else if !num.is_empty() && c.is_ascii_alphabetic() {
+            unit.push(c);
+        } else if !num.is_empty() && (!c.is_whitespace() || !unit.is_empty()) {
             break;
         }
     }
-    num.parse::<f32>().ok()
+    let val = num.parse::<f32>().ok()?;
+    if unit.eq_ignore_ascii_case("rem") || unit.eq_ignore_ascii_case("em") {
+        Some(val * 16.0)
+    } else {
+        Some(val)
+    }
 }
 
 fn parse_nth_child(expr: &str) -> PseudoClass {
@@ -1492,14 +1559,20 @@ fn eval_calc_expr(expr: &str) -> Option<f32> {
     Some(total)
 }
 
-/// Default built-in user agent stylesheet providing clean, modern browser typography.
+/// Default built-in user agent stylesheet following W3C HTML/CSS standard defaults.
 pub fn default_user_agent_stylesheet() -> StyleSheet {
     let css = "
+head, title, meta, link, style, script, template, [hidden] {
+    display: none;
+}
+.sr-only, .visually-hidden {
+    display: none;
+}
 html, body {
     margin: 0;
     padding: 0;
-    background-color: #0f172a;
-    color: #f1f5f9;
+    background-color: #ffffff;
+    color: #111827;
     font-size: 16px;
     line-height: 1.5;
 }
@@ -1507,19 +1580,19 @@ h1 {
     font-size: 32px;
     font-weight: bold;
     margin: 16px 0 8px 0;
-    color: #ffffff;
+    color: #111827;
 }
 h2 {
     font-size: 24px;
     font-weight: bold;
     margin: 14px 0 6px 0;
-    color: #f8fafc;
+    color: #111827;
 }
 h3 {
     font-size: 20px;
     font-weight: bold;
     margin: 12px 0 4px 0;
-    color: #e2e8f0;
+    color: #1f2937;
 }
 h4, h5, h6 {
     font-size: 16px;
@@ -1528,10 +1601,10 @@ h4, h5, h6 {
 }
 p {
     margin: 8px 0;
-    color: #cbd5e1;
+    color: #1f2937;
 }
 a {
-    color: #38bdf8;
+    color: #0969da;
     text-decoration: underline;
 }
 strong, b {
@@ -1541,30 +1614,30 @@ em, i {
     font-style: italic;
 }
 button {
-    background-color: #ff5500;
-    color: #ffffff;
-    padding: 8px 16px;
+    background-color: #f3f4f6;
+    color: #111827;
+    padding: 6px 12px;
     border-radius: 6px;
-    border: none;
+    border: 1px solid #d1d5db;
     cursor: pointer;
 }
 input, textarea, select {
-    background-color: #1e293b;
-    color: #f1f5f9;
-    padding: 8px 12px;
-    border: 1px solid #475569;
+    background-color: #ffffff;
+    color: #111827;
+    padding: 6px 10px;
+    border: 1px solid #d1d5db;
     border-radius: 6px;
 }
 code, pre {
-    background-color: #1e293b;
-    color: #38bdf8;
+    background-color: #f3f4f6;
+    color: #111827;
     padding: 4px 8px;
     border-radius: 4px;
     font-family: monospace;
 }
 hr {
     border: none;
-    border-top: 1px solid #334155;
+    border-top: 1px solid #d1d5db;
     margin: 16px 0;
 }
 ul, ol {

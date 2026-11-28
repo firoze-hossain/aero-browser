@@ -130,6 +130,211 @@ impl Tab {
     }
 
     #[cfg(feature = "std")]
+    fn css_cache() -> &'static std::sync::Mutex<std::collections::HashMap<String, String>> {
+        static CACHE: std::sync::OnceLock<std::sync::Mutex<std::collections::HashMap<String, String>>> =
+            std::sync::OnceLock::new();
+        CACHE.get_or_init(|| std::sync::Mutex::new(std::collections::HashMap::new()))
+    }
+
+    #[cfg(feature = "std")]
+    fn resolve_web_url(base: &str, rel: &str) -> String {
+        let r = rel.trim();
+        if r.starts_with("http://") || r.starts_with("https://") || r.starts_with("data:") {
+            return r.to_owned();
+        }
+        if r.starts_with("//") {
+            let scheme = if base.starts_with("http://") { "http:" } else { "https:" };
+            return format!("{}{}", scheme, r);
+        }
+        if let Some(u) = Url::parse(base) {
+            let port_part = if (u.scheme == "https" && u.port == 443) || (u.scheme == "http" && u.port == 80) {
+                String::new()
+            } else {
+                format!(":{}", u.port)
+            };
+            let origin = format!("{}://{}{}", u.scheme, u.host, port_part);
+            if r.starts_with('/') {
+                return format!("{}{}", origin, r);
+            }
+            let dir = match u.path.rfind('/') {
+                Some(idx) => &u.path[..=idx],
+                None => "/",
+            };
+            return format!("{}{}{}", origin, dir, r);
+        }
+        r.to_owned()
+    }
+
+    #[cfg(feature = "std")]
+    fn inject_external_stylesheets_and_urls(base_url: &str, html: &str) -> String {
+        let mut candidates: Vec<(i32, String)> = Vec::new();
+        let mut inline_data_css = String::new();
+        let lower = html.to_ascii_lowercase();
+        let mut pos = 0usize;
+        while let Some(rel_idx) = lower[pos..].find("<link") {
+            let tag_start = pos + rel_idx;
+            let Some(tag_end_rel) = lower[tag_start..].find('>') else {
+                break;
+            };
+            let tag_end = tag_start + tag_end_rel + 1;
+            let tag_slice = &html[tag_start..tag_end];
+            let tag_lower = &lower[tag_start..tag_end];
+            if tag_lower.contains("stylesheet")
+                && !tag_lower.contains("media=\"print\"")
+                && !tag_lower.contains("media='print'")
+                && !tag_lower.contains("media=\"not all\"")
+            {
+                if let Some(href_pos) = tag_lower.find("href=") {
+                    let after = &tag_slice[href_pos + 5..];
+                    let quote = after.chars().next().unwrap_or('"');
+                    let url_raw = if quote == '"' || quote == '\'' {
+                        after[1..].split(quote).next().unwrap_or("")
+                    } else {
+                        after.split_whitespace().next().unwrap_or("")
+                    };
+                    if url_raw.starts_with("data:text/css") {
+                        if let Some((_, payload)) = url_raw.split_once(',') {
+                            let mut decoded = Vec::with_capacity(payload.len());
+                            let bytes = payload.as_bytes();
+                            let mut bi = 0;
+                            while bi < bytes.len() {
+                                if bytes[bi] == b'%' && bi + 2 < bytes.len() {
+                                    if let (Some(h), Some(l)) = (
+                                        (bytes[bi + 1] as char).to_digit(16),
+                                        (bytes[bi + 2] as char).to_digit(16),
+                                    ) {
+                                        decoded.push(((h << 4) | l) as u8);
+                                        bi += 3;
+                                        continue;
+                                    }
+                                }
+                                decoded.push(bytes[bi]);
+                                bi += 1;
+                            }
+                            if let Ok(s) = String::from_utf8(decoded) {
+                                inline_data_css.push_str(&s);
+                                inline_data_css.push('\n');
+                            }
+                        }
+                    } else if !url_raw.is_empty() {
+                        let abs = Self::resolve_web_url(base_url, url_raw);
+                        let abs_l = abs.to_ascii_lowercase();
+                        // Skip redundant/alternate theme variants and variable-only primitives
+                        if !abs_l.contains("high_contrast")
+                            && !abs_l.contains("colorblind")
+                            && !abs_l.contains("tritanopia")
+                            && !abs_l.contains("primitives")
+                            && !abs_l.contains("/dark-")
+                        {
+                            let priority = if abs_l.contains("primer")
+                                || abs_l.contains("global")
+                                || abs_l.contains("site")
+                                || abs_l.contains("styles-")
+                                || abs_l.contains("main")
+                                || abs_l.contains("app")
+                            {
+                                0
+                            } else if abs_l.contains("/light-") {
+                                1
+                            } else {
+                                2
+                            };
+                            if !candidates.iter().any(|(_, u)| u == &abs) {
+                                candidates.push((priority, abs));
+                            }
+                        }
+                    }
+                }
+            }
+            pos = tag_end;
+        }
+        candidates.sort_by_key(|(p, _)| *p);
+        candidates.truncate(4);
+
+        let fetched_css: Vec<String> = std::thread::scope(|s| {
+            let handles: Vec<_> = candidates
+                .iter()
+                .map(|(_, abs)| {
+                    let abs = abs.clone();
+                    s.spawn(move || {
+                        if let Some(c) = Self::css_cache().lock().ok().and_then(|m| m.get(&abs).cloned()) {
+                            return Some(c);
+                        }
+                        if let Ok(r) = minreq::get(&abs)
+                            .with_timeout(2)
+                            .with_max_redirects(4)
+                            .with_header("User-Agent", "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36")
+                            .with_header("Accept", "text/css,*/*;q=0.1")
+                            .send()
+                        {
+                            if r.status_code >= 200 && r.status_code < 400 {
+                                if let Ok(txt) = r.as_str() {
+                                    let owned = if txt.len() > 220_000 {
+                                        let mut end = 220_000;
+                                        while end > 0 && !txt.is_char_boundary(end) {
+                                            end -= 1;
+                                        }
+                                        let slice = &txt[..end];
+                                        if let Some(brace) = slice.rfind('}') {
+                                            slice[..=brace].to_owned()
+                                        } else {
+                                            String::new()
+                                        }
+                                    } else {
+                                        txt.to_owned()
+                                    };
+                                    if let Ok(mut m) = Self::css_cache().lock() {
+                                        m.insert(abs, owned.clone());
+                                    }
+                                    return Some(owned);
+                                }
+                            }
+                        }
+                        None
+                    })
+                })
+                .collect();
+            handles.into_iter().filter_map(|h| h.join().ok().flatten()).collect()
+        });
+
+        let mut combined_css = inline_data_css;
+        for css in fetched_css {
+            if combined_css.len() >= 245_760 {
+                break;
+            }
+            combined_css.push_str(&css);
+            combined_css.push('\n');
+        }
+
+        // Rewrite protocol-relative and root-relative src/href so external images and links resolve
+        let mut out = html.to_owned();
+        if let Some(u) = Url::parse(base_url) {
+            let port_part = if (u.scheme == "https" && u.port == 443) || (u.scheme == "http" && u.port == 80) {
+                String::new()
+            } else {
+                format!(":{}", u.port)
+            };
+            let origin = format!("{}://{}{}", u.scheme, u.host, port_part);
+            let proto = format!("{}:", u.scheme);
+            out = out
+                .replace("src=\"//", &format!("src=\"{}//", proto))
+                .replace("href=\"//", &format!("href=\"{}//", proto))
+                .replace("src=\"/", &format!("src=\"{}/", origin))
+                .replace("href=\"/", &format!("href=\"{}/", origin));
+        }
+
+        if !combined_css.is_empty() {
+            let style_block = format!("<style>\n{}\n</style>", combined_css);
+            if let Some(head_end) = out.to_ascii_lowercase().find("</head>") {
+                out.insert_str(head_end, &style_block);
+            } else {
+                out = format!("{}{}", style_block, out);
+            }
+        }
+        out
+    }
+
+    #[cfg(feature = "std")]
     fn fetch_live_web(url: &str) -> Option<(String, String)> {
         let mut target = url.to_owned();
         if !target.starts_with("http://") && !target.starts_with("https://") {
@@ -137,17 +342,30 @@ impl Tab {
         }
 
         let resp = minreq::get(&target)
-            .with_timeout(3)
-            .with_max_redirects(4)
-            .with_header("User-Agent", "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36")
+            .with_timeout(8)
+            .with_max_redirects(8)
+            .with_header("User-Agent", "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36")
+            .with_header("Accept", "text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,*/*;q=0.8")
+            .with_header("Accept-Language", "en-US,en;q=0.9")
+            .with_header("Sec-Fetch-Dest", "document")
+            .with_header("Sec-Fetch-Mode", "navigate")
+            .with_header("Sec-Fetch-Site", "none")
+            .with_header("Sec-Fetch-User", "?1")
+            .with_header("Upgrade-Insecure-Requests", "1")
             .send()
             .ok()?;
 
         if resp.status_code >= 200 && resp.status_code < 400 {
-            let body = resp.as_str().ok()?.to_owned();
-            let title = Self::extract_title_from_html(&body).unwrap_or_else(|| {
-                Url::parse(&target).map(|u| u.host).unwrap_or_else(|| "Aero Web".to_owned())
+            let final_url = if resp.url.starts_with("http") {
+                resp.url.clone()
+            } else {
+                target.clone()
+            };
+            let raw_body = resp.as_str().ok()?.to_owned();
+            let title = Self::extract_title_from_html(&raw_body).unwrap_or_else(|| {
+                Url::parse(&final_url).map(|u| u.host).unwrap_or_else(|| "Aero Web".to_owned())
             });
+            let body = Self::inject_external_stylesheets_and_urls(&final_url, &raw_body);
             Some((title, body))
         } else {
             None
