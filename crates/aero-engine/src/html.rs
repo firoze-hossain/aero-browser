@@ -206,6 +206,15 @@ fn preserves_whitespace(tag: Option<&str>) -> bool {
     matches!(tag, Some("pre") | Some("code") | Some("textarea") | Some("xmp"))
 }
 
+fn is_inline_tag_name(tag: &str) -> bool {
+    matches!(
+        tag,
+        "a" | "span" | "strong" | "b" | "em" | "i" | "u" | "s" | "small" | "mark" | "abbr"
+            | "cite" | "code" | "kbd" | "sub" | "sup" | "label" | "button" | "img" | "svg"
+            | "input" | "select" | "time" | "data" | "q"
+    )
+}
+
 /// Tokenizer and DOM tree builder parser state.
 pub struct HtmlParser {
     chars: Vec<char>,
@@ -399,7 +408,24 @@ impl HtmlParser {
                 } else {
                     let collapsed = collapse_whitespace(&decoded);
                     if !collapsed.trim().is_empty() {
-                        nodes.push(Node::new_text(collapsed.trim()));
+                        // Preserve single boundary spaces adjacent to inline siblings (e.g. `things <span>you</span>`)
+                        let mut text_val = collapsed;
+                        let is_inline_parent = parent_tag.map_or(false, is_inline_tag_name);
+                        if nodes.is_empty() && !is_inline_parent {
+                            text_val = text_val.trim_start().to_owned();
+                        }
+                        if !text_val.is_empty() {
+                            nodes.push(Node::new_text(&text_val));
+                        }
+                    } else if collapsed == " " {
+                        // Keep inter-element space inside inline contexts or after an inline element
+                        let prev_is_inline = nodes.last().map_or(false, |n| {
+                            n.tag_name().map_or(false, is_inline_tag_name)
+                        });
+                        let is_inline_parent = parent_tag.map_or(false, is_inline_tag_name);
+                        if (is_inline_parent && !nodes.is_empty()) || prev_is_inline {
+                            nodes.push(Node::new_text(" "));
+                        }
                     }
                 }
             }

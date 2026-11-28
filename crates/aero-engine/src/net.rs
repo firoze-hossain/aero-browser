@@ -93,10 +93,18 @@ impl Url {
             ("https".to_owned(), input_trimmed)
         };
 
-        let (host_port, path_query) = if let Some(slash_idx) = rest.find('/') {
-            (&rest[..slash_idx], &rest[slash_idx..])
+        let without_fragment = if let Some(hash_idx) = rest.find('#') {
+            &rest[..hash_idx]
         } else {
-            (rest, "/")
+            rest
+        };
+
+        let (host_port, path_query) = if let Some(slash_idx) = without_fragment.find('/') {
+            (&without_fragment[..slash_idx], &without_fragment[slash_idx..])
+        } else if let Some(q_idx) = without_fragment.find('?') {
+            (&without_fragment[..q_idx], &without_fragment[q_idx..])
+        } else {
+            (without_fragment, "/")
         };
 
         let (host, port) = if let Some(colon_idx) = host_port.find(':') {
@@ -109,8 +117,9 @@ impl Url {
         };
 
         let (path, query) = if let Some(q_idx) = path_query.find('?') {
+            let p = if q_idx == 0 { "/" } else { &path_query[..q_idx] };
             (
-                path_query[..q_idx].to_owned(),
+                p.to_owned(),
                 Some(path_query[q_idx + 1..].to_owned()),
             )
         } else {
@@ -149,14 +158,26 @@ impl Url {
         Url::parse(&format!("{}://{}:{}{}{}", self.scheme, self.host, self.port, base_dir, r))
     }
 
-    /// Formatted display string suitable for Omnibox presentation.
+    /// Formatted display string suitable for Omnibox and URL resolution.
     pub fn display_string(&self) -> String {
         if self.scheme == "about" {
             format!("about:{}", self.path)
         } else if self.scheme == "file" {
             format!("file://{}", self.path)
+        } else if self.scheme == "data" {
+            format!("data:{}", self.path)
         } else {
-            format!("{}://{}{}", self.scheme, self.host, self.path)
+            let port_part = if (self.scheme == "https" && self.port == 443)
+                || (self.scheme == "http" && self.port == 80)
+            {
+                String::new()
+            } else {
+                format!(":{}", self.port)
+            };
+            match &self.query {
+                Some(q) if !q.is_empty() => format!("{}://{}{}{}?{}", self.scheme, self.host, port_part, self.path, q),
+                _ => format!("{}://{}{}{}", self.scheme, self.host, port_part, self.path),
+            }
         }
     }
 }

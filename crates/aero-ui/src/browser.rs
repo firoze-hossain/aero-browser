@@ -19,7 +19,7 @@ use aero_engine::css::Color;
 use aero_engine::dom::Node;
 use aero_engine::html::HtmlParser;
 use aero_engine::net::Url;
-use aero_engine::render_html_to_surface;
+use aero_engine::{render_html_to_surface, render_html_to_surface_with_images, DisplayList, HitAction};
 use aero_engine::shields::ShieldEngine;
 
 use crate::bookmarks::{BookmarkItem, BookmarkManager};
@@ -119,6 +119,7 @@ pub struct AeroBrowser {
     pub omnibox_select_all: bool,
     pub clipboard_text: String,
     pub cached_dom: Option<Node>,
+    pub cached_display_list: Option<DisplayList>,
     pub cached_vp_pixels: Option<(usize, usize, i32, String, usize, bool, Vec<u32>, f32)>,
     // In-page interactive YouTube search and streaming playback state
     pub page_input_focused: bool,
@@ -165,6 +166,7 @@ impl AeroBrowser {
             omnibox_select_all: false,
             clipboard_text: String::new(),
             cached_dom: None,
+            cached_display_list: None,
             cached_vp_pixels: None,
             page_input_focused: false,
             page_search_query: String::new(),
@@ -590,6 +592,14 @@ impl AeroBrowser {
                 }
                 if vy > 56 {
                     return AeroCursor::Pointer;
+                }
+            } else if let Some(ref dl) = self.cached_display_list {
+                let y_doc = vy as f32 + self.active_tab().scroll_y;
+                if let Some(action) = dl.hit_test_action(x as f32, y_doc) {
+                    return match action {
+                        HitAction::Link(_) | HitAction::SubmitButton { .. } => AeroCursor::Pointer,
+                        HitAction::Input { .. } => AeroCursor::Text,
+                    };
                 }
             }
         }
@@ -1405,6 +1415,25 @@ impl AeroBrowser {
                         return true;
                     }
                 }
+
+                // Generic interactive hit-testing for ALL websites (<a href>, <button>, <input>)
+                let vy = y - TOTAL_CHROME_HEIGHT;
+                if vy >= 0 {
+                    let scroll_y = self.active_tab().scroll_y;
+                    let target_link = self
+                        .cached_display_list
+                        .as_ref()
+                        .and_then(|dl| dl.hit_test_action(x as f32, vy as f32 + scroll_y))
+                        .cloned();
+                    if let Some(HitAction::Link(href)) = target_link {
+                        let resolved = Url::parse(&active_url)
+                            .and_then(|base| base.resolve(&href))
+                            .map(|u| u.display_string())
+                            .unwrap_or(href);
+                        self.navigate(&resolved);
+                        return true;
+                    }
+                }
                 false
             }
         }
@@ -1769,13 +1798,24 @@ impl AeroBrowser {
                         ch
                     } else {
                         let active_tab = self.tab_mgr.active_tab();
-                        let (ch, _) = render_html_to_surface(
+                        #[cfg(feature = "std")]
+                        let (ch, dl) = render_html_to_surface_with_images(
+                            &active_tab.html_source,
+                            vp_slice,
+                            width,
+                            geo.vp_h,
+                            active_tab.scroll_y,
+                            Some(&|src: &str| Tab::resolve_cached_image(src)),
+                        );
+                        #[cfg(not(feature = "std"))]
+                        let (ch, dl) = render_html_to_surface(
                             &active_tab.html_source,
                             vp_slice,
                             width,
                             geo.vp_h,
                             active_tab.scroll_y,
                         );
+                        self.cached_display_list = Some(dl);
                         self.cached_vp_pixels = Some((
                             width,
                             geo.vp_h,
@@ -1827,15 +1867,27 @@ impl AeroBrowser {
                 }
             } else {
                 // Viewport has custom width/offset (Right or Left dock)
-                let mut vp_buffer = vec![0u32; geo.vp_w * geo.vp_h];
+                let mut vp_buffer = Vec::new();
+                vp_buffer.resize(geo.vp_w * geo.vp_h, 0u32);
                 let active_tab = self.tab_mgr.active_tab();
-                let (content_height, _) = render_html_to_surface(
+                #[cfg(feature = "std")]
+                let (content_height, dl) = render_html_to_surface_with_images(
+                    &active_tab.html_source,
+                    &mut vp_buffer,
+                    geo.vp_w,
+                    geo.vp_h,
+                    active_tab.scroll_y,
+                    Some(&|src: &str| Tab::resolve_cached_image(src)),
+                );
+                #[cfg(not(feature = "std"))]
+                let (content_height, dl) = render_html_to_surface(
                     &active_tab.html_source,
                     &mut vp_buffer,
                     geo.vp_w,
                     geo.vp_h,
                     active_tab.scroll_y,
                 );
+                self.cached_display_list = Some(dl);
                 self.tab_mgr.active_tab_mut().max_scroll = (content_height - geo.vp_h as f32).max(0.0);
 
                 // Blit row-by-row into surface

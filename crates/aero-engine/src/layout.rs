@@ -198,6 +198,45 @@ impl<'a> LayoutBox<'a> {
                 }
             }
             Position::Absolute | Position::Fixed => {
+                // Stretch width/height when both opposite inset edges (`left`+`right` / `top`+`bottom`) are specified
+                if style.value("width").is_none() {
+                    if let (Some(l), Some(r)) = (style.value("left"), style.value("right")) {
+                        let span = (containing_block.content.width
+                            - l.to_px()
+                            - r.to_px()
+                            - self.dimensions.margin.left
+                            - self.dimensions.margin.right
+                            - self.dimensions.border.left
+                            - self.dimensions.border.right
+                            - self.dimensions.padding.left
+                            - self.dimensions.padding.right)
+                            .max(0.0);
+                        self.dimensions.content.width = span;
+                    }
+                }
+                if style.value("height").is_none() {
+                    if let (Some(t), Some(b)) = (style.value("top"), style.value("bottom")) {
+                        let cb_h = if containing_block.content.height > 0.0 {
+                            containing_block.content.height
+                        } else {
+                            self.dimensions.content.height
+                        };
+                        let span = (cb_h
+                            - t.to_px()
+                            - b.to_px()
+                            - self.dimensions.margin.top
+                            - self.dimensions.margin.bottom
+                            - self.dimensions.border.top
+                            - self.dimensions.border.bottom
+                            - self.dimensions.padding.top
+                            - self.dimensions.padding.bottom)
+                            .max(0.0);
+                        if span > 0.0 {
+                            self.dimensions.content.height = span;
+                        }
+                    }
+                }
+
                 let target_x = if let Some(l) = style.value("left") {
                     containing_block.content.x + l.to_px() + self.dimensions.margin.left + self.dimensions.border.left + self.dimensions.padding.left
                 } else if let Some(r) = style.value("right") {
@@ -309,7 +348,12 @@ impl<'a> LayoutBox<'a> {
             order_indices.reverse();
         }
 
-        // First pass: measure intrinsic sizes of flex items
+        let is_inline_flex = style.map_or(false, |s| s.display() == Display::InlineFlex);
+        let has_explicit_w = style.and_then(|s| s.value("width")).map_or(false, |v| {
+            !matches!(v, Value::Keyword(k) if matches!(k.trim().to_ascii_lowercase().as_str(), "auto" | "fit-content" | "max-content" | "min-content"))
+        });
+
+        // First pass: measure intrinsic sizes of flex items (critical: auto-width items shrink-wrap, not expand to 100%)
         let container_w = self.dimensions.content.width;
         let container_h = style.and_then(|s| s.value("height")).map(|v| v.to_px()).unwrap_or(0.0);
 
@@ -317,15 +361,30 @@ impl<'a> LayoutBox<'a> {
             let mut item_cb = self.dimensions;
             item_cb.content.x = self.dimensions.content.x;
             item_cb.content.y = self.dimensions.content.y;
+            let item_style = self.children[idx].get_styled_node();
+            let item_basis = item_style
+                .and_then(|s| s.value("flex-basis"))
+                .filter(|v| !matches!(v, Value::Keyword(k) if k == "auto"));
+            let item_explicit_w = item_style.and_then(|s| s.value("width")).filter(|v| {
+                !matches!(v, Value::Keyword(k) if matches!(k.trim().to_ascii_lowercase().as_str(), "auto" | "fit-content" | "max-content" | "min-content"))
+            });
             if is_row {
-                // Allow flex items to shrink-wrap if width is auto
-                let has_explicit_w = self.children[idx].get_styled_node().and_then(|s| s.value("width")).is_some();
-                if !has_explicit_w && matches!(self.children[idx].box_type, BoxType::BlockNode(_)) {
-                    // Measure intrinsic width for auto-width flex items
+                if let Some(basis_v) = item_basis {
+                    let bw = basis_v.to_px_with_context(16.0, 1280.0, 720.0, container_w);
+                    item_cb.content.width = bw.max(0.0);
+                    self.children[idx].layout(item_cb);
+                } else if item_explicit_w.is_some() {
                     item_cb.content.width = container_w;
+                    self.children[idx].layout(item_cb);
+                } else {
+                    // Shrink-to-fit intrinsic width for auto-width flex items
+                    let est_w = self.children[idx].estimate_intrinsic_width(container_w).min(container_w);
+                    item_cb.content.width = est_w.max(0.0);
+                    self.children[idx].layout_shrink_wrap(item_cb);
                 }
+            } else {
+                self.children[idx].layout(item_cb);
             }
-            self.children[idx].layout(item_cb);
         }
 
         if is_row {
@@ -350,51 +409,122 @@ impl<'a> LayoutBox<'a> {
                 lines.push(current_line);
             }
 
+            if is_inline_flex && !has_explicit_w && lines.len() <= 1 {
+                let total_gap = if order_indices.len() > 1 { col_gap * (order_indices.len() - 1) as f32 } else { 0.0 };
+                let used: f32 = order_indices.iter().map(|&i| self.children[i].dimensions.margin_box().width).sum();
+                self.dimensions.content.width = (used + total_gap).min(container_w);
+            }
+            let effective_w = self.dimensions.content.width;
+
             let mut cur_y = self.dimensions.content.y;
+            let min_h_px = style
+                .and_then(|s| s.value("min-height"))
+                .filter(|v| !matches!(v, Value::Length(_, Unit::Percent)))
+                .map(|v| v.to_px())
+                .unwrap_or(0.0);
+            let box_pad_border_v = self.dimensions.padding.top
+                + self.dimensions.padding.bottom
+                + self.dimensions.border.top
+                + self.dimensions.border.bottom;
+            let is_border_box = style.map_or(false, |s| {
+                matches!(s.value("box-sizing"), Some(Value::Keyword(k)) if k.eq_ignore_ascii_case("border-box"))
+            });
+            let eff_container_h = if container_h > 0.0 {
+                if is_border_box { (container_h - box_pad_border_v).max(0.0) } else { container_h }
+            } else if min_h_px > 0.0 {
+                if is_border_box { (min_h_px - box_pad_border_v).max(0.0) } else { min_h_px }
+            } else {
+                0.0
+            };
+            let single_line = lines.len() == 1;
             for line in lines {
                 let n = line.len();
                 let total_gap = if n > 1 { col_gap * (n - 1) as f32 } else { 0.0 };
                 let used_w: f32 = line.iter().map(|&i| self.children[i].dimensions.margin_box().width).sum();
-                let free_space = (container_w - used_w - total_gap).max(0.0);
+                let free_space = effective_w - used_w - total_gap;
 
-                let total_grow: f32 = line
-                    .iter()
-                    .map(|&i| {
-                        self.children[i]
-                            .get_styled_node()
-                            .and_then(|s| s.value("flex-grow"))
-                            .map(|v| v.to_px().max(0.0))
-                            .unwrap_or(0.0)
-                    })
-                    .sum();
-
-                if total_grow > 0.0 && free_space > 0.0 {
-                    for &idx in &line {
-                        let grow = self.children[idx]
-                            .get_styled_node()
-                            .and_then(|s| s.value("flex-grow"))
-                            .map(|v| v.to_px().max(0.0))
-                            .unwrap_or(0.0);
-                        if grow > 0.0 {
-                            let extra = free_space * (grow / total_grow);
-                            let new_w = self.children[idx].dimensions.content.width + extra;
+                // Flex-shrink when overflowing and nowrap
+                if free_space < -0.5 {
+                    let overflow = -free_space;
+                    let total_shrink_weight: f32 = line
+                        .iter()
+                        .map(|&i| {
+                            let shrink = self.children[i]
+                                .get_styled_node()
+                                .and_then(|s| s.value("flex-shrink"))
+                                .map(|v| v.to_px().max(0.0))
+                                .unwrap_or(1.0);
+                            let bw = self.children[i].dimensions.margin_box().width.max(1.0);
+                            shrink * bw
+                        })
+                        .sum();
+                    if total_shrink_weight > 0.0 {
+                        for &idx in &line {
+                            let shrink = self.children[idx]
+                                .get_styled_node()
+                                .and_then(|s| s.value("flex-shrink"))
+                                .map(|v| v.to_px().max(0.0))
+                                .unwrap_or(1.0);
+                            let mb_w = self.children[idx].dimensions.margin_box().width.max(1.0);
+                            let reduce = overflow * ((shrink * mb_w) / total_shrink_weight);
+                            let target_mb_w = (mb_w - reduce).max(0.0);
                             let mut cb = self.dimensions;
-                            cb.content.width = new_w
-                                + self.children[idx].dimensions.padding.left
-                                + self.children[idx].dimensions.padding.right
-                                + self.children[idx].dimensions.border.left
-                                + self.children[idx].dimensions.border.right
-                                + self.children[idx].dimensions.margin.left
-                                + self.children[idx].dimensions.margin.right;
-                            self.children[idx].layout(cb);
+                            cb.content.width = target_mb_w;
+                            self.children[idx].layout_shrink_wrap(cb);
+                        }
+                    }
+                } else {
+                    let total_grow: f32 = line
+                        .iter()
+                        .map(|&i| {
+                            self.children[i]
+                                .get_styled_node()
+                                .and_then(|s| s.value("flex-grow"))
+                                .map(|v| v.to_px().max(0.0))
+                                .unwrap_or(0.0)
+                        })
+                        .sum();
+
+                    if total_grow > 0.0 && free_space > 0.0 {
+                        for &idx in &line {
+                            let grow = self.children[idx]
+                                .get_styled_node()
+                                .and_then(|s| s.value("flex-grow"))
+                                .map(|v| v.to_px().max(0.0))
+                                .unwrap_or(0.0);
+                            if grow > 0.0 {
+                                let extra = free_space * (grow / total_grow);
+                                let new_mb_w = self.children[idx].dimensions.margin_box().width + extra;
+                                let mut cb = self.dimensions;
+                                cb.content.width = new_mb_w;
+                                self.children[idx].layout(cb);
+                            }
                         }
                     }
                 }
 
                 let final_used_w: f32 = line.iter().map(|&i| self.children[i].dimensions.margin_box().width).sum();
-                let remaining = (container_w - final_used_w - total_gap).max(0.0);
+                let mut remaining = (effective_w - final_used_w - total_gap).max(0.0);
 
-                let (mut cur_x, between_extra) = if total_grow > 0.0 {
+                // Count auto margins (e.g. `margin-left: auto` in navbars)
+                let auto_margin_count: usize = line
+                    .iter()
+                    .map(|&i| {
+                        let s = self.children[i].get_styled_node();
+                        let ml = s.and_then(|st| st.value("margin-left")).map_or(false, |v| matches!(v, Value::Keyword(k) if k == "auto"));
+                        let mr = s.and_then(|st| st.value("margin-right")).map_or(false, |v| matches!(v, Value::Keyword(k) if k == "auto"));
+                        usize::from(ml) + usize::from(mr)
+                    })
+                    .sum();
+                let per_auto_margin = if auto_margin_count > 0 && remaining > 0.0 {
+                    let per = remaining / auto_margin_count as f32;
+                    remaining = 0.0;
+                    per
+                } else {
+                    0.0
+                };
+
+                let (mut cur_x, between_extra) = if auto_margin_count > 0 {
                     (self.dimensions.content.x, col_gap)
                 } else {
                     match justify.as_str() {
@@ -413,25 +543,50 @@ impl<'a> LayoutBox<'a> {
                     }
                 };
 
-                let line_h = line
+                let raw_line_h = line
                     .iter()
                     .map(|&i| self.children[i].dimensions.margin_box().height)
                     .fold(0.0f32, f32::max);
+                let line_h = if single_line && eff_container_h > raw_line_h {
+                    eff_container_h
+                } else {
+                    raw_line_h
+                };
 
                 for &idx in &line {
+                    let s_opt = self.children[idx].get_styled_node();
+                    let ml_auto = s_opt.and_then(|st| st.value("margin-left")).map_or(false, |v| matches!(v, Value::Keyword(k) if k == "auto"));
+                    let mr_auto = s_opt.and_then(|st| st.value("margin-right")).map_or(false, |v| matches!(v, Value::Keyword(k) if k == "auto"));
+                    if ml_auto {
+                        cur_x += per_auto_margin;
+                    }
                     let mb = self.children[idx].dimensions.margin_box();
                     let target_x = cur_x + self.children[idx].dimensions.margin.left + self.children[idx].dimensions.border.left + self.children[idx].dimensions.padding.left;
-                    let align_offset_y = match align_items.as_str() {
+                    let item_align = s_opt
+                        .and_then(|st| st.value("align-self"))
+                        .and_then(|v| if let Value::Keyword(k) = v { Some(k.to_lowercase()) } else { None })
+                        .unwrap_or_else(|| align_items.clone());
+                    let align_offset_y = match item_align.as_str() {
                         "center" => (line_h - mb.height) / 2.0,
                         "flex-end" | "end" => line_h - mb.height,
                         _ => 0.0,
                     };
+                    if item_align == "stretch"
+                        && s_opt.and_then(|st| st.value("height")).is_none()
+                        && mb.height < line_h
+                    {
+                        let extra_h = line_h - mb.height;
+                        self.children[idx].dimensions.content.height += extra_h;
+                    }
                     let target_y = cur_y + align_offset_y + self.children[idx].dimensions.margin.top + self.children[idx].dimensions.border.top + self.children[idx].dimensions.padding.top;
                     let dx = target_x - self.children[idx].dimensions.content.x;
                     let dy = target_y - self.children[idx].dimensions.content.y;
                     self.children[idx].translate_x(dx);
                     self.children[idx].translate_y(dy);
                     cur_x += mb.width + between_extra;
+                    if mr_auto {
+                        cur_x += per_auto_margin;
+                    }
                 }
                 cur_y += line_h + row_gap;
             }
@@ -439,11 +594,53 @@ impl<'a> LayoutBox<'a> {
             self.dimensions.content.height = if container_h > 0.0 { container_h } else { computed_h };
         } else {
             // Column flex direction
-            let mut cur_y = self.dimensions.content.y;
+            let min_h_px = style
+                .and_then(|s| s.value("min-height"))
+                .filter(|v| !matches!(v, Value::Length(_, Unit::Percent)))
+                .map(|v| v.to_px())
+                .unwrap_or(0.0);
+            let box_pad_border_v = self.dimensions.padding.top
+                + self.dimensions.padding.bottom
+                + self.dimensions.border.top
+                + self.dimensions.border.bottom;
+            let is_border_box = style.map_or(false, |s| {
+                matches!(s.value("box-sizing"), Some(Value::Keyword(k)) if k.eq_ignore_ascii_case("border-box"))
+            });
+            let eff_col_h = if container_h > 0.0 {
+                if is_border_box { (container_h - box_pad_border_v).max(0.0) } else { container_h }
+            } else if min_h_px > 0.0 {
+                if is_border_box { (min_h_px - box_pad_border_v).max(0.0) } else { min_h_px }
+            } else {
+                0.0
+            };
+
+            let items_h: f32 = order_indices
+                .iter()
+                .map(|&i| self.children[i].dimensions.margin_box().height)
+                .sum();
+            let total_gaps = if order_indices.len() > 1 {
+                row_gap * (order_indices.len() - 1) as f32
+            } else {
+                0.0
+            };
+            let free_y = (eff_col_h - items_h - total_gaps).max(0.0);
+            let (mut cur_y, between_y) = match justify.as_str() {
+                "flex-end" | "end" => (self.dimensions.content.y + free_y, row_gap),
+                "center" => (self.dimensions.content.y + free_y / 2.0, row_gap),
+                "space-between" if order_indices.len() > 1 => {
+                    (self.dimensions.content.y, row_gap + free_y / (order_indices.len() - 1) as f32)
+                }
+                _ => (self.dimensions.content.y, row_gap),
+            };
             for &idx in &order_indices {
+                let s_opt = self.children[idx].get_styled_node();
+                let item_align = s_opt
+                    .and_then(|st| st.value("align-self"))
+                    .and_then(|v| if let Value::Keyword(k) = v { Some(k.to_lowercase()) } else { None })
+                    .unwrap_or_else(|| align_items.clone());
                 let mb = self.children[idx].dimensions.margin_box();
                 let target_y = cur_y + self.children[idx].dimensions.margin.top + self.children[idx].dimensions.border.top + self.children[idx].dimensions.padding.top;
-                let align_offset_x = match align_items.as_str() {
+                let align_offset_x = match item_align.as_str() {
                     "center" => (container_w - mb.width).max(0.0) / 2.0,
                     "flex-end" | "end" => (container_w - mb.width).max(0.0),
                     _ => 0.0,
@@ -453,9 +650,9 @@ impl<'a> LayoutBox<'a> {
                 let dy = target_y - self.children[idx].dimensions.content.y;
                 self.children[idx].translate_x(dx);
                 self.children[idx].translate_y(dy);
-                cur_y += mb.height + row_gap;
+                cur_y += mb.height + between_y;
             }
-            let computed_h = (cur_y - self.dimensions.content.y - if !order_indices.is_empty() { row_gap } else { 0.0 }).max(0.0);
+            let computed_h = (cur_y - self.dimensions.content.y - if !order_indices.is_empty() { between_y } else { 0.0 }).max(0.0);
             self.dimensions.content.height = if container_h > 0.0 { container_h } else { computed_h };
         }
 
@@ -479,24 +676,41 @@ impl<'a> LayoutBox<'a> {
         let num_cols = col_widths.len().max(1);
 
         let mut cur_y = self.dimensions.content.y;
-        let mut idx = 0;
-        while idx < self.children.len() {
-            let mut cur_x = self.dimensions.content.x;
-            let mut row_h = 0.0f32;
-            for col in 0..num_cols {
-                if idx >= self.children.len() {
-                    break;
-                }
-                let cell_w = col_widths[col];
-                let mut cell_cb = self.dimensions;
-                cell_cb.content.x = cur_x;
-                cell_cb.content.y = cur_y;
-                cell_cb.content.width = cell_w;
-                self.children[idx].layout(cell_cb);
-                row_h = row_h.max(self.children[idx].dimensions.margin_box().height);
-                cur_x += cell_w + col_gap;
-                idx += 1;
+        let mut cur_x = self.dimensions.content.x;
+        let mut col = 0usize;
+        let mut row_h = 0.0f32;
+        for child in &mut self.children {
+            let span = parse_grid_col_span(child.get_styled_node(), num_cols);
+            if col > 0 && col + span > num_cols {
+                cur_y += row_h + row_gap;
+                cur_x = self.dimensions.content.x;
+                col = 0;
+                row_h = 0.0;
             }
+            let end_col = (col + span).min(num_cols);
+            let mut cell_w = 0.0f32;
+            for c in col..end_col {
+                cell_w += col_widths[c];
+            }
+            if end_col > col + 1 {
+                cell_w += col_gap * (end_col - col - 1) as f32;
+            }
+            let mut cell_cb = self.dimensions;
+            cell_cb.content.x = cur_x;
+            cell_cb.content.y = cur_y;
+            cell_cb.content.width = cell_w;
+            child.layout(cell_cb);
+            row_h = row_h.max(child.dimensions.margin_box().height);
+            cur_x += cell_w + col_gap;
+            col = end_col;
+            if col >= num_cols {
+                cur_y += row_h + row_gap;
+                cur_x = self.dimensions.content.x;
+                col = 0;
+                row_h = 0.0;
+            }
+        }
+        if col > 0 {
             cur_y += row_h + row_gap;
         }
         self.dimensions.content.height = (cur_y - self.dimensions.content.y).max(0.0);
@@ -552,20 +766,26 @@ impl<'a> LayoutBox<'a> {
         if let Some(s) = style {
             if let NodeType::Text(ref text) = s.node.node_type {
                 let font_size = s.value("font-size").map(|v| v.to_px()).unwrap_or(15.0);
-                let trimmed = text.trim();
+                let bold = s.value("font-weight").map_or(false, |v| match v {
+                    Value::Keyword(k) => matches!(k.to_ascii_lowercase().as_str(), "bold" | "bolder"),
+                    Value::Number(n) => *n >= 600.0,
+                    _ => false,
+                });
+                let nowrap = matches!(s.value("white-space"), Some(Value::Keyword(k)) if k.eq_ignore_ascii_case("nowrap"));
+                if text.trim().is_empty() && text != " " {
+                    self.dimensions.content.width = 0.0;
+                    self.dimensions.content.height = 0.0;
+                    return;
+                }
                 let avail_w = containing_block.content.width.max(40.0);
-                let (tw, th) = if trimmed.chars().count() as f32 * crate::font::font_cell_size(font_size).0 > avail_w {
-                    crate::font::measure_text_wrapped(trimmed, font_size, avail_w)
+                let single = crate::font::measure_text_styled(text, font_size, bold);
+                let (tw, th) = if !nowrap && single.0 > avail_w {
+                    crate::font::measure_text_wrapped_styled(text, font_size, avail_w, bold)
                 } else {
-                    crate::font::measure_text(trimmed, font_size)
+                    single
                 };
                 self.dimensions.content.width = tw;
                 self.dimensions.content.height = th;
-                let is_center = s.lookup("text-align", "left") == Value::Keyword("center".to_owned());
-                if is_center && containing_block.content.width > tw {
-                    let offset_x = (containing_block.content.width - tw) / 2.0;
-                    self.dimensions.content.x = containing_block.content.x + offset_x;
-                }
                 return;
             }
 
@@ -578,12 +798,25 @@ impl<'a> LayoutBox<'a> {
                     let css_h = s.value("height").map(|v| v.to_px());
 
                     let (def_w, def_h) = match tag {
-                        "input" | "select" => (220.0, 22.0),
+                        "input" => {
+                            let t = s.node.element_data().and_then(|e| e.get_attr("type")).unwrap_or("text");
+                            if matches!(t, "checkbox" | "radio") {
+                                (16.0, 16.0)
+                            } else if matches!(t, "submit" | "button") {
+                                let lbl = s.node.element_data().and_then(|e| e.get_attr("value")).unwrap_or("Submit");
+                                let (lw, lh) = crate::font::measure_text(lbl, 14.0);
+                                (lw + 24.0, (lh + 12.0).max(32.0))
+                            } else {
+                                (240.0, 28.0)
+                            }
+                        }
+                        "select" => (180.0, 28.0),
                         "textarea" => (280.0, 80.0),
+                        "svg" => (24.0, 24.0),
                         _ => (300.0, 150.0),
                     };
-                    self.dimensions.content.width = css_w.or(attr_w).unwrap_or(def_w);
-                    self.dimensions.content.height = css_h.or(attr_h).unwrap_or(def_h);
+                    self.dimensions.content.width = css_w.filter(|&w| w > 0.0).or(attr_w).unwrap_or(def_w);
+                    self.dimensions.content.height = css_h.filter(|&h| h > 0.0).or(attr_h).unwrap_or(def_h);
                     return;
                 }
             }
@@ -604,12 +837,14 @@ impl<'a> LayoutBox<'a> {
         let mut explicit_width = 0.0f32;
         if let Some(s) = style {
             if let Some(w) = s.value("width") {
-                explicit_width = match w {
-                    Value::Length(pct, Unit::Percent) => {
-                        ((containing_block.content.width * (*pct / 100.0)) - total_non_content).max(0.0)
-                    }
-                    _ => (w.to_px() - total_non_content).max(0.0),
+                let raw_w = match w {
+                    Value::Length(pct, Unit::Percent) => containing_block.content.width * (*pct / 100.0),
+                    Value::Keyword(k) if matches!(k.trim().to_ascii_lowercase().as_str(), "fit-content" | "max-content" | "min-content") => 0.0,
+                    _ => w.to_px_with_context(16.0, 1280.0, 720.0, containing_block.content.width),
                 };
+                if raw_w > 0.0 {
+                    explicit_width = (raw_w - total_non_content).max(0.0);
+                }
             }
             if let Some(h) = s.value("height") {
                 let eh = (h.to_px()
@@ -667,43 +902,77 @@ impl<'a> LayoutBox<'a> {
             return;
         }
 
-        // Layout inline children horizontally with wrapping
+        // Layout inline children horizontally with wrapping and line-level text-align
         let mut cur_x = self.dimensions.content.x;
         let mut cur_y = self.dimensions.content.y;
-        let mut max_row_h: f32 = 20.0;
+        let mut max_row_h: f32 = 0.0;
         let mut max_w: f32 = 0.0;
+        let mut row_indices: Vec<usize> = Vec::new();
+        let nowrap = style.map_or(false, |s| {
+            matches!(s.value("white-space"), Some(Value::Keyword(k)) if k.eq_ignore_ascii_case("nowrap"))
+        });
+        let is_inline_block = style.map_or(false, |s| s.display() == Display::InlineBlock);
+        let text_align = if is_inline_block {
+            style
+                .and_then(|s| match s.value("text-align") {
+                    Some(Value::Keyword(k)) => Some(k.to_ascii_lowercase()),
+                    _ => None,
+                })
+                .unwrap_or_else(|| "left".to_owned())
+        } else {
+            "left".to_owned()
+        };
 
         let container_right = self.dimensions.content.x + avail_child_w;
 
-        for child in &mut self.children {
+        for idx in 0..self.children.len() {
+            let is_br = self.children[idx]
+                .get_styled_node()
+                .and_then(|s| s.node.tag_name())
+                .map_or(false, |t| t.eq_ignore_ascii_case("br"));
+            if is_br {
+                Self::align_inline_row(&mut self.children, &row_indices, self.dimensions.content.x, avail_child_w, cur_x, &text_align);
+                row_indices.clear();
+                cur_x = self.dimensions.content.x;
+                cur_y += max_row_h.max(16.0);
+                max_row_h = 0.0;
+                continue;
+            }
+
             let mut child_cb = self.dimensions;
             child_cb.content.x = cur_x;
             child_cb.content.y = cur_y;
             child_cb.content.width = avail_child_w;
-            child.layout(child_cb);
+            self.children[idx].layout(child_cb);
 
-            let mb = child.dimensions.margin_box();
-            max_row_h = max_row_h.max(mb.height);
-
-            if cur_x + mb.width > container_right && cur_x > self.dimensions.content.x {
+            let mb = self.children[idx].dimensions.margin_box();
+            if !nowrap && cur_x + mb.width > container_right && cur_x > self.dimensions.content.x {
+                Self::align_inline_row(&mut self.children, &row_indices, self.dimensions.content.x, avail_child_w, cur_x, &text_align);
+                row_indices.clear();
+                let prev_x = cur_x;
+                let prev_y = cur_y;
                 cur_x = self.dimensions.content.x;
-                cur_y += max_row_h;
+                cur_y += max_row_h.max(16.0);
                 max_row_h = mb.height;
-                child.dimensions.content.x = cur_x;
-                child.dimensions.content.y = cur_y;
+                self.children[idx].translate_x(cur_x - prev_x);
+                self.children[idx].translate_y(cur_y - prev_y);
+            } else {
+                max_row_h = max_row_h.max(mb.height);
             }
 
+            row_indices.push(idx);
             cur_x += mb.width;
             max_w = max_w.max(cur_x - self.dimensions.content.x);
         }
+        Self::align_inline_row(&mut self.children, &row_indices, self.dimensions.content.x, avail_child_w, cur_x, &text_align);
 
         if explicit_width > 0.0 {
             self.dimensions.content.width = explicit_width;
         } else {
-            self.dimensions.content.width = max_w.max(20.0);
+            self.dimensions.content.width = max_w;
         }
         if self.dimensions.content.height == 0.0 {
-            self.dimensions.content.height = (cur_y + max_row_h - self.dimensions.content.y).max(20.0);
+            self.dimensions.content.height = (cur_y + max_row_h - self.dimensions.content.y).max(16.0);
         }
     }
 
@@ -752,13 +1021,40 @@ impl<'a> LayoutBox<'a> {
             .to_px();
 
         let total_non_content = margin_left + margin_right + border_left + border_right + padding_left + padding_right;
+        let box_non_content = border_left + border_right + padding_left + padding_right;
+        let is_border_box = style.map_or(false, |s| {
+            matches!(s.value("box-sizing"), Some(Value::Keyword(k)) if k.eq_ignore_ascii_case("border-box"))
+        });
 
         let mut content_width = match width {
-            Value::Length(px, Unit::Px) => *px,
-            Value::Length(pct, Unit::Percent) => {
-                (containing_block.content.width * (pct / 100.0) - total_non_content).max(0.0)
+            Value::Length(px, Unit::Px) => {
+                if is_border_box { (*px - box_non_content).max(0.0) } else { *px }
             }
-            Value::Length(_, _) => width.to_px_with_context(16.0, 1280.0, 720.0, containing_block.content.width),
+            Value::Length(pct, Unit::Percent) => {
+                let raw = containing_block.content.width * (pct / 100.0);
+                if is_border_box { (raw - box_non_content).max(0.0) } else { raw.max(0.0) }
+            }
+            Value::Length(_, _) => {
+                let raw = width.to_px_with_context(16.0, 1280.0, 720.0, containing_block.content.width);
+                if is_border_box { (raw - box_non_content).max(0.0) } else { raw.max(0.0) }
+            }
+            Value::Keyword(k) if {
+                let kl = k.trim().to_ascii_lowercase();
+                kl.starts_with("calc(") || kl.starts_with("min(") || kl.starts_with("max(") || kl.starts_with("clamp(")
+            } => {
+                let raw = width.to_px_with_context(16.0, 1280.0, 720.0, containing_block.content.width);
+                if raw > 0.0 {
+                    if is_border_box { (raw - box_non_content).max(0.0) } else { raw }
+                } else {
+                    (containing_block.content.width - total_non_content).max(0.0)
+                }
+            }
+            Value::Keyword(k)
+                if matches!(k.trim().to_ascii_lowercase().as_str(), "fit-content" | "max-content" | "min-content") =>
+            {
+                let max_avail = (containing_block.content.width - total_non_content).max(0.0);
+                self.estimate_intrinsic_width(max_avail).min(max_avail)
+            }
             _ => (containing_block.content.width - total_non_content).max(0.0),
         };
 
@@ -770,20 +1066,23 @@ impl<'a> LayoutBox<'a> {
         }
         if let Some(max_val) = style.and_then(|s| s.value("max-width")) {
             let max_w = max_val.to_px_with_context(16.0, 1280.0, 720.0, containing_block.content.width);
-            if max_w > 0.0 && content_width > max_w {
-                content_width = max_w;
+            let adj_max = if is_border_box && max_w > 0.0 { (max_w - box_non_content).max(0.0) } else { max_w };
+            if adj_max > 0.0 && content_width > adj_max {
+                content_width = adj_max;
             }
         }
 
         let underflow = containing_block.content.width - (content_width + total_non_content);
         if underflow > 0.0 {
-            let has_auto_margin = style.map_or(false, |s| {
-                matches!(s.lookup("margin", "0"), Value::Keyword(ref k) if k == "auto" || k.contains("auto"))
-                    || s.lookup("margin-left", "") == Value::Keyword("auto".to_owned())
-            });
-            if has_auto_margin {
+            let ml_auto = style.and_then(|s| s.value("margin-left")).map_or(false, |v| matches!(v, Value::Keyword(k) if k == "auto"));
+            let mr_auto = style.and_then(|s| s.value("margin-right")).map_or(false, |v| matches!(v, Value::Keyword(k) if k == "auto"));
+            if ml_auto && mr_auto {
                 margin_left += underflow / 2.0;
                 margin_right += underflow / 2.0;
+            } else if ml_auto {
+                margin_left += underflow;
+            } else if mr_auto {
+                margin_right += underflow;
             }
         }
 
@@ -818,23 +1117,60 @@ impl<'a> LayoutBox<'a> {
         self.dimensions.content.y = containing_block.content.y + self.dimensions.margin.top + self.dimensions.border.top + self.dimensions.padding.top;
     }
 
+    fn align_inline_row(
+        children: &mut [LayoutBox<'a>],
+        row_indices: &[usize],
+        start_x: f32,
+        avail_w: f32,
+        end_x: f32,
+        text_align: &str,
+    ) {
+        if row_indices.is_empty() || avail_w <= 0.0 {
+            return;
+        }
+        let row_w = (end_x - start_x).max(0.0);
+        if row_w >= avail_w {
+            return;
+        }
+        let shift = match text_align {
+            "center" => (avail_w - row_w) / 2.0,
+            "right" | "end" => avail_w - row_w,
+            _ => 0.0,
+        };
+        if shift > 0.5 {
+            for &i in row_indices {
+                children[i].translate_x(shift);
+            }
+        }
+    }
+
     fn layout_block_children(&mut self) {
         let mut cur_y = self.dimensions.content.y;
         let mut cur_x = self.dimensions.content.x;
         let mut right_cur_x = self.dimensions.content.x + self.dimensions.content.width;
         let mut row_h: f32 = 0.0;
+        let mut row_indices: Vec<usize> = Vec::new();
+        let text_align = self
+            .get_styled_node()
+            .and_then(|s| match s.value("text-align") {
+                Some(Value::Keyword(k)) => Some(k.to_ascii_lowercase()),
+                _ => None,
+            })
+            .unwrap_or_else(|| "left".to_owned());
+        let avail_w = self.dimensions.content.width;
+        let start_x = self.dimensions.content.x;
 
-        for child in &mut self.children {
-            let is_out_of_flow = child.get_styled_node().map_or(false, |s| {
+        for idx in 0..self.children.len() {
+            let is_out_of_flow = self.children[idx].get_styled_node().map_or(false, |s| {
                 matches!(s.position(), Position::Absolute | Position::Fixed)
             });
             if is_out_of_flow {
                 let child_cb = self.dimensions;
-                child.layout(child_cb);
+                self.children[idx].layout(child_cb);
                 continue;
             }
 
-            let is_float_right = child.get_styled_node().map_or(false, |s| {
+            let is_float_right = self.children[idx].get_styled_node().map_or(false, |s| {
                 s.lookup("float", "none") == Value::Keyword("right".to_owned())
             });
 
@@ -842,63 +1178,81 @@ impl<'a> LayoutBox<'a> {
                 let mut child_cb = self.dimensions;
                 child_cb.content.x = self.dimensions.content.x;
                 child_cb.content.y = cur_y;
-                child.layout(child_cb);
+                self.children[idx].layout(child_cb);
 
-                let mb = child.dimensions.margin_box();
-                let right_x = right_cur_x - mb.width - child.dimensions.margin.right;
+                let mb = self.children[idx].dimensions.margin_box();
+                let right_x = right_cur_x - mb.width - self.children[idx].dimensions.margin.right;
                 let delta_x = right_x
-                    - (child.dimensions.content.x
-                        - child.dimensions.padding.left
-                        - child.dimensions.border.left
-                        - child.dimensions.margin.left);
+                    - (self.children[idx].dimensions.content.x
+                        - self.children[idx].dimensions.padding.left
+                        - self.children[idx].dimensions.border.left
+                        - self.children[idx].dimensions.margin.left);
                 if delta_x > 0.0 {
-                    child.translate_x(delta_x);
+                    self.children[idx].translate_x(delta_x);
                 }
-                right_cur_x = right_x - child.dimensions.margin.left;
+                right_cur_x = right_x - self.children[idx].dimensions.margin.left;
                 row_h = row_h.max(mb.height);
                 continue;
             }
 
-            let is_inline_flow = matches!(child.box_type, BoxType::InlineNode(_));
+            let is_br = self.children[idx]
+                .get_styled_node()
+                .and_then(|s| s.node.tag_name())
+                .map_or(false, |t| t.eq_ignore_ascii_case("br"));
+            if is_br {
+                Self::align_inline_row(&mut self.children, &row_indices, start_x, avail_w, cur_x, &text_align);
+                row_indices.clear();
+                cur_x = start_x;
+                cur_y += row_h.max(18.0);
+                right_cur_x = start_x + avail_w;
+                row_h = 0.0;
+                continue;
+            }
+
+            let is_inline_flow = matches!(self.children[idx].box_type, BoxType::InlineNode(_));
 
             if is_inline_flow {
                 let mut child_cb = self.dimensions;
                 child_cb.content.x = cur_x;
                 child_cb.content.y = cur_y;
-                child.layout(child_cb);
+                self.children[idx].layout(child_cb);
 
-                let mb = child.dimensions.margin_box();
+                let mb = self.children[idx].dimensions.margin_box();
                 row_h = row_h.max(mb.height);
 
-                if cur_x + mb.width > self.dimensions.content.x + self.dimensions.content.width
-                    && cur_x > self.dimensions.content.x
-                {
-                    cur_x = self.dimensions.content.x;
+                if cur_x + mb.width > start_x + avail_w && cur_x > start_x {
+                    Self::align_inline_row(&mut self.children, &row_indices, start_x, avail_w, cur_x, &text_align);
+                    row_indices.clear();
+                    cur_x = start_x;
                     cur_y += row_h;
-                    right_cur_x = self.dimensions.content.x + self.dimensions.content.width;
+                    right_cur_x = start_x + avail_w;
                     row_h = mb.height;
                     let mut child_cb = self.dimensions;
                     child_cb.content.x = cur_x;
                     child_cb.content.y = cur_y;
-                    child.layout(child_cb);
+                    self.children[idx].layout(child_cb);
                 }
+                row_indices.push(idx);
                 cur_x += mb.width;
             } else {
-                if row_h > 0.0 {
+                if !row_indices.is_empty() || row_h > 0.0 {
+                    Self::align_inline_row(&mut self.children, &row_indices, start_x, avail_w, cur_x, &text_align);
+                    row_indices.clear();
                     cur_y += row_h + 8.0;
-                    right_cur_x = self.dimensions.content.x + self.dimensions.content.width;
+                    right_cur_x = start_x + avail_w;
                     row_h = 0.0;
-                    cur_x = self.dimensions.content.x;
+                    cur_x = start_x;
                 }
                 let mut child_cb = self.dimensions;
                 child_cb.content.y = cur_y;
-                child.layout(child_cb);
+                self.children[idx].layout(child_cb);
 
-                cur_y += child.dimensions.margin_box().height;
+                cur_y += self.children[idx].dimensions.margin_box().height;
             }
         }
 
-        if row_h > 0.0 {
+        if !row_indices.is_empty() || row_h > 0.0 {
+            Self::align_inline_row(&mut self.children, &row_indices, start_x, avail_w, cur_x, &text_align);
             cur_y += row_h;
         }
 
@@ -962,6 +1316,113 @@ impl<'a> LayoutBox<'a> {
 
         self.get_styled_node()
     }
+
+    /// Estimates intrinsic shrink-to-fit width for `width: auto` flex/inline-block items.
+    pub fn estimate_intrinsic_width(&self, max_w: f32) -> f32 {
+        let style = self.get_styled_node();
+        let pad_border = style.map_or(0.0, |s| {
+            let pl = s.value("padding-left").or_else(|| s.value("padding")).map(|v| v.to_px()).unwrap_or(0.0);
+            let pr = s.value("padding-right").or_else(|| s.value("padding")).map(|v| v.to_px()).unwrap_or(0.0);
+            let bl = s.value("border-left-width").or_else(|| s.value("border-width")).map(|v| v.to_px()).unwrap_or(0.0);
+            let br = s.value("border-right-width").or_else(|| s.value("border-width")).map(|v| v.to_px()).unwrap_or(0.0);
+            let ml = s.value("margin-left").or_else(|| s.value("margin")).map(|v| v.to_px()).unwrap_or(0.0);
+            let mr = s.value("margin-right").or_else(|| s.value("margin")).map(|v| v.to_px()).unwrap_or(0.0);
+            pl + pr + bl + br + ml + mr
+        });
+
+        if let Some(s) = style {
+            if let Some(w) = s.value("width") {
+                if !matches!(w, Value::Keyword(k) if k == "auto") {
+                    return w.to_px_with_context(16.0, 1280.0, 720.0, max_w) + pad_border;
+                }
+            }
+            if let NodeType::Text(ref text) = s.node.node_type {
+                let fs = s.value("font-size").map(|v| v.to_px()).unwrap_or(15.0);
+                let bold = s.value("font-weight").map_or(false, |v| match v {
+                    Value::Keyword(k) => matches!(k.to_ascii_lowercase().as_str(), "bold" | "bolder"),
+                    Value::Number(n) => *n >= 600.0,
+                    _ => false,
+                });
+                return crate::font::measure_text_styled(text, fs, bold).0 + pad_border;
+            }
+            if let Some(tag) = s.node.tag_name() {
+                if matches!(tag, "img" | "svg" | "input" | "select" | "textarea") {
+                    let attr_w = s.node.element_data().and_then(|e| e.get_attr("width")).and_then(|v| v.trim_end_matches("px").parse::<f32>().ok());
+                    let def = match tag {
+                        "svg" => 24.0,
+                        "input" | "select" => 220.0,
+                        "textarea" => 280.0,
+                        _ => 120.0,
+                    };
+                    return attr_w.unwrap_or(def) + pad_border;
+                }
+            }
+        }
+
+        if self.children.is_empty() {
+            return pad_border;
+        }
+
+        let is_flex = matches!(self.box_type, BoxType::FlexNode(_));
+        let is_col_flex = is_flex
+            && style.map_or(false, |s| {
+                matches!(s.value("flex-direction"), Some(Value::Keyword(k)) if k.starts_with("column"))
+            });
+        let all_inline = self.children.iter().all(|c| matches!(c.box_type, BoxType::InlineNode(_)));
+
+        let inner_w = if (is_flex && !is_col_flex) || all_inline {
+            let gap = if is_flex {
+                style.and_then(|s| s.value("column-gap").or_else(|| s.value("gap"))).map(|v| v.to_px()).unwrap_or(0.0)
+            } else {
+                0.0
+            };
+            let sum: f32 = self.children.iter().map(|c| c.estimate_intrinsic_width(max_w)).sum();
+            let gaps = if self.children.len() > 1 { gap * (self.children.len() - 1) as f32 } else { 0.0 };
+            sum + gaps
+        } else {
+            self.children.iter().map(|c| c.estimate_intrinsic_width(max_w)).fold(0.0f32, f32::max)
+        };
+        (inner_w + pad_border).min(max_w)
+    }
+
+    /// Lays out a box with shrink-to-fit semantics when its width is `auto`.
+    pub fn layout_shrink_wrap(&mut self, containing_block: Dimensions) {
+        self.layout(containing_block);
+        let style = self.get_styled_node();
+        let has_explicit_w = style.and_then(|s| s.value("width")).map_or(false, |v| !matches!(v, Value::Keyword(k) if k == "auto"));
+        if !has_explicit_w && matches!(self.box_type, BoxType::BlockNode(_) | BoxType::FlexNode(_) | BoxType::GridNode(_)) {
+            let max_child_right = self
+                .children
+                .iter()
+                .map(|c| c.dimensions.margin_box().x + c.dimensions.margin_box().width - self.dimensions.content.x)
+                .fold(0.0f32, f32::max);
+            if max_child_right > 0.0 && max_child_right < self.dimensions.content.width {
+                self.dimensions.content.width = max_child_right;
+            }
+        }
+    }
+}
+
+fn parse_grid_col_span(style: Option<&StyledNode>, num_cols: usize) -> usize {
+    let Some(s) = style else { return 1; };
+    let val = s
+        .value("grid-column")
+        .or_else(|| s.value("grid-column-end"))
+        .and_then(|v| match v {
+            Value::Keyword(k) => Some(k.as_str()),
+            _ => None,
+        });
+    let Some(raw) = val else { return 1; };
+    let lower = raw.trim().to_ascii_lowercase();
+    if lower.contains("-1") {
+        return num_cols;
+    }
+    if let Some(sp) = lower.find("span") {
+        if let Ok(n) = lower[sp + 4..].trim().split_whitespace().next().unwrap_or("1").parse::<usize>() {
+            return n.clamp(1, num_cols);
+        }
+    }
+    1
 }
 
 fn lines_nonempty(indices: &[usize]) -> bool {
@@ -972,13 +1433,40 @@ fn resolve_grid_tracks(spec: &str, total_w: f32, gap: f32) -> Vec<f32> {
     let mut tokens: Vec<String> = Vec::new();
     let trimmed = spec.trim();
 
-    // Expand `repeat(N, track)`
+    // Expand `repeat(N | auto-fit | auto-fill, track)` with balanced parens (e.g. `minmax(240px, 1fr)`)
     if let Some(rep_start) = trimmed.find("repeat(") {
-        if let Some(rep_end) = trimmed[rep_start..].find(')') {
-            let inner = &trimmed[rep_start + 7..rep_start + rep_end];
+        let rest = &trimmed[rep_start + 7..];
+        let mut pdepth = 1usize;
+        let mut rep_end = None;
+        for (i, ch) in rest.char_indices() {
+            if ch == '(' {
+                pdepth += 1;
+            } else if ch == ')' {
+                pdepth -= 1;
+                if pdepth == 0 {
+                    rep_end = Some(i);
+                    break;
+                }
+            }
+        }
+        if let Some(end_idx) = rep_end {
+            let inner = &rest[..end_idx];
             if let Some(comma) = inner.find(',') {
-                let count = inner[..comma].trim().parse::<usize>().unwrap_or(1).min(24);
+                let count_str = inner[..comma].trim();
                 let track = inner[comma + 1..].trim();
+                let count = if count_str == "auto-fit" || count_str == "auto-fill" {
+                    let min_track = if let Some(mm) = track.strip_prefix("minmax(").and_then(|s| s.strip_suffix(')')) {
+                        mm.split(',').next().map(|s| s.trim()).unwrap_or("200px")
+                    } else {
+                        track
+                    };
+                    let min_px = crate::css::CssParser::parse_value_from_str(min_track)
+                        .to_px_with_context(16.0, 1280.0, 720.0, total_w)
+                        .max(80.0);
+                    (((total_w + gap) / (min_px + gap)).max(1.0) as usize).clamp(1, 12)
+                } else {
+                    count_str.parse::<usize>().unwrap_or(1).min(24)
+                };
                 for _ in 0..count {
                     tokens.push(track.to_owned());
                 }
@@ -1006,15 +1494,20 @@ fn resolve_grid_tracks(spec: &str, total_w: f32, gap: f32) -> Vec<f32> {
     let mut parsed: Vec<(f32, bool)> = Vec::new(); // (value, is_fr)
 
     for tok in &tokens {
-        if let Some(fr) = tok.strip_suffix("fr") {
+        let eff_tok = if let Some(mm) = tok.strip_prefix("minmax(").and_then(|s| s.strip_suffix(')')) {
+            mm.split(',').nth(1).map(|s| s.trim()).unwrap_or("1fr")
+        } else {
+            tok.as_str()
+        };
+        if let Some(fr) = eff_tok.strip_suffix("fr") {
             let v = fr.trim().parse::<f32>().unwrap_or(1.0).max(0.1);
             fr_sum += v;
             parsed.push((v, true));
-        } else if tok == "auto" {
+        } else if eff_tok == "auto" {
             fr_sum += 1.0;
             parsed.push((1.0, true));
         } else {
-            let v = crate::css::CssParser::parse_value_from_str(tok)
+            let v = crate::css::CssParser::parse_value_from_str(eff_tok)
                 .to_px_with_context(16.0, 1280.0, 720.0, avail);
             fixed_sum += v;
             parsed.push((v, false));
@@ -1038,10 +1531,22 @@ fn resolve_grid_tracks(spec: &str, total_w: f32, gap: f32) -> Vec<f32> {
         .collect()
 }
 
+fn append_layout_children<'a>(child: &'a StyledNode<'a>, out: &mut Vec<LayoutBox<'a>>) {
+    match child.display() {
+        Display::None => {}
+        Display::Contents => {
+            for grand in &child.children {
+                append_layout_children(grand, out);
+            }
+        }
+        _ => out.push(build_layout_tree(child)),
+    }
+}
+
 /// Builds the layout box tree from a styled node tree.
 pub fn build_layout_tree<'a>(root: &'a StyledNode<'a>) -> LayoutBox<'a> {
     let box_type = match root.display() {
-        Display::Block => BoxType::BlockNode(root),
+        Display::Block | Display::Contents => BoxType::BlockNode(root),
         Display::Inline | Display::InlineBlock => BoxType::InlineNode(root),
         Display::Flex | Display::InlineFlex => BoxType::FlexNode(root),
         Display::Grid | Display::InlineGrid => BoxType::GridNode(root),
@@ -1053,9 +1558,7 @@ pub fn build_layout_tree<'a>(root: &'a StyledNode<'a>) -> LayoutBox<'a> {
 
     let mut root_box = LayoutBox::new(box_type);
     for child in &root.children {
-        if child.display() != Display::None {
-            root_box.children.push(build_layout_tree(child));
-        }
+        append_layout_children(child, &mut root_box.children);
     }
     root_box
 }

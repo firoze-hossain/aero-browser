@@ -156,6 +156,53 @@ impl Color {
                 None
             }
         } else {
+            #[cfg(feature = "std")]
+            if (s.starts_with("oklch(") || s.starts_with("oklab(")) && s.ends_with(')') {
+                let is_lch = s.starts_with("oklch(");
+                let inner = &s[6..s.len() - 1];
+                let (core, slash_alpha) = if let Some(sl) = inner.find('/') {
+                    (&inner[..sl], Some(inner[sl + 1..].trim()))
+                } else {
+                    (inner, None)
+                };
+                let parts: Vec<&str> = core.split_whitespace().collect();
+                if parts.len() >= 3 {
+                    let l_raw = parts[0].trim();
+                    let l = if let Some(p) = l_raw.strip_suffix('%') {
+                        p.parse::<f32>().ok()? / 100.0
+                    } else {
+                        l_raw.parse::<f32>().ok()?
+                    };
+                    let c_or_a = parts[1].parse::<f32>().ok()?;
+                    let h_or_b = parts[2].trim_end_matches("deg").parse::<f32>().ok()?;
+                    let (a_ok, b_ok) = if is_lch {
+                        let rad = h_or_b.to_radians();
+                        (c_or_a * rad.cos(), c_or_a * rad.sin())
+                    } else {
+                        (c_or_a, h_or_b)
+                    };
+                    let l_ = l + 0.39633778 * a_ok + 0.21580376 * b_ok;
+                    let m_ = l - 0.105561346 * a_ok - 0.06385417 * b_ok;
+                    let s_ = l - 0.08948418 * a_ok - 1.2914855 * b_ok;
+                    let l3 = l_ * l_ * l_;
+                    let m3 = m_ * m_ * m_;
+                    let s3 = s_ * s_ * s_;
+                    let lin_to_srgb = |v: f32| -> u8 {
+                        let c = v.clamp(0.0, 1.0);
+                        let srgb = if c <= 0.0031308 { 12.92 * c } else { 1.055 * c.powf(1.0 / 2.4) - 0.055 };
+                        (srgb * 255.0).round().clamp(0.0, 255.0) as u8
+                    };
+                    let r = lin_to_srgb(4.0767417 * l3 - 3.3077116 * m3 + 0.23096994 * s3);
+                    let g = lin_to_srgb(-1.268438 * l3 + 2.6097574 * m3 - 0.34131938 * s3);
+                    let b = lin_to_srgb(-0.0041960863 * l3 - 0.7034186 * m3 + 1.7076147 * s3);
+                    let a = if let Some(sa) = slash_alpha {
+                        parse_alpha_channel(sa).unwrap_or(255)
+                    } else {
+                        255
+                    };
+                    return Some(Color::rgba(r, g, b, a));
+                }
+            }
             match s.as_str() {
                 "white" => Some(Color::rgb(255, 255, 255)),
                 "black" => Some(Color::rgb(0, 0, 0)),
@@ -308,6 +355,14 @@ impl Value {
             Value::Length(val, Unit::Vmax) => vw_px.max(vh_px) * (*val / 100.0),
             Value::Length(val, Unit::Fr) => *val,
             Value::Number(val) => *val,
+            Value::Keyword(kw) => {
+                let kl = kw.trim().to_ascii_lowercase();
+                if kl.starts_with("calc(") || kl.starts_with("min(") || kl.starts_with("max(") || kl.starts_with("clamp(") {
+                    eval_math_func_ctx(&kl, em_px, vw_px, vh_px, percent_basis).unwrap_or(0.0)
+                } else {
+                    0.0
+                }
+            }
             _ => 0.0,
         }
     }
@@ -367,13 +422,24 @@ pub enum PseudoClass {
     FirstChild,
     LastChild,
     OnlyChild,
+    FirstOfType,
+    LastOfType,
+    OnlyOfType,
     Empty,
     NthChild(i32, i32), // a*n + b (1-based)
+    NthLastChild(i32, i32),
+    NthOfType(i32, i32),
     Not(Box<SimpleSelector>),
+    NotList(Vec<ComplexSelector>),
+    Is(Vec<ComplexSelector>),
+    Where(Vec<ComplexSelector>),
     Hover,
     Focus,
+    FocusWithin,
+    PlaceholderShown,
     Active,
     Link,
+    AnyLink,
     Visited,
     Disabled,
     Enabled,
@@ -394,22 +460,34 @@ pub struct SimpleSelector {
 
 impl SimpleSelector {
     pub fn specificity(&self) -> Specificity {
-        let a = if self.id.is_some() { 1 } else { 0 };
+        let mut a = if self.id.is_some() { 1 } else { 0 };
         let mut b = self.classes.len() + self.attributes.len();
-        for pc in &self.pseudo_classes {
-            match pc {
-                PseudoClass::Not(inner) => {
-                    let (_, ib, _) = inner.specificity();
-                    b += ib;
-                }
-                _ => b += 1,
-            }
-        }
         let mut c = if self.tag_name.is_some() && self.tag_name.as_deref() != Some("*") {
             1
         } else {
             0
         };
+        for pc in &self.pseudo_classes {
+            match pc {
+                PseudoClass::Not(inner) => {
+                    let (ia, ib, ic) = inner.specificity();
+                    a += ia;
+                    b += ib;
+                    c += ic;
+                }
+                PseudoClass::NotList(list) | PseudoClass::Is(list) => {
+                    if let Some((ia, ib, ic)) = list.iter().map(|cs| cs.specificity()).max() {
+                        a += ia;
+                        b += ib;
+                        c += ic;
+                    }
+                }
+                PseudoClass::Where(_) => {
+                    // :where() always has 0 specificity
+                }
+                _ => b += 1,
+            }
+        }
         if self.pseudo_element.is_some() {
             c += 1;
         }
@@ -444,6 +522,17 @@ impl SimpleSelector {
     }
 
     pub fn matches_node(&self, node: &Node, siblings: &[Node], elem_idx: usize, is_root_elem: bool) -> bool {
+        self.matches_node_with_ancestors(node, &[], siblings, elem_idx, is_root_elem)
+    }
+
+    pub fn matches_node_with_ancestors(
+        &self,
+        node: &Node,
+        ancestors: &[&Node],
+        siblings: &[Node],
+        elem_idx: usize,
+        is_root_elem: bool,
+    ) -> bool {
         let elem = match node.element_data() {
             Some(e) => e,
             None => return false,
@@ -469,30 +558,64 @@ impl SimpleSelector {
             .unwrap_or(1);
         let total_elem_siblings = elem_siblings.len().max(1);
 
+        let same_type_siblings: Vec<usize> = elem_siblings
+            .iter()
+            .copied()
+            .filter(|&i| siblings[i].tag_name() == Some(elem.tag_name.as_str()))
+            .collect();
+        let type_pos_1_based = same_type_siblings
+            .iter()
+            .position(|&i| i == elem_idx)
+            .map(|p| p + 1)
+            .unwrap_or(1);
+        let total_type_siblings = same_type_siblings.len().max(1);
+
+        let eval_nth = |a: i32, b: i32, n_val: i32| -> bool {
+            if a == 0 {
+                n_val == b
+            } else {
+                let diff = n_val - b;
+                diff % a == 0 && diff / a >= 0
+            }
+        };
+
         for pc in &self.pseudo_classes {
             let ok = match pc {
                 PseudoClass::Root => elem.tag_name == "html" || is_root_elem,
                 PseudoClass::FirstChild => pos_1_based == 1,
                 PseudoClass::LastChild => pos_1_based == total_elem_siblings,
                 PseudoClass::OnlyChild => total_elem_siblings == 1,
+                PseudoClass::FirstOfType => type_pos_1_based == 1,
+                PseudoClass::LastOfType => type_pos_1_based == total_type_siblings,
+                PseudoClass::OnlyOfType => total_type_siblings == 1,
                 PseudoClass::Empty => node.children.is_empty(),
-                PseudoClass::NthChild(a, b) => {
-                    let n_val = pos_1_based as i32;
-                    if *a == 0 {
-                        n_val == *b
-                    } else {
-                        let diff = n_val - *b;
-                        diff % *a == 0 && diff / *a >= 0
-                    }
+                PseudoClass::NthChild(a, b) => eval_nth(*a, *b, pos_1_based as i32),
+                PseudoClass::NthLastChild(a, b) => {
+                    eval_nth(*a, *b, (total_elem_siblings + 1 - pos_1_based) as i32)
                 }
-                PseudoClass::Not(inner) => !inner.matches_node(node, siblings, elem_idx, is_root_elem),
-                PseudoClass::Link => elem.tag_name == "a" && elem.href().is_some(),
+                PseudoClass::NthOfType(a, b) => eval_nth(*a, *b, type_pos_1_based as i32),
+                PseudoClass::Not(inner) => {
+                    !inner.matches_node_with_ancestors(node, ancestors, siblings, elem_idx, is_root_elem)
+                }
+                PseudoClass::NotList(list) => {
+                    !list.iter().any(|cs| cs.matches_in_tree(node, ancestors, siblings, elem_idx))
+                }
+                PseudoClass::Is(list) | PseudoClass::Where(list) => {
+                    list.iter().any(|cs| cs.matches_in_tree(node, ancestors, siblings, elem_idx))
+                }
+                PseudoClass::Link | PseudoClass::AnyLink => {
+                    (elem.tag_name == "a" || elem.tag_name == "area") && elem.href().is_some()
+                }
                 PseudoClass::Disabled => elem.has_attr("disabled"),
                 PseudoClass::Enabled => !elem.has_attr("disabled"),
                 PseudoClass::Checked => elem.has_attr("checked"),
+                PseudoClass::PlaceholderShown => {
+                    elem.has_attr("placeholder") && elem.get_attr("value").map_or(true, |v| v.is_empty())
+                }
                 // Interactive/unsupported states default to false in static cascade
                 PseudoClass::Hover
                 | PseudoClass::Focus
+                | PseudoClass::FocusWithin
                 | PseudoClass::Active
                 | PseudoClass::Visited
                 | PseudoClass::Unsupported => false,
@@ -551,7 +674,10 @@ impl ComplexSelector {
         }
         let last_idx = self.parts.len() - 1;
         let is_root = ancestors.len() <= 1;
-        if !self.parts[last_idx].0.matches_node(node, siblings, elem_idx, is_root) {
+        if !self.parts[last_idx]
+            .0
+            .matches_node_with_ancestors(node, ancestors, siblings, elem_idx, is_root)
+        {
             return false;
         }
         self.match_remaining(last_idx, ancestors, siblings, elem_idx)
@@ -586,7 +712,7 @@ impl ComplexSelector {
                         .iter()
                         .position(|c| core::ptr::eq(c, parent))
                         .unwrap_or(0);
-                    if target_sel.matches_node(parent, p_siblings, p_idx, gp_ancestors.len() <= 1) {
+                    if target_sel.matches_node_with_ancestors(parent, gp_ancestors, p_siblings, p_idx, gp_ancestors.len() <= 1) {
                         return self.match_remaining(prev_idx, gp_ancestors, p_siblings, p_idx);
                     }
                 }
@@ -604,7 +730,7 @@ impl ComplexSelector {
                         .iter()
                         .position(|c| core::ptr::eq(c, anc))
                         .unwrap_or(0);
-                    if target_sel.matches_node(anc, p_siblings, p_idx, gp_ancestors.len() <= 1)
+                    if target_sel.matches_node_with_ancestors(anc, gp_ancestors, p_siblings, p_idx, gp_ancestors.len() <= 1)
                         && self.match_remaining(prev_idx, gp_ancestors, p_siblings, p_idx)
                     {
                         return true;
@@ -615,7 +741,7 @@ impl ComplexSelector {
             Combinator::AdjacentSibling => {
                 for i in (0..elem_idx).rev() {
                     if siblings[i].is_element() {
-                        if target_sel.matches_node(&siblings[i], siblings, i, ancestors.len() <= 1) {
+                        if target_sel.matches_node_with_ancestors(&siblings[i], ancestors, siblings, i, ancestors.len() <= 1) {
                             return self.match_remaining(prev_idx, ancestors, siblings, i);
                         }
                         return false;
@@ -626,7 +752,7 @@ impl ComplexSelector {
             Combinator::GeneralSibling => {
                 for i in (0..elem_idx).rev() {
                     if siblings[i].is_element()
-                        && target_sel.matches_node(&siblings[i], siblings, i, ancestors.len() <= 1)
+                        && target_sel.matches_node_with_ancestors(&siblings[i], ancestors, siblings, i, ancestors.len() <= 1)
                         && self.match_remaining(prev_idx, ancestors, siblings, i)
                     {
                         return true;
@@ -751,7 +877,7 @@ impl CssParser {
 
     fn parse_stylesheet(&mut self) -> StyleSheet {
         let mut sheet = StyleSheet::new();
-        while self.pos < self.chars.len() && sheet.rules.len() < 2500 {
+        while self.pos < self.chars.len() && sheet.rules.len() < 50_000 {
             self.consume_whitespace();
             if self.pos >= self.chars.len() {
                 break;
@@ -760,9 +886,7 @@ impl CssParser {
                 self.parse_at_rule(&mut sheet);
                 continue;
             }
-            if let Some(rule) = self.parse_rule() {
-                sheet.add_rule(rule);
-            } else {
+            if !self.parse_rule_into(&mut sheet, &[]) {
                 // Recover from unexpected token
                 self.next();
             }
@@ -818,57 +942,252 @@ impl CssParser {
     }
 
     fn eval_media_query(&self, query: &str) -> bool {
+        // Comma-separated media query list succeeds if ANY branch matches
+        for branch in query.split(',') {
+            if self.eval_media_branch(branch.trim()) {
+                return true;
+            }
+        }
+        false
+    }
+
+    fn eval_media_branch(&self, query: &str) -> bool {
         let q = query.to_lowercase();
-        if q.contains("print") && !q.contains("screen") {
+        if q.contains("print") && !q.contains("screen") && !q.contains("all") {
             return false;
         }
-        if q.contains("prefers-color-scheme: light") {
-            return false;
-        }
-        // Check min-width / max-width
-        if let Some(idx) = q.find("min-width:") {
-            let rest = &q[idx + 10..];
-            if let Some(px) = extract_first_px(rest) {
-                if self.viewport_w < px {
-                    return false;
-                }
+        if q.contains("prefers-color-scheme") {
+            let wants_dark = q.contains("prefers-color-scheme: dark") || q.contains("prefers-color-scheme:dark");
+            if wants_dark && !q.contains("light") {
+                return false;
             }
         }
-        if let Some(idx) = q.find("max-width:") {
-            let rest = &q[idx + 10..];
-            if let Some(px) = extract_first_px(rest) {
+        if q.contains("prefers-reduced-motion: reduce") || q.contains("prefers-reduced-motion:reduce") {
+            return false;
+        }
+        // Check all min-width / max-width constraints in this branch
+        let mut scan = q.as_str();
+        while let Some(idx) = scan.find("min-width") {
+            let after = scan[idx + 9..].trim_start();
+            if let Some(rest) = after.strip_prefix(':') {
+                if let Some(px) = extract_first_px(rest) {
+                    if self.viewport_w < px {
+                        return false;
+                    }
+                }
+            }
+            scan = &scan[idx + 9..];
+        }
+        let mut scan = q.as_str();
+        while let Some(idx) = scan.find("max-width") {
+            let after = scan[idx + 9..].trim_start();
+            if let Some(rest) = after.strip_prefix(':') {
+                if let Some(px) = extract_first_px(rest) {
+                    if self.viewport_w > px {
+                        return false;
+                    }
+                }
+            }
+            scan = &scan[idx + 9..];
+        }
+        let compact = q.replace(' ', "");
+        let mut s = compact.as_str();
+        while let Some(idx) = s.find("width<=") {
+            if let Some(px) = extract_first_px(&s[idx + 7..]) {
                 if self.viewport_w > px {
                     return false;
                 }
             }
+            s = &s[idx + 7..];
         }
-        if let Some(idx) = q.find("width <=") {
-            if let Some(px) = extract_first_px(&q[idx + 8..]) {
-                if self.viewport_w > px {
-                    return false;
-                }
-            }
-        } else if let Some(idx) = q.find("width <") {
-            if let Some(px) = extract_first_px(&q[idx + 7..]) {
-                if self.viewport_w >= px {
-                    return false;
-                }
-            }
-        }
-        if let Some(idx) = q.find("width >=") {
-            if let Some(px) = extract_first_px(&q[idx + 8..]) {
+        let mut s = compact.as_str();
+        while let Some(idx) = s.find("width>=") {
+            if let Some(px) = extract_first_px(&s[idx + 7..]) {
                 if self.viewport_w < px {
                     return false;
                 }
             }
-        } else if let Some(idx) = q.find("width >") {
-            if let Some(px) = extract_first_px(&q[idx + 7..]) {
-                if self.viewport_w <= px {
-                    return false;
+            s = &s[idx + 7..];
+        }
+        let mut s = compact.as_str();
+        while let Some(idx) = s.find("(width<") {
+            if !s[idx..].starts_with("(width<=") {
+                if let Some(px) = extract_first_px(&s[idx + 7..]) {
+                    if self.viewport_w >= px {
+                        return false;
+                    }
                 }
             }
+            s = &s[idx + 7..];
+        }
+        let mut s = compact.as_str();
+        while let Some(idx) = s.find("(width>") {
+            if !s[idx..].starts_with("(width>=") {
+                if let Some(px) = extract_first_px(&s[idx + 7..]) {
+                    if self.viewport_w <= px {
+                        return false;
+                    }
+                }
+            }
+            s = &s[idx + 7..];
         }
         true
+    }
+
+    fn parse_rule_into(&mut self, sheet: &mut StyleSheet, parent_selectors: &[ComplexSelector]) -> bool {
+        let mut complex_selectors = self.parse_complex_selectors();
+        if complex_selectors.is_empty() {
+            return false;
+        }
+        if !parent_selectors.is_empty() {
+            let mut combined = Vec::new();
+            for p in parent_selectors {
+                for c in &complex_selectors {
+                    let mut parts = p.parts.clone();
+                    if let Some(last) = parts.last_mut() {
+                        last.1 = Some(Combinator::Descendant);
+                    }
+                    parts.extend(c.parts.clone());
+                    combined.push(ComplexSelector { parts });
+                }
+            }
+            complex_selectors = combined;
+        }
+        self.consume_whitespace();
+        if self.peek() == Some('{') {
+            self.next();
+        } else {
+            return false;
+        }
+        let body_str = self.consume_balanced_braces();
+        let mut inner_parser = CssParser {
+            chars: body_str.chars().collect(),
+            pos: 0,
+            viewport_w: self.viewport_w,
+            viewport_h: self.viewport_h,
+        };
+        let mut declarations = Vec::new();
+        while inner_parser.pos < inner_parser.chars.len() {
+            inner_parser.consume_whitespace();
+            if inner_parser.pos >= inner_parser.chars.len() {
+                break;
+            }
+            if inner_parser.peek() == Some('@') {
+                inner_parser.next();
+                let at_name = inner_parser.parse_identifier().to_lowercase();
+                let mut prelude = String::new();
+                while let Some(c) = inner_parser.peek() {
+                    if c == '{' || c == ';' {
+                        break;
+                    }
+                    prelude.push(c);
+                    inner_parser.next();
+                }
+                if inner_parser.peek() == Some(';') {
+                    inner_parser.next();
+                } else if inner_parser.peek() == Some('{') {
+                    inner_parser.next();
+                    let sub_block = inner_parser.consume_balanced_braces();
+                    if (at_name == "media" && inner_parser.eval_media_query(&prelude))
+                        || at_name == "supports"
+                        || at_name == "layer"
+                    {
+                        let mut sub_p = CssParser::new_with_viewport(&sub_block, inner_parser.viewport_w, inner_parser.viewport_h);
+                        let sub_decls = sub_p.parse_declarations();
+                        if !sub_decls.is_empty() {
+                            let sels = complex_selectors.iter().filter_map(|cs| cs.parts.last().map(|(s, _)| s.clone())).collect();
+                            sheet.add_rule(Rule {
+                                selectors: sels,
+                                complex_selectors: complex_selectors.clone(),
+                                declarations: sub_decls,
+                            });
+                        }
+                    }
+                }
+                continue;
+            }
+
+            // Detect nested rule block (`{` appears before `;` at paren_depth 0)
+            let is_nested_rule = {
+                let mut k = inner_parser.pos;
+                let mut pdepth = 0usize;
+                let mut found_brace = false;
+                while k < inner_parser.chars.len() {
+                    let c = inner_parser.chars[k];
+                    if c == '(' {
+                        pdepth += 1;
+                    } else if c == ')' && pdepth > 0 {
+                        pdepth -= 1;
+                    } else if pdepth == 0 {
+                        if c == '{' {
+                            found_brace = true;
+                            break;
+                        }
+                        if c == ';' {
+                            break;
+                        }
+                    }
+                    k += 1;
+                }
+                found_brace
+            };
+
+            if is_nested_rule {
+                if !inner_parser.parse_rule_into(sheet, &complex_selectors) {
+                    inner_parser.next();
+                }
+                continue;
+            }
+
+            let name = inner_parser.parse_identifier();
+            if name.is_empty() {
+                inner_parser.next();
+                continue;
+            }
+            inner_parser.consume_whitespace();
+            if inner_parser.peek() == Some(':') {
+                inner_parser.next();
+            }
+            let (raw_val, important) = inner_parser.parse_raw_value_and_important();
+            let val = Self::parse_value_from_str(&raw_val);
+            let lower_name = if name.starts_with("--") {
+                name
+            } else {
+                name.to_lowercase()
+            };
+            Self::expand_shorthands(&lower_name, &raw_val, important, &mut declarations);
+            declarations.push(Declaration {
+                name: lower_name,
+                value: val,
+                important,
+            });
+            inner_parser.consume_whitespace();
+            if inner_parser.peek() == Some(';') {
+                inner_parser.next();
+            }
+        }
+
+        if !declarations.is_empty() {
+            let selectors = complex_selectors
+                .iter()
+                .filter_map(|cs| cs.parts.last().map(|(s, _)| s.clone()))
+                .collect();
+            sheet.add_rule(Rule {
+                selectors,
+                complex_selectors,
+                declarations,
+            });
+        }
+        true
+    }
+
+    fn new_with_viewport(css: &str, viewport_w: f32, viewport_h: f32) -> Self {
+        CssParser {
+            chars: css.chars().collect(),
+            pos: 0,
+            viewport_w,
+            viewport_h,
+        }
     }
 
     fn parse_rule(&mut self) -> Option<Rule> {
@@ -1019,6 +1338,10 @@ impl CssParser {
                     selector.tag_name = Some("*".to_owned());
                     has_part = true;
                 }
+                Some('&') => {
+                    self.next();
+                    has_part = true;
+                }
                 Some(c) if c.is_alphabetic() => {
                     selector.tag_name = Some(self.parse_identifier().to_lowercase());
                     has_part = true;
@@ -1099,9 +1422,30 @@ impl CssParser {
             let inner_trim = inner.trim();
             match name.as_str() {
                 "nth-child" => Some(parse_nth_child(inner_trim)),
+                "nth-last-child" => match parse_nth_child(inner_trim) {
+                    PseudoClass::NthChild(a, b) => Some(PseudoClass::NthLastChild(a, b)),
+                    other => Some(other),
+                },
+                "nth-of-type" => match parse_nth_child(inner_trim) {
+                    PseudoClass::NthChild(a, b) => Some(PseudoClass::NthOfType(a, b)),
+                    other => Some(other),
+                },
+                "is" => {
+                    let list = CssParser::parse_selector_list(inner_trim);
+                    if list.is_empty() { None } else { Some(PseudoClass::Is(list)) }
+                }
+                "where" => {
+                    let list = CssParser::parse_selector_list(inner_trim);
+                    if list.is_empty() { None } else { Some(PseudoClass::Where(list)) }
+                }
                 "not" => {
-                    let mut p = CssParser::new(inner_trim);
-                    p.parse_simple_selector().map(|s| PseudoClass::Not(Box::new(s)))
+                    let list = CssParser::parse_selector_list(inner_trim);
+                    if list.len() > 1 || list.first().map_or(false, |cs| cs.parts.len() > 1) {
+                        Some(PseudoClass::NotList(list))
+                    } else {
+                        let mut p = CssParser::new(inner_trim);
+                        p.parse_simple_selector().map(|s| PseudoClass::Not(Box::new(s)))
+                    }
                 }
                 _ => Some(PseudoClass::Unsupported),
             }
@@ -1111,11 +1455,17 @@ impl CssParser {
                 "first-child" => Some(PseudoClass::FirstChild),
                 "last-child" => Some(PseudoClass::LastChild),
                 "only-child" => Some(PseudoClass::OnlyChild),
+                "first-of-type" => Some(PseudoClass::FirstOfType),
+                "last-of-type" => Some(PseudoClass::LastOfType),
+                "only-of-type" => Some(PseudoClass::OnlyOfType),
                 "empty" => Some(PseudoClass::Empty),
                 "hover" => Some(PseudoClass::Hover),
-                "focus" => Some(PseudoClass::Focus),
+                "focus" | "focus-visible" => Some(PseudoClass::Focus),
+                "focus-within" => Some(PseudoClass::FocusWithin),
+                "placeholder-shown" => Some(PseudoClass::PlaceholderShown),
                 "active" => Some(PseudoClass::Active),
                 "link" => Some(PseudoClass::Link),
+                "any-link" => Some(PseudoClass::AnyLink),
                 "visited" => Some(PseudoClass::Visited),
                 "disabled" => Some(PseudoClass::Disabled),
                 "enabled" => Some(PseudoClass::Enabled),
@@ -1235,39 +1585,15 @@ impl CssParser {
 
     fn eval_math_func(s: &str) -> Option<Value> {
         let lower = s.trim().to_lowercase();
-        if lower.starts_with("calc(") && lower.ends_with(')') {
-            let expr = &lower[5..lower.len() - 1];
-            return eval_calc_expr(expr).map(|px| Value::Length(px, Unit::Px));
+        // Defer expressions containing `%`, `vw`, `vh`, `vmin`, `vmax` to `to_px_with_context`
+        // so `min(100%, 1280px)` or `calc(100% - 32px)` uses the real containing block width!
+        if lower.contains('%') || lower.contains("vw") || lower.contains("vh") {
+            return None;
         }
-        if (lower.starts_with("min(") || lower.starts_with("max(")) && lower.ends_with(')') {
-            let is_min = lower.starts_with("min(");
-            let inner = &lower[4..lower.len() - 1];
-            let mut best: Option<f32> = None;
-            for arg in inner.split(',') {
-                if let Some(v) = Self::try_parse_length(arg.trim()) {
-                    let px = v.to_px();
-                    best = Some(match best {
-                        Some(b) => if is_min { b.min(px) } else { b.max(px) },
-                        None => px,
-                    });
-                }
-            }
-            return best.map(|px| Value::Length(px, Unit::Px));
-        }
-        if lower.starts_with("clamp(") && lower.ends_with(')') {
-            let inner = &lower[6..lower.len() - 1];
-            let args: Vec<&str> = inner.split(',').collect();
-            if args.len() == 3 {
-                let min_v = Self::try_parse_length(args[0].trim())?.to_px();
-                let pref_v = Self::try_parse_length(args[1].trim())?.to_px();
-                let max_v = Self::try_parse_length(args[2].trim())?.to_px();
-                return Some(Value::Length(pref_v.clamp(min_v, max_v), Unit::Px));
-            }
-        }
-        None
+        eval_math_func_ctx(&lower, 16.0, 1280.0, 720.0, 0.0).map(|px| Value::Length(px, Unit::Px))
     }
 
-    fn expand_shorthands(
+    pub fn expand_shorthands(
         name: &str,
         raw_val: &str,
         important: bool,
@@ -1288,7 +1614,7 @@ impl CssParser {
             let mut parsed_color = None;
 
             for part in &parts {
-                if *part == "none" {
+                if *part == "none" || *part == "0" {
                     parsed_width = Some(Value::Length(0.0, Unit::Px));
                 } else if let Some(len) = Self::try_parse_length(part) {
                     parsed_width = Some(len);
@@ -1367,6 +1693,93 @@ impl CssParser {
                 declarations.push(Declaration { name: k_bottom, value: bottom, important });
                 declarations.push(Declaration { name: k_left, value: left, important });
             }
+        } else if name == "border-start-start-radius"
+            || name == "border-start-end-radius"
+            || name == "border-end-start-radius"
+            || name == "border-end-end-radius"
+            || name == "margin-inline-start"
+            || name == "margin-inline-end"
+            || name == "padding-inline-start"
+            || name == "padding-inline-end"
+            || name == "inset-inline-start"
+            || name == "inset-inline-end"
+            || name == "border-inline-start-width"
+            || name == "border-inline-end-width"
+            || name == "border-block-start-width"
+            || name == "border-block-end-width"
+            || name == "border-inline-start-color"
+            || name == "border-inline-end-color"
+            || name == "border-block-start-color"
+            || name == "border-block-end-color"
+            || name == "inline-size"
+            || name == "max-inline-size"
+            || name == "min-inline-size"
+            || name == "block-size"
+            || name == "max-block-size"
+            || name == "min-block-size"
+        {
+            let mapped = match name {
+                "border-start-start-radius" => "border-top-left-radius",
+                "border-start-end-radius" => "border-top-right-radius",
+                "border-end-start-radius" => "border-bottom-left-radius",
+                "border-end-end-radius" => "border-bottom-right-radius",
+                "margin-inline-start" => "margin-left",
+                "margin-inline-end" => "margin-right",
+                "padding-inline-start" => "padding-left",
+                "padding-inline-end" => "padding-right",
+                "inset-inline-start" => "left",
+                "inset-inline-end" => "right",
+                "border-inline-start-width" => "border-left-width",
+                "border-inline-end-width" => "border-right-width",
+                "border-block-start-width" => "border-top-width",
+                "border-block-end-width" => "border-bottom-width",
+                "border-inline-start-color" => "border-left-color",
+                "border-inline-end-color" => "border-right-color",
+                "border-block-start-color" => "border-top-color",
+                "border-block-end-color" => "border-bottom-color",
+                "inline-size" => "width",
+                "max-inline-size" => "max-width",
+                "min-inline-size" => "min-width",
+                "block-size" => "height",
+                "max-block-size" => "max-height",
+                "min-block-size" => "min-height",
+                _ => "",
+            };
+            declarations.push(Declaration {
+                name: mapped.to_owned(),
+                value: Self::parse_value_from_str(raw_val),
+                important,
+            });
+        } else if name == "margin-inline"
+            || name == "padding-inline"
+            || name == "inset-inline"
+            || name == "margin-block"
+            || name == "padding-block"
+            || name == "inset-block"
+        {
+            let mut lengths = Vec::new();
+            for part in &parts {
+                if *part == "auto" {
+                    lengths.push(Value::Keyword("auto".to_owned()));
+                } else if let Some(len) = Self::try_parse_length(part) {
+                    lengths.push(len);
+                }
+            }
+            if !lengths.is_empty() {
+                let first = lengths[0].clone();
+                let second = lengths.get(1).cloned().unwrap_or_else(|| first.clone());
+                let (k1, k2) = match name {
+                    "margin-inline" => ("margin-left", "margin-right"),
+                    "padding-inline" => ("padding-left", "padding-right"),
+                    "inset-inline" => ("left", "right"),
+                    "margin-block" => ("margin-top", "margin-bottom"),
+                    "padding-block" => ("padding-top", "padding-bottom"),
+                    "inset-block" => ("top", "bottom"),
+                    _ => ("", ""),
+                };
+                declarations.push(Declaration { name: k1.to_owned(), value: first, important });
+                declarations.push(Declaration { name: k2.to_owned(), value: second, important });
+            }
         } else if name == "border-radius" {
             let mut lengths = Vec::new();
             for part in &parts {
@@ -1401,12 +1814,35 @@ impl CssParser {
                 if let Some(p1) = parts.get(1) {
                     if let Ok(shrink) = p1.parse::<f32>() {
                         declarations.push(Declaration { name: "flex-shrink".to_owned(), value: Value::Number(shrink), important });
+                    } else {
+                        declarations.push(Declaration { name: "flex-basis".to_owned(), value: Self::parse_value_from_str(p1), important });
                     }
+                } else if grow > 0.0 {
+                    // CSS shorthand `flex: 1` sets `flex-basis: 0%` and `flex-shrink: 1`
+                    declarations.push(Declaration { name: "flex-shrink".to_owned(), value: Value::Number(1.0), important });
+                    declarations.push(Declaration { name: "flex-basis".to_owned(), value: Value::Length(0.0, Unit::Percent), important });
                 }
                 if let Some(p2) = parts.get(2) {
                     declarations.push(Declaration { name: "flex-basis".to_owned(), value: Self::parse_value_from_str(p2), important });
                 }
             }
+        } else if name == "flex-flow" {
+            for part in &parts {
+                let p = part.to_ascii_lowercase();
+                if matches!(p.as_str(), "row" | "row-reverse" | "column" | "column-reverse") {
+                    declarations.push(Declaration { name: "flex-direction".to_owned(), value: Value::Keyword(p), important });
+                } else if matches!(p.as_str(), "wrap" | "nowrap" | "wrap-reverse") {
+                    declarations.push(Declaration { name: "flex-wrap".to_owned(), value: Value::Keyword(p), important });
+                }
+            }
+        } else if name == "place-items" {
+            declarations.push(Declaration { name: "align-items".to_owned(), value: Value::Keyword(parts[0].to_lowercase()), important });
+            let j = parts.get(1).copied().unwrap_or(parts[0]).to_lowercase();
+            declarations.push(Declaration { name: "justify-items".to_owned(), value: Value::Keyword(j), important });
+        } else if name == "place-content" {
+            declarations.push(Declaration { name: "align-content".to_owned(), value: Value::Keyword(parts[0].to_lowercase()), important });
+            let j = parts.get(1).copied().unwrap_or(parts[0]).to_lowercase();
+            declarations.push(Declaration { name: "justify-content".to_owned(), value: Value::Keyword(j), important });
         } else if name == "gap" || name == "grid-gap" {
             if let Some(row_g) = Self::try_parse_length(parts[0]) {
                 let col_g = parts.get(1).and_then(|p| Self::try_parse_length(p)).unwrap_or_else(|| row_g.clone());
@@ -1418,11 +1854,28 @@ impl CssParser {
             declarations.push(Declaration { name: "overflow-x".to_owned(), value: v.clone(), important });
             declarations.push(Declaration { name: "overflow-y".to_owned(), value: v, important });
         } else if name == "background" {
+            let raw_l = raw_val.trim().to_ascii_lowercase();
+            if raw_l.contains("linear-gradient(") || raw_l.contains("url(") {
+                declarations.push(Declaration {
+                    name: "background-image".to_owned(),
+                    value: Value::Keyword(raw_val.trim().to_owned()),
+                    important,
+                });
+            }
+            let mut found_color = false;
             for part in &parts {
                 if let Some(col) = Color::parse(part) {
                     declarations.push(Declaration { name: "background-color".to_owned(), value: Value::ColorValue(col), important });
+                    found_color = true;
                     break;
                 }
+            }
+            if !found_color && (raw_l == "none" || raw_l == "0" || raw_l == "0 0") {
+                declarations.push(Declaration {
+                    name: "background-color".to_owned(),
+                    value: Value::ColorValue(Color::TRANSPARENT),
+                    important,
+                });
             }
         }
     }
@@ -1541,28 +1994,166 @@ fn parse_nth_child(expr: &str) -> PseudoClass {
     PseudoClass::NthChild(0, 1)
 }
 
-fn eval_calc_expr(expr: &str) -> Option<f32> {
-    // Simple additive/subtractive calc evaluator for `a + b` / `a - b`
-    let mut total = 0.0f32;
-    let mut sign = 1.0f32;
-    for token in expr.split_whitespace() {
-        if token == "+" {
-            sign = 1.0;
-        } else if token == "-" {
-            sign = -1.0;
-        } else if let Some(v) = CssParser::try_parse_length(token) {
-            total += sign * v.to_px();
-        } else {
-            return None;
+fn split_top_level_commas(s: &str) -> Vec<&str> {
+    let mut parts = Vec::new();
+    let mut depth = 0usize;
+    let mut start = 0usize;
+    for (i, ch) in s.char_indices() {
+        if ch == '(' {
+            depth += 1;
+        } else if ch == ')' && depth > 0 {
+            depth -= 1;
+        } else if ch == ',' && depth == 0 {
+            parts.push(s[start..i].trim());
+            start = i + 1;
         }
     }
-    Some(total)
+    parts.push(s[start..].trim());
+    parts
+}
+
+fn eval_math_func_ctx(s: &str, em_px: f32, vw_px: f32, vh_px: f32, percent_basis: f32) -> Option<f32> {
+    let lower = s.trim();
+    if lower.starts_with("calc(") && lower.ends_with(')') {
+        let expr = &lower[5..lower.len() - 1];
+        return eval_calc_expr_ctx(expr, em_px, vw_px, vh_px, percent_basis);
+    }
+    if (lower.starts_with("min(") || lower.starts_with("max(")) && lower.ends_with(')') {
+        let is_min = lower.starts_with("min(");
+        let inner = &lower[4..lower.len() - 1];
+        let mut best: Option<f32> = None;
+        for arg in split_top_level_commas(inner) {
+            let px = eval_calc_expr_ctx(arg, em_px, vw_px, vh_px, percent_basis)
+                .or_else(|| CssParser::try_parse_length(arg).map(|v| v.to_px_with_context(em_px, vw_px, vh_px, percent_basis)))?;
+            best = Some(match best {
+                Some(b) => if is_min { b.min(px) } else { b.max(px) },
+                None => px,
+            });
+        }
+        return best;
+    }
+    if lower.starts_with("clamp(") && lower.ends_with(')') {
+        let inner = &lower[6..lower.len() - 1];
+        let args = split_top_level_commas(inner);
+        if args.len() == 3 {
+            let eval_arg = |a: &str| {
+                eval_calc_expr_ctx(a, em_px, vw_px, vh_px, percent_basis)
+                    .or_else(|| CssParser::try_parse_length(a).map(|v| v.to_px_with_context(em_px, vw_px, vh_px, percent_basis)))
+            };
+            let min_v = eval_arg(args[0])?;
+            let pref_v = eval_arg(args[1])?;
+            let max_v = eval_arg(args[2])?;
+            return Some(pref_v.clamp(min_v, max_v));
+        }
+    }
+    None
+}
+
+fn split_calc_top_level<'a>(expr: &'a str, ops: (char, char)) -> Vec<(char, &'a str)> {
+    let mut parts = Vec::new();
+    let mut depth = 0usize;
+    let mut start = 0usize;
+    let mut pending_op = '+';
+    let bytes = expr.as_bytes();
+    let mut i = 0usize;
+    while i < bytes.len() {
+        let ch = bytes[i] as char;
+        if ch == '(' {
+            depth += 1;
+        } else if ch == ')' && depth > 0 {
+            depth -= 1;
+        } else if depth == 0 && (ch == ops.0 || ch == ops.1) && i > start {
+            // Require whitespace around + / - so hyphenated units or signs aren't split
+            let is_add_sub = ops.0 == '+' || ops.0 == '-';
+            let spaced = if is_add_sub {
+                (bytes[i - 1] as char).is_whitespace() && i + 1 < bytes.len() && (bytes[i + 1] as char).is_whitespace()
+            } else {
+                true
+            };
+            if spaced {
+                parts.push((pending_op, expr[start..i].trim()));
+                pending_op = ch;
+                start = i + 1;
+            }
+        }
+        i += 1;
+    }
+    let tail = expr[start..].trim();
+    if !tail.is_empty() {
+        parts.push((pending_op, tail));
+    }
+    parts
+}
+
+fn eval_calc_expr_ctx(expr: &str, em_px: f32, vw_px: f32, vh_px: f32, percent_basis: f32) -> Option<f32> {
+    let trimmed = expr.trim();
+    if trimmed.is_empty() {
+        return None;
+    }
+    if trimmed.starts_with('(') && trimmed.ends_with(')') {
+        let inner = &trimmed[1..trimmed.len() - 1];
+        let mut d = 0i32;
+        let mut balanced_outer = true;
+        for (i, c) in trimmed.char_indices() {
+            if c == '(' {
+                d += 1;
+            } else if c == ')' {
+                d -= 1;
+                if d == 0 && i + 1 < trimmed.len() {
+                    balanced_outer = false;
+                    break;
+                }
+            }
+        }
+        if balanced_outer {
+            return eval_calc_expr_ctx(inner, em_px, vw_px, vh_px, percent_basis);
+        }
+    }
+    if trimmed.starts_with("calc(") || trimmed.starts_with("min(") || trimmed.starts_with("max(") || trimmed.starts_with("clamp(") {
+        if let Some(v) = eval_math_func_ctx(trimmed, em_px, vw_px, vh_px, percent_basis) {
+            return Some(v);
+        }
+    }
+
+    let terms = split_calc_top_level(trimmed, ('+', '-'));
+    if terms.len() > 1 {
+        let mut total = 0.0f32;
+        for (op, term) in terms {
+            let v = eval_calc_expr_ctx(term, em_px, vw_px, vh_px, percent_basis)?;
+            if op == '-' {
+                total -= v;
+            } else {
+                total += v;
+            }
+        }
+        return Some(total);
+    }
+
+    let factors = split_calc_top_level(trimmed, ('*', '/'));
+    if factors.len() > 1 {
+        let mut acc: Option<f32> = None;
+        for (op, factor) in factors {
+            let v = eval_calc_expr_ctx(factor, em_px, vw_px, vh_px, percent_basis)?;
+            acc = Some(match acc {
+                None => v,
+                Some(prev) => if op == '*' { prev * v } else if v != 0.0 { prev / v } else { prev },
+            });
+        }
+        return acc;
+    }
+
+    eval_math_func_ctx(trimmed, em_px, vw_px, vh_px, percent_basis)
+        .or_else(|| CssParser::try_parse_length(trimmed).map(|v| v.to_px_with_context(em_px, vw_px, vh_px, percent_basis)))
+}
+
+fn eval_calc_expr(expr: &str) -> Option<f32> {
+    eval_calc_expr_ctx(expr, 16.0, 1280.0, 720.0, 0.0)
 }
 
 /// Default built-in user agent stylesheet following W3C HTML/CSS standard defaults.
 pub fn default_user_agent_stylesheet() -> StyleSheet {
     let css = "
-head, title, meta, link, style, script, template, [hidden] {
+head, title, meta, link, style, script, template, [hidden], input[type=\"hidden\"] {
     display: none;
 }
 .sr-only, .visually-hidden {
@@ -1575,6 +2166,12 @@ html, body {
     color: #111827;
     font-size: 16px;
     line-height: 1.5;
+}
+nav, header, footer, main, section, article, aside, figure, figcaption, details, summary, form {
+    display: block;
+}
+svg, img, input, button, select, textarea {
+    display: inline-block;
 }
 h1 {
     font-size: 32px;

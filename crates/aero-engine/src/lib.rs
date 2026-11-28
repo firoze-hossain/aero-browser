@@ -13,13 +13,6 @@
 
 #[cfg(not(feature = "std"))]
 extern crate alloc;
-#[cfg(not(feature = "std"))]
-use alloc::{
-    string::{String, ToString},
-    vec::Vec,
-    borrow::ToOwned,
-    format,
-};
 
 pub mod css;
 pub mod dom;
@@ -50,22 +43,31 @@ pub use layout::{build_layout_tree, Dimensions, EdgeSizes, LayoutBox, Rect};
 pub use media::{DashManifest, ImageSurface, MediaPlayer, PlaybackState};
 pub use net::{BlobStore, CookieJar, DataUri, InternalPages, ResourceCache, ResourceFetcher, Url};
 pub use reader::{ArticleContent, ReaderEngine, ReaderTheme};
-pub use render::{build_display_list, DisplayItem, DisplayList};
+pub use render::{build_display_list, build_display_list_with_images, DisplayItem, DisplayList, HitAction, HitRegion, ImageResolver};
 pub use security::{allows_mixed_content, check_cors, ContentSecurityPolicy, Origin, PermissionPolicy, ResourceKind};
 pub use shields::{ShieldConfig, ShieldEngine, ShieldStats, UrlAction};
 pub use style::{build_style_tree, Display, Overflow, Position, StyledNode};
 
-pub(crate) fn extract_embedded_styles(node: &Node, stylesheet: &mut StyleSheet) {
+pub(crate) fn extract_embedded_styles_with_viewport(
+    node: &Node,
+    stylesheet: &mut StyleSheet,
+    viewport_w: f32,
+    viewport_h: f32,
+) {
     if let Some(tag) = node.tag_name() {
         if tag.eq_ignore_ascii_case("style") {
             let css_text = node.text_content();
-            let parsed = CssParser::parse(&css_text);
+            let parsed = CssParser::parse_with_viewport(&css_text, viewport_w, viewport_h);
             stylesheet.rules.extend(parsed.rules);
         }
     }
     for child in &node.children {
-        extract_embedded_styles(child, stylesheet);
+        extract_embedded_styles_with_viewport(child, stylesheet, viewport_w, viewport_h);
     }
+}
+
+pub(crate) fn extract_embedded_styles(node: &Node, stylesheet: &mut StyleSheet) {
+    extract_embedded_styles_with_viewport(node, stylesheet, 1280.0, 720.0);
 }
 
 /// High-level convenience function to parse HTML and CSS, reflow layout,
@@ -77,12 +79,24 @@ pub fn render_html_to_surface(
     viewport_h: usize,
     scroll_y: f32,
 ) -> (f32, DisplayList) {
+    render_html_to_surface_with_images(html_src, surface, viewport_w, viewport_h, scroll_y, None)
+}
+
+/// High-level rendering entry point supporting external image resolution (`<img>`, CSS `background-image: url(...)`).
+pub fn render_html_to_surface_with_images(
+    html_src: &str,
+    surface: &mut [u32],
+    viewport_w: usize,
+    viewport_h: usize,
+    scroll_y: f32,
+    image_resolver: Option<ImageResolver<'_>>,
+) -> (f32, DisplayList) {
     // 1. Parse HTML into DOM tree
     let dom_root = HtmlParser::parse(html_src);
 
     // 2. Load default user-agent stylesheet + extract embedded <style> rules
     let mut stylesheet = css::default_user_agent_stylesheet();
-    extract_embedded_styles(&dom_root, &mut stylesheet);
+    extract_embedded_styles_with_viewport(&dom_root, &mut stylesheet, viewport_w as f32, viewport_h as f32);
 
     // 3. Resolve CSS styling cascade to build StyledNode tree
     let styled_root = build_style_tree(&dom_root, &stylesheet, None);
@@ -97,8 +111,11 @@ pub fn render_html_to_surface(
 
     let total_content_height = layout_root.dimensions.content.height.max(viewport_h as f32);
 
-    // 6. Generate Display List
-    let display_list = build_display_list(&layout_root);
+    // 6. Generate Display List (with optional external image resolver)
+    let display_list = match image_resolver {
+        Some(resolver) => build_display_list_with_images(&layout_root, resolver),
+        None => build_display_list(&layout_root),
+    };
 
     // 7. Clear surface with page background color (#0b0f19 dark mode or body bg)
     let bg_color = styled_root.background_color()
@@ -486,5 +503,64 @@ mod tests {
         assert!(texts.iter().any(|t| t.contains("Visible Header")));
         assert!(texts.iter().any(|t| t.contains("Responsive Visible")));
         assert!(texts.iter().any(|t| t.contains("Below 100px Content")));
+    }
+
+    #[test]
+    fn test_modern_css_variables_logical_grid_span_and_inline_whitespace() {
+        let html = r#"
+            <html>
+                <head>
+                    <style>
+                        :root { --space: 12px; --accent: #0969da; }
+                        @media (prefers-color-scheme: light) and (width>=1000px) {
+                            .grid { display: grid; grid-template-columns: repeat(12, 1fr); gap: calc(2 * (4px + 2px)) var(--space); }
+                            .span12 { grid-column: span 12; width: min(100%, 960px); margin-inline: auto; text-align: center; }
+                        }
+                        .wrap-contents { display: contents; }
+                        .vh { position: absolute; clip-path: inset(50%); width: 1px; height: 1px; overflow: hidden; }
+                        .abs-cover { position: absolute; inset: 0; }
+                    </style>
+                </head>
+                <body>
+                    <div class="grid">
+                        <div class="span12">
+                            <h1>Software still starts<br/>with you</h1>
+                            <p>Explore the <span>things </span><span>you love.</span></p>
+                            <div class="wrap-contents">
+                                <span style="color: var(--accent);">Flattened Content</span>
+                            </div>
+                        </div>
+                        <input type="hidden" name="secret" value="1" />
+                        <h2 class="vh">Hidden Heading</h2>
+                    </div>
+                </body>
+            </html>
+        "#;
+        let mut surface = vec![0u32; 1280 * 720];
+        let (_h, dl) = render_html_to_surface(html, &mut surface, 1280, 720, 0.0);
+        let texts: Vec<(String, f32, f32)> = dl
+            .items
+            .iter()
+            .filter_map(|item| match item {
+                render::DisplayItem::TextRun { text, x, y, .. } => Some((text.clone(), *x, *y)),
+                _ => None,
+            })
+            .collect();
+
+        // Multi-line centered <br> must stack lines vertically rather than placing them side-by-side
+        let line1 = texts.iter().find(|(t, _, _)| t.contains("Software still starts")).expect("line1 missing");
+        let line2 = texts.iter().find(|(t, _, _)| t == "with you").expect("line2 missing");
+        assert!(line2.2 > line1.2 + 10.0, "<br> must advance Y coordinates: line1={:?}, line2={:?}", line1, line2);
+        assert!(line1.1 > 200.0 && line2.1 > 200.0, "span-12 + text-align:center should center headings cleanly");
+
+        // Inter-inline boundary spaces must not be stripped, and centered inline siblings must stay adjacent
+        let exp = texts.iter().find(|(t, _, _)| t == "Explore the ").expect("Explore the missing");
+        let thg = texts.iter().find(|(t, _, _)| t == "things ").expect("things missing");
+        let ylv = texts.iter().find(|(t, _, _)| t == "you love.").expect("you love missing");
+        assert!((exp.2 - thg.2).abs() < 2.0 && (thg.2 - ylv.2).abs() < 2.0);
+        assert!(thg.1 - exp.1 < 150.0 && ylv.1 - thg.1 < 100.0, "inline siblings should not double-center: {:?} {:?} {:?}", exp, thg, ylv);
+        // Display::Contents children must remain visible; clip-path:inset(50%) must stay hidden
+        assert!(texts.iter().any(|(t, _, _)| t.contains("Flattened Content")), "texts={:?}", texts);
+        assert!(!texts.iter().any(|(t, _, _)| t.contains("Hidden Heading")));
     }
 }

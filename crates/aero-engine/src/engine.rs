@@ -34,7 +34,7 @@ use crate::layout::{build_layout_tree, Dimensions};
 use crate::media::MediaPlayer;
 use crate::net::{BlobStore, CookieJar, ResourceCache, ResourceFetcher, Url};
 use crate::reader::{ArticleContent, ReaderEngine};
-use crate::render::{build_display_list, DisplayList};
+use crate::render::{build_display_list, build_display_list_with_images, DisplayList, ImageResolver};
 use crate::security::{allows_mixed_content, ContentSecurityPolicy, Origin, PermissionPolicy, ResourceKind};
 use crate::shields::{ShieldEngine, UrlAction};
 use crate::style::build_style_tree;
@@ -278,6 +278,17 @@ impl WebPage {
         viewport_w: usize,
         viewport_h: usize,
     ) -> (f32, DisplayList) {
+        self.render_with_images(surface, viewport_w, viewport_h, None)
+    }
+
+    /// Renders the page with an optional external image resolver (`<img>`, CSS `url(...)`).
+    pub fn render_with_images(
+        &mut self,
+        surface: &mut [u32],
+        viewport_w: usize,
+        viewport_h: usize,
+        image_resolver: Option<ImageResolver<'_>>,
+    ) -> (f32, DisplayList) {
         if self.dirty_layout || self.cached_viewport != (viewport_w, viewport_h) {
             let dom_ref = self.dom.borrow();
             let styled_root = build_style_tree(&dom_ref, &self.stylesheet, None);
@@ -288,10 +299,30 @@ impl WebPage {
             layout_root.layout(viewport_dims);
 
             self.content_height = layout_root.dimensions.content.height.max(viewport_h as f32);
-            self.cached_display_list = build_display_list(&layout_root);
+            self.cached_display_list = match image_resolver {
+                Some(res) => build_display_list_with_images(&layout_root, res),
+                None => build_display_list(&layout_root),
+            };
             self.cached_bg_color = styled_root
                 .background_color()
-                .unwrap_or(Color::rgb(11, 15, 25));
+                .or_else(|| {
+                    for c in &styled_root.children {
+                        if matches!(c.node.tag_name(), Some("body") | Some("html")) {
+                            if let Some(bg) = c.background_color() {
+                                return Some(bg);
+                            }
+                        }
+                        for gc in &c.children {
+                            if gc.node.tag_name() == Some("body") {
+                                if let Some(bg) = gc.background_color() {
+                                    return Some(bg);
+                                }
+                            }
+                        }
+                    }
+                    None
+                })
+                .unwrap_or(Color::WHITE);
             self.cached_viewport = (viewport_w, viewport_h);
             self.dirty_layout = false;
             self.metrics.reflow_count += 1;

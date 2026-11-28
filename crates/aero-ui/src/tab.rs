@@ -137,6 +137,90 @@ impl Tab {
     }
 
     #[cfg(feature = "std")]
+    fn image_cache() -> &'static std::sync::Mutex<std::collections::HashMap<String, Option<aero_engine::media::ImageSurface>>> {
+        static CACHE: std::sync::OnceLock<std::sync::Mutex<std::collections::HashMap<String, Option<aero_engine::media::ImageSurface>>>> =
+            std::sync::OnceLock::new();
+        CACHE.get_or_init(|| std::sync::Mutex::new(std::collections::HashMap::new()))
+    }
+
+    /// Resolves a cached (or live-fetched) external image URL into an `ImageSurface`.
+    #[cfg(feature = "std")]
+    pub fn resolve_cached_image(src: &str) -> Option<aero_engine::media::ImageSurface> {
+        let key = src.trim();
+        if key.is_empty() || key.starts_with("data:") {
+            return None;
+        }
+        if let Ok(guard) = Self::image_cache().lock() {
+            if let Some(cached) = guard.get(key) {
+                return cached.clone();
+            }
+        }
+        None
+    }
+
+    #[cfg(feature = "std")]
+    fn find_attr_value<'a>(tag_slice: &'a str, tag_lower: &str, attr_name: &str) -> Option<&'a str> {
+        let mut search = 0usize;
+        while let Some(pos) = tag_lower[search..].find(attr_name) {
+            let abs = search + pos;
+            let prev = if abs > 0 { tag_lower.as_bytes()[abs - 1] } else { b' ' };
+            if prev.is_ascii_whitespace() || prev == b'<' {
+                let after = &tag_slice[abs + attr_name.len()..];
+                let quote = after.chars().next().unwrap_or('"');
+                let val = if quote == '"' || quote == '\'' {
+                    after[1..].split(quote).next().unwrap_or("")
+                } else {
+                    after.split_whitespace().next().unwrap_or("")
+                };
+                return Some(val);
+            }
+            search = abs + attr_name.len();
+        }
+        None
+    }
+
+    #[cfg(feature = "std")]
+    fn rewrite_css_urls(base_css_url: &str, css: &str) -> String {
+        let mut out = String::with_capacity(css.len());
+        let lower = css.to_ascii_lowercase();
+        let mut pos = 0usize;
+        while let Some(rel) = lower[pos..].find("url(") {
+            let start = pos + rel;
+            out.push_str(&css[pos..start + 4]);
+            let after = &css[start + 4..];
+            if let Some(end_rel) = after.find(')') {
+                let raw_inner = after[..end_rel].trim();
+                let quote = if raw_inner.starts_with('"') && raw_inner.ends_with('"') && raw_inner.len() >= 2 {
+                    "\""
+                } else if raw_inner.starts_with('\'') && raw_inner.ends_with('\'') && raw_inner.len() >= 2 {
+                    "'"
+                } else {
+                    ""
+                };
+                let unquoted = raw_inner.trim_matches(|c| c == '"' || c == '\'').trim();
+                if !unquoted.is_empty() && !unquoted.starts_with("data:") && !unquoted.starts_with('#') {
+                    let abs = Self::resolve_web_url(base_css_url, unquoted);
+                    out.push_str(quote);
+                    out.push_str(&abs);
+                    out.push_str(quote);
+                } else {
+                    out.push_str(raw_inner);
+                }
+                out.push(')');
+                pos = start + 4 + end_rel + 1;
+            } else {
+                out.push_str(after);
+                pos = css.len();
+                break;
+            }
+        }
+        if pos < css.len() {
+            out.push_str(&css[pos..]);
+        }
+        out
+    }
+
+    #[cfg(feature = "std")]
     fn resolve_web_url(base: &str, rel: &str) -> String {
         let r = rel.trim();
         if r.starts_with("http://") || r.starts_with("https://") || r.starts_with("data:") {
@@ -179,38 +263,16 @@ impl Tab {
             let tag_end = tag_start + tag_end_rel + 1;
             let tag_slice = &html[tag_start..tag_end];
             let tag_lower = &lower[tag_start..tag_end];
+            let is_print_only = (tag_lower.contains("media=\"print\"") || tag_lower.contains("media='print'"))
+                && !tag_lower.contains("onload");
             if tag_lower.contains("stylesheet")
-                && !tag_lower.contains("media=\"print\"")
-                && !tag_lower.contains("media='print'")
+                && !is_print_only
                 && !tag_lower.contains("media=\"not all\"")
             {
-                if let Some(href_pos) = tag_lower.find("href=") {
-                    let after = &tag_slice[href_pos + 5..];
-                    let quote = after.chars().next().unwrap_or('"');
-                    let url_raw = if quote == '"' || quote == '\'' {
-                        after[1..].split(quote).next().unwrap_or("")
-                    } else {
-                        after.split_whitespace().next().unwrap_or("")
-                    };
+                if let Some(url_raw) = Self::find_attr_value(tag_slice, tag_lower, "href=") {
                     if url_raw.starts_with("data:text/css") {
                         if let Some((_, payload)) = url_raw.split_once(',') {
-                            let mut decoded = Vec::with_capacity(payload.len());
-                            let bytes = payload.as_bytes();
-                            let mut bi = 0;
-                            while bi < bytes.len() {
-                                if bytes[bi] == b'%' && bi + 2 < bytes.len() {
-                                    if let (Some(h), Some(l)) = (
-                                        (bytes[bi + 1] as char).to_digit(16),
-                                        (bytes[bi + 2] as char).to_digit(16),
-                                    ) {
-                                        decoded.push(((h << 4) | l) as u8);
-                                        bi += 3;
-                                        continue;
-                                    }
-                                }
-                                decoded.push(bytes[bi]);
-                                bi += 1;
-                            }
+                            let decoded = aero_engine::net::percent_decode(payload);
                             if let Ok(s) = String::from_utf8(decoded) {
                                 inline_data_css.push_str(&s);
                                 inline_data_css.push('\n');
@@ -219,25 +281,27 @@ impl Tab {
                     } else if !url_raw.is_empty() {
                         let abs = Self::resolve_web_url(base_url, url_raw);
                         let abs_l = abs.to_ascii_lowercase();
-                        // Skip redundant/alternate theme variants and variable-only primitives
+                        // Skip only alternate accessibility / dark themes (keep primitives & all main/light sheets!)
                         if !abs_l.contains("high_contrast")
                             && !abs_l.contains("colorblind")
                             && !abs_l.contains("tritanopia")
-                            && !abs_l.contains("primitives")
+                            && !abs_l.contains("dark_dimmed")
                             && !abs_l.contains("/dark-")
                         {
-                            let priority = if abs_l.contains("primer")
+                            let priority = if abs_l.contains("primitives") {
+                                0
+                            } else if abs_l.contains("/light-") {
+                                1
+                            } else if abs_l.contains("primer")
                                 || abs_l.contains("global")
                                 || abs_l.contains("site")
                                 || abs_l.contains("styles-")
                                 || abs_l.contains("main")
                                 || abs_l.contains("app")
                             {
-                                0
-                            } else if abs_l.contains("/light-") {
-                                1
-                            } else {
                                 2
+                            } else {
+                                3
                             };
                             if !candidates.iter().any(|(_, u)| u == &abs) {
                                 candidates.push((priority, abs));
@@ -249,7 +313,7 @@ impl Tab {
             pos = tag_end;
         }
         candidates.sort_by_key(|(p, _)| *p);
-        candidates.truncate(4);
+        candidates.truncate(64);
 
         let fetched_css: Vec<String> = std::thread::scope(|s| {
             let handles: Vec<_> = candidates
@@ -261,7 +325,7 @@ impl Tab {
                             return Some(c);
                         }
                         if let Ok(r) = minreq::get(&abs)
-                            .with_timeout(2)
+                            .with_timeout(4)
                             .with_max_redirects(4)
                             .with_header("User-Agent", "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36")
                             .with_header("Accept", "text/css,*/*;q=0.1")
@@ -269,8 +333,8 @@ impl Tab {
                         {
                             if r.status_code >= 200 && r.status_code < 400 {
                                 if let Ok(txt) = r.as_str() {
-                                    let owned = if txt.len() > 220_000 {
-                                        let mut end = 220_000;
+                                    let owned = if txt.len() > 1_500_000 {
+                                        let mut end = 1_500_000;
                                         while end > 0 && !txt.is_char_boundary(end) {
                                             end -= 1;
                                         }
@@ -283,10 +347,11 @@ impl Tab {
                                     } else {
                                         txt.to_owned()
                                     };
+                                    let rewritten = Self::rewrite_css_urls(&abs, &owned);
                                     if let Ok(mut m) = Self::css_cache().lock() {
-                                        m.insert(abs, owned.clone());
+                                        m.insert(abs, rewritten.clone());
                                     }
-                                    return Some(owned);
+                                    return Some(rewritten);
                                 }
                             }
                         }
@@ -299,7 +364,7 @@ impl Tab {
 
         let mut combined_css = inline_data_css;
         for css in fetched_css {
-            if combined_css.len() >= 245_760 {
+            if combined_css.len() >= 6_000_000 {
                 break;
             }
             combined_css.push_str(&css);
@@ -319,8 +384,12 @@ impl Tab {
             out = out
                 .replace("src=\"//", &format!("src=\"{}//", proto))
                 .replace("href=\"//", &format!("href=\"{}//", proto))
+                .replace("src='//", &format!("src='{}//", proto))
+                .replace("href='//", &format!("href='{}//", proto))
                 .replace("src=\"/", &format!("src=\"{}/", origin))
-                .replace("href=\"/", &format!("href=\"{}/", origin));
+                .replace("href=\"/", &format!("href=\"{}/", origin))
+                .replace("src='/", &format!("src='{}/", origin))
+                .replace("href='/", &format!("href='{}/", origin));
         }
 
         if !combined_css.is_empty() {
@@ -331,7 +400,100 @@ impl Tab {
                 out = format!("{}{}", style_block, out);
             }
         }
+        Self::prefetch_page_images(base_url, &out);
         out
+    }
+
+    #[cfg(feature = "std")]
+    fn prefetch_page_images(base_url: &str, html: &str) {
+        let mut urls: Vec<String> = Vec::new();
+        let lower = html.to_ascii_lowercase();
+        let mut pos = 0usize;
+        while let Some(rel) = lower[pos..].find("<img") {
+            let start = pos + rel;
+            let Some(end_rel) = lower[start..].find('>') else { break; };
+            let end = start + end_rel + 1;
+            let slice = &html[start..end];
+            let lslice = &lower[start..end];
+            if let Some(src) = Self::find_attr_value(slice, lslice, "src=")
+                .or_else(|| {
+                    Self::find_attr_value(slice, lslice, "srcset=")
+                        .and_then(|ss| ss.split(',').next())
+                        .and_then(|first| first.split_whitespace().next())
+                })
+            {
+                if !src.is_empty() && !src.starts_with("data:") {
+                    let abs = Self::resolve_web_url(base_url, src);
+                    if !urls.contains(&abs) {
+                        urls.push(abs);
+                    }
+                }
+            }
+            pos = end;
+            if urls.len() >= 48 {
+                break;
+            }
+        }
+
+        // Also scan CSS url(...) image assets
+        let mut cpos = 0usize;
+        while urls.len() < 48 {
+            let Some(rel) = lower[cpos..].find("url(") else { break; };
+            let start = cpos + rel + 4;
+            let Some(end_rel) = html[start..].find(')') else { break; };
+            let raw = html[start..start + end_rel]
+                .trim()
+                .trim_matches(|c| c == '"' || c == '\'');
+            let rl = raw.to_ascii_lowercase();
+            if (rl.starts_with("http://") || rl.starts_with("https://"))
+                && !rl.ends_with(".woff2")
+                && !rl.ends_with(".woff")
+                && !rl.ends_with(".ttf")
+                && !rl.ends_with(".eot")
+                && !rl.ends_with(".css")
+                && !rl.ends_with(".js")
+            {
+                if !urls.iter().any(|u| u == raw) {
+                    urls.push(raw.to_owned());
+                }
+            }
+            cpos = start + end_rel + 1;
+        }
+
+        let missing: Vec<String> = {
+            let Ok(guard) = Self::image_cache().lock() else { return; };
+            urls.into_iter().filter(|u| !guard.contains_key(u)).collect()
+        };
+        if missing.is_empty() {
+            return;
+        }
+
+        std::thread::scope(|s| {
+            let handles: Vec<_> = missing
+                .into_iter()
+                .map(|img_url| {
+                    s.spawn(move || {
+                        let decoded = minreq::get(&img_url)
+                            .with_timeout(3)
+                            .with_max_redirects(4)
+                            .with_header("User-Agent", "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36")
+                            .with_header("Accept", "image/png,image/jpeg,image/webp,image/gif,image/svg+xml,*/*;q=0.8")
+                            .send()
+                            .ok()
+                            .filter(|r| r.status_code >= 200 && r.status_code < 400)
+                            .and_then(|r| aero_engine::media::ImageSurface::decode_auto(r.as_bytes()));
+                        (img_url, decoded)
+                    })
+                })
+                .collect();
+            if let Ok(mut guard) = Self::image_cache().lock() {
+                for h in handles {
+                    if let Ok((u, surf)) = h.join() {
+                        guard.insert(u, surf);
+                    }
+                }
+            }
+        });
     }
 
     #[cfg(feature = "std")]

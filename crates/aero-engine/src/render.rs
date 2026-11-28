@@ -16,9 +16,13 @@ use alloc::{
 };
 
 use crate::css::{Color, Value};
-use crate::font::{blend_pixel, render_text};
+use crate::font::{blend_pixel, render_text, render_text_clipped};
 use crate::layout::{BoxType, LayoutBox, Rect};
+use crate::media::ImageSurface;
 use crate::style::StyledNode;
+
+/// Callback type for resolving external image URLs (`http://`, `https://`, etc.) during display list construction.
+pub type ImageResolver<'a> = &'a dyn Fn(&str) -> Option<ImageSurface>;
 
 #[inline(always)]
 fn round_i32(v: f32) -> i32 {
@@ -82,19 +86,48 @@ pub enum DisplayItem {
     PopClip,
 }
 
+/// Interactive hit target recorded during display list construction.
+#[derive(Debug, Clone, PartialEq)]
+pub enum HitAction {
+    Link(String),
+    Input { name: String, input_type: String, value: String },
+    SubmitButton { form_action: Option<String> },
+}
+
+/// Interactive bounding box in document coordinates.
+#[derive(Debug, Clone)]
+pub struct HitRegion {
+    pub rect: Rect,
+    pub action: HitAction,
+}
+
 /// Ordered list of display commands for a page frame.
 #[derive(Debug, Clone, Default)]
 pub struct DisplayList {
     pub items: Vec<DisplayItem>,
+    pub hit_regions: Vec<HitRegion>,
 }
 
 impl DisplayList {
     pub fn new() -> Self {
-        DisplayList { items: Vec::new() }
+        DisplayList {
+            items: Vec::new(),
+            hit_regions: Vec::new(),
+        }
     }
 
     pub fn push(&mut self, item: DisplayItem) {
         self.items.push(item);
+    }
+
+    /// Finds the topmost interactive hit action at document coordinate `(x, y_doc)`.
+    pub fn hit_test_action(&self, x: f32, y_doc: f32) -> Option<&HitAction> {
+        for hr in self.hit_regions.iter().rev() {
+            if hr.rect.contains(x, y_doc) {
+                return Some(&hr.action);
+            }
+        }
+        None
     }
 
     /// Rasterizes all display items into the target 32-bit XRGB pixel surface with viewport culling.
@@ -143,10 +176,16 @@ impl DisplayList {
                     let ry = round_i32(rect.y - scroll_y);
                     let rw = round_i32(rect.width).max(0);
                     let rh = round_i32(rect.height).max(0);
-                    img.blit_scaled(surface, surface_w, surface_h, rx, ry, rw, rh);
+                    if let Some((cx0, cy0, cx1, cy1)) = active_clip {
+                        if rx + rw > cx0 && rx < cx1 && ry + rh > cy0 && ry < cy1 {
+                            img.blit_scaled(surface, surface_w, surface_h, rx, ry, rw, rh);
+                        }
+                    } else {
+                        img.blit_scaled(surface, surface_w, surface_h, rx, ry, rw, rh);
+                    }
                 }
                 DisplayItem::SolidColor { rect, color } => {
-                    let rx = round_i32(rect.x).max(0);
+                    let rx = round_i32(rect.x);
                     let ry = round_i32(rect.y - scroll_y);
                     let rw = round_i32(rect.width).max(0);
                     let rh = round_i32(rect.height).max(0);
@@ -154,12 +193,12 @@ impl DisplayList {
                     fill_rect(surface, surface_w, surface_h, rx, ry, rw, rh, *color);
                 }
                 DisplayItem::RoundedRect { rect, color, tl, tr, br, bl } => {
-                    let rx = round_i32(rect.x).max(0);
+                    let rx = round_i32(rect.x);
                     let ry = round_i32(rect.y - scroll_y);
                     let rw = round_i32(rect.width).max(0);
                     let rh = round_i32(rect.height).max(0);
 
-                    fill_rounded_rect(
+                    fill_rounded_rect_clipped(
                         surface,
                         surface_w,
                         surface_h,
@@ -172,16 +211,17 @@ impl DisplayList {
                         *br as i32,
                         *bl as i32,
                         *color,
+                        active_clip,
                     );
                 }
                 DisplayItem::Border { rect, color, top, right, bottom, left, tl, tr, br, bl } => {
-                    let rx = round_i32(rect.x).max(0);
+                    let rx = round_i32(rect.x);
                     let ry = round_i32(rect.y - scroll_y);
                     let rw = round_i32(rect.width).max(0);
                     let rh = round_i32(rect.height).max(0);
 
                     if *tl > 0.0 || *tr > 0.0 || *br > 0.0 || *bl > 0.0 {
-                        draw_rounded_border(
+                        draw_rounded_border_clipped(
                             surface,
                             surface_w,
                             surface_h,
@@ -198,19 +238,24 @@ impl DisplayList {
                             *br as i32,
                             *bl as i32,
                             *color,
+                            active_clip,
                         );
                     } else {
                         if *top > 0.0 {
-                            fill_rect(surface, surface_w, surface_h, rx, ry, rw, *top as i32, *color);
+                            let (ax, ay, aw, ah) = apply_clip(rx, ry, rw, *top as i32, active_clip);
+                            fill_rect(surface, surface_w, surface_h, ax, ay, aw, ah, *color);
                         }
                         if *bottom > 0.0 {
-                            fill_rect(surface, surface_w, surface_h, rx, ry + rh - (*bottom as i32), rw, *bottom as i32, *color);
+                            let (ax, ay, aw, ah) = apply_clip(rx, ry + rh - (*bottom as i32), rw, *bottom as i32, active_clip);
+                            fill_rect(surface, surface_w, surface_h, ax, ay, aw, ah, *color);
                         }
                         if *left > 0.0 {
-                            fill_rect(surface, surface_w, surface_h, rx, ry, *left as i32, rh, *color);
+                            let (ax, ay, aw, ah) = apply_clip(rx, ry, *left as i32, rh, active_clip);
+                            fill_rect(surface, surface_w, surface_h, ax, ay, aw, ah, *color);
                         }
                         if *right > 0.0 {
-                            fill_rect(surface, surface_w, surface_h, rx + rw - (*right as i32), ry, *right as i32, rh, *color);
+                            let (ax, ay, aw, ah) = apply_clip(rx + rw - (*right as i32), ry, *right as i32, rh, active_clip);
+                            fill_rect(surface, surface_w, surface_h, ax, ay, aw, ah, *color);
                         }
                     }
                 }
@@ -218,15 +263,15 @@ impl DisplayList {
                     let px = round_i32(*x);
                     let py = round_i32(*y - scroll_y);
 
-                    render_text(surface, surface_w, surface_h, px, py, text, *color, *font_size, *bold);
+                    render_text_clipped(surface, surface_w, surface_h, px, py, text, *color, *font_size, *bold, active_clip);
                 }
                 DisplayItem::LinearGradient { rect, top_color, bottom_color } => {
-                    let rx = round_i32(rect.x).max(0);
+                    let rx = round_i32(rect.x);
                     let ry = round_i32(rect.y - scroll_y);
                     let rw = round_i32(rect.width).max(0);
                     let rh = round_i32(rect.height).max(0);
-
-                    fill_gradient(surface, surface_w, surface_h, rx, ry, rw, rh, *top_color, *bottom_color);
+                    let (ax, ay, aw, ah) = apply_clip(rx, ry, rw, rh, active_clip);
+                    fill_gradient(surface, surface_w, surface_h, ax, ay, aw, ah, *top_color, *bottom_color);
                 }
             }
         }
@@ -236,14 +281,97 @@ impl DisplayList {
 /// Generates a display list from the computed layout box tree.
 pub fn build_display_list(layout_root: &LayoutBox) -> DisplayList {
     let mut list = DisplayList::new();
-    render_layout_box(&mut list, layout_root);
+    render_layout_box(&mut list, layout_root, None);
     list
 }
 
-fn render_layout_box(list: &mut DisplayList, layout_box: &LayoutBox) {
+/// Generates a display list with an external image resolver for `<img src="https://...">` and CSS `url(...)`.
+pub fn build_display_list_with_images(
+    layout_root: &LayoutBox,
+    image_resolver: ImageResolver<'_>,
+) -> DisplayList {
+    let mut list = DisplayList::new();
+    render_layout_box(&mut list, layout_root, Some(image_resolver));
+    list
+}
+
+fn render_layout_box(
+    list: &mut DisplayList,
+    layout_box: &LayoutBox,
+    image_resolver: Option<ImageResolver<'_>>,
+) {
     let styled = layout_box.get_styled_node();
-    if styled.map_or(false, |s| s.visibility_hidden() || s.opacity() <= 0.0) {
+    if styled.map_or(false, |s| {
+        if s.visibility_hidden() {
+            return true;
+        }
+        if let Some(Value::Keyword(cp)) = s.value("clip-path") {
+            let cpl = cp.to_ascii_lowercase();
+            if cpl.contains("inset(50%") || cpl.contains("rect(0") {
+                return true;
+            }
+        }
+        if let Some(Value::Keyword(cl)) = s.value("clip") {
+            if cl.replace(' ', "").to_ascii_lowercase().contains("rect(0") {
+                return true;
+            }
+        }
+        if matches!(s.position(), crate::style::Position::Absolute | crate::style::Position::Fixed)
+            && matches!(s.overflow(), crate::style::Overflow::Hidden)
+            && s.value("width").map_or(false, |v| v.to_px() <= 1.5)
+            && s.value("height").map_or(false, |v| v.to_px() <= 1.5)
+        {
+            return true;
+        }
+        if s.opacity() <= 0.0 {
+            let is_inline_ssr_reveal = !matches!(s.position(), crate::style::Position::Absolute | crate::style::Position::Fixed)
+                && s.node.element_data().and_then(|e| e.get_attr("style")).map_or(false, |st| st.contains("opacity"));
+            return !is_inline_ssr_reveal;
+        }
+        false
+    }) {
         return;
+    }
+
+    // Record interactive hit region for links, inputs, textareas, and buttons
+    if let Some(s) = styled {
+        if let Some(elem) = s.node.element_data() {
+            let bbox = layout_box.dimensions.border_box();
+            if bbox.width > 0.0 && bbox.height > 0.0 {
+                if elem.tag_name == "a" {
+                    if let Some(href) = elem.href() {
+                        if !href.is_empty() && href != "#" {
+                            list.hit_regions.push(HitRegion {
+                                rect: bbox,
+                                action: HitAction::Link(href.to_owned()),
+                            });
+                        }
+                    }
+                } else if elem.tag_name == "input" || elem.tag_name == "textarea" {
+                    let itype = elem.get_attr("type").unwrap_or("text").to_ascii_lowercase();
+                    if matches!(itype.as_str(), "submit" | "button") {
+                        list.hit_regions.push(HitRegion {
+                            rect: bbox,
+                            action: HitAction::SubmitButton { form_action: None },
+                        });
+                    } else if itype != "hidden" {
+                        list.hit_regions.push(HitRegion {
+                            rect: bbox,
+                            action: HitAction::Input {
+                                name: elem.get_attr("name").or_else(|| elem.id()).unwrap_or("").to_owned(),
+                                input_type: itype,
+                                value: elem.get_attr("value").unwrap_or("").to_owned(),
+                            },
+                        });
+                    }
+                } else if elem.tag_name == "button" {
+                    list.hit_regions.push(HitRegion {
+                        rect: bbox,
+                        action: HitAction::SubmitButton { form_action: None },
+                    });
+                }
+            }
+        }
     }
 
     let clips = styled.map_or(false, |s| {
@@ -253,7 +381,7 @@ fn render_layout_box(list: &mut DisplayList, layout_box: &LayoutBox) {
         )
     });
 
-    render_background(list, layout_box);
+    render_background(list, layout_box, image_resolver);
     render_borders(list, layout_box);
 
     if clips {
@@ -262,7 +390,7 @@ fn render_layout_box(list: &mut DisplayList, layout_box: &LayoutBox) {
         });
     }
 
-    render_content(list, layout_box);
+    render_content(list, layout_box, image_resolver);
 
     // Sort children by CSS z-index for proper stacking order
     if layout_box.children.len() > 1 {
@@ -274,11 +402,11 @@ fn render_layout_box(list: &mut DisplayList, layout_box: &LayoutBox) {
                 .unwrap_or(0)
         });
         for idx in indices {
-            render_layout_box(list, &layout_box.children[idx]);
+            render_layout_box(list, &layout_box.children[idx], image_resolver);
         }
     } else {
         for child in &layout_box.children {
-            render_layout_box(list, child);
+            render_layout_box(list, child, image_resolver);
         }
     }
 
@@ -287,40 +415,150 @@ fn render_layout_box(list: &mut DisplayList, layout_box: &LayoutBox) {
     }
 }
 
-fn render_background(list: &mut DisplayList, layout_box: &LayoutBox) {
+fn render_background(
+    list: &mut DisplayList,
+    layout_box: &LayoutBox,
+    image_resolver: Option<ImageResolver<'_>>,
+) {
     if let Some(styled) = layout_box.get_styled_node() {
-        if let Some(bg_color) = styled.background_color() {
-            if bg_color.a == 0 {
-                return;
-            }
-            let base_radius = styled
-                .value("border-radius")
-                .map(|v| v.to_px())
-                .unwrap_or(0.0);
+        let border_box = layout_box.dimensions.border_box();
+        let base_radius = styled
+            .value("border-radius")
+            .map(|v| v.to_px())
+            .unwrap_or(0.0);
 
-            let tl = styled.value("border-top-left-radius").map(|v| v.to_px()).unwrap_or(base_radius);
-            let tr = styled.value("border-top-right-radius").map(|v| v.to_px()).unwrap_or(base_radius);
-            let br = styled.value("border-bottom-right-radius").map(|v| v.to_px()).unwrap_or(base_radius);
-            let bl = styled.value("border-bottom-left-radius").map(|v| v.to_px()).unwrap_or(base_radius);
+        let tl = styled.value("border-top-left-radius").map(|v| v.to_px()).unwrap_or(base_radius);
+        let tr = styled.value("border-top-right-radius").map(|v| v.to_px()).unwrap_or(base_radius);
+        let br = styled.value("border-bottom-right-radius").map(|v| v.to_px()).unwrap_or(base_radius);
+        let bl = styled.value("border-bottom-left-radius").map(|v| v.to_px()).unwrap_or(base_radius);
 
-            let border_box = layout_box.dimensions.border_box();
-            if tl > 0.0 || tr > 0.0 || br > 0.0 || bl > 0.0 {
+        // Subtle drop shadow when box-shadow is present and non-none
+        if let Some(Value::Keyword(bs)) = styled.value("box-shadow") {
+            let bsl = bs.trim().to_ascii_lowercase();
+            if bsl != "none" && !bsl.is_empty() && border_box.width > 4.0 && border_box.height > 4.0 {
+                let sh_rect = Rect::new(border_box.x + 1.0, border_box.y + 3.0, border_box.width, border_box.height);
                 list.push(DisplayItem::RoundedRect {
-                    rect: border_box,
-                    color: bg_color,
+                    rect: sh_rect,
+                    color: Color::rgba(15, 23, 42, 24),
                     tl,
                     tr,
                     br,
                     bl,
                 });
-            } else {
-                list.push(DisplayItem::SolidColor {
+            }
+        }
+
+        if let Some(bg_color) = styled.background_color() {
+            if bg_color.a > 0 {
+                if tl > 0.0 || tr > 0.0 || br > 0.0 || bl > 0.0 {
+                    list.push(DisplayItem::RoundedRect {
+                        rect: border_box,
+                        color: bg_color,
+                        tl,
+                        tr,
+                        br,
+                        bl,
+                    });
+                } else {
+                    list.push(DisplayItem::SolidColor {
+                        rect: border_box,
+                        color: bg_color,
+                    });
+                }
+            }
+        }
+
+        // Background image: linear-gradient(...) or url(...)
+        if let Some(Value::Keyword(bg_img)) = styled.value("background-image") {
+            let lower = bg_img.to_ascii_lowercase();
+            if let Some((top_c, bot_c)) = parse_linear_gradient(&lower) {
+                list.push(DisplayItem::LinearGradient {
                     rect: border_box,
-                    color: bg_color,
+                    top_color: top_c,
+                    bottom_color: bot_c,
                 });
+            } else if let Some(url_str) = extract_css_url(bg_img) {
+                if let Some(img) = resolve_image_source(url_str, image_resolver) {
+                    list.push(DisplayItem::Image {
+                        rect: border_box,
+                        surface: img,
+                    });
+                }
             }
         }
     }
+}
+
+fn extract_css_url(val: &str) -> Option<&str> {
+    let idx = val.to_ascii_lowercase().find("url(")?;
+    let rest = &val[idx + 4..];
+    let end = rest.find(')')?;
+    let inner = rest[..end].trim();
+    Some(inner.trim_matches(|c| c == '"' || c == '\''))
+}
+
+fn parse_linear_gradient(val: &str) -> Option<(Color, Color)> {
+    let idx = val.find("linear-gradient(")?;
+    let rest = &val[idx + 16..];
+    let mut depth = 1usize;
+    let mut end = rest.len();
+    for (i, ch) in rest.char_indices() {
+        if ch == '(' {
+            depth += 1;
+        } else if ch == ')' {
+            depth -= 1;
+            if depth == 0 {
+                end = i;
+                break;
+            }
+        }
+    }
+    let inner = &rest[..end];
+    let mut colors = Vec::new();
+    let mut cur = String::new();
+    let mut pdepth = 0usize;
+    for ch in inner.chars() {
+        if ch == '(' {
+            pdepth += 1;
+            cur.push(ch);
+        } else if ch == ')' && pdepth > 0 {
+            pdepth -= 1;
+            cur.push(ch);
+        } else if ch == ',' && pdepth == 0 {
+            if let Some(c) = parse_gradient_stop_color(cur.trim()) {
+                colors.push(c);
+            }
+            cur.clear();
+        } else {
+            cur.push(ch);
+        }
+    }
+    if let Some(c) = parse_gradient_stop_color(cur.trim()) {
+        colors.push(c);
+    }
+    if colors.len() >= 2 {
+        Some((colors[0], *colors.last().unwrap()))
+    } else {
+        None
+    }
+}
+
+fn parse_gradient_stop_color(stop: &str) -> Option<Color> {
+    if let Some(c) = Color::parse(stop) {
+        return Some(c);
+    }
+    let first_tok = stop.split_whitespace().next()?;
+    Color::parse(first_tok)
+}
+
+fn resolve_image_source(src: &str, image_resolver: Option<ImageResolver<'_>>) -> Option<ImageSurface> {
+    if let Some(data_uri) = crate::net::DataUri::parse(src) {
+        return ImageSurface::decode_auto(&data_uri.data);
+    }
+    if let Some(resolver) = image_resolver {
+        return resolver(src);
+    }
+    None
 }
 
 fn render_borders(list: &mut DisplayList, layout_box: &LayoutBox) {
@@ -362,7 +600,11 @@ fn render_borders(list: &mut DisplayList, layout_box: &LayoutBox) {
     }
 }
 
-fn render_content(list: &mut DisplayList, layout_box: &LayoutBox) {
+fn render_content(
+    list: &mut DisplayList,
+    layout_box: &LayoutBox,
+    image_resolver: Option<ImageResolver<'_>>,
+) {
     if let Some(styled) = layout_box.get_styled_node() {
         let color = styled.color();
         let font_size = styled
@@ -371,50 +613,73 @@ fn render_content(list: &mut DisplayList, layout_box: &LayoutBox) {
             .unwrap_or(16.0);
         let bold = styled
             .value("font-weight")
-            .map_or(false, |v| v == &Value::Keyword("bold".to_owned()));
+            .map_or(false, |v| match v {
+                Value::Keyword(k) => matches!(k.to_ascii_lowercase().as_str(), "bold" | "bolder"),
+                Value::Number(n) => *n >= 600.0,
+                _ => false,
+            });
 
         // If this node has direct text content
-        if let crate::dom::NodeType::Text(ref text) = styled.node.node_type {
-            let trimmed = text.trim();
-            if !trimmed.is_empty() {
-                let is_center = styled.lookup("text-align", "left") == crate::css::Value::Keyword("center".to_owned());
-                let avail_w = layout_box.dimensions.content.width.max(40.0);
-                let lines = crate::font::wrap_text(trimmed, font_size, avail_w);
-                let (_, line_h) = crate::font::font_cell_size(font_size);
+        if let crate::dom::NodeType::Text(ref raw_text) = styled.node.node_type {
+            if raw_text.trim().is_empty() {
+                return;
+            }
+            let transformed;
+            let text: &str = match styled.value("text-transform") {
+                Some(Value::Keyword(t)) if t.eq_ignore_ascii_case("uppercase") => {
+                    transformed = raw_text.to_uppercase();
+                    &transformed
+                }
+                Some(Value::Keyword(t)) if t.eq_ignore_ascii_case("lowercase") => {
+                    transformed = raw_text.to_lowercase();
+                    &transformed
+                }
+                _ => raw_text.as_str(),
+            };
+            let is_center = styled.lookup("text-align", "left") == crate::css::Value::Keyword("center".to_owned());
+            let nowrap = matches!(styled.value("white-space"), Some(Value::Keyword(k)) if k.eq_ignore_ascii_case("nowrap"));
+            let avail_w = (layout_box.dimensions.content.width + 1.5).max(40.0);
+            let lines = if nowrap {
+                let mut v = Vec::new();
+                v.push(text.to_owned());
+                v
+            } else {
+                crate::font::wrap_text_styled(text, font_size, avail_w, bold)
+            };
+            let (_, line_h) = crate::font::font_cell_size(font_size);
 
-                for (line_idx, line) in lines.iter().enumerate() {
-                    let line_w = crate::font::measure_text(line, font_size).0;
-                    let text_x = if is_center {
-                        layout_box.dimensions.content.x + (layout_box.dimensions.content.width - line_w).max(0.0) / 2.0
-                    } else {
-                        layout_box.dimensions.content.x
-                    };
-                    let text_y = layout_box.dimensions.content.y + (line_idx as f32 * line_h);
+            for (line_idx, line) in lines.iter().enumerate() {
+                let line_w = crate::font::measure_text_styled(line, font_size, bold).0;
+                let text_x = if is_center {
+                    layout_box.dimensions.content.x + (layout_box.dimensions.content.width - line_w).max(0.0) / 2.0
+                } else {
+                    layout_box.dimensions.content.x
+                };
+                let text_y = layout_box.dimensions.content.y + (line_idx as f32 * line_h);
 
-                    list.push(DisplayItem::TextRun {
-                        text: line.clone(),
-                        x: text_x,
-                        y: text_y,
-                        color,
-                        font_size,
-                        bold,
-                    });
+                list.push(DisplayItem::TextRun {
+                    text: line.clone(),
+                    x: text_x,
+                    y: text_y,
+                    color,
+                    font_size,
+                    bold,
+                });
 
-                    // Render underline / line-through text decoration
-                    if let Some(Value::Keyword(deco)) = styled.value("text-decoration") {
-                        if deco.contains("underline") {
-                            let (_, lh) = crate::font::font_cell_size(font_size);
-                            list.push(DisplayItem::SolidColor {
-                                rect: Rect::new(text_x, text_y + lh - 2.0, line_w, 1.0),
-                                color,
-                            });
-                        } else if deco.contains("line-through") {
-                            let (_, lh) = crate::font::font_cell_size(font_size);
-                            list.push(DisplayItem::SolidColor {
-                                rect: Rect::new(text_x, text_y + lh * 0.5, line_w, 1.0),
-                                color,
-                            });
-                        }
+                // Render underline / line-through text decoration
+                if let Some(Value::Keyword(deco)) = styled.value("text-decoration") {
+                    if deco.contains("underline") {
+                        let (_, lh) = crate::font::font_cell_size(font_size);
+                        list.push(DisplayItem::SolidColor {
+                            rect: Rect::new(text_x, text_y + lh - 2.0, line_w, 1.0),
+                            color,
+                        });
+                    } else if deco.contains("line-through") {
+                        let (_, lh) = crate::font::font_cell_size(font_size);
+                        list.push(DisplayItem::SolidColor {
+                            rect: Rect::new(text_x, text_y + lh * 0.5, line_w, 1.0),
+                            color,
+                        });
                     }
                 }
             }
@@ -429,52 +694,90 @@ fn render_content(list: &mut DisplayList, layout_box: &LayoutBox) {
                     ),
                     color: Color::BORDER_COLOR,
                 });
-            } else if tag == "button" {
+            } else if tag == "button" && layout_box.children.is_empty() {
                 let btn_text = styled.node.text_content();
                 if !btn_text.trim().is_empty() {
                     list.push(DisplayItem::TextRun {
                         text: btn_text.trim().to_owned(),
                         x: layout_box.dimensions.content.x + 8.0,
                         y: layout_box.dimensions.content.y + 8.0,
-                        color: Color::WHITE,
-                        font_size: 14.0,
+                        color,
+                        font_size,
                         bold: true,
                     });
                 }
             } else if tag == "input" || tag == "textarea" {
                 if let Some(elem) = styled.node.element_data() {
-                    let val = elem
-                        .get_attr("value")
-                        .or_else(|| elem.get_attr("placeholder"))
-                        .unwrap_or("");
-                    if !val.is_empty() {
-                        let text_col = if elem.has_attr("value") {
-                            color
+                    let input_type = elem.get_attr("type").unwrap_or("text").to_ascii_lowercase();
+                    if input_type == "hidden" {
+                        return;
+                    }
+                    if input_type == "checkbox" || input_type == "radio" {
+                        if elem.has_attr("checked") {
+                            let bx = layout_box.dimensions.content;
+                            list.push(DisplayItem::SolidColor {
+                                rect: Rect::new(bx.x + 3.0, bx.y + 3.0, (bx.width - 6.0).max(4.0), (bx.height - 6.0).max(4.0)),
+                                color: Color::CHROME_BLUE,
+                            });
+                        }
+                        return;
+                    }
+                    let raw_val = elem.get_attr("value");
+                    let is_submit = matches!(input_type.as_str(), "submit" | "button" | "reset");
+                    let display_val = if input_type == "password" {
+                        if let Some(v) = raw_val {
+                            if !v.is_empty() {
+                                "•".repeat(v.chars().count())
+                            } else {
+                                elem.get_attr("placeholder").unwrap_or("").to_owned()
+                            }
                         } else {
-                            Color::TEXT_MUTED
+                            elem.get_attr("placeholder").unwrap_or("").to_owned()
+                        }
+                    } else {
+                        raw_val
+                            .filter(|v| !v.is_empty())
+                            .or_else(|| elem.get_attr("placeholder"))
+                            .unwrap_or(if is_submit { "Submit" } else { "" })
+                            .to_owned()
+                    };
+                    if !display_val.is_empty() {
+                        let has_val = raw_val.map_or(false, |v| !v.is_empty());
+                        let text_col = if has_val || is_submit { color } else { Color::TEXT_MUTED };
+                        let (tw, th) = crate::font::measure_text(&display_val, font_size);
+                        let tx = if is_submit {
+                            layout_box.dimensions.content.x + (layout_box.dimensions.content.width - tw).max(0.0) * 0.5
+                        } else {
+                            layout_box.dimensions.content.x + 4.0
                         };
+                        let ty = layout_box.dimensions.content.y + (layout_box.dimensions.content.height - th).max(0.0) * 0.5;
                         list.push(DisplayItem::TextRun {
-                            text: val.to_owned(),
-                            x: layout_box.dimensions.content.x + 4.0,
-                            y: layout_box.dimensions.content.y + 2.0,
+                            text: display_val,
+                            x: tx,
+                            y: ty,
                             color: text_col,
-                            font_size: 14.0,
-                            bold: false,
+                            font_size,
+                            bold: is_submit || bold,
                         });
                     }
                 }
             } else if tag == "svg" {
-                let w = (layout_box.dimensions.content.width as usize).max(16);
-                let h = (layout_box.dimensions.content.height as usize).max(16);
-                let svg_surf = crate::media::ImageSurface::render_svg_node(styled.node, w, h);
+                let w = (layout_box.dimensions.content.width as usize).max(12);
+                let h = (layout_box.dimensions.content.height as usize).max(12);
+                let svg_surf = crate::media::ImageSurface::render_svg_node_with_color(styled.node, w, h, color);
                 list.push(DisplayItem::Image {
                     rect: layout_box.dimensions.content,
                     surface: svg_surf,
                 });
             } else if tag == "img" {
-                if let Some(src) = styled.node.element_data().and_then(|e| e.src()) {
-                    if let Some(data_uri) = crate::net::DataUri::parse(src) {
-                        if let Some(img) = crate::media::ImageSurface::decode_auto(&data_uri.data) {
+                if let Some(elem) = styled.node.element_data() {
+                    let src_opt = elem.src().or_else(|| {
+                        elem.get_attr("srcset")
+                            .and_then(|ss| ss.split(',').next())
+                            .and_then(|first| first.split_whitespace().next())
+                    });
+                    if let Some(src) = src_opt {
+                        if let Some(img) = resolve_image_source(src, image_resolver) {
                             list.push(DisplayItem::Image {
                                 rect: layout_box.dimensions.content,
                                 surface: img,
@@ -572,7 +875,7 @@ fn is_inside_rounded_corners(cx: i32, cy: i32, w: i32, h: i32, tl: i32, tr: i32,
     }
 }
 
-fn fill_rounded_rect(
+fn fill_rounded_rect_clipped(
     surface: &mut [u32],
     sw: usize,
     sh: usize,
@@ -585,12 +888,14 @@ fn fill_rounded_rect(
     br: i32,
     bl: i32,
     color: Color,
+    clip: Option<(i32, i32, i32, i32)>,
 ) {
     if w <= 0 || h <= 0 || color.a == 0 {
         return;
     }
     if tl <= 0 && tr <= 0 && br <= 0 && bl <= 0 {
-        fill_rect(surface, sw, sh, x, y, w, h, color);
+        let (ax, ay, aw, ah) = apply_clip(x, y, w, h, clip);
+        fill_rect(surface, sw, sh, ax, ay, aw, ah, color);
         return;
     }
 
@@ -600,15 +905,21 @@ fn fill_rounded_rect(
     let br = br.min(max_r).max(0);
     let bl = bl.min(max_r).max(0);
 
+    let (cx0, cy0, cx1, cy1) = clip.unwrap_or((0, 0, sw as i32, sh as i32));
+    let x0 = cx0.max(0);
+    let y0 = cy0.max(0);
+    let x1 = cx1.min(sw as i32);
+    let y1 = cy1.min(sh as i32);
+
     for cy in 0..h {
         let py = y + cy;
-        if py < 0 || py >= sh as i32 {
+        if py < y0 || py >= y1 {
             continue;
         }
 
         for cx in 0..w {
             let px = x + cx;
-            if px < 0 || px >= sw as i32 {
+            if px < x0 || px >= x1 {
                 continue;
             }
 
@@ -620,7 +931,7 @@ fn fill_rounded_rect(
     }
 }
 
-fn draw_rounded_border(
+fn draw_rounded_border_clipped(
     surface: &mut [u32],
     sw: usize,
     sh: usize,
@@ -637,6 +948,7 @@ fn draw_rounded_border(
     br: i32,
     bl: i32,
     color: Color,
+    clip: Option<(i32, i32, i32, i32)>,
 ) {
     if w <= 0 || h <= 0 {
         return;
@@ -659,16 +971,20 @@ fn draw_rounded_border(
     let br_in = (br_out - b_bottom.max(b_right)).max(0);
     let bl_in = (bl_out - b_bottom.max(b_left)).max(0);
 
-    let xrgb = color.to_xrgb();
+    let (cx0, cy0, cx1, cy1) = clip.unwrap_or((0, 0, sw as i32, sh as i32));
+    let x0 = cx0.max(0);
+    let y0 = cy0.max(0);
+    let x1 = cx1.min(sw as i32);
+    let y1 = cy1.min(sh as i32);
 
     for cy in 0..h {
         let py = y + cy;
-        if py < 0 || py >= sh as i32 {
+        if py < y0 || py >= y1 {
             continue;
         }
         for cx in 0..w {
             let px = x + cx;
-            if px < 0 || px >= sw as i32 {
+            if px < x0 || px >= x1 {
                 continue;
             }
 
@@ -685,7 +1001,8 @@ fn draw_rounded_border(
                 && is_inside_rounded_corners(cx - b_left, cy - b_top, inner_w, inner_h, tl_in, tr_in, br_in, bl_in);
 
             if !in_inner {
-                surface[py as usize * sw + px as usize] = xrgb;
+                let idx = py as usize * sw + px as usize;
+                surface[idx] = blend_xrgb(surface[idx], color);
             }
         }
     }

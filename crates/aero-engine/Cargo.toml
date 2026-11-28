@@ -9,6 +9,9 @@ repository = "https://github.com/firoze-hossain/aero-browser"
 
 [features]
 default = ["std"]
-std = []
+std = ["dep:ab_glyph", "dep:tiny-skia", "dep:image"]
 
 [dependencies]
+ab_glyph = { version = "0.2", optional = true }
+tiny-skia = { version = "0.11", optional = true }
+image = { version = "0.25", default-features = false, features = ["png", "jpeg", "webp", "gif", "bmp", "ico"], optional = true }

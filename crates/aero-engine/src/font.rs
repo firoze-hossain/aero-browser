@@ -223,6 +223,16 @@ pub static FONT_8X16: [[u8; 16]; 95] = [
 
 /// Measures the rendered width and height of a string given a target font size.
 pub fn measure_text(text: &str, font_size: f32) -> (f32, f32) {
+    measure_text_styled(text, font_size, false)
+}
+
+/// Measures the rendered width and height of a string with bold awareness.
+pub fn measure_text_styled(text: &str, font_size: f32, bold: bool) -> (f32, f32) {
+    #[cfg(feature = "std")]
+    if let Some((w, h)) = ttf::measure_text_ttf(text, font_size, bold) {
+        return (w, h);
+    }
+    let _ = bold;
     let char_count = text.chars().count() as f32;
     if font_size <= 11.0 {
         (char_count * 8.0, 8.0)
@@ -235,6 +245,10 @@ pub fn measure_text(text: &str, font_size: f32) -> (f32, f32) {
 
 /// Returns `(char_width, line_height)` in pixels for a given font size.
 pub fn font_cell_size(font_size: f32) -> (f32, f32) {
+    #[cfg(feature = "std")]
+    if let Some((w, h)) = ttf::cell_size_ttf(font_size) {
+        return (w, h);
+    }
     if font_size <= 11.0 {
         (8.0, 12.0)
     } else if font_size >= 24.0 {
@@ -246,9 +260,19 @@ pub fn font_cell_size(font_size: f32) -> (f32, f32) {
 
 /// Word-wraps `text` into lines that fit within `max_width` pixels.
 pub fn wrap_text(text: &str, font_size: f32, max_width: f32) -> Vec<String> {
+    wrap_text_styled(text, font_size, max_width, false)
+}
+
+/// Word-wraps `text` into lines using bold/regular metrics.
+pub fn wrap_text_styled(text: &str, font_size: f32, max_width: f32, bold: bool) -> Vec<String> {
     if max_width <= 0.0 {
         return vec![text.to_owned()];
     }
+    #[cfg(feature = "std")]
+    if let Some(lines) = ttf::wrap_text_ttf(text, font_size, max_width, bold) {
+        return lines;
+    }
+    let _ = bold;
     let (char_w, _) = font_cell_size(font_size);
     let max_chars = ((max_width / char_w) as usize).max(1);
     let mut lines = Vec::new();
@@ -290,11 +314,16 @@ pub fn wrap_text(text: &str, font_size: f32, max_width: f32) -> Vec<String> {
 
 /// Measures wrapped text bounding box `(max_line_width, total_height)`.
 pub fn measure_text_wrapped(text: &str, font_size: f32, max_width: f32) -> (f32, f32) {
-    let lines = wrap_text(text, font_size, max_width);
-    let (char_w, line_h) = font_cell_size(font_size);
+    measure_text_wrapped_styled(text, font_size, max_width, false)
+}
+
+/// Measures wrapped text bounding box with bold awareness.
+pub fn measure_text_wrapped_styled(text: &str, font_size: f32, max_width: f32, bold: bool) -> (f32, f32) {
+    let lines = wrap_text_styled(text, font_size, max_width, bold);
+    let (_, line_h) = font_cell_size(font_size);
     let max_w = lines
         .iter()
-        .map(|l| l.chars().count() as f32 * char_w)
+        .map(|l| measure_text_styled(l, font_size, bold).0)
         .fold(0.0f32, f32::max);
     let total_h = (lines.len() as f32) * line_h;
     (max_w, total_h)
@@ -494,6 +523,27 @@ pub fn render_text(
     font_size: f32,
     bold: bool,
 ) {
+    render_text_clipped(surface, surface_w, surface_h, x, y, text, color, font_size, bold, None);
+}
+
+/// Renders text onto a 32-bit pixel surface respecting an optional clip rectangle `(x0, y0, x1, y1)`.
+pub fn render_text_clipped(
+    surface: &mut [u32],
+    surface_w: usize,
+    surface_h: usize,
+    x: i32,
+    y: i32,
+    text: &str,
+    color: Color,
+    font_size: f32,
+    bold: bool,
+    clip: Option<(i32, i32, i32, i32)>,
+) {
+    #[cfg(feature = "std")]
+    if ttf::render_text_ttf(surface, surface_w, surface_h, x, y, text, color, font_size, bold, clip) {
+        return;
+    }
+
     let char_w = if font_size <= 11.0 {
         8
     } else if font_size >= 24.0 {
@@ -502,12 +552,302 @@ pub fn render_text(
         8
     };
 
+    let (cx0, cy0, cx1, cy1) = clip.unwrap_or((0, 0, surface_w as i32, surface_h as i32));
     let mut cur_x = x;
     for c in text.chars() {
-        if cur_x + char_w > surface_w as i32 {
+        if cur_x + char_w > cx1 {
             break;
         }
-        render_char(surface, surface_w, surface_h, cur_x, y, c, color, font_size, bold);
+        if cur_x + char_w > cx0 && y + 32 > cy0 && y < cy1 {
+            render_char(surface, surface_w, surface_h, cur_x, y, c, color, font_size, bold);
+        }
         cur_x += char_w;
+    }
+}
+
+#[cfg(feature = "std")]
+mod ttf {
+    use super::{blend_pixel, Color};
+    use ab_glyph::{Font, FontArc, PxScale, ScaleFont};
+    use std::collections::HashMap;
+    use std::sync::{Mutex, OnceLock};
+
+    struct GlyphBitmap {
+        w: usize,
+        h: usize,
+        left: i32,
+        top: i32,
+        advance: f32,
+        alpha: Vec<u8>,
+    }
+
+    struct FontEngine {
+        regular: Vec<FontArc>,
+        bold: Vec<FontArc>,
+        cache: Mutex<HashMap<(usize, u16, u16), GlyphBitmap>>,
+    }
+
+    fn load_first_available(paths: &[&str]) -> Vec<FontArc> {
+        let mut out = Vec::new();
+        for p in paths {
+            if let Ok(bytes) = std::fs::read(p) {
+                if let Ok(font) = FontArc::try_from_vec(bytes) {
+                    out.push(font);
+                }
+            }
+        }
+        out
+    }
+
+    fn engine() -> Option<&'static FontEngine> {
+        static ENGINE: OnceLock<Option<FontEngine>> = OnceLock::new();
+        ENGINE
+            .get_or_init(|| {
+                let regular = load_first_available(&[
+                    "/usr/share/fonts/truetype/noto/NotoSans-Regular.ttf",
+                    "/usr/share/fonts/truetype/ubuntu/Ubuntu-R.ttf",
+                    "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
+                    "/usr/share/fonts/truetype/liberation/LiberationSans-Regular.ttf",
+                    "/usr/share/fonts/truetype/noto/NotoSansBengali-Regular.ttf",
+                    "/usr/share/fonts/truetype/noto/NotoSansArabic-Regular.ttf",
+                    "/usr/share/fonts/truetype/noto/NotoSansDevanagari-Regular.ttf",
+                    "/usr/share/fonts/truetype/noto/NotoSansSymbols2-Regular.ttf",
+                    "/usr/share/fonts/truetype/noto/NotoSansSymbols-Regular.ttf",
+                    "/usr/share/fonts/truetype/noto/NotoSansMath-Regular.ttf",
+                    "/usr/share/fonts/truetype/droid/DroidSansFallbackFull.ttf",
+                    "/System/Library/Fonts/Helvetica.ttc",
+                    "/Library/Fonts/Arial.ttf",
+                    "C:\\Windows\\Fonts\\segoeui.ttf",
+                    "C:\\Windows\\Fonts\\arial.ttf",
+                ]);
+                if regular.is_empty() {
+                    return None;
+                }
+                let mut bold = load_first_available(&[
+                    "/usr/share/fonts/truetype/noto/NotoSans-Bold.ttf",
+                    "/usr/share/fonts/truetype/ubuntu/Ubuntu-B.ttf",
+                    "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf",
+                    "/usr/share/fonts/truetype/liberation/LiberationSans-Bold.ttf",
+                    "/usr/share/fonts/truetype/noto/NotoSansBengali-Bold.ttf",
+                    "/usr/share/fonts/truetype/noto/NotoSansArabic-Bold.ttf",
+                    "/usr/share/fonts/truetype/noto/NotoSansDevanagari-Bold.ttf",
+                ]);
+                if bold.is_empty() {
+                    bold = regular.clone();
+                }
+                Some(FontEngine {
+                    regular,
+                    bold,
+                    cache: Mutex::new(HashMap::new()),
+                })
+            })
+            .as_ref()
+    }
+
+    fn pick_font<'a>(eng: &'a FontEngine, ch: char, bold: bool) -> (usize, &'a FontArc, ab_glyph::GlyphId) {
+        let list = if bold { &eng.bold } else { &eng.regular };
+        let base_idx = if bold { 1000 } else { 0 };
+        for (i, f) in list.iter().enumerate() {
+            let gid = f.glyph_id(ch);
+            if gid.0 != 0 {
+                return (base_idx + i, f, gid);
+            }
+        }
+        // Fallback into regular list if bold lacked script glyph (e.g. Symbols/CJK)
+        if bold {
+            for (i, f) in eng.regular.iter().enumerate() {
+                let gid = f.glyph_id(ch);
+                if gid.0 != 0 {
+                    return (i, f, gid);
+                }
+            }
+        }
+        let fallback_f = &eng.regular[0];
+        (0, fallback_f, fallback_f.glyph_id(ch))
+    }
+
+    fn effective_px(font_size: f32) -> f32 {
+        (font_size * 1.15).clamp(9.0, 96.0)
+    }
+
+    pub fn cell_size_ttf(font_size: f32) -> Option<(f32, f32)> {
+        let eng = engine()?;
+        let px = effective_px(font_size);
+        let scaled = eng.regular[0].as_scaled(PxScale::from(px));
+        let line_h = (scaled.ascent() - scaled.descent() + scaled.line_gap()).max(font_size * 1.25);
+        let char_w = scaled.h_advance(eng.regular[0].glyph_id('M')).max(font_size * 0.55);
+        Some((char_w, line_h))
+    }
+
+    pub fn measure_text_ttf(text: &str, font_size: f32, bold: bool) -> Option<(f32, f32)> {
+        let eng = engine()?;
+        let px = effective_px(font_size);
+        let scale = PxScale::from(px);
+        let mut width = 0.0f32;
+        for ch in text.chars() {
+            if ch == '\n' || ch == '\r' {
+                continue;
+            }
+            let (_, font, gid) = pick_font(eng, ch, bold);
+            width += font.as_scaled(scale).h_advance(gid);
+        }
+        let scaled0 = eng.regular[0].as_scaled(scale);
+        let line_h = (scaled0.ascent() - scaled0.descent() + scaled0.line_gap()).max(font_size * 1.25);
+        Some((width, line_h))
+    }
+
+    pub fn wrap_text_ttf(text: &str, font_size: f32, max_width: f32, bold: bool) -> Option<Vec<String>> {
+        let eng = engine()?;
+        let px = effective_px(font_size);
+        let scale = PxScale::from(px);
+        let space_w = eng.regular[0].as_scaled(scale).h_advance(eng.regular[0].glyph_id(' '));
+        let mut lines = Vec::new();
+
+        for raw_line in text.split('\n') {
+            let leading_space = raw_line.starts_with(char::is_whitespace);
+            let trailing_space = raw_line.ends_with(char::is_whitespace);
+            let words: Vec<&str> = raw_line.split_whitespace().collect();
+            if words.is_empty() {
+                if !raw_line.is_empty() {
+                    lines.push(" ".to_owned());
+                } else {
+                    lines.push(String::new());
+                }
+                continue;
+            }
+            let mut current = String::new();
+            let mut cur_w = 0.0f32;
+            if leading_space {
+                current.push(' ');
+                cur_w += space_w;
+            }
+            for (wi, word) in words.iter().enumerate() {
+                let word_w = measure_text_ttf(word, font_size, bold).map(|x| x.0).unwrap_or(0.0);
+                let need_space = wi > 0 && !current.ends_with(' ');
+                let add_w = if need_space { space_w + word_w } else { word_w };
+                if !current.trim().is_empty() && cur_w + add_w > max_width {
+                    lines.push(current);
+                    current = (*word).to_owned();
+                    cur_w = word_w;
+                } else {
+                    if need_space {
+                        current.push(' ');
+                    }
+                    current.push_str(word);
+                    cur_w += add_w;
+                }
+            }
+            if trailing_space && !current.ends_with(' ') {
+                current.push(' ');
+            }
+            lines.push(current);
+        }
+        Some(lines)
+    }
+
+    pub fn render_text_ttf(
+        surface: &mut [u32],
+        surface_w: usize,
+        surface_h: usize,
+        x: i32,
+        y: i32,
+        text: &str,
+        color: Color,
+        font_size: f32,
+        bold: bool,
+        clip: Option<(i32, i32, i32, i32)>,
+    ) -> bool {
+        let Some(eng) = engine() else {
+            return false;
+        };
+        let px = effective_px(font_size);
+        let scale = PxScale::from(px);
+        let size_key = (px * 10.0) as u16;
+        let ascent = eng.regular[0].as_scaled(scale).ascent();
+        let baseline_y = y as f32 + ascent;
+        let (cx0, cy0, cx1, cy1) = clip.unwrap_or((0, 0, surface_w as i32, surface_h as i32));
+        let x0_clip = cx0.max(0);
+        let y0_clip = cy0.max(0);
+        let x1_clip = cx1.min(surface_w as i32);
+        let y1_clip = cy1.min(surface_h as i32);
+
+        let mut pen_x = x as f32;
+        for ch in text.chars() {
+            if ch == '\n' || ch == '\r' {
+                continue;
+            }
+            if pen_x >= x1_clip as f32 {
+                break;
+            }
+            let (font_idx, font, gid) = pick_font(eng, ch, bold);
+            let key = (font_idx, gid.0, size_key);
+            let mut guard = match eng.cache.lock() {
+                Ok(g) => g,
+                Err(_) => return false,
+            };
+            let entry = guard.entry(key).or_insert_with(|| {
+                let scaled = font.as_scaled(scale);
+                let advance = scaled.h_advance(gid);
+                let glyph = gid.with_scale_and_position(scale, ab_glyph::point(0.0, 0.0));
+                if let Some(outlined) = font.outline_glyph(glyph) {
+                    let bb = outlined.px_bounds();
+                    let w = (bb.max.x - bb.min.x).ceil().max(0.0) as usize;
+                    let h = (bb.max.y - bb.min.y).ceil().max(0.0) as usize;
+                    let mut alpha = vec![0u8; w * h];
+                    outlined.draw(|gx, gy, cov| {
+                        let ix = gx as usize;
+                        let iy = gy as usize;
+                        if ix < w && iy < h {
+                            alpha[iy * w + ix] = (cov.clamp(0.0, 1.0) * 255.0) as u8;
+                        }
+                    });
+                    GlyphBitmap {
+                        w,
+                        h,
+                        left: bb.min.x.round() as i32,
+                        top: bb.min.y.round() as i32,
+                        advance,
+                        alpha,
+                    }
+                } else {
+                    GlyphBitmap {
+                        w: 0,
+                        h: 0,
+                        left: 0,
+                        top: 0,
+                        advance,
+                        alpha: Vec::new(),
+                    }
+                }
+            });
+
+            let gx0 = pen_x.round() as i32 + entry.left;
+            let gy0 = baseline_y.round() as i32 + entry.top;
+            let gw = entry.w as i32;
+            let gh = entry.h as i32;
+            if gx0 + gw > x0_clip && gx0 < x1_clip && gy0 + gh > y0_clip && gy0 < y1_clip {
+                for row in 0..entry.h {
+                    let py = gy0 + row as i32;
+                    if py < y0_clip || py >= y1_clip {
+                        continue;
+                    }
+                    let surf_row = py as usize * surface_w;
+                    let bmp_row = row * entry.w;
+                    for col in 0..entry.w {
+                        let px_i = gx0 + col as i32;
+                        if px_i < x0_clip || px_i >= x1_clip {
+                            continue;
+                        }
+                        let a = entry.alpha[bmp_row + col];
+                        if a > 0 {
+                            let idx = surf_row + px_i as usize;
+                            surface[idx] = blend_pixel(surface[idx], color, a);
+                        }
+                    }
+                }
+            }
+            pen_x += entry.advance;
+        }
+        true
     }
 }

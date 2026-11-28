@@ -13,11 +13,12 @@ use alloc::{
     borrow::ToOwned,
     collections::BTreeMap,
     format,
+    rc::Rc,
     string::{String, ToString},
     vec::Vec,
 };
 #[cfg(feature = "std")]
-use std::collections::BTreeMap;
+use std::{collections::BTreeMap, rc::Rc};
 
 use crate::css::{Color, CssParser, Declaration, Rule, Specificity, StyleSheet, Value};
 use crate::dom::{ElementData, Node, NodeType};
@@ -35,6 +36,7 @@ pub enum Display {
     Table,
     TableRow,
     TableCell,
+    Contents,
     None,
 }
 
@@ -62,6 +64,7 @@ pub enum Overflow {
 pub struct StyledNode<'a> {
     pub node: &'a Node,
     pub specified_values: Vec<(String, Value)>,
+    pub custom_props: Rc<BTreeMap<String, String>>,
     pub children: Vec<StyledNode<'a>>,
 }
 
@@ -76,6 +79,16 @@ impl<'a> StyledNode<'a> {
     }
 
     pub fn display(&self) -> Display {
+        if self.node.tag_name().map_or(false, |t| t.eq_ignore_ascii_case("input")) {
+            if self
+                .node
+                .element_data()
+                .and_then(|e| e.get_attr("type"))
+                .map_or(false, |t| t.eq_ignore_ascii_case("hidden"))
+            {
+                return Display::None;
+            }
+        }
         match self.value("display") {
             Some(Value::Keyword(k)) => match k.to_lowercase().as_str() {
                 "block" => Display::Block,
@@ -87,6 +100,7 @@ impl<'a> StyledNode<'a> {
                 "table" => Display::Table,
                 "table-row" => Display::TableRow,
                 "table-cell" => Display::TableCell,
+                "contents" => Display::Contents,
                 "none" => Display::None,
                 _ => Display::Inline,
             },
@@ -289,7 +303,7 @@ fn build_style_tree_inner<'a>(
         }
     }
 
-    // Inherit standard inheritable properties (only copy `--*` custom properties when needed)
+    // Inherit standard inheritable properties
     if let Some(parent) = parent_style {
         const INHERITED: &[&str] = &[
             "color",
@@ -300,6 +314,7 @@ fn build_style_tree_inner<'a>(
             "line-height",
             "text-align",
             "text-decoration",
+            "text-transform",
             "letter-spacing",
             "white-space",
             "visibility",
@@ -311,17 +326,36 @@ fn build_style_tree_inner<'a>(
         }
     }
 
-    // Resolve `var(--name, fallback)` and `inherit` / `currentColor` without cloning all `--*` vars
+    // Inherit ALL CSS custom properties (`--*`) across the entire ancestor chain via copy-on-write Rc
+    let has_local_vars = specified_values.iter().any(|(k, _)| k.starts_with("--"));
+    let custom_props = if has_local_vars {
+        let mut map = parent_style
+            .map(|p| (*p.custom_props).clone())
+            .unwrap_or_default();
+        for (k, v) in &specified_values {
+            if k.starts_with("--") {
+                map.insert(k.clone(), value_to_css_string(v));
+            }
+        }
+        Rc::new(map)
+    } else if let Some(parent) = parent_style {
+        parent.custom_props.clone()
+    } else {
+        Rc::new(BTreeMap::new())
+    };
+
+    // Resolve `var(--name, fallback)`, `inherit`, and `currentColor`
     let has_var_or_kw = specified_values.iter().any(|(_, v)| {
         matches!(v, Value::Keyword(kw) if kw.contains("var(") || kw.eq_ignore_ascii_case("inherit") || kw.eq_ignore_ascii_case("currentcolor"))
     });
     if has_var_or_kw {
-        resolve_variables_and_keywords(&mut specified_values, parent_style);
+        resolve_variables_and_keywords(&mut specified_values, &custom_props, parent_style);
     }
 
     let mut current_styled = StyledNode {
         node,
         specified_values,
+        custom_props,
         children: Vec::new(),
     };
 
@@ -359,17 +393,39 @@ fn inherit_property(values: &mut Vec<(String, Value)>, parent: &StyledNode, name
     }
 }
 
-fn resolve_variables_and_keywords(values: &mut Vec<(String, Value)>, parent_style: Option<&StyledNode>) {
-    let mut parent_vars: Vec<(String, Value)> = Vec::new();
-    if let Some(parent) = parent_style {
-        for (k, v) in &parent.specified_values {
-            if k.starts_with("--") {
-                parent_vars.push((k.clone(), v.clone()));
+fn value_to_css_string(val: &Value) -> String {
+    match val {
+        Value::Keyword(s) | Value::Text(s) => s.clone(),
+        Value::Number(n) => format!("{}", n),
+        Value::Length(n, u) => match u {
+            crate::css::Unit::Px => format!("{}px", n),
+            crate::css::Unit::Percent => format!("{}%", n),
+            crate::css::Unit::Rem => format!("{}rem", n),
+            crate::css::Unit::Em => format!("{}em", n),
+            _ => format!("{}px", val.to_px()),
+        },
+        Value::ColorValue(c) => {
+            if c.a == 255 {
+                format!("rgb({},{},{})", c.r, c.g, c.b)
+            } else {
+                format!("rgba({},{},{},{})", c.r, c.g, c.b, c.a as f32 / 255.0)
             }
         }
     }
-    let snapshot = values.clone();
+}
+
+fn resolve_variables_and_keywords(
+    values: &mut Vec<(String, Value)>,
+    custom_props: &BTreeMap<String, String>,
+    parent_style: Option<&StyledNode>,
+) {
+    let color_val = values
+        .iter()
+        .find(|(sk, _)| sk == "color")
+        .map(|(_, v)| v.clone());
     let mut unresolved_vars: Vec<String> = Vec::new();
+    let mut extra_expanded: Vec<(String, Value)> = Vec::new();
+
     for (k, v) in values.iter_mut() {
         if let Value::Keyword(ref kw) = v {
             if kw.eq_ignore_ascii_case("inherit") {
@@ -379,20 +435,48 @@ fn resolve_variables_and_keywords(values: &mut Vec<(String, Value)>, parent_styl
                     }
                 }
             } else if kw.eq_ignore_ascii_case("currentcolor") {
-                if let Some((_, col_val)) = snapshot.iter().find(|(sk, _)| sk == "color") {
-                    *v = col_val.clone();
+                if let Some(ref cv) = color_val {
+                    *v = cv.clone();
                 }
             } else if kw.contains("var(") {
-                if let Some(resolved) = resolve_var_expr(kw, &snapshot)
-                    .or_else(|| resolve_var_expr(kw, &parent_vars))
-                {
+                if let Some(resolved) = resolve_var_expr_recursive(kw, custom_props, 0) {
                     *v = CssParser::parse_value_from_str(&resolved);
+                    // Re-expand shorthands that originally contained var(...)
+                    if matches!(
+                        k.as_str(),
+                        "padding"
+                            | "margin"
+                            | "inset"
+                            | "margin-inline"
+                            | "padding-inline"
+                            | "margin-block"
+                            | "padding-block"
+                            | "border"
+                            | "border-top"
+                            | "border-right"
+                            | "border-bottom"
+                            | "border-left"
+                            | "border-radius"
+                            | "gap"
+                            | "grid-gap"
+                            | "background"
+                            | "flex"
+                    ) {
+                        let mut decls = Vec::new();
+                        CssParser::expand_shorthands(k, &resolved, false, &mut decls);
+                        for d in decls {
+                            extra_expanded.push((d.name, d.value));
+                        }
+                    }
                 } else if k == "color" || k == "background-color" {
                     // Discard unresolved color vars so parent/UA contrast colors remain intact
                     unresolved_vars.push(k.clone());
                 }
             }
         }
+    }
+    for (ek, ev) in extra_expanded {
+        set_property(values, ek, ev);
     }
     if !unresolved_vars.is_empty() {
         values.retain(|(k, _)| !unresolved_vars.iter().any(|u| u == k));
@@ -404,30 +488,69 @@ fn resolve_variables_and_keywords(values: &mut Vec<(String, Value)>, parent_styl
     }
 }
 
-fn resolve_var_expr(expr: &str, vars: &[(String, Value)]) -> Option<String> {
-    let start = expr.find("var(")?;
-    let rest = &expr[start + 4..];
-    let end = rest.rfind(')')?;
-    let inner = &rest[..end];
-    let (var_name, fallback) = if let Some(comma) = inner.find(',') {
-        (inner[..comma].trim(), Some(inner[comma + 1..].trim()))
-    } else {
-        (inner.trim(), None)
-    };
-    if let Some((_, val)) = vars.iter().find(|(k, _)| k == var_name) {
-        let s = match val {
-            Value::Keyword(s) | Value::Text(s) => s.clone(),
-            Value::Number(n) => format!("{}", n),
-            Value::Length(n, u) => match u {
-                crate::css::Unit::Px => format!("{}px", n),
-                crate::css::Unit::Percent => format!("{}%", n),
-                _ => format!("{}px", val.to_px()),
-            },
-            Value::ColorValue(c) => format!("rgba({},{},{},{})", c.r, c.g, c.b, c.a as f32 / 255.0),
-        };
-        return Some(s);
+fn resolve_var_expr_recursive(expr: &str, vars: &BTreeMap<String, String>, depth: u8) -> Option<String> {
+    if depth > 8 {
+        return None;
     }
-    fallback.map(|f| f.to_owned())
+    if !expr.contains("var(") {
+        return Some(expr.to_owned());
+    }
+    let mut out = String::with_capacity(expr.len());
+    let bytes = expr.as_bytes();
+    let mut i = 0usize;
+    while i < bytes.len() {
+        if expr[i..].starts_with("var(") {
+            let start = i + 4;
+            let mut pdepth = 1usize;
+            let mut j = start;
+            while j < bytes.len() && pdepth > 0 {
+                if bytes[j] == b'(' {
+                    pdepth += 1;
+                } else if bytes[j] == b')' {
+                    pdepth -= 1;
+                    if pdepth == 0 {
+                        break;
+                    }
+                }
+                j += 1;
+            }
+            if pdepth != 0 {
+                return None;
+            }
+            let inner = &expr[start..j];
+            // Split on first top-level comma
+            let mut cdepth = 0usize;
+            let mut comma_pos = None;
+            for (ci, cb) in inner.bytes().enumerate() {
+                if cb == b'(' {
+                    cdepth += 1;
+                } else if cb == b')' && cdepth > 0 {
+                    cdepth -= 1;
+                } else if cb == b',' && cdepth == 0 {
+                    comma_pos = Some(ci);
+                    break;
+                }
+            }
+            let (var_name, fallback) = match comma_pos {
+                Some(cp) => (inner[..cp].trim(), Some(inner[cp + 1..].trim())),
+                None => (inner.trim(), None),
+            };
+            let replacement = if let Some(raw_val) = vars.get(var_name) {
+                resolve_var_expr_recursive(raw_val, vars, depth + 1)?
+            } else if let Some(fb) = fallback {
+                resolve_var_expr_recursive(fb, vars, depth + 1)?
+            } else {
+                return None;
+            };
+            out.push_str(&replacement);
+            i = j + 1;
+        } else {
+            let ch = expr[i..].chars().next()?;
+            out.push(ch);
+            i += ch.len_utf8();
+        }
+    }
+    Some(out)
 }
 
 fn match_rules_in_tree<'a>(
