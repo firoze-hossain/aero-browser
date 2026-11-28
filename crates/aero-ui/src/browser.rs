@@ -36,6 +36,39 @@ use crate::shields_panel::render_shields_flyout;
 use crate::tab::{Tab, TabManager};
 use crate::vortex_bridge::{render_vortex_overlay, VortexOverlayState};
 
+/// Configurable web search engine (defaults to Google; switchable dynamically).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SearchEngine {
+    Google,
+    Brave,
+    DuckDuckGo,
+    Bing,
+    Aero,
+}
+
+impl SearchEngine {
+    pub fn name(&self) -> &'static str {
+        match self {
+            SearchEngine::Google => "Google",
+            SearchEngine::Brave => "Brave Search",
+            SearchEngine::DuckDuckGo => "DuckDuckGo",
+            SearchEngine::Bing => "Bing",
+            SearchEngine::Aero => "Aero Search",
+        }
+    }
+
+    pub fn search_url(&self, query: &str) -> String {
+        let encoded = query.trim().replace(' ', "+");
+        match self {
+            SearchEngine::Google => format!("https://www.google.com/search?q={}", encoded),
+            SearchEngine::Brave => format!("https://search.brave.com/search?q={}", encoded),
+            SearchEngine::DuckDuckGo => format!("https://duckduckgo.com/?q={}", encoded),
+            SearchEngine::Bing => format!("https://www.bing.com/search?q={}", encoded),
+            SearchEngine::Aero => format!("about:search?q={}", encoded),
+        }
+    }
+}
+
 /// Window control action requested by the browser chrome.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum WindowAction {
@@ -85,6 +118,9 @@ pub struct AeroBrowser {
     pub likes: u32,
     pub vortex: VortexOverlayState,
     pub pending_window_action: Option<WindowAction>,
+    pub is_maximized: bool,
+    pub hovered_chrome_target: ChromeClickTarget,
+    pub search_engine: SearchEngine,
 }
 
 impl AeroBrowser {
@@ -121,6 +157,9 @@ impl AeroBrowser {
             likes: 4300,
             vortex: VortexOverlayState::new(),
             pending_window_action: None,
+            is_maximized: false,
+            hovered_chrome_target: ChromeClickTarget::None,
+            search_engine: SearchEngine::Google,
         }
     }
 
@@ -480,6 +519,23 @@ impl AeroBrowser {
         self.page_input_focused = false;
         self.cached_dom = None;
         idx
+    }
+
+    /// Updates hover state for chrome buttons (window controls, etc.).
+    pub fn handle_hover(&mut self, x: i32, y: i32, width: usize, _height: usize) -> bool {
+        let target = hit_test_chrome(x, y, width, &self.tab_mgr, &self.bookmarks);
+        let mapped = match target {
+            ChromeClickTarget::WindowMinimize
+            | ChromeClickTarget::WindowMaximize
+            | ChromeClickTarget::WindowClose => target,
+            _ => ChromeClickTarget::None,
+        };
+        if mapped != self.hovered_chrome_target {
+            self.hovered_chrome_target = mapped;
+            true
+        } else {
+            false
+        }
     }
 
     /// Handles mouse clicks at `(x, y)` inside the browser window.
@@ -888,6 +944,35 @@ impl AeroBrowser {
                 // Click was in viewport
                 self.omnibox_focused = false;
                 let active_url = self.active_tab().url.clone();
+
+                // 0. Web Search Engine Results Page (Google / Brave / DuckDuckGo / Bing / Aero)
+                if active_url.contains("google.com/search?")
+                    || active_url.contains("search.brave.com/search?")
+                    || active_url.contains("duckduckgo.com/?q=")
+                    || active_url.contains("bing.com/search?")
+                    || active_url.starts_with("about:search?")
+                {
+                    let vy = y - TOTAL_CHROME_HEIGHT + self.active_tab().scroll_y as i32;
+                    let links: Vec<String> = {
+                        let dom = self.cached_dom.get_or_insert_with(|| {
+                            HtmlParser::parse(&self.tab_mgr.active_tab().html_source)
+                        });
+                        dom.get_elements_by_tag_name("a")
+                            .into_iter()
+                            .filter_map(|a| a.element_data()?.href().map(|s| s.to_owned()))
+                            .collect()
+                    };
+                    // Cards start around vy = 92, each ~108px tall
+                    if vy >= 80 && !links.is_empty() {
+                        let card_idx = ((vy - 80) / 108) as usize;
+                        if let Some(target_href) = links.get(card_idx).or_else(|| links.first()) {
+                            let target = target_href.clone();
+                            self.navigate(&target);
+                            return true;
+                        }
+                    }
+                    return false;
+                }
 
                 // Interactive Settings Page Navigation (Image 4)
                 if active_url.starts_with("about:settings") || active_url.starts_with("brave://settings") {
@@ -1374,7 +1459,7 @@ impl AeroBrowser {
                         } else if input.contains('.') && !input.contains(' ') {
                             format!("https://{}", input)
                         } else {
-                            format!("https://search.brave.com/search?q={}", input)
+                            self.search_engine.search_url(&input)
                         };
                         self.navigate(&final_url);
                     }
@@ -1527,7 +1612,7 @@ impl AeroBrowser {
         }
 
         // 1. Render Chrome Banner (Tabs, Nav Bar, Omnibox, Bookmarks)
-        crate::chrome::render_chrome_with_cursor(
+        crate::chrome::render_chrome_full(
             surface,
             width,
             height,
@@ -1541,6 +1626,8 @@ impl AeroBrowser {
             self.omnibox_focused,
             self.omnibox_cursor,
             self.omnibox_select_all,
+            self.is_maximized,
+            self.hovered_chrome_target.clone(),
         );
 
         // 2. Compute Viewport and DevTools layout geometry based on DockSide

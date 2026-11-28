@@ -156,6 +156,11 @@ impl Tab {
 
     #[cfg(feature = "std")]
     pub fn get_default_home_feed() -> Vec<YouTubeVideo> {
+        if let Some(live) = Self::fetch_youtube_search_live("trending 2026") {
+            if !live.is_empty() {
+                return live;
+            }
+        }
         vec![
             Self::get_video_by_id("yt_humble"),
             Self::get_video_by_id("yt_mashrafe"),
@@ -270,7 +275,7 @@ impl Tab {
         if videos.is_empty() { None } else { Some(videos) }
     }
 
-    /// Returns dynamic YouTube search suggestions for `query_input`.
+    /// Returns dynamic YouTube search suggestions for `query_input` (live autocomplete + fallback).
     #[cfg(feature = "std")]
     pub fn dynamic_youtube_suggestions(query_input: &str) -> Vec<String> {
         let q = query_input.trim();
@@ -281,6 +286,31 @@ impl Tab {
                 "live music stream".to_owned(),
                 "tech news 2026".to_owned(),
             ];
+        }
+        // Live YouTube autocomplete query (1s timeout)
+        let url = format!(
+            "https://suggestqueries.google.com/complete/search?client=firefox&ds=yt&q={}",
+            q.replace(' ', "+")
+        );
+        if let Ok(resp) = minreq::get(&url).with_timeout(1).send() {
+            if let Ok(body) = resp.as_str() {
+                if let Some(aero_engine::js::JsValue::Array(root)) =
+                    aero_engine::js::vm::parse_json_str(body)
+                {
+                    if let Some(aero_engine::js::JsValue::Array(suggs)) = root.borrow().get(1) {
+                        let live: Vec<String> = suggs
+                            .borrow()
+                            .iter()
+                            .take(4)
+                            .map(|v| v.to_js_string())
+                            .filter(|s| !s.is_empty())
+                            .collect();
+                        if !live.is_empty() {
+                            return live;
+                        }
+                    }
+                }
+            }
         }
         vec![
             q.to_owned(),
@@ -2092,6 +2122,42 @@ body {{
             ("Aero Shields".to_owned(), InternalPages::shields_page(stats))
         } else if trimmed == "about:version" {
             ("About Aero".to_owned(), InternalPages::settings_page("about", stats))
+        } else if trimmed.contains("google.com/search?q=")
+            || trimmed.contains("search.brave.com/search?q=")
+            || trimmed.contains("duckduckgo.com/?q=")
+            || trimmed.contains("bing.com/search?q=")
+            || trimmed.starts_with("about:search?q=")
+        {
+            #[cfg(feature = "std")]
+            {
+                let engine_name = if trimmed.contains("google.com") {
+                    "Google"
+                } else if trimmed.contains("brave.com") {
+                    "Brave Search"
+                } else if trimmed.contains("duckduckgo.com") {
+                    "DuckDuckGo"
+                } else if trimmed.contains("bing.com") {
+                    "Bing"
+                } else {
+                    "Aero Search"
+                };
+                let q = trimmed
+                    .split("q=")
+                    .nth(1)
+                    .unwrap_or("")
+                    .split('&')
+                    .next()
+                    .unwrap_or("")
+                    .replace('+', " ");
+                return (
+                    format!("{} - {} Search", q, engine_name),
+                    Self::build_web_search_results_html(engine_name, &q),
+                );
+            }
+            #[cfg(not(feature = "std"))]
+            {
+                ("Search".to_owned(), InternalPages::new_tab(stats))
+            }
         } else if trimmed.contains("youtube.com") || trimmed.contains("youtube") {
             #[cfg(feature = "std")]
             {
@@ -2189,4 +2255,110 @@ fn extract_json_field(slice: &str, prefix: &str) -> Option<String> {
     let rest = &slice[start..];
     let end = rest.find('"')?;
     Some(rest[..end].replace("\\\"", "\""))
+}
+
+impl Tab {
+    /// Builds a Chrome/Brave-style Web Search Results Page (SERP) with clickable links.
+    #[cfg(feature = "std")]
+    pub fn build_web_search_results_html(engine_name: &str, query: &str) -> String {
+        let q = query.trim();
+        let ql = q.to_lowercase();
+
+        // Resolve top direct official website match (handles partial typos like "youtub", "githu")
+        let mut results: Vec<(&str, String, String)> = Vec::new();
+        let known_sites: &[(&[&str], &str, &str, &str)] = &[
+            (&["youtub", "yt"], "YouTube", "https://www.youtube.com", "Watch, stream, and share videos on YouTube with Aero Shields ad-blocking."),
+            (&["github", "githu"], "GitHub", "https://github.com", "Build and ship software on GitHub — repositories, code search, and actions."),
+            (&["google", "googl"], "Google", "https://www.google.com", "Search the world's information, webpages, images, and videos."),
+            (&["wikip", "wiki"], "Wikipedia", "https://en.wikipedia.org", "The free encyclopedia that anyone can edit."),
+            (&["reddit", "reddi"], "Reddit", "https://www.reddit.com", "Dive into anything — communities, discussions, and news."),
+            (&["duckduck", "ddg"], "DuckDuckGo", "https://duckduckgo.com", "Privacy-first web search without tracking."),
+            (&["novaos", "nova"], "NovaOS", "https://novaos.org", "Pure-Rust operating system powered by Aero Browser."),
+        ];
+        for (keys, title, url, desc) in known_sites {
+            if keys.iter().any(|k| ql.contains(k)) {
+                results.push((*title, (*url).to_owned(), (*desc).to_owned()));
+            }
+        }
+        if results.is_empty() && !ql.is_empty() && !ql.contains(' ') {
+            let guess_url = format!("https://www.{}.com", ql);
+            results.push((
+                "Official Website",
+                guess_url.clone(),
+                format!("Open {} homepage directly in Aero Browser.", guess_url),
+            ));
+        }
+
+        // Live DuckDuckGo Instant Answer API lookup (1.5s timeout)
+        let api_url = format!("https://api.duckduckgo.com/?q={}&format=json&no_html=1", q.replace(' ', "+"));
+        if let Ok(resp) = minreq::get(&api_url).with_timeout(2).send() {
+            if let Ok(body) = resp.as_str() {
+                if let Some(aero_engine::js::JsValue::Object(obj)) = aero_engine::js::vm::parse_json_str(body) {
+                    let b = obj.borrow();
+                    if let (Some(aero_engine::js::JsValue::String(abs_url)), Some(aero_engine::js::JsValue::String(abs_txt))) =
+                        (b.props.get("AbstractURL"), b.props.get("AbstractText"))
+                    {
+                        if !abs_url.is_empty() && !abs_txt.is_empty() {
+                            results.push(("Encyclopedia / Summary", abs_url.clone(), abs_txt.clone()));
+                        }
+                    }
+                }
+            }
+        }
+
+        // Additional helpful web links for the query
+        results.push((
+            "Wikipedia Search",
+            format!("https://en.wikipedia.org/wiki/Special:Search?search={}", q.replace(' ', "+")),
+            format!("Search Wikipedia articles for \"{}\".", q),
+        ));
+        results.push((
+            "YouTube Video Search",
+            format!("https://www.youtube.com/results?search_query={}", q.replace(' ', "+")),
+            format!("Watch videos related to \"{}\" on YouTube.", q),
+        ));
+
+        let mut cards_html = String::new();
+        for (title, url, desc) in &results {
+            cards_html.push_str(&format!(
+                "<div class=\"serp-card\">\
+                    <div class=\"serp-url\">{}</div>\
+                    <div class=\"serp-title\"><a href=\"{}\">{} — {}</a></div>\
+                    <div class=\"serp-desc\">{}</div>\
+                </div>\n",
+                url, url, title, q, desc
+            ));
+        }
+
+        format!(
+            "<!DOCTYPE html>
+<html>
+<head>
+<title>{} - {}</title>
+<style>
+body {{ background-color: #0f172a; color: #f1f5f9; font-family: sans-serif; margin: 0; padding: 0; }}
+.serp-header {{ background-color: #131722; border-bottom: 1px solid #334155; padding: 14px 32px; }}
+.serp-brand {{ font-size: 18px; font-weight: bold; color: #ffffff; display: inline-block; margin-right: 18px; }}
+.serp-query {{ display: inline-block; background-color: #1e293b; border: 1px solid #ff5500; border-radius: 18px; padding: 6px 18px; color: #f8fafc; font-size: 14px; width: 420px; }}
+.serp-body {{ max-width: 760px; padding: 20px 32px; }}
+.serp-card {{ background-color: #1e293b; border: 1px solid #334155; border-radius: 10px; padding: 14px 18px; margin-bottom: 14px; }}
+.serp-url {{ font-size: 12px; color: #4ade80; margin-bottom: 4px; }}
+.serp-title {{ font-size: 17px; font-weight: bold; margin-bottom: 6px; }}
+.serp-title a {{ color: #38bdf8; text-decoration: none; }}
+.serp-desc {{ font-size: 13px; color: #cbd5e1; line-height: 1.45; }}
+</style>
+</head>
+<body>
+<div class=\"serp-header\">
+    <span class=\"serp-brand\">{}</span>
+    <span class=\"serp-query\">{}</span>
+</div>
+<div class=\"serp-body\">
+    {}
+</div>
+</body>
+</html>",
+            q, engine_name, engine_name, q, cards_html
+        )
+    }
 }

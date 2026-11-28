@@ -1,19 +1,27 @@
 //! # Aero Browser Desktop Application
 //!
-//! High-performance pure-Rust web browser integrating Brave Shields,
-//! Chrome multi-tab OmniBox UI, and Firefox Reader mode.
-//! Features native interactive cross-platform desktop GUI (macOS, Linux, Windows)
-//! and fallback headless CLI runner.
+//! Pure-Rust cross-platform web browser integrating Brave Shields,
+//! Chrome multi-tab Omnibox UI, and Firefox Reader mode.
+//! Uses native `winit` + `softbuffer` for Wayland, X11, macOS, and Windows
+//! (full maximize, minimize, close, native window dragging, and manual resizing).
 
 #![allow(unused)]
 
-use aero_ui::AeroBrowser;
+use aero_ui::{AeroBrowser, WindowAction};
 use std::env;
+use std::num::NonZeroU32;
+use std::rc::Rc;
+use std::time::{Duration, Instant};
 
-use minifb::{Key, KeyRepeat, MouseButton, MouseMode, Window, WindowOptions};
+use winit::application::ApplicationHandler;
+use winit::dpi::LogicalSize;
+use winit::event::{ElementState, MouseButton, MouseScrollDelta, WindowEvent};
+use winit::event_loop::{ActiveEventLoop, ControlFlow, EventLoop};
+use winit::keyboard::{Key, ModifiersState, NamedKey};
+use winit::window::{ResizeDirection, Window, WindowAttributes, WindowId};
 
-const DEFAULT_WIDTH: usize = 1024;
-const DEFAULT_HEIGHT: usize = 720;
+const DEFAULT_WIDTH: usize = 1200;
+const DEFAULT_HEIGHT: usize = 780;
 
 fn save_ppm(path: &str, surface: &[u32], width: usize, height: usize) -> std::io::Result<()> {
     use std::io::Write;
@@ -21,12 +29,9 @@ fn save_ppm(path: &str, surface: &[u32], width: usize, height: usize) -> std::io
     write!(f, "P6\n{} {}\n255\n", width, height)?;
     let mut bytes = Vec::with_capacity(width * height * 3);
     for &p in surface {
-        let r = ((p >> 16) & 0xFF) as u8;
-        let g = ((p >> 8) & 0xFF) as u8;
-        let b = (p & 0xFF) as u8;
-        bytes.push(r);
-        bytes.push(g);
-        bytes.push(b);
+        bytes.push(((p >> 16) & 0xFF) as u8);
+        bytes.push(((p >> 8) & 0xFF) as u8);
+        bytes.push((p & 0xFF) as u8);
     }
     f.write_all(&bytes)?;
     Ok(())
@@ -53,15 +58,8 @@ fn print_help() {
     println!("  --open-devtools          Open Developer Tools immediately on startup");
     println!("  --dock-side <side>       Set DevTools dock side: bottom, right, left, undocked");
     println!("  --open-devtools-tab <tab> Open specific DevTools tab");
-    println!("  --open-devtools-options  Open DevTools options popover with dock side selectors");
+    println!("  --open-devtools-options  Open DevTools options popover");
     println!("  --screenshot <path>      Render frame and save directly to PPM image");
-    println!();
-    println!("Examples:");
-    println!("  aero                                              Launch Aero Browser homepage");
-    println!("  aero https://youtube.com                          Open YouTube with Aero Shields ad-blocking");
-    println!("  aero --open-devtools --dock-side right            Launch with DevTools docked to right side");
-    println!("  aero --open-devtools --dock-side undocked         Launch with DevTools undocked in floating window");
-    println!("============================================================");
 }
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
@@ -95,32 +93,20 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 println!("Aero Shields Privacy Telemetry:");
                 println!("  Status:           ACTIVE [Brave-grade Protection]");
                 println!("  Trackers Blocked: {}", browser.shields.stats.trackers_blocked);
-                println!("  Bandwidth Saved:  {:.1} KB", browser.shields.stats.bandwidth_saved_bytes as f64 / 1024.0);
-                println!("  Time Saved:       {} ms", browser.shields.stats.time_saved_ms);
                 println!("  HTTPS Upgrade:    ENABLED");
                 return Ok(());
             }
-            "--headless" => {
-                headless = true;
-            }
-            "--menu" => {
-                open_menu = true;
-            }
-            "--more-tools" => {
-                open_more_tools = true;
-            }
-            "--open-devtools" => {
-                open_devtools = true;
-            }
+            "--headless" => headless = true,
+            "--menu" => open_menu = true,
+            "--more-tools" => open_more_tools = true,
+            "--open-devtools" => open_devtools = true,
             "--open-devtools-tab" => {
                 if i + 1 < args.len() {
                     open_devtools_tab = Some(args[i + 1].clone());
                     i += 1;
                 }
             }
-            "--open-devtools-options" => {
-                open_devtools_options = true;
-            }
+            "--open-devtools-options" => open_devtools_options = true,
             "--dock-side" => {
                 if i + 1 < args.len() {
                     dock_side_arg = Some(args[i + 1].clone());
@@ -139,9 +125,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                     i += 1;
                 }
             }
-            url if !url.starts_with("--") => {
-                initial_url = url;
-            }
+            url if !url.starts_with("--") => initial_url = url,
             _ => {}
         }
         i += 1;
@@ -154,7 +138,6 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         println!("[Aero] Navigating initial tab to: {}", initial_url);
         browser.navigate(initial_url);
     }
-
     if open_menu {
         browser.show_main_menu = true;
     }
@@ -201,7 +184,6 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     }
 
     if let Some(ref path) = screenshot_path {
-        println!("[Aero] Taking screenshot of {} -> {}...", initial_url, path);
         let mut surface = vec![0u32; DEFAULT_WIDTH * DEFAULT_HEIGHT];
         browser.render(&mut surface, DEFAULT_WIDTH, DEFAULT_HEIGHT);
         save_ppm(path, &surface, DEFAULT_WIDTH, DEFAULT_HEIGHT)?;
@@ -214,333 +196,313 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         return Ok(());
     }
 
-    // Launch cross-platform desktop GUI (macOS, Linux, Windows)
-    run_desktop_gui(&mut browser, DEFAULT_WIDTH, DEFAULT_HEIGHT)
-}
-
-fn run_headless(browser: &mut AeroBrowser, width: usize, height: usize) {
-    println!("[Aero] Running in headless mode (offscreen rasterization)...");
-    let mut surface = vec![0u32; width * height];
-    browser.render(&mut surface, width, height);
-    let non_zero = surface.iter().filter(|&&p| p != 0).count();
-    println!(
-        "[Aero] Headless test passed. Rendered {} non-zero pixels at {}x{}.",
-        non_zero, width, height
-    );
-}
-
-fn run_desktop_gui(browser: &mut AeroBrowser, initial_width: usize, initial_height: usize) -> Result<(), Box<dyn std::error::Error>> {
-    let mut width = initial_width;
-    let mut height = initial_height;
-
-    let mut window = match Window::new(
-        "Aero Browser - Fast & Private Web (Pure Rust Engine)",
-        width,
-        height,
-        WindowOptions {
-            resize: true,
-            ..WindowOptions::default()
-        },
-    ) {
-        Ok(w) => w,
-        Err(e) => {
-            eprintln!("[Aero] Note: Could not open native window ({}). Falling back to headless mode.", e);
-            run_headless(browser, width, height);
-            return Ok(());
-        }
+    let event_loop = EventLoop::new()?;
+    let mut app = AeroDesktopApp {
+        browser,
+        window: None,
+        surface: None,
+        pixel_buf: Vec::new(),
+        width: DEFAULT_WIDTH,
+        height: DEFAULT_HEIGHT,
+        cursor_pos: (0.0, 0.0),
+        left_down: false,
+        modifiers: ModifiersState::empty(),
+        last_anim_tick: Instant::now(),
+        last_tabstrip_click: None,
     };
-
-    window.set_target_fps(60);
-    println!("[Aero] Native cross-platform desktop window created ({}x{}).", width, height);
-
-    let mut surface = vec![0u32; width * height];
-    let mut needs_redraw = true;
-    let mut prev_left_down = false;
-    let mut is_maximized = false;
-    let mut dragging_window = false;
-    let mut drag_last_pos: (f32, f32) = (0.0, 0.0);
-
-    while window.is_open() && !window.is_key_down(Key::Escape) {
-        // 1. Dynamic Window Resizing
-        let (cur_w, cur_h) = window.get_size();
-        if (cur_w != width || cur_h != height) && cur_w >= 320 && cur_h >= 240 {
-            width = cur_w;
-            height = cur_h;
-            surface = vec![0u32; width * height];
-            needs_redraw = true;
-        }
-
-        // 2. Mouse Input Handling (including Window Dragging & Window Controls)
-        if let Some((mx, my)) = window.get_mouse_pos(MouseMode::Discard) {
-            let px = mx as i32;
-            let py = my as i32;
-            let left_down = window.get_mouse_down(MouseButton::Left);
-
-            if left_down && !prev_left_down {
-                let down_handled = browser.handle_mouse_down(px, py, width, height);
-                if down_handled {
-                    needs_redraw = true;
-                } else if browser.handle_click(px, py, width, height) {
-                    needs_redraw = true;
-                }
-                if let Some(action) = browser.pending_window_action.take() {
-                    match action {
-                        aero_ui::WindowAction::Close => break,
-                        aero_ui::WindowAction::Minimize => {
-                            minimize_native_window();
-                        }
-                        aero_ui::WindowAction::ToggleMaximize => {
-                            is_maximized = !is_maximized;
-                            let (new_w, new_h, borderless) = if is_maximized {
-                                let (sw, sh) = detect_screen_size();
-                                (sw, sh, true)
-                            } else {
-                                (initial_width, initial_height, false)
-                            };
-                            if let Ok(mut new_win) = Window::new(
-                                "Aero Browser - Fast & Private Web (Pure Rust Engine)",
-                                new_w,
-                                new_h,
-                                WindowOptions {
-                                    resize: true,
-                                    borderless,
-                                    ..WindowOptions::default()
-                                },
-                            ) {
-                                new_win.set_target_fps(60);
-                                if is_maximized {
-                                    new_win.set_position(0, 0);
-                                }
-                                window = new_win;
-                                width = new_w;
-                                height = new_h;
-                                surface = vec![0u32; width * height];
-                                needs_redraw = true;
-                            }
-                        }
-                        aero_ui::WindowAction::DragStart => {
-                            dragging_window = true;
-                            drag_last_pos = (mx, my);
-                        }
-                    }
-                }
-            } else if !left_down && prev_left_down {
-                dragging_window = false;
-                if browser.handle_mouse_up(px, py, width, height) {
-                    needs_redraw = true;
-                }
-            } else if left_down {
-                if dragging_window {
-                    let dx = (mx - drag_last_pos.0) as isize;
-                    let dy = (my - drag_last_pos.1) as isize;
-                    if dx != 0 || dy != 0 {
-                        let (wx, wy) = window.get_position();
-                        window.set_position(wx + dx, wy + dy);
-                    }
-                } else if browser.handle_mouse_move(px, py, width, height) {
-                    needs_redraw = true;
-                }
-            }
-            prev_left_down = left_down;
-        }
-
-        // 3. Scroll Wheel
-        if let Some((_sx, sy)) = window.get_scroll_wheel() {
-            if sy != 0.0 {
-                if browser.handle_scroll(-sy * 40.0) {
-                    needs_redraw = true;
-                }
-            }
-        }
-
-        // 4. Keyboard Navigation, Copy/Paste/Edit & Shortcuts
-        let ctrl = window.is_key_down(Key::LeftCtrl)
-            || window.is_key_down(Key::RightCtrl)
-            || window.is_key_down(Key::LeftSuper)
-            || window.is_key_down(Key::RightSuper);
-        let shift = window.is_key_down(Key::LeftShift) || window.is_key_down(Key::RightShift);
-
-        for key in window.get_keys_pressed(KeyRepeat::Yes) {
-            if ctrl {
-                match key {
-                    Key::V => {
-                        if let Some(text) = read_system_clipboard() {
-                            if browser.paste_text(&text) {
-                                needs_redraw = true;
-                            }
-                        } else if browser.handle_key_with_mods(0, 'v', true) {
-                            needs_redraw = true;
-                        }
-                        continue;
-                    }
-                    Key::C => {
-                        if let Some(copied) = browser.copy_text() {
-                            write_system_clipboard(&copied);
-                            needs_redraw = true;
-                        }
-                        continue;
-                    }
-                    Key::X => {
-                        if let Some(copied) = browser.copy_text() {
-                            write_system_clipboard(&copied);
-                        }
-                        if browser.handle_key_with_mods(0, 'x', true) {
-                            needs_redraw = true;
-                        }
-                        continue;
-                    }
-                    _ => {}
-                }
-            }
-
-            match key {
-                Key::Enter => {
-                    if browser.handle_key_with_mods(10, '\n', ctrl) {
-                        needs_redraw = true;
-                    }
-                }
-                Key::Backspace => {
-                    if browser.handle_key_with_mods(8, '\x08', ctrl) {
-                        needs_redraw = true;
-                    }
-                }
-                Key::Delete => {
-                    if browser.handle_key_with_mods(46, '\0', ctrl) {
-                        needs_redraw = true;
-                    }
-                }
-                Key::Left => {
-                    if browser.handle_key_with_mods(37, '\0', ctrl) {
-                        needs_redraw = true;
-                    }
-                }
-                Key::Right => {
-                    if browser.handle_key_with_mods(39, '\0', ctrl) {
-                        needs_redraw = true;
-                    }
-                }
-                Key::Home => {
-                    if browser.handle_key_with_mods(36, '\0', ctrl) {
-                        needs_redraw = true;
-                    }
-                }
-                Key::End => {
-                    if browser.handle_key_with_mods(35, '\0', ctrl) {
-                        needs_redraw = true;
-                    }
-                }
-                Key::Escape => {
-                    if browser.handle_key_with_mods(27, '\x1b', ctrl) {
-                        needs_redraw = true;
-                    }
-                }
-                Key::Up => {
-                    if browser.handle_key_with_mods(38, 'k', ctrl) {
-                        needs_redraw = true;
-                    }
-                }
-                Key::Down => {
-                    if browser.handle_key_with_mods(40, 'j', ctrl) {
-                        needs_redraw = true;
-                    }
-                }
-                Key::PageUp => {
-                    if browser.handle_key_with_mods(33, ' ', ctrl) {
-                        needs_redraw = true;
-                    }
-                }
-                Key::PageDown => {
-                    if browser.handle_key_with_mods(34, ' ', ctrl) {
-                        needs_redraw = true;
-                    }
-                }
-                Key::Space => {
-                    if browser.handle_key_with_mods(b' ', ' ', ctrl) {
-                        needs_redraw = true;
-                    }
-                }
-                _ => {
-                    if let Some(ch) = minifb_key_to_char(key, shift) {
-                        if browser.handle_key_with_mods(ch as u8, ch, ctrl) {
-                            needs_redraw = true;
-                        }
-                    }
-                }
-            }
-        }
-
-        // 5. Animations
-        if browser.is_animating() {
-            if browser.tick_animation() {
-                needs_redraw = true;
-            }
-        }
-
-        // 6. Presentation
-        if needs_redraw {
-            browser.render(&mut surface, width, height);
-            needs_redraw = false;
-        }
-
-        window.update_with_buffer(&surface, width, height)?;
-    }
-
-    println!("[Aero] Browser desktop session completed.");
+    event_loop.run_app(&mut app)?;
     Ok(())
 }
 
-fn minifb_key_to_char(key: Key, shift: bool) -> Option<char> {
-    match key {
-        Key::Key0 => Some(if shift { ')' } else { '0' }),
-        Key::Key1 => Some(if shift { '!' } else { '1' }),
-        Key::Key2 => Some(if shift { '@' } else { '2' }),
-        Key::Key3 => Some(if shift { '#' } else { '3' }),
-        Key::Key4 => Some(if shift { '$' } else { '4' }),
-        Key::Key5 => Some(if shift { '%' } else { '5' }),
-        Key::Key6 => Some(if shift { '^' } else { '6' }),
-        Key::Key7 => Some(if shift { '&' } else { '7' }),
-        Key::Key8 => Some(if shift { '*' } else { '8' }),
-        Key::Key9 => Some(if shift { '(' } else { '9' }),
+fn run_headless(browser: &mut AeroBrowser, width: usize, height: usize) {
+    println!("[Aero] Running in headless mode...");
+    let mut surface = vec![0u32; width * height];
+    browser.render(&mut surface, width, height);
+    let non_zero = surface.iter().filter(|&&p| p != 0).count();
+    println!("[Aero] Headless test passed. Rendered {} pixels at {}x{}.", non_zero, width, height);
+}
 
-        Key::A => Some(if shift { 'A' } else { 'a' }),
-        Key::B => Some(if shift { 'B' } else { 'b' }),
-        Key::C => Some(if shift { 'C' } else { 'c' }),
-        Key::D => Some(if shift { 'D' } else { 'd' }),
-        Key::E => Some(if shift { 'E' } else { 'e' }),
-        Key::F => Some(if shift { 'F' } else { 'f' }),
-        Key::G => Some(if shift { 'G' } else { 'g' }),
-        Key::H => Some(if shift { 'H' } else { 'h' }),
-        Key::I => Some(if shift { 'I' } else { 'i' }),
-        Key::J => Some(if shift { 'J' } else { 'j' }),
-        Key::K => Some(if shift { 'K' } else { 'k' }),
-        Key::L => Some(if shift { 'L' } else { 'l' }),
-        Key::M => Some(if shift { 'M' } else { 'm' }),
-        Key::N => Some(if shift { 'N' } else { 'n' }),
-        Key::O => Some(if shift { 'O' } else { 'o' }),
-        Key::P => Some(if shift { 'P' } else { 'p' }),
-        Key::Q => Some(if shift { 'Q' } else { 'q' }),
-        Key::R => Some(if shift { 'R' } else { 'r' }),
-        Key::S => Some(if shift { 'S' } else { 's' }),
-        Key::T => Some(if shift { 'T' } else { 't' }),
-        Key::U => Some(if shift { 'U' } else { 'u' }),
-        Key::V => Some(if shift { 'V' } else { 'v' }),
-        Key::W => Some(if shift { 'W' } else { 'w' }),
-        Key::X => Some(if shift { 'X' } else { 'x' }),
-        Key::Y => Some(if shift { 'Y' } else { 'y' }),
-        Key::Z => Some(if shift { 'Z' } else { 'z' }),
+struct AeroDesktopApp {
+    browser: AeroBrowser,
+    window: Option<Rc<Window>>,
+    surface: Option<softbuffer::Surface<Rc<Window>, Rc<Window>>>,
+    pixel_buf: Vec<u32>,
+    width: usize,
+    height: usize,
+    cursor_pos: (f64, f64),
+    left_down: bool,
+    modifiers: ModifiersState,
+    last_anim_tick: Instant,
+    last_tabstrip_click: Option<Instant>,
+}
 
-        Key::Minus => Some(if shift { '_' } else { '-' }),
-        Key::Equal => Some(if shift { '+' } else { '=' }),
-        Key::LeftBracket => Some(if shift { '{' } else { '[' }),
-        Key::RightBracket => Some(if shift { '}' } else { ']' }),
-        Key::Semicolon => Some(if shift { ':' } else { ';' }),
-        Key::Apostrophe => Some(if shift { '"' } else { '\'' }),
-        Key::Comma => Some(if shift { '<' } else { ',' }),
-        Key::Period => Some(if shift { '>' } else { '.' }),
-        Key::Slash => Some(if shift { '?' } else { '/' }),
-        Key::Backslash => Some(if shift { '|' } else { '\\' }),
-        Key::Backquote => Some(if shift { '~' } else { '`' }),
+impl ApplicationHandler for AeroDesktopApp {
+    fn resumed(&mut self, event_loop: &ActiveEventLoop) {
+        if self.window.is_some() {
+            return;
+        }
+        let attrs = WindowAttributes::default()
+            .with_title("Aero Browser - Fast & Private Web (Pure Rust Engine)")
+            .with_inner_size(LogicalSize::new(DEFAULT_WIDTH as f64, DEFAULT_HEIGHT as f64))
+            .with_min_inner_size(LogicalSize::new(480.0, 320.0))
+            .with_decorations(false)
+            .with_resizable(true);
 
+        let win = Rc::new(event_loop.create_window(attrs).expect("create window"));
+        let context = softbuffer::Context::new(win.clone()).expect("softbuffer context");
+        let surface = softbuffer::Surface::new(&context, win.clone()).expect("softbuffer surface");
+
+        let sz = win.inner_size();
+        self.width = (sz.width as usize).max(320);
+        self.height = (sz.height as usize).max(240);
+        self.pixel_buf = vec![0u32; self.width * self.height];
+        self.window = Some(win);
+        self.surface = Some(surface);
+        println!("[Aero] Native window created ({}x{}).", self.width, self.height);
+    }
+
+    fn window_event(&mut self, event_loop: &ActiveEventLoop, _id: WindowId, event: WindowEvent) {
+        match event {
+            WindowEvent::CloseRequested => event_loop.exit(),
+            WindowEvent::Resized(new_sz) => {
+                let nw = (new_sz.width as usize).max(320);
+                let nh = (new_sz.height as usize).max(240);
+                if let Some(ref win) = self.window {
+                    self.browser.is_maximized = win.is_maximized();
+                }
+                if nw != self.width || nh != self.height {
+                    self.width = nw;
+                    self.height = nh;
+                    self.pixel_buf = vec![0u32; self.width * self.height];
+                    if let Some(ref win) = self.window {
+                        win.request_redraw();
+                    }
+                }
+            }
+            WindowEvent::ModifiersChanged(mods) => {
+                self.modifiers = mods.state();
+            }
+            WindowEvent::CursorMoved { position, .. } => {
+                self.cursor_pos = (position.x, position.y);
+                let hover_changed = self.browser.handle_hover(
+                    position.x as i32,
+                    position.y as i32,
+                    self.width,
+                    self.height,
+                );
+                let drag_changed = if self.left_down {
+                    self.browser.handle_mouse_move(
+                        position.x as i32,
+                        position.y as i32,
+                        self.width,
+                        self.height,
+                    )
+                } else {
+                    false
+                };
+                if hover_changed || drag_changed {
+                    if let Some(ref win) = self.window {
+                        win.request_redraw();
+                    }
+                }
+            }
+            WindowEvent::MouseInput { state, button: MouseButton::Left, .. } => {
+                let px = self.cursor_pos.0 as i32;
+                let py = self.cursor_pos.1 as i32;
+                let w = self.width as i32;
+                let h = self.height as i32;
+
+                if state == ElementState::Pressed {
+                    self.left_down = true;
+
+                    // Manual edge/corner resize when clicking within 6px of window border
+                    if let Some(dir) = detect_resize_edge(px, py, w, h) {
+                        if let Some(ref win) = self.window {
+                            let _ = win.drag_resize_window(dir);
+                        }
+                        return;
+                    }
+
+                    let handled = self.browser.handle_mouse_down(px, py, self.width, self.height)
+                        || self.browser.handle_click(px, py, self.width, self.height);
+
+                    if let Some(action) = self.browser.pending_window_action.take() {
+                        if let Some(ref win) = self.window {
+                            match action {
+                                WindowAction::Close => event_loop.exit(),
+                                WindowAction::Minimize => win.set_minimized(true),
+                                WindowAction::ToggleMaximize => {
+                                    let max = !win.is_maximized();
+                                    win.set_maximized(max);
+                                    self.browser.is_maximized = max;
+                                }
+                                WindowAction::DragStart => {
+                                    let now = Instant::now();
+                                    let is_double = self
+                                        .last_tabstrip_click
+                                        .map_or(false, |prev| now.duration_since(prev) <= Duration::from_millis(400));
+                                    if is_double {
+                                        self.last_tabstrip_click = None;
+                                        let max = !win.is_maximized();
+                                        win.set_maximized(max);
+                                        self.browser.is_maximized = max;
+                                        self.left_down = false;
+                                    } else {
+                                        self.last_tabstrip_click = Some(now);
+                                        let _ = win.drag_window();
+                                        self.left_down = false;
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    if handled {
+                        if let Some(ref win) = self.window {
+                            win.request_redraw();
+                        }
+                    }
+                } else {
+                    self.left_down = false;
+                    if self.browser.handle_mouse_up(px, py, self.width, self.height) {
+                        if let Some(ref win) = self.window {
+                            win.request_redraw();
+                        }
+                    }
+                }
+            }
+            WindowEvent::MouseWheel { delta, .. } => {
+                let sy = match delta {
+                    MouseScrollDelta::LineDelta(_, y) => y * 40.0,
+                    MouseScrollDelta::PixelDelta(pos) => pos.y as f32,
+                };
+                if sy != 0.0 && self.browser.handle_scroll(-sy) {
+                    if let Some(ref win) = self.window {
+                        win.request_redraw();
+                    }
+                }
+            }
+            WindowEvent::KeyboardInput { event, .. } if event.state == ElementState::Pressed => {
+                let ctrl = self.modifiers.control_key() || self.modifiers.super_key();
+                let mut changed = false;
+
+                if ctrl {
+                    if let Key::Character(ref s) = event.logical_key {
+                        let lower = s.to_lowercase();
+                        match lower.as_str() {
+                            "v" => {
+                                if let Some(txt) = read_system_clipboard() {
+                                    changed = self.browser.paste_text(&txt);
+                                } else {
+                                    changed = self.browser.handle_key_with_mods(0, 'v', true);
+                                }
+                            }
+                            "c" => {
+                                if let Some(copied) = self.browser.copy_text() {
+                                    write_system_clipboard(&copied);
+                                    changed = true;
+                                }
+                            }
+                            "x" => {
+                                if let Some(copied) = self.browser.copy_text() {
+                                    write_system_clipboard(&copied);
+                                }
+                                changed = self.browser.handle_key_with_mods(0, 'x', true);
+                            }
+                            _ => {
+                                if let Some(ch) = lower.chars().next() {
+                                    changed = self.browser.handle_key_with_mods(ch as u8, ch, true);
+                                }
+                            }
+                        }
+                    }
+                } else {
+                    match event.logical_key {
+                        Key::Named(NamedKey::Enter) => changed = self.browser.handle_key_with_mods(10, '\n', false),
+                        Key::Named(NamedKey::Backspace) => changed = self.browser.handle_key_with_mods(8, '\x08', false),
+                        Key::Named(NamedKey::Delete) => changed = self.browser.handle_key_with_mods(46, '\0', false),
+                        Key::Named(NamedKey::ArrowLeft) => changed = self.browser.handle_key_with_mods(37, '\0', false),
+                        Key::Named(NamedKey::ArrowRight) => changed = self.browser.handle_key_with_mods(39, '\0', false),
+                        Key::Named(NamedKey::ArrowUp) => changed = self.browser.handle_key_with_mods(38, 'k', false),
+                        Key::Named(NamedKey::ArrowDown) => changed = self.browser.handle_key_with_mods(40, 'j', false),
+                        Key::Named(NamedKey::Home) => changed = self.browser.handle_key_with_mods(36, '\0', false),
+                        Key::Named(NamedKey::End) => changed = self.browser.handle_key_with_mods(35, '\0', false),
+                        Key::Named(NamedKey::PageUp) => changed = self.browser.handle_key_with_mods(33, ' ', false),
+                        Key::Named(NamedKey::PageDown) => changed = self.browser.handle_key_with_mods(34, ' ', false),
+                        Key::Named(NamedKey::Escape) => changed = self.browser.handle_key_with_mods(27, '\x1b', false),
+                        Key::Named(NamedKey::Space) => changed = self.browser.handle_key_with_mods(b' ', ' ', false),
+                        Key::Character(ref s) => {
+                            for ch in s.chars() {
+                                if !ch.is_control() {
+                                    if self.browser.handle_key_with_mods(ch as u8, ch, false) {
+                                        changed = true;
+                                    }
+                                }
+                            }
+                        }
+                        _ => {}
+                    }
+                }
+
+                if changed {
+                    if let Some(ref win) = self.window {
+                        win.request_redraw();
+                    }
+                }
+            }
+            WindowEvent::RedrawRequested => {
+                if let (Some(ref mut surf), Some(ref win)) = (&mut self.surface, &self.window) {
+                    let w = NonZeroU32::new(self.width as u32);
+                    let h = NonZeroU32::new(self.height as u32);
+                    if let (Some(nw), Some(nh)) = (w, h) {
+                        let _ = surf.resize(nw, nh);
+                        self.browser.render(&mut self.pixel_buf, self.width, self.height);
+                        if let Ok(mut buffer) = surf.buffer_mut() {
+                            let len = buffer.len().min(self.pixel_buf.len());
+                            buffer[..len].copy_from_slice(&self.pixel_buf[..len]);
+                            let _ = buffer.present();
+                        }
+                    }
+                    let _ = win;
+                }
+            }
+            _ => {}
+        }
+    }
+
+    fn about_to_wait(&mut self, event_loop: &ActiveEventLoop) {
+        if self.browser.is_animating() {
+            let now = Instant::now();
+            if now.duration_since(self.last_anim_tick) >= Duration::from_millis(100) {
+                self.last_anim_tick = now;
+                if self.browser.tick_animation() {
+                    if let Some(ref win) = self.window {
+                        win.request_redraw();
+                    }
+                }
+            }
+            event_loop.set_control_flow(ControlFlow::WaitUntil(self.last_anim_tick + Duration::from_millis(100)));
+        } else {
+            event_loop.set_control_flow(ControlFlow::Wait);
+        }
+    }
+}
+
+fn detect_resize_edge(px: i32, py: i32, w: i32, h: i32) -> Option<ResizeDirection> {
+    let m = 6;
+    let left = px <= m;
+    let right = px >= w - m;
+    let top = py <= m;
+    let bottom = py >= h - m;
+    match (left, right, top, bottom) {
+        (true, _, true, _) => Some(ResizeDirection::NorthWest),
+        (_, true, true, _) => Some(ResizeDirection::NorthEast),
+        (true, _, _, true) => Some(ResizeDirection::SouthWest),
+        (_, true, _, true) => Some(ResizeDirection::SouthEast),
+        (true, _, _, _) => Some(ResizeDirection::West),
+        (_, true, _, _) => Some(ResizeDirection::East),
+        (_, _, true, _) => Some(ResizeDirection::North),
+        (_, _, _, true) => Some(ResizeDirection::South),
         _ => None,
     }
 }
@@ -599,43 +561,4 @@ fn write_system_clipboard(text: &str) {
             }
         }
     }
-}
-
-fn minimize_native_window() {
-    use std::process::Command;
-    #[cfg(target_os = "linux")]
-    {
-        let _ = Command::new("xdotool")
-            .args(["getactivewindow", "windowminimize"])
-            .status();
-    }
-    #[cfg(target_os = "macos")]
-    {
-        let _ = Command::new("osascript")
-            .args(["-e", "tell application \"System Events\" to set miniaturized of first window of (first process whose frontmost is true) to true"])
-            .status();
-    }
-}
-
-fn detect_screen_size() -> (usize, usize) {
-    #[cfg(target_os = "linux")]
-    {
-        if let Ok(out) = std::process::Command::new("xrandr").arg("--current").output() {
-            if let Ok(text) = String::from_utf8(out.stdout) {
-                for line in text.lines() {
-                    if let Some(pos) = line.find('*') {
-                        let before = line[..pos].trim();
-                        if let Some(res) = before.split_whitespace().last() {
-                            if let Some((w_s, h_s)) = res.split_once('x') {
-                                if let (Ok(w), Ok(h)) = (w_s.parse::<usize>(), h_s.parse::<usize>()) {
-                                    return (w, h.saturating_sub(48));
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-        }
-    }
-    (1600, 900)
 }

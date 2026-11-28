@@ -18,4 +18,5 @@ std = ["aero-engine/std", "aero-ui/std"]
 [dependencies]
 aero-engine = { path = "../aero-engine", default-features = false }
 aero-ui = { path = "../aero-ui", default-features = false }
-minifb = "0.29.0"
+winit = "0.30"
+softbuffer = "0.4"

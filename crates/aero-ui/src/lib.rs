@@ -20,7 +20,7 @@ pub mod tab;
 pub mod vortex_bridge;
 
 pub use bookmarks::{Bookmark, BookmarkManager};
-pub use browser::{AeroBrowser, LayoutGeometry, WindowAction};
+pub use browser::{AeroBrowser, LayoutGeometry, SearchEngine, WindowAction};
 pub use chrome::{
     hit_test_chrome, render_chrome, ChromeClickTarget, BOOKMARKS_HEIGHT, NAVBAR_HEIGHT,
     TAB_STRIP_HEIGHT, TOTAL_CHROME_HEIGHT,
@@ -178,6 +178,28 @@ mod tests {
         assert!(browser.omnibox_select_all);
         browser.handle_key_with_mods(8, '\x08', false);
         assert_eq!(browser.omnibox_text, "");
+    }
+
+    #[test]
+    fn test_google_default_search_engine_and_serp_link_navigation() {
+        let mut browser = AeroBrowser::new();
+        assert_eq!(browser.search_engine, SearchEngine::Google);
+
+        // Type "youtub" in Omnibox and press Enter -> Google search SERP
+        browser.omnibox_focused = true;
+        browser.omnibox_text = "youtub".to_string();
+        browser.omnibox_cursor = 6;
+        browser.handle_key_with_mods(13, '\n', false);
+        assert_eq!(browser.active_tab().url, "https://www.google.com/search?q=youtub");
+        assert!(browser.active_tab().html_source.contains("https://www.youtube.com"));
+
+        // Click the top YouTube result card -> navigates to YouTube homepage
+        assert!(browser.handle_click(200, crate::chrome::TOTAL_CHROME_HEIGHT + 110, 1200, 780));
+        assert_eq!(browser.active_tab().url, "https://www.youtube.com");
+
+        // Switch search engine dynamically
+        browser.search_engine = SearchEngine::Brave;
+        assert_eq!(browser.search_engine.search_url("novaos"), "https://search.brave.com/search?q=novaos");
     }
 
     #[test]

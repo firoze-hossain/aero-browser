@@ -102,6 +102,43 @@ pub fn render_chrome_with_cursor(
     omnibox_cursor: usize,
     omnibox_select_all: bool,
 ) {
+    render_chrome_full(
+        surface,
+        surface_w,
+        surface_h,
+        tab_mgr,
+        bookmarks,
+        shields_open,
+        main_menu_open,
+        open_bookmark_folder,
+        trackers_blocked,
+        omnibox_text,
+        omnibox_focused,
+        omnibox_cursor,
+        omnibox_select_all,
+        false,
+        ChromeClickTarget::None,
+    );
+}
+
+/// Full Chrome renderer with dynamic window maximize/restore icon & hover states.
+pub fn render_chrome_full(
+    surface: &mut [u32],
+    surface_w: usize,
+    surface_h: usize,
+    tab_mgr: &TabManager,
+    bookmarks: &BookmarkManager,
+    shields_open: bool,
+    main_menu_open: bool,
+    open_bookmark_folder: Option<usize>,
+    trackers_blocked: u64,
+    omnibox_text: &str,
+    omnibox_focused: bool,
+    omnibox_cursor: usize,
+    omnibox_select_all: bool,
+    is_maximized: bool,
+    hovered_target: ChromeClickTarget,
+) {
     let w = surface_w as i32;
 
     // 1. Tab Strip (y: 0..34)
@@ -144,18 +181,41 @@ pub fn render_chrome_with_cursor(
     fill_rounded_rect(surface, surface_w, surface_h, new_tab_x, 6, 26, 24, 4, Color::rgb(30, 41, 59));
     render_text(surface, surface_w, surface_h, new_tab_x + 9, 10, "+", Color::WHITE, 14.0, true);
 
-    // Window Controls (Minimize _, Maximize □, Close ×) at top-right of Tab Strip
+    // Window Controls (Minimize _, Maximize/Restore □/❐, Close ×) at top-right of Tab Strip
     let min_x = w - 110;
     let max_x = w - 74;
     let cls_x = w - 38;
+    let min_bg = if hovered_target == ChromeClickTarget::WindowMinimize {
+        Color::rgb(51, 65, 85)
+    } else {
+        Color::rgb(24, 33, 54)
+    };
+    let max_bg = if hovered_target == ChromeClickTarget::WindowMaximize {
+        Color::rgb(51, 65, 85)
+    } else {
+        Color::rgb(24, 33, 54)
+    };
+    let cls_bg = if hovered_target == ChromeClickTarget::WindowClose {
+        Color::rgb(220, 38, 38)
+    } else {
+        Color::rgb(127, 29, 29)
+    };
+
     // Minimize (_)
-    fill_rounded_rect(surface, surface_w, surface_h, min_x, 5, 32, 24, 4, Color::rgb(24, 33, 54));
+    fill_rounded_rect(surface, surface_w, surface_h, min_x, 5, 32, 24, 4, min_bg);
     fill_rect(surface, surface_w, surface_h, min_x + 10, 19, 12, 2, Color::rgb(203, 213, 225));
-    // Maximize (□)
-    fill_rounded_rect(surface, surface_w, surface_h, max_x, 5, 32, 24, 4, Color::rgb(24, 33, 54));
-    draw_border(surface, surface_w, surface_h, max_x + 10, 11, 12, 11, 1, 0, Color::rgb(203, 213, 225));
+    // Maximize (□) or Restore (❐) dynamically based on `is_maximized`
+    fill_rounded_rect(surface, surface_w, surface_h, max_x, 5, 32, 24, 4, max_bg);
+    if is_maximized {
+        // Overlapping restore squares (❐)
+        draw_border(surface, surface_w, surface_h, max_x + 13, 9, 10, 9, 1, 0, Color::rgb(203, 213, 225));
+        fill_rect(surface, surface_w, surface_h, max_x + 9, 13, 10, 9, max_bg);
+        draw_border(surface, surface_w, surface_h, max_x + 9, 13, 10, 9, 1, 0, Color::rgb(248, 250, 252));
+    } else {
+        draw_border(surface, surface_w, surface_h, max_x + 10, 11, 12, 11, 1, 0, Color::rgb(203, 213, 225));
+    }
     // Close (×)
-    fill_rounded_rect(surface, surface_w, surface_h, cls_x, 5, 32, 24, 4, Color::rgb(127, 29, 29));
+    fill_rounded_rect(surface, surface_w, surface_h, cls_x, 5, 32, 24, 4, cls_bg);
     draw_close_x(surface, surface_w, surface_h, cls_x + 16, 17, Color::WHITE);
 
     // 2. Navigation Bar (y: 34..74)
