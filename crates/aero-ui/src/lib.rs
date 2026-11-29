@@ -567,4 +567,161 @@ mod tests {
         let non_zero = surface.iter().filter(|&&p| p != 0).count();
         assert!(non_zero > 100_000);
     }
+
+    #[test]
+    fn test_youtube_background_tab_continues_playing_on_switch() {
+        use std::sync::atomic::Ordering::Relaxed;
+
+        let mut browser = AeroBrowser::new();
+        browser.navigate("https://www.youtube.com/watch?v=_uUdJalMaF8");
+        let yt_tab_id = browser.active_tab().id;
+        assert!(browser.video_playing);
+        assert!(browser.tab_mgr.tabs[0].has_playing_audio);
+
+        let orig_stop = browser.live_stream_stop.clone().expect("stream stop flag must exist");
+        let orig_paused = browser.live_stream_paused.clone().expect("stream paused flag must exist");
+        assert!(!orig_stop.load(Relaxed));
+        assert!(!orig_paused.load(Relaxed));
+
+        // Open and switch to Tab 1 (non-YouTube)
+        let new_idx = browser.new_tab("about:newtab");
+        assert_eq!(new_idx, 1);
+        assert_eq!(browser.active_tab().url, "about:newtab");
+        assert!(!browser.tab_mgr.tabs[1].has_playing_audio);
+        assert!(browser.tab_mgr.tabs[0].has_playing_audio, "Background YouTube tab must keep audio badge");
+
+        // Tab 0's stream must NOT be stopped or paused when switching tabs
+        assert!(!orig_stop.load(Relaxed), "Switching tabs must NOT stop Tab 0 stream");
+        assert!(!orig_paused.load(Relaxed), "Switching tabs must NOT pause Tab 0 stream");
+        assert!(browser.is_animating(), "is_animating must remain true while background tab plays");
+
+        // Advance 20 animation ticks while Tab 1 is active
+        for _ in 0..20 {
+            let _ = browser.tick_animation();
+            assert!(!orig_paused.load(Relaxed));
+        }
+
+        // Switch back to Tab 0 and verify it remained playing with updated progress
+        browser.switch_to_tab(0);
+        assert_eq!(browser.active_tab().id, yt_tab_id);
+        assert!(browser.video_playing, "Returning to YouTube tab must remain playing");
+        assert_eq!(browser.playback_sec, 2, "Background tab timeline must have kept advancing");
+        assert!(!orig_stop.load(Relaxed));
+
+        // Open a 2nd YouTube tab? Wait: switching cleanly kills ONLY closed tab
+        browser.switch_to_tab(1);
+        browser.close_tab_at(0);
+        assert!(orig_stop.load(Relaxed), "Closing playing tab must stop its stream cleanly");
+    }
+
+    #[test]
+    fn test_youtube_aspect_fit_and_related_lockup_parsing() {
+        // 1. Test lockupViewModel Up Next parsing (real distinct titles instead of cloned search title)
+        let sample_html = r#"
+            {"lockupViewModel":{"contentImage":{"thumbnailViewModel":{"overlays":[{"thumbnailBottomOverlayViewModel":{"badges":[{"thumbnailBadgeViewModel":{"text":"04:15","animationActivationTargetId":"vidAAA11111"}}]}}]}},"metadata":{"lockupMetadataViewModel":{"title":{"content":"First Related Song"}}}}}
+            {"lockupViewModel":{"contentImage":{"thumbnailViewModel":{"overlays":[{"thumbnailBottomOverlayViewModel":{"badges":[{"thumbnailBadgeViewModel":{"text":"08:30","animationActivationTargetId":"A8RXdGoPBew"}}]}}]}},"metadata":{"lockupMetadataViewModel":{"title":{"content":"Current Playing Video"}}}}}
+            {"lockupViewModel":{"contentImage":{"thumbnailViewModel":{"overlays":[{"thumbnailBottomOverlayViewModel":{"badges":[{"thumbnailBadgeViewModel":{"text":"12:05","animationActivationTargetId":"vidBBB22222"}}]}}]}},"metadata":{"lockupMetadataViewModel":{"title":{"content":"Second Related Video"}}}}}
+        "#;
+        let related = tab::Tab::parse_related_watch_videos(sample_html, "A8RXdGoPBew");
+        assert_eq!(related.len(), 2);
+        assert_eq!(related[0].video_id, "vidAAA11111");
+        assert_eq!(related[0].title, "First Related Song");
+        assert_eq!(related[0].duration, "04:15");
+        assert_eq!(related[1].video_id, "vidBBB22222");
+        assert_eq!(related[1].title, "Second Related Video");
+
+        // 2. Test portrait (9:16) stream frame preserves black pillarbox margins in 16:9 stage
+        let mut browser = AeroBrowser::new();
+        browser.navigate("https://www.youtube.com/watch?v=A8RXdGoPBew");
+        browser.live_stream_dims = Some(std::sync::Arc::new(std::sync::Mutex::new((200, 400))));
+        browser.live_stream_frame = Some(std::sync::Arc::new(std::sync::Mutex::new(Some(vec![0x00FF8844; 200 * 400]))));
+        let mut surface = vec![0u32; 1280 * 720];
+        browser.render(&mut surface, 1280, 720);
+        // Viewport starts at y = TOTAL_CHROME_HEIGHT (108). Stage top y in viewport = 70 -> surface y = 178 + 100 = 278.
+        let sample_y = chrome::TOTAL_CHROME_HEIGHT as usize + 180;
+        let left_margin_px = surface[sample_y * 1280 + 40];
+        let center_px = surface[sample_y * 1280 + 25 + ((1280 - 412) / 2)];
+        assert_eq!(left_margin_px, 0x00000000, "Left pillarbox border of portrait Short must be crisp black");
+        assert_eq!(center_px, 0x00FF8844, "Center of portrait Short must contain decoded frame pixel");
+        browser.stop_live_video_stream();
+    }
+
+    #[test]
+    fn test_youtube_flex_topbar_svg_sidebar_and_dynamic_feed_parsing() {
+        let sample_feed = r#"
+            {"videoRenderer":{"videoId":"vid11111111","title":{"runs":[{"text":"Live Rust Engine Tutorial"}]},"shortBylineText":{"runs":[{"text":"Aero Dev"}]},"viewCountText":{"simpleText":"120K views"},"lengthText":{"simpleText":"15:20"},"publishedTimeText":{"simpleText":"1 day ago"}}}
+            {"lockupViewModel":{"contentImage":{"thumbnailViewModel":{"overlays":[{"thumbnailBottomOverlayViewModel":{"badges":[{"thumbnailBadgeViewModel":{"text":"09:42","animationActivationTargetId":"vid22222222"}}]}}]}},"metadata":{"lockupMetadataViewModel":{"title":{"content":"Dynamic Home Lockup Video"},"metadataParts":{"runs":[{"text":"Music Channel"}]}}}}}
+        "#;
+        let parsed = tab::Tab::parse_youtube_videos_from_html(sample_feed);
+        assert_eq!(parsed.len(), 2);
+        assert_eq!(parsed[0].video_id, "vid11111111");
+        assert_eq!(parsed[0].title, "Live Rust Engine Tutorial");
+        assert_eq!(parsed[1].video_id, "vid22222222");
+        assert_eq!(parsed[1].title, "Dynamic Home Lockup Video");
+
+        let search_html = tab::Tab::build_youtube_search_results_html("saki saki", &parsed, "saki saki", false, false);
+        assert!(search_html.contains("display: flex; align-items: center; justify-content: space-between;"), "Search topbar must use Flexbox layout so search & mic buttons stay aligned on one row");
+        assert!(!search_html.contains("[🏠 Home]") && !search_html.contains("[⚡ Shorts]"), "Sidebar must use SVG icons without bracketed emoji placeholders");
+        assert!(search_html.contains("Live Rust Engine Tutorial"));
+
+        let feed_html = tab::Tab::build_youtube_feed_html("All", &parsed, "", false, false);
+        assert!(feed_html.contains("display: flex; align-items: center; justify-content: space-between;"));
+        assert!(feed_html.contains("href=\"https://www.youtube.com/watch?v=vid11111111\""));
+        assert!(!feed_html.contains("[🏠 Home]") && !feed_html.contains("MASJID NABAWI"));
+    }
+
+    #[test]
+    fn test_youtube_fullscreen_and_volume_preserve_stream_position() {
+        use std::sync::atomic::Ordering::Relaxed;
+
+        let mut browser = AeroBrowser::new();
+        browser.navigate("https://www.youtube.com/watch?v=A8RXdGoPBew");
+        browser.stop_live_video_stream();
+
+        let stop_arc = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let paused_arc = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let vol_arc = std::sync::Arc::new(std::sync::atomic::AtomicU8::new(85));
+        let clock_arc = std::sync::Arc::new(std::sync::atomic::AtomicU64::new(42_000));
+        browser.live_stream_stop = Some(stop_arc.clone());
+        browser.live_stream_paused = Some(paused_arc.clone());
+        browser.live_stream_volume = Some(vol_arc.clone());
+        browser.live_stream_clock_ms = Some(clock_arc.clone());
+        browser.playback_sec = 42;
+        browser.save_active_media_session();
+
+        // Enter Fullscreen by clicking Fullscreen button (right edge of embedded controls)
+        let geo = browser.layout_geometry(1280, 720);
+        let pw = (geo.vp_w as i32 - 410).max(320);
+        let full_btn_x = 24 + pw - 30;
+        let ctrl_click_y = chrome::TOTAL_CHROME_HEIGHT + 69 + 410 + 18;
+        assert!(browser.handle_click(full_btn_x, ctrl_click_y, 1280, 720));
+        assert!(browser.video_fullscreen);
+        assert!(!stop_arc.load(Relaxed), "Entering fullscreen must NOT stop/restart active stream");
+        assert_eq!(browser.playback_sec, 42, "Entering fullscreen must preserve current playback timestamp");
+
+        // Adjust volume live (+ / - / Mute) without restarting stream
+        assert!(browser.handle_key_with_mods(0, '+', false));
+        assert_eq!(browser.volume_pct, 95);
+        assert_eq!(vol_arc.load(Relaxed), 95);
+        assert!(browser.handle_key_with_mods(0, '-', false));
+        assert!(browser.handle_key_with_mods(0, '-', false));
+        assert_eq!(browser.volume_pct, 75);
+        assert_eq!(vol_arc.load(Relaxed), 75);
+        assert!(browser.handle_key_with_mods(0, 'm', false));
+        assert!(browser.video_muted);
+        assert_eq!(vol_arc.load(Relaxed), 0);
+        assert!(!stop_arc.load(Relaxed), "Volume/mute adjustments must NOT restart stream");
+
+        // Pause immediately sets live_stream_paused synchronously
+        assert!(browser.handle_key_with_mods(b' ', ' ', false));
+        assert!(!browser.video_playing);
+        assert!(paused_arc.load(Relaxed));
+
+        // Exit Fullscreen by clicking Exit Full button (bottom-right of fullscreen controls)
+        let ex_y = chrome::TOTAL_CHROME_HEIGHT + geo.vp_h as i32 - 20;
+        assert!(browser.handle_click(geo.vp_w as i32 - 40, ex_y, 1280, 720));
+        assert!(!browser.video_fullscreen);
+        assert!(!stop_arc.load(Relaxed), "Exiting fullscreen must NOT stop/restart active stream");
+        assert_eq!(browser.playback_sec, 42);
+    }
 }

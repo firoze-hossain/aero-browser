@@ -162,10 +162,20 @@ pub fn render_chrome_full(
         }
 
         // Tab Title truncated
-        let max_title_chars = ((tab_w - 40) / 8).max(4) as usize;
+        let audio_reserve = if tab.has_playing_audio { 16 } else { 0 };
+        let max_title_chars = ((tab_w - 40 - audio_reserve) / 8).max(4) as usize;
         let title_chars: String = tab.title.chars().take(max_title_chars).collect();
         let text_col = if is_active { Color::WHITE } else { Color::TEXT_MUTED };
         render_text(surface, surface_w, surface_h, tab_x + 12, 13, &title_chars, text_col, 13.0, is_active);
+
+        // Background/active playing audio indicator (Chrome/Brave/Firefox speaker bars)
+        if tab.has_playing_audio {
+            let ax = tab_x + tab_w - 34;
+            let bar_col = Color::rgb(52, 211, 153);
+            fill_rect(surface, surface_w, surface_h, ax, 17, 2, 5, bar_col);
+            fill_rect(surface, surface_w, surface_h, ax + 4, 13, 2, 9, bar_col);
+            fill_rect(surface, surface_w, surface_h, ax + 8, 15, 2, 7, bar_col);
+        }
 
         // Close Button (x)
         let close_cx = tab_x + tab_w - 18;

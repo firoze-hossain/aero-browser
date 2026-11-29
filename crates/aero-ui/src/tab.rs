@@ -44,6 +44,7 @@ pub struct Tab {
     pub history: Vec<String>,
     pub history_index: usize,
     pub reader_mode: bool,
+    pub has_playing_audio: bool,
 }
 
 impl Tab {
@@ -60,6 +61,7 @@ impl Tab {
             history: vec![url.to_owned()],
             history_index: 0,
             reader_mode: false,
+            has_playing_audio: false,
         }
     }
 
@@ -833,33 +835,91 @@ impl Tab {
     }
 
     #[cfg(feature = "std")]
-    pub fn get_default_home_feed() -> Vec<YouTubeVideo> {
-        if let Some(live) = Self::fetch_youtube_search_live("trending 2026") {
-            if !live.is_empty() {
-                return live;
+    #[cfg(feature = "std")]
+    pub fn fetch_youtube_feed_live(category: &str) -> Vec<YouTubeVideo> {
+        let cat = category.trim();
+        let cache_key = format!("feed:{}", if cat.is_empty() { "All" } else { cat });
+        if let Some(cached) = yt_feed_cache().lock().ok().and_then(|m| m.get(&cache_key).cloned()) {
+            if !cached.is_empty() {
+                return cached;
             }
         }
-        vec![
-            Self::get_video_by_id("yt_humble"),
-            Self::get_video_by_id("yt_mashrafe"),
-            Self::get_video_by_id("yt_noman2"),
-            Self::get_video_by_id("yt_parliament"),
-            Self::get_video_by_id("yt_barsha"),
-            Self::get_video_by_id("4NlKj7Saogc"),
-        ]
+        let mut videos = if cat.is_empty() || cat.eq_ignore_ascii_case("All") {
+            let mut found = Vec::new();
+            if let Some((code, _, body)) = Self::http_request_raw("GET", "https://www.youtube.com/", None, &[]) {
+                if (200..400).contains(&code) {
+                    found = Self::parse_youtube_videos_from_html(&body);
+                }
+            }
+            if found.len() < 6 {
+                for extra_q in ["trending today", "music video official", "tech news coding"] {
+                    if let Some(live) = Self::fetch_youtube_search_live(extra_q) {
+                        for v in live {
+                            if !found.iter().any(|e| e.video_id == v.video_id) {
+                                found.push(v);
+                            }
+                        }
+                    }
+                    if found.len() >= 8 {
+                        break;
+                    }
+                }
+            }
+            found
+        } else {
+            Self::fetch_youtube_search_live(cat).unwrap_or_default()
+        };
+        if videos.is_empty() {
+            videos = vec![
+                Self::get_video_by_id("yt_humble"),
+                Self::get_video_by_id("yt_mashrafe"),
+                Self::get_video_by_id("yt_noman2"),
+                Self::get_video_by_id("yt_parliament"),
+                Self::get_video_by_id("yt_barsha"),
+                Self::get_video_by_id("4NlKj7Saogc"),
+            ];
+        } else if let Ok(mut map) = yt_feed_cache().lock() {
+            map.insert(cache_key, videos.clone());
+        }
+        videos
+    }
+
+    pub fn get_default_home_feed() -> Vec<YouTubeVideo> {
+        Self::fetch_youtube_feed_live("All")
     }
 
     #[cfg(feature = "std")]
     pub fn get_default_search_results(query: &str) -> Vec<YouTubeVideo> {
-        // Attempt live YouTube search extraction first
-        if let Some(live) = Self::fetch_youtube_search_live(query) {
+        let q = query.trim();
+        let display_q = if q.is_empty() { "Trending" } else { q };
+        let cache_key = format!("search:{}", display_q.to_lowercase());
+        if let Some(cached) = yt_feed_cache().lock().ok().and_then(|m| m.get(&cache_key).cloned()) {
+            if !cached.is_empty() {
+                return cached;
+            }
+        }
+        // Attempt live YouTube search extraction first (InnerTube + HTML fallback)
+        if let Some(live) = Self::fetch_youtube_search_live(display_q) {
             if !live.is_empty() {
+                if let Ok(mut map) = yt_feed_cache().lock() {
+                    map.insert(cache_key, live.clone());
+                }
                 return live;
             }
         }
+        let search_url = format!("https://www.youtube.com/results?search_query={}", display_q.replace(' ', "+"));
+        if let Some((code, _, body)) = Self::http_request_raw("GET", &search_url, None, &[]) {
+            if (200..400).contains(&code) {
+                let parsed = Self::parse_youtube_videos_from_html(&body);
+                if !parsed.is_empty() {
+                    if let Ok(mut map) = yt_feed_cache().lock() {
+                        map.insert(cache_key, parsed.clone());
+                    }
+                    return parsed;
+                }
+            }
+        }
         // Dynamic query-matched fallback when offline
-        let q = query.trim();
-        let display_q = if q.is_empty() { "Trending" } else { q };
         vec![
             YouTubeVideo {
                 video_id: "dQw4w9WgXcQ".to_owned(),
@@ -906,16 +966,19 @@ impl Tab {
             q_clean
         );
         let resp = minreq::post("https://www.youtube.com/youtubei/v1/search")
-            .with_timeout(3)
+            .with_timeout(4)
             .with_header("Content-Type", "application/json")
             .with_header("User-Agent", "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36")
             .with_body(payload)
             .send()
             .ok()?;
         let body = resp.as_str().ok()?;
-        let mut videos = Vec::new();
+        let mut videos = Self::parse_youtube_videos_from_html(body);
+        if !videos.is_empty() {
+            return Some(videos);
+        }
         let mut search_pos = 0usize;
-        while videos.len() < 6 {
+        while videos.len() < 10 {
             let (rel, needle_len) = if let Some(i) = body[search_pos..].find("\"videoId\": \"") {
                 (i, 12)
             } else if let Some(i) = body[search_pos..].find("\"videoId\":\"") {
@@ -929,17 +992,42 @@ impl Tab {
                 None => break,
             };
             let video_id = body[vid_start..vid_end].to_owned();
-            if video_id.len() < 6 || videos.iter().any(|v: &YouTubeVideo| v.video_id == video_id) {
+            if video_id.len() != 11 || videos.iter().any(|v: &YouTubeVideo| v.video_id == video_id) {
                 search_pos = vid_end + 1;
                 continue;
             }
-            let window_end = (vid_end + 4500).min(body.len());
+            let mut window_end = (vid_end + 4500).min(body.len());
+            while window_end > vid_end && !body.is_char_boundary(window_end) {
+                window_end -= 1;
+            }
             let slice = &body[vid_end..window_end];
 
             let title = extract_json_text_after(slice, "\"title\"")
-                .unwrap_or_else(|| format!("{} — Video {}", q_clean, video_id));
+                .or_else(|| extract_json_text_after(slice, "\"headline\""))
+                .map(|s| Self::unescape_yt_json_text(&s))
+                .filter(|t| {
+                    let tl = t.trim().to_ascii_lowercase();
+                    !tl.is_empty() && tl != "add to queue" && tl != "watch later" && tl != "now playing"
+                });
+            let Some(title) = title.filter(|t| {
+                let tl = t.trim().to_ascii_lowercase();
+                !matches!(
+                    tl.as_str(),
+                    "" | "add to queue"
+                        | "watch later"
+                        | "now playing"
+                        | "send feedback"
+                        | "report"
+                        | "not interested"
+                        | "share"
+                )
+            }) else {
+                search_pos = vid_end + 1;
+                continue;
+            };
             let channel = extract_json_text_after(slice, "\"ownerText\"")
                 .or_else(|| extract_json_text_after(slice, "\"longBylineText\""))
+                .map(|s| Self::unescape_yt_json_text(&s))
                 .unwrap_or_else(|| "YouTube".to_owned());
             let duration = extract_json_simple_after(slice, "\"lengthText\"")
                 .unwrap_or_else(|| "4:20".to_owned());
@@ -1599,14 +1687,77 @@ impl Tab {
         }
     }
     #[cfg(feature = "std")]
+    pub fn parse_related_watch_videos(html: &str, current_vid: &str) -> Vec<YouTubeVideo> {
+        let mut out = Vec::new();
+        let mut pos = 0usize;
+        while out.len() < 5 {
+            let Some(rel) = html[pos..].find("\"lockupViewModel\":{") else { break; };
+            let start = pos + rel;
+            let next_start = html[start + 19..]
+                .find("\"lockupViewModel\":{")
+                .map(|n| start + 19 + n)
+                .unwrap_or(html.len());
+            let mut end = next_start.min(start + 12000);
+            while end > start && !html.is_char_boundary(end) {
+                end -= 1;
+            }
+            let win = &html[start..end];
+            let vid = extract_json_field(win, "\"animationActivationTargetId\":\"")
+                .or_else(|| extract_json_field(win, "\"contentId\":\""))
+                .or_else(|| extract_json_field(win, "\"videoId\":\""));
+            if let Some(vid) = vid {
+                if vid.len() == 11 && vid != current_vid && !out.iter().any(|v: &YouTubeVideo| v.video_id == vid) {
+                    let meta_slice = win
+                        .find("\"lockupMetadataViewModel\"")
+                        .map(|m| &win[m..])
+                        .unwrap_or(win);
+                    if let Some(title) = extract_json_text_after(meta_slice, "\"title\"") {
+                        let duration = extract_json_field(win, "\"thumbnailBadgeViewModel\":{\"text\":\"")
+                            .or_else(|| extract_json_simple_after(win, "\"lengthText\""))
+                            .unwrap_or_else(|| "Live".to_owned());
+                        let channel = extract_json_text_after(meta_slice, "\"metadataParts\"")
+                            .or_else(|| extract_json_text_after(meta_slice, "\"shortBylineText\""))
+                            .unwrap_or_else(|| "YouTube".to_owned());
+                        let views = if win.contains("views") { "Trending" } else { "Up Next" }.to_owned();
+                        out.push(YouTubeVideo {
+                            video_id: vid,
+                            title: Self::unescape_yt_json_text(&title),
+                            channel: Self::unescape_yt_json_text(&channel),
+                            views,
+                            duration,
+                            published: "YouTube".to_owned(),
+                            description: String::new(),
+                            verified: true,
+                        });
+                    }
+                }
+            }
+            pos = start + 19;
+        }
+        out
+    }
+
+    #[cfg(feature = "std")]
     pub fn get_related_videos_for(video_id: &str) -> Vec<YouTubeVideo> {
         if let Some(cached) = yt_related_cache().lock().ok().and_then(|m| m.get(video_id).cloned()) {
             return cached;
         }
         if video_id.len() == 11 {
+            let watch_url = format!("https://www.youtube.com/watch?v={}", video_id);
+            if let Some((code, _, body)) = Self::http_request_raw("GET", &watch_url, None, &[]) {
+                if (200..400).contains(&code) {
+                    let parsed = Self::parse_related_watch_videos(&body, video_id);
+                    if !parsed.is_empty() {
+                        if let Ok(mut map) = yt_related_cache().lock() {
+                            map.insert(video_id.to_owned(), parsed.clone());
+                        }
+                        return parsed;
+                    }
+                }
+            }
             let main_vid = Self::get_video_by_id(video_id);
             if let Some(mut live) = Self::fetch_youtube_search_live(&main_vid.title) {
-                live.retain(|v| v.video_id != video_id);
+                live.retain(|v| v.video_id != video_id && !v.title.contains(" — Video "));
                 live.truncate(5);
                 if !live.is_empty() {
                     if let Ok(mut map) = yt_related_cache().lock() {
@@ -1627,132 +1778,97 @@ impl Tab {
 
     #[cfg(feature = "std")]
     fn fetch_live_youtube(query: Option<&str>) -> Option<(String, String)> {
-        let endpoint = if let Some(q) = query {
-            let encoded = q.replace(' ', "+");
-            format!("https://www.youtube.com/results?search_query={}", encoded)
-        } else {
-            "https://www.youtube.com/results?search_query=trending".to_owned()
-        };
-
-        let mut videos = Vec::new();
-        if let Ok(resp) = minreq::get(&endpoint)
-            .with_timeout(6)
-            .with_max_redirects(5)
-            .with_header("User-Agent", "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36")
-            .send()
-        {
-            if resp.status_code >= 200 && resp.status_code < 400 {
-                if let Ok(body) = resp.as_str() {
-                    videos = Self::parse_youtube_videos_from_html(body);
-                }
-            }
-        }
-
         if let Some(q) = query {
-            if videos.is_empty() {
-                videos = Self::get_default_search_results(q);
-            }
+            let videos = Self::get_default_search_results(q);
             let html = Self::build_youtube_search_results_html(q, &videos, q, false, false);
             Some((format!("{} - YouTube", q), html))
         } else {
-            if videos.is_empty() {
-                videos = Self::get_default_home_feed();
-            }
+            let videos = Self::fetch_youtube_feed_live("All");
             let html = Self::build_youtube_feed_html("All", &videos, "", false, false);
             Some(("YouTube".to_owned(), html))
         }
     }
 
     #[cfg(feature = "std")]
-    fn parse_youtube_videos_from_html(html: &str) -> Vec<YouTubeVideo> {
+    pub fn parse_youtube_videos_from_html(html: &str) -> Vec<YouTubeVideo> {
         let mut results = Vec::new();
-        let mut cursor = 0;
-        while let Some(vr_idx) = html[cursor..].find("\"videoRenderer\":{") {
-            let abs_idx = cursor + vr_idx;
-            cursor = abs_idx + 17;
+        let mut cursor = 0usize;
+        while results.len() < 12 {
+            let next_vr = html[cursor..].find("\"videoRenderer\":{").or_else(|| html[cursor..].find("\"videoRenderer\": {"));
+            let next_lk = html[cursor..].find("\"lockupViewModel\":{").or_else(|| html[cursor..].find("\"lockupViewModel\": {"));
+            let (rel, skip_len, is_lockup) = match (next_vr, next_lk) {
+                (Some(a), Some(b)) if a <= b => (a, 17, false),
+                (Some(_), Some(b)) => (b, 19, true),
+                (Some(a), None) => (a, 17, false),
+                (None, Some(b)) => (b, 19, true),
+                (None, None) => break,
+            };
+            let abs_idx = cursor + rel;
+            cursor = abs_idx + skip_len;
 
-            let end_idx = (cursor + 3500).min(html.len());
+            let mut end_idx = (cursor + 6500).min(html.len());
+            while end_idx > cursor && !html.is_char_boundary(end_idx) {
+                end_idx -= 1;
+            }
             let chunk = &html[cursor..end_idx];
 
-            let video_id = if let Some(v_idx) = chunk.find("\"videoId\":\"") {
-                let v_start = v_idx + 11;
-                if let Some(v_end) = chunk[v_start..].find("\"") {
-                    chunk[v_start..v_start + v_end].to_owned()
-                } else {
-                    continue;
-                }
+            let video_id = if is_lockup {
+                extract_json_field(chunk, "\"animationActivationTargetId\":\"")
+                    .or_else(|| extract_json_field(chunk, "\"contentId\":\""))
+                    .or_else(|| extract_json_field(chunk, "\"videoId\":\""))
             } else {
+                extract_json_field(chunk, "\"videoId\":\"")
+                    .or_else(|| extract_json_field(chunk, "\"videoId\": \""))
+            };
+            let Some(video_id) = video_id else {
                 continue;
             };
+            if video_id.len() != 11 || results.iter().any(|v: &YouTubeVideo| v.video_id == video_id) {
+                continue;
+            }
 
-            let title = if let Some(t_idx) = chunk.find("\"title\":{\"runs\":[{\"text\":\"") {
-                let t_start = t_idx + 26;
-                if let Some(t_end) = chunk[t_start..].find("\"}") {
-                    chunk[t_start..t_start + t_end].to_owned()
-                } else {
-                    continue;
-                }
+            let meta_slice = if is_lockup {
+                chunk
+                    .find("\"lockupMetadataViewModel\"")
+                    .map(|m| &chunk[m..])
+                    .unwrap_or(chunk)
             } else {
+                chunk
+            };
+            let Some(raw_title) = extract_json_text_after(meta_slice, "\"title\"") else {
                 continue;
             };
+            let title = Self::unescape_yt_json_text(&raw_title);
 
-            let channel = if let Some(c_idx) = chunk.find("\"shortBylineText\":{\"runs\":[{\"text\":\"") {
-                let c_start = c_idx + 37;
-                if let Some(c_end) = chunk[c_start..].find("\"") {
-                    chunk[c_start..c_start + c_end].to_owned()
-                } else {
-                    "Creator".to_owned()
-                }
+            let channel = if is_lockup {
+                extract_json_text_after(meta_slice, "\"metadataParts\"")
+                    .or_else(|| extract_json_text_after(meta_slice, "\"shortBylineText\""))
             } else {
-                "Creator".to_owned()
-            };
+                extract_json_text_after(chunk, "\"ownerText\"")
+                    .or_else(|| extract_json_text_after(chunk, "\"shortBylineText\""))
+                    .or_else(|| extract_json_text_after(chunk, "\"longBylineText\""))
+            }
+            .map(|s| Self::unescape_yt_json_text(&s))
+            .unwrap_or_else(|| "YouTube".to_owned());
 
-            let views = if let Some(v_idx) = chunk.find("\"viewCountText\":{\"simpleText\":\"") {
-                let v_start = v_idx + 31;
-                if let Some(v_end) = chunk[v_start..].find("\"") {
-                    chunk[v_start..v_start + v_end].to_owned()
-                } else {
-                    "Popular".to_owned()
-                }
-            } else {
-                "Popular".to_owned()
-            };
+            let views = extract_json_simple_after(chunk, "\"viewCountText\"")
+                .map(|s| Self::unescape_yt_json_text(&s))
+                .unwrap_or_else(|| "Trending".to_owned());
 
-            let duration = if let Some(d_idx) = chunk.find("\"lengthText\":{\"simpleText\":\"") {
-                let d_start = d_idx + 28;
-                if let Some(d_end) = chunk[d_start..].find("\"") {
-                    chunk[d_start..d_start + d_end].to_owned()
-                } else {
-                    "Video".to_owned()
-                }
-            } else {
-                "Video".to_owned()
-            };
+            let duration = extract_json_field(chunk, "\"thumbnailBadgeViewModel\":{\"text\":\"")
+                .or_else(|| extract_json_simple_after(chunk, "\"lengthText\""))
+                .unwrap_or_else(|| "Video".to_owned());
 
-            let published = if let Some(p_idx) = chunk.find("\"publishedTimeText\":{\"simpleText\":\"") {
-                let p_start = p_idx + 35;
-                if let Some(p_end) = chunk[p_start..].find("\"") {
-                    chunk[p_start..p_start + p_end].to_owned()
-                } else {
-                    "Recent".to_owned()
-                }
-            } else {
-                "Recent".to_owned()
-            };
+            let published = extract_json_simple_after(chunk, "\"publishedTimeText\"")
+                .unwrap_or_else(|| "Recent".to_owned());
 
-            let description = if let Some(ds_idx) = chunk.find("\"snippetText\":{\"runs\":[{\"text\":\"") {
-                let ds_start = ds_idx + 32;
-                if let Some(ds_end) = chunk[ds_start..].find("\"") {
-                    chunk[ds_start..ds_start + ds_end].to_owned()
-                } else {
-                    "".to_owned()
-                }
-            } else {
-                "".to_owned()
-            };
+            let description = extract_json_text_after(chunk, "\"detailedMetadataSnippets\"")
+                .or_else(|| extract_json_text_after(chunk, "\"snippetText\""))
+                .map(|s| Self::unescape_yt_json_text(&s))
+                .unwrap_or_default();
 
-            results.push(YouTubeVideo {
-                video_id,
+            let v = YouTubeVideo {
+                video_id: video_id.clone(),
                 title,
                 channel,
                 views,
@@ -1760,10 +1876,11 @@ impl Tab {
                 published,
                 description,
                 verified: true,
-            });
-            if results.len() >= 12 {
-                break;
+            };
+            if let Ok(mut map) = yt_video_cache().lock() {
+                map.insert(video_id, v.clone());
             }
+            results.push(v);
         }
         results
     }
@@ -1938,6 +2055,107 @@ impl Tab {
         items
     }
 
+    #[cfg(feature = "std")]
+    fn youtube_search_input_attrs(
+        query_input: &str,
+        fallback_text: &str,
+        is_focused: bool,
+        cursor_visible: bool,
+    ) -> (&'static str, String) {
+        if is_focused {
+            let cursor = if cursor_visible { "|" } else { " " };
+            let text = if query_input.is_empty() {
+                format!(
+                    "<span style=\"color:#065fd4; font-weight:bold;\">{}</span><span style=\"color:#888888;\">Search</span>",
+                    cursor
+                )
+            } else {
+                format!(
+                    "{}<span style=\"color:#065fd4; font-weight:bold;\">{}</span>",
+                    query_input, cursor
+                )
+            };
+            ("1.5px solid #065fd4", text)
+        } else if query_input.is_empty() {
+            if fallback_text == "Search" {
+                ("1px solid #cccccc", "<span style=\"color:#888888;\">Search</span>".to_owned())
+            } else {
+                ("1px solid #cccccc", fallback_text.to_owned())
+            }
+        } else {
+            ("1px solid #cccccc", query_input.to_owned())
+        }
+    }
+
+    #[cfg(feature = "std")]
+    fn youtube_topbar_css() -> &'static str {
+        ".topbar { background-color: #ffffff; border-bottom: 1px solid #e5e5e5; padding: 8px 24px; display: flex; align-items: center; justify-content: space-between; width: 100%; box-sizing: border-box; }\n\
+         .top-left { display: flex; align-items: center; gap: 14px; }\n\
+         .hamburger { display: inline-flex; align-items: center; color: #0f0f0f; cursor: pointer; }\n\
+         .logo { display: inline-flex; align-items: center; gap: 6px; font-size: 19px; font-weight: bold; color: #0f0f0f; cursor: pointer; text-decoration: none; }\n\
+         .logo-badge { font-size: 10px; color: #606060; margin-left: 1px; }\n\
+         .search-container { display: flex; align-items: center; width: 540px; }\n\
+         .search-pill { background-color: #ffffff; border-right: none; border-radius: 20px 0 0 20px; padding: 8px 16px; flex: 1; color: #0f0f0f; font-size: 14px; }\n\
+         .search-btn { background-color: #f8f8f8; border: 1px solid #cccccc; border-radius: 0 20px 20px 0; width: 58px; height: 36px; display: inline-flex; align-items: center; justify-content: center; cursor: pointer; }\n\
+         .mic-btn { background-color: #f2f2f2; border: 1px solid #e5e5e5; border-radius: 50%; width: 38px; height: 38px; display: inline-flex; align-items: center; justify-content: center; margin-left: 10px; cursor: pointer; }\n\
+         .signin-btn { display: inline-flex; align-items: center; gap: 6px; border: 1px solid #d0d7de; color: #065fd4; background-color: #ffffff; border-radius: 18px; padding: 7px 14px; font-size: 13px; font-weight: bold; cursor: pointer; }"
+    }
+
+    #[cfg(feature = "std")]
+    fn youtube_topbar_html(search_border: &str, display_input: &str) -> String {
+        format!(
+            "<div class=\"topbar\">\n\
+             <div class=\"top-left\">\n\
+             <div class=\"hamburger\"><svg viewBox=\"0 0 24 24\" width=\"20\" height=\"20\" fill=\"#0f0f0f\"><rect x=\"3\" y=\"6\" width=\"18\" height=\"2\"/><rect x=\"3\" y=\"11\" width=\"18\" height=\"2\"/><rect x=\"3\" y=\"16\" width=\"18\" height=\"2\"/></svg></div>\n\
+             <a href=\"https://www.youtube.com?feed=true\" class=\"logo\"><svg viewBox=\"0 0 28 20\" width=\"26\" height=\"18\"><rect x=\"0\" y=\"0\" width=\"28\" height=\"20\" rx=\"5\" fill=\"#ff0000\"/><polygon points=\"11,5 20,10 11,15\" fill=\"#ffffff\"/></svg><span>YouTube</span><span class=\"logo-badge\">BD</span></a>\n\
+             </div>\n\
+             <div class=\"search-container\">\n\
+             <div class=\"search-pill\" style=\"border:{}; border-right:none;\">{}</div>\n\
+             <div class=\"search-btn\"><svg viewBox=\"0 0 24 24\" width=\"16\" height=\"16\" fill=\"none\" stroke=\"#0f0f0f\" stroke-width=\"2\"><circle cx=\"11\" cy=\"11\" r=\"7\"/><line x1=\"16.5\" y1=\"16.5\" x2=\"21\" y2=\"21\"/></svg></div>\n\
+             <div class=\"mic-btn\"><svg viewBox=\"0 0 24 24\" width=\"16\" height=\"16\" fill=\"#0f0f0f\"><rect x=\"9\" y=\"3\" width=\"6\" height=\"11\" rx=\"3\"/><path d=\"M5 11a7 7 0 0 0 14 0h-2a5 5 0 0 1-10 0H5zm6 7v3h2v-3h-2z\"/></svg></div>\n\
+             </div>\n\
+             <div class=\"signin-btn\"><svg viewBox=\"0 0 24 24\" width=\"14\" height=\"14\" fill=\"#065fd4\"><circle cx=\"12\" cy=\"8\" r=\"4\"/><path d=\"M4 20c0-4 4-6 8-6s8 2 8 6\"/></svg><span>Sign in</span></div>\n\
+             </div>",
+            search_border, display_input
+        )
+    }
+
+    #[cfg(feature = "std")]
+    fn youtube_sidebar_css() -> &'static str {
+        ".layout-row { display: flex; align-items: flex-start; width: 100%; }\n\
+         .sidebar { width: 200px; flex-shrink: 0; background-color: #ffffff; border-right: 1px solid #e5e5e5; padding-top: 12px; }\n\
+         .side-item { display: flex; align-items: center; gap: 12px; padding: 10px 16px; font-size: 13px; color: #0f0f0f; border-radius: 10px; margin: 2px 10px; cursor: pointer; text-decoration: none; }\n\
+         .side-active { background-color: #f2f2f2; font-weight: bold; }\n\
+         .side-divider { border-top: 1px solid #e5e5e5; margin: 10px 14px; }\n\
+         .signin-prompt { padding: 12px 18px; font-size: 12px; color: #606060; line-height: 1.4; }"
+    }
+
+    #[cfg(feature = "std")]
+    fn youtube_sidebar_html(active: &str, show_signin_prompt: bool) -> String {
+        let item = |href: &str, id: &str, label: &str, svg: &str| -> String {
+            let cls = if active == id { "side-item side-active" } else { "side-item" };
+            format!("<a href=\"{}\" class=\"{}\">{}<span>{}</span></a>\n", href, cls, svg, label)
+        };
+        let prompt = if show_signin_prompt {
+            "<div class=\"side-divider\"></div>\n<div class=\"signin-prompt\">Sign in to like videos,<br>comment, and subscribe.<br><span style=\"color:#065fd4; font-weight:bold;\">Sign in</span></div>\n"
+        } else {
+            ""
+        };
+        format!(
+            "<div class=\"sidebar\">\n{}{}{}<div class=\"side-divider\"></div>\n{}{}{}<div class=\"side-divider\"></div>\n{}{}{}{}",
+            item("https://www.youtube.com?feed=true", "home", "Home", "<svg viewBox=\"0 0 24 24\" width=\"18\" height=\"18\" fill=\"#0f0f0f\"><path d=\"M10 20v-6h4v6h5v-8h3L12 3 2 12h3v8z\"/></svg>"),
+            item("https://www.youtube.com/results?search_query=shorts", "shorts", "Shorts", "<svg viewBox=\"0 0 24 24\" width=\"18\" height=\"18\" fill=\"#0f0f0f\"><polygon points=\"13,2 4,14 11,14 10,22 20,10 13,10\"/></svg>"),
+            item("https://www.youtube.com/results?search_query=subscriptions", "subs", "Subscriptions", "<svg viewBox=\"0 0 24 24\" width=\"18\" height=\"18\" fill=\"none\" stroke=\"#0f0f0f\" stroke-width=\"2\"><rect x=\"3\" y=\"7\" width=\"18\" height=\"13\" rx=\"2\"/><polygon points=\"10,11 16,14 10,17\" fill=\"#0f0f0f\" stroke=\"none\"/></svg>"),
+            item("https://www.youtube.com?clean=true", "you", "You", "<svg viewBox=\"0 0 24 24\" width=\"18\" height=\"18\" fill=\"#0f0f0f\"><circle cx=\"12\" cy=\"8\" r=\"4\"/><path d=\"M4 20c0-4 4-6 8-6s8 2 8 6\"/></svg>"),
+            item("https://www.youtube.com?clean=true&sugg=true", "history", "History", "<svg viewBox=\"0 0 24 24\" width=\"18\" height=\"18\" fill=\"none\" stroke=\"#0f0f0f\" stroke-width=\"2\"><circle cx=\"12\" cy=\"12\" r=\"9\"/><polyline points=\"12,7 12,12 16,14\"/></svg>"),
+            prompt,
+            item("https://www.youtube.com/results?search_query=music", "music", "Music", "<svg viewBox=\"0 0 24 24\" width=\"18\" height=\"18\" fill=\"#0f0f0f\"><path d=\"M12 3v10.55A4 4 0 1 0 14 17V7h4V3h-6z\"/></svg>"),
+            item("https://www.youtube.com/results?search_query=gaming", "gaming", "Gaming", "<svg viewBox=\"0 0 24 24\" width=\"18\" height=\"18\" fill=\"none\" stroke=\"#0f0f0f\" stroke-width=\"2\"><rect x=\"3\" y=\"8\" width=\"18\" height=\"10\" rx=\"4\"/><line x1=\"8\" y1=\"11\" x2=\"8\" y2=\"15\"/><line x1=\"6\" y1=\"13\" x2=\"10\" y2=\"13\"/></svg>"),
+            item("https://www.youtube.com/results?search_query=news", "news", "News", "<svg viewBox=\"0 0 24 24\" width=\"18\" height=\"18\" fill=\"none\" stroke=\"#0f0f0f\" stroke-width=\"2\"><rect x=\"4\" y=\"4\" width=\"16\" height=\"16\" rx=\"2\"/><line x1=\"8\" y1=\"9\" x2=\"16\" y2=\"9\"/><line x1=\"8\" y1=\"13\" x2=\"16\" y2=\"13\"/></svg>"),
+            item("https://www.youtube.com/results?search_query=podcasts", "podcasts", "Podcasts", "<svg viewBox=\"0 0 24 24\" width=\"18\" height=\"18\" fill=\"none\" stroke=\"#0f0f0f\" stroke-width=\"2\"><circle cx=\"12\" cy=\"11\" r=\"3\"/><path d=\"M6 17a7 7 0 0 1 12 0\"/></svg>"),
+        ) + "</div>"
+    }
+
     /// Builds the clean initial landing page matching Image 1 & 2 in White Mode (Light Theme).
     #[cfg(feature = "std")]
     pub fn build_youtube_clean_home_html(
@@ -1964,22 +2182,8 @@ impl Tab {
         cursor_visible: bool,
         history: &[String],
     ) -> String {
-        let (search_border, display_input) = if is_focused {
-            let cursor = if cursor_visible { "|" } else { " " };
-            let text = if query_input.is_empty() {
-                format!("<span style=\"color:#065fd4; font-weight:bold;\">{}</span><span style=\"color:#888888;\">Search</span>", cursor)
-            } else {
-                format!("{}<span style=\"color:#065fd4; font-weight:bold;\">{}</span>", query_input, cursor)
-            };
-            ("1.5px solid #065fd4", text)
-        } else {
-            let text = if query_input.is_empty() {
-                "<span style=\"color:#888888;\">Search</span>".to_owned()
-            } else {
-                query_input.to_owned()
-            };
-            ("1px solid #cccccc", text)
-        };
+        let (search_border, display_input) =
+            Self::youtube_search_input_attrs(query_input, "Search", is_focused, cursor_visible);
 
         let sugg_display = if suggestions_open || is_focused { "block" } else { "none" };
         let items = Self::youtube_dropdown_items(query_input, history);
@@ -1987,289 +2191,66 @@ impl Tab {
         for (is_hist, text) in &items {
             if *is_hist {
                 sugg_rows_html.push_str(&format!(
-                    "<div class=\"sugg-item\"><span class=\"sugg-text\">🕒 {}</span><span class=\"sugg-remove\">×</span></div>\n",
+                    "<div class=\"sugg-item\"><span class=\"sugg-text\">{}</span><span class=\"sugg-remove\">×</span></div>\n",
                     text
                 ));
             } else {
                 sugg_rows_html.push_str(&format!(
-                    "<div class=\"sugg-item\"><span class=\"sugg-text\">🔍 {}</span></div>\n",
+                    "<div class=\"sugg-item\"><span class=\"sugg-text\">{}</span></div>\n",
                     text
                 ));
             }
         }
         let base_q = if query_input.is_empty() {
-            items.first().map(|(_, t)| t.as_str()).unwrap_or("rust programming")
+            items.first().map(|(_, t)| t.as_str()).unwrap_or("trending")
         } else {
             query_input
         };
 
+        let topbar = Self::youtube_topbar_html(search_border, &display_input);
+        let sidebar = Self::youtube_sidebar_html("you", true);
+
         format!(
-            "<!DOCTYPE html>
-<html>
-<head>
-<title>YouTube</title>
-<style>
-body {{
-    background-color: #ffffff;
-    color: #0f0f0f;
-    font-family: sans-serif;
-    margin: 0;
-    padding: 0;
-}}
-.topbar {{
-    background-color: #ffffff;
-    border-bottom: 1px solid #e5e5e5;
-    padding: 8px 24px;
-    display: block;
-    width: 100%;
-    box-sizing: border-box;
-}}
-.hamburger {{
-    display: inline-block;
-    font-size: 20px;
-    color: #0f0f0f;
-    width: 28px;
-    cursor: pointer;
-    vertical-align: middle;
-}}
-.logo {{
-    display: inline-block;
-    font-size: 19px;
-    font-weight: bold;
-    color: #0f0f0f;
-    width: 140px;
-    cursor: pointer;
-    vertical-align: middle;
-}}
-.logo-badge {{
-    font-size: 10px;
-    color: #606060;
-    margin-left: 2px;
-}}
-.search-container {{
-    display: inline-block;
-    width: 580px;
-    margin-left: 12%;
-    vertical-align: middle;
-}}
-.search-pill {{
-    background-color: #ffffff;
-    border-right: none;
-    border-radius: 20px 0 0 20px;
-    padding: 9px 18px;
-    width: 440px;
-    color: #0f0f0f;
-    font-size: 14px;
-    display: inline-block;
-    vertical-align: middle;
-}}
-.search-btn {{
-    background-color: #f8f8f8;
-    border: 1px solid #cccccc;
-    border-radius: 0 20px 20px 0;
-    width: 60px;
-    padding: 9px 0;
-    text-align: center;
-    color: #0f0f0f;
-    font-size: 15px;
-    display: inline-block;
-    vertical-align: middle;
-    cursor: pointer;
-}}
-.mic-btn {{
-    background-color: #f2f2f2;
-    border: 1px solid #e5e5e5;
-    border-radius: 50%;
-    width: 38px;
-    height: 38px;
-    display: inline-block;
-    margin-left: 12px;
-    text-align: center;
-    line-height: 38px;
-    color: #0f0f0f;
-    font-size: 15px;
-    vertical-align: middle;
-    cursor: pointer;
-}}
-.signin-btn {{
-    display: inline-block;
-    float: right;
-    border: 1px solid #065fd4;
-    color: #065fd4;
-    background-color: #ffffff;
-    border-radius: 18px;
-    padding: 8px 18px;
-    font-size: 13px;
-    font-weight: bold;
-    margin-top: 2px;
-    margin-right: 16px;
-    cursor: pointer;
-}}
-.sugg-dropdown {{
-    position: absolute;
-    top: 52px;
-    left: 260px;
-    width: 460px;
-    background-color: #ffffff;
-    border: 1px solid #e5e5e5;
-    border-radius: 12px;
-    box-shadow: 0 4px 12px rgba(0,0,0,0.12);
-    display: {};
-    padding: 8px 0;
-    z-index: 100;
-}}
-.sugg-item {{
-    padding: 8px 18px;
-    font-size: 13px;
-    color: #0f0f0f;
-    cursor: pointer;
-}}
-.sugg-footer {{
-    border-top: 1px solid #f2f2f2;
-    padding: 6px 18px;
-    font-size: 11px;
-    color: #909090;
-    text-align: right;
-}}
-.layout-row {{
-    display: block;
-    width: 100%;
-}}
-.sidebar {{
-    display: inline-block;
-    width: 17%;
-    background-color: #ffffff;
-    border-right: 1px solid #e5e5e5;
-    padding-top: 12px;
-    vertical-align: top;
-}}
-.side-item {{
-    padding: 10px 18px;
-    font-size: 13px;
-    color: #0f0f0f;
-    border-radius: 10px;
-    margin: 2px 10px;
-    cursor: pointer;
-}}
-.side-active {{
-    background-color: #f2f2f2;
-    font-weight: bold;
-}}
-.side-divider {{
-    border-top: 1px solid #e5e5e5;
-    margin: 10px 14px;
-}}
-.signin-prompt {{
-    padding: 12px 18px;
-    font-size: 12px;
-    color: #606060;
-    line-height: 1.4;
-}}
-.content-area {{
-    display: inline-block;
-    width: 82%;
-    vertical-align: top;
-    padding: 36px 24px;
-    box-sizing: border-box;
-}}
-.welcome-card {{
-    background-color: #f9f9f9;
-    border: 1px solid #e5e5e5;
-    border-radius: 16px;
-    padding: 42px 28px;
-    text-align: center;
-    max-width: 580px;
-    margin: 16px auto 26px auto;
-}}
-.welcome-title {{
-    font-size: 22px;
-    font-weight: bold;
-    color: #0f0f0f;
-    margin-bottom: 10px;
-}}
-.welcome-sub {{
-    font-size: 14px;
-    color: #606060;
-    line-height: 1.5;
-}}
-.quick-pills {{
-    text-align: center;
-    margin-top: 16px;
-}}
-.pill {{
-    display: inline-block;
-    background-color: #f2f2f2;
-    border: 1px solid #e5e5e5;
-    color: #0f0f0f;
-    padding: 8px 18px;
-    border-radius: 18px;
-    font-size: 13px;
-    margin: 6px;
-    cursor: pointer;
-}}
-.pill-active {{
-    background-color: #0f0f0f;
-    color: #ffffff;
-    font-weight: bold;
-}}
-</style>
-</head>
-<body>
-<div class=\"topbar\">
-    <div class=\"hamburger\"><svg viewBox=\"0 0 24 24\" width=\"20\" height=\"20\" fill=\"#0f0f0f\"><rect x=\"3\" y=\"6\" width=\"18\" height=\"2\"/><rect x=\"3\" y=\"11\" width=\"18\" height=\"2\"/><rect x=\"3\" y=\"16\" width=\"18\" height=\"2\"/></svg></div>
-    <div class=\"logo\"><svg viewBox=\"0 0 28 20\" width=\"26\" height=\"18\"><rect x=\"0\" y=\"0\" width=\"28\" height=\"20\" rx=\"5\" fill=\"#ff0000\"/><polygon points=\"11,5 20,10 11,15\" fill=\"#ffffff\"/></svg> YouTube <span class=\"logo-badge\">BD</span></div>
-    <div class=\"search-container\">
-        <div class=\"search-pill\" style=\"border:{}; border-right:none;\">{}</div>
-        <div class=\"search-btn\"><svg viewBox=\"0 0 24 24\" width=\"16\" height=\"16\" fill=\"none\" stroke=\"#0f0f0f\" stroke-width=\"2\"><circle cx=\"11\" cy=\"11\" r=\"7\"/><line x1=\"16.5\" y1=\"16.5\" x2=\"21\" y2=\"21\"/></svg></div>
-        <div class=\"mic-btn\"><svg viewBox=\"0 0 24 24\" width=\"16\" height=\"16\" fill=\"#0f0f0f\"><rect x=\"9\" y=\"3\" width=\"6\" height=\"11\" rx=\"3\"/><path d=\"M5 11a7 7 0 0 0 14 0h-2a5 5 0 0 1-10 0H5zm6 7v3h2v-3h-2z\"/></svg></div>
-    </div>
-    <div class=\"signin-btn\"><svg viewBox=\"0 0 24 24\" width=\"14\" height=\"14\" fill=\"#065fd4\"><circle cx=\"12\" cy=\"8\" r=\"4\"/><path d=\"M4 20c0-4 4-6 8-6s8 2 8 6\"/></svg> Sign in</div>
-</div>
-
-<div class=\"sugg-dropdown\">
-    {}
-    <div class=\"sugg-footer\"><span style=\"color:#065fd4;\">Clear search history</span> • Dynamic predictions</div>
-</div>
-
-<div class=\"layout-row\">
-    <div class=\"sidebar\">
-        <div class=\"side-item side-active\">[🏠 Home]</div>
-        <div class=\"side-item\">[⚡ Shorts]</div>
-        <div class=\"side-item\">[📺 Subscriptions]</div>
-        <div class=\"side-divider\"></div>
-        <div class=\"side-item\">[👤 You]</div>
-        <div class=\"side-item\">[🕒 History]</div>
-        <div class=\"side-divider\"></div>
-        <div class=\"signin-prompt\">Sign in to like videos,<br>comment, and subscribe.<br><span style=\"color:#065fd4; font-weight:bold;\">Sign in</span></div>
-        <div class=\"side-divider\"></div>
-        <div class=\"side-item\">[🎵 Music]</div>
-        <div class=\"side-item\">[🎮 Gaming]</div>
-        <div class=\"side-item\">[📰 News]</div>
-        <div class=\"side-item\">[💡 Podcasts]</div>
-    </div>
-
-    <div class=\"content-area\">
-        <div class=\"welcome-card\">
-            <div class=\"welcome-title\">Try searching to get started</div>
-            <div class=\"welcome-sub\">Start watching videos to help us build a feed of videos you'll love.</div>
-        </div>
-
-        <div class=\"quick-pills\">
-            <div class=\"pill pill-active\">🔍 {}</div>
-            <div class=\"pill\">Explore Trending Feed</div>
-            <div class=\"pill\">Popular Music</div>
-            <div class=\"pill\">Gaming Live</div>
-            <div class=\"pill\">Tech &amp; Coding</div>
-        </div>
-    </div>
-</div>
-</body>
-</html>",
-            sugg_display, search_border, display_input, sugg_rows_html, base_q
+            "<!DOCTYPE html>\n<html>\n<head>\n<title>YouTube</title>\n<style>\n\
+             body {{ background-color: #ffffff; color: #0f0f0f; font-family: sans-serif; margin: 0; padding: 0; }}\n\
+             {}\n{}\n\
+             .sugg-dropdown {{ position: absolute; top: 52px; left: 260px; width: 460px; background-color: #ffffff; border: 1px solid #e5e5e5; border-radius: 12px; box-shadow: 0 4px 12px rgba(0,0,0,0.12); display: {}; padding: 8px 0; z-index: 100; }}\n\
+             .sugg-item {{ padding: 8px 18px; font-size: 13px; color: #0f0f0f; cursor: pointer; display: flex; justify-content: space-between; }}\n\
+             .sugg-footer {{ border-top: 1px solid #f2f2f2; padding: 6px 18px; font-size: 11px; color: #909090; text-align: right; }}\n\
+             .content-area {{ flex: 1; min-width: 0; padding: 36px 24px; box-sizing: border-box; }}\n\
+             .welcome-card {{ background-color: #f9f9f9; border: 1px solid #e5e5e5; border-radius: 16px; padding: 42px 28px; text-align: center; max-width: 580px; margin: 16px auto 26px auto; }}\n\
+             .welcome-title {{ font-size: 22px; font-weight: bold; color: #0f0f0f; margin-bottom: 10px; }}\n\
+             .welcome-sub {{ font-size: 14px; color: #606060; line-height: 1.5; }}\n\
+             .quick-pills {{ text-align: center; margin-top: 16px; }}\n\
+             .pill {{ display: inline-block; background-color: #f2f2f2; border: 1px solid #e5e5e5; color: #0f0f0f; padding: 8px 18px; border-radius: 18px; font-size: 13px; margin: 6px; cursor: pointer; text-decoration: none; }}\n\
+             .pill-active {{ background-color: #0f0f0f; color: #ffffff; font-weight: bold; }}\n\
+             </style>\n</head>\n<body>\n{}\n\
+             <div class=\"sugg-dropdown\">\n{}\n<div class=\"sugg-footer\"><span style=\"color:#065fd4;\">Clear search history</span> • Dynamic predictions</div>\n</div>\n\
+             <div class=\"layout-row\">\n{}\n\
+             <div class=\"content-area\">\n\
+             <div class=\"welcome-card\">\n\
+             <div class=\"welcome-title\">Try searching to get started</div>\n\
+             <div class=\"welcome-sub\">Search videos or open the Trending Feed to watch live streams.</div>\n\
+             </div>\n\
+             <div class=\"quick-pills\">\n\
+             <a href=\"https://www.youtube.com/results?search_query={}\" class=\"pill pill-active\">{}</a>\n\
+             <a href=\"https://www.youtube.com?feed=true\" class=\"pill\">Explore Trending Feed</a>\n\
+             <a href=\"https://www.youtube.com/results?search_query=music\" class=\"pill\">Popular Music</a>\n\
+             <a href=\"https://www.youtube.com/results?search_query=gaming\" class=\"pill\">Gaming Live</a>\n\
+             <a href=\"https://www.youtube.com/results?search_query=coding\" class=\"pill\">Tech &amp; Coding</a>\n\
+             </div>\n</div>\n</div>\n</body>\n</html>",
+            Self::youtube_topbar_css(),
+            Self::youtube_sidebar_css(),
+            sugg_display,
+            topbar,
+            sugg_rows_html,
+            sidebar,
+            base_q.replace(' ', "+"),
+            base_q
         )
     }
 
-    /// Builds the authentic search results page matching Image 3 in White Mode.
+    /// Builds the authentic search results page matching Chrome/Brave/Firefox light mode with Flexbox topbar and SVG sidebar.
     #[cfg(feature = "std")]
     pub fn build_youtube_search_results_html(
         query: &str,
@@ -2278,43 +2259,26 @@ body {{
         is_focused: bool,
         cursor_visible: bool,
     ) -> String {
-        let (search_border, display_input) = if is_focused {
-            let cursor = if cursor_visible { "|" } else { " " };
-            let text = if query_input.is_empty() {
-                format!("<span style=\"color:#065fd4; font-weight:bold;\">{}</span><span style=\"color:#888888;\">Search</span>", cursor)
-            } else {
-                format!("{}<span style=\"color:#065fd4; font-weight:bold;\">{}</span>", query_input, cursor)
-            };
-            ("1.5px solid #065fd4", text)
-        } else {
-            let text = if query_input.is_empty() {
-                query.to_owned()
-            } else {
-                query_input.to_owned()
-            };
-            ("1px solid #cccccc", text)
-        };
+        let (search_border, display_input) =
+            Self::youtube_search_input_attrs(query_input, query, is_focused, cursor_visible);
 
         let mut cards = String::new();
         for (idx, v) in videos.iter().enumerate() {
-            let thumb_html = if idx < 5 {
+            let thumb_html = if idx < 8 {
                 if let Some(data_uri) = Self::fetch_youtube_thumbnail_data_uri(&v.video_id) {
                     format!(
-                        "<div class=\"thumb-widescreen\" style=\"padding:0; border:1px solid #e5e5e5;\"><img src=\"{}\" width=\"320\" height=\"180\" /></div>",
+                        "<div class=\"thumb-widescreen\" style=\"padding:0; border:1px solid #e5e5e5; overflow:hidden; position:relative;\"><img src=\"{}\" width=\"320\" height=\"180\" /></div>",
                         data_uri
                     )
                 } else {
                     let (bg_color, border_color, badge_bg, badge_color, tag, _, _, _, _) =
                         Self::get_video_thumbnail_details(v);
                     format!(
-                        "<div class=\"thumb-widescreen\" style=\"background-color:{}; border:1px solid {};\">
-                            <div class=\"thumb-top\">
-                                <span class=\"thumb-tag\" style=\"background-color:{}; color:{};\">{}</span>
-                                <span class=\"dur-badge\">{}</span>
-                            </div>
-                            <div class=\"thumb-headline\">{}</div>
-                            <div class=\"thumb-subtext\">{}</div>
-                        </div>",
+                        "<div class=\"thumb-widescreen\" style=\"background-color:{}; border:1px solid {};\">\n\
+                         <div class=\"thumb-top\"><span class=\"thumb-tag\" style=\"background-color:{}; color:{};\">{}</span><span class=\"dur-badge\">{}</span></div>\n\
+                         <div class=\"thumb-headline\">{}</div>\n\
+                         <div class=\"thumb-subtext\">{}</div>\n\
+                         </div>",
                         bg_color, border_color, badge_bg, badge_color, tag, v.duration, v.title, v.channel
                     )
                 }
@@ -2322,117 +2286,59 @@ body {{
                 let (bg_color, border_color, badge_bg, badge_color, tag, _, _, _, _) =
                     Self::get_video_thumbnail_details(v);
                 format!(
-                    "<div class=\"thumb-widescreen\" style=\"background-color:{}; border:1px solid {};\">
-                        <div class=\"thumb-top\">
-                            <span class=\"thumb-tag\" style=\"background-color:{}; color:{};\">{}</span>
-                            <span class=\"dur-badge\">{}</span>
-                        </div>
-                        <div class=\"thumb-headline\">{}</div>
-                        <div class=\"thumb-subtext\">{}</div>
-                    </div>",
+                    "<div class=\"thumb-widescreen\" style=\"background-color:{}; border:1px solid {};\">\n\
+                     <div class=\"thumb-top\"><span class=\"thumb-tag\" style=\"background-color:{}; color:{};\">{}</span><span class=\"dur-badge\">{}</span></div>\n\
+                     <div class=\"thumb-headline\">{}</div>\n\
+                     <div class=\"thumb-subtext\">{}</div>\n\
+                     </div>",
                     bg_color, border_color, badge_bg, badge_color, tag, v.duration, v.title, v.channel
                 )
             };
 
             let avatar_text: String = v.channel.chars().take(2).collect::<String>().to_uppercase();
             cards.push_str(&format!(
-                "<a href=\"https://www.youtube.com/watch?v={}\" style=\"text-decoration:none;\"><div class=\"result-card\">
-                    {}
-                    <div class=\"result-info\">
-                        <div class=\"res-title\">{}</div>
-                        <div class=\"res-meta\">{} • {} • {}</div>
-                        <div class=\"res-channel\"><span class=\"ch-avatar\" style=\"background-color:#cc0000; color:#ffffff;\">{}</span> {} <svg viewBox=\"0 0 24 24\" width=\"12\" height=\"12\" fill=\"#606060\"><circle cx=\"12\" cy=\"12\" r=\"10\"/><path d=\"M9 12.5l2 2 4.5-4.5\" stroke=\"#ffffff\" stroke-width=\"2\" fill=\"none\"/></svg></div>
-                        <div class=\"res-desc\">{}</div>
-                    </div>
-                </div></a>",
+                "<a href=\"https://www.youtube.com/watch?v={}\" style=\"text-decoration:none;\"><div class=\"result-card\">\n\
+                 {}\n\
+                 <div class=\"result-info\">\n\
+                 <div class=\"res-title\">{}</div>\n\
+                 <div class=\"res-meta\">{} • {} • {}</div>\n\
+                 <div class=\"res-channel\"><span class=\"ch-avatar\" style=\"background-color:#cc0000; color:#ffffff;\">{}</span> {} <svg viewBox=\"0 0 24 24\" width=\"12\" height=\"12\" fill=\"#606060\"><circle cx=\"12\" cy=\"12\" r=\"10\"/><path d=\"M9 12.5l2 2 4.5-4.5\" stroke=\"#ffffff\" stroke-width=\"2\" fill=\"none\"/></svg></div>\n\
+                 <div class=\"res-desc\">{}</div>\n\
+                 </div>\n</div></a>",
                 v.video_id, thumb_html, v.title, v.views, v.published, v.duration, avatar_text, v.channel, v.description
             ));
         }
 
+        let topbar = Self::youtube_topbar_html(search_border, &display_input);
+        let sidebar = Self::youtube_sidebar_html("search", false);
+
         format!(
-            "<!DOCTYPE html>
-<html>
-<head>
-<title>{} - YouTube</title>
-<style>
-body {{
-    background-color: #ffffff;
-    color: #0f0f0f;
-    font-family: sans-serif;
-    margin: 0;
-    padding: 0;
-}}
-.topbar {{
-    background-color: #ffffff;
-    border-bottom: 1px solid #e5e5e5;
-    padding: 8px 24px;
-    display: block;
-    width: 100%;
-    box-sizing: border-box;
-}}
-.hamburger {{ display: inline-block; color: #0f0f0f; width: 28px; cursor: pointer; vertical-align: middle; }}
-.logo {{ display: inline-block; font-size: 19px; font-weight: bold; color: #0f0f0f; width: 150px; cursor: pointer; vertical-align: middle; }}
-.logo-badge {{ font-size: 10px; color: #606060; margin-left: 2px; }}
-.search-container {{ display: inline-block; width: 580px; margin-left: 10%; vertical-align: middle; }}
-.search-pill {{ background-color: #ffffff; border-right: none; border-radius: 20px 0 0 20px; padding: 9px 18px; width: 440px; color: #0f0f0f; font-size: 14px; display: inline-block; vertical-align: middle; }}
-.search-btn {{ background-color: #f8f8f8; border: 1px solid #cccccc; border-radius: 0 20px 20px 0; width: 60px; padding: 8px 0; text-align: center; color: #0f0f0f; display: inline-flex; align-items: center; justify-content: center; vertical-align: middle; cursor: pointer; }}
-.mic-btn {{ background-color: #f2f2f2; border: 1px solid #e5e5e5; border-radius: 50%; width: 38px; height: 38px; display: inline-flex; align-items: center; justify-content: center; margin-left: 12px; color: #0f0f0f; vertical-align: middle; cursor: pointer; }}
-.signin-btn {{ display: inline-flex; align-items: center; gap: 6px; float: right; border: 1px solid #065fd4; color: #065fd4; background-color: #ffffff; border-radius: 18px; padding: 7px 16px; font-size: 13px; font-weight: bold; margin-top: 2px; margin-right: 16px; cursor: pointer; }}
-.layout-row {{ display: block; width: 100%; }}
-.sidebar {{ display: inline-block; width: 17%; background-color: #ffffff; border-right: 1px solid #e5e5e5; padding-top: 12px; vertical-align: top; }}
-.side-item {{ padding: 10px 18px; font-size: 13px; color: #0f0f0f; border-radius: 10px; margin: 2px 10px; cursor: pointer; }}
-.side-active {{ background-color: #f2f2f2; font-weight: bold; }}
-.side-divider {{ border-top: 1px solid #e5e5e5; margin: 10px 14px; }}
-.content-area {{ display: inline-block; width: 82%; vertical-align: top; padding: 16px 24px; box-sizing: border-box; }}
-.result-card {{ display: block; margin-bottom: 24px; cursor: pointer; }}
-.thumb-widescreen {{ display: inline-block; width: 320px; height: 180px; border-radius: 12px; vertical-align: top; padding: 10px 12px; box-sizing: border-box; }}
-.thumb-top {{ display: block; width: 100%; }}
-.thumb-tag {{ font-size: 10px; font-weight: bold; padding: 4px 8px; border-radius: 6px; display: inline-block; }}
-.dur-badge {{ background-color: rgba(0, 0, 0, 0.85); color: #ffffff; border-radius: 4px; padding: 3px 6px; font-size: 11px; font-weight: bold; float: right; display: inline-block; }}
-.thumb-headline {{ color: #ffffff; font-size: 15px; font-weight: bold; text-align: center; line-height: 1.4; margin-top: 32px; }}
-.thumb-subtext {{ color: #cbd5e1; font-size: 11px; text-align: center; margin-top: 8px; }}
-.result-info {{ display: inline-block; width: 56%; padding-left: 18px; vertical-align: top; }}
-.res-title {{ font-size: 16px; font-weight: bold; color: #0f0f0f; line-height: 1.35; margin-bottom: 6px; }}
-.res-meta {{ font-size: 12px; color: #606060; margin-bottom: 6px; }}
-.res-channel {{ font-size: 12px; color: #606060; margin-bottom: 8px; }}
-.ch-avatar {{ border-radius: 50%; padding: 3px 7px; margin-right: 6px; font-weight: bold; font-size: 10px; }}
-.verified {{ color: #606060; font-size: 11px; }}
-.res-desc {{ font-size: 12px; color: #606060; line-height: 1.45; }}
-</style>
-</head>
-<body>
-<div class=\"topbar\">
-    <div class=\"hamburger\"><svg viewBox=\"0 0 24 24\" width=\"20\" height=\"20\" fill=\"#0f0f0f\"><rect x=\"3\" y=\"6\" width=\"18\" height=\"2\"/><rect x=\"3\" y=\"11\" width=\"18\" height=\"2\"/><rect x=\"3\" y=\"16\" width=\"18\" height=\"2\"/></svg></div>
-    <div class=\"logo\"><svg viewBox=\"0 0 28 20\" width=\"26\" height=\"18\"><rect x=\"0\" y=\"0\" width=\"28\" height=\"20\" rx=\"5\" fill=\"#ff0000\"/><polygon points=\"11,5 20,10 11,15\" fill=\"#ffffff\"/></svg> YouTube <span class=\"logo-badge\">BD</span></div>
-    <div class=\"search-container\">
-        <div class=\"search-pill\" style=\"border:{}; border-right:none;\">{}</div>
-        <div class=\"search-btn\"><svg viewBox=\"0 0 24 24\" width=\"16\" height=\"16\" fill=\"none\" stroke=\"#0f0f0f\" stroke-width=\"2\"><circle cx=\"11\" cy=\"11\" r=\"7\"/><line x1=\"16.5\" y1=\"16.5\" x2=\"21\" y2=\"21\"/></svg></div>
-        <div class=\"mic-btn\"><svg viewBox=\"0 0 24 24\" width=\"16\" height=\"16\" fill=\"#0f0f0f\"><rect x=\"9\" y=\"3\" width=\"6\" height=\"11\" rx=\"3\"/><path d=\"M5 11a7 7 0 0 0 14 0h-2a5 5 0 0 1-10 0H5zm6 7v3h2v-3h-2z\"/></svg></div>
-    </div>
-    <div class=\"signin-btn\"><svg viewBox=\"0 0 24 24\" width=\"14\" height=\"14\" fill=\"#065fd4\"><circle cx=\"12\" cy=\"8\" r=\"4\"/><path d=\"M4 20c0-4 4-6 8-6s8 2 8 6\"/></svg> Sign in</div>
-</div>
-
-<div class=\"layout-row\">
-    <div class=\"sidebar\">
-        <div class=\"side-item side-active\">[🏠 Home]</div>
-        <div class=\"side-item\">[⚡ Shorts]</div>
-        <div class=\"side-item\">[📺 Subscriptions]</div>
-        <div class=\"side-divider\"></div>
-        <div class=\"side-item\">[👤 You]</div>
-        <div class=\"side-item\">[🕒 History]</div>
-        <div class=\"side-divider\"></div>
-        <div class=\"side-item\">[🎵 Music]</div>
-        <div class=\"side-item\">[🎮 Gaming]</div>
-        <div class=\"side-item\">[📰 News]</div>
-    </div>
-
-    <div class=\"content-area\">
-        {}
-    </div>
-</div>
-</body>
-</html>",
-            query, search_border, display_input, cards
+            "<!DOCTYPE html>\n<html>\n<head>\n<title>{} - YouTube</title>\n<style>\n\
+             body {{ background-color: #ffffff; color: #0f0f0f; font-family: sans-serif; margin: 0; padding: 0; }}\n\
+             {}\n{}\n\
+             .content-area {{ flex: 1; min-width: 0; padding: 18px 24px; box-sizing: border-box; }}\n\
+             .result-card {{ display: flex; align-items: flex-start; gap: 18px; margin-bottom: 20px; cursor: pointer; }}\n\
+             .thumb-widescreen {{ width: 320px; height: 180px; border-radius: 12px; flex-shrink: 0; padding: 10px 12px; box-sizing: border-box; }}\n\
+             .thumb-top {{ display: block; width: 100%; }}\n\
+             .thumb-tag {{ font-size: 10px; font-weight: bold; padding: 4px 8px; border-radius: 6px; display: inline-block; }}\n\
+             .dur-badge {{ background-color: rgba(0, 0, 0, 0.85); color: #ffffff; border-radius: 4px; padding: 3px 6px; font-size: 11px; font-weight: bold; float: right; display: inline-block; }}\n\
+             .thumb-headline {{ color: #ffffff; font-size: 15px; font-weight: bold; text-align: center; line-height: 1.4; margin-top: 32px; }}\n\
+             .thumb-subtext {{ color: #cbd5e1; font-size: 11px; text-align: center; margin-top: 8px; }}\n\
+             .result-info {{ flex: 1; min-width: 0; }}\n\
+             .res-title {{ font-size: 16px; font-weight: bold; color: #0f0f0f; line-height: 1.35; margin-bottom: 6px; }}\n\
+             .res-meta {{ font-size: 12px; color: #606060; margin-bottom: 6px; }}\n\
+             .res-channel {{ font-size: 12px; color: #606060; margin-bottom: 8px; display: flex; align-items: center; gap: 6px; }}\n\
+             .ch-avatar {{ border-radius: 50%; padding: 3px 7px; font-weight: bold; font-size: 10px; }}\n\
+             .res-desc {{ font-size: 12px; color: #606060; line-height: 1.45; }}\n\
+             </style>\n</head>\n<body>\n{}\n\
+             <div class=\"layout-row\">\n{}\n\
+             <div class=\"content-area\">\n{}\n</div>\n</div>\n</body>\n</html>",
+            query,
+            Self::youtube_topbar_css(),
+            Self::youtube_sidebar_css(),
+            topbar,
+            sidebar,
+            cards
         )
     }
 
@@ -2484,6 +2390,41 @@ body {{
         is_muted: bool,
         desc_expanded: bool,
     ) -> String {
+        Self::build_youtube_watch_html_with_vol(
+            video,
+            related,
+            is_playing,
+            is_subscribed,
+            likes,
+            elapsed_sec,
+            anim_frame,
+            query_input,
+            is_focused,
+            cursor_visible,
+            quality_label,
+            is_muted,
+            85,
+            desc_expanded,
+        )
+    }
+
+    #[cfg(feature = "std")]
+    pub fn build_youtube_watch_html_with_vol(
+        video: &YouTubeVideo,
+        related: &[YouTubeVideo],
+        is_playing: bool,
+        is_subscribed: bool,
+        likes: u32,
+        elapsed_sec: u32,
+        anim_frame: usize,
+        query_input: &str,
+        is_focused: bool,
+        cursor_visible: bool,
+        quality_label: &str,
+        is_muted: bool,
+        volume_pct: u8,
+        desc_expanded: bool,
+    ) -> String {
         let (stage_bg, stage_border, hud_tag, watermark, backdrop, _headline, _sub, _chyron_badge, _chyron_text, avatar_bg, _avatar_text) =
             Self::get_player_stage_details(video);
 
@@ -2505,31 +2446,23 @@ body {{
         } else {
             "<svg viewBox=\"0 0 24 24\" width=\"16\" height=\"16\" fill=\"#ffffff\"><polygon points=\"7,5 19,12 7,19\"/></svg><span>Play</span>"
         };
-        let vol_btn = if is_muted {
-            "<svg viewBox=\"0 0 24 24\" width=\"16\" height=\"16\" fill=\"#ffffff\"><path d=\"M3 9v6h4l5 5V4L7 9H3zm13.5 3l3-3-1.4-1.4-3 3-3-3L10.7 9l3 3-3 3 1.4 1.4 3-3 3 3 1.4-1.4-3-3z\"/></svg><span>Muted</span>"
+        let eff_vol = if is_muted { 0 } else { volume_pct.min(100) };
+        let vol_icon = if is_muted || eff_vol == 0 {
+            "<svg viewBox=\"0 0 24 24\" width=\"16\" height=\"16\" fill=\"#ffffff\"><path d=\"M3 9v6h4l5 5V4L7 9H3zm13.5 3l3-3-1.4-1.4-3 3-3-3L10.7 9l3 3-3 3 1.4 1.4 3-3 3 3 1.4-1.4-3-3z\"/></svg>"
         } else {
-            "<svg viewBox=\"0 0 24 24\" width=\"16\" height=\"16\" fill=\"#ffffff\"><path d=\"M3 9v6h4l5 5V4L7 9H3zm13.5 3c0-1.77-1.02-3.29-2.5-4.03v8.05c1.48-.73 2.5-2.25 2.5-4.02z\"/></svg><span>100%</span>"
+            "<svg viewBox=\"0 0 24 24\" width=\"16\" height=\"16\" fill=\"#ffffff\"><path d=\"M3 9v6h4l5 5V4L7 9H3zm13.5 3c0-1.77-1.02-3.29-2.5-4.03v8.05c1.48-.73 2.5-2.25 2.5-4.02z\"/></svg>"
         };
+        let vol_label = if is_muted { "Muted".to_owned() } else { format!("{}%", eff_vol) };
+        let vol_btn = format!(
+            "{}<span class=\"vol-step\">-</span><div class=\"vol-track\"><div class=\"vol-fill\" style=\"width:{}%;\"></div></div><span class=\"vol-step\">+</span><span>{}</span>",
+            vol_icon, eff_vol, vol_label
+        );
         let sub_btn = if is_subscribed { "Subscribed" } else { "Subscribe" };
         let sub_bg = if is_subscribed { "#f2f2f2" } else { "#0f0f0f" };
         let sub_text_color = if is_subscribed { "#0f0f0f" } else { "#ffffff" };
 
-        let (search_border, display_input) = if is_focused {
-            let cursor = if cursor_visible { "|" } else { " " };
-            let text = if query_input.is_empty() {
-                format!("<span style=\"color:#065fd4; font-weight:bold;\">{}</span><span style=\"color:#888888;\">Search</span>", cursor)
-            } else {
-                format!("{}<span style=\"color:#065fd4; font-weight:bold;\">{}</span>", query_input, cursor)
-            };
-            ("1.5px solid #065fd4", text)
-        } else {
-            let text = if query_input.is_empty() {
-                "Search".to_owned()
-            } else {
-                query_input.to_owned()
-            };
-            ("1px solid #cccccc", text)
-        };
+        let (search_border, display_input) =
+            Self::youtube_search_input_attrs(query_input, "Search", is_focused, cursor_visible);
 
         let mut rel_cards = String::new();
         for r in related {
@@ -2564,9 +2497,9 @@ body {{
 
         let video_stage_html = if let Some(thumb_uri) = Self::fetch_youtube_thumbnail_data_uri(&video.video_id) {
             format!(
-                "<div class=\"video-broadcast-frame\" style=\"background-color:#000000; padding:0; text-align:center;\">
-                    <img src=\"{}\" width=\"820\" height=\"388\" />
-                    <div style=\"background-color:#0f172a; color:#38bdf8; font-size:11px; padding:3px 12px; text-align:left;\">{}</div>
+                "<div class=\"video-broadcast-frame\" style=\"background-color:#000000; padding:0; display:flex; align-items:center; justify-content:center; overflow:hidden;\">
+                    <img src=\"{}\" style=\"max-width:100%; max-height:410px; object-fit:contain;\" />
+                    <div style=\"display:none;\">{}</div>
                 </div>",
                 thumb_uri, spectrum_str
             )
@@ -2604,6 +2537,8 @@ body {{
             }
         };
 
+        let topbar = Self::youtube_topbar_html(search_border, &display_input);
+
         format!(
             "<!DOCTYPE html>
 <html>
@@ -2617,25 +2552,7 @@ body {{
     margin: 0;
     padding: 0;
 }}
-.topbar {{
-    background-color: #ffffff;
-    border-bottom: 1px solid #e5e5e5;
-    padding: 8px 24px;
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    width: 100%;
-    box-sizing: border-box;
-}}
-.top-left {{ display: flex; align-items: center; gap: 14px; }}
-.hamburger {{ display: inline-flex; align-items: center; color: #0f0f0f; cursor: pointer; }}
-.logo {{ display: inline-flex; align-items: center; gap: 6px; font-size: 19px; font-weight: bold; color: #0f0f0f; cursor: pointer; }}
-.logo-badge {{ font-size: 10px; color: #606060; margin-left: 1px; }}
-.search-container {{ display: flex; align-items: center; width: 540px; }}
-.search-pill {{ background-color: #ffffff; border-right: none; border-radius: 20px 0 0 20px; padding: 8px 16px; flex: 1; color: #0f0f0f; font-size: 14px; }}
-.search-btn {{ background-color: #f8f8f8; border: 1px solid #cccccc; border-radius: 0 20px 20px 0; width: 58px; height: 36px; display: inline-flex; align-items: center; justify-content: center; cursor: pointer; }}
-.mic-btn {{ background-color: #f2f2f2; border: 1px solid #e5e5e5; border-radius: 50%; width: 38px; height: 38px; display: inline-flex; align-items: center; justify-content: center; margin-left: 10px; cursor: pointer; }}
-.signin-btn {{ display: inline-flex; align-items: center; gap: 6px; border: 1px solid #d0d7de; color: #065fd4; background-color: #ffffff; border-radius: 18px; padding: 7px 14px; font-size: 13px; font-weight: bold; cursor: pointer; }}
+{}
 .watch-container {{ padding: 14px 24px; display: flex; align-items: flex-start; gap: 22px; width: 100%; box-sizing: border-box; }}
 .player-column {{ flex: 1; min-width: 0; }}
 .cinema-player {{
@@ -2692,9 +2609,12 @@ body {{
     align-items: center;
     justify-content: space-between;
 }}
-.ctrl-group {{ display: flex; align-items: center; gap: 14px; }}
+.ctrl-group {{ display: flex; align-items: center; gap: 10px; }}
 .ctrl-item {{ display: inline-flex; align-items: center; gap: 5px; cursor: pointer; color: #f1f1f1; }}
 .ctrl-badge {{ background-color: #27272a; border: 1px solid #3f3f46; border-radius: 6px; padding: 3px 8px; font-weight: bold; font-size: 11px; }}
+.vol-step {{ background-color: #27272a; border: 1px solid #52525b; border-radius: 4px; padding: 1px 6px; font-weight: bold; font-size: 11px; color: #ffffff; }}
+.vol-track {{ display: block; width: 52px; height: 6px; max-height: 6px; background-color: #52525b; border-radius: 3px; position: relative; overflow: hidden; align-self: center; }}
+.vol-fill {{ display: block; height: 6px; max-height: 6px; background-color: #ffffff; border-radius: 3px; }}
 .vid-heading {{ font-size: 19px; font-weight: bold; color: #0f0f0f; margin-top: 14px; line-height: 1.35; }}
 .channel-row {{ margin-top: 12px; padding-bottom: 12px; border-bottom: 1px solid #e5e5e5; display: flex; align-items: center; justify-content: space-between; gap: 12px; }}
 .ch-left {{ display: flex; align-items: center; gap: 10px; }}
@@ -2769,18 +2689,7 @@ body {{
 </style>
 </head>
 <body>
-<div class=\"topbar\">
-    <div class=\"top-left\">
-        <div class=\"hamburger\"><svg viewBox=\"0 0 24 24\" width=\"20\" height=\"20\" fill=\"#0f0f0f\"><rect x=\"3\" y=\"6\" width=\"18\" height=\"2\"/><rect x=\"3\" y=\"11\" width=\"18\" height=\"2\"/><rect x=\"3\" y=\"16\" width=\"18\" height=\"2\"/></svg></div>
-        <div class=\"logo\"><svg viewBox=\"0 0 28 20\" width=\"26\" height=\"18\"><rect x=\"0\" y=\"0\" width=\"28\" height=\"20\" rx=\"5\" fill=\"#ff0000\"/><polygon points=\"11,5 20,10 11,15\" fill=\"#ffffff\"/></svg><span>YouTube</span><span class=\"logo-badge\">BD</span></div>
-    </div>
-    <div class=\"search-container\">
-        <div class=\"search-pill\" style=\"border:{}; border-right:none;\">{}</div>
-        <div class=\"search-btn\"><svg viewBox=\"0 0 24 24\" width=\"16\" height=\"16\" fill=\"none\" stroke=\"#0f0f0f\" stroke-width=\"2\"><circle cx=\"11\" cy=\"11\" r=\"7\"/><line x1=\"16.5\" y1=\"16.5\" x2=\"21\" y2=\"21\"/></svg></div>
-        <div class=\"mic-btn\"><svg viewBox=\"0 0 24 24\" width=\"16\" height=\"16\" fill=\"#0f0f0f\"><rect x=\"9\" y=\"3\" width=\"6\" height=\"11\" rx=\"3\"/><path d=\"M5 11a7 7 0 0 0 14 0h-2a5 5 0 0 1-10 0H5zm6 7v3h2v-3h-2z\"/></svg></div>
-    </div>
-    <div class=\"signin-btn\"><svg viewBox=\"0 0 24 24\" width=\"14\" height=\"14\" fill=\"#065fd4\"><circle cx=\"12\" cy=\"8\" r=\"4\"/><path d=\"M4 20c0-4 4-6 8-6s8 2 8 6\"/></svg><span>Sign in</span></div>
-</div>
+{}
 
 <div class=\"watch-container\">
     <div class=\"player-column\">
@@ -2837,10 +2746,10 @@ body {{
 </body>
 </html>",
             video.title,
+            Self::youtube_topbar_css(),
             sub_bg,
             sub_text_color,
-            search_border,
-            display_input,
+            topbar,
             video_stage_html,
             timeline_width,
             play_btn,
@@ -2861,7 +2770,54 @@ body {{
         )
     }
 
-    /// Builds the rich Home Feed matching Image 1 in White Mode.
+    #[cfg(feature = "std")]
+    fn render_youtube_feed_card(v: &YouTubeVideo, fetch_thumb: bool) -> String {
+        let thumb_html = if fetch_thumb {
+            if let Some(uri) = Self::fetch_youtube_thumbnail_data_uri(&v.video_id) {
+                format!(
+                    "<div class=\"card-thumb\" style=\"padding:0; border:1px solid #e5e5e5; overflow:hidden; position:relative;\"><img src=\"{}\" style=\"width:100%; height:180px; object-fit:cover;\" /></div>",
+                    uri
+                )
+            } else {
+                let (bg_color, border_color, badge_bg, badge_color, tag, _, _, _, _) =
+                    Self::get_video_thumbnail_details(v);
+                format!(
+                    "<div class=\"card-thumb\" style=\"background-color:{}; border:1px solid {};\">\n\
+                     <div class=\"thumb-top\"><span class=\"thumb-tag\" style=\"background-color:{}; color:{};\">{}</span><span class=\"dur-badge\">{}</span></div>\n\
+                     <div class=\"thumb-headline\">{}</div>\n\
+                     <div class=\"thumb-subtext\">{}</div>\n\
+                     </div>",
+                    bg_color, border_color, badge_bg, badge_color, tag, v.duration, v.title, v.channel
+                )
+            }
+        } else {
+            let (bg_color, border_color, badge_bg, badge_color, tag, _, _, _, _) =
+                Self::get_video_thumbnail_details(v);
+            format!(
+                "<div class=\"card-thumb\" style=\"background-color:{}; border:1px solid {};\">\n\
+                 <div class=\"thumb-top\"><span class=\"thumb-tag\" style=\"background-color:{}; color:{};\">{}</span><span class=\"dur-badge\">{}</span></div>\n\
+                 <div class=\"thumb-headline\">{}</div>\n\
+                 <div class=\"thumb-subtext\">{}</div>\n\
+                 </div>",
+                bg_color, border_color, badge_bg, badge_color, tag, v.duration, v.title, v.channel
+            )
+        };
+        let avatar_text: String = v.channel.chars().take(2).collect::<String>().to_uppercase();
+        format!(
+            "<a href=\"https://www.youtube.com/watch?v={}\" class=\"grid-card\" style=\"text-decoration:none; color:inherit;\">\n\
+             {}\n\
+             <div class=\"card-body\">\n\
+             <div class=\"card-avatar\" style=\"background-color:#cc0000; color:#ffffff;\">{}</div>\n\
+             <div class=\"card-text\">\n\
+             <div class=\"card-title\">{}</div>\n\
+             <div class=\"card-channel\">{} <svg viewBox=\"0 0 24 24\" width=\"11\" height=\"11\" fill=\"#606060\"><circle cx=\"12\" cy=\"12\" r=\"10\"/><path d=\"M9 12.5l2 2 4.5-4.5\" stroke=\"#ffffff\" stroke-width=\"2\" fill=\"none\"/></svg></div>\n\
+             <div class=\"card-meta\">{} • {} • {}</div>\n\
+             </div>\n</div>\n</a>",
+            v.video_id, thumb_html, avatar_text, v.title, v.channel, v.views, v.published, v.duration
+        )
+    }
+
+    /// Builds the dynamic Home Feed matching Chrome/Brave/Firefox light mode with Flexbox topbar and SVG sidebar.
     #[cfg(feature = "std")]
     pub fn build_youtube_feed_html(
         category: &str,
@@ -2870,289 +2826,124 @@ body {{
         is_focused: bool,
         cursor_visible: bool,
     ) -> String {
-        let (search_border, display_input) = if is_focused {
-            let cursor = if cursor_visible { "|" } else { " " };
-            let text = if query_input.is_empty() {
-                format!("<span style=\"color:#065fd4; font-weight:bold;\">{}</span><span style=\"color:#888888;\">Search</span>", cursor)
-            } else {
-                format!("{}<span style=\"color:#065fd4; font-weight:bold;\">{}</span>", query_input, cursor)
-            };
-            ("1.5px solid #065fd4", text)
-        } else {
-            let text = if query_input.is_empty() {
-                "Search".to_owned()
-            } else {
-                query_input.to_owned()
-            };
-            ("1px solid #cccccc", text)
-        };
+        let (search_border, display_input) =
+            Self::youtube_search_input_attrs(query_input, "Search", is_focused, cursor_visible);
 
-        // Split videos into Row 1 (first 3) and Row 2 (next 3)
         let row1_videos = if videos.len() >= 3 { &videos[0..3] } else { videos };
-        let row2_videos = if videos.len() >= 6 { &videos[3..6] } else if videos.len() > 3 { &videos[3..] } else { &[] };
-
-        let get_feed_card_lines = |vid: &str| -> (&'static str, &'static str) {
-            match vid {
-                "yt_humble" => ("Chupchap Shobaike", "Chere Dite Shikhun"),
-                "yt_mashrafe" => ("Mashrafe Bin Mortaza", "Deshe Ferar Akuti"),
-                "yt_noman2" => ("Asokti: Nofs Niyontron", "Dr. Nouman Ali Khan"),
-                "yt_barsha" => ("Barita Aji Chere Dite", "Hobe | Investigation"),
-                "yt_parliament" => ("Mugdho Puro Sangsad", "Historic Floor Debate"),
-                _ => ("Muslim Torunder", "Uddesshe Kichu Kotha"),
-            }
+        let row2_videos = if videos.len() >= 6 {
+            &videos[3..6]
+        } else if videos.len() > 3 {
+            &videos[3..]
+        } else {
+            &[]
+        };
+        let shorts_source = if videos.len() > 6 {
+            &videos[6..videos.len().min(10)]
+        } else {
+            &videos[..videos.len().min(4)]
         };
 
         let mut row1_html = String::new();
-        for v in row1_videos {
-            let (line1, line2) = get_feed_card_lines(&v.video_id);
-            let (bg_color, border_color, badge_bg, badge_color, tag, headline, subtext, avatar_bg, avatar_text) =
-                Self::get_video_thumbnail_details(v);
-
-            row1_html.push_str(&format!(
-                "<div class=\"grid-card\">
-                    <div class=\"card-thumb\" style=\"background-color:{}; border:1px solid {};\">
-                        <div class=\"thumb-top\">
-                            <span class=\"thumb-tag\" style=\"background-color:{}; color:{};\">{}</span>
-                            <span class=\"dur-badge\">{}</span>
-                        </div>
-                        <div class=\"thumb-headline\">{}</div>
-                        <div class=\"thumb-subtext\">{}</div>
-                    </div>
-                    <div class=\"card-body\">
-                        <div class=\"card-avatar\" style=\"background-color:{}; color:#ffffff;\">{}</div>
-                        <div class=\"card-text\">
-                            <div class=\"card-title\">{}</div>
-                            <div class=\"card-title-sub\">{}</div>
-                            <div class=\"card-channel\">{} ✔</div>
-                            <div class=\"card-meta\">{} • {}</div>
-                        </div>
-                    </div>
-                </div>",
-                bg_color, border_color, badge_bg, badge_color, tag, v.duration, headline, subtext,
-                avatar_bg, avatar_text, line1, line2, v.channel, v.views, v.published
-            ));
+        for (i, v) in row1_videos.iter().enumerate() {
+            row1_html.push_str(&Self::render_youtube_feed_card(v, i < 6));
         }
-
         let mut row2_html = String::new();
-        for v in row2_videos {
-            let (line1, line2) = get_feed_card_lines(&v.video_id);
-            let (bg_color, border_color, badge_bg, badge_color, tag, headline, subtext, avatar_bg, avatar_text) =
-                Self::get_video_thumbnail_details(v);
+        for (i, v) in row2_videos.iter().enumerate() {
+            row2_html.push_str(&Self::render_youtube_feed_card(v, i < 3));
+        }
 
-            row2_html.push_str(&format!(
-                "<div class=\"grid-card\">
-                    <div class=\"card-thumb\" style=\"background-color:{}; border:1px solid {};\">
-                        <div class=\"thumb-top\">
-                            <span class=\"thumb-tag\" style=\"background-color:{}; color:{};\">{}</span>
-                            <span class=\"dur-badge\">{}</span>
-                        </div>
-                        <div class=\"thumb-headline\">{}</div>
-                        <div class=\"thumb-subtext\">{}</div>
-                    </div>
-                    <div class=\"card-body\">
-                        <div class=\"card-avatar\" style=\"background-color:{}; color:#ffffff;\">{}</div>
-                        <div class=\"card-text\">
-                            <div class=\"card-title\">{}</div>
-                            <div class=\"card-title-sub\">{}</div>
-                            <div class=\"card-channel\">{} ✔</div>
-                            <div class=\"card-meta\">{} • {}</div>
-                        </div>
-                    </div>
-                </div>",
-                bg_color, border_color, badge_bg, badge_color, tag, v.duration, headline, subtext,
-                avatar_bg, avatar_text, line1, line2, v.channel, v.views, v.published
+        let mut shorts_html = String::new();
+        for (i, v) in shorts_source.iter().enumerate() {
+            let short_thumb = if i < 4 {
+                if let Some(uri) = Self::fetch_youtube_thumbnail_data_uri(&v.video_id) {
+                    format!(
+                        "<img src=\"{}\" style=\"width:100%; height:150px; object-fit:cover; border-radius:8px; margin-bottom:8px;\" />",
+                        uri
+                    )
+                } else {
+                    String::new()
+                }
+            } else {
+                String::new()
+            };
+            shorts_html.push_str(&format!(
+                "<a href=\"https://www.youtube.com/watch?v={}\" class=\"short-card\" style=\"background-color:#18181b; border:1px solid #27272a; text-decoration:none;\">\n\
+                 {}\n\
+                 <div class=\"short-badge\">SHORT</div>\n\
+                 <div class=\"short-title\">{}</div>\n\
+                 <div class=\"short-views\">{}</div>\n\
+                 </a>",
+                v.video_id, short_thumb, v.title, v.views
             ));
         }
+
+        let active_cat = if category.trim().is_empty() { "All" } else { category.trim() };
+        let cats = ["All", "Music", "Gaming", "News", "Podcasts", "Live", "Tech", "Coding", "Sports"];
+        let mut chips_html = String::new();
+        for c in cats {
+            let cls = if active_cat.eq_ignore_ascii_case(c) {
+                "chip chip-active"
+            } else {
+                "chip"
+            };
+            let href = if c == "All" {
+                "https://www.youtube.com?feed=true".to_owned()
+            } else {
+                format!("https://www.youtube.com?feed=true&category={}", c.replace(' ', "+"))
+            };
+            chips_html.push_str(&format!("<a href=\"{}\" class=\"{}\">{}</a>\n", href, cls, c));
+        }
+
+        let topbar = Self::youtube_topbar_html(search_border, &display_input);
+        let sidebar = Self::youtube_sidebar_html("home", false);
 
         format!(
-            "<!DOCTYPE html>
-<html>
-<head>
-<title>YouTube</title>
-<style>
-body {{
-    background-color: #ffffff;
-    color: #0f0f0f;
-    font-family: sans-serif;
-    margin: 0;
-    padding: 0;
-}}
-.topbar {{
-    background-color: #ffffff;
-    border-bottom: 1px solid #e5e5e5;
-    padding: 8px 24px;
-    display: block;
-    width: 100%;
-    box-sizing: border-box;
-}}
-.hamburger {{ display: inline-block; font-size: 20px; color: #0f0f0f; width: 28px; cursor: pointer; vertical-align: middle; }}
-.logo {{ display: inline-block; font-size: 19px; font-weight: bold; color: #0f0f0f; width: 150px; cursor: pointer; vertical-align: middle; }}
-.logo-badge {{ font-size: 10px; color: #606060; margin-left: 2px; }}
-.search-container {{ display: inline-block; width: 580px; margin-left: 10%; vertical-align: middle; }}
-.search-pill {{ background-color: #ffffff; border-right: none; border-radius: 20px 0 0 20px; padding: 9px 18px; width: 440px; color: #0f0f0f; font-size: 14px; display: inline-block; vertical-align: middle; }}
-.search-btn {{ background-color: #f8f8f8; border: 1px solid #cccccc; border-radius: 0 20px 20px 0; width: 60px; padding: 8px 0; text-align: center; color: #0f0f0f; display: inline-flex; align-items: center; justify-content: center; vertical-align: middle; cursor: pointer; }}
-.mic-btn {{ background-color: #f2f2f2; border: 1px solid #e5e5e5; border-radius: 50%; width: 38px; height: 38px; display: inline-flex; align-items: center; justify-content: center; margin-left: 12px; color: #0f0f0f; vertical-align: middle; cursor: pointer; }}
-.signin-btn {{ display: inline-flex; align-items: center; gap: 6px; float: right; border: 1px solid #065fd4; color: #065fd4; background-color: #ffffff; border-radius: 18px; padding: 7px 16px; font-size: 13px; font-weight: bold; margin-top: 2px; margin-right: 16px; cursor: pointer; }}
-.layout-row {{ display: block; width: 100%; }}
-.sidebar {{ display: inline-block; width: 17%; background-color: #ffffff; border-right: 1px solid #e5e5e5; padding-top: 12px; vertical-align: top; }}
-.side-item {{ padding: 10px 18px; font-size: 13px; color: #0f0f0f; border-radius: 10px; margin: 2px 10px; cursor: pointer; }}
-.side-active {{ background-color: #f2f2f2; font-weight: bold; }}
-.side-divider {{ border-top: 1px solid #e5e5e5; margin: 10px 14px; }}
-.content-area {{ display: inline-block; width: 82%; vertical-align: top; padding: 16px 1%; box-sizing: border-box; }}
-.chips-bar {{ margin-bottom: 20px; display: block; width: 100%; }}
-.chip {{
-    display: inline-block;
-    background-color: #f2f2f2;
-    border: 1px solid #e5e5e5;
-    color: #0f0f0f;
-    padding: 7px 16px;
-    border-radius: 16px;
-    font-size: 13px;
-    margin-right: 6px;
-    margin-bottom: 6px;
-    cursor: pointer;
-}}
-.chip-active {{ background-color: #0f0f0f; color: #ffffff; font-weight: bold; }}
-.grid-row {{ display: block; width: 100%; margin-bottom: 16px; }}
-.grid-card {{
-    display: inline-block;
-    width: 31%;
-    margin: 6px 1% 20px 1%;
-    vertical-align: top;
-    cursor: pointer;
-}}
-.card-thumb {{
-    border-radius: 12px;
-    height: 180px;
-    padding: 10px 12px;
-    box-sizing: border-box;
-    display: block;
-}}
-.thumb-top {{ display: block; width: 100%; }}
-.thumb-tag {{ font-size: 10px; font-weight: bold; padding: 4px 8px; border-radius: 6px; display: inline-block; }}
-.dur-badge {{ background-color: rgba(0, 0, 0, 0.85); color: #ffffff; border-radius: 4px; padding: 3px 6px; font-size: 11px; font-weight: bold; float: right; display: inline-block; }}
-.thumb-headline {{ color: #ffffff; font-size: 15px; font-weight: bold; text-align: center; line-height: 1.4; margin-top: 32px; }}
-.thumb-subtext {{ color: #cbd5e1; font-size: 11px; text-align: center; margin-top: 8px; }}
-.card-body {{ margin-top: 10px; display: block; }}
-.card-avatar {{
-    border-radius: 50%;
-    width: 36px;
-    height: 36px;
-    display: inline-block;
-    text-align: center;
-    line-height: 36px;
-    font-size: 11px;
-    font-weight: bold;
-    vertical-align: top;
-    margin-right: 12px;
-}}
-.card-text {{ display: inline-block; width: 75%; vertical-align: top; }}
-.card-title {{ font-size: 14px; font-weight: bold; color: #0f0f0f; line-height: 1.25; margin-bottom: 2px; }}
-.card-title-sub {{ font-size: 14px; font-weight: bold; color: #0f0f0f; line-height: 1.25; margin-bottom: 6px; }}
-.card-channel {{ font-size: 12px; color: #606060; margin-bottom: 2px; }}
-.card-meta {{ font-size: 11px; color: #606060; }}
-.shorts-section {{ margin-top: 10px; margin-bottom: 26px; display: block; width: 100%; border-top: 1px solid #e5e5e5; padding-top: 18px; }}
-.shorts-header {{ font-size: 17px; font-weight: bold; color: #0f0f0f; margin-bottom: 14px; margin-left: 1%; }}
-.shorts-grid {{ display: block; width: 100%; }}
-.short-card {{
-    display: inline-block;
-    width: 23%;
-    height: 250px;
-    border-radius: 12px;
-    margin: 4px 1%;
-    padding: 10px;
-    box-sizing: border-box;
-    vertical-align: top;
-    position: relative;
-    cursor: pointer;
-}}
-.short-badge {{ background-color: rgba(0,0,0,0.8); color: #ffffff; border-radius: 4px; padding: 2px 6px; font-size: 10px; font-weight: bold; display: inline-block; }}
-.short-center {{ color: #ffffff; font-size: 14px; font-weight: bold; text-align: center; padding-top: 60px; line-height: 1.3; }}
-.short-title {{ color: #ffffff; font-size: 12px; font-weight: bold; position: absolute; bottom: 28px; left: 10px; right: 10px; line-height: 1.3; }}
-.short-views {{ color: #cbd5e1; font-size: 10px; position: absolute; bottom: 10px; left: 10px; }}
-</style>
-</head>
-<body>
-<div class=\"topbar\">
-    <div class=\"hamburger\"><svg viewBox=\"0 0 24 24\" width=\"20\" height=\"20\" fill=\"#0f0f0f\"><rect x=\"3\" y=\"6\" width=\"18\" height=\"2\"/><rect x=\"3\" y=\"11\" width=\"18\" height=\"2\"/><rect x=\"3\" y=\"16\" width=\"18\" height=\"2\"/></svg></div>
-    <div class=\"logo\"><svg viewBox=\"0 0 28 20\" width=\"26\" height=\"18\"><rect x=\"0\" y=\"0\" width=\"28\" height=\"20\" rx=\"5\" fill=\"#ff0000\"/><polygon points=\"11,5 20,10 11,15\" fill=\"#ffffff\"/></svg> YouTube <span class=\"logo-badge\">BD</span></div>
-    <div class=\"search-container\">
-        <div class=\"search-pill\" style=\"border:{}; border-right:none;\">{}</div>
-        <div class=\"search-btn\"><svg viewBox=\"0 0 24 24\" width=\"16\" height=\"16\" fill=\"none\" stroke=\"#0f0f0f\" stroke-width=\"2\"><circle cx=\"11\" cy=\"11\" r=\"7\"/><line x1=\"16.5\" y1=\"16.5\" x2=\"21\" y2=\"21\"/></svg></div>
-        <div class=\"mic-btn\"><svg viewBox=\"0 0 24 24\" width=\"16\" height=\"16\" fill=\"#0f0f0f\"><rect x=\"9\" y=\"3\" width=\"6\" height=\"11\" rx=\"3\"/><path d=\"M5 11a7 7 0 0 0 14 0h-2a5 5 0 0 1-10 0H5zm6 7v3h2v-3h-2z\"/></svg></div>
-    </div>
-    <div class=\"signin-btn\"><svg viewBox=\"0 0 24 24\" width=\"14\" height=\"14\" fill=\"#065fd4\"><circle cx=\"12\" cy=\"8\" r=\"4\"/><path d=\"M4 20c0-4 4-6 8-6s8 2 8 6\"/></svg> Sign in</div>
-</div>
-
-<div class=\"layout-row\">
-    <div class=\"sidebar\">
-        <div class=\"side-item side-active\">[🏠 Home]</div>
-        <div class=\"side-item\">[⚡ Shorts]</div>
-        <div class=\"side-item\">[📺 Subscriptions]</div>
-        <div class=\"side-divider\"></div>
-        <div class=\"side-item\">[👤 You]</div>
-        <div class=\"side-item\">[🕒 History]</div>
-        <div class=\"side-divider\"></div>
-        <div class=\"side-item\">[🎵 Music]</div>
-        <div class=\"side-item\">[🎮 Gaming]</div>
-        <div class=\"side-item\">[📰 News]</div>
-    </div>
-
-    <div class=\"content-area\">
-        <div class=\"chips-bar\">
-            <div class=\"chip chip-active\">All</div>
-            <div class=\"chip\">Nouman Ali Khan</div>
-            <div class=\"chip\">News</div>
-            <div class=\"chip\">Podcasts</div>
-            <div class=\"chip\">Music</div>
-            <div class=\"chip\">Gaming</div>
-            <div class=\"chip\">Live</div>
-            <div class=\"chip\">Bangla</div>
-            <div class=\"chip\">Coding</div>
-        </div>
-
-        <div class=\"grid-row\">
-            {}
-        </div>
-
-        <div class=\"shorts-section\">
-            <div class=\"shorts-header\"><span style=\"color:#ff0000; font-size:18px;\">⚡</span> <b>Shorts</b></div>
-            <div class=\"shorts-grid\">
-                <div class=\"short-card\" style=\"background-color:#1e293b; border:1px solid #334155;\">
-                    <div class=\"short-badge\">NEW</div>
-                    <div class=\"short-center\">📚 STUDY HACK</div>
-                    <div class=\"short-title\">Habits of Toppers • Exam Routine</div>
-                    <div class=\"short-views\">3.4M views</div>
-                </div>
-                <div class=\"short-card\" style=\"background-color:#4c0519; border:1px solid #881337;\">
-                    <div class=\"short-badge\">VIRAL</div>
-                    <div class=\"short-center\">✨ BEAUTY WITH BRAIN</div>
-                    <div class=\"short-title\">Perfect example of Beauty with brain</div>
-                    <div class=\"short-views\">18M views</div>
-                </div>
-                <div class=\"short-card\" style=\"background-color:#713f12; border:1px solid #a16207;\">
-                    <div class=\"short-badge\">FUNNY</div>
-                    <div class=\"short-center\">🐯 TIGER COSTUME</div>
-                    <div class=\"short-title\">Backyard comedy adventure</div>
-                    <div class=\"short-views\">246K views</div>
-                </div>
-                <div class=\"short-card\" style=\"background-color:#064e3b; border:1px solid #047857;\">
-                    <div class=\"short-badge\">HOLY</div>
-                    <div class=\"short-center\">🕌 MASJID NABAWI</div>
-                    <div class=\"short-title\">Rain blessing at the Prophet Mosque</div>
-                    <div class=\"short-views\">1.2M views</div>
-                </div>
-            </div>
-        </div>
-
-        <div class=\"grid-row\">
-            {}
-        </div>
-    </div>
-</div>
-</body>
-</html>",
-            search_border, display_input, row1_html, row2_html
+            "<!DOCTYPE html>\n<html>\n<head>\n<title>YouTube</title>\n<style>\n\
+             body {{ background-color: #ffffff; color: #0f0f0f; font-family: sans-serif; margin: 0; padding: 0; }}\n\
+             {}\n{}\n\
+             .content-area {{ flex: 1; min-width: 0; padding: 16px 20px; box-sizing: border-box; }}\n\
+             .chips-bar {{ margin-bottom: 18px; display: flex; flex-wrap: wrap; gap: 8px; width: 100%; }}\n\
+             .chip {{ display: inline-block; background-color: #f2f2f2; border: 1px solid #e5e5e5; color: #0f0f0f; padding: 7px 14px; border-radius: 16px; font-size: 13px; cursor: pointer; text-decoration: none; }}\n\
+             .chip-active {{ background-color: #0f0f0f; color: #ffffff; font-weight: bold; }}\n\
+             .grid-row {{ display: flex; flex-wrap: wrap; gap: 16px; width: 100%; margin-bottom: 18px; }}\n\
+             .grid-card {{ width: 31%; min-width: 240px; margin-bottom: 12px; cursor: pointer; display: block; }}\n\
+             .card-thumb {{ border-radius: 12px; height: 180px; padding: 10px 12px; box-sizing: border-box; display: block; }}\n\
+             .thumb-top {{ display: block; width: 100%; }}\n\
+             .thumb-tag {{ font-size: 10px; font-weight: bold; padding: 4px 8px; border-radius: 6px; display: inline-block; }}\n\
+             .dur-badge {{ background-color: rgba(0, 0, 0, 0.85); color: #ffffff; border-radius: 4px; padding: 3px 6px; font-size: 11px; font-weight: bold; float: right; display: inline-block; }}\n\
+             .thumb-headline {{ color: #ffffff; font-size: 15px; font-weight: bold; text-align: center; line-height: 1.4; margin-top: 32px; }}\n\
+             .thumb-subtext {{ color: #cbd5e1; font-size: 11px; text-align: center; margin-top: 8px; }}\n\
+             .card-body {{ margin-top: 10px; display: flex; align-items: flex-start; gap: 10px; }}\n\
+             .card-avatar {{ border-radius: 50%; width: 36px; height: 36px; display: inline-flex; align-items: center; justify-content: center; font-size: 11px; font-weight: bold; flex-shrink: 0; }}\n\
+             .card-text {{ flex: 1; min-width: 0; }}\n\
+             .card-title {{ font-size: 14px; font-weight: bold; color: #0f0f0f; line-height: 1.3; margin-bottom: 4px; }}\n\
+             .card-channel {{ font-size: 12px; color: #606060; margin-bottom: 2px; display: flex; align-items: center; gap: 4px; }}\n\
+             .card-meta {{ font-size: 11px; color: #606060; }}\n\
+             .shorts-section {{ margin-top: 8px; margin-bottom: 24px; display: block; width: 100%; border-top: 1px solid #e5e5e5; padding-top: 16px; }}\n\
+             .shorts-header {{ font-size: 17px; font-weight: bold; color: #0f0f0f; margin-bottom: 12px; display: flex; align-items: center; gap: 8px; }}\n\
+             .shorts-grid {{ display: flex; gap: 12px; width: 100%; }}\n\
+             .short-card {{ flex: 1; min-width: 140px; max-width: 240px; height: 245px; border-radius: 12px; padding: 10px; box-sizing: border-box; position: relative; cursor: pointer; display: block; }}\n\
+             .short-badge {{ background-color: rgba(255,0,0,0.9); color: #ffffff; border-radius: 4px; padding: 2px 6px; font-size: 10px; font-weight: bold; display: inline-block; }}\n\
+             .short-title {{ color: #ffffff; font-size: 12px; font-weight: bold; margin-top: 6px; line-height: 1.3; }}\n\
+             .short-views {{ color: #cbd5e1; font-size: 10px; position: absolute; bottom: 10px; left: 10px; }}\n\
+             </style>\n</head>\n<body>\n{}\n\
+             <div class=\"layout-row\">\n{}\n\
+             <div class=\"content-area\">\n\
+             <div class=\"chips-bar\">\n{}\n</div>\n\
+             <div class=\"grid-row\">\n{}\n</div>\n\
+             <div class=\"shorts-section\">\n\
+             <div class=\"shorts-header\"><svg viewBox=\"0 0 24 24\" width=\"20\" height=\"20\" fill=\"#ff0000\"><polygon points=\"13,2 4,14 11,14 10,22 20,10 13,10\"/></svg><span>Shorts</span></div>\n\
+             <div class=\"shorts-grid\">\n{}\n</div>\n</div>\n\
+             <div class=\"grid-row\">\n{}\n</div>\n\
+             </div>\n</div>\n</body>\n</html>",
+            Self::youtube_topbar_css(),
+            Self::youtube_sidebar_css(),
+            topbar,
+            sidebar,
+            chips_html,
+            row1_html,
+            shorts_html,
+            row2_html
         )
     }
 
@@ -3228,6 +3019,41 @@ body {{
         is_muted: bool,
         desc_expanded: bool,
     ) -> (String, String) {
+        Self::build_youtube_page_html_with_player_opts(
+            url_str,
+            query_input,
+            is_focused,
+            cursor_visible,
+            is_playing,
+            is_subscribed,
+            likes,
+            elapsed_sec,
+            anim_frame,
+            history,
+            quality_label,
+            is_muted,
+            85,
+            desc_expanded,
+        )
+    }
+
+    #[cfg(feature = "std")]
+    pub fn build_youtube_page_html_with_player_opts(
+        url_str: &str,
+        query_input: &str,
+        is_focused: bool,
+        cursor_visible: bool,
+        is_playing: bool,
+        is_subscribed: bool,
+        likes: u32,
+        elapsed_sec: u32,
+        anim_frame: usize,
+        history: &[String],
+        quality_label: &str,
+        is_muted: bool,
+        volume_pct: u8,
+        desc_expanded: bool,
+    ) -> (String, String) {
         let trimmed = url_str.trim();
 
         // 1. Watch page: /watch?v=...
@@ -3239,7 +3065,7 @@ body {{
             };
             let video = Self::get_video_by_id(vid);
             let related = Self::get_related_videos_for(vid);
-            let html = Self::build_youtube_watch_html_full(
+            let html = Self::build_youtube_watch_html_with_vol(
                 &video,
                 &related,
                 is_playing,
@@ -3252,6 +3078,7 @@ body {{
                 cursor_visible,
                 quality_label,
                 is_muted,
+                volume_pct,
                 desc_expanded,
             );
             return (format!("{} - YouTube", video.title), html);
@@ -3260,11 +3087,11 @@ body {{
         // 2. Search results page: search_query=... or ?q=...
         if trimmed.contains("search_query=") || trimmed.contains("?q=") {
             let q = if let Some(q_part) = trimmed.split("search_query=").nth(1) {
-                q_part.split('&').next().unwrap_or("naki in bangla")
+                q_part.split('&').next().unwrap_or("trending")
             } else if let Some(q_part) = trimmed.split("?q=").nth(1) {
-                q_part.split('&').next().unwrap_or("naki in bangla")
+                q_part.split('&').next().unwrap_or("trending")
             } else {
-                "naki in bangla"
+                "trending"
             };
             let decoded_q = q.replace('+', " ");
             let videos = Self::get_default_search_results(&decoded_q);
@@ -3278,29 +3105,34 @@ body {{
             return (format!("{} - YouTube", decoded_q), html);
         }
 
-        // 3. Home Feed with Filter Chips: feed=true
-        if trimmed.contains("feed=true") || trimmed.contains("/feed") {
-            let videos = Self::get_default_home_feed();
-            let html = Self::build_youtube_feed_html("All", &videos, query_input, is_focused, cursor_visible);
+        // 3. Explicit clean/history view (?clean=true)
+        if trimmed.contains("clean=true") || trimmed.contains("sugg=true") {
+            let q_input = if !query_input.is_empty() {
+                query_input
+            } else if trimmed.contains("q=") {
+                trimmed.split("q=").nth(1).unwrap_or("").split('&').next().unwrap_or("")
+            } else {
+                ""
+            };
+            let sugg_open = trimmed.contains("sugg=true") || is_focused;
+            let html = Self::build_youtube_clean_home_html_with_history(
+                q_input,
+                sugg_open,
+                is_focused,
+                cursor_visible,
+                history,
+            );
             return ("YouTube".to_owned(), html);
         }
 
-        // 4. Clean Landing Page (Image 1 & 2): default or clean=true
-        let q_input = if !query_input.is_empty() {
-            query_input
-        } else if trimmed.contains("q=") {
-            trimmed.split("q=").nth(1).unwrap_or("").split('&').next().unwrap_or("")
+        // 4. Dynamic YouTube Home Feed (default root youtube.com, ?feed=true, or ?category=...)
+        let category = if let Some(cat_part) = trimmed.split("category=").nth(1) {
+            cat_part.split('&').next().unwrap_or("All").replace('+', " ")
         } else {
-            ""
+            "All".to_owned()
         };
-        let sugg_open = trimmed.contains("sugg=true") || is_focused;
-        let html = Self::build_youtube_clean_home_html_with_history(
-            q_input,
-            sugg_open,
-            is_focused,
-            cursor_visible,
-            history,
-        );
+        let videos = Self::fetch_youtube_feed_live(&category);
+        let html = Self::build_youtube_feed_html(&category, &videos, query_input, is_focused, cursor_visible);
         ("YouTube".to_owned(), html)
     }
 
@@ -3494,6 +3326,13 @@ fn yt_related_cache() -> &'static std::sync::Mutex<std::collections::HashMap<Str
 }
 
 #[cfg(feature = "std")]
+fn yt_feed_cache() -> &'static std::sync::Mutex<std::collections::HashMap<String, Vec<YouTubeVideo>>> {
+    static CACHE: std::sync::OnceLock<std::sync::Mutex<std::collections::HashMap<String, Vec<YouTubeVideo>>>> =
+        std::sync::OnceLock::new();
+    CACHE.get_or_init(|| std::sync::Mutex::new(std::collections::HashMap::new()))
+}
+
+#[cfg(feature = "std")]
 fn extract_json_field(slice: &str, prefix: &str) -> Option<String> {
     let start = slice.find(prefix)? + prefix.len();
     let rest = &slice[start..];
@@ -3514,8 +3353,16 @@ fn safe_slice_window(slice: &str, start: usize, max_bytes: usize) -> &str {
 fn extract_json_text_after(slice: &str, key: &str) -> Option<String> {
     let pos = slice.find(key)?;
     let sub = safe_slice_window(slice, pos, 600);
-    extract_json_field(sub, "\"text\": \"")
-        .or_else(|| extract_json_field(sub, "\"text\":\""))
+    let patterns = ["\"text\": \"", "\"text\":\"", "\"content\": \"", "\"content\":\"", "\"simpleText\": \"", "\"simpleText\":\""];
+    let mut best: Option<(usize, &str)> = None;
+    for pat in patterns {
+        if let Some(i) = sub.find(pat) {
+            if best.map_or(true, |(bi, _)| i < bi) {
+                best = Some((i, pat));
+            }
+        }
+    }
+    best.and_then(|(i, pat)| extract_json_field(&sub[i..], pat))
 }
 
 #[cfg(feature = "std")]
