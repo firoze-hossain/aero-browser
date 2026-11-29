@@ -941,6 +941,16 @@ impl CssParser {
         out
     }
 
+    pub fn eval_media_query_standalone(query: &str, viewport_w: f32, viewport_h: f32) -> bool {
+        let parser = CssParser {
+            chars: Vec::new(),
+            pos: 0,
+            viewport_w,
+            viewport_h,
+        };
+        parser.eval_media_query(query)
+    }
+
     fn eval_media_query(&self, query: &str) -> bool {
         // Comma-separated media query list succeeds if ANY branch matches
         for branch in query.split(',') {
@@ -952,7 +962,22 @@ impl CssParser {
     }
 
     fn eval_media_branch(&self, query: &str) -> bool {
-        let q = query.to_lowercase();
+        let mut q_raw = query.trim().to_lowercase();
+        if let Some(rest) = q_raw.strip_prefix("only ") {
+            q_raw = rest.trim().to_owned();
+        }
+        let (negated, q) = if let Some(rest) = q_raw.strip_prefix("not ") {
+            (true, rest.trim().to_owned())
+        } else if q_raw.starts_with("not(") {
+            (true, q_raw[3..].trim().to_owned())
+        } else {
+            (false, q_raw)
+        };
+        let matched = self.eval_media_conditions(&q);
+        if negated { !matched } else { matched }
+    }
+
+    fn eval_media_conditions(&self, q: &str) -> bool {
         if q.contains("print") && !q.contains("screen") && !q.contains("all") {
             return false;
         }
@@ -966,7 +991,7 @@ impl CssParser {
             return false;
         }
         // Check all min-width / max-width constraints in this branch
-        let mut scan = q.as_str();
+        let mut scan = q;
         while let Some(idx) = scan.find("min-width") {
             let after = scan[idx + 9..].trim_start();
             if let Some(rest) = after.strip_prefix(':') {
@@ -978,7 +1003,7 @@ impl CssParser {
             }
             scan = &scan[idx + 9..];
         }
-        let mut scan = q.as_str();
+        let mut scan = q;
         while let Some(idx) = scan.find("max-width") {
             let after = scan[idx + 9..].trim_start();
             if let Some(rest) = after.strip_prefix(':') {

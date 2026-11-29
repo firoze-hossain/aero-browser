@@ -7,5 +7,11 @@ pub mod ast;
 pub mod lexer;
 pub mod parser;
 pub mod vm;
+#[cfg(feature = "std")]
+pub mod web_dom;
+#[cfg(feature = "std")]
+pub mod web_runtime;
 
 pub use vm::{JsRuntime, JsValue};
+#[cfg(feature = "std")]
+pub use web_runtime::{hydrate_html_with_js, SharedHttpFn};

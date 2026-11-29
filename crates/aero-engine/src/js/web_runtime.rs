@@ -1,0 +1,1967 @@
+//! Full Pure-Rust ES2024 + ES-Module + WebIDL Browser Runtime (`boa_engine`).
+//!
+//! Executes classic `<script>` and `<script type="module">` SPAs (Angular 20, React,
+//! Next.js, Vue) against AeroEngine's live `DomArena`, with parallel `fetch`/`XMLHttpRequest`,
+//! `MessageChannel`, timers, Observers, `matchMedia`, `URL`, `Storage`, and `Intl`.
+
+use std::cell::RefCell;
+use std::collections::{BTreeMap, VecDeque};
+use std::path::{Path, PathBuf};
+use std::rc::Rc;
+use std::sync::{mpsc, Arc};
+use std::time::{Duration, Instant};
+
+use boa_engine::module::{Module, ModuleLoader, ModuleRequest, Referrer};
+use boa_engine::object::FunctionObjectBuilder;
+use boa_engine::{
+    js_string, Context, JsNativeError, JsObject, JsResult, JsValue, NativeFunction, Source,
+};
+
+use super::web_dom::{init_dom_globals, wrap_node, DomArena};
+use crate::css::CssParser;
+use crate::html::HtmlParser;
+use crate::net::Url;
+
+pub type SharedHttpFn = Arc<
+    dyn Fn(&str, &str, Option<&str>, &[(String, String)]) -> Option<(u16, Vec<(String, String)>, String)>
+        + Send
+        + Sync,
+>;
+
+fn is_noise_script_url(url: &str) -> bool {
+    let l = url.to_ascii_lowercase();
+    l.contains("googletagmanager.com")
+        || l.contains("googletagservices.com")
+        || l.contains("doubleclick.net")
+        || l.contains("google-analytics.com")
+        || l.contains("googlesyndication.com")
+        || l.contains("facebook.net/en_us/fbevents")
+        || l.contains("connect.facebook.net")
+        || l.contains("cloudflareinsights.com")
+}
+
+fn scan_relative_module_imports(code: &str) -> Vec<String> {
+    let mut out = Vec::new();
+    let bytes = code.as_bytes();
+    let mut i = 0;
+    while i + 4 < bytes.len() {
+        if bytes[i] == b'.' && (bytes[i + 1] == b'/' || (bytes[i + 1] == b'.' && bytes[i + 2] == b'/')) {
+            if i > 0 && (bytes[i - 1] == b'"' || bytes[i - 1] == b'\'') {
+                let q = bytes[i - 1];
+                let mut end = i + 2;
+                while end < bytes.len() && end - i < 160 && bytes[end] != q && bytes[end] != b'\n' {
+                    end += 1;
+                }
+                if end < bytes.len() && bytes[end] == q {
+                    if let Ok(s) = std::str::from_utf8(&bytes[i..end]) {
+                        if s.ends_with(".js") || s.ends_with(".mjs") {
+                            out.push(s.to_owned());
+                        }
+                    }
+                }
+                i = end;
+                continue;
+            }
+        }
+        i += 1;
+    }
+    out
+}
+
+fn format_js_val_with_stack(val: &JsValue, ctx: &mut Context) -> String {
+    let base = val
+        .to_string(ctx)
+        .map(|s| s.to_std_string_escaped())
+        .unwrap_or_else(|_| "Error".to_owned());
+    if let Some(obj) = val.as_object() {
+        if let Ok(st) = obj.get(js_string!("stack"), ctx) {
+            if !st.is_undefined() && !st.is_null() {
+                let st_s = st.to_string(ctx).map(|s| s.to_std_string_escaped()).unwrap_or_default();
+                if !st_s.is_empty() && st_s != "undefined" {
+                    return format!("{} | stack: {}", base, st_s.lines().take(5).collect::<Vec<_>>().join(" <- "));
+                }
+            }
+        }
+    }
+    base
+}
+
+fn resolve_web_url(base: &str, rel: &str) -> String {
+    let r = rel.trim();
+    if r.starts_with("http://") || r.starts_with("https://") || r.starts_with("data:") {
+        return r.to_owned();
+    }
+    if let Some(u) = Url::parse(base) {
+        if let Some(res) = u.resolve(r) {
+            return res.display_string();
+        }
+    }
+    r.to_owned()
+}
+
+struct AeroModuleLoader {
+    page_url: String,
+    http: SharedHttpFn,
+    modules_by_url: RefCell<BTreeMap<String, Module>>,
+    source_cache: RefCell<BTreeMap<String, String>>,
+    import_map: RefCell<BTreeMap<String, String>>,
+    errors: RefCell<Vec<String>>,
+}
+
+impl AeroModuleLoader {
+    fn new(page_url: &str, http: SharedHttpFn) -> Self {
+        Self {
+            page_url: page_url.to_owned(),
+            http,
+            modules_by_url: RefCell::new(BTreeMap::new()),
+            source_cache: RefCell::new(BTreeMap::new()),
+            import_map: RefCell::new(BTreeMap::new()),
+            errors: RefCell::new(Vec::new()),
+        }
+    }
+
+    fn fetch_cached(&self, abs_url: &str) -> Option<String> {
+        if let Some(s) = self.source_cache.borrow().get(abs_url) {
+            return Some(s.clone());
+        }
+        let headers = vec![("Accept".to_owned(), "application/javascript,*/*".to_owned())];
+        for _attempt in 0..2 {
+            if let Some((code, _, body)) = (self.http)("GET", abs_url, None, &headers) {
+                if (200..400).contains(&code) {
+                    self.source_cache.borrow_mut().insert(abs_url.to_owned(), body.clone());
+                    return Some(body);
+                }
+            }
+        }
+        None
+    }
+
+    /// Concurrently pre-fetches `<script src>`, `<link rel="modulepreload">`, and their
+    /// static relative ES imports (`"./chunk-..."`) across waves with bounded concurrency.
+    fn preload_urls(&self, initial_urls: Vec<String>) {
+        let mut wave: Vec<String> = initial_urls
+            .into_iter()
+            .filter(|u| !is_noise_script_url(u) && !self.source_cache.borrow().contains_key(u))
+            .collect();
+        for _hop in 0..3 {
+            wave.sort();
+            wave.dedup();
+            if wave.is_empty() {
+                break;
+            }
+            let mut next_wave = Vec::new();
+            for chunk in wave.chunks(8) {
+                std::thread::scope(|s| {
+                    let handles: Vec<_> = chunk
+                        .iter()
+                        .map(|url| {
+                            let url = url.clone();
+                            let http = self.http.clone();
+                            s.spawn(move || {
+                                let headers = vec![("Accept".to_owned(), "application/javascript,*/*".to_owned())];
+                                let mut res = None;
+                                for _attempt in 0..2 {
+                                    res = (http)("GET", &url, None, &headers).and_then(|(c, _, b)| {
+                                        if (200..400).contains(&c) {
+                                            Some(b)
+                                        } else {
+                                            None
+                                        }
+                                    });
+                                    if res.is_some() {
+                                        break;
+                                    }
+                                }
+                                (url, res)
+                            })
+                        })
+                        .collect();
+                    for h in handles {
+                        if let Ok((url, Some(code))) = h.join() {
+                            for spec in scan_relative_module_imports(&code) {
+                                let resolved = resolve_web_url(&url, &spec);
+                                if !self.source_cache.borrow().contains_key(&resolved) && !is_noise_script_url(&resolved) {
+                                    next_wave.push(resolved);
+                                }
+                            }
+                            self.source_cache.borrow_mut().insert(url, code);
+                        }
+                    }
+                });
+            }
+            wave = next_wave;
+        }
+    }
+
+    fn insert_module(&self, url: &str, module: Module) {
+        self.modules_by_url.borrow_mut().insert(url.to_owned(), module);
+    }
+
+    fn resolve_specifier(&self, referrer: &Referrer, spec: &str) -> String {
+        if let Some(mapped) = self.import_map.borrow().get(spec).cloned() {
+            return resolve_web_url(&self.page_url, &mapped);
+        }
+        let ref_url = match referrer {
+            Referrer::Module(m) => m
+                .path()
+                .and_then(|p| p.to_str())
+                .unwrap_or(&self.page_url)
+                .to_owned(),
+            Referrer::Script(_) | Referrer::Realm(_) => self.page_url.clone(),
+        };
+        resolve_web_url(&ref_url, spec)
+    }
+}
+
+impl ModuleLoader for AeroModuleLoader {
+    async fn load_imported_module(
+        self: Rc<Self>,
+        referrer: Referrer,
+        request: ModuleRequest,
+        context: &RefCell<&mut Context>,
+    ) -> JsResult<Module> {
+        let spec = request.specifier().to_std_string_escaped();
+        let abs_url = self.resolve_specifier(&referrer, &spec);
+
+        if let Some(cached) = self.modules_by_url.borrow().get(&abs_url).cloned() {
+            return Ok(cached);
+        }
+
+        if is_noise_script_url(&abs_url) {
+            let empty_mod = Module::parse(
+                Source::from_bytes(b"export {};").with_path(Path::new(&abs_url)),
+                None,
+                &mut context.borrow_mut(),
+            )?;
+            self.modules_by_url.borrow_mut().insert(abs_url, empty_mod.clone());
+            return Ok(empty_mod);
+        }
+
+        let code = match self.fetch_cached(&abs_url) {
+            Some(body) => body,
+            None => {
+                self.errors
+                    .borrow_mut()
+                    .push(format!("Module fetch failed: {}", abs_url));
+                return Err(JsNativeError::typ()
+                    .with_message(format!("Failed to fetch module: {}", abs_url))
+                    .into());
+            }
+        };
+
+        let module = Module::parse(
+            Source::from_bytes(code.as_bytes()).with_path(Path::new(&abs_url)),
+            None,
+            &mut context.borrow_mut(),
+        )?;
+        self.modules_by_url.borrow_mut().insert(abs_url, module.clone());
+        Ok(module)
+    }
+
+    fn init_import_meta(
+        self: Rc<Self>,
+        import_meta: &JsObject,
+        module: &Module,
+        context: &mut Context,
+    ) {
+        let url_str = module
+            .path()
+            .and_then(|p| p.to_str())
+            .unwrap_or(&self.page_url)
+            .to_owned();
+        let _ = import_meta.set(js_string!("url"), js_string!(url_str.as_str()), false, context);
+        let resolve_fn = FunctionObjectBuilder::new(
+            context.realm(),
+            NativeFunction::from_copy_closure_with_captures(
+                |_, args, base_u, ctx| {
+                    let s = args
+                        .first()
+                        .map(|v| v.to_string(ctx))
+                        .transpose()?
+                        .map(|x| x.to_std_string_escaped())
+                        .unwrap_or_default();
+                    Ok(JsValue::from(js_string!(resolve_web_url(base_u, &s))))
+                },
+                url_str,
+            ),
+        )
+        .build();
+        let _ = import_meta.set(js_string!("resolve"), resolve_fn, false, context);
+    }
+}
+
+struct PendingTimer {
+    id: u32,
+    fire_at: Instant,
+    interval: Option<Duration>,
+    callback: JsValue,
+    args: Vec<JsValue>,
+    cancelled: bool,
+}
+
+struct NetResult {
+    id: u32,
+    status: u16,
+    headers: Vec<(String, String)>,
+    body: String,
+    ok: bool,
+}
+
+enum NetCallbackTarget {
+    Fetch {
+        resolve: JsObject,
+        reject: JsObject,
+        url: String,
+    },
+    Xhr {
+        xhr_obj: JsObject,
+    },
+}
+
+struct EventLoopState {
+    next_timer_id: u32,
+    timers: Vec<PendingTimer>,
+    microtasks: VecDeque<(JsObject, Vec<JsValue>)>,
+    next_net_id: u32,
+    net_tx: mpsc::Sender<NetResult>,
+    net_rx: mpsc::Receiver<NetResult>,
+    inflight_net: BTreeMap<u32, NetCallbackTarget>,
+    console_logs: Vec<String>,
+}
+
+impl EventLoopState {
+    fn new() -> Self {
+        let (net_tx, net_rx) = mpsc::channel();
+        Self {
+            next_timer_id: 1,
+            timers: Vec::new(),
+            microtasks: VecDeque::new(),
+            next_net_id: 1,
+            net_tx,
+            net_rx,
+            inflight_net: BTreeMap::new(),
+            console_logs: Vec::new(),
+        }
+    }
+}
+
+/// Hydrates SSR/SPA HTML by executing classic `<script>` and `<script type="module">` tags,
+/// resolving ES modules, `fetch()`, `XMLHttpRequest`, and microtask/timer queues cleanly.
+pub fn hydrate_html_with_js(
+    page_url: &str,
+    html: &str,
+    viewport_w: usize,
+    viewport_h: usize,
+    http_fn: SharedHttpFn,
+) -> (String, Vec<String>) {
+    let parsed = HtmlParser::parse(html);
+    let scripts_to_run = collect_script_entries(&parsed);
+    if scripts_to_run.is_empty() {
+        return (html.to_owned(), Vec::new());
+    }
+
+    let arena = Rc::new(RefCell::new(DomArena::new(page_url)));
+    arena.borrow_mut().import_from_parsed(&parsed);
+
+    let loader = Rc::new(AeroModuleLoader::new(page_url, http_fn.clone()));
+    // Load any <script type="importmap">
+    for (stype, _, inline_code) in &scripts_to_run {
+        if stype == "importmap" {
+            if let Some(crate::js::JsValue::Object(root)) = crate::js::vm::parse_json_str(inline_code) {
+                if let Some(crate::js::JsValue::Object(imports)) = root.borrow().props.get("imports") {
+                    let mut imap = loader.import_map.borrow_mut();
+                    for (k, v) in &imports.borrow().props {
+                        imap.insert(k.clone(), v.to_js_string());
+                    }
+                }
+            }
+        }
+    }
+
+    let loop_state = Rc::new(RefCell::new(EventLoopState::new()));
+    let mut context = Context::builder()
+        .module_loader(loader.clone())
+        .build()
+        .expect("Boa context creation");
+
+    let doc_obj = init_dom_globals(arena.clone(), &mut context);
+    install_browser_globals(
+        page_url,
+        viewport_w,
+        viewport_h,
+        arena.clone(),
+        loop_state.clone(),
+        http_fn.clone(),
+        &doc_obj,
+        &mut context,
+    );
+
+    // Preload all `<script src>` and `<link rel="modulepreload">` + relative ES imports concurrently
+    let mut preload_list = Vec::new();
+    for (_stype, src, _body) in &scripts_to_run {
+        if let Some(s) = src {
+            preload_list.push(resolve_web_url(page_url, s));
+        }
+    }
+    for lid in arena.borrow().collect_by_tag(0, "link") {
+        let rel = arena.borrow().get_attr(lid, "rel").unwrap_or_default().to_ascii_lowercase();
+        if rel == "modulepreload" || rel == "preload" {
+            if let Some(href) = arena.borrow().get_attr(lid, "href") {
+                if href.contains(".js") || href.contains(".mjs") {
+                    preload_list.push(resolve_web_url(page_url, &href));
+                }
+            }
+        }
+    }
+    loader.preload_urls(preload_list);
+
+    // Connect pre-existing <script> elements to their LiveNode IDs
+    let script_node_ids = arena.borrow().collect_by_tag(0, "script");
+    let script_budget = Duration::from_millis(12_000);
+    let script_start = Instant::now();
+
+    for sid in script_node_ids {
+        if script_start.elapsed() > script_budget {
+            break;
+        }
+        execute_script_node(
+            sid,
+            page_url,
+            &arena,
+            &loader,
+            &http_fn,
+            &loop_state,
+            &mut context,
+        );
+    }
+
+    // Transition document readyState and dispatch DOMContentLoaded + window load
+    arena.borrow_mut().ready_state = "interactive".to_owned();
+    let _ = context.eval(Source::from_bytes(
+        br#"
+        try {
+            var __dcl = new Event('DOMContentLoaded', { bubbles: true });
+            document.dispatchEvent(__dcl);
+            window.dispatchEvent(__dcl);
+        } catch(e) {}
+        "#,
+    ));
+    let _ = context.run_jobs();
+
+    arena.borrow_mut().ready_state = "complete".to_owned();
+    let _ = context.eval(Source::from_bytes(
+        br#"
+        try {
+            var __ld = new Event('load', { bubbles: false });
+            window.dispatchEvent(__ld);
+            if (typeof window.onload === 'function') window.onload(__ld);
+        } catch(e) {}
+        "#,
+    ));
+
+    let loop_budget = Duration::from_millis(3500);
+    pump_event_loop(
+        page_url,
+        &arena,
+        &loader,
+        &http_fn,
+        &loop_state,
+        &mut context,
+        Instant::now() + loop_budget,
+    );
+
+    let out_html = arena.borrow().export_html();
+    let mut logs = loop_state.borrow().console_logs.clone();
+    logs.extend(loader.errors.borrow().iter().cloned());
+    (out_html, logs)
+}
+
+fn collect_script_entries(node: &crate::dom::Node) -> Vec<(String, Option<String>, String)> {
+    let mut out = Vec::new();
+    let mut stack = vec![node];
+    while let Some(n) = stack.pop() {
+        if let Some(elem) = n.element_data() {
+            if elem.tag_name == "script" {
+                let stype = elem.get_attr("type").unwrap_or("").trim().to_ascii_lowercase();
+                let src = elem.get_attr("src").map(|s| s.to_owned());
+                let body = n.text_content();
+                out.push((stype, src, body));
+            }
+        }
+        for ch in n.children.iter().rev() {
+            stack.push(ch);
+        }
+    }
+    out
+}
+
+fn execute_script_node(
+    sid: usize,
+    page_url: &str,
+    arena: &Rc<RefCell<DomArena>>,
+    loader: &Rc<AeroModuleLoader>,
+    _http_fn: &SharedHttpFn,
+    loop_state: &Rc<RefCell<EventLoopState>>,
+    context: &mut Context,
+) {
+    let (stype, src_opt, inline_text) = {
+        let a = arena.borrow();
+        let stype = a.get_attr(sid, "type").unwrap_or_default().trim().to_ascii_lowercase();
+        let src = a.get_attr(sid, "src");
+        let txt = a.get_text_content(sid);
+        (stype, src, txt)
+    };
+
+    let is_module = stype == "module";
+    let is_classic = stype.is_empty()
+        || stype == "text/javascript"
+        || stype == "application/javascript"
+        || stype == "application/ecmascript"
+        || stype == "text/ecmascript";
+    if !is_module && !is_classic {
+        return;
+    }
+    if arena.borrow().get_attr(sid, "nomodule").is_some() && !is_module {
+        return;
+    }
+
+    let (code, script_url) = if let Some(ref raw_src) = src_opt {
+        let abs = resolve_web_url(page_url, raw_src);
+        if is_noise_script_url(&abs) {
+            return;
+        }
+        match loader.fetch_cached(&abs) {
+            Some(body) => (body, abs),
+            None => {
+                loop_state
+                    .borrow_mut()
+                    .console_logs
+                    .push(format!("Failed script load: {}", abs));
+                return;
+            }
+        }
+    } else {
+        (inline_text, page_url.to_owned())
+    };
+
+    if code.trim().is_empty() {
+        return;
+    }
+
+    if is_module {
+        arena.borrow_mut().current_script = None;
+        let path = PathBuf::from(&script_url);
+        match Module::parse(Source::from_bytes(code.as_bytes()).with_path(&path), None, context) {
+            Ok(module) => {
+                loader.insert_module(&script_url, module.clone());
+                let promise = module.load_link_evaluate(context);
+                let _ = context.run_jobs();
+                if let boa_engine::builtins::promise::PromiseState::Rejected(err) = promise.state() {
+                    let msg = format_js_val_with_stack(&err, context);
+                    loop_state
+                        .borrow_mut()
+                        .console_logs
+                        .push(format!("Module error ({}): {}", script_url, msg));
+                }
+            }
+            Err(e) => {
+                loop_state
+                    .borrow_mut()
+                    .console_logs
+                    .push(format!("Module parse error ({}): {}", script_url, e));
+            }
+        }
+    } else {
+        arena.borrow_mut().current_script = Some(sid);
+        if let Err(e) = context.eval(Source::from_bytes(code.as_bytes())) {
+            loop_state
+                .borrow_mut()
+                .console_logs
+                .push(format!("Script error ({}): {}", script_url, e));
+        }
+        arena.borrow_mut().current_script = None;
+        let _ = context.run_jobs();
+    }
+
+    if src_opt.is_some() {
+        // Dispatch load event on dynamically loaded script node
+        let s_val = wrap_node(arena, sid, context);
+        let cbs = arena
+            .borrow()
+            .nodes
+            .get(sid)
+            .and_then(|n| n.listeners.get("load").cloned())
+            .unwrap_or_default();
+        if let Some(so) = s_val.as_object() {
+            if let Ok(onload) = so.get(js_string!("onload"), context) {
+                if let Some(f) = onload.as_callable() {
+                    let _ = f.call(&s_val, &[], context);
+                }
+            }
+            for (cb, _) in cbs {
+                let _ = cb.call(&s_val, &[], context);
+            }
+        }
+    }
+}
+
+fn pump_event_loop(
+    page_url: &str,
+    arena: &Rc<RefCell<DomArena>>,
+    loader: &Rc<AeroModuleLoader>,
+    http_fn: &SharedHttpFn,
+    loop_state: &Rc<RefCell<EventLoopState>>,
+    context: &mut Context,
+    deadline: Instant,
+) {
+    let mut iters = 0usize;
+    while Instant::now() < deadline && iters < 350 {
+        iters += 1;
+        let mut did_work = false;
+
+        // 1. Drain queued microtasks
+        loop {
+            let next_mt = loop_state.borrow_mut().microtasks.pop_front();
+            let Some((cb, args)) = next_mt else { break; };
+            let _ = cb.call(&JsValue::undefined(), &args, context);
+            did_work = true;
+        }
+        if let Err(_) = context.run_jobs() {
+            // Keep running subsequent hydration tasks
+        }
+
+        // 2. Run any dynamically appended <script> nodes
+        let dyn_scripts: Vec<usize> = {
+            let mut a = arena.borrow_mut();
+            a.pending_dynamic_scripts.drain(..).collect()
+        };
+        for sid in dyn_scripts {
+            execute_script_node(sid, page_url, arena, loader, http_fn, loop_state, context);
+            did_work = true;
+        }
+
+        // 3. Deliver completed async HTTP fetch() / XMLHttpRequest responses
+        loop {
+            let recv = loop_state.borrow().net_rx.try_recv().ok();
+            let Some(res) = recv else { break; };
+            let target = loop_state.borrow_mut().inflight_net.remove(&res.id);
+            if let Some(t) = target {
+                deliver_net_result(res, t, context);
+                did_work = true;
+            }
+        }
+
+        // 4. Fire ready timers (or advance immediately to short hydration timers <= 60ms)
+        let now = Instant::now();
+        let mut ready_timers = Vec::new();
+        {
+            let mut st = loop_state.borrow_mut();
+            let has_inflight = !st.inflight_net.is_empty();
+            let mut next_short = None;
+            for t in &st.timers {
+                if !t.cancelled && t.fire_at <= now + Duration::from_millis(if !has_inflight && !did_work { 45 } else { 0 }) {
+                    next_short = Some(t.fire_at);
+                    break;
+                }
+            }
+            let effective_now = next_short.map_or(now, |f| now.max(f));
+            let mut i = 0;
+            while i < st.timers.len() {
+                if st.timers[i].cancelled {
+                    st.timers.swap_remove(i);
+                } else if st.timers[i].fire_at <= effective_now {
+                    let mut t = st.timers.swap_remove(i);
+                    if let Some(iv) = t.interval {
+                        if iv >= Duration::from_millis(10) {
+                            t.fire_at = effective_now + iv;
+                            let clone_cb = t.callback.clone();
+                            let clone_args = t.args.clone();
+                            let clone_id = t.id;
+                            st.timers.push(PendingTimer {
+                                id: clone_id,
+                                fire_at: t.fire_at,
+                                interval: None, // Run at most once per hydration pass to avoid infinite interval loops
+                                callback: clone_cb,
+                                args: clone_args,
+                                cancelled: false,
+                            });
+                        }
+                    }
+                    ready_timers.push(t);
+                } else {
+                    i += 1;
+                }
+            }
+        }
+
+        for t in ready_timers {
+            if let Some(cb_obj) = t.callback.as_object() {
+                if cb_obj.is_callable() {
+                    let _ = cb_obj.call(&JsValue::undefined(), &t.args, context);
+                }
+            } else if let Ok(s) = t.callback.to_string(context) {
+                let code = s.to_std_string_escaped();
+                if !code.is_empty() {
+                    let _ = context.eval(Source::from_bytes(code.as_bytes()));
+                }
+            }
+            did_work = true;
+        }
+
+        let _ = context.run_jobs();
+
+        let (inflight_empty, has_pending_work) = {
+            let st = loop_state.borrow();
+            let soon = Instant::now() + Duration::from_millis(120);
+            let soon_timer = st.timers.iter().any(|t| !t.cancelled && t.fire_at <= soon);
+            let mt = !st.microtasks.is_empty();
+            let dyn_s = !arena.borrow().pending_dynamic_scripts.is_empty();
+            (st.inflight_net.is_empty(), soon_timer || mt || dyn_s)
+        };
+
+        if !did_work && inflight_empty && !has_pending_work {
+            break;
+        }
+        if !did_work {
+            std::thread::sleep(Duration::from_millis(6));
+        }
+    }
+}
+
+fn deliver_net_result(res: NetResult, target: NetCallbackTarget, context: &mut Context) {
+    match target {
+        NetCallbackTarget::Fetch { resolve, reject, url } => {
+            if !res.ok {
+                let err = JsNativeError::typ()
+                    .with_message(format!("NetworkError fetching {}", url))
+                    .into_opaque(context);
+                let _ = reject.call(&JsValue::undefined(), &[err.into()], context);
+                return;
+            }
+            if let Ok(mk) = context
+                .global_object()
+                .get(js_string!("__aeroBuildResponse"), context)
+            {
+                if let Some(f) = mk.as_callable() {
+                    let hdrs: String = res
+                        .headers
+                        .iter()
+                        .map(|(k, v)| format!("{}: {}\n", k, v))
+                        .collect();
+                    if let Ok(resp_obj) = f.call(
+                        &JsValue::undefined(),
+                        &[
+                            JsValue::from(res.status),
+                            JsValue::from(js_string!(url.as_str())),
+                            JsValue::from(js_string!(hdrs.as_str())),
+                            JsValue::from(js_string!(res.body.as_str())),
+                        ],
+                        context,
+                    ) {
+                        let _ = resolve.call(&JsValue::undefined(), &[resp_obj], context);
+                        return;
+                    }
+                }
+            }
+            let _ = resolve.call(&JsValue::undefined(), &[JsValue::undefined()], context);
+        }
+        NetCallbackTarget::Xhr { xhr_obj } => {
+            let status_code = if res.ok { res.status } else { 0 };
+            let hdrs: String = res
+                .headers
+                .iter()
+                .map(|(k, v)| format!("{}: {}", k, v))
+                .collect::<Vec<_>>()
+                .join("\r\n");
+            let _ = xhr_obj.set(js_string!("readyState"), 4, false, context);
+            let _ = xhr_obj.set(js_string!("status"), status_code, false, context);
+            let _ = xhr_obj.set(js_string!("statusText"), js_string!(if res.ok { "OK" } else { "" }), false, context);
+            let _ = xhr_obj.set(js_string!("responseText"), js_string!(res.body.as_str()), false, context);
+            let _ = xhr_obj.set(js_string!("response"), js_string!(res.body.as_str()), false, context);
+            let _ = xhr_obj.set(js_string!("__rawHeaders"), js_string!(hdrs.as_str()), false, context);
+
+            if let Ok(fn_val) = xhr_obj.get(js_string!("__dispatchXhrDone"), context) {
+                if let Some(f) = fn_val.as_callable() {
+                    let _ = f.call(&xhr_obj.into(), &[JsValue::from(res.ok)], context);
+                }
+            }
+        }
+    }
+}
+
+#[derive(Clone, boa_engine::Trace, boa_engine::Finalize)]
+struct LoopCap {
+    #[unsafe_ignore_trace]
+    state: Rc<RefCell<EventLoopState>>,
+}
+
+#[derive(Clone, boa_engine::Trace, boa_engine::Finalize)]
+struct NetCap {
+    #[unsafe_ignore_trace]
+    state: Rc<RefCell<EventLoopState>>,
+    #[unsafe_ignore_trace]
+    http: SharedHttpFn,
+    #[unsafe_ignore_trace]
+    base_url: String,
+}
+
+#[derive(Clone, boa_engine::Trace, boa_engine::Finalize)]
+struct MediaCap {
+    vw: f32,
+    vh: f32,
+}
+
+fn install_browser_globals(
+    page_url: &str,
+    viewport_w: usize,
+    viewport_h: usize,
+    arena: Rc<RefCell<DomArena>>,
+    loop_state: Rc<RefCell<EventLoopState>>,
+    http_fn: SharedHttpFn,
+    _doc_obj: &JsObject,
+    context: &mut Context,
+) {
+    let global = context.global_object();
+    let _ = global.set(js_string!("window"), global.clone(), false, context);
+    let _ = global.set(js_string!("self"), global.clone(), false, context);
+    let _ = global.set(js_string!("top"), global.clone(), false, context);
+    let _ = global.set(js_string!("parent"), global.clone(), false, context);
+    let _ = global.set(js_string!("frames"), global.clone(), false, context);
+    let _ = global.set(js_string!("innerWidth"), viewport_w as f64, false, context);
+    let _ = global.set(js_string!("innerHeight"), viewport_h as f64, false, context);
+    let _ = global.set(js_string!("outerWidth"), viewport_w as f64, false, context);
+    let _ = global.set(js_string!("outerHeight"), viewport_h as f64, false, context);
+    let _ = global.set(js_string!("devicePixelRatio"), 1.0, false, context);
+
+    // Console object
+    let console_obj = JsObject::with_object_proto(context.intrinsics());
+    for method in ["log", "warn", "error", "info", "debug"] {
+        let mname = method.to_owned();
+        let fn_obj = FunctionObjectBuilder::new(
+            context.realm(),
+            NativeFunction::from_copy_closure_with_captures(
+                |_, args, cap, ctx| {
+                    let msg: Vec<String> = args
+                        .iter()
+                        .map(|a| format_js_val_with_stack(a, ctx))
+                        .collect();
+                    cap.state.borrow_mut().console_logs.push(msg.join(" "));
+                    Ok(JsValue::undefined())
+                },
+                LoopCap {
+                    state: loop_state.clone(),
+                },
+            ),
+        )
+        .name(js_string!(mname.as_str()))
+        .build();
+        let _ = console_obj.set(js_string!(method), fn_obj, false, context);
+    }
+    let _ = global.set(js_string!("console"), console_obj, false, context);
+
+    // Timers: setTimeout, clearTimeout, setInterval, clearInterval, requestAnimationFrame, cancelAnimationFrame, queueMicrotask
+    let set_timeout_fn = FunctionObjectBuilder::new(
+        context.realm(),
+        NativeFunction::from_copy_closure_with_captures(
+            |_, args, cap, ctx| {
+                let cb = args.first().cloned().unwrap_or_else(JsValue::undefined);
+                let delay_ms = args
+                    .get(1)
+                    .and_then(|v| v.to_number(ctx).ok())
+                    .filter(|n| n.is_finite() && *n >= 0.0)
+                    .unwrap_or(0.0) as u64;
+                let extra = if args.len() > 2 { args[2..].to_vec() } else { Vec::new() };
+                let mut st = cap.state.borrow_mut();
+                let id = st.next_timer_id;
+                st.next_timer_id += 1;
+                st.timers.push(PendingTimer {
+                    id,
+                    fire_at: Instant::now() + Duration::from_millis(delay_ms),
+                    interval: None,
+                    callback: cb,
+                    args: extra,
+                    cancelled: false,
+                });
+                Ok(JsValue::from(id))
+            },
+            LoopCap {
+                state: loop_state.clone(),
+            },
+        ),
+    )
+    .build();
+    let set_interval_fn = FunctionObjectBuilder::new(
+        context.realm(),
+        NativeFunction::from_copy_closure_with_captures(
+            |_, args, cap, ctx| {
+                let cb = args.first().cloned().unwrap_or_else(JsValue::undefined);
+                let delay_ms = args
+                    .get(1)
+                    .and_then(|v| v.to_number(ctx).ok())
+                    .filter(|n| n.is_finite() && *n >= 0.0)
+                    .unwrap_or(16.0) as u64;
+                let extra = if args.len() > 2 { args[2..].to_vec() } else { Vec::new() };
+                let mut st = cap.state.borrow_mut();
+                let id = st.next_timer_id;
+                st.next_timer_id += 1;
+                let dur = Duration::from_millis(delay_ms.max(4));
+                st.timers.push(PendingTimer {
+                    id,
+                    fire_at: Instant::now() + dur,
+                    interval: Some(dur),
+                    callback: cb,
+                    args: extra,
+                    cancelled: false,
+                });
+                Ok(JsValue::from(id))
+            },
+            LoopCap {
+                state: loop_state.clone(),
+            },
+        ),
+    )
+    .build();
+    let clear_timer_fn = FunctionObjectBuilder::new(
+        context.realm(),
+        NativeFunction::from_copy_closure_with_captures(
+            |_, args, cap, ctx| {
+                let id = args.first().and_then(|v| v.to_u32(ctx).ok()).unwrap_or(0);
+                let mut st = cap.state.borrow_mut();
+                for t in &mut st.timers {
+                    if t.id == id {
+                        t.cancelled = true;
+                    }
+                }
+                Ok(JsValue::undefined())
+            },
+            LoopCap {
+                state: loop_state.clone(),
+            },
+        ),
+    )
+    .build();
+    let raf_fn = FunctionObjectBuilder::new(
+        context.realm(),
+        NativeFunction::from_copy_closure_with_captures(
+            |_, args, cap, _| {
+                let cb = args.first().cloned().unwrap_or_else(JsValue::undefined);
+                let mut st = cap.state.borrow_mut();
+                let id = st.next_timer_id;
+                st.next_timer_id += 1;
+                st.timers.push(PendingTimer {
+                    id,
+                    fire_at: Instant::now() + Duration::from_millis(8),
+                    interval: None,
+                    callback: cb,
+                    args: vec![JsValue::from(16.0)],
+                    cancelled: false,
+                });
+                Ok(JsValue::from(id))
+            },
+            LoopCap {
+                state: loop_state.clone(),
+            },
+        ),
+    )
+    .build();
+    let queue_mt_fn = FunctionObjectBuilder::new(
+        context.realm(),
+        NativeFunction::from_copy_closure_with_captures(
+            |_, args, cap, _| {
+                if let Some(cb) = args.first().and_then(|v| v.as_object()) {
+                    if cb.is_callable() {
+                        cap.state.borrow_mut().microtasks.push_back((cb.clone(), Vec::new()));
+                    }
+                }
+                Ok(JsValue::undefined())
+            },
+            LoopCap {
+                state: loop_state.clone(),
+            },
+        ),
+    )
+    .build();
+
+    let _ = global.set(js_string!("setTimeout"), set_timeout_fn, false, context);
+    let _ = global.set(js_string!("clearTimeout"), clear_timer_fn.clone(), false, context);
+    let _ = global.set(js_string!("setInterval"), set_interval_fn, false, context);
+    let _ = global.set(js_string!("clearInterval"), clear_timer_fn.clone(), false, context);
+    let _ = global.set(js_string!("requestAnimationFrame"), raf_fn, false, context);
+    let _ = global.set(js_string!("cancelAnimationFrame"), clear_timer_fn, false, context);
+    let _ = global.set(js_string!("queueMicrotask"), queue_mt_fn, false, context);
+
+    // Base64 atob / btoa
+    let atob_fn = FunctionObjectBuilder::new(
+        context.realm(),
+        NativeFunction::from_fn_ptr(|_, args, ctx| {
+            let s = args
+                .first()
+                .map(|v| v.to_string(ctx))
+                .transpose()?
+                .map(|x| x.to_std_string_escaped())
+                .unwrap_or_default();
+            let bytes = crate::net::decode_base64(&s).unwrap_or_default();
+            let latin1: String = bytes.into_iter().map(|b| b as char).collect();
+            Ok(JsValue::from(js_string!(latin1)))
+        }),
+    )
+    .build();
+    let btoa_fn = FunctionObjectBuilder::new(
+        context.realm(),
+        NativeFunction::from_fn_ptr(|_, args, ctx| {
+            let s = args
+                .first()
+                .map(|v| v.to_string(ctx))
+                .transpose()?
+                .map(|x| x.to_std_string_escaped())
+                .unwrap_or_default();
+            let raw: Vec<u8> = s.chars().map(|c| c as u8).collect();
+            let enc = crate::net::encode_base64(&raw);
+            Ok(JsValue::from(js_string!(enc)))
+        }),
+    )
+    .build();
+    let _ = global.set(js_string!("atob"), atob_fn, false, context);
+    let _ = global.set(js_string!("btoa"), btoa_fn, false, context);
+
+    // Native async Fetch & XHR dispatcher
+    let net_cap = NetCap {
+        state: loop_state.clone(),
+        http: http_fn,
+        base_url: page_url.to_owned(),
+    };
+    let fetch_start_fn = FunctionObjectBuilder::new(
+        context.realm(),
+        NativeFunction::from_copy_closure_with_captures(
+            |_, args, cap, ctx| {
+                let raw_url = args.first().map(|v| v.to_string(ctx)).transpose()?.map(|s| s.to_std_string_escaped()).unwrap_or_default();
+                let abs_url = resolve_web_url(&cap.base_url, &raw_url);
+                let method = args.get(1).map(|v| v.to_string(ctx)).transpose()?.map(|s| s.to_std_string_escaped()).unwrap_or_else(|| "GET".to_owned()).to_ascii_uppercase();
+                let body = args.get(2).and_then(|v| if v.is_null() || v.is_undefined() { None } else { Some(v.to_string(ctx).ok()?.to_std_string_escaped()) });
+                let hdrs_raw = args.get(3).map(|v| v.to_string(ctx)).transpose()?.map(|s| s.to_std_string_escaped()).unwrap_or_default();
+                let headers: Vec<(String, String)> = hdrs_raw
+                    .lines()
+                    .filter_map(|l| l.split_once(": "))
+                    .map(|(k, v)| (k.trim().to_owned(), v.trim().to_owned()))
+                    .collect();
+                let Some(resolve) = args.get(4).and_then(|v| v.as_object()) else {
+                    return Ok(JsValue::undefined());
+                };
+                let Some(reject) = args.get(5).and_then(|v| v.as_object()) else {
+                    return Ok(JsValue::undefined());
+                };
+
+                let (id, tx) = {
+                    let mut st = cap.state.borrow_mut();
+                    let id = st.next_net_id;
+                    st.next_net_id += 1;
+                    st.inflight_net.insert(
+                        id,
+                        NetCallbackTarget::Fetch {
+                            resolve: resolve.clone(),
+                            reject: reject.clone(),
+                            url: abs_url.clone(),
+                        },
+                    );
+                    (id, st.net_tx.clone())
+                };
+
+                let http = cap.http.clone();
+                std::thread::spawn(move || {
+                    let res = if is_noise_script_url(&abs_url) {
+                        Some((200, Vec::new(), String::new()))
+                    } else {
+                        (http)(&method, &abs_url, body.as_deref(), &headers)
+                    };
+                    let msg = match res {
+                        Some((status, h, b)) => NetResult {
+                            id,
+                            status,
+                            headers: h,
+                            body: b,
+                            ok: (200..400).contains(&status),
+                        },
+                        None => NetResult {
+                            id,
+                            status: 0,
+                            headers: Vec::new(),
+                            body: String::new(),
+                            ok: false,
+                        },
+                    };
+                    let _ = tx.send(msg);
+                });
+                Ok(JsValue::undefined())
+            },
+            net_cap.clone(),
+        ),
+    )
+    .build();
+    let xhr_send_fn = FunctionObjectBuilder::new(
+        context.realm(),
+        NativeFunction::from_copy_closure_with_captures(
+            |_, args, cap, ctx| {
+                let Some(xhr_obj) = args.first().and_then(|v| v.as_object()) else {
+                    return Ok(JsValue::undefined());
+                };
+                let raw_url = args.get(1).map(|v| v.to_string(ctx)).transpose()?.map(|s| s.to_std_string_escaped()).unwrap_or_default();
+                let abs_url = resolve_web_url(&cap.base_url, &raw_url);
+                let method = args.get(2).map(|v| v.to_string(ctx)).transpose()?.map(|s| s.to_std_string_escaped()).unwrap_or_else(|| "GET".to_owned()).to_ascii_uppercase();
+                let body = args.get(3).and_then(|v| if v.is_null() || v.is_undefined() { None } else { Some(v.to_string(ctx).ok()?.to_std_string_escaped()) });
+                let hdrs_raw = args.get(4).map(|v| v.to_string(ctx)).transpose()?.map(|s| s.to_std_string_escaped()).unwrap_or_default();
+                let headers: Vec<(String, String)> = hdrs_raw
+                    .lines()
+                    .filter_map(|l| l.split_once(": "))
+                    .map(|(k, v)| (k.trim().to_owned(), v.trim().to_owned()))
+                    .collect();
+
+                let (id, tx) = {
+                    let mut st = cap.state.borrow_mut();
+                    let id = st.next_net_id;
+                    st.next_net_id += 1;
+                    st.inflight_net.insert(
+                        id,
+                        NetCallbackTarget::Xhr {
+                            xhr_obj: xhr_obj.clone(),
+                        },
+                    );
+                    (id, st.net_tx.clone())
+                };
+                let http = cap.http.clone();
+                std::thread::spawn(move || {
+                    let res = (http)(&method, &abs_url, body.as_deref(), &headers);
+                    let msg = match res {
+                        Some((status, h, b)) => NetResult {
+                            id,
+                            status,
+                            headers: h,
+                            body: b,
+                            ok: (200..500).contains(&status),
+                        },
+                        None => NetResult {
+                            id,
+                            status: 0,
+                            headers: Vec::new(),
+                            body: String::new(),
+                            ok: false,
+                        },
+                    };
+                    let _ = tx.send(msg);
+                });
+                Ok(JsValue::undefined())
+            },
+            net_cap,
+        ),
+    )
+    .build();
+    let _ = global.set(js_string!("__aeroFetchStart"), fetch_start_fn, false, context);
+    let _ = global.set(js_string!("__aeroXhrSend"), xhr_send_fn, false, context);
+
+    // matchMedia evaluated via Aero's CSS media query evaluator
+    let match_media_fn = FunctionObjectBuilder::new(
+        context.realm(),
+        NativeFunction::from_copy_closure_with_captures(
+            |_, args, cap, ctx| {
+                let q = args
+                    .first()
+                    .map(|v| v.to_string(ctx))
+                    .transpose()?
+                    .map(|s| s.to_std_string_escaped())
+                    .unwrap_or_default();
+                let matches = CssParser::eval_media_query_standalone(&q, cap.vw, cap.vh);
+                let mql = JsObject::with_object_proto(ctx.intrinsics());
+                let noop = FunctionObjectBuilder::new(ctx.realm(), NativeFunction::from_fn_ptr(|_, _, _| Ok(JsValue::undefined()))).build();
+                let _ = mql.set(js_string!("matches"), matches, false, ctx);
+                let _ = mql.set(js_string!("media"), js_string!(q.as_str()), false, ctx);
+                let _ = mql.set(js_string!("addEventListener"), noop.clone(), false, ctx);
+                let _ = mql.set(js_string!("removeEventListener"), noop.clone(), false, ctx);
+                let _ = mql.set(js_string!("addListener"), noop.clone(), false, ctx);
+                let _ = mql.set(js_string!("removeListener"), noop, false, ctx);
+                Ok(mql.into())
+            },
+            MediaCap {
+                vw: viewport_w as f32,
+                vh: viewport_h as f32,
+            },
+        ),
+    )
+    .build();
+    let _ = global.set(js_string!("matchMedia"), match_media_fn, false, context);
+
+    // Performance.now() backed by std Instant
+    let boot_instant = Instant::now();
+    #[derive(Clone, boa_engine::Trace, boa_engine::Finalize)]
+    struct PerfCap {
+        #[unsafe_ignore_trace]
+        boot: Instant,
+    }
+    let perf_now_fn = FunctionObjectBuilder::new(
+        context.realm(),
+        NativeFunction::from_copy_closure_with_captures(
+            |_, _, cap, _| Ok(JsValue::from(cap.boot.elapsed().as_secs_f64() * 1000.0)),
+            PerfCap { boot: boot_instant },
+        ),
+    )
+    .build();
+    let perf_obj = JsObject::with_object_proto(context.intrinsics());
+    let _ = perf_obj.set(js_string!("now"), perf_now_fn, false, context);
+    let _ = perf_obj.set(js_string!("timeOrigin"), 1_764_374_400_000.0_f64, false, context);
+    let noop_perf = FunctionObjectBuilder::new(context.realm(), NativeFunction::from_fn_ptr(|_, _, _| Ok(JsValue::undefined()))).build();
+    let empty_arr_perf = FunctionObjectBuilder::new(context.realm(), NativeFunction::from_fn_ptr(|_, _, ctx| Ok(boa_engine::object::builtins::JsArray::new(ctx)?.into()))).build();
+    let _ = perf_obj.set(js_string!("mark"), noop_perf.clone(), false, context);
+    let _ = perf_obj.set(js_string!("measure"), noop_perf, false, context);
+    let _ = perf_obj.set(js_string!("getEntriesByName"), empty_arr_perf.clone(), false, context);
+    let _ = perf_obj.set(js_string!("getEntriesByType"), empty_arr_perf, false, context);
+    let _ = global.set(js_string!("performance"), perf_obj, false, context);
+
+    // Bootstrap rich WebIDL JS classes + Proxies (`Event`, `URL`, `Location`, `History`, `Navigator`, `Storage`, `Fetch`, `XHR`, `MessageChannel`, `Observers`, `Intl`, `CSSStyleSheet`)
+    let _ = arena;
+    let init_script = format!(
+        r#"
+        (function() {{
+            const g = globalThis;
+            const __winListeners = Object.create(null);
+            g.addEventListener = function(type, fn, opts) {{
+                if (!type || typeof fn !== 'function') return;
+                (__winListeners[type] ||= []).push({{ fn, once: !!(opts && opts.once) }});
+            }};
+            g.removeEventListener = function(type, fn) {{
+                const arr = __winListeners[type];
+                if (!arr) return;
+                __winListeners[type] = arr.filter(x => x.fn !== fn);
+            }};
+            g.dispatchEvent = function(ev) {{
+                if (!ev || !ev.type) return true;
+                const arr = (__winListeners[ev.type] || []).slice();
+                if (arr.some(x => x.once)) {{
+                    __winListeners[ev.type] = (__winListeners[ev.type] || []).filter(x => !x.once);
+                }}
+                for (const item of arr) {{
+                    try {{ item.fn.call(g, ev); }} catch(e) {{}}
+                }}
+                return true;
+            }};
+
+            class Event {{
+                constructor(type, init = {{}}) {{
+                    this.type = String(type || '');
+                    this.bubbles = !!init.bubbles;
+                    this.cancelable = !!init.cancelable;
+                    this.defaultPrevented = false;
+                    this.target = null;
+                    this.currentTarget = null;
+                    this.timeStamp = g.performance ? g.performance.now() : 0;
+                }}
+                preventDefault() {{ this.defaultPrevented = true; }}
+                stopPropagation() {{}}
+                stopImmediatePropagation() {{}}
+            }}
+            class CustomEvent extends Event {{
+                constructor(type, init = {{}}) {{ super(type, init); this.detail = init.detail !== undefined ? init.detail : null; }}
+            }}
+            class UIEvent extends Event {{}}
+            class MouseEvent extends UIEvent {{
+                constructor(type, init = {{}}) {{ super(type, init); this.clientX = init.clientX || 0; this.clientY = init.clientY || 0; this.button = init.button || 0; }}
+            }}
+            class KeyboardEvent extends UIEvent {{
+                constructor(type, init = {{}}) {{ super(type, init); this.key = init.key || ''; this.code = init.code || ''; }}
+            }}
+            class FocusEvent extends UIEvent {{}}
+            class ProgressEvent extends Event {{
+                constructor(type, init = {{}}) {{ super(type, init); this.loaded = init.loaded || 0; this.total = init.total || 0; }}
+            }}
+            class MessageEvent extends Event {{
+                constructor(type, init = {{}}) {{ super(type, init); this.data = init.data; this.ports = init.ports || []; }}
+            }}
+            class ErrorEvent extends Event {{}}
+            class PromiseRejectionEvent extends Event {{}}
+            g.Event = Event; g.CustomEvent = CustomEvent; g.UIEvent = UIEvent;
+            g.MouseEvent = MouseEvent; g.KeyboardEvent = KeyboardEvent; g.FocusEvent = FocusEvent;
+            g.ProgressEvent = ProgressEvent; g.MessageEvent = MessageEvent;
+            g.ErrorEvent = ErrorEvent; g.PromiseRejectionEvent = PromiseRejectionEvent;
+
+            g.__aeroWrapStyle = function(raw) {{
+                return new Proxy(raw, {{
+                    get(target, prop) {{
+                        if (prop in target) {{
+                            const val = target[prop];
+                            return typeof val === 'function' ? val.bind(target) : val;
+                        }}
+                        if (typeof prop === 'string') return target.getPropertyValue(prop);
+                        return undefined;
+                    }},
+                    set(target, prop, value) {{
+                        if (prop === 'cssText') {{ target.cssText = value; return true; }}
+                        if (typeof prop === 'string') {{ target.setProperty(prop, value == null ? '' : String(value)); return true; }}
+                        return true;
+                    }}
+                }});
+            }};
+            g.__aeroWrapDataset = function(el) {{
+                return new Proxy({{}}, {{
+                    get(_, prop) {{
+                        if (typeof prop !== 'string') return undefined;
+                        const k = 'data-' + prop.replace(/[A-Z]/g, m => '-' + m.toLowerCase());
+                        const v = el.getAttribute(k);
+                        return v === null ? undefined : v;
+                    }},
+                    set(_, prop, val) {{
+                        if (typeof prop !== 'string') return true;
+                        const k = 'data-' + prop.replace(/[A-Z]/g, m => '-' + m.toLowerCase());
+                        el.setAttribute(k, String(val));
+                        return true;
+                    }},
+                    deleteProperty(_, prop) {{
+                        if (typeof prop === 'string') {{
+                            const k = 'data-' + prop.replace(/[A-Z]/g, m => '-' + m.toLowerCase());
+                            el.removeAttribute(k);
+                        }}
+                        return true;
+                    }}
+                }});
+            }};
+
+            class URLSearchParams {{
+                constructor(init) {{
+                    this._entries = [];
+                    if (typeof init === 'string') {{
+                        const s = init.startsWith('?') ? init.slice(1) : init;
+                        if (s) for (const p of s.split('&')) {{
+                            const idx = p.indexOf('=');
+                            const k = idx >= 0 ? p.slice(0, idx) : p;
+                            const v = idx >= 0 ? p.slice(idx + 1) : '';
+                            this._entries.push([decodeURIComponent(k.replace(/\+/g, ' ')), decodeURIComponent(v.replace(/\+/g, ' '))]);
+                        }}
+                    }} else if (Array.isArray(init)) {{
+                        for (const [k, v] of init) this._entries.push([String(k), String(v)]);
+                    }} else if (init && typeof init === 'object') {{
+                        for (const k of Object.keys(init)) this._entries.push([k, String(init[k])]);
+                    }}
+                }}
+                append(k, v) {{ this._entries.push([String(k), String(v)]); }}
+                delete(k) {{ this._entries = this._entries.filter(e => e[0] !== String(k)); }}
+                get(k) {{ const f = this._entries.find(e => e[0] === String(k)); return f ? f[1] : null; }}
+                getAll(k) {{ return this._entries.filter(e => e[0] === String(k)).map(e => e[1]); }}
+                has(k) {{ return this._entries.some(e => e[0] === String(k)); }}
+                set(k, v) {{ this.delete(k); this.append(k, v); }}
+                forEach(fn, thisArg) {{ for (const [k, v] of this._entries) fn.call(thisArg, v, k, this); }}
+                entries() {{ return this._entries[Symbol.iterator](); }}
+                [Symbol.iterator]() {{ return this._entries[Symbol.iterator](); }}
+                toString() {{
+                    return this._entries.map(([k, v]) => encodeURIComponent(k) + '=' + encodeURIComponent(v)).join('&');
+                }}
+            }}
+            class URL {{
+                constructor(input, base) {{
+                    let raw = String(input || '');
+                    if (!/^[a-zA-Z][a-zA-Z0-9+.-]*:/.test(raw) && base) {{
+                        const b = new URL(String(base));
+                        if (raw.startsWith('//')) raw = b.protocol + raw;
+                        else if (raw.startsWith('/')) raw = b.origin + raw;
+                        else {{
+                            const dir = b.pathname.slice(0, b.pathname.lastIndexOf('/') + 1);
+                            raw = b.origin + dir + raw;
+                        }}
+                    }}
+                    const m = raw.match(/^([a-zA-Z][a-zA-Z0-9+.-]*:)\/\/([^\/?#]*)([^?#]*)(\?[^#]*)?(#.*)?$/);
+                    if (!m) throw new TypeError('Invalid URL: ' + raw);
+                    this.protocol = m[1].toLowerCase();
+                    this.host = m[2] || '';
+                    const colon = this.host.lastIndexOf(':');
+                    this.hostname = colon >= 0 ? this.host.slice(0, colon) : this.host;
+                    this.port = colon >= 0 ? this.host.slice(colon + 1) : '';
+                    this.pathname = m[3] || '/';
+                    this.search = m[4] || '';
+                    this.hash = m[5] || '';
+                    this.origin = this.protocol + '//' + this.host;
+                    this.searchParams = new URLSearchParams(this.search);
+                }}
+                get href() {{
+                    const q = this.searchParams.toString();
+                    return this.origin + this.pathname + (q ? '?' + q : '') + this.hash;
+                }}
+                set href(v) {{
+                    const u = new URL(String(v));
+                    this.protocol = u.protocol; this.host = u.host; this.hostname = u.hostname;
+                    this.port = u.port; this.pathname = u.pathname; this.search = u.search; this.hash = u.hash;
+                    this.origin = u.origin; this.searchParams = u.searchParams;
+                }}
+                toString() {{ return this.href; }}
+                toJSON() {{ return this.href; }}
+                static canParse(u, b) {{ try {{ new URL(u, b); return true; }} catch {{ return false; }} }}
+            }}
+            g.URLSearchParams = URLSearchParams;
+            g.URL = URL;
+
+            const __locUrl = new URL({page_url:?});
+            g.location = {{
+                get href() {{ return __locUrl.href; }},
+                set href(v) {{ __locUrl.href = v; }},
+                get protocol() {{ return __locUrl.protocol; }},
+                get host() {{ return __locUrl.host; }},
+                get hostname() {{ return __locUrl.hostname; }},
+                get port() {{ return __locUrl.port; }},
+                get pathname() {{ return __locUrl.pathname; }},
+                get search() {{ return __locUrl.search; }},
+                get hash() {{ return __locUrl.hash; }},
+                get origin() {{ return __locUrl.origin; }},
+                assign(u) {{ __locUrl.href = new URL(u, __locUrl.href).href; }},
+                replace(u) {{ __locUrl.href = new URL(u, __locUrl.href).href; }},
+                reload() {{}},
+                toString() {{ return __locUrl.href; }}
+            }};
+            g.history = {{
+                length: 1,
+                state: null,
+                scrollRestoration: 'auto',
+                pushState(state, _, url) {{
+                    this.state = state;
+                    this.length++;
+                    if (url) __locUrl.href = new URL(String(url), __locUrl.href).href;
+                }},
+                replaceState(state, _, url) {{
+                    this.state = state;
+                    if (url) __locUrl.href = new URL(String(url), __locUrl.href).href;
+                }},
+                back() {{}},
+                forward() {{}},
+                go() {{}}
+            }};
+            g.navigator = {{
+                userAgent: 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36',
+                platform: 'Linux x86_64',
+                language: 'en-US',
+                languages: ['en-US', 'en'],
+                onLine: true,
+                cookieEnabled: true,
+                hardwareConcurrency: 4,
+                maxTouchPoints: 0,
+                vendor: 'Google Inc.',
+                clipboard: {{ writeText: () => Promise.resolve(), readText: () => Promise.resolve('') }}
+            }};
+            g.screen = {{ width: {vw}, height: {vh}, availWidth: {vw}, availHeight: {vh}, colorDepth: 24, pixelDepth: 24 }};
+
+            function makeStorage() {{
+                const store = new Map();
+                return {{
+                    get length() {{ return store.size; }},
+                    getItem(k) {{ const v = store.get(String(k)); return v === undefined ? null : v; }},
+                    setItem(k, v) {{ store.set(String(k), String(v)); }},
+                    removeItem(k) {{ store.delete(String(k)); }},
+                    clear() {{ store.clear(); }},
+                    key(i) {{ return Array.from(store.keys())[i] ?? null; }}
+                }};
+            }}
+            g.localStorage = makeStorage();
+            g.sessionStorage = makeStorage();
+
+            g.crypto = g.crypto || {{}};
+            if (!g.crypto.getRandomValues) {{
+                g.crypto.getRandomValues = function(arr) {{
+                    for (let i = 0; i < arr.length; i++) arr[i] = (Math.random() * 256) | 0;
+                    return arr;
+                }};
+            }}
+            if (!g.crypto.randomUUID) {{
+                g.crypto.randomUUID = function() {{
+                    return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, c => {{
+                        const r = Math.random() * 16 | 0;
+                        return (c === 'x' ? r : (r & 0x3 | 0x8)).toString(16);
+                    }});
+                }};
+            }}
+
+            class TextEncoder {{
+                encode(str = '') {{
+                    const out = [];
+                    const s = String(str);
+                    for (let i = 0; i < s.length; i++) {{
+                        let c = s.charCodeAt(i);
+                        if (c < 0x80) out.push(c);
+                        else if (c < 0x800) out.push(0xc0 | (c >> 6), 0x80 | (c & 0x3f));
+                        else out.push(0xe0 | (c >> 12), 0x80 | ((c >> 6) & 0x3f), 0x80 | (c & 0x3f));
+                    }}
+                    return new Uint8Array(out);
+                }}
+            }}
+            class TextDecoder {{
+                decode(buf) {{
+                    if (!buf) return '';
+                    const bytes = buf instanceof Uint8Array ? buf : new Uint8Array(buf);
+                    let out = '';
+                    for (let i = 0; i < bytes.length; ) {{
+                        const b = bytes[i++];
+                        if (b < 0x80) out += String.fromCharCode(b);
+                        else if (b < 0xe0) out += String.fromCharCode(((b & 0x1f) << 6) | (bytes[i++] & 0x3f));
+                        else out += String.fromCharCode(((b & 0x0f) << 12) | ((bytes[i++] & 0x3f) << 6) | (bytes[i++] & 0x3f));
+                    }}
+                    return out;
+                }}
+            }}
+            g.TextEncoder = TextEncoder;
+            g.TextDecoder = TextDecoder;
+
+            class AbortSignal {{
+                constructor() {{ this.aborted = false; this.reason = undefined; this._ls = []; }}
+                addEventListener(t, f) {{ if (t === 'abort' && typeof f === 'function') this._ls.push(f); }}
+                removeEventListener(t, f) {{ this._ls = this._ls.filter(x => x !== f); }}
+                throwIfAborted() {{ if (this.aborted) throw this.reason || new Error('Aborted'); }}
+            }}
+            class AbortController {{
+                constructor() {{ this.signal = new AbortSignal(); }}
+                abort(reason) {{
+                    if (this.signal.aborted) return;
+                    this.signal.aborted = true;
+                    this.signal.reason = reason;
+                    for (const f of this.signal._ls) try {{ f(); }} catch {{}}
+                }}
+            }}
+            g.AbortSignal = AbortSignal;
+            g.AbortController = AbortController;
+
+            class Headers {{
+                constructor(init) {{
+                    this._map = new Map();
+                    if (init instanceof Headers) init.forEach((v, k) => this.append(k, v));
+                    else if (typeof init === 'string') {{
+                        for (const line of init.split(/\r?\n/)) {{
+                            const i = line.indexOf(':');
+                            if (i > 0) this.append(line.slice(0, i).trim(), line.slice(i + 1).trim());
+                        }}
+                    }} else if (Array.isArray(init)) {{
+                        for (const [k, v] of init) this.append(k, v);
+                    }} else if (init && typeof init === 'object') {{
+                        for (const k of Object.keys(init)) this.set(k, init[k]);
+                    }}
+                }}
+                append(k, v) {{
+                    const lk = String(k).toLowerCase();
+                    const prev = this._map.get(lk);
+                    this._map.set(lk, prev ? prev + ', ' + String(v) : String(v));
+                }}
+                set(k, v) {{ this._map.set(String(k).toLowerCase(), String(v)); }}
+                get(k) {{ return this._map.get(String(k).toLowerCase()) ?? null; }}
+                has(k) {{ return this._map.has(String(k).toLowerCase()); }}
+                delete(k) {{ this._map.delete(String(k).toLowerCase()); }}
+                forEach(fn, thisArg) {{ for (const [k, v] of this._map) fn.call(thisArg, v, k, this); }}
+                entries() {{ return this._map.entries(); }}
+                [Symbol.iterator]() {{ return this._map.entries(); }}
+            }}
+            class Response {{
+                constructor(body = '', init = {{}}) {{
+                    this._body = body == null ? '' : String(body);
+                    this.status = init.status ?? 200;
+                    this.statusText = init.statusText || '';
+                    this.ok = this.status >= 200 && this.status < 300;
+                    this.url = init.url || '';
+                    this.headers = init.headers instanceof Headers ? init.headers : new Headers(init.headers);
+                    this.bodyUsed = false;
+                }}
+                text() {{ this.bodyUsed = true; return Promise.resolve(this._body); }}
+                json() {{ this.bodyUsed = true; return Promise.resolve().then(() => JSON.parse(this._body)); }}
+                arrayBuffer() {{ this.bodyUsed = true; return Promise.resolve(new TextEncoder().encode(this._body).buffer); }}
+                clone() {{ return new Response(this._body, {{ status: this.status, statusText: this.statusText, url: this.url, headers: this.headers }}); }}
+            }}
+            class Request {{
+                constructor(input, init = {{}}) {{
+                    this.url = typeof input === 'string' ? input : input.url;
+                    this.method = (init.method || (typeof input === 'object' ? input.method : null) || 'GET').toUpperCase();
+                    this.headers = new Headers(init.headers || (typeof input === 'object' ? input.headers : null));
+                    this.body = init.body ?? null;
+                }}
+            }}
+            g.Headers = Headers; g.Response = Response; g.Request = Request;
+            g.__aeroBuildResponse = function(status, url, rawHdrs, body) {{
+                return new Response(body, {{ status, url, headers: new Headers(rawHdrs) }});
+            }};
+            g.fetch = function(input, init = {{}}) {{
+                const req = input instanceof Request ? input : new Request(input, init);
+                const hdrLines = Array.from(req.headers.entries()).map(([k, v]) => k + ': ' + v).join('\n');
+                return new Promise((resolve, reject) => {{
+                    g.__aeroFetchStart(req.url, req.method, req.body == null ? null : String(req.body), hdrLines, resolve, reject);
+                }});
+            }};
+
+            function XMLHttpRequestEventTarget() {{}}
+            if (typeof EventTarget !== 'undefined') {{
+                XMLHttpRequestEventTarget.prototype = Object.create(EventTarget.prototype);
+                XMLHttpRequestEventTarget.prototype.constructor = XMLHttpRequestEventTarget;
+            }}
+            g.XMLHttpRequestEventTarget = XMLHttpRequestEventTarget;
+
+            function XMLHttpRequest() {{
+                this.readyState = 0; this.status = 0; this.statusText = '';
+                this.responseText = ''; this.response = ''; this.responseType = '';
+                this.responseURL = ''; this.withCredentials = false; this.timeout = 0;
+                this._method = 'GET'; this._url = ''; this._hdrs = [];
+                this.__rawHeaders = '';
+                this.upload = {{ addEventListener(){{}}, removeEventListener(){{}} }};
+            }}
+            XMLHttpRequest.prototype = Object.create(XMLHttpRequestEventTarget.prototype);
+            XMLHttpRequest.prototype.constructor = XMLHttpRequest;
+            XMLHttpRequest.UNSENT = 0; XMLHttpRequest.OPENED = 1; XMLHttpRequest.HEADERS_RECEIVED = 2; XMLHttpRequest.LOADING = 3; XMLHttpRequest.DONE = 4;
+            XMLHttpRequest.prototype.open = function(method, url) {{
+                this._method = String(method || 'GET');
+                this._url = String(url || '');
+                this.responseURL = this._url;
+                this.readyState = 1;
+            }};
+            XMLHttpRequest.prototype.setRequestHeader = function(k, v) {{ this._hdrs.push(String(k) + ': ' + String(v)); }};
+            XMLHttpRequest.prototype.overrideMimeType = function() {{}};
+            XMLHttpRequest.prototype.getResponseHeader = function(name) {{
+                const want = String(name).toLowerCase();
+                for (const line of this.__rawHeaders.split('\r\n')) {{
+                    const i = line.indexOf(':');
+                    if (i > 0 && line.slice(0, i).trim().toLowerCase() === want) return line.slice(i + 1).trim();
+                }}
+                return null;
+            }};
+            XMLHttpRequest.prototype.getAllResponseHeaders = function() {{ return this.__rawHeaders; }};
+            XMLHttpRequest.prototype.abort = function() {{ this.readyState = 0; }};
+            XMLHttpRequest.prototype.send = function(body = null) {{
+                g.__aeroXhrSend(this, this._url, this._method, body == null ? null : String(body), this._hdrs.join('\n'));
+            }};
+            XMLHttpRequest.prototype.__dispatchXhrDone = function(ok) {{
+                this.responseURL = this._url;
+                if (this.responseType === 'json') {{
+                    try {{ this.response = JSON.parse(this.responseText); }} catch {{ this.response = null; }}
+                }} else if (this.responseType === 'arraybuffer') {{
+                    this.response = new TextEncoder().encode(this.responseText).buffer;
+                }} else if (this.responseType === 'blob') {{
+                    this.response = new Blob([this.responseText]);
+                }}
+                const rsEv = new ProgressEvent('readystatechange');
+                const mainEvName = ok ? 'load' : 'error';
+                const ev = new ProgressEvent(mainEvName, {{ loaded: this.responseText.length, total: this.responseText.length }});
+                ev.lengthComputable = true;
+                try {{ if (typeof this.onreadystatechange === 'function') this.onreadystatechange(rsEv); }} catch(e) {{ console.error('XHR onreadystatechange err:', e); }}
+                try {{ this.dispatchEvent(rsEv); }} catch(e) {{ console.error('XHR dispatch readystatechange err:', e); }}
+                try {{
+                    const h = ok ? this.onload : this.onerror;
+                    if (typeof h === 'function') h(ev);
+                }} catch(e) {{ console.error('XHR onload err:', e); }}
+                try {{ this.dispatchEvent(ev); }} catch(e) {{ console.error('XHR dispatch load err:', e); }}
+                const leEv = new ProgressEvent('loadend', {{ loaded: this.responseText.length, total: this.responseText.length }});
+                try {{ if (typeof this.onloadend === 'function') this.onloadend(leEv); }} catch(e) {{ console.error('XHR onloadend err:', e); }}
+                try {{ this.dispatchEvent(leEv); }} catch(e) {{ console.error('XHR dispatch loadend err:', e); }}
+            }};
+            g.XMLHttpRequest = XMLHttpRequest;
+
+            function MessagePort() {{ this._peer = null; this.onmessage = null; this._ls = []; }}
+            MessagePort.prototype.postMessage = function(data) {{
+                const peer = this._peer;
+                if (!peer) return;
+                g.queueMicrotask(() => {{
+                    const ev = new MessageEvent('message', {{ data }});
+                    if (typeof peer.onmessage === 'function') peer.onmessage(ev);
+                    for (const f of peer._ls) f(ev);
+                }});
+            }};
+            MessagePort.prototype.addEventListener = function(t, f) {{ if (t === 'message' && typeof f === 'function') this._ls.push(f); }};
+            MessagePort.prototype.removeEventListener = function(t, f) {{ this._ls = this._ls.filter(x => x !== f); }};
+            MessagePort.prototype.start = function() {{}};
+            MessagePort.prototype.close = function() {{}};
+            function MessageChannel() {{
+                this.port1 = new MessagePort();
+                this.port2 = new MessagePort();
+                this.port1._peer = this.port2;
+                this.port2._peer = this.port1;
+            }}
+            g.MessagePort = MessagePort; g.MessageChannel = MessageChannel;
+
+            function MutationObserver(cb) {{ this._cb = cb; }}
+            MutationObserver.prototype.observe = function() {{}};
+            MutationObserver.prototype.disconnect = function() {{}};
+            MutationObserver.prototype.takeRecords = function() {{ return []; }};
+            function ResizeObserver(cb) {{ this._cb = cb; }}
+            ResizeObserver.prototype.observe = function(el) {{
+                if (typeof this._cb === 'function') {{
+                    g.queueMicrotask(() => this._cb([{{ target: el, contentRect: el && el.getBoundingClientRect ? el.getBoundingClientRect() : {{ width: 800, height: 600 }} }}], this));
+                }}
+            }};
+            ResizeObserver.prototype.unobserve = function() {{}};
+            ResizeObserver.prototype.disconnect = function() {{}};
+            function IntersectionObserver(cb) {{ this._cb = cb; }}
+            IntersectionObserver.prototype.observe = function(el) {{
+                if (typeof this._cb === 'function') {{
+                    g.queueMicrotask(() => this._cb([{{ target: el, isIntersecting: true, intersectionRatio: 1.0 }}], this));
+                }}
+            }};
+            IntersectionObserver.prototype.unobserve = function() {{}};
+            IntersectionObserver.prototype.disconnect = function() {{}};
+            IntersectionObserver.prototype.takeRecords = function() {{ return []; }};
+            g.MutationObserver = MutationObserver;
+            g.ResizeObserver = ResizeObserver;
+            g.IntersectionObserver = IntersectionObserver;
+
+            const __ceRegistry = new Map();
+            g.customElements = {{
+                define(name, ctor) {{ __ceRegistry.set(String(name), ctor); }},
+                get(name) {{ return __ceRegistry.get(String(name)); }},
+                whenDefined() {{ return Promise.resolve(); }},
+                upgrade() {{}}
+            }};
+
+            class CSSStyleSheet {{
+                constructor() {{ this.cssRules = []; }}
+                insertRule(rule, idx = 0) {{ this.cssRules.splice(idx, 0, {{ cssText: String(rule) }}); return idx; }}
+                deleteRule(idx) {{ this.cssRules.splice(idx, 1); }}
+                replaceSync(txt) {{ this.cssRules = [{{ cssText: String(txt) }}]; }}
+                replace(txt) {{ this.replaceSync(txt); return Promise.resolve(this); }}
+            }}
+            g.CSSStyleSheet = CSSStyleSheet;
+            g.getComputedStyle = function(el) {{
+                return el && el.style ? el.style : g.__aeroWrapStyle({{ setProperty(){{}}, getPropertyValue(){{ return ''; }}, removeProperty(){{ return ''; }} }});
+            }};
+
+            class DOMParser {{
+                parseFromString(str) {{
+                    const div = document.createElement('div');
+                    div.innerHTML = String(str || '');
+                    return {{ documentElement: div, body: div, querySelector: s => div.querySelector(s), querySelectorAll: s => div.querySelectorAll(s) }};
+                }}
+            }}
+            g.DOMParser = DOMParser;
+            class FormData {{
+                constructor() {{ this._m = []; }}
+                append(k, v) {{ this._m.push([String(k), v]); }}
+                get(k) {{ const f = this._m.find(x => x[0] === String(k)); return f ? f[1] : null; }}
+                entries() {{ return this._m[Symbol.iterator](); }}
+            }}
+            class Blob {{
+                constructor(parts = [], opts = {{}}) {{ this._text = parts.map(String).join(''); this.type = opts.type || ''; this.size = this._text.length; }}
+                text() {{ return Promise.resolve(this._text); }}
+            }}
+            g.FormData = FormData; g.Blob = Blob;
+
+            g.Intl = g.Intl || {{
+                DateTimeFormat: class {{
+                    format(d = new Date()) {{ return new Date(d).toDateString(); }}
+                    formatToParts(d = new Date()) {{ return [{{ type: 'literal', value: new Date(d).toDateString() }}]; }}
+                    resolvedOptions() {{ return {{ locale: 'en-US', timeZone: 'UTC' }}; }}
+                }},
+                NumberFormat: class {{
+                    format(n) {{ return Number(n).toLocaleString(); }}
+                    resolvedOptions() {{ return {{ locale: 'en-US' }}; }}
+                }},
+                Collator: class {{ compare(a, b) {{ return String(a).localeCompare(String(b)); }} }},
+                PluralRules: class {{ select(n) {{ return n === 1 ? 'one' : 'other'; }} }},
+                RelativeTimeFormat: class {{ format(v, u) {{ return String(v) + ' ' + String(u); }} }}
+            }};
+
+            class WebSocket {{
+                constructor(url) {{ this.url = url; this.readyState = 3; }}
+                send() {{}} close() {{}} addEventListener() {{}} removeEventListener() {{}}
+            }}
+            g.WebSocket = WebSocket;
+
+            class DOMException extends Error {{
+                constructor(msg = '', name = 'Error') {{ super(msg); this.name = name; }}
+            }}
+            g.DOMException = DOMException;
+
+            class ReadableStream {{
+                constructor(src = {{}}) {{ this._src = src; this.locked = false; }}
+                getReader() {{
+                    return {{ read: () => Promise.resolve({{ value: undefined, done: true }}), releaseLock() {{}}, cancel() {{ return Promise.resolve(); }} }};
+                }}
+                cancel() {{ return Promise.resolve(); }}
+                pipeThrough(t) {{ return t && t.readable ? t.readable : this; }}
+                pipeTo() {{ return Promise.resolve(); }}
+                tee() {{ return [new ReadableStream(), new ReadableStream()]; }}
+            }}
+            class WritableStream {{
+                constructor() {{ this.locked = false; }}
+                getWriter() {{ return {{ write: () => Promise.resolve(), close: () => Promise.resolve(), abort: () => Promise.resolve(), releaseLock() {{}} }}; }}
+                close() {{ return Promise.resolve(); }}
+                abort() {{ return Promise.resolve(); }}
+            }}
+            class TransformStream {{
+                constructor() {{ this.readable = new ReadableStream(); this.writable = new WritableStream(); }}
+            }}
+            g.ReadableStream = ReadableStream;
+            g.WritableStream = WritableStream;
+            g.TransformStream = TransformStream;
+
+            class BroadcastChannel {{
+                constructor(name) {{ this.name = String(name || ''); this.onmessage = null; }}
+                postMessage() {{}} close() {{}} addEventListener() {{}} removeEventListener() {{}}
+            }}
+            class PerformanceObserver {{
+                constructor(cb) {{ this._cb = cb; }}
+                observe() {{}} disconnect() {{}} takeRecords() {{ return []; }}
+                static supportedEntryTypes = ['mark', 'measure', 'navigation', 'resource'];
+            }}
+            class ReportingObserver {{
+                constructor() {{}}
+                observe() {{}} disconnect() {{}} takeRecords() {{ return []; }}
+            }}
+            class Worker {{
+                constructor() {{ this.onmessage = null; this.onerror = null; }}
+                postMessage() {{}} terminate() {{}} addEventListener() {{}} removeEventListener() {{}}
+            }}
+            g.BroadcastChannel = BroadcastChannel;
+            g.PerformanceObserver = PerformanceObserver;
+            g.ReportingObserver = ReportingObserver;
+            g.Worker = Worker;
+            g.CSS = g.CSS || {{ supports: () => true, escape: s => String(s) }};
+            g.Image = function Image(w, h) {{
+                const el = document.createElement('img');
+                if (w !== undefined) el.width = w;
+                if (h !== undefined) el.height = h;
+                return el;
+            }};
+            g.Audio = function Audio(src) {{
+                const el = document.createElement('audio');
+                if (src !== undefined) el.src = src;
+                return el;
+            }};
+            g.Option = function Option(text, val) {{
+                const el = document.createElement('option');
+                if (text !== undefined) el.textContent = text;
+                if (val !== undefined) el.value = val;
+                return el;
+            }};
+            g.NodeFilter = {{
+                SHOW_ALL: 0xFFFFFFFF,
+                SHOW_ELEMENT: 1,
+                SHOW_TEXT: 4,
+                SHOW_COMMENT: 128,
+                FILTER_ACCEPT: 1,
+                FILTER_REJECT: 2,
+                FILTER_SKIP: 3
+            }};
+            g.Range = class Range {{
+                setStart() {{}} setEnd() {{}} selectNode() {{}} selectNodeContents() {{}} collapse() {{}}
+                cloneRange() {{ return new g.Range(); }}
+                cloneContents() {{ return document.createDocumentFragment(); }}
+                deleteContents() {{}} insertNode() {{}}
+                createContextualFragment(html) {{
+                    const frag = document.createDocumentFragment();
+                    const tmp = document.createElement('div');
+                    tmp.innerHTML = String(html || '');
+                    while (tmp.firstChild) frag.appendChild(tmp.firstChild);
+                    return frag;
+                }}
+                getBoundingClientRect() {{ return {{ top: 0, left: 0, bottom: 0, right: 0, width: 0, height: 0, x: 0, y: 0 }}; }}
+                getClientRects() {{ return []; }}
+            }};
+            document.createRange = function() {{ return new g.Range(); }};
+            document.createTreeWalker = function(root, whatToShow = 0xFFFFFFFF, filter = null) {{
+                const list = [];
+                function walk(n) {{
+                    if (!n) return;
+                    const nt = n.nodeType;
+                    const bit = nt === 1 ? 1 : nt === 3 ? 4 : nt === 8 ? 128 : 0;
+                    if (!bit || (whatToShow & bit)) {{
+                        let accept = 1;
+                        if (typeof filter === 'function') accept = filter(n);
+                        else if (filter && typeof filter.acceptNode === 'function') accept = filter.acceptNode(n);
+                        if (accept === 1) list.push(n);
+                    }}
+                    const kids = n.childNodes || [];
+                    for (let i = 0; i < kids.length; i++) walk(kids[i]);
+                }}
+                walk(root);
+                let idx = 0;
+                return {{
+                    currentNode: root,
+                    root,
+                    nextNode() {{ if (idx < list.length) {{ this.currentNode = list[idx++]; return this.currentNode; }} return null; }},
+                    previousNode() {{ if (idx > 0) {{ this.currentNode = list[--idx]; return this.currentNode; }} return null; }}
+                }};
+            }};
+            document.createNodeIterator = document.createTreeWalker;
+            document.getSelection = function() {{
+                return {{ rangeCount: 0, removeAllRanges(){{}}, addRange(){{}}, toString(){{ return ''; }} }};
+            }};
+            g.getSelection = document.getSelection;
+            g.scrollTo = g.scroll = g.scrollBy = g.focus = g.blur = function() {{}};
+            g.requestIdleCallback = function(cb) {{ return g.setTimeout(() => cb({{ didTimeout: false, timeRemaining: () => 50 }}), 0); }};
+            g.cancelIdleCallback = function(id) {{ g.clearTimeout(id); }};
+
+            g.navigator.sendBeacon = () => true;
+            g.navigator.locks = {{ request: (_, fn) => Promise.resolve(typeof fn === 'function' ? fn({{}}) : null) }};
+            g.navigator.permissions = {{ query: () => Promise.resolve({{ state: 'prompt', addEventListener(){{}} }}) }};
+            g.navigator.serviceWorker = {{ register: () => Promise.resolve({{}}), ready: new Promise(() => {{}}), addEventListener(){{}}, controller: null }};
+            g.navigator.mediaDevices = {{ getUserMedia: () => Promise.reject(new DOMException('NotAllowedError')), enumerateDevices: () => Promise.resolve([]) }};
+            g.navigator.storage = {{ estimate: () => Promise.resolve({{ quota: 1e9, usage: 0 }}), persist: () => Promise.resolve(false) }};
+            g.navigator.userAgentData = {{ brands: [{{ brand: 'Chromium', version: '131' }}], mobile: false, platform: 'Linux' }};
+            g.crypto.subtle = g.crypto.subtle || {{
+                digest: () => Promise.resolve(new ArrayBuffer(32)),
+                importKey: () => Promise.resolve({{}}),
+                sign: () => Promise.resolve(new ArrayBuffer(32))
+            }};
+
+            // Extend Intl so constructors also work without `new` + Segmenter/ListFormat/DisplayNames
+            g.Intl.Segmenter = function Segmenter() {{
+                return {{ segment: (s) => ({{ [Symbol.iterator]: function*() {{ for (const ch of String(s || '')) yield {{ segment: ch, index: 0, input: s }}; }} }}) }};
+            }};
+            g.Intl.ListFormat = function ListFormat() {{ return {{ format: (arr) => Array.from(arr || []).join(', ') }}; }};
+            g.Intl.DisplayNames = function DisplayNames() {{ return {{ of: (x) => String(x) }}; }};
+            for (const _k of ['DateTimeFormat', 'NumberFormat', 'Collator', 'PluralRules', 'RelativeTimeFormat']) {{
+                const C = g.Intl[_k];
+                const wrapped = function(...a) {{ return new C(...a); }};
+                wrapped.supportedLocalesOf = () => ['en-US'];
+                wrapped.prototype = C.prototype;
+                g.Intl[_k] = wrapped;
+            }}
+
+            g.structuredClone = g.structuredClone || function(v) {{
+                if (v === undefined || v === null || typeof v !== 'object') return v;
+                try {{ return JSON.parse(JSON.stringify(v)); }} catch {{ return v; }}
+            }};
+            g.requestSubmit = () => {{}};
+            document.hasFocus = document.hasFocus || (() => true);
+            document.elementFromPoint = document.elementFromPoint || (() => document.body);
+            document.elementsFromPoint = document.elementsFromPoint || (() => document.body ? [document.body] : []);
+            document.write = document.write || (() => {{}});
+            document.writeln = document.writeln || (() => {{}});
+            document.open = document.open || (() => document);
+            document.close = document.close || (() => {{}});
+            if (typeof Element !== 'undefined' && Element.prototype) {{
+                const ep = Element.prototype;
+                ep.scrollIntoView = ep.scrollIntoView || (() => {{}});
+                ep.scroll = ep.scroll || (() => {{}});
+                ep.scrollTo = ep.scrollTo || (() => {{}});
+                ep.scrollBy = ep.scrollBy || (() => {{}});
+                ep.focus = ep.focus || (() => {{}});
+                ep.blur = ep.blur || (() => {{}});
+                ep.click = ep.click || (() => {{}});
+                ep.getClientRects = ep.getClientRects || (() => [ep.getBoundingClientRect ? ep.getBoundingClientRect() : {{ top: 0, left: 0, width: 100, height: 20, right: 100, bottom: 20 }}]);
+                ep.animate = ep.animate || (() => ({{ finished: Promise.resolve(), cancel(){{}}, play(){{}}, pause(){{}}, finish(){{}}, addEventListener(){{}}, removeEventListener(){{}} }}));
+                ep.toggleAttribute = ep.toggleAttribute || function(name, force) {{
+                    const has = this.hasAttribute(name);
+                    const next = force === undefined ? !has : !!force;
+                    if (next) this.setAttribute(name, '');
+                    else this.removeAttribute(name);
+                    return next;
+                }};
+                ep.insertAdjacentText = ep.insertAdjacentText || function(pos, txt) {{
+                    const t = document.createTextNode(String(txt || ''));
+                    if (pos === 'beforeend') this.appendChild(t);
+                    else if (pos === 'afterbegin') this.insertBefore(t, this.firstChild);
+                    else if (pos === 'beforebegin' && this.parentNode) this.parentNode.insertBefore(t, this);
+                    else if (pos === 'afterend' && this.parentNode) this.parentNode.insertBefore(t, this.nextSibling);
+                }};
+                ep.insertAdjacentElement = ep.insertAdjacentElement || function(pos, el) {{
+                    if (pos === 'beforeend') this.appendChild(el);
+                    else if (pos === 'afterbegin') this.insertBefore(el, this.firstChild);
+                    else if (pos === 'beforebegin' && this.parentNode) this.parentNode.insertBefore(el, this);
+                    else if (pos === 'afterend' && this.parentNode) this.parentNode.insertBefore(el, this.nextSibling);
+                    return el;
+                }};
+            }}
+        }})();
+        "#,
+        page_url = page_url,
+        vw = viewport_w,
+        vh = viewport_h,
+    );
+    if let Err(e) = context.eval(Source::from_bytes(init_script.as_bytes())) {
+        loop_state
+            .borrow_mut()
+            .console_logs
+            .push(format!("Browser global bootstrap error: {}", e));
+    }
+}

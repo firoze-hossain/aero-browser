@@ -130,7 +130,15 @@ impl Tab {
     }
 
     #[cfg(feature = "std")]
+    #[cfg(feature = "std")]
     fn css_cache() -> &'static std::sync::Mutex<std::collections::HashMap<String, String>> {
+        static CACHE: std::sync::OnceLock<std::sync::Mutex<std::collections::HashMap<String, String>>> =
+            std::sync::OnceLock::new();
+        CACHE.get_or_init(|| std::sync::Mutex::new(std::collections::HashMap::new()))
+    }
+
+    #[cfg(feature = "std")]
+    fn js_asset_cache() -> &'static std::sync::Mutex<std::collections::HashMap<String, String>> {
         static CACHE: std::sync::OnceLock<std::sync::Mutex<std::collections::HashMap<String, String>>> =
             std::sync::OnceLock::new();
         CACHE.get_or_init(|| std::sync::Mutex::new(std::collections::HashMap::new()))
@@ -405,6 +413,7 @@ impl Tab {
                 .replace("href=\"/", &format!("href=\"{}/", origin))
                 .replace("src='/", &format!("src='{}/", origin))
                 .replace("href='/", &format!("href='{}/", origin));
+            out = Self::resolve_relative_img_srcs(base_url, &out);
         }
 
         if !combined_css.is_empty() {
@@ -513,12 +522,215 @@ impl Tab {
 
     #[cfg(feature = "std")]
     #[cfg(feature = "std")]
+    fn extract_base_url(final_url: &str, html: &str) -> String {
+        let scan_len = html.len().min(32_768);
+        let slice = &html[..scan_len];
+        let lower = slice.to_ascii_lowercase();
+        if let Some(pos) = lower.find("<base") {
+            if let Some(end_rel) = lower[pos..].find('>') {
+                let tag_slice = &slice[pos..pos + end_rel + 1];
+                let tag_lower = &lower[pos..pos + end_rel + 1];
+                if let Some(href) = Self::find_attr_value(tag_slice, tag_lower, "href=") {
+                    let trimmed = href.trim();
+                    if !trimmed.is_empty() {
+                        return Self::resolve_web_url(final_url, trimmed);
+                    }
+                }
+            }
+        }
+        final_url.to_owned()
+    }
+
+    #[cfg(feature = "std")]
+    fn resolve_relative_img_srcs(base_url: &str, html: &str) -> String {
+        let lower = html.to_ascii_lowercase();
+        let mut out = String::with_capacity(html.len());
+        let mut cursor = 0usize;
+        while let Some(rel) = lower[cursor..].find("<img") {
+            let tag_start = cursor + rel;
+            let Some(end_rel) = lower[tag_start..].find('>') else {
+                break;
+            };
+            let tag_end = tag_start + end_rel + 1;
+            out.push_str(&html[cursor..tag_start]);
+            let tag_slice = &html[tag_start..tag_end];
+            let tag_lower = &lower[tag_start..tag_end];
+            let mut replaced = None;
+            if let Some(raw_src) = Self::find_attr_value(tag_slice, tag_lower, "src=") {
+                let s = raw_src.trim();
+                if !s.is_empty()
+                    && !s.starts_with("http://")
+                    && !s.starts_with("https://")
+                    && !s.starts_with("data:")
+                    && !s.starts_with("//")
+                    && !s.starts_with('/')
+                {
+                    let abs = Self::resolve_web_url(base_url, s);
+                    if let Some(pos) = tag_slice.find(raw_src) {
+                        let mut new_tag = String::with_capacity(tag_slice.len() + abs.len());
+                        new_tag.push_str(&tag_slice[..pos]);
+                        new_tag.push_str(&abs);
+                        new_tag.push_str(&tag_slice[pos + raw_src.len()..]);
+                        replaced = Some(new_tag);
+                    }
+                }
+            }
+            if let Some(nt) = replaced {
+                out.push_str(&nt);
+            } else {
+                out.push_str(tag_slice);
+            }
+            cursor = tag_end;
+        }
+        out.push_str(&html[cursor..]);
+        out
+    }
+
+    #[cfg(feature = "std")]
+    pub fn http_request_raw(
+        method: &str,
+        url: &str,
+        body: Option<&str>,
+        headers: &[(String, String)],
+    ) -> Option<(u16, Vec<(String, String)>, String)> {
+        let method_up = method.trim().to_ascii_uppercase();
+        let path_part = url.split('?').next().unwrap_or(url).to_ascii_lowercase();
+        let is_static_js = method_up == "GET"
+            && (path_part.ends_with(".js") || path_part.ends_with(".mjs"))
+            && headers.is_empty();
+        if is_static_js {
+            if let Ok(guard) = Self::js_asset_cache().lock() {
+                if let Some(cached) = guard.get(url) {
+                    return Some((
+                        200,
+                        vec![("content-type".to_owned(), "application/javascript".to_owned())],
+                        cached.clone(),
+                    ));
+                }
+            }
+        }
+
+        let m_enum = match method_up.as_str() {
+            "GET" => minreq::Method::Get,
+            "POST" => minreq::Method::Post,
+            "PUT" => minreq::Method::Put,
+            "DELETE" => minreq::Method::Delete,
+            "HEAD" => minreq::Method::Head,
+            "OPTIONS" => minreq::Method::Options,
+            "PATCH" => minreq::Method::Patch,
+            other => minreq::Method::Custom(other.to_owned()),
+        };
+        let mut req = minreq::Request::new(m_enum, url)
+            .with_timeout(8)
+            .with_max_redirects(8);
+        let mut has_ua = false;
+        for (k, v) in headers {
+            if k.eq_ignore_ascii_case("user-agent") {
+                has_ua = true;
+            }
+            req = req.with_header(k, v);
+        }
+        if !has_ua {
+            req = req.with_header(
+                "User-Agent",
+                "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+            );
+        }
+        if let Some(b) = body {
+            req = req.with_body(b.as_bytes().to_vec());
+        }
+
+        let minreq_out = req.send().ok().and_then(|resp| {
+            let status = if resp.status_code > 0 {
+                resp.status_code as u16
+            } else {
+                return None;
+            };
+            let text = String::from_utf8_lossy(resp.as_bytes()).into_owned();
+            let hdrs: Vec<(String, String)> = resp
+                .headers
+                .into_iter()
+                .map(|(k, v)| (k.to_ascii_lowercase(), v))
+                .collect();
+            Some((status, hdrs, text))
+        });
+
+        let result = minreq_out.or_else(|| {
+            let mut cmd = std::process::Command::new("curl");
+            cmd.args([
+                "-sL",
+                "-m",
+                "8",
+                "--compressed",
+                "-X",
+                &method_up,
+                "-D",
+                "-",
+                "-w",
+                "\n__AERO_META__%{http_code}",
+                "-A",
+                "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+            ]);
+            for (k, v) in headers {
+                cmd.arg("-H").arg(format!("{}: {}", k, v));
+            }
+            if let Some(b) = body {
+                cmd.arg("--data-raw").arg(b);
+            }
+            cmd.arg(url);
+            let out = cmd.output().ok()?;
+            if !out.status.success() {
+                return None;
+            }
+            let full = String::from_utf8_lossy(&out.stdout);
+            let (raw_plus_hdrs, code_s) = full.rsplit_once("\n__AERO_META__")?;
+            let status = code_s.trim().parse::<u16>().unwrap_or(0);
+            if status == 0 {
+                return None;
+            }
+            let mut rest = raw_plus_hdrs;
+            let mut resp_headers = Vec::new();
+            while rest.starts_with("HTTP/") {
+                if let Some(split_pos) = rest.find("\r\n\r\n").or_else(|| rest.find("\n\n")) {
+                    let sep_len = if rest[split_pos..].starts_with("\r\n\r\n") { 4 } else { 2 };
+                    let hdr_block = &rest[..split_pos];
+                    resp_headers.clear();
+                    for line in hdr_block.lines().skip(1) {
+                        if let Some((k, v)) = line.split_once(':') {
+                            resp_headers.push((k.trim().to_ascii_lowercase(), v.trim().to_owned()));
+                        }
+                    }
+                    rest = &rest[split_pos + sep_len..];
+                } else {
+                    break;
+                }
+            }
+            Some((status, resp_headers, rest.to_owned()))
+        });
+
+        if is_static_js {
+            if let Some((200..=299, _, ref text)) = result {
+                if !text.is_empty() {
+                    if let Ok(mut guard) = Self::js_asset_cache().lock() {
+                        if guard.len() > 256 {
+                            guard.clear();
+                        }
+                        guard.insert(url.to_owned(), text.clone());
+                    }
+                }
+            }
+        }
+        result
+    }
+
+    #[cfg(feature = "std")]
     fn fetch_html_with_curl_fallback(target: &str) -> Option<(String, String)> {
         let out = std::process::Command::new("curl")
             .args([
                 "-sL",
                 "-m",
                 "10",
+                "--compressed",
                 "--http1.1",
                 "-w",
                 "\n__AERO_META__%{http_code}|%{url_effective}",
@@ -551,7 +763,8 @@ impl Tab {
         }
     }
 
-    fn fetch_live_web(url: &str) -> Option<(String, String)> {
+    #[cfg(feature = "std")]
+    pub fn fetch_live_web_with_logs(url: &str) -> Option<(String, String, Vec<String>)> {
         let mut target = url.to_owned();
         if !target.starts_with("http://") && !target.starts_with("https://") {
             target = format!("https://{}", target);
@@ -584,11 +797,39 @@ impl Tab {
             });
 
         let (final_url, raw_body) = minreq_res.or_else(|| Self::fetch_html_with_curl_fallback(&target))?;
-        let title = Self::extract_title_from_html(&raw_body).unwrap_or_else(|| {
-            Url::parse(&final_url).map(|u| u.host).unwrap_or_else(|| "Aero Web".to_owned())
-        });
-        let body = Self::inject_external_stylesheets_and_urls(&final_url, &raw_body);
-        Some((title, body))
+        let effective_url = Self::extract_base_url(&final_url, &raw_body);
+
+        let (hydrated_body, js_logs) = if raw_body.to_ascii_lowercase().contains("<script") {
+            let http_fn: aero_engine::js::SharedHttpFn =
+                std::sync::Arc::new(|m, u, b, h| Self::http_request_raw(m, u, b, h));
+            let (out_html, logs) = aero_engine::js::hydrate_html_with_js(
+                &effective_url,
+                &raw_body,
+                1280,
+                720,
+                http_fn,
+            );
+            if out_html.trim().is_empty() {
+                (raw_body.clone(), logs)
+            } else {
+                (out_html, logs)
+            }
+        } else {
+            (raw_body.clone(), Vec::new())
+        };
+
+        let title = Self::extract_title_from_html(&hydrated_body)
+            .or_else(|| Self::extract_title_from_html(&raw_body))
+            .unwrap_or_else(|| {
+                Url::parse(&final_url).map(|u| u.host).unwrap_or_else(|| "Aero Web".to_owned())
+            });
+        let body = Self::inject_external_stylesheets_and_urls(&effective_url, &hydrated_body);
+        Some((title, body, js_logs))
+    }
+
+    #[cfg(feature = "std")]
+    pub fn fetch_live_web(url: &str) -> Option<(String, String)> {
+        Self::fetch_live_web_with_logs(url).map(|(title, body, _logs)| (title, body))
     }
 
     #[cfg(feature = "std")]
@@ -3261,9 +3502,18 @@ fn extract_json_field(slice: &str, prefix: &str) -> Option<String> {
 }
 
 #[cfg(feature = "std")]
+fn safe_slice_window(slice: &str, start: usize, max_bytes: usize) -> &str {
+    let mut end = slice.len().min(start + max_bytes);
+    while end > start && !slice.is_char_boundary(end) {
+        end -= 1;
+    }
+    &slice[start..end]
+}
+
+#[cfg(feature = "std")]
 fn extract_json_text_after(slice: &str, key: &str) -> Option<String> {
     let pos = slice.find(key)?;
-    let sub = &slice[pos..slice.len().min(pos + 600)];
+    let sub = safe_slice_window(slice, pos, 600);
     extract_json_field(sub, "\"text\": \"")
         .or_else(|| extract_json_field(sub, "\"text\":\""))
 }
@@ -3271,7 +3521,7 @@ fn extract_json_text_after(slice: &str, key: &str) -> Option<String> {
 #[cfg(feature = "std")]
 fn extract_json_simple_after(slice: &str, key: &str) -> Option<String> {
     let pos = slice.find(key)?;
-    let sub = &slice[pos..slice.len().min(pos + 600)];
+    let sub = safe_slice_window(slice, pos, 600);
     extract_json_field(sub, "\"simpleText\": \"")
         .or_else(|| extract_json_field(sub, "\"simpleText\":\""))
 }

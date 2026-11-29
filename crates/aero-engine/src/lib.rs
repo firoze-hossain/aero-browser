@@ -563,4 +563,134 @@ mod tests {
         assert!(texts.iter().any(|(t, _, _)| t.contains("Flattened Content")), "texts={:?}", texts);
         assert!(!texts.iter().any(|(t, _, _)| t.contains("Hidden Heading")));
     }
+
+    #[test]
+    fn test_media_not_all_negation() {
+        let html = r#"
+            <html>
+                <head>
+                    <style>
+                        @media not all and (width>=512px) { .max-sm-hidden { display: none; } }
+                        @media not (max-width: 600px) { .desktop-only { color: #0969da; } }
+                    </style>
+                </head>
+                <body>
+                    <div class="max-sm-hidden">
+                        <p class="desktop-only">Desktop Hero Visible</p>
+                    </div>
+                </body>
+            </html>
+        "#;
+        let mut surface = vec![0u32; 1280 * 720];
+        let (_h, dl) = render_html_to_surface(html, &mut surface, 1280, 720, 0.0);
+        let texts: Vec<String> = dl
+            .items
+            .iter()
+            .filter_map(|item| match item {
+                render::DisplayItem::TextRun { text, .. } => Some(text.clone()),
+                _ => None,
+            })
+            .collect();
+        assert!(
+            texts.iter().any(|t| t.contains("Desktop Hero Visible")),
+            "@media not all and (width>=512px) must evaluate false at 1280px: {:?}",
+            texts
+        );
+    }
+
+    #[cfg(feature = "std")]
+    #[test]
+    fn test_js_es_modules_fetch_xhr_observers_and_template() {
+        use std::sync::Arc;
+        let html = r#"<!doctype html>
+<html>
+<head><title>Initial</title></head>
+<body><!--nghm--><div id="app"><span id="remove-me">loading</span></div>
+<template id="tpl"><p>From Template</p></template>
+<script type="module" src="./app.js"></script>
+</body>
+</html>"#;
+
+        let mock_http: crate::js::SharedHttpFn = Arc::new(|method, url, _body, _headers| {
+            assert_eq!(method, "GET");
+            if url == "https://example.test/h/app.js" {
+                Some((
+                    200,
+                    vec![("content-type".to_owned(), "application/javascript".to_owned())],
+                    r#"
+                        import "./empty-barrel.js";
+                        import { greet } from "./sub/../greet.js";
+                        const app = document.getElementById("app");
+                        if (Node.COMMENT_NODE !== 8) throw new Error("Node.COMMENT_NODE missing");
+                        const c = document.createComment("marker");
+                        app.appendChild(c);
+                        c.remove();
+                        const span = document.getElementById("remove-me");
+                        if (span) span.remove();
+                        const tmpl = document.getElementById("tpl");
+                        app.appendChild(tmpl.content.cloneNode(true));
+                        if (!Object.keys(IntersectionObserver.prototype).includes("observe")) {
+                            throw new Error("IntersectionObserver.prototype.observe must be enumerable");
+                        }
+                        if (!XMLHttpRequest.prototype.open || !("addEventListener" in XMLHttpRequest.prototype)) {
+                            throw new Error("XMLHttpRequest must inherit EventTarget");
+                        }
+                        const el = document.createElement("div");
+                        el.className = "card";
+                        el.classList.add("hydrated");
+                        el.style.color = "green";
+                        el.textContent = greet + " | meta=" + import.meta.url;
+                        app.appendChild(el);
+                        document.title = "Hydrated SPA";
+
+                        fetch("/api/jobs.json").then(r => r.json()).then(d => {
+                            const fNode = document.createElement("p");
+                            fNode.id = "fetch-out";
+                            fNode.textContent = d.title;
+                            app.appendChild(fNode);
+                        });
+
+                        const xhr = new XMLHttpRequest();
+                        xhr.open("GET", "/api/xhr.json");
+                        xhr.responseType = "json";
+                        xhr.addEventListener("load", () => {
+                            const xNode = document.createElement("p");
+                            xNode.id = "xhr-out";
+                            xNode.textContent = xhr.response.badge;
+                            app.appendChild(xNode);
+                        });
+                        xhr.send();
+                    "#
+                    .to_owned(),
+                ))
+            } else if url == "https://example.test/h/empty-barrel.js" {
+                Some((200, vec![], String::new()))
+            } else if url == "https://example.test/h/greet.js" {
+                Some((200, vec![], "export const greet = 'Live DOM';".to_owned()))
+            } else if url == "https://example.test/api/jobs.json" {
+                Some((200, vec![("content-type".to_owned(), "application/json".to_owned())], r#"{"title":"Senior Rust Engineer"}"#.to_owned()))
+            } else if url == "https://example.test/api/xhr.json" {
+                Some((200, vec![("content-type".to_owned(), "application/json".to_owned())], r#"{"badge":"XHR Ready"}"#.to_owned()))
+            } else {
+                Some((404, vec![], String::new()))
+            }
+        });
+
+        let (hydrated, logs) = crate::js::hydrate_html_with_js(
+            "https://example.test/h/",
+            html,
+            1280,
+            720,
+            mock_http,
+        );
+        assert!(logs.is_empty(), "Unexpected JS logs: {:?}", logs);
+        assert!(hydrated.contains("Hydrated SPA"), "Title did not update: {}", hydrated);
+        assert!(hydrated.contains("From Template"), "Template fragment failed: {}", hydrated);
+        assert!(hydrated.contains("Live DOM | meta=https://example.test/h/app.js"), "ES module / import.meta failed: {}", hydrated);
+        assert!(hydrated.contains("class=\"card hydrated\""), "classList failed: {}", hydrated);
+        assert!(hydrated.contains("color:green"), "style Proxy failed: {}", hydrated);
+        assert!(hydrated.contains("Senior Rust Engineer"), "fetch() JSON did not hydrate: {}", hydrated);
+        assert!(hydrated.contains("XHR Ready"), "XMLHttpRequest JSON did not hydrate: {}", hydrated);
+        assert!(!hydrated.contains("remove-me"), "ChildNode.remove failed: {}", hydrated);
+    }
 }

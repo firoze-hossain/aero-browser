@@ -155,7 +155,16 @@ impl Url {
             Some(idx) => &self.path[..=idx],
             None => "/",
         };
-        Url::parse(&format!("{}://{}:{}{}{}", self.scheme, self.host, self.port, base_dir, r))
+        let joined = format!("{}{}", base_dir, r);
+        let (path_only, suffix) = match joined.find(['?', '#']) {
+            Some(pos) => (&joined[..pos], &joined[pos..]),
+            None => (joined.as_str(), ""),
+        };
+        let normalized_path = normalize_url_path(path_only);
+        Url::parse(&format!(
+            "{}://{}:{}{}{}",
+            self.scheme, self.host, self.port, normalized_path, suffix
+        ))
     }
 
     /// Formatted display string suitable for Omnibox and URL resolution.
@@ -179,6 +188,28 @@ impl Url {
                 _ => format!("{}://{}{}{}", self.scheme, self.host, port_part, self.path),
             }
         }
+    }
+}
+
+/// Normalizes RFC 3986 dot segments (`/.` and `/..`) in a URL path.
+fn normalize_url_path(path: &str) -> String {
+    let trailing_slash = path.ends_with('/') || path.ends_with("/.") || path.ends_with("/..");
+    let mut stack: Vec<&str> = Vec::new();
+    for seg in path.split('/') {
+        match seg {
+            "" | "." => {}
+            ".." => {
+                stack.pop();
+            }
+            s => stack.push(s),
+        }
+    }
+    if stack.is_empty() {
+        "/".to_owned()
+    } else if trailing_slash {
+        format!("/{}/", stack.join("/"))
+    } else {
+        format!("/{}", stack.join("/"))
     }
 }
 
