@@ -32,6 +32,21 @@ pub const BOOKMARKS_HEIGHT: i32 = 28;
 pub const TOTAL_CHROME_HEIGHT: i32 = TAB_STRIP_HEIGHT + NAVBAR_HEIGHT + BOOKMARKS_HEIGHT;
 
 /// Chrome hit-test click targets for user interaction.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SidebarMode {
+    On,
+    Autohide,
+    Off,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum MenuSubmenuKind {
+    None,
+    Bookmarks,
+    SaveShare,
+    MoreTools,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ChromeClickTarget {
     TabSelect(usize),
@@ -42,6 +57,7 @@ pub enum ChromeClickTarget {
     NavReload,
     NavHome,
     OmniboxFocus,
+    BookmarkStar,
     ToggleShields,
     ToggleReader,
     ToggleDevTools,
@@ -138,6 +154,46 @@ pub fn render_chrome_full(
     omnibox_select_all: bool,
     is_maximized: bool,
     hovered_target: ChromeClickTarget,
+) {
+    render_chrome_with_opts(
+        surface,
+        surface_w,
+        surface_h,
+        tab_mgr,
+        bookmarks,
+        shields_open,
+        main_menu_open,
+        open_bookmark_folder,
+        trackers_blocked,
+        omnibox_text,
+        omnibox_focused,
+        omnibox_cursor,
+        omnibox_select_all,
+        is_maximized,
+        hovered_target,
+        true,
+        None,
+    );
+}
+
+pub fn render_chrome_with_opts(
+    surface: &mut [u32],
+    surface_w: usize,
+    surface_h: usize,
+    tab_mgr: &TabManager,
+    bookmarks: &BookmarkManager,
+    shields_open: bool,
+    main_menu_open: bool,
+    open_bookmark_folder: Option<usize>,
+    trackers_blocked: u64,
+    omnibox_text: &str,
+    omnibox_focused: bool,
+    omnibox_cursor: usize,
+    omnibox_select_all: bool,
+    is_maximized: bool,
+    hovered_target: ChromeClickTarget,
+    show_bookmarks_bar: bool,
+    profile_badge: Option<&str>,
 ) {
     let w = surface_w as i32;
 
@@ -310,6 +366,25 @@ pub fn render_chrome_full(
     let star_col = if is_starred { Color::rgb(234, 179, 8) } else { Color::rgb(148, 163, 184) };
     draw_star_icon(surface, surface_w, surface_h, omni_x + omni_w - 20, omni_y + 15, star_col);
 
+    // Optional Private / Tor / Guest / Profile pill in right side of Omnibox
+    if let Some(badge) = profile_badge {
+        if !badge.is_empty() {
+            let bw = (badge.len() * 7) as i32 + 16;
+            let bx = omni_x + omni_w - 38 - bw;
+            if bx > omni_x + 120 {
+                let bg = if badge.contains("Tor") {
+                    Color::rgb(88, 28, 135)
+                } else if badge.contains("Private") {
+                    Color::rgb(67, 56, 202)
+                } else {
+                    Color::rgb(30, 58, 138)
+                };
+                fill_rounded_rect(surface, surface_w, surface_h, bx, omni_y + 4, bw, 22, 11, bg);
+                render_text(surface, surface_w, surface_h, bx + 8, omni_y + 8, badge, Color::WHITE, 10.5, true);
+            }
+        }
+    }
+
     // Right Action Buttons:
     let mut action_x = omni_x + omni_w + 12;
 
@@ -342,7 +417,10 @@ pub fn render_chrome_full(
     draw_border(surface, surface_w, surface_h, menu_btn_x, omni_y, 30, omni_h, 1, 6, Color::rgb(51, 65, 85));
     draw_hamburger_icon(surface, surface_w, surface_h, menu_btn_x + 8, omni_y + 8, Color::WHITE);
 
-    // 3. Bookmarks Bar (y: 74..102) - Image 1 & 2
+    // 3. Bookmarks Bar (y: 74..104) - hidden when Ctrl+Shift+B / menu toggles it off
+    if !show_bookmarks_bar {
+        return;
+    }
     let bm_y = TAB_STRIP_HEIGHT + NAVBAR_HEIGHT;
     fill_rect(surface, surface_w, surface_h, 0, bm_y, w, BOOKMARKS_HEIGHT, Color::rgb(20, 27, 45));
     fill_rect(surface, surface_w, surface_h, 0, bm_y + BOOKMARKS_HEIGHT - 1, w, 1, Color::rgb(30, 41, 59));
@@ -391,12 +469,30 @@ pub fn render_chrome_full(
     render_text(surface, surface_w, surface_h, all_bm_x + 24, bm_y + 7, "All Bookmarks", Color::rgb(226, 232, 240), 12.0, is_all_open);
 }
 
-/// Renders a bookmark folder dropdown popover (Image 2: 7th Dream Pr... dropdown).
+/// Renders a clean left-click bookmark folder dropdown popover matching Brave/Chrome (Image 2).
 pub fn render_bookmark_folder_dropdown(
     surface: &mut [u32],
     surface_w: usize,
     surface_h: usize,
     folder_x: i32,
+    folder_item: &BookmarkItem,
+) {
+    render_bookmark_folder_dropdown_at(
+        surface,
+        surface_w,
+        surface_h,
+        folder_x,
+        TOTAL_CHROME_HEIGHT,
+        folder_item,
+    );
+}
+
+pub fn render_bookmark_folder_dropdown_at(
+    surface: &mut [u32],
+    surface_w: usize,
+    surface_h: usize,
+    folder_x: i32,
+    dd_y: i32,
     folder_item: &BookmarkItem,
 ) {
     let w = surface_w as i32;
@@ -406,10 +502,10 @@ pub fn render_bookmark_folder_dropdown(
     };
 
     let item_h = 30;
+    let rows = children.len().max(1);
     let dd_w = 320;
-    let dd_h = (children.len() as i32 * item_h) + 12;
+    let dd_h = (rows as i32 * item_h) + 12;
     let dd_x = folder_x.min(w - dd_w - 8).max(8);
-    let dd_y = TOTAL_CHROME_HEIGHT;
 
     // Drop shadow
     fill_rect(surface, surface_w, surface_h, dd_x + 3, dd_y + 3, dd_w, dd_h, Color::rgb(0, 0, 0));
@@ -418,6 +514,10 @@ pub fn render_bookmark_folder_dropdown(
     draw_border(surface, surface_w, surface_h, dd_x, dd_y, dd_w, dd_h, 1, 6, Color::rgb(51, 65, 85));
 
     let mut item_y = dd_y + 6;
+    if children.is_empty() {
+        render_text(surface, surface_w, surface_h, dd_x + 16, item_y + 8, "(Empty)", Color::rgb(148, 163, 184), 12.0, false);
+        return;
+    }
     for child in children {
         let is_folder = child.is_folder();
         let title = child.title();
@@ -441,12 +541,170 @@ pub fn render_bookmark_folder_dropdown(
     }
 }
 
+/// Renders Brave-style Bookmarks Bar Right-Click Context Menu (Image 1 for Link, Image 3 for Folder).
+pub fn render_bookmark_context_menu(
+    surface: &mut [u32],
+    surface_w: usize,
+    surface_h: usize,
+    x: i32,
+    y: i32,
+    is_folder: bool,
+    is_empty_bar: bool,
+    folder_link_count: usize,
+    can_paste: bool,
+    show_bookmarks_bar: bool,
+    show_all_bookmarks_btn: bool,
+) {
+    let w = surface_w as i32;
+    let h = surface_h as i32;
+    let menu_w = 248;
+    let item_h = 24;
+    let menu_h = if is_empty_bar { 176 } else { 418 };
+    let mx = x.clamp(8, (w - menu_w - 8).max(8));
+    let my = y.clamp(TAB_STRIP_HEIGHT + 4, (h - menu_h - 8).max(TAB_STRIP_HEIGHT + 4));
+
+    fill_rect(surface, surface_w, surface_h, mx + 4, my + 4, menu_w, menu_h, Color::rgb(0, 0, 0));
+    fill_rounded_rect(surface, surface_w, surface_h, mx, my, menu_w, menu_h, 8, Color::rgb(24, 32, 47));
+    draw_border(surface, surface_w, surface_h, mx, my, menu_w, menu_h, 1, 8, Color::rgb(51, 65, 85));
+
+    let mut cy = my + 8;
+    if !is_empty_bar {
+        if is_folder {
+            draw_menu_row(surface, surface_w, surface_h, mx, cy, menu_w, &format!("Open all ({})", folder_link_count), "", false, false);
+            cy += item_h;
+            draw_menu_row(surface, surface_w, surface_h, mx, cy, menu_w, &format!("Open all ({}) in new window", folder_link_count), "", false, false);
+            cy += item_h;
+            draw_menu_row(surface, surface_w, surface_h, mx, cy, menu_w, &format!("Open all ({}) in Private window", folder_link_count), "", false, false);
+            cy += item_h;
+            draw_menu_divider(surface, surface_w, surface_h, mx, cy, menu_w);
+            cy += 7;
+            draw_menu_row(surface, surface_w, surface_h, mx, cy, menu_w, "Rename...", "", false, false);
+            cy += item_h;
+        } else {
+            draw_menu_row(surface, surface_w, surface_h, mx, cy, menu_w, "Open in new tab", "", false, false);
+            cy += item_h;
+            draw_menu_row(surface, surface_w, surface_h, mx, cy, menu_w, "Open in new window", "", false, false);
+            cy += item_h;
+            draw_menu_row(surface, surface_w, surface_h, mx, cy, menu_w, "Open in Private window", "", false, false);
+            cy += item_h;
+            draw_menu_divider(surface, surface_w, surface_h, mx, cy, menu_w);
+            cy += 7;
+            draw_menu_row(surface, surface_w, surface_h, mx, cy, menu_w, "Edit...", "", false, false);
+            cy += item_h;
+        }
+        draw_menu_divider(surface, surface_w, surface_h, mx, cy, menu_w);
+        cy += 7;
+        draw_menu_row(surface, surface_w, surface_h, mx, cy, menu_w, "Cut", "", false, false);
+        cy += item_h;
+        draw_menu_row(surface, surface_w, surface_h, mx, cy, menu_w, "Copy", "", false, false);
+        cy += item_h;
+        let paste_col = if can_paste { Color::WHITE } else { Color::rgb(100, 116, 139) };
+        render_text(surface, surface_w, surface_h, mx + 16, cy + 4, "Paste", paste_col, 12.0, false);
+        cy += item_h;
+        draw_menu_divider(surface, surface_w, surface_h, mx, cy, menu_w);
+        cy += 7;
+        draw_menu_row(surface, surface_w, surface_h, mx, cy, menu_w, "Delete", "", false, false);
+        cy += item_h;
+        draw_menu_divider(surface, surface_w, surface_h, mx, cy, menu_w);
+        cy += 7;
+    } else if can_paste {
+        draw_menu_row(surface, surface_w, surface_h, mx, cy, menu_w, "Paste", "", false, false);
+        cy += item_h;
+    }
+
+    draw_menu_row(surface, surface_w, surface_h, mx, cy, menu_w, "Add page...", "", false, false);
+    cy += item_h;
+    draw_menu_row(surface, surface_w, surface_h, mx, cy, menu_w, "Add folder...", "", false, false);
+    cy += item_h;
+    draw_menu_divider(surface, surface_w, surface_h, mx, cy, menu_w);
+    cy += 7;
+    draw_menu_row(surface, surface_w, surface_h, mx, cy, menu_w, "Open bookmarks manager", "", false, false);
+    cy += item_h;
+    let bar_lbl = if show_bookmarks_bar { "[x] Show bookmark bar" } else { "[ ] Show bookmark bar" };
+    draw_menu_row(surface, surface_w, surface_h, mx, cy, menu_w, bar_lbl, "", false, false);
+    cy += item_h;
+    let all_lbl = if show_all_bookmarks_btn { "[x] Show all bookmarks button" } else { "[ ] Show all bookmarks button" };
+    draw_menu_row(surface, surface_w, surface_h, mx, cy, menu_w, all_lbl, "", false, false);
+}
+
+/// Renders the Brave/Chrome interactive "Bookmark added / Edit bookmark" dialog anchored under the Omnibox Star.
+pub fn render_bookmark_dialog(
+    surface: &mut [u32],
+    surface_w: usize,
+    surface_h: usize,
+    title_input: &str,
+    folder_label: &str,
+    already_saved: bool,
+    input_focused: bool,
+) {
+    let w = surface_w as i32;
+    let dlg_w = 340;
+    let dlg_h = 196;
+    let right_actions_w = 270;
+    let omni_w = (w - 112 - right_actions_w).max(220);
+    let star_x = 112 + omni_w - 20;
+    let dlg_x = (star_x - dlg_w + 30).clamp(12, w - dlg_w - 12);
+    let dlg_y = TAB_STRIP_HEIGHT + NAVBAR_HEIGHT + 2;
+
+    fill_rect(surface, surface_w, surface_h, dlg_x + 4, dlg_y + 4, dlg_w, dlg_h, Color::rgb(0, 0, 0));
+    fill_rounded_rect(surface, surface_w, surface_h, dlg_x, dlg_y, dlg_w, dlg_h, 10, Color::rgb(24, 32, 47));
+    draw_border(surface, surface_w, surface_h, dlg_x, dlg_y, dlg_w, dlg_h, 1, 10, Color::rgb(59, 130, 246));
+
+    let heading = if already_saved { "Edit bookmark" } else { "Bookmark added" };
+    render_text(surface, surface_w, surface_h, dlg_x + 16, dlg_y + 14, heading, Color::WHITE, 14.0, true);
+
+    // Name input row
+    render_text(surface, surface_w, surface_h, dlg_x + 16, dlg_y + 50, "Name", Color::rgb(148, 163, 184), 12.0, false);
+    fill_rounded_rect(surface, surface_w, surface_h, dlg_x + 76, dlg_y + 42, dlg_w - 92, 28, 6, Color::rgb(15, 23, 42));
+    let border_c = if input_focused { Color::rgb(59, 130, 246) } else { Color::rgb(51, 65, 85) };
+    draw_border(surface, surface_w, surface_h, dlg_x + 76, dlg_y + 42, dlg_w - 92, 28, 1, 6, border_c);
+    let disp_title: String = title_input.chars().take(28).collect();
+    let caret = if input_focused { "|" } else { "" };
+    render_text(surface, surface_w, surface_h, dlg_x + 84, dlg_y + 50, &format!("{}{}", disp_title, caret), Color::WHITE, 12.0, false);
+
+    // Folder selector row (click to cycle folder)
+    render_text(surface, surface_w, surface_h, dlg_x + 16, dlg_y + 92, "Folder", Color::rgb(148, 163, 184), 12.0, false);
+    fill_rounded_rect(surface, surface_w, surface_h, dlg_x + 76, dlg_y + 84, dlg_w - 92, 28, 6, Color::rgb(15, 23, 42));
+    draw_border(surface, surface_w, surface_h, dlg_x + 76, dlg_y + 84, dlg_w - 92, 28, 1, 6, Color::rgb(51, 65, 85));
+    let disp_folder: String = folder_label.chars().take(24).collect();
+    render_text(surface, surface_w, surface_h, dlg_x + 84, dlg_y + 92, &disp_folder, Color::rgb(226, 232, 240), 12.0, false);
+    render_text(surface, surface_w, surface_h, dlg_x + dlg_w - 30, dlg_y + 92, "v", Color::rgb(148, 163, 184), 11.0, false);
+
+    // Bottom buttons: More... | Remove | Done
+    fill_rounded_rect(surface, surface_w, surface_h, dlg_x + 16, dlg_y + 144, 78, 30, 15, Color::rgb(30, 41, 59));
+    render_text(surface, surface_w, surface_h, dlg_x + 30, dlg_y + 153, "More...", Color::rgb(203, 213, 225), 11.5, false);
+
+    fill_rounded_rect(surface, surface_w, surface_h, dlg_x + 166, dlg_y + 144, 78, 30, 15, Color::rgb(51, 65, 85));
+    render_text(surface, surface_w, surface_h, dlg_x + 182, dlg_y + 153, "Remove", Color::WHITE, 11.5, false);
+
+    fill_rounded_rect(surface, surface_w, surface_h, dlg_x + 252, dlg_y + 144, 72, 30, 15, Color::rgb(59, 130, 246));
+    render_text(surface, surface_w, surface_h, dlg_x + 271, dlg_y + 153, "Done", Color::WHITE, 12.0, true);
+}
+
 /// Renders the complete Brave Main Toggle Menu (Image 3).
 pub fn render_main_toggle_menu(
     surface: &mut [u32],
     surface_w: usize,
     surface_h: usize,
     show_more_tools: bool,
+) {
+    render_main_toggle_menu_with_state(
+        surface,
+        surface_w,
+        surface_h,
+        if show_more_tools { MenuSubmenuKind::MoreTools } else { MenuSubmenuKind::None },
+        SidebarMode::Off,
+        100,
+    );
+}
+
+pub fn render_main_toggle_menu_with_state(
+    surface: &mut [u32],
+    surface_w: usize,
+    surface_h: usize,
+    active_submenu: MenuSubmenuKind,
+    sidebar_mode: SidebarMode,
+    zoom_pct: u16,
 ) {
     let w = surface_w as i32;
     let menu_w = 350;
@@ -463,7 +721,6 @@ pub fn render_main_toggle_menu(
     let mut cur_y = menu_y + 8;
     let item_h = 24;
 
-    // Rows from Image 3:
     draw_menu_row(surface, surface_w, surface_h, menu_x, cur_y, menu_w, "New tab", "Ctrl+T", false, false);
     cur_y += item_h;
     draw_menu_row(surface, surface_w, surface_h, menu_x, cur_y, menu_w, "New window", "Ctrl+N", false, false);
@@ -482,14 +739,23 @@ pub fn render_main_toggle_menu(
     draw_menu_divider(surface, surface_w, surface_h, menu_x, cur_y, menu_w);
     cur_y += 7;
 
-    // Sidebar: On | Autohide | Off (with Off selected)
+    // Dynamic Sidebar selector: On | Autohide | Off
     render_text(surface, surface_w, surface_h, menu_x + 16, cur_y + 4, "Sidebar", Color::WHITE, 12.0, false);
     let pill_x = menu_x + menu_w - 128;
     fill_rounded_rect(surface, surface_w, surface_h, pill_x, cur_y - 1, 114, 20, 4, Color::rgb(15, 23, 42));
-    render_text(surface, surface_w, surface_h, pill_x + 6, cur_y + 3, "On", Color::rgb(148, 163, 184), 10.0, false);
-    render_text(surface, surface_w, surface_h, pill_x + 30, cur_y + 3, "Autohide", Color::rgb(148, 163, 184), 10.0, false);
-    fill_rounded_rect(surface, surface_w, surface_h, pill_x + 82, cur_y, 30, 18, 3, Color::rgb(59, 130, 246));
-    render_text(surface, surface_w, surface_h, pill_x + 88, cur_y + 3, "Off", Color::WHITE, 10.0, true);
+    if sidebar_mode == SidebarMode::On {
+        fill_rounded_rect(surface, surface_w, surface_h, pill_x + 2, cur_y, 26, 18, 3, Color::rgb(59, 130, 246));
+    } else if sidebar_mode == SidebarMode::Autohide {
+        fill_rounded_rect(surface, surface_w, surface_h, pill_x + 28, cur_y, 52, 18, 3, Color::rgb(59, 130, 246));
+    } else {
+        fill_rounded_rect(surface, surface_w, surface_h, pill_x + 82, cur_y, 30, 18, 3, Color::rgb(59, 130, 246));
+    }
+    let on_c = if sidebar_mode == SidebarMode::On { Color::WHITE } else { Color::rgb(148, 163, 184) };
+    let auto_c = if sidebar_mode == SidebarMode::Autohide { Color::WHITE } else { Color::rgb(148, 163, 184) };
+    let off_c = if sidebar_mode == SidebarMode::Off { Color::WHITE } else { Color::rgb(148, 163, 184) };
+    render_text(surface, surface_w, surface_h, pill_x + 6, cur_y + 3, "On", on_c, 10.0, sidebar_mode == SidebarMode::On);
+    render_text(surface, surface_w, surface_h, pill_x + 30, cur_y + 3, "Autohide", auto_c, 10.0, sidebar_mode == SidebarMode::Autohide);
+    render_text(surface, surface_w, surface_h, pill_x + 88, cur_y + 3, "Off", off_c, 10.0, sidebar_mode == SidebarMode::Off);
     cur_y += item_h;
     draw_menu_divider(surface, surface_w, surface_h, menu_x, cur_y, menu_w);
     cur_y += 7;
@@ -498,7 +764,7 @@ pub fn render_main_toggle_menu(
     cur_y += item_h;
     draw_menu_row(surface, surface_w, surface_h, menu_x, cur_y, menu_w, "History", "", true, false);
     cur_y += item_h;
-    draw_menu_row(surface, surface_w, surface_h, menu_x, cur_y, menu_w, "Bookmarks and lists", "", true, false);
+    draw_menu_row(surface, surface_w, surface_h, menu_x, cur_y, menu_w, "Bookmarks and lists", "", true, active_submenu == MenuSubmenuKind::Bookmarks);
     cur_y += item_h;
     draw_menu_row(surface, surface_w, surface_h, menu_x, cur_y, menu_w, "Downloads", "Ctrl+J", false, false);
     cur_y += item_h;
@@ -509,24 +775,27 @@ pub fn render_main_toggle_menu(
     draw_menu_divider(surface, surface_w, surface_h, menu_x, cur_y, menu_w);
     cur_y += 7;
 
-    // Zoom: - 100% + ⛶
+    // Dynamic Zoom: - {zoom_pct}% + []
     render_text(surface, surface_w, surface_h, menu_x + 16, cur_y + 4, "Zoom", Color::WHITE, 12.0, false);
-    let zoom_x = menu_x + menu_w - 100;
-    render_text(surface, surface_w, surface_h, zoom_x, cur_y + 3, "-", Color::WHITE, 13.0, true);
-    render_text(surface, surface_w, surface_h, zoom_x + 18, cur_y + 4, "100%", Color::rgb(226, 232, 240), 11.0, false);
-    render_text(surface, surface_w, surface_h, zoom_x + 58, cur_y + 3, "+", Color::WHITE, 13.0, true);
-    render_text(surface, surface_w, surface_h, zoom_x + 78, cur_y + 3, "[]", Color::rgb(148, 163, 184), 11.0, false);
+    let zoom_x = menu_x + menu_w - 104;
+    fill_rounded_rect(surface, surface_w, surface_h, zoom_x - 4, cur_y, 20, 20, 4, Color::rgb(30, 41, 59));
+    render_text(surface, surface_w, surface_h, zoom_x + 2, cur_y + 3, "-", Color::WHITE, 13.0, true);
+    render_text(surface, surface_w, surface_h, zoom_x + 20, cur_y + 4, &format!("{}%", zoom_pct), Color::rgb(226, 232, 240), 11.0, false);
+    fill_rounded_rect(surface, surface_w, surface_h, zoom_x + 56, cur_y, 20, 20, 4, Color::rgb(30, 41, 59));
+    render_text(surface, surface_w, surface_h, zoom_x + 61, cur_y + 3, "+", Color::WHITE, 13.0, true);
+    fill_rounded_rect(surface, surface_w, surface_h, zoom_x + 80, cur_y, 20, 20, 4, Color::rgb(30, 41, 59));
+    render_text(surface, surface_w, surface_h, zoom_x + 84, cur_y + 3, "[]", Color::rgb(203, 213, 225), 11.0, false);
     cur_y += item_h;
     draw_menu_divider(surface, surface_w, surface_h, menu_x, cur_y, menu_w);
     cur_y += 7;
 
     draw_menu_row(surface, surface_w, surface_h, menu_x, cur_y, menu_w, "Print...", "Ctrl+P", false, false);
     cur_y += item_h;
-    draw_menu_row(surface, surface_w, surface_h, menu_x, cur_y, menu_w, "Find and edit", "", true, false);
+    draw_menu_row(surface, surface_w, surface_h, menu_x, cur_y, menu_w, "Find and edit", "Ctrl+F", true, false);
     cur_y += item_h;
-    draw_menu_row(surface, surface_w, surface_h, menu_x, cur_y, menu_w, "Save and share", "", true, false);
+    draw_menu_row(surface, surface_w, surface_h, menu_x, cur_y, menu_w, "Save and share", "", true, active_submenu == MenuSubmenuKind::SaveShare);
     cur_y += item_h;
-    draw_menu_row(surface, surface_w, surface_h, menu_x, cur_y, menu_w, "More tools", "", true, show_more_tools);
+    draw_menu_row(surface, surface_w, surface_h, menu_x, cur_y, menu_w, "More tools", "", true, active_submenu == MenuSubmenuKind::MoreTools);
     cur_y += item_h;
     draw_menu_divider(surface, surface_w, surface_h, menu_x, cur_y, menu_w);
     cur_y += 7;
@@ -536,6 +805,170 @@ pub fn render_main_toggle_menu(
     draw_menu_row(surface, surface_w, surface_h, menu_x, cur_y, menu_w, "Settings", "", false, false);
     cur_y += item_h;
     draw_menu_row(surface, surface_w, surface_h, menu_x, cur_y, menu_w, "Exit", "", false, false);
+}
+
+/// Renders the "Bookmarks and lists >" submenu flyout matching Brave & Chrome.
+pub fn render_bookmarks_submenu(
+    surface: &mut [u32],
+    surface_w: usize,
+    surface_h: usize,
+    show_bookmarks_bar: bool,
+) {
+    let w = surface_w as i32;
+    let sub_w = 270;
+    let sub_h = 114;
+    let menu_x = w - 350 - 12;
+    let sub_x = menu_x - sub_w - 4;
+    let sub_y = TOTAL_CHROME_HEIGHT + 216;
+
+    fill_rect(surface, surface_w, surface_h, sub_x + 4, sub_y + 4, sub_w, sub_h, Color::rgb(0, 0, 0));
+    fill_rounded_rect(surface, surface_w, surface_h, sub_x, sub_y, sub_w, sub_h, 8, Color::rgb(24, 32, 47));
+    draw_border(surface, surface_w, surface_h, sub_x, sub_y, sub_w, sub_h, 1, 8, Color::rgb(51, 65, 85));
+
+    let mut cur_y = sub_y + 8;
+    let item_h = 24;
+    draw_submenu_row(surface, surface_w, surface_h, sub_x, cur_y, sub_w, "Bookmark this tab...", "Ctrl+D", false);
+    cur_y += item_h;
+    draw_submenu_row(surface, surface_w, surface_h, sub_x, cur_y, sub_w, "Bookmark all tabs...", "", false);
+    cur_y += item_h;
+    let bar_lbl = if show_bookmarks_bar { "[x] Show bookmarks bar" } else { "[ ] Show bookmarks bar" };
+    draw_submenu_row(surface, surface_w, surface_h, sub_x, cur_y, sub_w, bar_lbl, "Ctrl+Shift+B", false);
+    cur_y += item_h;
+    draw_submenu_row(surface, surface_w, surface_h, sub_x, cur_y, sub_w, "Bookmark manager", "Ctrl+Shift+O", false);
+}
+
+/// Renders the "Save and share >" submenu flyout matching Brave & Chrome.
+pub fn render_save_share_submenu(
+    surface: &mut [u32],
+    surface_w: usize,
+    surface_h: usize,
+) {
+    let w = surface_w as i32;
+    let sub_w = 240;
+    let sub_h = 90;
+    let menu_x = w - 350 - 12;
+    let sub_x = menu_x - sub_w - 4;
+    let sub_y = TOTAL_CHROME_HEIGHT + 408;
+
+    fill_rect(surface, surface_w, surface_h, sub_x + 4, sub_y + 4, sub_w, sub_h, Color::rgb(0, 0, 0));
+    fill_rounded_rect(surface, surface_w, surface_h, sub_x, sub_y, sub_w, sub_h, 8, Color::rgb(24, 32, 47));
+    draw_border(surface, surface_w, surface_h, sub_x, sub_y, sub_w, sub_h, 1, 8, Color::rgb(51, 65, 85));
+
+    let mut cur_y = sub_y + 8;
+    let item_h = 24;
+    draw_submenu_row(surface, surface_w, surface_h, sub_x, cur_y, sub_w, "Save page as...", "Ctrl+S", false);
+    cur_y += item_h;
+    draw_submenu_row(surface, surface_w, surface_h, sub_x, cur_y, sub_w, "Copy link to page", "", false);
+    cur_y += item_h;
+    draw_submenu_row(surface, surface_w, surface_h, sub_x, cur_y, sub_w, "Create QR / Share", "", false);
+}
+
+/// Renders the 44px left quick-access Sidebar when SidebarMode is On (or Autohide hovered).
+pub fn render_left_quick_sidebar(
+    surface: &mut [u32],
+    surface_w: usize,
+    surface_h: usize,
+    top_y: i32,
+    active_url: &str,
+) {
+    let sb_w = 44;
+    let sb_h = (surface_h as i32 - top_y).max(100);
+    fill_rect(surface, surface_w, surface_h, 0, top_y, sb_w, sb_h, Color::rgb(15, 23, 42));
+    fill_rect(surface, surface_w, surface_h, sb_w - 1, top_y, 1, sb_h, Color::rgb(45, 55, 75));
+
+    let buttons: [(&str, &str); 6] = [
+        ("BM", "about:bookmarks"),
+        ("HS", "about:history"),
+        ("DL", "about:downloads"),
+        ("EX", "about:extensions"),
+        ("AI", "about:ai"),
+        ("SH", "about:shields"),
+    ];
+    for (idx, (lbl, target)) in buttons.iter().enumerate() {
+        let by = top_y + 12 + (idx as i32) * 44;
+        let is_active = active_url.starts_with(target);
+        let bg = if is_active { Color::rgb(59, 130, 246) } else { Color::rgb(30, 41, 59) };
+        fill_rounded_rect(surface, surface_w, surface_h, 6, by, 32, 32, 8, bg);
+        render_text(surface, surface_w, surface_h, 13, by + 10, lbl, Color::WHITE, 11.0, true);
+    }
+}
+
+/// Renders the Ctrl+F Find-in-Page bar at the top-right of the viewport.
+pub fn render_find_bar(
+    surface: &mut [u32],
+    surface_w: usize,
+    surface_h: usize,
+    top_y: i32,
+    query: &str,
+    match_idx: usize,
+    match_total: usize,
+) {
+    let w = surface_w as i32;
+    let fb_w = 340;
+    let fb_h = 38;
+    let fb_x = w - fb_w - 20;
+    let fb_y = top_y + 8;
+
+    fill_rect(surface, surface_w, surface_h, fb_x + 3, fb_y + 3, fb_w, fb_h, Color::rgb(0, 0, 0));
+    fill_rounded_rect(surface, surface_w, surface_h, fb_x, fb_y, fb_w, fb_h, 8, Color::rgb(24, 32, 47));
+    draw_border(surface, surface_w, surface_h, fb_x, fb_y, fb_w, fb_h, 1, 8, Color::rgb(59, 130, 246));
+
+    fill_rounded_rect(surface, surface_w, surface_h, fb_x + 8, fb_y + 6, 166, 26, 5, Color::rgb(15, 23, 42));
+    let disp_q: String = query.chars().take(18).collect();
+    render_text(surface, surface_w, surface_h, fb_x + 14, fb_y + 13, &format!("{}|", disp_q), Color::WHITE, 11.5, false);
+
+    let count_lbl = if match_total == 0 {
+        "0/0".to_owned()
+    } else {
+        format!("{}/{}", match_idx + 1, match_total)
+    };
+    render_text(surface, surface_w, surface_h, fb_x + 182, fb_y + 13, &count_lbl, Color::rgb(148, 163, 184), 11.0, false);
+
+    fill_rounded_rect(surface, surface_w, surface_h, fb_x + 236, fb_y + 7, 24, 24, 4, Color::rgb(30, 41, 59));
+    render_text(surface, surface_w, surface_h, fb_x + 244, fb_y + 12, "^", Color::WHITE, 12.0, true);
+    fill_rounded_rect(surface, surface_w, surface_h, fb_x + 264, fb_y + 7, 24, 24, 4, Color::rgb(30, 41, 59));
+    render_text(surface, surface_w, surface_h, fb_x + 272, fb_y + 12, "v", Color::WHITE, 11.5, true);
+    fill_rounded_rect(surface, surface_w, surface_h, fb_x + 296, fb_y + 7, 24, 24, 4, Color::rgb(51, 65, 85));
+    render_text(surface, surface_w, surface_h, fb_x + 304, fb_y + 12, "x", Color::WHITE, 11.5, true);
+}
+
+/// Renders the Quick Overlay modal for Tab Search (`Ctrl+Shift+A`), Quick Commands (`Ctrl+Space`), or Window Naming.
+pub fn render_quick_overlay(
+    surface: &mut [u32],
+    surface_w: usize,
+    surface_h: usize,
+    title: &str,
+    query: &str,
+    rows: &[(String, String)],
+) {
+    let w = surface_w as i32;
+    let ov_w = 460;
+    let ov_h = 84 + (rows.len().clamp(1, 7) as i32 * 32);
+    let ov_x = (w - ov_w) / 2;
+    let ov_y = TOTAL_CHROME_HEIGHT + 24;
+
+    fill_rect(surface, surface_w, surface_h, ov_x + 4, ov_y + 4, ov_w, ov_h, Color::rgb(0, 0, 0));
+    fill_rounded_rect(surface, surface_w, surface_h, ov_x, ov_y, ov_w, ov_h, 10, Color::rgb(24, 32, 47));
+    draw_border(surface, surface_w, surface_h, ov_x, ov_y, ov_w, ov_h, 1, 10, Color::rgb(59, 130, 246));
+
+    render_text(surface, surface_w, surface_h, ov_x + 16, ov_y + 12, title, Color::rgb(148, 163, 184), 11.5, true);
+    fill_rounded_rect(surface, surface_w, surface_h, ov_x + 14, ov_y + 34, ov_w - 28, 30, 6, Color::rgb(15, 23, 42));
+    draw_border(surface, surface_w, surface_h, ov_x + 14, ov_y + 34, ov_w - 28, 30, 1, 6, Color::rgb(59, 130, 246));
+    render_text(surface, surface_w, surface_h, ov_x + 22, ov_y + 43, &format!("{}|", query), Color::WHITE, 12.5, false);
+
+    let mut ry = ov_y + 74;
+    for (idx, (label, badge)) in rows.iter().take(7).enumerate() {
+        if idx == 0 {
+            fill_rounded_rect(surface, surface_w, surface_h, ov_x + 10, ry, ov_w - 20, 28, 6, Color::rgb(30, 58, 138));
+        }
+        let disp: String = label.chars().take(40).collect();
+        render_text(surface, surface_w, surface_h, ov_x + 20, ry + 7, &disp, Color::WHITE, 12.0, idx == 0);
+        if !badge.is_empty() {
+            let bx = ov_x + ov_w - (badge.len() * 7) as i32 - 22;
+            render_text(surface, surface_w, surface_h, bx, ry + 8, badge, Color::rgb(148, 163, 184), 10.5, false);
+        }
+        ry += 32;
+    }
 }
 
 fn draw_menu_row(
@@ -652,6 +1085,17 @@ pub fn hit_test_chrome(
     tab_mgr: &TabManager,
     bookmarks: &BookmarkManager,
 ) -> ChromeClickTarget {
+    hit_test_chrome_with_opts(x, y, surface_w, tab_mgr, bookmarks, true)
+}
+
+pub fn hit_test_chrome_with_opts(
+    x: i32,
+    y: i32,
+    surface_w: usize,
+    tab_mgr: &TabManager,
+    bookmarks: &BookmarkManager,
+    show_bookmarks_bar: bool,
+) -> ChromeClickTarget {
     let w = surface_w as i32;
 
     // 1. Tab Strip
@@ -709,6 +1153,9 @@ pub fn hit_test_chrome(
         let omni_w = (w - omni_x - right_actions_w).max(220);
 
         if x >= omni_x && x < omni_x + omni_w {
+            if x >= omni_x + omni_w - 34 {
+                return ChromeClickTarget::BookmarkStar;
+            }
             return ChromeClickTarget::OmniboxFocus;
         }
 
@@ -735,28 +1182,30 @@ pub fn hit_test_chrome(
     }
 
     // 3. Bookmarks Bar
-    let bm_y = TAB_STRIP_HEIGHT + NAVBAR_HEIGHT;
-    if y >= bm_y && y < bm_y + BOOKMARKS_HEIGHT {
-        let all_bm_w = 110;
-        let all_bm_x = w - all_bm_w - 8;
-        if x >= all_bm_x && x < all_bm_x + all_bm_w {
-            return ChromeClickTarget::BookmarkFolderClick(bookmarks.items.len() - 1);
-        }
+    if show_bookmarks_bar {
+        let bm_y = TAB_STRIP_HEIGHT + NAVBAR_HEIGHT;
+        if y >= bm_y && y < bm_y + BOOKMARKS_HEIGHT {
+            let all_bm_w = 110;
+            let all_bm_x = w - all_bm_w - 8;
+            if x >= all_bm_x && x < all_bm_x + all_bm_w {
+                return ChromeClickTarget::BookmarkFolderClick(bookmarks.items.len() - 1);
+            }
 
-        let mut bm_x = 12;
-        for (idx, bm) in bookmarks.items.iter().enumerate() {
-            if idx == bookmarks.items.len() - 1 {
-                continue;
-            }
-            let item_w = (bm.title().len() * 8) as i32 + 28;
-            if x >= bm_x && x < bm_x + item_w {
-                if bm.is_folder() {
-                    return ChromeClickTarget::BookmarkFolderClick(idx);
-                } else if let Some(url) = bm.url() {
-                    return ChromeClickTarget::BookmarkClick(url.to_owned());
+            let mut bm_x = 12;
+            for (idx, bm) in bookmarks.items.iter().enumerate() {
+                if idx == bookmarks.items.len() - 1 {
+                    continue;
                 }
+                let item_w = (bm.title().len() * 8) as i32 + 28;
+                if x >= bm_x && x < bm_x + item_w {
+                    if bm.is_folder() {
+                        return ChromeClickTarget::BookmarkFolderClick(idx);
+                    } else if let Some(url) = bm.url() {
+                        return ChromeClickTarget::BookmarkClick(url.to_owned());
+                    }
+                }
+                bm_x += item_w;
             }
-            bm_x += item_w;
         }
     }
 

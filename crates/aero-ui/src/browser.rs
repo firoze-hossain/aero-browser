@@ -27,9 +27,12 @@ use aero_engine::shields::ShieldEngine;
 
 use crate::bookmarks::{BookmarkItem, BookmarkManager};
 use crate::chrome::{
-    hit_test_chrome, render_bookmark_folder_dropdown, render_chrome, render_main_toggle_menu,
-    render_more_tools_submenu, ChromeClickTarget, BOOKMARKS_HEIGHT, NAVBAR_HEIGHT,
-    TAB_STRIP_HEIGHT, TOTAL_CHROME_HEIGHT,
+    hit_test_chrome_with_opts, render_bookmark_context_menu, render_bookmark_dialog,
+    render_bookmark_folder_dropdown_at, render_bookmarks_submenu, render_chrome_with_opts,
+    render_find_bar, render_left_quick_sidebar, render_main_toggle_menu_with_state,
+    render_more_tools_submenu, render_quick_overlay, render_save_share_submenu, ChromeClickTarget,
+    MenuSubmenuKind, SidebarMode, BOOKMARKS_HEIGHT, NAVBAR_HEIGHT, TAB_STRIP_HEIGHT,
+    TOTAL_CHROME_HEIGHT,
 };
 use crate::devtools::{
     draw_border, fill_rect, fill_rounded_rect, hit_test_devtools, render_devtools_panel,
@@ -122,8 +125,27 @@ impl SearchEngine {
 pub enum WindowAction {
     Minimize,
     ToggleMaximize,
+    ToggleFullscreen,
+    NewWindow,
     Close,
     DragStart,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum QuickOverlayMode {
+    TabSearch,
+    QuickCommands,
+    NameWindow,
+    RenameFolder(usize),
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct BookmarkContextMenuState {
+    pub x: i32,
+    pub y: i32,
+    pub item_idx: Option<usize>,
+    pub is_folder: bool,
+    pub folder_link_count: usize,
 }
 
 /// Layout geometry computed for browser viewport and DevTools panel across all 4 dock orientations.
@@ -148,6 +170,32 @@ pub struct AeroBrowser {
     pub show_shields_flyout: bool,
     pub show_main_menu: bool,
     pub show_more_tools_submenu: bool,
+    pub active_submenu: MenuSubmenuKind,
+    pub show_bookmarks_bar: bool,
+    pub sidebar_mode: SidebarMode,
+    pub zoom_pct: u16,
+    pub active_profile: String,
+    pub vertical_tabs: bool,
+    pub window_title_override: String,
+    pub bookmark_dialog_open: bool,
+    pub bookmark_dialog_title: String,
+    pub bookmark_dialog_url: String,
+    pub bookmark_dialog_folder_idx: Option<usize>,
+    pub bookmark_dialog_input_focused: bool,
+    pub bookmark_context_menu: Option<BookmarkContextMenuState>,
+    pub bookmark_clipboard: Option<BookmarkItem>,
+    pub show_all_bookmarks_btn: bool,
+    pub history_entries: Vec<(String, String)>,
+    pub saved_passwords: Vec<(String, String, String)>,
+    pub extensions_list: Vec<(String, String, bool)>,
+    pub saved_files: Vec<(String, String)>,
+    pub find_bar_open: bool,
+    pub find_query: String,
+    pub find_match_idx: usize,
+    pub quick_overlay: Option<QuickOverlayMode>,
+    pub quick_overlay_query: String,
+    pub last_non_internal_url: String,
+    pub last_non_internal_title: String,
     pub open_bookmark_folder: Option<usize>,
     pub omnibox_text: String,
     pub omnibox_focused: bool,
@@ -215,6 +263,39 @@ impl AeroBrowser {
             show_shields_flyout: false,
             show_main_menu: false,
             show_more_tools_submenu: false,
+            active_submenu: MenuSubmenuKind::None,
+            show_bookmarks_bar: true,
+            sidebar_mode: SidebarMode::Off,
+            zoom_pct: 100,
+            active_profile: "Default".to_owned(),
+            vertical_tabs: false,
+            window_title_override: String::new(),
+            bookmark_dialog_open: false,
+            bookmark_dialog_title: String::new(),
+            bookmark_dialog_url: String::new(),
+            bookmark_dialog_folder_idx: None,
+            bookmark_dialog_input_focused: false,
+            bookmark_context_menu: None,
+            bookmark_clipboard: None,
+            show_all_bookmarks_btn: true,
+            history_entries: Vec::new(),
+            saved_passwords: vec![
+                ("github.com".to_owned(), "firoze-hossain".to_owned(), "••••••••••••".to_owned()),
+                ("novaos.org".to_owned(), "admin@novaos.org".to_owned(), "••••••••••".to_owned()),
+            ],
+            extensions_list: vec![
+                ("Aero Shields Ad & Tracker Blocker".to_owned(), "Built-in Rust content & script blocker".to_owned(), true),
+                ("Vortex Media Downloader Bridge".to_owned(), "Detects live video streams & quality options".to_owned(), true),
+                ("Firefox-Style Reader View".to_owned(), "Clean distraction-free article extraction".to_owned(), true),
+            ],
+            saved_files: Vec::new(),
+            find_bar_open: false,
+            find_query: String::new(),
+            find_match_idx: 0,
+            quick_overlay: None,
+            quick_overlay_query: String::new(),
+            last_non_internal_url: "https://www.youtube.com".to_owned(),
+            last_non_internal_title: "YouTube".to_owned(),
             open_bookmark_folder: None,
             omnibox_text: omnibox_text.clone(),
             omnibox_focused: false,
@@ -305,7 +386,278 @@ impl AeroBrowser {
                 self.cached_dom = None;
                 self.cached_vp_pixels = None;
             }
+        } else if active_url.starts_with("about:bookmarks")
+            || active_url.starts_with("about:history")
+            || active_url.starts_with("about:downloads")
+            || active_url.starts_with("about:passwords")
+            || active_url.starts_with("about:extensions")
+            || active_url.starts_with("about:wallet")
+            || active_url.starts_with("about:ai")
+            || active_url.starts_with("about:clear-data")
+            || active_url.starts_with("about:print")
+            || active_url.starts_with("about:apps")
+            || active_url.starts_with("about:performance")
+            || active_url.starts_with("about:task-manager")
+            || active_url.starts_with("about:sync")
+            || active_url.starts_with("about:help")
+        {
+            let (title, html) = self.build_dynamic_about_page(&active_url);
+            let tab = self.tab_mgr.active_tab_mut();
+            tab.title = title;
+            tab.html_source = html;
+            self.cached_dom = None;
+            self.cached_vp_pixels = None;
         }
+    }
+
+    pub fn chrome_height(&self) -> usize {
+        (TAB_STRIP_HEIGHT + NAVBAR_HEIGHT + if self.show_bookmarks_bar { BOOKMARKS_HEIGHT } else { 0 }) as usize
+    }
+
+    pub fn active_profile_badge(&self) -> Option<String> {
+        let t = self.tab_mgr.active_tab();
+        if t.is_tor {
+            Some("Tor".to_owned())
+        } else if t.is_private {
+            Some("Private".to_owned())
+        } else if self.active_profile != "Default" {
+            Some(self.active_profile.clone())
+        } else {
+            None
+        }
+    }
+
+    fn build_dynamic_about_page(&self, url: &str) -> (String, String) {
+        if url.starts_with("about:bookmarks") {
+            let mut body = String::from(
+                "<div style=\"margin-bottom:16px;\">\
+                 <a href=\"about:bookmarks?add_current=1\" class=\"btn\">+ Bookmark Last Page</a>\
+                 <a href=\"about:bookmarks?new_folder=1\" class=\"btn btn-muted\">+ New Folder</a>\
+                 </div>",
+            );
+            for (i, item) in self.bookmarks.items.iter().enumerate() {
+                match item {
+                    BookmarkItem::Link { title, url: u, .. } => {
+                        body.push_str(&format!(
+                            "<div class=\"card\"><div><div class=\"card-title\"><a href=\"{}\">{}</a></div>\
+                             <div class=\"card-meta\">{}</div></div>\
+                             <div><a href=\"{}\" class=\"btn\">Open</a>\
+                             <a href=\"about:bookmarks?remove={}\" class=\"btn btn-danger\">Delete</a></div></div>",
+                            u, title, u, u, u
+                        ));
+                    }
+                    BookmarkItem::Folder { title, children } => {
+                        if title == "All Bookmarks" {
+                            continue;
+                        }
+                        body.push_str(&format!(
+                            "<div style=\"margin:16px 0 8px 0; font-size:15px; font-weight:bold; color:#93c5fd;\">Folder: {} ({}) <a href=\"about:bookmarks?rm_folder={}\" style=\"font-size:11px; color:#f87171; margin-left:8px;\">[Delete folder]</a></div>",
+                            title, children.len(), i
+                        ));
+                        for (ci, c) in children.iter().enumerate() {
+                            if let Some(cu) = c.url() {
+                                body.push_str(&format!(
+                                    "<div class=\"card\"><div><div class=\"card-title\"><a href=\"{}\">{}</a></div>\
+                                     <div class=\"card-meta\">{}</div></div>\
+                                     <div><a href=\"{}\" class=\"btn\">Open</a>\
+                                     <a href=\"about:bookmarks?rm_item={}:{}\" class=\"btn btn-danger\">Delete</a></div></div>",
+                                    cu, c.title(), cu, cu, i, ci
+                                ));
+                            } else {
+                                body.push_str(&format!(
+                                    "<div class=\"card\"><div><div class=\"card-title\">Folder: {}</div></div></div>",
+                                    c.title()
+                                ));
+                            }
+                        }
+                    }
+                }
+            }
+            return (
+                "Bookmarks - Aero".to_owned(),
+                Tab::build_aero_shell_page(
+                    "Bookmarks Manager",
+                    &format!("{} top-level entries • Persisted automatically", self.bookmarks.items.len()),
+                    &body,
+                ),
+            );
+        }
+
+        if url.starts_with("about:history") {
+            let mut body = String::from(
+                "<div style=\"margin-bottom:16px;\"><a href=\"about:history?clear=1\" class=\"btn btn-danger\">Clear History</a></div>",
+            );
+            if self.history_entries.is_empty() {
+                body.push_str("<div class=\"card\"><div class=\"card-title\">No browsing history recorded yet in this session.</div></div>");
+            } else {
+                for (i, (t, u)) in self.history_entries.iter().enumerate() {
+                    body.push_str(&format!(
+                        "<div class=\"card\"><div><div class=\"card-title\"><a href=\"{}\">{}</a></div>\
+                         <div class=\"card-meta\">{}</div></div>\
+                         <div><a href=\"{}\" class=\"btn\">Visit</a>\
+                         <a href=\"about:history?rm={}\" class=\"btn btn-danger\">Remove</a></div></div>",
+                        u, t, u, u, i
+                    ));
+                }
+            }
+            return (
+                "History - Aero".to_owned(),
+                Tab::build_aero_shell_page("Browsing History", &format!("{} visited pages", self.history_entries.len()), &body),
+            );
+        }
+
+        if url.starts_with("about:downloads") {
+            let mut body = String::from(
+                "<div style=\"margin-bottom:16px;\"><a href=\"about:downloads?clear=1\" class=\"btn btn-muted\">Clear Download List</a></div>",
+            );
+            if self.saved_files.is_empty() && self.vortex.status_text.is_none() {
+                body.push_str("<div class=\"card\"><div class=\"card-title\">No downloads yet. Use Save Page As (Ctrl+S), Print, or Vortex Download.</div></div>");
+            } else {
+                for (fname, src) in &self.saved_files {
+                    body.push_str(&format!(
+                        "<div class=\"card\"><div><div class=\"card-title\">{}</div><div class=\"card-meta\">Saved from {}</div></div><span class=\"btn\">Saved</span></div>",
+                        fname, src
+                    ));
+                }
+                if let Some(ref st) = self.vortex.status_text {
+                    body.push_str(&format!(
+                        "<div class=\"card\"><div><div class=\"card-title\">Vortex Download</div><div class=\"card-meta\">{}</div></div><span class=\"btn\">Vortex</span></div>",
+                        st
+                    ));
+                }
+            }
+            return ("Downloads - Aero".to_owned(), Tab::build_aero_shell_page("Downloads", "Saved files & Vortex media queue", &body));
+        }
+
+        if url.starts_with("about:passwords") {
+            let mut body = String::from(
+                "<div style=\"margin-bottom:16px;\"><a href=\"about:passwords?add=1\" class=\"btn\">+ Save Sample Credential</a></div>",
+            );
+            for (i, (site, user, pass)) in self.saved_passwords.iter().enumerate() {
+                body.push_str(&format!(
+                    "<div class=\"card\"><div><div class=\"card-title\">{}</div><div class=\"card-meta\">Username: {} • Password: {}</div></div>\
+                     <div><a href=\"about:passwords?rm={}\" class=\"btn btn-danger\">Remove</a></div></div>",
+                    site, user, pass, i
+                ));
+            }
+            return ("Passwords & Autofill - Aero".to_owned(), Tab::build_aero_shell_page("Passwords and Autofill", "Saved site credentials", &body));
+        }
+
+        if url.starts_with("about:extensions") {
+            let mut body = String::new();
+            for (i, (name, desc, enabled)) in self.extensions_list.iter().enumerate() {
+                let (cls, lbl) = if *enabled { ("btn", "Enabled") } else { ("btn btn-muted", "Disabled") };
+                body.push_str(&format!(
+                    "<div class=\"card\"><div><div class=\"card-title\">{}</div><div class=\"card-meta\">{}</div></div>\
+                     <a href=\"about:extensions?toggle={}\" class=\"{}\">{}</a></div>",
+                    name, desc, i, cls, lbl
+                ));
+            }
+            return ("Extensions - Aero".to_owned(), Tab::build_aero_shell_page("Extensions", "Manage built-in browser modules", &body));
+        }
+
+        if url.starts_with("about:wallet") {
+            let body = "<div class=\"card\"><div><div class=\"card-title\">Aero Local Vault (Mainnet / Testnet)</div><div class=\"card-meta\">Network: Ethereum • Solana • Base | Status: Ready (Non-custodial)</div></div><span class=\"btn\">Connected</span></div>\
+                        <div class=\"card\"><div><div class=\"card-title\">Quick Actions</div><div class=\"card-meta\">Hardware ledger, dApp permissions, and Web3 RPC</div></div><a href=\"about:shields\" class=\"btn btn-muted\">Security</a></div>";
+            return ("Aero Wallet".to_owned(), Tab::build_aero_shell_page("Aero Wallet", "Non-custodial multi-chain Web3 status", body));
+        }
+
+        if url.starts_with("about:ai") {
+            let q = url.split("q=").nth(1).unwrap_or("").replace('+', " ");
+            let mut body = format!(
+                "<div class=\"card\"><div><div class=\"card-title\">Ask Leo AI</div><div class=\"card-meta\">Active Page: {}</div></div>\
+                 <div><a href=\"about:ai?q=rust+programming\" class=\"btn\">Rust Summary</a>\
+                 <a href=\"about:ai?q=quantum+computing\" class=\"btn btn-muted\">Quantum Info</a></div></div>",
+                self.last_non_internal_url
+            );
+            if !q.is_empty() {
+                let answer = format!(
+                    "Live Leo AI Brief for \"{}\": Synthesized web & DuckDuckGo knowledge ready. Open full web search below for sources.",
+                    q
+                );
+                body.push_str(&format!(
+                    "<div class=\"card\"><div><div class=\"card-title\">{}</div><div class=\"card-meta\"><a href=\"https://search.brave.com/search?q={}\">Verify sources on Brave Search</a></div></div></div>",
+                    answer, q.replace(' ', "+")
+                ));
+            }
+            return ("Leo AI - Aero".to_owned(), Tab::build_aero_shell_page("Leo AI", "Local + Live Web Assistant", &body));
+        }
+
+        if url.starts_with("about:clear-data") {
+            let body = format!(
+                "<div class=\"card\"><div><div class=\"card-title\">Browsing History ({} entries)</div><div class=\"card-meta\">Visited URLs and titles</div></div></div>\
+                 <div class=\"card\"><div><div class=\"card-title\">YouTube Search History ({} entries)</div><div class=\"card-meta\">Recent queries</div></div></div>\
+                 <div class=\"card\"><div><div class=\"card-title\">Downloads & Saved Files ({} entries)</div><div class=\"card-meta\">Local download records</div></div></div>\
+                 <div style=\"margin-top:16px;\"><a href=\"about:clear-data?confirm=1\" class=\"btn btn-danger\">Delete All Browsing Data Now</a></div>",
+                self.history_entries.len(),
+                self.yt_search_history.len(),
+                self.saved_files.len() + usize::from(self.vortex.status_text.is_some())
+            );
+            return ("Delete Browsing Data - Aero".to_owned(), Tab::build_aero_shell_page("Delete Browsing Data", "Wipe local history, downloads, and caches", &body));
+        }
+
+        if url.starts_with("about:print") {
+            let body = format!(
+                "<div class=\"card\"><div><div class=\"card-title\">Target Page: {}</div><div class=\"card-meta\">URL: {}</div></div>\
+                 <a href=\"about:print?save=1\" class=\"btn\">Save Printable HTML to Downloads</a></div>\
+                 <div class=\"card\"><div><div class=\"card-title\">Print Settings</div><div class=\"card-meta\">Zoom: {}% • Scale: Fit Page • Color: Full</div></div></div>",
+                self.last_non_internal_title, self.last_non_internal_url, self.zoom_pct
+            );
+            return ("Print Preview - Aero".to_owned(), Tab::build_aero_shell_page("Print...", "Print preview & HTML export", &body));
+        }
+
+        if url.starts_with("about:apps") {
+            let body = "<div class=\"card\"><div><div class=\"card-title\">YouTube</div><div class=\"card-meta\">Streaming & Media PWA</div></div><a href=\"https://www.youtube.com\" class=\"btn\">Launch</a></div>\
+                        <div class=\"card\"><div><div class=\"card-title\">GitHub</div><div class=\"card-meta\">Repositories & Code Hosting</div></div><a href=\"https://github.com\" class=\"btn\">Launch</a></div>\
+                        <div class=\"card\"><div><div class=\"card-title\">Wikipedia</div><div class=\"card-meta\">Free Encyclopedia</div></div><a href=\"https://en.wikipedia.org\" class=\"btn\">Launch</a></div>";
+            return ("Web Apps - Aero".to_owned(), Tab::build_aero_shell_page("Apps", "Installed Progressive Web Apps", body));
+        }
+
+        if url.starts_with("about:performance") {
+            let body = format!(
+                "<div class=\"card\"><div><div class=\"card-title\">Open Tabs: {} | Active Media Streams: {}</div><div class=\"card-meta\">Trackers Blocked: {} | Current Zoom: {}%</div></div><span class=\"btn\">Healthy</span></div>\
+                 <div class=\"card\"><div><div class=\"card-title\">Engine Mode</div><div class=\"card-meta\">Pure-Rust Layout + GStreamer A/V Pipeline | Vertical Tabs: {}</div></div></div>",
+                self.tab_mgr.tabs.len(),
+                self.tab_media.len(),
+                self.shields.stats.trackers_blocked,
+                self.zoom_pct,
+                if self.vertical_tabs { "On" } else { "Off" }
+            );
+            return ("Performance - Aero".to_owned(), Tab::build_aero_shell_page("Performance", "Real-time browser resource diagnostics", &body));
+        }
+
+        if url.starts_with("about:task-manager") {
+            let mut body = String::new();
+            for (idx, t) in self.tab_mgr.tabs.iter().enumerate() {
+                let status = if t.has_playing_audio { "Playing Audio/Video" } else if t.is_private { "Private Tab" } else { "Active" };
+                let kill_btn = if self.tab_mgr.tabs.len() > 1 {
+                    format!("<a href=\"about:task-manager?kill={}\" class=\"btn btn-danger\">End Task</a>", idx)
+                } else {
+                    String::new()
+                };
+                body.push_str(&format!(
+                    "<div class=\"card\"><div><div class=\"card-title\">Tab #{}: {}</div><div class=\"card-meta\">{} • {}</div></div><div>{}</div></div>",
+                    t.id, t.title, t.url, status, kill_btn
+                ));
+            }
+            return ("Task Manager - Aero".to_owned(), Tab::build_aero_shell_page("Task Manager", &format!("{} running tab processes", self.tab_mgr.tabs.len()), &body));
+        }
+
+        if url.starts_with("about:sync") {
+            let body = format!(
+                "<div class=\"card\"><div><div class=\"card-title\">Profile: {}</div><div class=\"card-meta\">Bookmarks: {} | History: {} | Tabs: {}</div></div><span class=\"btn\">Synced Locally</span></div>",
+                self.active_profile, self.bookmarks.items.len(), self.history_entries.len(), self.tab_mgr.tabs.len()
+            );
+            return ("Aero Sync".to_owned(), Tab::build_aero_shell_page("Sync", "Local profile & bookmark synchronization", &body));
+        }
+
+        if url.starts_with("about:help") {
+            let body = "<div class=\"card\"><div><div class=\"card-title\">Keyboard Shortcuts</div><div class=\"card-meta\">Ctrl+T New Tab • Ctrl+W Close Tab • Ctrl+D Bookmark • Ctrl+F Find • Ctrl+H History • Ctrl+J Downloads • Ctrl+Shift+B Bookmarks Bar • Ctrl+Space Quick Commands</div></div></div>\
+                        <div class=\"card\"><div><div class=\"card-title\">Aero Browser v0.1</div><div class=\"card-meta\">Pure-Rust DOM/CSS/JS Engine + GStreamer Live Media</div></div><a href=\"about:version\" class=\"btn\">Version Info</a></div>";
+            return ("Help - Aero".to_owned(), Tab::build_aero_shell_page("Help", "Shortcuts & Aero Browser Documentation", body));
+        }
+
+        ("Aero Browser".to_owned(), Tab::build_aero_shell_page("Aero Browser", url, "<p>Ready.</p>"))
     }
 
     pub fn sync_live_playback_controls(&mut self) {
@@ -670,12 +1022,14 @@ impl AeroBrowser {
 
     /// Calculates the layout geometry for the webpage viewport and DevTools panel based on dock side.
     pub fn layout_geometry(&self, width: usize, height: usize) -> LayoutGeometry {
-        let chrome_h = TOTAL_CHROME_HEIGHT as usize;
+        let chrome_h = self.chrome_height();
+        let sb_w = if self.sidebar_mode == SidebarMode::On { 44 } else { 0 };
+        let avail_w = width.saturating_sub(sb_w);
         if !self.devtools.is_open {
             return LayoutGeometry {
-                vp_x: 0,
+                vp_x: sb_w,
                 vp_y: chrome_h,
-                vp_w: width,
+                vp_w: avail_w,
                 vp_h: height.saturating_sub(chrome_h),
                 dt_x: 0,
                 dt_y: 0,
@@ -691,24 +1045,24 @@ impl AeroBrowser {
                 let vp_h = height.saturating_sub(chrome_h + dt_h as usize);
                 let dt_y = (height as i32) - dt_h;
                 LayoutGeometry {
-                    vp_x: 0,
+                    vp_x: sb_w,
                     vp_y: chrome_h,
-                    vp_w: width,
+                    vp_w: avail_w,
                     vp_h,
-                    dt_x: 0,
+                    dt_x: sb_w as i32,
                     dt_y,
-                    dt_w: width as i32,
+                    dt_w: avail_w as i32,
                     dt_h,
                 }
             }
             DockSide::Right => {
-                let max_w = (width.saturating_sub(180) as i32).max(260);
+                let max_w = (avail_w.saturating_sub(180) as i32).max(260);
                 let dt_w = self.devtools.panel_width.clamp(260, max_w);
-                let vp_w = width.saturating_sub(dt_w as usize);
+                let vp_w = avail_w.saturating_sub(dt_w as usize);
                 let dt_x = (width as i32) - dt_w;
                 let dt_h = (height.saturating_sub(chrome_h)) as i32;
                 LayoutGeometry {
-                    vp_x: 0,
+                    vp_x: sb_w,
                     vp_y: chrome_h,
                     vp_w,
                     vp_h: height.saturating_sub(chrome_h),
@@ -719,16 +1073,16 @@ impl AeroBrowser {
                 }
             }
             DockSide::Left => {
-                let max_w = (width.saturating_sub(180) as i32).max(260);
+                let max_w = (avail_w.saturating_sub(180) as i32).max(260);
                 let dt_w = self.devtools.panel_width.clamp(260, max_w);
-                let vp_w = width.saturating_sub(dt_w as usize);
+                let vp_w = avail_w.saturating_sub(dt_w as usize);
                 let dt_h = (height.saturating_sub(chrome_h)) as i32;
                 LayoutGeometry {
-                    vp_x: dt_w as usize,
+                    vp_x: sb_w + dt_w as usize,
                     vp_y: chrome_h,
                     vp_w,
                     vp_h: height.saturating_sub(chrome_h),
-                    dt_x: 0,
+                    dt_x: sb_w as i32,
                     dt_y: chrome_h as i32,
                     dt_w,
                     dt_h,
@@ -740,9 +1094,9 @@ impl AeroBrowser {
                 let dt_x = self.devtools.undocked_x.clamp(20, (width as i32 - dt_w - 20).max(20));
                 let dt_y = self.devtools.undocked_y.clamp(chrome_h as i32 + 10, (height as i32 - dt_h - 20).max(chrome_h as i32 + 10));
                 LayoutGeometry {
-                    vp_x: 0,
+                    vp_x: sb_w,
                     vp_y: chrome_h,
-                    vp_w: width,
+                    vp_w: avail_w,
                     vp_h: height.saturating_sub(chrome_h),
                     dt_x,
                     dt_y,
@@ -890,8 +1244,165 @@ impl AeroBrowser {
         self.tab_mgr.active_tab_mut()
     }
 
-    /// Navigates the current active tab to a new URL.
+    pub fn new_private_tab(&mut self, is_tor: bool) {
+        self.save_active_media_session();
+        let idx = self.tab_mgr.add_tab("about:newtab", &self.shields.stats);
+        self.tab_mgr.tabs[idx].is_private = true;
+        self.tab_mgr.tabs[idx].is_tor = is_tor;
+        self.tab_mgr.tabs[idx].title = if is_tor { "Private (Tor)".to_owned() } else { "Private Tab".to_owned() };
+        self.restore_active_media_session();
+        self.sync_tab_audio_indicators();
+        self.omnibox_text = self.tab_mgr.active_tab().url.clone();
+        self.omnibox_cursor = self.omnibox_text.chars().count();
+        self.omnibox_select_all = false;
+        self.cached_dom = None;
+        self.cached_vp_pixels = None;
+        self.omnibox_focused = false;
+        self.page_input_focused = false;
+    }
+
+    pub fn open_bookmark_dialog(&mut self) {
+        let cur_url = self.active_tab().url.clone();
+        let cur_title = self.active_tab().title.clone();
+        if let Some((saved_title, fidx)) = self.bookmarks.find_bookmark_location(&cur_url) {
+            self.bookmark_dialog_title = saved_title;
+            self.bookmark_dialog_folder_idx = fidx;
+        } else {
+            self.bookmark_dialog_title = if cur_title.is_empty() { cur_url.clone() } else { cur_title };
+            self.bookmark_dialog_folder_idx = None;
+        }
+        self.bookmark_dialog_url = cur_url;
+        self.bookmark_dialog_open = true;
+        self.bookmark_dialog_input_focused = true;
+        self.show_main_menu = false;
+        self.active_submenu = MenuSubmenuKind::None;
+        self.show_more_tools_submenu = false;
+        self.open_bookmark_folder = None;
+    }
+
+    pub fn save_active_page_to_downloads(&mut self) -> String {
+        let title = self.active_tab().title.clone();
+        let url = self.active_tab().url.clone();
+        let html = self.active_tab().html_source.clone();
+        let slug: String = title
+            .chars()
+            .map(|c| if c.is_ascii_alphanumeric() { c } else { '_' })
+            .take(36)
+            .collect();
+        let fname = format!("{}.html", if slug.is_empty() { "aero_page" } else { &slug });
+        #[cfg(feature = "std")]
+        if !cfg!(test) {
+            if let Some(home) = std::env::var_os("HOME") {
+                let dir = std::path::PathBuf::from(home).join("Downloads");
+                let _ = std::fs::create_dir_all(&dir);
+                let _ = std::fs::write(dir.join(&fname), html);
+            }
+        }
+        self.saved_files.insert(0, (fname.clone(), url));
+        fname
+    }
+
+    pub fn find_match_count(&self) -> usize {
+        let q = self.find_query.trim().to_ascii_lowercase();
+        if q.is_empty() {
+            return 0;
+        }
+        self.active_tab().html_source.to_ascii_lowercase().matches(&q).count()
+    }
+
+    /// Navigates the current active tab to a new URL (handling dynamic `about:*` actions & history).
     pub fn navigate(&mut self, url: &str) {
+        // Handle dynamic interactive action URLs cleanly before navigation
+        if url.starts_with("about:bookmarks?") {
+            if let Some(rm) = url.split("remove=").nth(1) {
+                self.bookmarks.remove_bookmark_url(rm);
+            } else if let Some(pair) = url.split("rm_item=").nth(1) {
+                let mut parts = pair.split(':');
+                if let (Some(fi), Some(ci)) = (parts.next().and_then(|s| s.parse().ok()), parts.next().and_then(|s| s.parse().ok())) {
+                    self.bookmarks.remove_item_at(Some(fi), ci);
+                }
+            } else if let Some(fi) = url.split("rm_folder=").nth(1).and_then(|s| s.parse::<usize>().ok()) {
+                self.bookmarks.remove_item_at(None, fi);
+            } else if url.contains("add_current=1") {
+                let t = self.last_non_internal_title.clone();
+                let u = self.last_non_internal_url.clone();
+                self.bookmarks.add_bookmark(&t, &u, None);
+            } else if url.contains("new_folder=1") {
+                let n = self.bookmarks.folder_names().len() + 1;
+                self.bookmarks.add_folder(&format!("Folder {}", n));
+            }
+            self.tab_mgr.active_tab_mut().url = "about:bookmarks".to_owned();
+            self.omnibox_text = "about:bookmarks".to_owned();
+            self.refresh_current_page();
+            return;
+        }
+        if url.starts_with("about:history?") {
+            if url.contains("clear=1") {
+                self.history_entries.clear();
+            } else if let Some(idx) = url.split("rm=").nth(1).and_then(|s| s.parse::<usize>().ok()) {
+                if idx < self.history_entries.len() {
+                    self.history_entries.remove(idx);
+                }
+            }
+            self.tab_mgr.active_tab_mut().url = "about:history".to_owned();
+            self.omnibox_text = "about:history".to_owned();
+            self.refresh_current_page();
+            return;
+        }
+        if url == "about:downloads?clear=1" {
+            self.saved_files.clear();
+            self.vortex.status_text = None;
+            self.tab_mgr.active_tab_mut().url = "about:downloads".to_owned();
+            self.omnibox_text = "about:downloads".to_owned();
+            self.refresh_current_page();
+            return;
+        }
+        if url.starts_with("about:passwords?") {
+            if url.contains("add=1") {
+                let host = Url::parse(&self.last_non_internal_url).map(|u| u.host).unwrap_or_else(|| "example.com".to_owned());
+                self.saved_passwords.push((host, "user@aero.dev".to_owned(), "••••••••••••".to_owned()));
+            } else if let Some(idx) = url.split("rm=").nth(1).and_then(|s| s.parse::<usize>().ok()) {
+                if idx < self.saved_passwords.len() {
+                    self.saved_passwords.remove(idx);
+                }
+            }
+            self.tab_mgr.active_tab_mut().url = "about:passwords".to_owned();
+            self.omnibox_text = "about:passwords".to_owned();
+            self.refresh_current_page();
+            return;
+        }
+        if let Some(idx) = url.strip_prefix("about:extensions?toggle=").and_then(|s| s.parse::<usize>().ok()) {
+            if let Some(ext) = self.extensions_list.get_mut(idx) {
+                ext.2 = !ext.2;
+            }
+            self.tab_mgr.active_tab_mut().url = "about:extensions".to_owned();
+            self.omnibox_text = "about:extensions".to_owned();
+            self.refresh_current_page();
+            return;
+        }
+        if url == "about:clear-data?confirm=1" {
+            self.history_entries.clear();
+            self.yt_search_history.clear();
+            self.saved_files.clear();
+            self.vortex.status_text = None;
+            self.tab_mgr.active_tab_mut().url = "about:clear-data".to_owned();
+            self.omnibox_text = "about:clear-data".to_owned();
+            self.refresh_current_page();
+            return;
+        }
+        if url == "about:print?save=1" {
+            self.save_active_page_to_downloads();
+            self.navigate("about:downloads");
+            return;
+        }
+        if let Some(idx) = url.strip_prefix("about:task-manager?kill=").and_then(|s| s.parse::<usize>().ok()) {
+            self.close_tab_at(idx);
+            self.tab_mgr.active_tab_mut().url = "about:task-manager".to_owned();
+            self.omnibox_text = "about:task-manager".to_owned();
+            self.refresh_current_page();
+            return;
+        }
+
         let domain = Url::parse(url).map(|u| u.host).unwrap_or_default();
         let action = self.shields.evaluate_url(url, &domain);
         let target_url = match action {
@@ -903,8 +1414,19 @@ impl AeroBrowser {
         };
 
         let active_id = self.tab_mgr.active_tab().id;
+        let is_priv = self.tab_mgr.active_tab().is_private || self.tab_mgr.active_tab().is_tor;
         self.tab_mgr.navigate_active(&target_url, &self.shields.stats);
+        let new_title = self.tab_mgr.active_tab().title.clone();
         self.omnibox_text = self.tab_mgr.active_tab().url.clone();
+        if !target_url.starts_with("about:") {
+            self.last_non_internal_url = target_url.clone();
+            self.last_non_internal_title = new_title.clone();
+            if !is_priv {
+                self.history_entries.retain(|(_, u)| u != &target_url);
+                self.history_entries.insert(0, (new_title, target_url.clone()));
+                self.history_entries.truncate(50);
+            }
+        }
         self.cached_dom = None;
         self.quality_menu_open = false;
         if target_url.contains("watch?v=") || target_url.contains("/watch") {
@@ -1015,27 +1537,91 @@ impl AeroBrowser {
         if y <= m || y >= h - m {
             return AeroCursor::ResizeNS;
         }
-        match hit_test_chrome(x, y, width, &self.tab_mgr, &self.bookmarks) {
+
+        // Active modal/menu popovers get pointer/text cursor cleanly
+        if self.bookmark_dialog_open {
+            let right_actions_w = 270;
+            let omni_w = (w - 112 - right_actions_w).max(220);
+            let star_x = 112 + omni_w - 20;
+            let dlg_x = (star_x - 340 + 30).clamp(12, w - 352);
+            let dlg_y = TAB_STRIP_HEIGHT + NAVBAR_HEIGHT + 2;
+            if x >= dlg_x && x < dlg_x + 340 && y >= dlg_y && y < dlg_y + 196 {
+                if x >= dlg_x + 76 && y >= dlg_y + 42 && y <= dlg_y + 70 {
+                    return AeroCursor::Text;
+                }
+                return AeroCursor::Pointer;
+            }
+        }
+        if self.bookmark_context_menu.is_some()
+            || self.show_main_menu
+            || self.open_bookmark_folder.is_some()
+            || self.show_shields_flyout
+            || self.quick_overlay.is_some()
+        {
+            return AeroCursor::Pointer;
+        }
+
+        match hit_test_chrome_with_opts(x, y, width, &self.tab_mgr, &self.bookmarks, self.show_bookmarks_bar) {
             ChromeClickTarget::OmniboxFocus => return AeroCursor::Text,
+            ChromeClickTarget::BookmarkStar => return AeroCursor::Pointer,
             ChromeClickTarget::None | ChromeClickTarget::WindowDrag => {}
             _ => return AeroCursor::Pointer,
         }
-        if y >= TOTAL_CHROME_HEIGHT {
-            let vy = y - TOTAL_CHROME_HEIGHT;
+
+        let chrome_h = self.chrome_height() as i32;
+        if self.sidebar_mode == SidebarMode::On && x >= 0 && x < 44 && y >= chrome_h {
+            return AeroCursor::Pointer;
+        }
+
+        if y >= chrome_h {
+            let vy = y - chrome_h;
+            let geo = self.layout_geometry(width, height);
+            let vp_w = geo.vp_w as i32;
             let active_url = self.active_tab().url.as_str();
             if active_url.contains("youtube.com") || active_url.contains("youtube") {
-                if vy <= 56 && x >= 240 && x <= 740 {
-                    return AeroCursor::Text;
-                }
-                if vy <= 56 && x > 740 && x <= 820 {
+                if self.video_fullscreen && (active_url.contains("watch?v=") || active_url.contains("/watch")) {
                     return AeroCursor::Pointer;
                 }
-                if vy > 56 {
-                    return AeroCursor::Pointer;
+                let sc_x = ((vp_w - 540).max(400) / 2).min(240.max((vp_w - 540) / 2));
+                if vy <= 52 {
+                    if x >= 10 && x <= sc_x.min(220) {
+                        // Hamburger toggle & YouTube Logo -> hand cursor!
+                        return AeroCursor::Pointer;
+                    }
+                    if x > sc_x.min(220) && x <= sc_x + 434 {
+                        return AeroCursor::Text;
+                    }
+                    if x > sc_x + 434 && x <= sc_x + 548 {
+                        return AeroCursor::Pointer;
+                    }
+                    if x >= (vp_w - 140).max(800) {
+                        return AeroCursor::Pointer;
+                    }
+                    return AeroCursor::Default;
                 }
-            } else if let Some(ref dl) = self.cached_display_list {
+                if active_url.contains("watch?v=") || active_url.contains("/watch") {
+                    let scroll_i = self.active_tab().scroll_y as i32;
+                    let pw = (vp_w - 410).max(320);
+                    let stage_y = 69 - scroll_i;
+                    let ctrl_y = stage_y + 410 + 6;
+                    // Stage + Scrubber + Control bar + Action pills + Desc box
+                    if x >= 24 && x <= 24 + pw && vy >= stage_y && vy <= ctrl_y + 180 {
+                        return AeroCursor::Pointer;
+                    }
+                    // Up Next column
+                    if x > 24 + pw + 12 && vy >= 80 {
+                        return AeroCursor::Pointer;
+                    }
+                } else {
+                    // Home / Search / Clean: sidebar & content cards/chips
+                    if x <= 200 && vy >= 53 {
+                        return AeroCursor::Pointer;
+                    }
+                }
+            }
+            if let Some(ref dl) = self.cached_display_list {
                 let y_doc = vy as f32 + self.active_tab().scroll_y;
-                if let Some(action) = dl.hit_test_action(x as f32, y_doc) {
+                if let Some(action) = dl.hit_test_action((x - geo.vp_x as i32).max(0) as f32, y_doc) {
                     return match action {
                         HitAction::Link(_) | HitAction::SubmitButton { .. } => AeroCursor::Pointer,
                         HitAction::Input { .. } => AeroCursor::Text,
@@ -1048,7 +1634,7 @@ impl AeroBrowser {
 
     /// Updates hover state for chrome buttons (window controls, etc.).
     pub fn handle_hover(&mut self, x: i32, y: i32, width: usize, _height: usize) -> bool {
-        let target = hit_test_chrome(x, y, width, &self.tab_mgr, &self.bookmarks);
+        let target = hit_test_chrome_with_opts(x, y, width, &self.tab_mgr, &self.bookmarks, self.show_bookmarks_bar);
         let mapped = match target {
             ChromeClickTarget::WindowMinimize
             | ChromeClickTarget::WindowMaximize
@@ -1063,13 +1649,421 @@ impl AeroBrowser {
         }
     }
 
+    /// Handles right mouse button clicks (e.g. Brave-style Bookmarks Bar link/folder context menu).
+    pub fn handle_right_click(&mut self, x: i32, y: i32, width: usize, _height: usize) -> bool {
+        self.show_main_menu = false;
+        self.show_more_tools_submenu = false;
+        self.active_submenu = MenuSubmenuKind::None;
+        self.open_bookmark_folder = None;
+        self.bookmark_dialog_open = false;
+
+        if self.show_bookmarks_bar {
+            let bm_y = TAB_STRIP_HEIGHT + NAVBAR_HEIGHT;
+            if y >= bm_y && y < bm_y + BOOKMARKS_HEIGHT {
+                let w = width as i32;
+                let all_bm_x = w - 118;
+                let last_idx = self.bookmarks.items.len().saturating_sub(1);
+                let mut item_idx: Option<usize> = None;
+                let mut is_folder = false;
+                let mut folder_link_count = 0usize;
+
+                if x >= all_bm_x && !self.bookmarks.items.is_empty() {
+                    item_idx = Some(last_idx);
+                    is_folder = true;
+                    folder_link_count = self.bookmarks.items[last_idx].children().map(|c| c.len()).unwrap_or(0);
+                } else {
+                    let mut bm_x = 12;
+                    for (idx, bm) in self.bookmarks.items.iter().enumerate() {
+                        if idx == last_idx {
+                            continue;
+                        }
+                        let item_w = (bm.title().len() * 8) as i32 + 28;
+                        if x >= bm_x && x < bm_x + item_w {
+                            item_idx = Some(idx);
+                            is_folder = bm.is_folder();
+                            folder_link_count = bm.children().map(|c| c.iter().filter(|k| k.url().is_some()).count()).unwrap_or(0);
+                            break;
+                        }
+                        bm_x += item_w;
+                    }
+                }
+
+                self.bookmark_context_menu = Some(BookmarkContextMenuState {
+                    x,
+                    y,
+                    item_idx,
+                    is_folder,
+                    folder_link_count,
+                });
+                return true;
+            }
+        }
+        if self.bookmark_context_menu.is_some() {
+            self.bookmark_context_menu = None;
+            return true;
+        }
+        false
+    }
+
     /// Handles mouse clicks at `(x, y)` inside the browser window.
     pub fn handle_click(&mut self, x: i32, y: i32, width: usize, height: usize) -> bool {
         let w = width as i32;
         let h = height as i32;
 
-        // 1. More Tools Submenu Click Handling (if open) - Image 5
-        if self.show_more_tools_submenu {
+        // 00. Bookmark Right-Click Context Menu Handling (Image 1 & Image 3)
+        if let Some(ctx) = self.bookmark_context_menu.clone() {
+            let menu_w = 248;
+            let item_h = 24;
+            let is_empty_bar = ctx.item_idx.is_none();
+            let menu_h = if is_empty_bar { 176 } else { 418 };
+            let mx = ctx.x.clamp(8, (w - menu_w - 8).max(8));
+            let my = ctx.y.clamp(TAB_STRIP_HEIGHT + 4, (h - menu_h - 8).max(TAB_STRIP_HEIGHT + 4));
+
+            if x >= mx && x < mx + menu_w && y >= my && y < my + menu_h {
+                let mut cy = my + 8;
+                self.bookmark_context_menu = None;
+
+                if let Some(idx) = ctx.item_idx {
+                    let target_item = self.bookmarks.items.get(idx).cloned();
+                    // Row 1: Open in new tab / Open all (N)
+                    if y >= cy && y < cy + item_h {
+                        if let Some(item) = target_item {
+                            if let Some(u) = item.url() {
+                                self.new_tab(u);
+                            } else if let Some(children) = item.children() {
+                                for c in children {
+                                    if let Some(cu) = c.url() {
+                                        self.new_tab(cu);
+                                    }
+                                }
+                            }
+                        }
+                        return true;
+                    }
+                    cy += item_h;
+                    // Row 2: Open in new window / Open all (N) in new window
+                    if y >= cy && y < cy + item_h {
+                        self.pending_window_action = Some(WindowAction::NewWindow);
+                        return true;
+                    }
+                    cy += item_h;
+                    // Row 3: Open in Private window / Open all (N) in Private window
+                    if y >= cy && y < cy + item_h {
+                        if let Some(item) = target_item {
+                            if let Some(u) = item.url() {
+                                self.new_private_tab(false);
+                                self.navigate(u);
+                            } else if let Some(children) = item.children() {
+                                for c in children {
+                                    if let Some(cu) = c.url() {
+                                        self.new_private_tab(false);
+                                        self.navigate(cu);
+                                    }
+                                }
+                            }
+                        }
+                        return true;
+                    }
+                    cy += item_h + 7;
+                    // Row 4: Edit... (Link) / Rename... (Folder)
+                    if y >= cy && y < cy + item_h {
+                        if ctx.is_folder {
+                            self.quick_overlay = Some(QuickOverlayMode::RenameFolder(idx));
+                            self.quick_overlay_query = self.bookmarks.items.get(idx).map(|b| b.title().to_owned()).unwrap_or_default();
+                        } else if let Some(BookmarkItem::Link { title, url, .. }) = target_item {
+                            self.bookmark_dialog_title = title;
+                            self.bookmark_dialog_url = url;
+                            self.bookmark_dialog_folder_idx = None;
+                            self.bookmark_dialog_open = true;
+                            self.bookmark_dialog_input_focused = true;
+                        }
+                        return true;
+                    }
+                    cy += item_h + 7;
+                    // Row 5: Cut
+                    if y >= cy && y < cy + item_h {
+                        if let Some(item) = target_item {
+                            self.bookmark_clipboard = Some(item);
+                            self.bookmarks.remove_item_at(None, idx);
+                        }
+                        return true;
+                    }
+                    cy += item_h;
+                    // Row 6: Copy
+                    if y >= cy && y < cy + item_h {
+                        if let Some(item) = target_item {
+                            self.bookmark_clipboard = Some(item);
+                        }
+                        return true;
+                    }
+                    cy += item_h;
+                    // Row 7: Paste
+                    if y >= cy && y < cy + item_h {
+                        if let Some(clip) = self.bookmark_clipboard.clone() {
+                            let dest = if ctx.is_folder { Some(idx) } else { None };
+                            self.bookmarks.insert_cloned_item(dest, clip);
+                        }
+                        return true;
+                    }
+                    cy += item_h + 7;
+                    // Row 8: Delete
+                    if y >= cy && y < cy + item_h {
+                        self.bookmarks.remove_item_at(None, idx);
+                        return true;
+                    }
+                    cy += item_h + 7;
+                } else if self.bookmark_clipboard.is_some() {
+                    if y >= cy && y < cy + item_h {
+                        if let Some(clip) = self.bookmark_clipboard.clone() {
+                            self.bookmarks.insert_cloned_item(None, clip);
+                        }
+                        return true;
+                    }
+                    cy += item_h;
+                }
+
+                // Common bottom section: Add page..., Add folder..., Open bookmarks manager, Show bookmark bar, Show all bookmarks button
+                if y >= cy && y < cy + item_h {
+                    self.open_bookmark_dialog();
+                    if ctx.is_folder {
+                        self.bookmark_dialog_folder_idx = ctx.item_idx;
+                    }
+                    return true;
+                }
+                cy += item_h;
+                if y >= cy && y < cy + item_h {
+                    let n = self.bookmarks.folder_names().len() + 1;
+                    let fidx = self.bookmarks.add_folder(&format!("Folder {}", n));
+                    self.quick_overlay = Some(QuickOverlayMode::RenameFolder(fidx));
+                    self.quick_overlay_query = format!("Folder {}", n);
+                    return true;
+                }
+                cy += item_h + 7;
+                if y >= cy && y < cy + item_h {
+                    self.navigate("about:bookmarks");
+                    return true;
+                }
+                cy += item_h;
+                if y >= cy && y < cy + item_h {
+                    self.show_bookmarks_bar = !self.show_bookmarks_bar;
+                    return true;
+                }
+                cy += item_h;
+                if y >= cy && y < cy + item_h {
+                    self.show_all_bookmarks_btn = !self.show_all_bookmarks_btn;
+                    return true;
+                }
+                return true;
+            } else {
+                self.bookmark_context_menu = None;
+            }
+        }
+
+        // 0A. Bookmark Star Dialog Click Handling (if open)
+        if self.bookmark_dialog_open {
+            let dlg_w = 340;
+            let dlg_h = 196;
+            let right_actions_w = 270;
+            let omni_w = (w - 112 - right_actions_w).max(220);
+            let star_x = 112 + omni_w - 20;
+            let dlg_x = (star_x - dlg_w + 30).clamp(12, w - dlg_w - 12);
+            let dlg_y = TAB_STRIP_HEIGHT + NAVBAR_HEIGHT + 2;
+
+            if x >= dlg_x && x < dlg_x + dlg_w && y >= dlg_y && y < dlg_y + dlg_h {
+                if y >= dlg_y + 40 && y <= dlg_y + 72 && x >= dlg_x + 76 {
+                    self.bookmark_dialog_input_focused = true;
+                    return true;
+                }
+                if y >= dlg_y + 82 && y <= dlg_y + 114 && x >= dlg_x + 76 {
+                    // Cycle target folder: Bookmarks Bar (None) -> folder 0..N
+                    let folder_count = self.bookmarks.folder_names().len();
+                    self.bookmark_dialog_folder_idx = match self.bookmark_dialog_folder_idx {
+                        None if folder_count > 0 => Some(0),
+                        Some(i) if i + 1 < folder_count => Some(i + 1),
+                        _ => None,
+                    };
+                    self.bookmark_dialog_input_focused = false;
+                    return true;
+                }
+                if y >= dlg_y + 142 && y <= dlg_y + 178 {
+                    if x >= dlg_x + 16 && x < dlg_x + 100 {
+                        // More... -> Bookmarks Manager
+                        self.bookmark_dialog_open = false;
+                        self.navigate("about:bookmarks");
+                        return true;
+                    } else if x >= dlg_x + 164 && x < dlg_x + 246 {
+                        // Remove
+                        let url = self.bookmark_dialog_url.clone();
+                        self.bookmarks.remove_bookmark_url(&url);
+                        self.bookmark_dialog_open = false;
+                        return true;
+                    } else if x >= dlg_x + 250 {
+                        // Done
+                        let url = self.bookmark_dialog_url.clone();
+                        let title = self.bookmark_dialog_title.clone();
+                        let fidx = self.bookmark_dialog_folder_idx;
+                        self.bookmarks.update_bookmark(&url, &title, fidx);
+                        self.bookmark_dialog_open = false;
+                        return true;
+                    }
+                }
+                return true;
+            } else {
+                self.bookmark_dialog_open = false;
+                self.bookmark_dialog_input_focused = false;
+            }
+        }
+
+        // 0B. Quick Overlay (Tab Search / Quick Commands / Name Window)
+        if let Some(mode) = self.quick_overlay {
+            let ov_w = 460;
+            let ov_x = (w - ov_w) / 2;
+            let ov_y = TOTAL_CHROME_HEIGHT + 24;
+            let ov_h = 310;
+            if x >= ov_x && x < ov_x + ov_w && y >= ov_y && y < ov_y + ov_h {
+                let row_y = y - (ov_y + 74);
+                if row_y >= 0 {
+                    let row_idx = (row_y / 32) as usize;
+                    match mode {
+                        QuickOverlayMode::TabSearch => {
+                            if row_idx < self.tab_mgr.tabs.len() {
+                                self.switch_to_tab(row_idx);
+                                self.quick_overlay = None;
+                                return true;
+                            }
+                        }
+                        QuickOverlayMode::QuickCommands => {
+                            let cmds = [
+                                "about:bookmarks",
+                                "about:history",
+                                "about:downloads",
+                                "about:extensions",
+                                "about:task-manager",
+                                "about:performance",
+                                "about:help",
+                            ];
+                            if let Some(&target) = cmds.get(row_idx) {
+                                self.quick_overlay = None;
+                                self.navigate(target);
+                                return true;
+                            }
+                        }
+                        QuickOverlayMode::NameWindow => {
+                            self.window_title_override = self.quick_overlay_query.trim().to_owned();
+                            self.quick_overlay = None;
+                            return true;
+                        }
+                        QuickOverlayMode::RenameFolder(fidx) => {
+                            let new_name = self.quick_overlay_query.clone();
+                            self.bookmarks.rename_folder(fidx, &new_name);
+                            self.quick_overlay = None;
+                            return true;
+                        }
+                    }
+                }
+                return true;
+            } else {
+                self.quick_overlay = None;
+            }
+        }
+
+        // 0C. Find-in-Page Bar (Ctrl+F)
+        if self.find_bar_open {
+            let top_y = self.chrome_height() as i32;
+            let fb_w = 340;
+            let fb_h = 38;
+            let fb_x = w - fb_w - 20;
+            let fb_y = top_y + 8;
+            if x >= fb_x && x < fb_x + fb_w && y >= fb_y && y < fb_y + fb_h {
+                if x >= fb_x + 296 {
+                    self.find_bar_open = false;
+                } else if x >= fb_x + 264 {
+                    let total = self.find_match_count().max(1);
+                    self.find_match_idx = (self.find_match_idx + 1) % total;
+                    self.handle_scroll(120.0);
+                } else if x >= fb_x + 236 {
+                    let total = self.find_match_count().max(1);
+                    self.find_match_idx = if self.find_match_idx == 0 { total - 1 } else { self.find_match_idx - 1 };
+                    self.handle_scroll(-120.0);
+                }
+                return true;
+            }
+        }
+
+        // 0D. Left Quick-Access Sidebar (when SidebarMode::On)
+        let top_y = self.chrome_height() as i32;
+        if self.sidebar_mode == SidebarMode::On && x >= 0 && x < 44 && y >= top_y {
+            let idx = ((y - top_y - 12) / 44).max(0) as usize;
+            let targets = [
+                "about:bookmarks",
+                "about:history",
+                "about:downloads",
+                "about:extensions",
+                "about:ai",
+                "about:shields",
+            ];
+            if let Some(&target) = targets.get(idx) {
+                self.navigate(target);
+                return true;
+            }
+        }
+
+        // 1A. Bookmarks Submenu Flyout
+        if self.active_submenu == MenuSubmenuKind::Bookmarks {
+            let sub_w = 270;
+            let sub_h = 114;
+            let sub_x = (w - 350 - 12) - sub_w - 4;
+            let sub_y = TOTAL_CHROME_HEIGHT + 216;
+            if x >= sub_x && x < sub_x + sub_w && y >= sub_y && y < sub_y + sub_h {
+                let rel_y = y - sub_y - 8;
+                if rel_y >= 0 && rel_y < 24 {
+                    self.open_bookmark_dialog();
+                } else if rel_y >= 24 && rel_y < 48 {
+                    let fidx = self.bookmarks.add_folder("Saved Tabs");
+                    let tabs: Vec<(String, String)> = self.tab_mgr.tabs.iter().map(|t| (t.title.clone(), t.url.clone())).collect();
+                    for (t, u) in tabs {
+                        self.bookmarks.add_bookmark(&t, &u, Some(fidx));
+                    }
+                    self.show_main_menu = false;
+                    self.active_submenu = MenuSubmenuKind::None;
+                } else if rel_y >= 48 && rel_y < 72 {
+                    self.show_bookmarks_bar = !self.show_bookmarks_bar;
+                    self.show_main_menu = false;
+                    self.active_submenu = MenuSubmenuKind::None;
+                } else if rel_y >= 72 {
+                    self.show_main_menu = false;
+                    self.active_submenu = MenuSubmenuKind::None;
+                    self.navigate("about:bookmarks");
+                }
+                return true;
+            }
+        }
+
+        // 1B. Save & Share Submenu Flyout
+        if self.active_submenu == MenuSubmenuKind::SaveShare {
+            let sub_w = 240;
+            let sub_h = 90;
+            let sub_x = (w - 350 - 12) - sub_w - 4;
+            let sub_y = TOTAL_CHROME_HEIGHT + 408;
+            if x >= sub_x && x < sub_x + sub_w && y >= sub_y && y < sub_y + sub_h {
+                let rel_y = y - sub_y - 8;
+                self.show_main_menu = false;
+                self.active_submenu = MenuSubmenuKind::None;
+                if rel_y >= 0 && rel_y < 24 {
+                    self.save_active_page_to_downloads();
+                    self.navigate("about:downloads");
+                } else if rel_y >= 24 && rel_y < 48 {
+                    self.clipboard_text = self.active_tab().url.clone();
+                } else {
+                    self.clipboard_text = self.active_tab().url.clone();
+                    self.navigate(&format!("about:ai?q={}", self.active_tab().title.replace(' ', "+")));
+                }
+                return true;
+            }
+        }
+
+        // 1. More Tools Submenu Click Handling (ALL items dynamic!)
+        if self.show_more_tools_submenu || self.active_submenu == MenuSubmenuKind::MoreTools {
             let sub_w = 260;
             let sub_h = 330;
             let main_menu_w = 350;
@@ -1079,32 +2073,45 @@ impl AeroBrowser {
 
             if x >= sub_x && x < sub_x + sub_w && y >= sub_y && y < sub_y + sub_h {
                 let rel_y = y - sub_y - 8;
-                if rel_y >= 55 && rel_y < 79 {
-                    // Sync
-                    self.navigate("about:settings?category=sync");
-                    self.show_main_menu = false;
-                    self.show_more_tools_submenu = false;
-                    return true;
+                self.show_main_menu = false;
+                self.show_more_tools_submenu = false;
+                self.active_submenu = MenuSubmenuKind::None;
+                if rel_y >= 0 && rel_y < 24 {
+                    self.active_profile = "Profile 2".to_owned();
+                } else if rel_y >= 24 && rel_y < 48 {
+                    self.active_profile = "Guest".to_owned();
+                } else if rel_y >= 55 && rel_y < 79 {
+                    self.navigate("about:sync");
+                } else if rel_y >= 86 && rel_y < 110 {
+                    self.quick_overlay = Some(QuickOverlayMode::TabSearch);
+                    self.quick_overlay_query.clear();
+                } else if rel_y >= 110 && rel_y < 134 {
+                    self.quick_overlay = Some(QuickOverlayMode::NameWindow);
+                    self.quick_overlay_query = self.window_title_override.clone();
+                } else if rel_y >= 134 && rel_y < 158 {
+                    self.quick_overlay = Some(QuickOverlayMode::QuickCommands);
+                    self.quick_overlay_query.clear();
+                } else if rel_y >= 158 && rel_y < 182 {
+                    self.navigate("about:apps");
+                } else if rel_y >= 182 && rel_y < 206 {
+                    self.vertical_tabs = !self.vertical_tabs;
+                } else if rel_y >= 213 && rel_y < 237 {
+                    self.navigate("about:performance");
                 } else if rel_y >= 237 && rel_y < 261 {
-                    // Developer tools (Ctrl+Shift+I)
                     self.devtools.is_open = !self.devtools.is_open;
-                    self.show_main_menu = false;
-                    self.show_more_tools_submenu = false;
-                    return true;
                 } else if rel_y >= 261 && rel_y < 285 {
-                    // Task manager (Shift+Esc)
-                    self.navigate("about:shields");
-                    self.show_main_menu = false;
-                    self.show_more_tools_submenu = false;
-                    return true;
+                    self.navigate("about:task-manager");
                 }
                 return true;
             } else {
                 self.show_more_tools_submenu = false;
+                if self.active_submenu == MenuSubmenuKind::MoreTools {
+                    self.active_submenu = MenuSubmenuKind::None;
+                }
             }
         }
 
-        // 2. Main Menu Click Handling (if open) - Image 3
+        // 2. Main Menu Click Handling (ALL options dynamic except Settings!)
         if self.show_main_menu {
             let menu_w = 350;
             let menu_h = 574;
@@ -1114,78 +2121,129 @@ impl AeroBrowser {
             if x >= menu_x && x < menu_x + menu_w && y >= menu_y && y < menu_y + menu_h {
                 let rel_y = y - menu_y - 8;
                 if rel_y >= 0 && rel_y < 24 {
-                    // New tab
                     self.new_tab("about:newtab");
                     self.show_main_menu = false;
                     return true;
-                } else if rel_y >= 24 && rel_y < 72 {
-                    // New window / private
-                    self.new_tab("about:newtab");
+                } else if rel_y >= 24 && rel_y < 48 {
+                    self.pending_window_action = Some(WindowAction::NewWindow);
+                    self.show_main_menu = false;
+                    return true;
+                } else if rel_y >= 48 && rel_y < 72 {
+                    self.new_private_tab(false);
+                    self.show_main_menu = false;
+                    return true;
+                } else if rel_y >= 72 && rel_y < 96 {
+                    self.new_private_tab(true);
                     self.show_main_menu = false;
                     return true;
                 } else if rel_y >= 103 && rel_y < 127 {
-                    // Leo AI
-                    self.navigate("https://search.brave.com/ai");
+                    self.navigate("about:ai");
                     self.show_main_menu = false;
                     return true;
                 } else if rel_y >= 127 && rel_y < 151 {
-                    // Wallet
-                    self.navigate("about:settings?category=web3");
+                    self.navigate("about:wallet");
                     self.show_main_menu = false;
                     return true;
+                } else if rel_y >= 158 && rel_y < 182 {
+                    // Sidebar pill: On | Autohide | Off
+                    let pill_x = menu_x + menu_w - 128;
+                    if x >= pill_x && x < pill_x + 28 {
+                        self.sidebar_mode = SidebarMode::On;
+                    } else if x >= pill_x + 28 && x < pill_x + 80 {
+                        self.sidebar_mode = SidebarMode::Autohide;
+                    } else if x >= pill_x + 80 {
+                        self.sidebar_mode = SidebarMode::Off;
+                    }
+                    return true;
                 } else if rel_y >= 189 && rel_y < 213 {
-                    // Passwords
-                    self.navigate("about:settings?category=autofill");
+                    self.navigate("about:passwords");
                     self.show_main_menu = false;
                     return true;
                 } else if rel_y >= 213 && rel_y < 237 {
-                    // History
                     self.navigate("about:history");
                     self.show_main_menu = false;
                     return true;
                 } else if rel_y >= 237 && rel_y < 261 {
-                    // Bookmarks and lists
-                    self.open_bookmark_folder = Some(self.bookmarks.items.len().saturating_sub(1));
-                    self.show_main_menu = false;
+                    // Bookmarks and lists > submenu
+                    self.active_submenu = if self.active_submenu == MenuSubmenuKind::Bookmarks {
+                        MenuSubmenuKind::None
+                    } else {
+                        MenuSubmenuKind::Bookmarks
+                    };
+                    self.show_more_tools_submenu = false;
                     return true;
                 } else if rel_y >= 261 && rel_y < 285 {
-                    // Downloads
                     self.navigate("about:downloads");
                     self.show_main_menu = false;
                     return true;
                 } else if rel_y >= 285 && rel_y < 309 {
-                    // Extensions
-                    self.navigate("about:settings?category=extensions");
+                    self.navigate("about:extensions");
                     self.show_main_menu = false;
                     return true;
                 } else if rel_y >= 309 && rel_y < 333 {
-                    // Delete browsing data
-                    self.navigate("about:settings?category=privacy");
+                    self.navigate("about:clear-data");
                     self.show_main_menu = false;
                     return true;
+                } else if rel_y >= 340 && rel_y < 364 {
+                    // Zoom: - {zoom_pct}% + []
+                    let zoom_x = menu_x + menu_w - 104;
+                    if x >= zoom_x - 6 && x < zoom_x + 18 {
+                        self.zoom_pct = self.zoom_pct.saturating_sub(10).max(50);
+                    } else if x >= zoom_x + 54 && x < zoom_x + 78 {
+                        self.zoom_pct = (self.zoom_pct + 10).min(200);
+                    } else if x >= zoom_x + 78 {
+                        self.pending_window_action = Some(WindowAction::ToggleFullscreen);
+                        self.show_main_menu = false;
+                    }
+                    return true;
+                } else if rel_y >= 371 && rel_y < 395 {
+                    self.navigate("about:print");
+                    self.show_main_menu = false;
+                    return true;
+                } else if rel_y >= 395 && rel_y < 419 {
+                    self.find_bar_open = true;
+                    self.show_main_menu = false;
+                    return true;
+                } else if rel_y >= 419 && rel_y < 443 {
+                    self.active_submenu = if self.active_submenu == MenuSubmenuKind::SaveShare {
+                        MenuSubmenuKind::None
+                    } else {
+                        MenuSubmenuKind::SaveShare
+                    };
+                    self.show_more_tools_submenu = false;
+                    return true;
                 } else if rel_y >= 443 && rel_y < 467 {
-                    // More tools >
-                    self.show_more_tools_submenu = !self.show_more_tools_submenu;
+                    let next = !self.show_more_tools_submenu;
+                    self.show_more_tools_submenu = next;
+                    self.active_submenu = if next { MenuSubmenuKind::MoreTools } else { MenuSubmenuKind::None };
+                    return true;
+                } else if rel_y >= 474 && rel_y < 498 {
+                    self.navigate("about:help");
+                    self.show_main_menu = false;
                     return true;
                 } else if rel_y >= 498 && rel_y < 522 {
-                    // Settings
+                    // Settings (kept untouched as requested)
                     self.navigate("about:settings");
                     self.show_main_menu = false;
                     self.show_more_tools_submenu = false;
+                    self.active_submenu = MenuSubmenuKind::None;
                     return true;
                 } else if rel_y >= 522 && rel_y < 546 {
                     // Exit
                     self.show_main_menu = false;
+                    self.active_submenu = MenuSubmenuKind::None;
+                    self.pending_window_action = Some(WindowAction::Close);
                     return true;
                 }
                 return true;
             } else {
                 self.show_main_menu = false;
                 self.show_more_tools_submenu = false;
+                self.active_submenu = MenuSubmenuKind::None;
             }
         }
 
-        // 3. Bookmark Folder Dropdown Popover Click Handling (if open) - Image 2
+        // 3. Clean Left-Click Bookmark Folder Dropdown Popover Handling (Image 2)
         if let Some(folder_idx) = self.open_bookmark_folder {
             if folder_idx < self.bookmarks.items.len() {
                 let mut fx = 12;
@@ -1201,44 +2259,30 @@ impl AeroBrowser {
 
                 let dd_w = 320;
                 let dd_x = fx.min(w - dd_w - 8).max(8);
-                let dd_y = TOTAL_CHROME_HEIGHT;
-                let folder_item = &self.bookmarks.items[folder_idx];
+                let dd_y = self.chrome_height() as i32;
+                let children_len = self.bookmarks.items[folder_idx].children().map(|c| c.len()).unwrap_or(0);
+                let rows = children_len.max(1);
+                let item_h = 30;
+                let dd_h = (rows as i32 * item_h) + 12;
 
-                if let Some(children) = folder_item.children() {
-                    let item_h = 30;
-                    let dd_h = (children.len() as i32 * item_h) + 12;
-
-                    if x >= dd_x && x < dd_x + dd_w && y >= dd_y && y < dd_y + dd_h {
-                        let clicked_idx = ((y - dd_y - 6) / item_h) as usize;
-                        if clicked_idx < children.len() {
-                            let child = &children[clicked_idx];
-                            let target_opt = child.url().map(|u| u.to_owned());
-                            let folder_title = if child.is_folder() {
-                                Some(child.title().to_owned())
-                            } else {
-                                None
-                            };
-
-                            self.open_bookmark_folder = None;
-
-                            if let Some(target_url) = target_opt {
-                                self.navigate(&target_url);
-                                return true;
-                            } else if let Some(title) = folder_title {
-                                if title == "novaos" {
-                                    self.navigate("https://github.com/firoze-hossain/novaos");
-                                } else if title == "roze" {
-                                    self.navigate("https://github.com/firoze-hossain/roze");
-                                } else if title == "stratosdb" {
-                                    self.navigate("https://github.com/firoze-hossain/stratosdb");
-                                }
-                                return true;
-                            }
+                if x >= dd_x && x < dd_x + dd_w && y >= dd_y && y < dd_y + dd_h {
+                    let clicked_idx = ((y - dd_y - 6) / item_h) as usize;
+                    if clicked_idx < children_len {
+                        let (target_opt, first_nested_url) = {
+                            let child = &self.bookmarks.items[folder_idx].children().unwrap()[clicked_idx];
+                            let nested = child.children().and_then(|nc| nc.iter().find_map(|c| c.url().map(|u| u.to_owned())));
+                            (child.url().map(|u| u.to_owned()), nested)
+                        };
+                        self.open_bookmark_folder = None;
+                        if let Some(target_url) = target_opt.or(first_nested_url) {
+                            self.navigate(&target_url);
                         }
                         return true;
-                    } else {
-                        self.open_bookmark_folder = None;
                     }
+                    self.open_bookmark_folder = None;
+                    return true;
+                } else {
+                    self.open_bookmark_folder = None;
                 }
             }
         }
@@ -1355,7 +2399,7 @@ impl AeroBrowser {
         }
 
         // 3. Browser Chrome click targets (Tabs, Omnibox, Navigation, Bookmarks)
-        let target = hit_test_chrome(x, y, width, &self.tab_mgr, &self.bookmarks);
+        let target = hit_test_chrome_with_opts(x, y, width, &self.tab_mgr, &self.bookmarks, self.show_bookmarks_bar);
         match target {
             ChromeClickTarget::TabSelect(idx) => {
                 self.switch_to_tab(idx);
@@ -1393,7 +2437,14 @@ impl AeroBrowser {
                 self.omnibox_select_all = true;
                 self.omnibox_cursor = self.omnibox_text.chars().count();
                 self.page_input_focused = false;
+                self.bookmark_dialog_open = false;
                 self.refresh_current_page();
+                true
+            }
+            ChromeClickTarget::BookmarkStar => {
+                self.omnibox_focused = false;
+                self.page_input_focused = false;
+                self.open_bookmark_dialog();
                 true
             }
             ChromeClickTarget::ToggleShields => {
@@ -2076,6 +3127,43 @@ impl AeroBrowser {
                     self.close_tab_at(active);
                     return true;
                 }
+                'd' => {
+                    self.open_bookmark_dialog();
+                    return true;
+                }
+                'f' => {
+                    self.find_bar_open = !self.find_bar_open;
+                    return true;
+                }
+                'h' => {
+                    self.navigate("about:history");
+                    return true;
+                }
+                'j' => {
+                    self.navigate("about:downloads");
+                    return true;
+                }
+                'p' => {
+                    self.navigate("about:print");
+                    return true;
+                }
+                's' => {
+                    self.save_active_page_to_downloads();
+                    self.navigate("about:downloads");
+                    return true;
+                }
+                '+' | '=' => {
+                    self.zoom_pct = (self.zoom_pct + 10).min(200);
+                    return true;
+                }
+                '-' | '_' => {
+                    self.zoom_pct = self.zoom_pct.saturating_sub(10).max(50);
+                    return true;
+                }
+                '0' => {
+                    self.zoom_pct = 100;
+                    return true;
+                }
                 'a' => {
                     if self.omnibox_focused {
                         self.omnibox_select_all = true;
@@ -2100,6 +3188,88 @@ impl AeroBrowser {
                     return self.paste_text(&clip);
                 }
                 _ => {}
+            }
+        }
+
+        if self.bookmark_dialog_open && self.bookmark_dialog_input_focused {
+            match key_code {
+                13 | 10 => {
+                    let url = self.bookmark_dialog_url.clone();
+                    let title = self.bookmark_dialog_title.clone();
+                    let fidx = self.bookmark_dialog_folder_idx;
+                    self.bookmarks.update_bookmark(&url, &title, fidx);
+                    self.bookmark_dialog_open = false;
+                    return true;
+                }
+                8 | 127 => {
+                    self.bookmark_dialog_title.pop();
+                    return true;
+                }
+                27 => {
+                    self.bookmark_dialog_open = false;
+                    return true;
+                }
+                _ => {
+                    if !ch.is_control() && ch != '\0' {
+                        self.bookmark_dialog_title.push(ch);
+                        return true;
+                    }
+                    return false;
+                }
+            }
+        } else if self.find_bar_open {
+            match key_code {
+                13 | 10 => {
+                    let total = self.find_match_count().max(1);
+                    self.find_match_idx = (self.find_match_idx + 1) % total;
+                    self.handle_scroll(120.0);
+                    return true;
+                }
+                8 | 127 => {
+                    self.find_query.pop();
+                    self.find_match_idx = 0;
+                    return true;
+                }
+                27 => {
+                    self.find_bar_open = false;
+                    return true;
+                }
+                _ => {
+                    if !ch.is_control() && ch != '\0' {
+                        self.find_query.push(ch);
+                        self.find_match_idx = 0;
+                        return true;
+                    }
+                    return false;
+                }
+            }
+        } else if let Some(mode) = self.quick_overlay {
+            match key_code {
+                13 | 10 => {
+                    if mode == QuickOverlayMode::NameWindow {
+                        self.window_title_override = self.quick_overlay_query.trim().to_owned();
+                    } else if let QuickOverlayMode::RenameFolder(fidx) = mode {
+                        let new_name = self.quick_overlay_query.clone();
+                        self.bookmarks.rename_folder(fidx, &new_name);
+                    }
+                    self.quick_overlay = None;
+                    return true;
+                }
+                8 | 127 => {
+                    self.quick_overlay_query.pop();
+                    return true;
+                }
+                27 => {
+                    self.quick_overlay = None;
+                    return true;
+                }
+                _ => {
+                    if !ch.is_control() && ch != '\0' {
+                        self.quick_overlay_query.push(ch);
+                        return true;
+                    }
+                    return false;
+                }
             }
         }
 
@@ -2349,7 +3519,8 @@ impl AeroBrowser {
         }
 
         // 1. Render Chrome Banner (Tabs, Nav Bar, Omnibox, Bookmarks)
-        crate::chrome::render_chrome_full(
+        let profile_badge = self.active_profile_badge();
+        render_chrome_with_opts(
             surface,
             width,
             height,
@@ -2365,7 +3536,20 @@ impl AeroBrowser {
             self.omnibox_select_all,
             self.is_maximized,
             self.hovered_chrome_target.clone(),
+            self.show_bookmarks_bar,
+            profile_badge.as_deref(),
         );
+
+        // 1B. Render Left Quick-Sidebar when SidebarMode::On
+        if self.sidebar_mode == SidebarMode::On {
+            render_left_quick_sidebar(
+                surface,
+                width,
+                height,
+                self.chrome_height() as i32,
+                &self.active_tab().url,
+            );
+        }
 
         // 2. Compute Viewport and DevTools layout geometry based on DockSide
         let geo = self.layout_geometry(width, height);
@@ -2582,7 +3766,7 @@ impl AeroBrowser {
             render_shields_flyout(surface, width, height, px, py, &domain, &self.shields);
         }
 
-        // 5. Render Bookmark Folder Dropdown Popover if active (Image 2)
+        // 5. Render Bookmark Folder Dropdown Popover if active
         if let Some(folder_idx) = self.open_bookmark_folder {
             if folder_idx < self.bookmarks.items.len() {
                 let mut fx = 12;
@@ -2595,8 +3779,103 @@ impl AeroBrowser {
                 if folder_idx == self.bookmarks.items.len() - 1 {
                     fx = (width as i32 - 120).max(10);
                 }
-                render_bookmark_folder_dropdown(surface, width, height, fx, &self.bookmarks.items[folder_idx]);
+                render_bookmark_folder_dropdown_at(
+                    surface,
+                    width,
+                    height,
+                    fx,
+                    self.chrome_height() as i32,
+                    &self.bookmarks.items[folder_idx],
+                );
             }
+        }
+
+        // 5B. Render Bookmark Star Dialog if open
+        if self.bookmark_dialog_open {
+            let folder_names = self.bookmarks.folder_names();
+            let folder_lbl = self
+                .bookmark_dialog_folder_idx
+                .and_then(|i| folder_names.get(i))
+                .map(|s| s.as_str())
+                .unwrap_or("Bookmarks Bar");
+            let already = self.bookmarks.is_bookmarked(&self.bookmark_dialog_url);
+            render_bookmark_dialog(
+                surface,
+                width,
+                height,
+                &self.bookmark_dialog_title,
+                folder_lbl,
+                already,
+                self.bookmark_dialog_input_focused,
+            );
+        }
+
+        // 5C. Render Find-in-Page Bar if open
+        if self.find_bar_open {
+            let total = self.find_match_count();
+            render_find_bar(
+                surface,
+                width,
+                height,
+                self.chrome_height() as i32,
+                &self.find_query,
+                self.find_match_idx,
+                total,
+            );
+        }
+
+        // 5D. Render Quick Overlay (Tab Search / Quick Commands / Name Window)
+        if let Some(mode) = self.quick_overlay {
+            let q_lower = self.quick_overlay_query.to_ascii_lowercase();
+            let (title, rows): (&str, Vec<(String, String)>) = match mode {
+                QuickOverlayMode::TabSearch => (
+                    "Tab Search (Ctrl+Shift+A)",
+                    self.tab_mgr
+                        .tabs
+                        .iter()
+                        .filter(|t| q_lower.is_empty() || t.title.to_ascii_lowercase().contains(&q_lower) || t.url.to_ascii_lowercase().contains(&q_lower))
+                        .map(|t| (t.title.clone(), t.url.clone()))
+                        .collect(),
+                ),
+                QuickOverlayMode::QuickCommands => (
+                    "Quick Commands (Ctrl+Space)",
+                    vec![
+                        ("Open Bookmark Manager".to_owned(), "about:bookmarks".to_owned()),
+                        ("Open Browsing History".to_owned(), "about:history".to_owned()),
+                        ("Open Downloads".to_owned(), "about:downloads".to_owned()),
+                        ("Open Extensions".to_owned(), "about:extensions".to_owned()),
+                        ("Open Task Manager".to_owned(), "about:task-manager".to_owned()),
+                        ("Open Performance Monitor".to_owned(), "about:performance".to_owned()),
+                        ("Help & Shortcuts".to_owned(), "about:help".to_owned()),
+                    ],
+                ),
+                QuickOverlayMode::NameWindow => (
+                    "Name Window (Press Enter to apply)",
+                    vec![("Apply window label".to_owned(), self.quick_overlay_query.clone())],
+                ),
+                QuickOverlayMode::RenameFolder(_) => (
+                    "Rename Folder (Press Enter to apply)",
+                    vec![("Apply folder name".to_owned(), self.quick_overlay_query.clone())],
+                ),
+            };
+            render_quick_overlay(surface, width, height, title, &self.quick_overlay_query, &rows);
+        }
+
+        // 5E. Render Bookmark Right-Click Context Menu (Image 1 & Image 3)
+        if let Some(ref ctx) = self.bookmark_context_menu {
+            render_bookmark_context_menu(
+                surface,
+                width,
+                height,
+                ctx.x,
+                ctx.y,
+                ctx.is_folder,
+                ctx.item_idx.is_none(),
+                ctx.folder_link_count,
+                self.bookmark_clipboard.is_some(),
+                self.show_bookmarks_bar,
+                self.show_all_bookmarks_btn,
+            );
         }
 
         self.vortex.poll();
@@ -2607,13 +3886,21 @@ impl AeroBrowser {
             render_vortex_overlay(surface, width, height, &geo, &self.vortex, &active_url);
         }
 
-        // 6. Render Main Hamburger Toggle Menu if active (Image 3)
+        // 6. Render Main Hamburger Toggle Menu if active
         if self.show_main_menu {
-            render_main_toggle_menu(surface, width, height, self.show_more_tools_submenu);
-        }
-
-        // 7. Render "More tools >" secondary flyout submenu if active (Image 5)
-        if self.show_more_tools_submenu {
+            let sub = if self.show_more_tools_submenu {
+                MenuSubmenuKind::MoreTools
+            } else {
+                self.active_submenu
+            };
+            render_main_toggle_menu_with_state(surface, width, height, sub, self.sidebar_mode, self.zoom_pct);
+            match sub {
+                MenuSubmenuKind::Bookmarks => render_bookmarks_submenu(surface, width, height, self.show_bookmarks_bar),
+                MenuSubmenuKind::SaveShare => render_save_share_submenu(surface, width, height),
+                MenuSubmenuKind::MoreTools => render_more_tools_submenu(surface, width, height),
+                MenuSubmenuKind::None => {}
+            }
+        } else if self.show_more_tools_submenu {
             render_more_tools_submenu(surface, width, height);
         }
     }

@@ -31,6 +31,16 @@ pub struct YouTubeVideo {
     pub verified: bool,
 }
 
+/// Live YouTube comment item displayed below the video description.
+#[derive(Debug, Clone)]
+pub struct YouTubeComment {
+    pub author: String,
+    pub published: String,
+    pub text: String,
+    pub likes: String,
+    pub replies: String,
+}
+
 /// A single browser tab instance.
 #[derive(Debug, Clone)]
 pub struct Tab {
@@ -45,6 +55,8 @@ pub struct Tab {
     pub history_index: usize,
     pub reader_mode: bool,
     pub has_playing_audio: bool,
+    pub is_private: bool,
+    pub is_tor: bool,
 }
 
 impl Tab {
@@ -62,6 +74,8 @@ impl Tab {
             history_index: 0,
             reader_mode: false,
             has_playing_audio: false,
+            is_private: false,
+            is_tor: false,
         }
     }
 
@@ -1687,6 +1701,143 @@ impl Tab {
         }
     }
     #[cfg(feature = "std")]
+    pub fn parse_youtube_comments_json(body: &str) -> (String, Vec<YouTubeComment>) {
+        let count_str = extract_json_text_after(body, "\"countText\"")
+            .or_else(|| extract_json_field(body, "\"countText\": \""))
+            .or_else(|| extract_json_field(body, "\"countText\":\""))
+            .or_else(|| extract_json_text_after(body, "\"commentCount\""))
+            .or_else(|| extract_json_field(body, "\"commentCount\": \""))
+            .or_else(|| extract_json_field(body, "\"commentCount\":\""))
+            .unwrap_or_default();
+
+        let mut comments = Vec::new();
+        let mut pos = 0usize;
+        while comments.len() < 15 {
+            let next_cep = body[pos..].find("\"commentEntityPayload\"").map(|i| (i, true));
+            let next_cr = body[pos..].find("\"commentRenderer\"").map(|i| (i, false));
+            let (rel, is_entity) = match (next_cep, next_cr) {
+                (Some((a, _)), Some((b, _))) if a <= b => (a, true),
+                (Some(_), Some((b, _))) => (b, false),
+                (Some((a, _)), None) => (a, true),
+                (None, Some((b, _))) => (b, false),
+                (None, None) => break,
+            };
+            let start = pos + rel;
+            pos = start + 18;
+            let win = safe_slice_window(body, start, 4500);
+
+            if is_entity {
+                let author = extract_json_field(win, "\"displayName\": \"")
+                    .or_else(|| extract_json_field(win, "\"displayName\":\""))
+                    .unwrap_or_else(|| "@Viewer".to_owned());
+                let text = extract_json_text_after(win, "\"properties\"")
+                    .or_else(|| extract_json_field(win, "\"content\": \""))
+                    .or_else(|| extract_json_field(win, "\"content\":\""))
+                    .unwrap_or_default();
+                if text.is_empty() {
+                    continue;
+                }
+                let published = extract_json_field(win, "\"publishedTime\": \"")
+                    .or_else(|| extract_json_field(win, "\"publishedTime\":\""))
+                    .unwrap_or_else(|| "Recent".to_owned());
+                let likes = extract_json_field(win, "\"likeCountNotliked\": \"")
+                    .or_else(|| extract_json_field(win, "\"likeCountNotliked\":\""))
+                    .unwrap_or_else(|| "0".to_owned());
+                let replies = extract_json_field(win, "\"replyCount\": \"")
+                    .or_else(|| extract_json_field(win, "\"replyCount\":\""))
+                    .unwrap_or_default();
+                comments.push(YouTubeComment {
+                    author: Self::unescape_yt_json_text(&author),
+                    published: Self::unescape_yt_json_text(&published),
+                    text: Self::unescape_yt_json_text(&text),
+                    likes,
+                    replies,
+                });
+            } else {
+                let author = extract_json_text_after(win, "\"authorText\"")
+                    .unwrap_or_else(|| "@Viewer".to_owned());
+                let text = extract_json_text_after(win, "\"contentText\"")
+                    .unwrap_or_default();
+                if text.is_empty() {
+                    continue;
+                }
+                let published = extract_json_text_after(win, "\"publishedTimeText\"")
+                    .unwrap_or_else(|| "Recent".to_owned());
+                let likes = extract_json_simple_after(win, "\"voteCount\"")
+                    .unwrap_or_else(|| "0".to_owned());
+                let replies = extract_json_simple_after(win, "\"replyCount\"")
+                    .or_else(|| {
+                        let idx = win.find("\"replyCount\"")?;
+                        let after = win[idx + 12..].trim_start_matches(|c: char| c == ':' || c == ' ' || c == '"');
+                        let digits: String = after.chars().take_while(|c| c.is_ascii_digit()).collect();
+                        (!digits.is_empty()).then_some(digits)
+                    })
+                    .unwrap_or_default();
+                comments.push(YouTubeComment {
+                    author: Self::unescape_yt_json_text(&author),
+                    published: Self::unescape_yt_json_text(&published),
+                    text: Self::unescape_yt_json_text(&text),
+                    likes,
+                    replies,
+                });
+            }
+        }
+        (count_str, comments)
+    }
+
+    #[cfg(feature = "std")]
+    pub fn fetch_youtube_comments(vid: &str) -> (String, Vec<YouTubeComment>) {
+        if vid.len() != 11 {
+            return (String::new(), Vec::new());
+        }
+        if let Some(cached) = yt_comments_cache().lock().ok().and_then(|m| m.get(vid).cloned()) {
+            return cached;
+        }
+        let watch_url = format!("https://www.youtube.com/watch?v={}", vid);
+        let Some((code, _, html)) = Self::http_request_raw("GET", &watch_url, None, &[]) else {
+            return (String::new(), Vec::new());
+        };
+        if !(200..400).contains(&code) {
+            return (String::new(), Vec::new());
+        }
+        let mut cursor = 0usize;
+        let mut tokens = Vec::new();
+        while tokens.len() < 4 {
+            let Some(rel) = html[cursor..].find("\"token\":\"Eg0SC") else {
+                break;
+            };
+            let s = cursor + rel + 9;
+            let Some(end) = html[s..].find('"') else { break; };
+            tokens.push(html[s..s + end].to_owned());
+            cursor = s + end + 1;
+        }
+        for tok in tokens {
+            let payload = format!(
+                "{{\"context\":{{\"client\":{{\"clientName\":\"WEB\",\"clientVersion\":\"2.20240101.00.00\"}}}},\"continuation\":\"{}\"}}",
+                tok
+            );
+            if let Ok(resp) = minreq::post("https://www.youtube.com/youtubei/v1/next")
+                .with_timeout(4)
+                .with_header("Content-Type", "application/json")
+                .with_header("User-Agent", "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36")
+                .with_body(payload)
+                .send()
+            {
+                if let Ok(body) = resp.as_str() {
+                    let parsed = Self::parse_youtube_comments_json(body);
+                    if !parsed.1.is_empty() {
+                        if let Ok(mut map) = yt_comments_cache().lock() {
+                            map.insert(vid.to_owned(), parsed.clone());
+                        }
+                        return parsed;
+                    }
+                }
+            }
+        }
+        (String::new(), Vec::new())
+    }
+
+    #[cfg(feature = "std")]
     pub fn parse_related_watch_videos(html: &str, current_vid: &str) -> Vec<YouTubeVideo> {
         let mut out = Vec::new();
         let mut pos = 0usize;
@@ -2538,6 +2689,38 @@ impl Tab {
         };
 
         let topbar = Self::youtube_topbar_html(search_border, &display_input);
+        let (comment_count, comments) = Self::fetch_youtube_comments(&video.video_id);
+        let comments_header = if !comment_count.is_empty() {
+            format!("{} Comments", comment_count)
+        } else if !comments.is_empty() {
+            format!("{} Comments", comments.len())
+        } else {
+            "Comments".to_owned()
+        };
+        let mut comments_html = String::new();
+        if comments.is_empty() {
+            comments_html.push_str("<div class=\"comment-card\"><div class=\"comment-body\"><div class=\"comment-time\" style=\"margin-left:0;\">Comments are loading or unavailable for this stream.</div></div></div>");
+        } else {
+            for c in comments.iter().take(12) {
+                let initials: String = c.author.trim_start_matches('@').chars().take(2).collect::<String>().to_uppercase();
+                let replies_html = if c.replies.is_empty() || c.replies == "0" {
+                    String::new()
+                } else {
+                    format!("<div class=\"comment-replies\">{} replies</div>", c.replies)
+                };
+                comments_html.push_str(&format!(
+                    "<div class=\"comment-card\">\n\
+                     <div class=\"comment-avatar\">{}</div>\n\
+                     <div class=\"comment-body\">\n\
+                     <div class=\"comment-author\">{} <span class=\"comment-time\">{}</span></div>\n\
+                     <div class=\"comment-text\">{}</div>\n\
+                     <div class=\"comment-actions\"><span>Like: {}</span><span>Reply</span></div>\n\
+                     {}\n\
+                     </div>\n</div>",
+                    initials, c.author, c.published, c.text, c.likes, replies_html
+                ));
+            }
+        }
 
         format!(
             "<!DOCTYPE html>
@@ -2673,6 +2856,18 @@ body {{
 }}
 .desc-meta {{ font-weight: bold; color: #0f0f0f; margin-bottom: 6px; font-size: 13px; }}
 .desc-toggle {{ color: #0f0f0f; font-weight: bold; }}
+.comments-section {{ margin-top: 22px; }}
+.comments-hdr {{ font-size: 18px; font-weight: bold; color: #0f0f0f; margin-bottom: 14px; display: flex; align-items: center; gap: 22px; }}
+.comment-add-row {{ display: flex; align-items: center; gap: 12px; margin-bottom: 20px; }}
+.comment-add-box {{ flex: 1; border-bottom: 1px solid #d4d4d8; padding: 6px 2px; font-size: 13px; color: #606060; }}
+.comment-card {{ display: flex; align-items: flex-start; gap: 12px; margin-bottom: 16px; }}
+.comment-avatar {{ width: 36px; height: 36px; border-radius: 50%; background-color: #334155; color: #ffffff; font-size: 12px; font-weight: bold; display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0; }}
+.comment-body {{ flex: 1; min-width: 0; }}
+.comment-author {{ font-size: 12px; font-weight: bold; color: #0f0f0f; margin-bottom: 4px; }}
+.comment-time {{ font-size: 11px; color: #606060; font-weight: normal; margin-left: 6px; }}
+.comment-text {{ font-size: 13px; color: #0f0f0f; line-height: 1.45; margin-bottom: 6px; }}
+.comment-actions {{ font-size: 11px; color: #606060; display: flex; align-items: center; gap: 14px; }}
+.comment-replies {{ font-size: 12px; font-weight: bold; color: #065fd4; margin-top: 5px; }}
 .related-column {{
     width: 340px;
     flex-shrink: 0;
@@ -2736,6 +2931,15 @@ body {{
             <div class=\"desc-meta\">{} • {}</div>
             <div>{}</div>
         </div>
+
+        <div class=\"comments-section\">
+            <div class=\"comments-hdr\"><span>{}</span><span style=\"font-size:13px; color:#606060; font-weight:normal;\">Sort by</span></div>
+            <div class=\"comment-add-row\">
+                <div class=\"comment-avatar\" style=\"background-color:#065fd4;\">ME</div>
+                <div class=\"comment-add-box\">Add a comment...</div>
+            </div>
+            {}
+        </div>
     </div>
 
     <div class=\"related-column\">
@@ -2766,6 +2970,8 @@ body {{
             video.views,
             video.published,
             formatted_desc,
+            comments_header,
+            comments_html,
             rel_cards
         )
     }
@@ -3163,9 +3369,33 @@ body {{
             };
             ("Settings - Aero".to_owned(), InternalPages::settings_page(cat, stats))
         } else if trimmed == "about:bookmarks" {
-            ("Bookmarks - Aero".to_owned(), InternalPages::settings_page("appearance", stats))
+            ("Bookmarks - Aero".to_owned(), Self::build_aero_shell_page("Bookmarks Manager", "Organize bookmarks and folders dynamically", "<p>Loading live bookmarks...</p>"))
+        } else if trimmed == "about:history" {
+            ("History - Aero".to_owned(), Self::build_aero_shell_page("Browsing History", "Live session history", "<p>Loading live history...</p>"))
         } else if trimmed == "about:downloads" {
-            ("Downloads - Aero".to_owned(), InternalPages::settings_page("downloads", stats))
+            ("Downloads - Aero".to_owned(), Self::build_aero_shell_page("Downloads", "Active and completed downloads", "<p>Loading downloads...</p>"))
+        } else if trimmed == "about:passwords" {
+            ("Passwords & Autofill - Aero".to_owned(), Self::build_aero_shell_page("Passwords and Autofill", "Saved credentials & autofill profiles", "<p>Loading vault...</p>"))
+        } else if trimmed == "about:extensions" {
+            ("Extensions - Aero".to_owned(), Self::build_aero_shell_page("Extensions", "Installed browser extensions and scripts", "<p>Loading extensions...</p>"))
+        } else if trimmed == "about:wallet" {
+            ("Aero Wallet".to_owned(), Self::build_aero_shell_page("Aero Web3 Wallet", "Local non-custodial multi-chain status", "<p>Loading wallet...</p>"))
+        } else if trimmed.starts_with("about:ai") {
+            ("Leo AI - Aero".to_owned(), Self::build_aero_shell_page("Leo AI Assistant", "Private AI answer & web summary", "<p>Ask a question in the Omnibox or click a quick prompt.</p>"))
+        } else if trimmed == "about:clear-data" {
+            ("Delete Browsing Data - Aero".to_owned(), Self::build_aero_shell_page("Delete Browsing Data", "Clear history, downloads, and cached data", "<p>Loading...</p>"))
+        } else if trimmed == "about:print" {
+            ("Print Preview - Aero".to_owned(), Self::build_aero_shell_page("Print Preview", "Printable snapshot & HTML export", "<p>Preparing preview...</p>"))
+        } else if trimmed == "about:apps" {
+            ("Web Apps - Aero".to_owned(), Self::build_aero_shell_page("Installed Web Apps", "Launch installed progressive web apps", "<p>Loading apps...</p>"))
+        } else if trimmed == "about:performance" {
+            ("Performance - Aero".to_owned(), Self::build_aero_shell_page("Browser Performance", "Real-time tab memory and playback diagnostics", "<p>Loading metrics...</p>"))
+        } else if trimmed == "about:task-manager" {
+            ("Task Manager - Aero".to_owned(), Self::build_aero_shell_page("Aero Task Manager", "Live open tabs and background media tasks", "<p>Loading tasks...</p>"))
+        } else if trimmed == "about:sync" {
+            ("Aero Sync".to_owned(), Self::build_aero_shell_page("Aero Sync", "Live local sync status across tabs & bookmarks", "<p>Loading sync status...</p>"))
+        } else if trimmed == "about:help" {
+            ("Help & Shortcuts - Aero".to_owned(), Self::build_aero_shell_page("Aero Browser Help", "Keyboard shortcuts and runtime guide", "<p>Loading help...</p>"))
         } else if trimmed == "about:shields" {
             ("Aero Shields".to_owned(), InternalPages::shields_page(stats))
         } else if trimmed == "about:version" {
@@ -3333,6 +3563,13 @@ fn yt_feed_cache() -> &'static std::sync::Mutex<std::collections::HashMap<String
 }
 
 #[cfg(feature = "std")]
+fn yt_comments_cache() -> &'static std::sync::Mutex<std::collections::HashMap<String, (String, Vec<YouTubeComment>)>> {
+    static CACHE: std::sync::OnceLock<std::sync::Mutex<std::collections::HashMap<String, (String, Vec<YouTubeComment>)>>> =
+        std::sync::OnceLock::new();
+    CACHE.get_or_init(|| std::sync::Mutex::new(std::collections::HashMap::new()))
+}
+
+#[cfg(feature = "std")]
 fn extract_json_field(slice: &str, prefix: &str) -> Option<String> {
     let start = slice.find(prefix)? + prefix.len();
     let rest = &slice[start..];
@@ -3374,6 +3611,28 @@ fn extract_json_simple_after(slice: &str, key: &str) -> Option<String> {
 }
 
 impl Tab {
+    /// Shared clean dark-mode shell HTML for dynamic `about:*` browser feature pages.
+    pub fn build_aero_shell_page(title: &str, subtitle: &str, body_html: &str) -> String {
+        format!(
+            "<!DOCTYPE html><html><head><title>{}</title><style>\
+             body {{ background-color: #0f172a; color: #f8fafc; font-family: sans-serif; margin: 0; padding: 28px 36px; }}\
+             .hdr {{ border-bottom: 1px solid #334155; padding-bottom: 14px; margin-bottom: 20px; display: flex; justify-content: space-between; align-items: center; }}\
+             .hdr-title {{ font-size: 22px; font-weight: bold; color: #ffffff; }}\
+             .hdr-sub {{ font-size: 13px; color: #94a3b8; margin-top: 4px; }}\
+             .card {{ background-color: #1e293b; border: 1px solid #334155; border-radius: 10px; padding: 14px 18px; margin-bottom: 12px; display: flex; justify-content: space-between; align-items: center; }}\
+             .card-title {{ font-size: 14px; font-weight: bold; color: #f8fafc; }}\
+             .card-meta {{ font-size: 12px; color: #94a3b8; margin-top: 3px; }}\
+             .btn {{ display: inline-block; background-color: #3b82f6; color: #ffffff; border-radius: 8px; padding: 7px 14px; font-size: 12px; font-weight: bold; text-decoration: none; cursor: pointer; margin-left: 8px; }}\
+             .btn-danger {{ background-color: #dc2626; }}\
+             .btn-muted {{ background-color: #334155; }}\
+             a {{ color: #38bdf8; text-decoration: none; }}\
+             </style></head><body>\
+             <div class=\"hdr\"><div><div class=\"hdr-title\">{}</div><div class=\"hdr-sub\">{}</div></div></div>\
+             {}</body></html>",
+            title, title, subtitle, body_html
+        )
+    }
+
     /// Builds a Chrome/Brave-style Web Search Results Page (SERP) with clickable links.
     #[cfg(feature = "std")]
     pub fn build_web_search_results_html(engine_name: &str, query: &str) -> String {

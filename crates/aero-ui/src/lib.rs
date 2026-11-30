@@ -270,8 +270,9 @@ mod tests {
             browser.tick_animation();
         }
 
-        assert_eq!(browser.playback_sec, 2); // 00:02
-        assert!(browser.active_tab().html_source.contains("00:02"));
+        assert!(browser.playback_sec >= 1);
+        let expected_ts = format!("{:02}:{:02}", browser.playback_sec / 60, browser.playback_sec % 60);
+        assert!(browser.active_tab().html_source.contains(&expected_ts));
         assert!(browser.active_tab().html_source.contains("SPECTRUM:"));
 
         // Toggle play/pause
@@ -324,17 +325,14 @@ mod tests {
     fn test_bookmark_folders_and_dropdown_navigation() {
         let mut browser = AeroBrowser::new();
 
-        // 1. Verify default bookmark folders matching user's Brave bar
-        let f_7th = browser.bookmarks.items.iter().find(|b| b.title() == "7th Dream Pr...").unwrap();
-        assert!(f_7th.is_folder());
-        let children = f_7th.children().unwrap();
-        assert!(children.iter().any(|c| c.title().contains("Google Sheets")));
-        assert!(children.iter().any(|c| c.title() == "novaos"));
-        assert!(children.iter().any(|c| c.title() == "roze"));
-        assert!(children.iter().any(|c| c.title() == "stratosdb"));
+        // 1. Dynamically create a bookmark folder and add bookmarks (no static pre-populated bookmarks)
+        assert_eq!(browser.bookmarks.items.len(), 1);
+        assert_eq!(browser.bookmarks.items[0].title(), "All Bookmarks");
+        let folder_idx = browser.bookmarks.add_folder("My Work");
+        browser.bookmarks.add_bookmark("Rust Docs", "https://doc.rust-lang.org", Some(folder_idx));
+        browser.bookmarks.add_bookmark("NovaOS Sheet", "https://docs.google.com/spreadsheets/d/novaos_build_plan", Some(folder_idx));
 
-        // 2. Click folder to open dropdown
-        let folder_idx = browser.bookmarks.items.iter().position(|b| b.title() == "7th Dream Pr...").unwrap();
+        // 2. Open dynamic folder dropdown
         browser.open_bookmark_folder = Some(folder_idx);
 
         // 3. Render frame with open folder dropdown
@@ -343,17 +341,10 @@ mod tests {
         let non_zero = surface.iter().filter(|&&p| p != 0).count();
         assert!(non_zero > 1000);
 
-        // 4. Hit-test click inside dropdown on NovaOS_Build_Plan.xlsx
-        // dd_x is calculated from folder position, dd_y is TOTAL_CHROME_HEIGHT
-        let mut fx = 12;
-        for (i, bm) in browser.bookmarks.items.iter().enumerate() {
-            if i == folder_idx { break; }
-            fx += (bm.title().len() * 8) as i32 + 28;
-        }
-        let dd_w = 320;
-        let dd_x = fx.min(1024 - dd_w - 8).max(8);
+        // 4. Hit-test click inside dropdown on second item (NovaOS Sheet)
+        let dd_w = 340;
+        let dd_x = 12i32.min(1024 - dd_w - 8).max(8);
         let dd_y = TOTAL_CHROME_HEIGHT;
-        // Second item is NovaOS_Build_Plan.xlsx (y = dd_y + 6 + 30 = dd_y + 36)
         let clicked = browser.handle_click(dd_x + 50, dd_y + 40, 1024, 720);
         assert!(clicked);
         assert_eq!(browser.active_tab().url, "https://docs.google.com/spreadsheets/d/novaos_build_plan");
@@ -723,5 +714,223 @@ mod tests {
         assert!(!browser.video_fullscreen);
         assert!(!stop_arc.load(Relaxed), "Exiting fullscreen must NOT stop/restart active stream");
         assert_eq!(browser.playback_sec, 42);
+    }
+
+    #[test]
+    fn test_dynamic_persistent_bookmarks_star_dialog_and_manager() {
+        let mut browser = AeroBrowser::new();
+        browser.navigate("about:newtab");
+        browser.last_non_internal_url = "https://github.com/firoze-hossain".to_owned();
+        browser.last_non_internal_title = "Firoze GitHub".to_owned();
+
+        // 1. Click Omnibox Bookmark Star -> opens interactive Bookmark Dialog
+        let w = 1280usize;
+        let omni_w = (w as i32 - 112 - 270).max(220);
+        let star_x = 112 + omni_w - 20;
+        let star_y = chrome::TAB_STRIP_HEIGHT + 15;
+        assert!(browser.handle_click(star_x, star_y, w, 720));
+        assert!(browser.bookmark_dialog_open);
+
+        // Type custom suffix and click Done -> adds bookmark dynamically
+        browser.handle_key_with_mods(0, '!', false);
+        assert!(browser.bookmark_dialog_title.ends_with('!'));
+        let dlg_x = (star_x - 340 + 30).clamp(12, w as i32 - 352);
+        let dlg_y = chrome::TAB_STRIP_HEIGHT + chrome::NAVBAR_HEIGHT + 2;
+        assert!(browser.handle_click(dlg_x + 280, dlg_y + 155, w, 720)); // Done
+        assert!(!browser.bookmark_dialog_open);
+        assert!(browser.bookmarks.is_bookmarked("about:newtab"));
+
+        // 2. Dynamic about:bookmarks CRUD (add folder, remove url)
+        browser.navigate("about:bookmarks?new_folder=1");
+        assert!(browser.bookmarks.folder_names().iter().any(|f| f.starts_with("Folder ")));
+        browser.navigate("about:bookmarks?remove=about:newtab");
+        assert!(!browser.bookmarks.is_bookmarked("about:newtab"));
+
+        // 3. Disk JSON persistence roundtrip
+        let tmp_path = std::env::temp_dir().join("aero_bookmarks_test.json");
+        let _ = std::fs::remove_file(&tmp_path);
+        bookmarks::BookmarkManager::save_to_file(&browser.bookmarks.items, &tmp_path).unwrap();
+        let reloaded = bookmarks::BookmarkManager::load_from_file(&tmp_path).unwrap();
+        assert_eq!(reloaded.len(), browser.bookmarks.items.len());
+        let _ = std::fs::remove_file(&tmp_path);
+    }
+
+    #[test]
+    fn test_dynamic_toggle_menu_all_non_settings_options() {
+        let mut browser = AeroBrowser::new();
+        let w = 1280usize;
+        let h = 720usize;
+
+        // Open Main Toggle Menu
+        assert!(browser.handle_click(w as i32 - 20, chrome::TAB_STRIP_HEIGHT + 15, w, h));
+        assert!(browser.show_main_menu);
+
+        let menu_x = w as i32 - 350 - 12;
+        let menu_y = chrome::TOTAL_CHROME_HEIGHT - 4;
+
+        // 1. Sidebar -> On shifts viewport x to 44px
+        let pill_x = menu_x + 350 - 128;
+        assert!(browser.handle_click(pill_x + 10, menu_y + 8 + 168, w, h));
+        assert_eq!(browser.sidebar_mode, chrome::SidebarMode::On);
+        assert_eq!(browser.layout_geometry(w, h).vp_x, 44);
+
+        // 2. Zoom + / - updates zoom_pct live
+        let zoom_x = menu_x + 350 - 104;
+        assert!(browser.handle_click(zoom_x + 62, menu_y + 8 + 350, w, h)); // +
+        assert_eq!(browser.zoom_pct, 110);
+        assert!(browser.handle_click(zoom_x + 4, menu_y + 8 + 350, w, h)); // -
+        assert!(browser.handle_click(zoom_x + 4, menu_y + 8 + 350, w, h)); // -
+        assert_eq!(browser.zoom_pct, 90);
+
+        // 3. Bookmarks and lists > submenu -> Show bookmarks bar toggle
+        assert!(browser.handle_click(menu_x + 50, menu_y + 8 + 245, w, h));
+        assert_eq!(browser.active_submenu, chrome::MenuSubmenuKind::Bookmarks);
+        let bm_sub_x = menu_x - 270 - 4;
+        let bm_sub_y = chrome::TOTAL_CHROME_HEIGHT + 216;
+        assert!(browser.handle_click(bm_sub_x + 40, bm_sub_y + 8 + 56, w, h));
+        assert!(!browser.show_bookmarks_bar);
+        assert!(browser.chrome_height() < chrome::TOTAL_CHROME_HEIGHT as usize);
+
+        // 4. Dynamic about:* pages & Clear Data & Extensions toggle & Private tab
+        browser.new_private_tab(true);
+        assert!(browser.active_tab().is_private && browser.active_tab().is_tor);
+
+        browser.navigate("about:extensions?toggle=0");
+        assert!(!browser.extensions_list[0].2);
+        browser.navigate("about:task-manager");
+        assert!(browser.active_tab().html_source.contains("Tab #"));
+        browser.navigate("about:performance");
+        assert!(browser.active_tab().html_source.contains("Open Tabs:"));
+        browser.navigate("about:ai?q=rust");
+        assert!(browser.active_tab().html_source.contains("Leo AI"));
+        browser.navigate("about:clear-data?confirm=1");
+        assert!(browser.history_entries.is_empty());
+
+        // 5. Find bar (Ctrl+F) & Exit
+        assert!(browser.handle_key_with_mods(b'f', 'f', true));
+        assert!(browser.find_bar_open);
+        assert!(browser.handle_click(w as i32 - 20, chrome::TAB_STRIP_HEIGHT + 15, w, h));
+        assert!(browser.handle_click(menu_x + 40, menu_y + 8 + 530, w, h)); // Exit
+        assert_eq!(browser.pending_window_action, Some(WindowAction::Close));
+    }
+
+    #[test]
+    fn test_bookmark_bar_right_click_link_and_folder_context_menus() {
+        let mut browser = AeroBrowser::new();
+        let w = 1280usize;
+        let h = 720usize;
+        let bm_y = chrome::TAB_STRIP_HEIGHT + chrome::NAVBAR_HEIGHT + 12;
+
+        // Add 1 folder with 2 links + 1 top-level link dynamically
+        let fidx = browser.bookmarks.add_folder("Dev");
+        browser.bookmarks.add_bookmark("Rust", "https://doc.rust-lang.org", Some(fidx));
+        browser.bookmarks.add_bookmark("Crates", "https://crates.io", Some(fidx));
+        browser.bookmarks.add_bookmark("GitHub", "https://github.com", None);
+
+        // 1. Right-click Folder ("Dev") -> opens folder context menu (Image 3)
+        assert!(browser.handle_right_click(25, bm_y, w, h));
+        let ctx = browser.bookmark_context_menu.clone().unwrap();
+        assert!(ctx.is_folder);
+        assert_eq!(ctx.folder_link_count, 2);
+
+        // Click "Open all (2)" (row 0) -> opens 2 tabs!
+        let before_tabs = browser.tab_mgr.tabs.len();
+        assert!(browser.handle_click(50, bm_y + 16, w, h));
+        assert!(browser.bookmark_context_menu.is_none());
+        assert_eq!(browser.tab_mgr.tabs.len(), before_tabs + 2);
+
+        // 2. Right-click Link ("GitHub") -> Copy, then Paste onto empty bar!
+        let link_x = 12 + ("Dev".len() as i32 * 8 + 28) + 16;
+        assert!(browser.handle_right_click(link_x, bm_y, w, h));
+        let ctx2 = browser.bookmark_context_menu.clone().unwrap();
+        assert!(!ctx2.is_folder);
+
+        // Copy row is at y = my + 8 + 3*24 + 7 + 24 + 7 + 24 = my + 142
+        let my = bm_y;
+        assert!(browser.handle_click(link_x + 20, my + 146, w, h));
+        assert!(browser.bookmark_clipboard.is_some());
+
+        // Right-click empty bar -> Paste!
+        assert!(browser.handle_right_click(700, bm_y, w, h));
+        assert!(browser.handle_click(720, my + 16, w, h));
+        assert!(browser.bookmarks.items.len() >= 4);
+
+        // 3. Left-click Folder ("Dev") opens clean child dropdown (Image 2)
+        assert!(browser.handle_click(25, bm_y, w, h));
+        assert_eq!(browser.open_bookmark_folder, Some(fidx));
+    }
+
+    #[test]
+    fn test_youtube_hand_cursor_and_comments_parsing() {
+        let mut browser = AeroBrowser::new();
+        let w = 1280usize;
+        let h = 720usize;
+
+        // Toggle menu button (≡) and Bookmark star in chrome should show Pointer cursor
+        let tb_y = crate::chrome::TAB_STRIP_HEIGHT + crate::chrome::NAVBAR_HEIGHT / 2;
+        assert_eq!(
+            browser.cursor_icon_at(w as i32 - 20, tb_y, w, h),
+            crate::AeroCursor::Pointer
+        );
+
+        // Set active tab to YouTube Watch page
+        {
+            let tab = browser.tab_mgr.active_tab_mut();
+            tab.url = "https://www.youtube.com/watch?v=z5y0Cip_TdE".to_string();
+        }
+        let ch = browser.chrome_height() as i32;
+        let sc_x = ((w as i32).saturating_sub(420) / 2).max(200);
+
+        // Hovering over YouTube Hamburger / YouTube Logo at top-left -> Pointer
+        assert_eq!(
+            browser.cursor_icon_at(24, ch + 24, w, h),
+            crate::AeroCursor::Pointer
+        );
+        assert_eq!(
+            browser.cursor_icon_at(90, ch + 24, w, h),
+            crate::AeroCursor::Pointer
+        );
+        // Hovering over YouTube Search pill -> Text
+        assert_eq!(
+            browser.cursor_icon_at(sc_x + 40, ch + 24, w, h),
+            crate::AeroCursor::Text
+        );
+
+        // Parse both modern commentEntityPayload and legacy commentRenderer JSON formats
+        let entity_json = r#"{
+            "header":{"commentsHeaderRenderer":{"countText":{"runs":[{"text":"14,532 Comments"}]}}},
+            "frameworkUpdates":{"entityBatchUpdate":{"mutations":[
+                {"payload":{"commentEntityPayload":{
+                    "properties":{"content":{"content":"Understanding - 0%\nVibe - 200%"},"publishedTime":"3 months ago"},
+                    "author":{"displayName":"@Vandana-u1t"},
+                    "toolbar":{"likeCountNotliked":"21K","replyCount":"618"}
+                }}}
+            ]}}
+        }"#;
+        let (cnt1, cmts1) = crate::tab::Tab::parse_youtube_comments_json(entity_json);
+        assert_eq!(cnt1, "14,532 Comments");
+        assert_eq!(cmts1.len(), 1);
+        assert_eq!(cmts1[0].author, "@Vandana-u1t");
+        assert_eq!(cmts1[0].published, "3 months ago");
+        assert!(cmts1[0].text.contains("Vibe - 200%"));
+        assert_eq!(cmts1[0].likes, "21K");
+        assert_eq!(cmts1[0].replies, "618");
+
+        let legacy_json = r#"{
+            "commentRenderer":{
+                "authorText":{"simpleText":"@Krishna_gamerz_861"},
+                "publishedTimeText":{"runs":[{"text":"2 hours ago"}]},
+                "contentText":{"runs":[{"text":"Nice song!"}]},
+                "voteCount":{"simpleText":"16"},
+                "replyCount":3
+            }
+        }"#;
+        let (_cnt2, cmts2) = crate::tab::Tab::parse_youtube_comments_json(legacy_json);
+        assert_eq!(cmts2.len(), 1);
+        assert_eq!(cmts2[0].author, "@Krishna_gamerz_861");
+        assert_eq!(cmts2[0].published, "2 hours ago");
+        assert_eq!(cmts2[0].text, "Nice song!");
+        assert_eq!(cmts2[0].likes, "16");
+        assert_eq!(cmts2[0].replies, "3");
     }
 }

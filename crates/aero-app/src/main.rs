@@ -340,6 +340,19 @@ impl ApplicationHandler for AeroDesktopApp {
                                     win.set_maximized(max);
                                     self.browser.is_maximized = max;
                                 }
+                                WindowAction::ToggleFullscreen => {
+                                    let next = if win.fullscreen().is_some() {
+                                        None
+                                    } else {
+                                        Some(winit::window::Fullscreen::Borderless(None))
+                                    };
+                                    win.set_fullscreen(next);
+                                }
+                                WindowAction::NewWindow => {
+                                    if let Ok(exe) = std::env::current_exe() {
+                                        let _ = std::process::Command::new(exe).spawn();
+                                    }
+                                }
                                 WindowAction::DragStart => {
                                     let now = Instant::now();
                                     let is_double = self
@@ -372,6 +385,19 @@ impl ApplicationHandler for AeroDesktopApp {
                         if let Some(ref win) = self.window {
                             win.request_redraw();
                         }
+                    }
+                }
+            }
+            WindowEvent::MouseInput {
+                state: ElementState::Pressed,
+                button: MouseButton::Right,
+                ..
+            } => {
+                let px = self.cursor_pos.0 as i32;
+                let py = self.cursor_pos.1 as i32;
+                if self.browser.handle_right_click(px, py, self.width, self.height) {
+                    if let Some(ref win) = self.window {
+                        win.request_redraw();
                     }
                 }
             }
