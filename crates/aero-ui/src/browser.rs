@@ -73,6 +73,8 @@ pub struct TabMediaSession {
     pub live_stream_volume: Option<std::sync::Arc<std::sync::atomic::AtomicU8>>,
     #[cfg(feature = "std")]
     pub live_stream_clock_ms: Option<std::sync::Arc<std::sync::atomic::AtomicU64>>,
+    #[cfg(feature = "std")]
+    pub live_stream_pids: Option<std::sync::Arc<std::sync::Mutex<Vec<u32>>>>,
 }
 
 /// Pointer cursor hint for smooth native OS cursor feedback.
@@ -242,6 +244,8 @@ pub struct AeroBrowser {
     pub live_stream_volume: Option<std::sync::Arc<std::sync::atomic::AtomicU8>>,
     #[cfg(feature = "std")]
     pub live_stream_clock_ms: Option<std::sync::Arc<std::sync::atomic::AtomicU64>>,
+    #[cfg(feature = "std")]
+    pub live_stream_pids: Option<std::sync::Arc<std::sync::Mutex<Vec<u32>>>>,
     /// Per-tab media sessions keyed by `Tab::id` so background tabs stay active across tab switches.
     pub tab_media: BTreeMap<usize, TabMediaSession>,
 }
@@ -350,6 +354,8 @@ impl AeroBrowser {
             live_stream_volume: None,
             #[cfg(feature = "std")]
             live_stream_clock_ms: None,
+            #[cfg(feature = "std")]
+            live_stream_pids: None,
             tab_media: BTreeMap::new(),
         }
     }
@@ -746,6 +752,8 @@ impl AeroBrowser {
             live_stream_volume: self.live_stream_volume.clone(),
             #[cfg(feature = "std")]
             live_stream_clock_ms: self.live_stream_clock_ms.clone(),
+            #[cfg(feature = "std")]
+            live_stream_pids: self.live_stream_pids.clone(),
         };
         self.tab_media.insert(active_id, sess);
     }
@@ -774,6 +782,7 @@ impl AeroBrowser {
                 self.live_stream_stop = sess.live_stream_stop;
                 self.live_stream_volume = sess.live_stream_volume;
                 self.live_stream_clock_ms = sess.live_stream_clock_ms;
+                self.live_stream_pids = sess.live_stream_pids;
             }
         } else {
             // Reset active view without stopping background tabs' running streams
@@ -788,6 +797,22 @@ impl AeroBrowser {
                 self.live_stream_qualities = None;
                 self.live_stream_volume = None;
                 self.live_stream_clock_ms = None;
+                self.live_stream_pids = None;
+            }
+        }
+    }
+
+    #[cfg(feature = "std")]
+    fn kill_stream_pids(pids: &std::sync::Arc<std::sync::Mutex<Vec<u32>>>) {
+        if let Ok(mut list) = pids.lock() {
+            if !list.is_empty() {
+                let args: Vec<String> = list.drain(..).map(|p| p.to_string()).collect();
+                let _ = std::process::Command::new("kill")
+                    .arg("-9")
+                    .args(&args)
+                    .stdout(std::process::Stdio::null())
+                    .stderr(std::process::Stdio::null())
+                    .status();
             }
         }
     }
@@ -798,10 +823,16 @@ impl AeroBrowser {
             if let Some(ref stop) = sess.live_stream_stop {
                 stop.store(true, std::sync::atomic::Ordering::Relaxed);
             }
+            if let Some(ref pids) = sess.live_stream_pids {
+                Self::kill_stream_pids(pids);
+            }
         }
         if self.tab_mgr.active_tab().id == tab_id {
             if let Some(ref stop) = self.live_stream_stop {
                 stop.store(true, std::sync::atomic::Ordering::Relaxed);
+            }
+            if let Some(ref pids) = self.live_stream_pids {
+                Self::kill_stream_pids(pids);
             }
             self.live_stream_stop = None;
             self.live_stream_paused = None;
@@ -810,6 +841,7 @@ impl AeroBrowser {
             self.live_stream_qualities = None;
             self.live_stream_volume = None;
             self.live_stream_clock_ms = None;
+            self.live_stream_pids = None;
         }
     }
 
@@ -2709,7 +2741,7 @@ impl AeroBrowser {
                         let (px, stage_y, pw, stage_h) = if self.video_fullscreen {
                             (0, 0, vp_w, (vp_h - 52).max(160))
                         } else {
-                            (24, 69 - scroll_i, (vp_w - 410).max(320), 410)
+                            (24, 69 - scroll_i, (vp_w - 410).max(320), 488)
                         };
                         let ctrl_y = stage_y + stage_h + 6;
                         let ctrl_h = 44;
@@ -2917,6 +2949,15 @@ impl AeroBrowser {
                     // 3B. Search Results Page: search_query=... or ?q=...
                     if active_url.contains("search_query=") || active_url.contains("?q=") {
                         if vx >= 200 && vy >= 55 {
+                            if let Some(HitAction::Link(href)) = self
+                                .cached_display_list
+                                .as_ref()
+                                .and_then(|dl| dl.hit_test_action(x as f32, vy as f32 + self.active_tab().scroll_y))
+                                .cloned()
+                            {
+                                self.navigate(&href);
+                                return true;
+                            }
                             let links: Vec<String> = {
                                 let dom = self.cached_dom.get_or_insert_with(|| {
                                     HtmlParser::parse(&self.tab_mgr.active_tab().html_source)
@@ -2927,7 +2968,8 @@ impl AeroBrowser {
                                     .filter(|h| h.contains("watch?v="))
                                     .collect()
                             };
-                            let card_idx = ((vy - 55) / 204) as usize;
+                            let scroll_y_i = self.active_tab().scroll_y as i32;
+                            let card_idx = ((vy + scroll_y_i - 104).max(0) / 184) as usize;
                             if let Some(target_url) = links.get(card_idx).or_else(|| links.first()) {
                                 let target = target_url.clone();
                                 self.navigate(&target);
@@ -3937,7 +3979,7 @@ impl AeroBrowser {
         let (px, stage_y, pw, stage_h) = if self.video_fullscreen {
             (0i32, 0i32, vp_w as i32, (vp_h as i32 - 52).max(160))
         } else {
-            (25i32, 70 - scroll_i, ((vp_w as i32) - 412).max(320), 410i32)
+            (25i32, 70 - scroll_i, ((vp_w as i32) - 412).max(320), 488i32)
         };
 
         if self.video_fullscreen {
@@ -4135,6 +4177,7 @@ impl AeroBrowser {
         let stop_flag = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
         let vol_atomic = std::sync::Arc::new(std::sync::atomic::AtomicU8::new(init_vol));
         let clock_ms_atomic = std::sync::Arc::new(std::sync::atomic::AtomicU64::new((start_sec as u64) * 1000));
+        let pids_arc = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
 
         self.live_stream_frame = Some(frame_buf.clone());
         self.live_stream_dims = Some(dims_buf.clone());
@@ -4143,6 +4186,7 @@ impl AeroBrowser {
         self.live_stream_stop = Some(stop_flag.clone());
         self.live_stream_volume = Some(vol_atomic.clone());
         self.live_stream_clock_ms = Some(clock_ms_atomic.clone());
+        self.live_stream_pids = Some(pids_arc.clone());
         self.save_active_media_session();
         self.sync_tab_audio_indicators();
 
@@ -4150,6 +4194,12 @@ impl AeroBrowser {
             use std::io::{Read, Write};
             use std::process::{Command, Stdio};
             use std::sync::atomic::Ordering::Relaxed;
+
+            let register_pid = |pid: u32| {
+                if let Ok(mut list) = pids_arc.lock() {
+                    list.push(pid);
+                }
+            };
 
             let Some((video_url, audio_url, avail_quals, _chosen_q)) =
                 Tab::fetch_youtube_av_streams_with_quality(&vid, &quality_pref)
@@ -4166,55 +4216,97 @@ impl AeroBrowser {
             let ua_ios = "com.google.ios.youtube/20.10.4 (iPhone16,2; U; CPU iOS 18_3_2 like Mac OS X)";
             let spawn_prefetch_feeder = |url: String,
                                          mut sink: std::process::ChildStdin,
-                                         stop: std::sync::Arc<std::sync::atomic::AtomicBool>| {
+                                         stop: std::sync::Arc<std::sync::atomic::AtomicBool>,
+                                         pids: std::sync::Arc<std::sync::Mutex<Vec<u32>>>| {
+                // Bounded Range-chunked stream: 512 KB initial chunk for fast preroll,
+                // then 1 MB chunks into an 8-slot ring channel. Tracks exact `clen=` /
+                // `Content-Range` total length so partial CDN responses never stop playback early.
                 let (tx, rx) = std::sync::mpsc::sync_channel::<Vec<u8>>(8);
                 let stop_dl = stop.clone();
                 std::thread::spawn(move || {
-                    let chunk: u64 = 262_144;
+                    let mut total_len: Option<u64> = url
+                        .split("clen=")
+                        .nth(1)
+                        .and_then(|s| s.split('&').next())
+                        .and_then(|s| s.parse::<u64>().ok())
+                        .filter(|&v| v > 0);
                     let mut off: u64 = 0;
+                    let mut first_chunk = true;
                     while !stop_dl.load(Relaxed) {
-                        let range_hdr = format!("bytes={}-{}", off, off + chunk - 1);
+                        if let Some(t) = total_len {
+                            if off >= t {
+                                break;
+                            }
+                        }
+                        let chunk: u64 = if first_chunk { 524_288 } else { 1_048_576 };
+                        first_chunk = false;
+                        let mut end = off + chunk - 1;
+                        if let Some(t) = total_len {
+                            end = end.min(t - 1);
+                        }
+                        let range_hdr = format!("bytes={}-{}", off, end);
+                        let range_arg = format!("{}-{}", off, end);
                         let mut downloaded: Option<Vec<u8>> = None;
-                        for attempt in 0..3 {
+                        for attempt in 0..4 {
                             if stop_dl.load(Relaxed) {
                                 return;
                             }
                             if let Ok(resp) = minreq::get(&url)
-                                .with_timeout(8)
+                                .with_timeout(12)
                                 .with_header("User-Agent", ua_ios)
                                 .with_header("Range", &range_hdr)
                                 .send()
                             {
+                                if total_len.is_none() {
+                                    if let Some((_, cr)) = resp
+                                        .headers
+                                        .iter()
+                                        .find(|(k, _)| k.eq_ignore_ascii_case("content-range"))
+                                    {
+                                        if let Some(tot) = cr.split('/').nth(1).and_then(|s| s.trim().parse::<u64>().ok()) {
+                                            if tot > 0 {
+                                                total_len = Some(tot);
+                                            }
+                                        }
+                                    }
+                                }
+                                if resp.status_code == 416 {
+                                    return;
+                                }
                                 if (200..300).contains(&resp.status_code) && !resp.as_bytes().is_empty() {
                                     downloaded = Some(resp.as_bytes().to_vec());
                                     break;
                                 }
                             }
-                            let range_arg = format!("{}-{}", off, off + chunk - 1);
-                            if let Ok(out) = Command::new("curl")
-                                .args(["-sL", "--http1.1", "-m", "10", "-A", ua_ios, "-r", &range_arg, &url])
-                                .output()
+                            if let Ok(child) = Command::new("curl")
+                                .args(["-sL", "--http1.1", "-m", "15", "-A", ua_ios, "-r", &range_arg, &url])
+                                .stdin(Stdio::null())
+                                .stdout(Stdio::piped())
+                                .stderr(Stdio::null())
+                                .spawn()
                             {
-                                if out.status.success() && !out.stdout.is_empty() {
-                                    downloaded = Some(out.stdout);
-                                    break;
+                                if let Ok(mut list) = pids.lock() {
+                                    list.push(child.id());
+                                }
+                                if let Ok(out) = child.wait_with_output() {
+                                    if out.status.success() && !out.stdout.is_empty() {
+                                        downloaded = Some(out.stdout);
+                                        break;
+                                    }
                                 }
                             }
-                            if attempt < 2 {
-                                std::thread::sleep(std::time::Duration::from_millis(80));
+                            if attempt < 3 {
+                                std::thread::sleep(std::time::Duration::from_millis(120));
                             }
                         }
                         let Some(bytes) = downloaded else {
                             break;
                         };
                         let len = bytes.len() as u64;
-                        if tx.send(bytes).is_err() {
+                        if len == 0 || tx.send(bytes).is_err() {
                             break;
                         }
                         off += len;
-                        if len < chunk {
-                            break;
-                        }
                     }
                 });
                 std::thread::spawn(move || {
@@ -4237,6 +4329,11 @@ impl AeroBrowser {
                         "-q",
                         "fdsrc",
                         "fd=0",
+                        "!",
+                        "queue",
+                        "max-size-bytes=2097152",
+                        "max-size-time=0",
+                        "max-size-buffers=0",
                         "!",
                         "matroskademux",
                         "!",
@@ -4269,6 +4366,11 @@ impl AeroBrowser {
                         "sample-rate=48000",
                         "num-channels=2",
                         "!",
+                        "queue",
+                        "max-size-time=250000000",
+                        "max-size-bytes=0",
+                        "max-size-buffers=0",
+                        "!",
                         "autoaudiosink",
                     ])
                     .stdin(Stdio::piped())
@@ -4278,11 +4380,13 @@ impl AeroBrowser {
                     .ok();
 
                 if let (Some(mut dc), Some(mut sc)) = (adec, asink) {
+                    register_pid(dc.id());
+                    register_pid(sc.id());
                     if let (Some(ain), Some(aout), Some(sin)) =
                         (dc.stdin.take(), dc.stdout.take(), sc.stdin.take())
                     {
                         has_audio = true;
-                        spawn_prefetch_feeder(au, ain, stop_flag.clone());
+                        spawn_prefetch_feeder(au, ain, stop_flag.clone(), pids_arc.clone());
                         let stop_a = stop_flag.clone();
                         let paused_a = paused_flag.clone();
                         let vol_a = vol_atomic.clone();
@@ -4303,19 +4407,14 @@ impl AeroBrowser {
                             }
                             clk_a.store(decoded_ms, Relaxed);
 
-                            let frame_20ms = std::time::Duration::from_millis(20);
-                            let mut next_tick = std::time::Instant::now();
+                            // Let autoaudiosink pace active PCM writes via pipe backpressure at exact 48kHz
+                            // hardware crystal clock (prevents timer drift / PulseAudio underrun garbage).
                             while !stop_a.load(Relaxed) {
                                 if paused_a.load(Relaxed) {
-                                    // Keep sink open with quiet 20ms frames; freeze opusdec via pipe backpressure
-                                    let _ = sin.write_all(&silence);
-                                    next_tick += frame_20ms;
-                                    let now = std::time::Instant::now();
-                                    if next_tick > now {
-                                        std::thread::sleep(next_tick - now);
-                                    } else {
-                                        next_tick = now;
+                                    if sin.write_all(&silence).is_err() {
+                                        break;
                                     }
+                                    std::thread::sleep(std::time::Duration::from_millis(20));
                                     continue;
                                 }
                                 if aout.read_exact(&mut pcm).is_err() {
@@ -4342,13 +4441,6 @@ impl AeroBrowser {
                                 }
                                 decoded_ms += 20;
                                 clk_a.store(decoded_ms, Relaxed);
-                                next_tick += frame_20ms;
-                                let now = std::time::Instant::now();
-                                if next_tick > now {
-                                    std::thread::sleep(next_tick - now);
-                                } else if now.duration_since(next_tick) > std::time::Duration::from_millis(160) {
-                                    next_tick = now;
-                                }
                             }
                         });
                         audio_dec_child = Some(dc);
@@ -4360,7 +4452,7 @@ impl AeroBrowser {
                 }
             }
 
-            // Normalized 30fps square-pixel VP9 WebM decoder pipeline for A/V lockstep across all aspect ratios
+            // Normalized 30fps square-pixel VP9 WebM decoder pipeline with buffered queues
             let caps = format!(
                 "video/x-raw,format=BGRx,width={},height={},pixel-aspect-ratio=1/1,framerate=30/1",
                 target_w, target_h
@@ -4370,6 +4462,11 @@ impl AeroBrowser {
                     "-q",
                     "fdsrc",
                     "fd=0",
+                    "!",
+                    "queue",
+                    "max-size-bytes=4194304",
+                    "max-size-time=0",
+                    "max-size-buffers=0",
                     "!",
                     "matroskademux",
                     "!",
@@ -4383,6 +4480,9 @@ impl AeroBrowser {
                     "add-borders=true",
                     "!",
                     &caps,
+                    "!",
+                    "queue",
+                    "max-size-buffers=4",
                     "!",
                     "fdsink",
                     "fd=1",
@@ -4400,9 +4500,10 @@ impl AeroBrowser {
                 }
                 return;
             };
+            register_pid(vchild.id());
 
             if let Some(vin) = vchild.stdin.take() {
-                spawn_prefetch_feeder(video_url, vin, stop_flag.clone());
+                spawn_prefetch_feeder(video_url, vin, stop_flag.clone(), pids_arc.clone());
             }
 
             if let Some(mut stdout) = vchild.stdout.take() {
@@ -4435,15 +4536,15 @@ impl AeroBrowser {
                     let video_ms = (frame_idx * 1000) / 30;
                     let audio_ms = clock_ms_atomic.load(Relaxed);
 
-                    // Catch up cleanly without decoding pixels for stale frames if network stalled
+                    // Catch up cleanly without converting pixels for stale frames if network stalled
                     if has_audio && video_ms + 90 < audio_ms {
                         continue;
                     }
 
-                    let mut px = Vec::with_capacity(target_w * target_h);
-                    for c in raw.chunks_exact(4) {
-                        px.push(((c[2] as u32) << 16) | ((c[1] as u32) << 8) | (c[0] as u32));
-                    }
+                    let px: Vec<u32> = raw
+                        .chunks_exact(4)
+                        .map(|c| u32::from_le_bytes([c[0], c[1], c[2], 0]))
+                        .collect();
                     if let Ok(mut guard) = frame_buf.lock() {
                         *guard = Some(px);
                     }
@@ -4451,9 +4552,9 @@ impl AeroBrowser {
                     if has_audio {
                         while !stop_flag.load(Relaxed)
                             && !paused_flag.load(Relaxed)
-                            && video_ms > clock_ms_atomic.load(Relaxed) + 25
+                            && video_ms > clock_ms_atomic.load(Relaxed) + 20
                         {
-                            std::thread::sleep(std::time::Duration::from_millis(8));
+                            std::thread::sleep(std::time::Duration::from_millis(4));
                         }
                     } else {
                         clock_ms_atomic.store(video_ms, Relaxed);
@@ -4474,6 +4575,27 @@ impl AeroBrowser {
             if let Some(ref mut sc) = audio_sink_child {
                 let _ = sc.kill();
             }
+            Self::kill_stream_pids(&pids_arc);
         });
+    }
+}
+
+#[cfg(feature = "std")]
+impl Drop for AeroBrowser {
+    fn drop(&mut self) {
+        if let Some(ref stop) = self.live_stream_stop {
+            stop.store(true, std::sync::atomic::Ordering::Relaxed);
+        }
+        if let Some(ref pids) = self.live_stream_pids {
+            Self::kill_stream_pids(pids);
+        }
+        for (_, sess) in std::mem::take(&mut self.tab_media) {
+            if let Some(ref stop) = sess.live_stream_stop {
+                stop.store(true, std::sync::atomic::Ordering::Relaxed);
+            }
+            if let Some(ref pids) = sess.live_stream_pids {
+                Self::kill_stream_pids(pids);
+            }
+        }
     }
 }

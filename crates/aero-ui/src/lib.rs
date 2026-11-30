@@ -684,7 +684,7 @@ mod tests {
         let geo = browser.layout_geometry(1280, 720);
         let pw = (geo.vp_w as i32 - 410).max(320);
         let full_btn_x = 24 + pw - 30;
-        let ctrl_click_y = chrome::TOTAL_CHROME_HEIGHT + 69 + 410 + 18;
+        let ctrl_click_y = chrome::TOTAL_CHROME_HEIGHT + 69 + 488 + 18;
         assert!(browser.handle_click(full_btn_x, ctrl_click_y, 1280, 720));
         assert!(browser.video_fullscreen);
         assert!(!stop_arc.load(Relaxed), "Entering fullscreen must NOT stop/restart active stream");
@@ -932,5 +932,59 @@ mod tests {
         assert_eq!(cmts2[0].text, "Nice song!");
         assert_eq!(cmts2[0].likes, "16");
         assert_eq!(cmts2[0].replies, "3");
+    }
+
+    #[test]
+    fn test_youtube_search_click_target_and_live_comments() {
+        // 1. Live comments via InnerTube /youtubei/v1/next
+        let (cnt, cmts) = crate::tab::Tab::fetch_youtube_comments("dQw4w9WgXcQ");
+        assert!(!cnt.is_empty(), "Expected live comment count text");
+        assert!(!cmts.is_empty(), "Expected live comments parsed from InnerTube next");
+
+        // 2. Search results click hits exact video card under cursor via DisplayList
+        let mut browser = AeroBrowser::new();
+        let w = 1280usize;
+        let h = 720usize;
+        browser.navigate("https://www.youtube.com/results?search_query=saki+saki");
+        let mut surf = vec![0u32; w * h];
+        browser.render(&mut surf, w, h);
+
+        let dl = browser.cached_display_list.clone().expect("DisplayList rendered");
+        let mut watch_links: Vec<(String, i32, i32)> = Vec::new();
+        for probe_y in (110..680).step_by(30) {
+            if let Some(aero_engine::render::HitAction::Link(href)) = dl.hit_test_action(420.0, probe_y as f32) {
+                if href.contains("watch?v=") && !watch_links.iter().any(|(u, _, _)| u == href) {
+                    watch_links.push((href.clone(), 420, probe_y));
+                }
+            }
+        }
+        assert!(watch_links.len() >= 2, "Expected at least 2 search result cards");
+        let (expected_url, cx, cy) = watch_links[1].clone();
+        let ch = browser.chrome_height() as i32;
+        assert!(browser.handle_click(cx, ch + cy, w, h));
+        assert_eq!(browser.active_tab().url, expected_url);
+    }
+
+    #[test]
+    fn test_youtube_5eqb_live_video_frames_and_audio_clock() {
+        let mut browser = AeroBrowser::new();
+        browser.navigate("https://www.youtube.com/watch?v=5Eqb_-j3FDA");
+        let mut got_frame = false;
+        for _ in 0..80 {
+            std::thread::sleep(std::time::Duration::from_millis(100));
+            browser.tick_animation();
+            if let Some(ref fb) = browser.live_stream_frame {
+                if let Ok(guard) = fb.lock() {
+                    if let Some(ref px) = *guard {
+                        if !px.is_empty() {
+                            got_frame = true;
+                            break;
+                        }
+                    }
+                }
+            }
+        }
+        assert!(got_frame, "Expected live decoded video frames for 5Eqb_-j3FDA");
+        browser.stop_live_video_stream();
     }
 }

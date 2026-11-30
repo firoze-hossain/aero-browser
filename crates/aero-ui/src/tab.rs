@@ -1281,6 +1281,25 @@ impl Tab {
         if vid.len() != 11 {
             return None;
         }
+        static STREAMS_CACHE: std::sync::OnceLock<
+            std::sync::Mutex<
+                std::collections::HashMap<
+                    String,
+                    (std::time::Instant, (String, Option<String>, Vec<String>, String)),
+                >,
+            >,
+        > = std::sync::OnceLock::new();
+        let cache_key = format!("{}|{}", vid, preferred_quality);
+        if let Some((ts, cached)) = STREAMS_CACHE
+            .get_or_init(|| std::sync::Mutex::new(std::collections::HashMap::new()))
+            .lock()
+            .ok()
+            .and_then(|m| m.get(&cache_key).cloned())
+        {
+            if ts.elapsed() < std::time::Duration::from_secs(600) {
+                return Some(cached);
+            }
+        }
         // 1. Try yt-dlp if installed on host
         let mut candidates = vec!["yt-dlp".to_owned()];
         if let Ok(home) = std::env::var("HOME") {
@@ -1380,7 +1399,14 @@ impl Tab {
             .find(|(h, _, _)| *h == pref_h)
             .or_else(|| video_streams.iter().find(|(h, _, _)| *h <= pref_h))
             .unwrap_or(&video_streams[0]);
-        Some((chosen.2.clone(), best_audio.map(|(_, u)| u), avail_labels, chosen.1.clone()))
+        let res = (chosen.2.clone(), best_audio.map(|(_, u)| u), avail_labels, chosen.1.clone());
+        if let Ok(mut m) = STREAMS_CACHE
+            .get_or_init(|| std::sync::Mutex::new(std::collections::HashMap::new()))
+            .lock()
+        {
+            m.insert(cache_key, (std::time::Instant::now(), res.clone()));
+        }
+        Some(res)
     }
 
     /// Resolves direct playable video + optional audio stream URLs for `vid` (VP9/VP8 WebM + Opus).
@@ -1793,33 +1819,77 @@ impl Tab {
         if let Some(cached) = yt_comments_cache().lock().ok().and_then(|m| m.get(vid).cloned()) {
             return cached;
         }
-        let watch_url = format!("https://www.youtube.com/watch?v={}", vid);
-        let Some((code, _, html)) = Self::http_request_raw("GET", &watch_url, None, &[]) else {
-            return (String::new(), Vec::new());
-        };
-        if !(200..400).contains(&code) {
-            return (String::new(), Vec::new());
+
+        let mut tokens: Vec<String> = Vec::new();
+        let web_ua = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/134.0.0.0 Safari/537.36";
+
+        // 1. Primary: InnerTube /youtubei/v1/next (avoids watch?v= HTTP 429 rate-limits)
+        let init_payload = format!(
+            "{{\"context\":{{\"client\":{{\"clientName\":\"WEB\",\"clientVersion\":\"2.20250312.01.00\",\"hl\":\"en\",\"gl\":\"US\"}}}},\"videoId\":\"{}\"}}",
+            vid
+        );
+        if let Ok(resp) = minreq::post("https://www.youtube.com/youtubei/v1/next?prettyPrint=false")
+            .with_timeout(5)
+            .with_header("Content-Type", "application/json")
+            .with_header("User-Agent", web_ua)
+            .with_body(init_payload)
+            .send()
+        {
+            if let Ok(json_txt) = resp.as_str() {
+                for marker in ["\"comment-item-section\"", "\"comments-section\""] {
+                    if let Some(idx) = json_txt.find(marker) {
+                        let win_start = idx.saturating_sub(1500);
+                        let win_end = (idx + 500).min(json_txt.len());
+                        let win = &json_txt[win_start..win_end];
+                        let mut pos = 0usize;
+                        while let Some(rel) = win[pos..].find("\"token\":\"") {
+                            let s = pos + rel + 9;
+                            if let Some(end) = win[s..].find('"') {
+                                let tok = win[s..s + end].to_owned();
+                                if tok.len() >= 20 && !tokens.contains(&tok) {
+                                    tokens.push(tok);
+                                }
+                                pos = s + end + 1;
+                            } else {
+                                break;
+                            }
+                        }
+                    }
+                }
+            }
         }
-        let mut cursor = 0usize;
-        let mut tokens = Vec::new();
-        while tokens.len() < 4 {
-            let Some(rel) = html[cursor..].find("\"token\":\"Eg0SC") else {
-                break;
-            };
-            let s = cursor + rel + 9;
-            let Some(end) = html[s..].find('"') else { break; };
-            tokens.push(html[s..s + end].to_owned());
-            cursor = s + end + 1;
+
+        // 2. Fallback: watch?v= HTML if InnerTube next didn't return a continuation token
+        if tokens.is_empty() {
+            let watch_url = format!("https://www.youtube.com/watch?v={}", vid);
+            if let Some((code, _, html)) = Self::http_request_raw("GET", &watch_url, None, &[]) {
+                if (200..400).contains(&code) {
+                    let mut cursor = 0usize;
+                    while tokens.len() < 4 {
+                        let Some(rel) = html[cursor..].find("\"token\":\"Eg0SC") else {
+                            break;
+                        };
+                        let s = cursor + rel + 9;
+                        let Some(end) = html[s..].find('"') else { break; };
+                        let tok = html[s..s + end].to_owned();
+                        if !tokens.contains(&tok) {
+                            tokens.push(tok);
+                        }
+                        cursor = s + end + 1;
+                    }
+                }
+            }
         }
+
         for tok in tokens {
             let payload = format!(
-                "{{\"context\":{{\"client\":{{\"clientName\":\"WEB\",\"clientVersion\":\"2.20240101.00.00\"}}}},\"continuation\":\"{}\"}}",
+                "{{\"context\":{{\"client\":{{\"clientName\":\"WEB\",\"clientVersion\":\"2.20250312.01.00\",\"hl\":\"en\",\"gl\":\"US\"}}}},\"continuation\":\"{}\"}}",
                 tok
             );
-            if let Ok(resp) = minreq::post("https://www.youtube.com/youtubei/v1/next")
-                .with_timeout(4)
+            if let Ok(resp) = minreq::post("https://www.youtube.com/youtubei/v1/next?prettyPrint=false")
+                .with_timeout(5)
                 .with_header("Content-Type", "application/json")
-                .with_header("User-Agent", "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36")
+                .with_header("User-Agent", web_ua)
                 .with_body(payload)
                 .send()
             {
@@ -2747,7 +2817,7 @@ body {{
     overflow: hidden;
 }}
 .video-broadcast-frame {{
-    height: 410px;
+    height: 488px;
     border-radius: 12px 12px 0 0;
     position: relative;
     padding: 0;
