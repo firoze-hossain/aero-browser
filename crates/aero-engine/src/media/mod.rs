@@ -6,10 +6,15 @@
 //! - Adaptive streaming (HLS `.m3u8`, ABR selector, MSE `MediaSourceBuffer`, WebVTT captions)
 //! - HTML5 `<video>` / `<audio>` `MediaPlayer` state machine
 
+#[cfg(feature = "std")]
+pub mod audio;
 pub mod container;
 pub mod image;
 pub mod player;
 pub mod streaming;
+
+#[cfg(feature = "std")]
+pub use audio::{decode_audio_to_pcm_s16le, DecodedAudio};
 
 pub use container::{
     can_play_type, is_type_supported, parse_container_metadata, parse_mp4_metadata,

@@ -728,7 +728,26 @@ fn pump_event_loop(
     }
 }
 
+fn extract_raw_bytes(headers: &[(String, String)], body: &str) -> Vec<u8> {
+    let is_b64 = headers
+        .iter()
+        .any(|(k, v)| k.eq_ignore_ascii_case("x-aero-b64") && v.trim() == "1");
+    if is_b64 {
+        if let Some(decoded) = crate::net::decode_base64(body.trim()) {
+            return decoded;
+        }
+    }
+    body.as_bytes().to_vec()
+}
+
 fn deliver_net_result(res: NetResult, target: NetCallbackTarget, context: &mut Context) {
+    let raw_bytes = extract_raw_bytes(&res.headers, &res.body);
+    let js_ab = boa_engine::object::builtins::JsUint8Array::from_iter(raw_bytes, context)
+        .ok()
+        .and_then(|u8a| u8a.buffer(context).ok())
+        .and_then(|v| v.as_object())
+        .and_then(|o| boa_engine::object::builtins::JsArrayBuffer::from_object(o).ok());
+
     match target {
         NetCallbackTarget::Fetch { resolve, reject, url } => {
             if !res.ok {
@@ -748,6 +767,9 @@ fn deliver_net_result(res: NetResult, target: NetCallbackTarget, context: &mut C
                         .iter()
                         .map(|(k, v)| format!("{}: {}\n", k, v))
                         .collect();
+                    let ab_val = js_ab
+                        .map(|ab| ab.into())
+                        .unwrap_or_else(JsValue::undefined);
                     if let Ok(resp_obj) = f.call(
                         &JsValue::undefined(),
                         &[
@@ -755,6 +777,7 @@ fn deliver_net_result(res: NetResult, target: NetCallbackTarget, context: &mut C
                             JsValue::from(js_string!(url.as_str())),
                             JsValue::from(js_string!(hdrs.as_str())),
                             JsValue::from(js_string!(res.body.as_str())),
+                            ab_val,
                         ],
                         context,
                     ) {
@@ -779,6 +802,9 @@ fn deliver_net_result(res: NetResult, target: NetCallbackTarget, context: &mut C
             let _ = xhr_obj.set(js_string!("responseText"), js_string!(res.body.as_str()), false, context);
             let _ = xhr_obj.set(js_string!("response"), js_string!(res.body.as_str()), false, context);
             let _ = xhr_obj.set(js_string!("__rawHeaders"), js_string!(hdrs.as_str()), false, context);
+            if let Some(ab) = js_ab {
+                let _ = xhr_obj.set(js_string!("__rawBuffer"), ab, false, context);
+            }
 
             if let Ok(fn_val) = xhr_obj.get(js_string!("__dispatchXhrDone"), context) {
                 if let Some(f) = fn_val.as_callable() {
@@ -1250,6 +1276,44 @@ fn install_browser_globals(
     });
     let _ = global.set(js_string!("__aeroMseParseSegment"), mse_parse_fn.to_js_function(context.realm()), false, context);
 
+    // Native Canvas PNG encoder backed by `image` crate for canvas.toDataURL()
+    let canvas_png_fn = NativeFunction::from_fn_ptr(|_, args, ctx| {
+        let w = args.get(1).and_then(|v| v.to_number(ctx).ok()).unwrap_or(300.0) as u32;
+        let h = args.get(2).and_then(|v| v.to_number(ctx).ok()).unwrap_or(150.0) as u32;
+        let w = w.clamp(1, 2048);
+        let h = h.clamp(1, 2048);
+        let expected = (w as usize) * (h as usize) * 4;
+        let mut rgba = vec![0u8; expected];
+        if let Some(arg) = args.first() {
+            if let Some(obj) = arg.as_object() {
+                let len = obj
+                    .get(js_string!("length"), ctx)
+                    .ok()
+                    .and_then(|v| v.to_number(ctx).ok())
+                    .map(|n| n as usize)
+                    .unwrap_or(0)
+                    .min(expected);
+                for i in 0..len {
+                    rgba[i] = obj
+                        .get(i, ctx)
+                        .ok()
+                        .and_then(|v| v.to_number(ctx).ok())
+                        .map(|n| n as u8)
+                        .unwrap_or(0);
+                }
+            }
+        }
+        let mut png_bytes = Vec::new();
+        {
+            use image::ImageEncoder;
+            let enc = image::codecs::png::PngEncoder::new(&mut png_bytes);
+            let _ = enc.write_image(&rgba, w, h, image::ExtendedColorType::Rgba8);
+        }
+        let data_url = format!("data:image/png;base64,{}", crate::net::encode_base64(&png_bytes));
+        Ok(JsValue::from(js_string!(data_url.as_str())))
+    });
+    let _ = global.set(js_string!("__aeroEncodeCanvasPng"), canvas_png_fn.to_js_function(context.realm()), false, context);
+
     // matchMedia evaluated via Aero's CSS media query evaluator
     let match_media_fn = FunctionObjectBuilder::new(
         context.realm(),
@@ -1643,6 +1707,7 @@ fn install_browser_globals(
             class Response {{
                 constructor(body = '', init = {{}}) {{
                     this._body = body == null ? '' : String(body);
+                    this._rawBuffer = init._rawBuffer || null;
                     this.status = init.status ?? 200;
                     this.statusText = init.statusText || '';
                     this.ok = this.status >= 200 && this.status < 300;
@@ -1652,8 +1717,12 @@ fn install_browser_globals(
                 }}
                 text() {{ this.bodyUsed = true; return Promise.resolve(this._body); }}
                 json() {{ this.bodyUsed = true; return Promise.resolve().then(() => JSON.parse(this._body)); }}
-                arrayBuffer() {{ this.bodyUsed = true; return Promise.resolve(new TextEncoder().encode(this._body).buffer); }}
-                clone() {{ return new Response(this._body, {{ status: this.status, statusText: this.statusText, url: this.url, headers: this.headers }}); }}
+                arrayBuffer() {{
+                    this.bodyUsed = true;
+                    if (this._rawBuffer instanceof ArrayBuffer) return Promise.resolve(this._rawBuffer.slice(0));
+                    return Promise.resolve(new TextEncoder().encode(this._body).buffer);
+                }}
+                clone() {{ return new Response(this._body, {{ status: this.status, statusText: this.statusText, url: this.url, headers: this.headers, _rawBuffer: this._rawBuffer }}); }}
             }}
             class Request {{
                 constructor(input, init = {{}}) {{
@@ -1664,8 +1733,8 @@ fn install_browser_globals(
                 }}
             }}
             g.Headers = Headers; g.Response = Response; g.Request = Request;
-            g.__aeroBuildResponse = function(status, url, rawHdrs, body) {{
-                return new Response(body, {{ status, url, headers: new Headers(rawHdrs) }});
+            g.__aeroBuildResponse = function(status, url, rawHdrs, body, rawBuffer) {{
+                return new Response(body, {{ status, url, headers: new Headers(rawHdrs), _rawBuffer: rawBuffer }});
             }};
             g.fetch = function(input, init = {{}}) {{
                 const req = input instanceof Request ? input : new Request(input, init);
@@ -1719,7 +1788,9 @@ fn install_browser_globals(
                 if (this.responseType === 'json') {{
                     try {{ this.response = JSON.parse(this.responseText); }} catch {{ this.response = null; }}
                 }} else if (this.responseType === 'arraybuffer') {{
-                    this.response = new TextEncoder().encode(this.responseText).buffer;
+                    this.response = (this.__rawBuffer instanceof ArrayBuffer)
+                        ? this.__rawBuffer.slice(0)
+                        : new TextEncoder().encode(this.responseText).buffer;
                 }} else if (this.responseType === 'blob') {{
                     this.response = new Blob([this.responseText]);
                 }}
@@ -2097,12 +2168,252 @@ fn install_browser_globals(
                     configurable: true
                 }});
             }};
+            class ImageData {{
+                constructor(w, h, data) {{
+                    if (w instanceof Uint8ClampedArray) {{
+                        this.data = w;
+                        this.width = h | 0;
+                        this.height = (data != null ? data : (w.length / 4 / (h || 1))) | 0;
+                    }} else {{
+                        this.width = Math.max(1, w | 0);
+                        this.height = Math.max(1, h | 0);
+                        this.data = data instanceof Uint8ClampedArray ? data : new Uint8ClampedArray(this.width * this.height * 4);
+                    }}
+                }}
+            }}
+            g.ImageData = ImageData;
+
+            function __parseCssRgba(color) {{
+                const s = String(color || '#000').trim().toLowerCase();
+                if (s.startsWith('#')) {{
+                    const hex = s.slice(1);
+                    if (hex.length === 3) {{
+                        return [parseInt(hex[0]+hex[0],16), parseInt(hex[1]+hex[1],16), parseInt(hex[2]+hex[2],16), 255];
+                    }}
+                    if (hex.length >= 6) {{
+                        return [parseInt(hex.slice(0,2),16), parseInt(hex.slice(2,4),16), parseInt(hex.slice(4,6),16), hex.length >= 8 ? parseInt(hex.slice(6,8),16) : 255];
+                    }}
+                }}
+                const m = s.match(/rgba?\((\d+),\s*(\d+),\s*(\d+)(?:,\s*([\d.]+))?\)/);
+                if (m) return [+m[1], +m[2], +m[3], m[4] !== undefined ? Math.round(+m[4] * 255) : 255];
+                if (s === 'red') return [255,0,0,255];
+                if (s === 'green') return [0,128,0,255];
+                if (s === 'blue') return [0,0,255,255];
+                if (s === 'white') return [255,255,255,255];
+                return [0,0,0,255];
+            }}
+
+            class CanvasRenderingContext2D {{
+                constructor(canvas) {{
+                    this.canvas = canvas;
+                    this.fillStyle = '#000000';
+                    this.strokeStyle = '#000000';
+                    this.lineWidth = 1;
+                    this.font = '10px sans-serif';
+                    this.globalAlpha = 1.0;
+                    this.textAlign = 'start';
+                    this.textBaseline = 'alphabetic';
+                    this._stack = [];
+                }}
+                _ensureBuf() {{
+                    const need = this.canvas._w * this.canvas._h * 4;
+                    if (!this.canvas._rgba || this.canvas._rgba.length !== need) {{
+                        this.canvas._rgba = new Uint8ClampedArray(need);
+                    }}
+                    return this.canvas._rgba;
+                }}
+                fillRect(x, y, w, h) {{
+                    const buf = this._ensureBuf();
+                    const [r, g2, b, a] = __parseCssRgba(this.fillStyle);
+                    const cw = this.canvas._w, ch = this.canvas._h;
+                    const x0 = Math.max(0, x | 0), y0 = Math.max(0, y | 0);
+                    const x1 = Math.min(cw, (x + w) | 0), y1 = Math.min(ch, (y + h) | 0);
+                    const aa = Math.round(a * this.globalAlpha);
+                    for (let py = y0; py < y1; py++) {{
+                        for (let px = x0; px < x1; px++) {{
+                            const i = (py * cw + px) * 4;
+                            buf[i] = r; buf[i+1] = g2; buf[i+2] = b; buf[i+3] = aa;
+                        }}
+                    }}
+                }}
+                clearRect(x, y, w, h) {{
+                    const buf = this._ensureBuf();
+                    const cw = this.canvas._w, ch = this.canvas._h;
+                    const x0 = Math.max(0, x | 0), y0 = Math.max(0, y | 0);
+                    const x1 = Math.min(cw, (x + w) | 0), y1 = Math.min(ch, (y + h) | 0);
+                    for (let py = y0; py < y1; py++) {{
+                        for (let px = x0; px < x1; px++) {{
+                            const i = (py * cw + px) * 4;
+                            buf[i] = 0; buf[i+1] = 0; buf[i+2] = 0; buf[i+3] = 0;
+                        }}
+                    }}
+                }}
+                strokeRect(x, y, w, h) {{
+                    const prev = this.fillStyle;
+                    this.fillStyle = this.strokeStyle;
+                    const lw = Math.max(1, this.lineWidth | 0);
+                    this.fillRect(x, y, w, lw);
+                    this.fillRect(x, y + h - lw, w, lw);
+                    this.fillRect(x, y, lw, h);
+                    this.fillRect(x + w - lw, y, lw, h);
+                    this.fillStyle = prev;
+                }}
+                createImageData(w, h) {{ return new ImageData(w, h); }}
+                getImageData(sx, sy, sw, sh) {{
+                    const buf = this._ensureBuf();
+                    const w = Math.max(1, sw | 0), h = Math.max(1, sh | 0);
+                    const out = new Uint8ClampedArray(w * h * 4);
+                    const cw = this.canvas._w, ch = this.canvas._h;
+                    for (let dy = 0; dy < h; dy++) {{
+                        const py = (sy | 0) + dy;
+                        if (py < 0 || py >= ch) continue;
+                        for (let dx = 0; dx < w; dx++) {{
+                            const px = (sx | 0) + dx;
+                            if (px < 0 || px >= cw) continue;
+                            const si = (py * cw + px) * 4;
+                            const di = (dy * w + dx) * 4;
+                            out[di] = buf[si]; out[di+1] = buf[si+1]; out[di+2] = buf[si+2]; out[di+3] = buf[si+3];
+                        }}
+                    }}
+                    return new ImageData(out, w, h);
+                }}
+                putImageData(img, dx, dy) {{
+                    const buf = this._ensureBuf();
+                    const cw = this.canvas._w, ch = this.canvas._h;
+                    for (let sy = 0; sy < img.height; sy++) {{
+                        const py = (dy | 0) + sy;
+                        if (py < 0 || py >= ch) continue;
+                        for (let sx = 0; sx < img.width; sx++) {{
+                            const px = (dx | 0) + sx;
+                            if (px < 0 || px >= cw) continue;
+                            const si = (sy * img.width + sx) * 4;
+                            const di = (py * cw + px) * 4;
+                            buf[di] = img.data[si]; buf[di+1] = img.data[si+1]; buf[di+2] = img.data[si+2]; buf[di+3] = img.data[si+3];
+                        }}
+                    }}
+                }}
+                beginPath() {{}} closePath() {{}} moveTo() {{}} lineTo() {{}} arc() {{}} rect() {{}}
+                fill() {{}} stroke() {{}} fillText() {{}} strokeText() {{}}
+                measureText(txt) {{ return {{ width: String(txt || '').length * 7 }}; }}
+                save() {{ this._stack.push({{ fillStyle: this.fillStyle, strokeStyle: this.strokeStyle, globalAlpha: this.globalAlpha }}); }}
+                restore() {{ const s = this._stack.pop(); if (s) Object.assign(this, s); }}
+                translate() {{}} scale() {{}} rotate() {{}} setTransform() {{}}
+            }}
+            g.CanvasRenderingContext2D = CanvasRenderingContext2D;
+
+            class WebGLRenderingContext {{
+                constructor(canvas, isGl2 = false) {{
+                    this.canvas = canvas;
+                    this.drawingBufferWidth = canvas._w;
+                    this.drawingBufferHeight = canvas._h;
+                    this._isGl2 = isGl2;
+                    this._clearColor = [0, 0, 0, 0];
+                }}
+                getParameter(p) {{
+                    if (p === 0x1F00) return 'Aero'; // VENDOR
+                    if (p === 0x1F01) return this._isGl2 ? 'Aero WebGL 2.0 (Rust)' : 'Aero WebGL 1.0 (Rust)'; // RENDERER
+                    if (p === 0x1F02) return this._isGl2 ? 'WebGL 2.0' : 'WebGL 1.0';
+                    if (p === 0x8B8C) return this._isGl2 ? 'WebGL GLSL ES 3.00' : 'WebGL GLSL ES 1.00';
+                    return 0;
+                }}
+                getSupportedExtensions() {{ return ['OES_element_index_uint', 'OES_standard_derivatives', 'WEBGL_debug_renderer_info']; }}
+                getExtension(name) {{
+                    if (name === 'WEBGL_debug_renderer_info') return {{ UNMASKED_VENDOR_WEBGL: 0x9245, UNMASKED_RENDERER_WEBGL: 0x9246 }};
+                    return {{}};
+                }}
+                createBuffer() {{ return {{}}; }} bindBuffer() {{}} bufferData() {{}}
+                createShader() {{ return {{}}; }} shaderSource() {{}} compileShader() {{}}
+                getShaderParameter() {{ return true; }}
+                createProgram() {{ return {{}}; }} attachShader() {{}} linkProgram() {{}}
+                getProgramParameter() {{ return true; }} useProgram() {{}}
+                createTexture() {{ return {{}}; }} bindTexture() {{}} texImage2D() {{}} texParameteri() {{}}
+                viewport() {{}} clearColor(r, g2, b, a) {{ this._clearColor = [r, g2, b, a]; }}
+                clear() {{}} drawArrays() {{}} drawElements() {{}}
+                enable() {{}} disable() {{}} getError() {{ return 0; }}
+                readPixels(x, y, w, h, fmt, type, dst) {{ if (dst && dst.fill) dst.fill(0); }}
+            }}
+            WebGLRenderingContext.prototype.VENDOR = 0x1F00;
+            WebGLRenderingContext.prototype.RENDERER = 0x1F01;
+            WebGLRenderingContext.prototype.VERSION = 0x1F02;
+            WebGLRenderingContext.prototype.VERTEX_SHADER = 0x8B31;
+            WebGLRenderingContext.prototype.FRAGMENT_SHADER = 0x8B30;
+            WebGLRenderingContext.prototype.COLOR_BUFFER_BIT = 0x4000;
+            g.WebGLRenderingContext = WebGLRenderingContext;
+            g.WebGL2RenderingContext = WebGLRenderingContext;
+
+            const __initCanvasProps = function(el) {{
+                if (el.__aeroCanvasInit) return;
+                el.__aeroCanvasInit = true;
+                el._w = parseInt(el.getAttribute('width') || '300', 10) || 300;
+                el._h = parseInt(el.getAttribute('height') || '150', 10) || 150;
+                el._rgba = null;
+                Object.defineProperty(el, 'width', {{
+                    get() {{ return this._w; }},
+                    set(v) {{ this._w = Math.max(1, v | 0); this._rgba = null; this.setAttribute('width', String(this._w)); }},
+                    configurable: true
+                }});
+                Object.defineProperty(el, 'height', {{
+                    get() {{ return this._h; }},
+                    set(v) {{ this._h = Math.max(1, v | 0); this._rgba = null; this.setAttribute('height', String(this._h)); }},
+                    configurable: true
+                }});
+                el.getContext = function(type) {{
+                    const t = String(type || '').toLowerCase();
+                    if (t === '2d') return this._ctx2d || (this._ctx2d = new CanvasRenderingContext2D(this));
+                    if (t === 'webgl' || t === 'experimental-webgl') return new WebGLRenderingContext(this, false);
+                    if (t === 'webgl2') return new WebGLRenderingContext(this, true);
+                    return null;
+                }};
+                el.toDataURL = function() {{
+                    const buf = this._rgba || new Uint8ClampedArray(this._w * this._h * 4);
+                    return g.__aeroEncodeCanvasPng(buf, this._w, this._h);
+                }};
+            }};
+
+            // Native WebAssembly surface (validate magic/version + Memory/Table/Global/Module/Instance)
+            class WasmMemory {{
+                constructor(desc = {{}}) {{ this.buffer = new ArrayBuffer(((desc.initial || 1) | 0) * 65536); }}
+                grow(delta) {{
+                    const prev = this.buffer.byteLength / 65536;
+                    const next = new ArrayBuffer((prev + (delta | 0)) * 65536);
+                    new Uint8Array(next).set(new Uint8Array(this.buffer));
+                    this.buffer = next;
+                    return prev;
+                }}
+            }}
+            class WasmTable {{ constructor(desc = {{}}) {{ this._arr = new Array(desc.initial || 0).fill(null); }} get length() {{ return this._arr.length; }} get(i) {{ return this._arr[i]; }} set(i, v) {{ this._arr[i] = v; }} }}
+            class WasmGlobal {{ constructor(desc = {{}}, val = 0) {{ this.value = val; }} }}
+            class WasmModule {{
+                constructor(bytes) {{
+                    const u8 = bytes instanceof ArrayBuffer ? new Uint8Array(bytes) : new Uint8Array(bytes.buffer || bytes);
+                    if (!g.WebAssembly.validate(u8)) throw new TypeError('Invalid WebAssembly module');
+                    this._bytes = u8;
+                }}
+            }}
+            class WasmInstance {{ constructor(mod, imports = {{}}) {{ this.exports = {{}}; this._module = mod; }} }}
+            g.WebAssembly = {{
+                Memory: WasmMemory, Table: WasmTable, Global: WasmGlobal, Module: WasmModule, Instance: WasmInstance,
+                validate(bytes) {{
+                    const u8 = bytes instanceof ArrayBuffer ? new Uint8Array(bytes) : (ArrayBuffer.isView(bytes) ? new Uint8Array(bytes.buffer, bytes.byteOffset, bytes.byteLength) : null);
+                    return !!(u8 && u8.length >= 8 && u8[0] === 0x00 && u8[1] === 0x61 && u8[2] === 0x73 && u8[3] === 0x6d && u8[4] === 0x01 && u8[5] === 0x00 && u8[6] === 0x00 && u8[7] === 0x00);
+                }},
+                compile(bytes) {{ try {{ return Promise.resolve(new WasmModule(bytes)); }} catch(e) {{ return Promise.reject(e); }} }},
+                instantiate(src, imports) {{
+                    if (src instanceof WasmModule) return Promise.resolve(new WasmInstance(src, imports));
+                    return g.WebAssembly.compile(src).then(mod => ({{ module: mod, instance: new WasmInstance(mod, imports) }}));
+                }},
+                instantiateStreaming(respPromise, imports) {{
+                    return Promise.resolve(respPromise).then(r => r.arrayBuffer()).then(ab => g.WebAssembly.instantiate(ab, imports));
+                }}
+            }};
+
             if (g.document && typeof g.document.createElement === 'function') {{
                 const __origCreateElement = g.document.createElement.bind(g.document);
                 g.document.createElement = function(tag, opts) {{
                     const el = __origCreateElement(tag, opts);
                     const lt = String(tag || '').toLowerCase();
                     if (lt === 'video' || lt === 'audio') __initMediaProps(el);
+                    if (lt === 'canvas') __initCanvasProps(el);
                     return el;
                 }};
             }}

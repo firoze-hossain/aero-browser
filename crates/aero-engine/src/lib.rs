@@ -801,4 +801,84 @@ mod tests {
             hydrated
         );
     }
+
+    #[test]
+    fn test_binary_fetch_canvas_webgl_wasm_and_symphonia_audio() {
+        // 1. Pure-Rust symphonia WAV decoder test (44-byte RIFF/WAVE header + 4 PCM samples)
+        let mut wav = Vec::new();
+        wav.extend_from_slice(b"RIFF");
+        wav.extend_from_slice(&44u32.to_le_bytes()); // file size - 8
+        wav.extend_from_slice(b"WAVEfmt ");
+        wav.extend_from_slice(&16u32.to_le_bytes()); // chunk size
+        wav.extend_from_slice(&1u16.to_le_bytes()); // PCM
+        wav.extend_from_slice(&1u16.to_le_bytes()); // 1 channel
+        wav.extend_from_slice(&48000u32.to_le_bytes()); // sample rate
+        wav.extend_from_slice(&96000u32.to_le_bytes()); // byte rate
+        wav.extend_from_slice(&2u16.to_le_bytes()); // block align
+        wav.extend_from_slice(&16u16.to_le_bytes()); // bits per sample
+        wav.extend_from_slice(b"data");
+        wav.extend_from_slice(&8u32.to_le_bytes());
+        for s in [1000i16, -1000i16, 2000i16, -2000i16] {
+            wav.extend_from_slice(&s.to_le_bytes());
+        }
+        let decoded = crate::media::decode_audio_to_pcm_s16le(&wav, Some("wav")).expect("symphonia wav decode");
+        assert_eq!(decoded.sample_rate, 48000);
+        assert_eq!(decoded.channels, 1);
+        assert_eq!(decoded.samples, vec![1000, -1000, 2000, -2000]);
+
+        // 2. Binary fetch().arrayBuffer(), XHR arraybuffer, Canvas 2D + PNG toDataURL, WebGL, WebAssembly
+        let raw_bin: Vec<u8> = vec![0x00, 0xFF, 0x80, 0x1A, 0x45];
+        let b64_bin = crate::net::encode_base64(&raw_bin);
+        let mock_http: crate::js::SharedHttpFn = std::sync::Arc::new(move |_, url, _, _| {
+            if url.ends_with("/bin") {
+                Some((200, vec![("x-aero-b64".to_owned(), "1".to_owned())], b64_bin.clone()))
+            } else {
+                None
+            }
+        });
+        let html = r#"<html><body><div id="res">pending</div><script>
+        (async () => {
+            const r = await fetch('https://example.test/bin');
+            const ab = await r.arrayBuffer();
+            const u8 = new Uint8Array(ab);
+
+            const c = document.createElement('canvas');
+            c.width = 16; c.height = 16;
+            const ctx = c.getContext('2d');
+            ctx.fillStyle = '#ff0000';
+            ctx.fillRect(0, 0, 4, 4);
+            const img = ctx.getImageData(1, 1, 1, 1).data;
+            const png = c.toDataURL('image/png');
+
+            const c2 = document.createElement('canvas');
+            const gl = c2.getContext('webgl2');
+
+            const wasmValid = WebAssembly.validate(new Uint8Array([0x00,0x61,0x73,0x6d,0x01,0x00,0x00,0x00]));
+            const mem = new WebAssembly.Memory({ initial: 1 });
+            mem.grow(1);
+
+            document.getElementById('res').textContent = [
+                u8.length, u8[0], u8[1], u8[2],
+                img[0], img[1], img[3],
+                png.startsWith('data:image/png;base64,'),
+                gl.getParameter(gl.RENDERER),
+                wasmValid,
+                mem.buffer.byteLength
+            ].join('|');
+        })();
+        </script></body></html>"#;
+        let (hydrated, logs) = crate::js::hydrate_html_with_js(
+            "https://example.test/",
+            html,
+            1280,
+            720,
+            mock_http,
+        );
+        assert!(logs.is_empty(), "Unexpected JS logs: {:?}", logs);
+        assert!(
+            hydrated.contains("5|0|255|128|255|0|255|true|Aero WebGL 2.0 (Rust)|true|131072"),
+            "Hydration mismatch: {}",
+            hydrated
+        );
+    }
 }
