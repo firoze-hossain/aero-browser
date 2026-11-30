@@ -693,4 +693,112 @@ mod tests {
         assert!(hydrated.contains("XHR Ready"), "XMLHttpRequest JSON did not hydrate: {}", hydrated);
         assert!(!hydrated.contains("remove-me"), "ChildNode.remove failed: {}", hydrated);
     }
+
+    #[test]
+    fn test_native_mse_demuxer_and_js_playback_apis() {
+        use crate::media::{
+            can_play_type, is_type_supported, parse_container_metadata, ContainerFormat,
+            MediaSource, TimeRanges,
+        };
+
+        // 1. MIME / codec validation
+        assert!(is_type_supported(r#"video/mp4; codecs="avc1.42E01E, mp4a.40.2""#));
+        assert!(is_type_supported(r#"video/webm; codecs="vp9, opus""#));
+        assert!(!is_type_supported("video/x-flv"));
+        assert_eq!(can_play_type(r#"video/webm; codecs="vp9, opus""#), "probably");
+        assert_eq!(can_play_type("video/mp4"), "maybe");
+        assert_eq!(can_play_type("video/x-flv"), "");
+
+        // 2. Fragmented MP4 box builder (ftyp + moov/mvhd + moof/traf/tfdt/trun)
+        fn mp4_box(tag: &[u8; 4], payload: &[u8]) -> Vec<u8> {
+            let mut b = ((8 + payload.len()) as u32).to_be_bytes().to_vec();
+            b.extend_from_slice(tag);
+            b.extend_from_slice(payload);
+            b
+        }
+        let mut mvhd_p = vec![0u8; 20];
+        mvhd_p[12..16].copy_from_slice(&1000u32.to_be_bytes());
+        mvhd_p[16..20].copy_from_slice(&10000u32.to_be_bytes()); // 10s
+        let moov = mp4_box(b"moov", &mp4_box(b"mvhd", &mvhd_p));
+        let mut tfdt_p = vec![0u8; 8];
+        tfdt_p[4..8].copy_from_slice(&2000u32.to_be_bytes()); // start 2.0s
+        let mut trun_p = vec![0u8; 16];
+        trun_p[2] = 0x01; // sample_duration_present (0x000100)
+        trun_p[7] = 2; // 2 samples
+        trun_p[8..12].copy_from_slice(&1500u32.to_be_bytes());
+        trun_p[12..16].copy_from_slice(&1500u32.to_be_bytes()); // total 3.0s
+        let mut traf_p = mp4_box(b"tfdt", &tfdt_p);
+        traf_p.extend(mp4_box(b"trun", &trun_p));
+        let moof = mp4_box(b"moof", &mp4_box(b"traf", &traf_p));
+        let mut seg = mp4_box(b"ftyp", b"isom");
+        seg.extend(&moov);
+        seg.extend(&moof);
+
+        let info = parse_container_metadata(&seg);
+        assert_eq!(info.format, Some(ContainerFormat::Mp4));
+        assert_eq!(info.timescale, 1000);
+        assert!((info.duration_seconds() - 10.0).abs() < 1e-6);
+        assert!((info.fragment_start_seconds() - 2.0).abs() < 1e-6);
+        assert!((info.fragment_duration_seconds() - 3.0).abs() < 1e-6);
+
+        // 3. TimeRanges + MediaSource coalescing
+        let mut tr = TimeRanges::default();
+        tr.add_range(0.0, 2.0);
+        tr.add_range(2.0, 4.0);
+        assert_eq!(tr.len(), 1);
+        assert_eq!(tr.end(0), Some(4.0));
+        tr.remove_range(1.0, 2.5);
+        assert_eq!(tr.len(), 2);
+
+        let mut ms = MediaSource::new();
+        let idx = ms.add_source_buffer(r#"video/mp4; codecs="avc1.42E01E""#).unwrap();
+        ms.source_buffers[idx].append_buffer(seg.clone());
+        assert_eq!(ms.buffered().start(0), Some(2.0));
+        assert_eq!(ms.buffered().end(0), Some(5.0));
+
+        // 4. End-to-end JS runtime MSE + HTMLVideoElement + URL.createObjectURL
+        let bytes_js = seg
+            .iter()
+            .map(|b| b.to_string())
+            .collect::<Vec<_>>()
+            .join(",");
+        let html = format!(
+            r#"<html><body><div id="out">pending</div><script>
+            const v = document.createElement('video');
+            const ms = new MediaSource();
+            const url = URL.createObjectURL(ms);
+            ms.addEventListener('sourceopen', () => {{
+                const sb = ms.addSourceBuffer('video/mp4; codecs="avc1.42E01E"');
+                sb.addEventListener('updateend', () => {{
+                    const out = document.getElementById('out');
+                    out.textContent = [
+                        MediaSource.isTypeSupported('video/webm; codecs="vp9, opus"'),
+                        v.canPlayType('video/mp4; codecs="avc1.42E01E"'),
+                        v.buffered.length,
+                        v.buffered.start(0),
+                        v.buffered.end(0),
+                        v.readyState,
+                        ms.readyState
+                    ].join('|');
+                }});
+                sb.appendBuffer(new Uint8Array([{bytes_js}]));
+            }});
+            v.src = url;
+            </script></body></html>"#
+        );
+        let mock_http: crate::js::SharedHttpFn = std::sync::Arc::new(|_, _, _, _| None);
+        let (hydrated, logs) = crate::js::hydrate_html_with_js(
+            "https://example.test/",
+            &html,
+            1280,
+            720,
+            mock_http,
+        );
+        assert!(logs.is_empty(), "Unexpected JS logs: {:?}", logs);
+        assert!(
+            hydrated.contains("true|probably|1|2|5|4|open"),
+            "MSE JS hydration mismatch: {}",
+            hydrated
+        );
+    }
 }

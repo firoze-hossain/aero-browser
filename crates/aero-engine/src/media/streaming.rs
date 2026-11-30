@@ -169,10 +169,94 @@ fn parse_vtt_timestamp(ts: &str) -> f64 {
     }
 }
 
-/// MediaSource Extensions (MSE) buffered segment queue.
+/// Standard HTML5 `TimeRanges` holding sorted, coalesced `[start, end]` intervals in seconds.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct TimeRanges {
+    pub ranges: Vec<(f64, f64)>,
+}
+
+impl TimeRanges {
+    pub fn len(&self) -> usize {
+        self.ranges.len()
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.ranges.is_empty()
+    }
+
+    pub fn start(&self, index: usize) -> Option<f64> {
+        self.ranges.get(index).map(|r| r.0)
+    }
+
+    pub fn end(&self, index: usize) -> Option<f64> {
+        self.ranges.get(index).map(|r| r.1)
+    }
+
+    pub fn add_range(&mut self, start: f64, end: f64) {
+        if !(start.is_finite() && end.is_finite()) || end <= start {
+            return;
+        }
+        let mut s = start.max(0.0);
+        let mut e = end;
+        let mut merged = Vec::with_capacity(self.ranges.len() + 1);
+        let mut inserted = false;
+        for &(rs, re) in &self.ranges {
+            if re + 1e-4 < s {
+                merged.push((rs, re));
+            } else if e + 1e-4 < rs {
+                if !inserted {
+                    merged.push((s, e));
+                    inserted = true;
+                }
+                merged.push((rs, re));
+            } else {
+                s = s.min(rs);
+                e = e.max(re);
+            }
+        }
+        if !inserted {
+            merged.push((s, e));
+        }
+        self.ranges = merged;
+    }
+
+    pub fn remove_range(&mut self, start: f64, end: f64) {
+        if end <= start {
+            return;
+        }
+        let mut out = Vec::with_capacity(self.ranges.len());
+        for &(rs, re) in &self.ranges {
+            if re <= start || rs >= end {
+                out.push((rs, re));
+            } else {
+                if rs < start {
+                    out.push((rs, start));
+                }
+                if re > end {
+                    out.push((end, re));
+                }
+            }
+        }
+        self.ranges = out;
+    }
+
+    pub fn contains_time(&self, t: f64) -> bool {
+        self.ranges.iter().any(|&(s, e)| t >= s && t <= e)
+    }
+}
+
+/// MediaSource Extensions (MSE) `SourceBuffer` state machine with MP4/WebM segment parsing.
 #[derive(Debug, Clone, Default)]
 pub struct MediaSourceBuffer {
     pub mime_type: String,
+    pub updating: bool,
+    pub mode: String,
+    pub timestamp_offset: f64,
+    pub append_window_start: f64,
+    pub append_window_end: f64,
+    pub init_timescale: u32,
+    pub init_duration_sec: f64,
+    pub buffered: TimeRanges,
     pub total_bytes_buffered: usize,
     pub segments: Vec<Vec<u8>>,
 }
@@ -181,19 +265,120 @@ impl MediaSourceBuffer {
     pub fn new(mime_type: &str) -> Self {
         MediaSourceBuffer {
             mime_type: mime_type.to_owned(),
+            updating: false,
+            mode: "segments".to_owned(),
+            timestamp_offset: 0.0,
+            append_window_start: 0.0,
+            append_window_end: f64::INFINITY,
+            init_timescale: 0,
+            init_duration_sec: 0.0,
+            buffered: TimeRanges::default(),
             total_bytes_buffered: 0,
             segments: Vec::new(),
         }
     }
 
     pub fn append_buffer(&mut self, data: Vec<u8>) {
+        if data.is_empty() {
+            return;
+        }
+        let mut info = crate::media::container::parse_container_metadata(&data);
+        if info.timescale > 0 && self.init_timescale == 0 {
+            self.init_timescale = info.timescale;
+        } else if info.timescale == 0 && self.init_timescale > 0 {
+            info.timescale = self.init_timescale;
+        }
+        if info.duration_seconds() > 0.0 && self.init_duration_sec == 0.0 {
+            self.init_duration_sec = info.duration_seconds();
+        }
+        let frag_dur = info.fragment_duration_seconds();
+        if frag_dur > 0.0 {
+            let mut seg_start = self.timestamp_offset + info.fragment_start_seconds();
+            if self.mode == "sequence" {
+                seg_start = self.buffered.ranges.last().map(|r| r.1).unwrap_or(self.timestamp_offset);
+            }
+            let seg_end = seg_start + frag_dur;
+            let clipped_s = seg_start.max(self.append_window_start);
+            let clipped_e = seg_end.min(self.append_window_end);
+            if clipped_e > clipped_s {
+                self.buffered.add_range(clipped_s, clipped_e);
+            }
+        }
         self.total_bytes_buffered += data.len();
         self.segments.push(data);
+    }
+
+    pub fn remove(&mut self, start_sec: f64, end_sec: f64) {
+        self.buffered.remove_range(start_sec, end_sec);
     }
 
     pub fn clear(&mut self) {
         self.segments.clear();
         self.total_bytes_buffered = 0;
+        self.buffered.ranges.clear();
+    }
+}
+
+/// W3C `MediaSource` state machine managing `SourceBuffer`s and stream duration.
+#[derive(Debug, Clone)]
+pub struct MediaSource {
+    pub ready_state: String,
+    pub duration: f64,
+    pub source_buffers: Vec<MediaSourceBuffer>,
+}
+
+impl Default for MediaSource {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl MediaSource {
+    pub fn new() -> Self {
+        MediaSource {
+            ready_state: "closed".to_owned(),
+            duration: f64::NAN,
+            source_buffers: Vec::new(),
+        }
+    }
+
+    pub fn add_source_buffer(&mut self, mime_type: &str) -> Result<usize, &'static str> {
+        if !crate::media::container::is_type_supported(mime_type) {
+            return Err("NotSupportedError: unsupported MSE MIME/codec type");
+        }
+        let idx = self.source_buffers.len();
+        self.source_buffers.push(MediaSourceBuffer::new(mime_type));
+        Ok(idx)
+    }
+
+    pub fn remove_source_buffer(&mut self, idx: usize) {
+        if idx < self.source_buffers.len() {
+            self.source_buffers.remove(idx);
+        }
+    }
+
+    pub fn end_of_stream(&mut self) {
+        self.ready_state = "ended".to_owned();
+        if self.duration.is_nan() {
+            let max_end = self
+                .source_buffers
+                .iter()
+                .filter_map(|sb| sb.buffered.ranges.last().map(|r| r.1))
+                .fold(0.0f64, f64::max);
+            if max_end > 0.0 {
+                self.duration = max_end;
+            }
+        }
+    }
+
+    pub fn buffered(&self) -> TimeRanges {
+        let mut out = TimeRanges::default();
+        for sb in &self.source_buffers {
+            for &(s, e) in &sb.buffered.ranges {
+                out.add_range(s, e);
+            }
+        }
+        out
     }
 }
 

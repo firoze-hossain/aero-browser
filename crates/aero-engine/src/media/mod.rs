@@ -11,10 +11,13 @@ pub mod image;
 pub mod player;
 pub mod streaming;
 
-pub use container::{parse_mp4_metadata, sniff_container, ContainerFormat, MediaContainerInfo};
+pub use container::{
+    can_play_type, is_type_supported, parse_container_metadata, parse_mp4_metadata,
+    parse_webm_metadata, sniff_container, ContainerFormat, MediaContainerInfo,
+};
 pub use image::ImageSurface;
-pub use player::{MediaPlayer, PlaybackState};
+pub use player::{MediaError, MediaPlayer, PlaybackState};
 pub use streaming::{
-    parse_webvtt, CaptionCue, DashManifest, HlsPlaylist, MediaSegment, MediaSourceBuffer,
-    StreamVariant,
+    parse_webvtt, CaptionCue, DashManifest, HlsPlaylist, MediaSegment, MediaSource,
+    MediaSourceBuffer, StreamVariant, TimeRanges,
 };

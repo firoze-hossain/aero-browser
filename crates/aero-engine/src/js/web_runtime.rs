@@ -1157,6 +1157,99 @@ fn install_browser_globals(
     let _ = global.set(js_string!("__aeroFetchStart"), fetch_start_fn, false, context);
     let _ = global.set(js_string!("__aeroXhrSend"), xhr_send_fn, false, context);
 
+    // Native Rust Media & MSE Codec/Demuxer bridges
+    let can_play_fn = NativeFunction::from_fn_ptr(|_, args, ctx| {
+        let mime = args
+            .first()
+            .map(|v| v.to_string(ctx))
+            .transpose()?
+            .map(|s| s.to_std_string_escaped())
+            .unwrap_or_default();
+        Ok(JsValue::from(js_string!(crate::media::can_play_type(&mime))))
+    });
+    let _ = global.set(js_string!("__aeroCanPlayType"), can_play_fn.to_js_function(context.realm()), false, context);
+
+    let mse_supported_fn = NativeFunction::from_fn_ptr(|_, args, ctx| {
+        let mime = args
+            .first()
+            .map(|v| v.to_string(ctx))
+            .transpose()?
+            .map(|s| s.to_std_string_escaped())
+            .unwrap_or_default();
+        Ok(JsValue::from(crate::media::is_type_supported(&mime)))
+    });
+    let _ = global.set(js_string!("__aeroMseIsTypeSupported"), mse_supported_fn.to_js_function(context.realm()), false, context);
+
+    let mse_parse_fn = NativeFunction::from_fn_ptr(|_, args, ctx| {
+        let mut bytes: Vec<u8> = Vec::new();
+        if let Some(arg) = args.first() {
+            if let Some(obj) = arg.as_object() {
+                let len = obj
+                    .get(js_string!("length"), ctx)
+                    .ok()
+                    .and_then(|v| v.to_number(ctx).ok())
+                    .map(|n| n as usize)
+                    .unwrap_or(0)
+                    .min(16 * 1024 * 1024);
+                bytes.reserve(len);
+                for i in 0..len {
+                    let b = obj
+                        .get(i, ctx)
+                        .ok()
+                        .and_then(|v| v.to_number(ctx).ok())
+                        .map(|n| n as u8)
+                        .unwrap_or(0);
+                    bytes.push(b);
+                }
+            }
+        }
+        let info = crate::media::parse_container_metadata(&bytes);
+        let obj = boa_engine::object::ObjectInitializer::new(ctx)
+            .property(
+                js_string!("format"),
+                js_string!(match info.format {
+                    Some(crate::media::ContainerFormat::Mp4) => "mp4",
+                    Some(crate::media::ContainerFormat::WebM) => "webm",
+                    Some(crate::media::ContainerFormat::Ogg) => "ogg",
+                    _ => "unknown",
+                }),
+                boa_engine::property::Attribute::all(),
+            )
+            .property(
+                js_string!("timescale"),
+                info.timescale,
+                boa_engine::property::Attribute::all(),
+            )
+            .property(
+                js_string!("durationSec"),
+                info.duration_seconds(),
+                boa_engine::property::Attribute::all(),
+            )
+            .property(
+                js_string!("fragStartSec"),
+                info.fragment_start_seconds(),
+                boa_engine::property::Attribute::all(),
+            )
+            .property(
+                js_string!("fragDurSec"),
+                info.fragment_duration_seconds(),
+                boa_engine::property::Attribute::all(),
+            )
+            .property(
+                js_string!("hasMoof"),
+                info.has_moof,
+                boa_engine::property::Attribute::all(),
+            )
+            .property(
+                js_string!("codecs"),
+                js_string!(info.codecs.join(",").as_str()),
+                boa_engine::property::Attribute::all(),
+            )
+            .build();
+        Ok(obj.into())
+    });
+    let _ = global.set(js_string!("__aeroMseParseSegment"), mse_parse_fn.to_js_function(context.realm()), false, context);
+
     // matchMedia evaluated via Aero's CSS media query evaluator
     let match_media_fn = FunctionObjectBuilder::new(
         context.realm(),
@@ -1713,6 +1806,309 @@ fn install_browser_globals(
             g.getComputedStyle = function(el) {{
                 return el && el.style ? el.style : g.__aeroWrapStyle({{ setProperty(){{}}, getPropertyValue(){{ return ''; }}, removeProperty(){{ return ''; }} }});
             }};
+
+            // Native-backed W3C MediaError, TimeRanges, SourceBuffer, SourceBufferList, MediaSource, and HTMLMediaElement APIs
+            class MediaError {{
+                constructor(code = 4, message = '') {{ this.code = code; this.message = String(message); }}
+            }}
+            MediaError.MEDIA_ERR_ABORTED = 1;
+            MediaError.MEDIA_ERR_NETWORK = 2;
+            MediaError.MEDIA_ERR_DECODE = 3;
+            MediaError.MEDIA_ERR_SRC_NOT_SUPPORTED = 4;
+            g.MediaError = MediaError;
+
+            class TimeRanges {{
+                constructor(ranges = []) {{ this._ranges = ranges.map(r => [Number(r[0]), Number(r[1])]); }}
+                get length() {{ return this._ranges.length; }}
+                start(idx) {{
+                    if (idx < 0 || idx >= this._ranges.length) throw new DOMException('IndexSizeError', 'IndexSizeError');
+                    return this._ranges[idx][0];
+                }}
+                end(idx) {{
+                    if (idx < 0 || idx >= this._ranges.length) throw new DOMException('IndexSizeError', 'IndexSizeError');
+                    return this._ranges[idx][1];
+                }}
+                __addRange(s, e) {{
+                    if (!Number.isFinite(s) || !Number.isFinite(e) || e <= s) return;
+                    s = Math.max(0, s);
+                    const out = [];
+                    let inserted = false;
+                    for (const [rs, re] of this._ranges) {{
+                        if (re + 1e-4 < s) out.push([rs, re]);
+                        else if (e + 1e-4 < rs) {{
+                            if (!inserted) {{ out.push([s, e]); inserted = true; }}
+                            out.push([rs, re]);
+                        }} else {{
+                            s = Math.min(s, rs);
+                            e = Math.max(e, re);
+                        }}
+                    }}
+                    if (!inserted) out.push([s, e]);
+                    this._ranges = out;
+                }}
+                __removeRange(s, e) {{
+                    if (e <= s) return;
+                    const out = [];
+                    for (const [rs, re] of this._ranges) {{
+                        if (re <= s || rs >= e) out.push([rs, re]);
+                        else {{
+                            if (rs < s) out.push([rs, s]);
+                            if (re > e) out.push([e, re]);
+                        }}
+                    }}
+                    this._ranges = out;
+                }}
+            }}
+            g.TimeRanges = TimeRanges;
+
+            class SourceBuffer extends EventTarget {{
+                constructor(mimeType, ms) {{
+                    super();
+                    this.mimeType = String(mimeType);
+                    this._ms = ms;
+                    this.mode = 'segments';
+                    this.updating = false;
+                    this.buffered = new TimeRanges();
+                    this.timestampOffset = 0;
+                    this.appendWindowStart = 0;
+                    this.appendWindowEnd = Infinity;
+                    this._initTimescale = 0;
+                    this._segments = [];
+                    this.onupdatestart = null;
+                    this.onupdate = null;
+                    this.onupdateend = null;
+                    this.onerror = null;
+                    this.onabort = null;
+                }}
+                appendBuffer(data) {{
+                    if (this.updating) throw new DOMException('InvalidStateError', 'InvalidStateError');
+                    let bytes;
+                    if (data instanceof ArrayBuffer) bytes = new Uint8Array(data);
+                    else if (ArrayBuffer.isView(data)) bytes = new Uint8Array(data.buffer, data.byteOffset, data.byteLength);
+                    else bytes = new Uint8Array(0);
+
+                    this.updating = true;
+                    const fire = (name) => {{
+                        const ev = new Event(name);
+                        const prop = 'on' + name;
+                        if (typeof this[prop] === 'function') this[prop](ev);
+                        this.dispatchEvent(ev);
+                    }};
+                    fire('updatestart');
+
+                    const parsed = g.__aeroMseParseSegment(bytes);
+                    if (parsed.timescale > 0 && this._initTimescale === 0) this._initTimescale = parsed.timescale;
+                    if (parsed.durationSec > 0 && Number.isNaN(this._ms.duration)) {{
+                        this._ms.duration = parsed.durationSec;
+                    }}
+                    if (parsed.fragDurSec > 0) {{
+                        let segS = this.timestampOffset + parsed.fragStartSec;
+                        if (this.mode === 'sequence') {{
+                            const len = this.buffered.length;
+                            segS = len > 0 ? this.buffered.end(len - 1) : this.timestampOffset;
+                        }}
+                        const segE = segS + parsed.fragDurSec;
+                        const cs = Math.max(segS, this.appendWindowStart);
+                        const ce = Math.min(segE, this.appendWindowEnd);
+                        if (ce > cs) this.buffered.__addRange(cs, ce);
+                    }}
+                    this._segments.push(bytes);
+                    if (this._ms && this._ms._mediaEl) {{
+                        const el = this._ms._mediaEl;
+                        if (el.readyState < 3 && this.buffered.length > 0) el.readyState = 4;
+                    }}
+                    g.queueMicrotask(() => {{
+                        this.updating = false;
+                        fire('update');
+                        fire('updateend');
+                    }});
+                }}
+                remove(start, end) {{
+                    this.updating = true;
+                    this.buffered.__removeRange(Number(start), Number(end));
+                    g.queueMicrotask(() => {{
+                        this.updating = false;
+                        const ev = new Event('updateend');
+                        if (typeof this.onupdateend === 'function') this.onupdateend(ev);
+                        this.dispatchEvent(ev);
+                    }});
+                }}
+                abort() {{
+                    this.updating = false;
+                    const ev = new Event('abort');
+                    if (typeof this.onabort === 'function') this.onabort(ev);
+                    this.dispatchEvent(ev);
+                }}
+            }}
+            g.SourceBuffer = SourceBuffer;
+
+            class SourceBufferList extends EventTarget {{
+                constructor() {{ super(); this._items = []; }}
+                get length() {{ return this._items.length; }}
+                __push(sb) {{
+                    const idx = this._items.length;
+                    this._items.push(sb);
+                    this[idx] = sb;
+                }}
+                __remove(sb) {{
+                    this._items = this._items.filter(x => x !== sb);
+                    for (let i = 0; i < this._items.length + 1; i++) delete this[i];
+                    this._items.forEach((x, i) => {{ this[i] = x; }});
+                }}
+            }}
+            g.SourceBufferList = SourceBufferList;
+
+            const __objectUrlMap = new Map();
+            let __objectUrlSeq = 1;
+            class MediaSource extends EventTarget {{
+                constructor() {{
+                    super();
+                    this.readyState = 'closed';
+                    this.duration = NaN;
+                    this.sourceBuffers = new SourceBufferList();
+                    this.activeSourceBuffers = new SourceBufferList();
+                    this._mediaEl = null;
+                    this.onsourceopen = null;
+                    this.onsourceended = null;
+                    this.onsourceclose = null;
+                }}
+                addSourceBuffer(type) {{
+                    if (!MediaSource.isTypeSupported(type)) {{
+                        throw new DOMException('NotSupportedError: ' + type, 'NotSupportedError');
+                    }}
+                    const sb = new SourceBuffer(type, this);
+                    this.sourceBuffers.__push(sb);
+                    this.activeSourceBuffers.__push(sb);
+                    return sb;
+                }}
+                removeSourceBuffer(sb) {{
+                    this.sourceBuffers.__remove(sb);
+                    this.activeSourceBuffers.__remove(sb);
+                }}
+                endOfStream() {{
+                    this.readyState = 'ended';
+                    const ev = new Event('sourceended');
+                    if (typeof this.onsourceended === 'function') this.onsourceended(ev);
+                    this.dispatchEvent(ev);
+                }}
+                setLiveSeekableRange() {{}}
+                clearLiveSeekableRange() {{}}
+                __attachToMediaElement(el) {{
+                    this._mediaEl = el;
+                    this.readyState = 'open';
+                    g.queueMicrotask(() => {{
+                        const ev = new Event('sourceopen');
+                        if (typeof this.onsourceopen === 'function') this.onsourceopen(ev);
+                        this.dispatchEvent(ev);
+                    }});
+                }}
+            }}
+            MediaSource.isTypeSupported = function(mime) {{ return !!g.__aeroMseIsTypeSupported(String(mime || '')); }};
+            g.MediaSource = MediaSource;
+            g.ManagedMediaSource = MediaSource;
+
+            if (g.URL) {{
+                g.URL.createObjectURL = function(obj) {{
+                    const u = 'blob:aero/' + (__objectUrlSeq++);
+                    __objectUrlMap.set(u, obj);
+                    return u;
+                }};
+                g.URL.revokeObjectURL = function(u) {{ __objectUrlMap.delete(String(u)); }};
+            }}
+
+            // Attach HTMLMediaElement properties & methods to video/audio elements
+            const __initMediaProps = function(el) {{
+                if (el.__aeroMediaInit) return;
+                el.__aeroMediaInit = true;
+                el._mediaSrc = '';
+                el._srcObject = null;
+                el.readyState = 0;
+                el.networkState = 0;
+                el.currentTime = 0;
+                el._duration = NaN;
+                el.paused = true;
+                el.ended = false;
+                el.volume = 1.0;
+                el.muted = false;
+                el.playbackRate = 1.0;
+                el.videoWidth = 1280;
+                el.videoHeight = 720;
+                el.error = null;
+                el.canPlayType = function(t) {{ return g.__aeroCanPlayType(String(t || '')); }};
+                el.play = function() {{
+                    this.paused = false;
+                    this.ended = false;
+                    const ev = new Event('play');
+                    this.dispatchEvent(ev);
+                    return Promise.resolve();
+                }};
+                el.pause = function() {{
+                    this.paused = true;
+                    this.dispatchEvent(new Event('pause'));
+                }};
+                el.load = function() {{
+                    const ms = __objectUrlMap.get(this._mediaSrc) || (this._srcObject instanceof MediaSource ? this._srcObject : null);
+                    if (ms && typeof ms.__attachToMediaElement === 'function') {{
+                        this.networkState = 2;
+                        ms.__attachToMediaElement(this);
+                    }}
+                }};
+                Object.defineProperty(el, 'src', {{
+                    get() {{ return this._mediaSrc; }},
+                    set(v) {{
+                        this._mediaSrc = String(v || '');
+                        this.setAttribute('src', this._mediaSrc);
+                        this.load();
+                    }},
+                    configurable: true
+                }});
+                Object.defineProperty(el, 'srcObject', {{
+                    get() {{ return this._srcObject; }},
+                    set(v) {{ this._srcObject = v; this.load(); }},
+                    configurable: true
+                }});
+                Object.defineProperty(el, 'duration', {{
+                    get() {{
+                        const ms = __objectUrlMap.get(this._mediaSrc) || (this._srcObject instanceof MediaSource ? this._srcObject : null);
+                        return ms && !Number.isNaN(ms.duration) ? ms.duration : this._duration;
+                    }},
+                    configurable: true
+                }});
+                Object.defineProperty(el, 'buffered', {{
+                    get() {{
+                        const tr = new TimeRanges();
+                        const ms = __objectUrlMap.get(this._mediaSrc) || (this._srcObject instanceof MediaSource ? this._srcObject : null);
+                        if (ms) {{
+                            for (const sb of ms.activeSourceBuffers._items) {{
+                                for (let i = 0; i < sb.buffered.length; i++) {{
+                                    tr.__addRange(sb.buffered.start(i), sb.buffered.end(i));
+                                }}
+                            }}
+                        }}
+                        return tr;
+                    }},
+                    configurable: true
+                }});
+                Object.defineProperty(el, 'seekable', {{
+                    get() {{
+                        const d = this.duration;
+                        return Number.isFinite(d) && d > 0 ? new TimeRanges([[0, d]]) : new TimeRanges();
+                    }},
+                    configurable: true
+                }});
+            }};
+            if (g.document && typeof g.document.createElement === 'function') {{
+                const __origCreateElement = g.document.createElement.bind(g.document);
+                g.document.createElement = function(tag, opts) {{
+                    const el = __origCreateElement(tag, opts);
+                    const lt = String(tag || '').toLowerCase();
+                    if (lt === 'video' || lt === 'audio') __initMediaProps(el);
+                    return el;
+                }};
+            }}
+            if (g.HTMLMediaElement && g.HTMLMediaElement.prototype) {{
+                g.HTMLMediaElement.prototype.canPlayType = function(t) {{ return g.__aeroCanPlayType(String(t || '')); }};
+            }}
 
             class DOMParser {{
                 parseFromString(str) {{
