@@ -12,6 +12,8 @@ pub mod container;
 pub mod image;
 pub mod player;
 pub mod streaming;
+#[cfg(feature = "std")]
+pub mod webm_decode;
 
 #[cfg(feature = "std")]
 pub use audio::{decode_audio_to_pcm_s16le, resample_to_48khz_stereo_s16le, DecodedAudio};
@@ -26,3 +28,5 @@ pub use streaming::{
     parse_webvtt, CaptionCue, DashManifest, HlsPlaylist, MediaSegment, MediaSource,
     MediaSourceBuffer, StreamVariant, TimeRanges,
 };
+#[cfg(feature = "std")]
+pub use webm_decode::{PureOpusDecoder, PureVp9Decoder, WebmFrame, WebmStreamDemuxer};

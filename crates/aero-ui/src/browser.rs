@@ -4214,15 +4214,14 @@ impl AeroBrowser {
             }
 
             let ua_ios = "com.google.ios.youtube/20.10.4 (iPhone16,2; U; CPU iOS 18_3_2 like Mac OS X)";
-            let spawn_prefetch_feeder = |url: String,
-                                         mut sink: std::process::ChildStdin,
-                                         stop: std::sync::Arc<std::sync::atomic::AtomicBool>,
-                                         pids: std::sync::Arc<std::sync::Mutex<Vec<u32>>>| {
+            let spawn_range_channel = |url: String,
+                                       stop: std::sync::Arc<std::sync::atomic::AtomicBool>,
+                                       pids: std::sync::Arc<std::sync::Mutex<Vec<u32>>>|
+             -> std::sync::mpsc::Receiver<Vec<u8>> {
                 // Bounded Range-chunked stream: 512 KB initial chunk for fast preroll,
                 // then 1 MB chunks into an 8-slot ring channel. Tracks exact `clen=` /
                 // `Content-Range` total length so partial CDN responses never stop playback early.
                 let (tx, rx) = std::sync::mpsc::sync_channel::<Vec<u8>>(8);
-                let stop_dl = stop.clone();
                 std::thread::spawn(move || {
                     let mut total_len: Option<u64> = url
                         .split("clen=")
@@ -4232,7 +4231,7 @@ impl AeroBrowser {
                         .filter(|&v| v > 0);
                     let mut off: u64 = 0;
                     let mut first_chunk = true;
-                    while !stop_dl.load(Relaxed) {
+                    while !stop.load(Relaxed) {
                         if let Some(t) = total_len {
                             if off >= t {
                                 break;
@@ -4257,7 +4256,7 @@ impl AeroBrowser {
                                 .unwrap_or_else(|_| reqwest::blocking::Client::new())
                         });
                         for attempt in 0..4 {
-                            if stop_dl.load(Relaxed) {
+                            if stop.load(Relaxed) {
                                 return;
                             }
                             if let Ok(resp) = h2_client
@@ -4323,88 +4322,24 @@ impl AeroBrowser {
                         off += len;
                     }
                 });
-                std::thread::spawn(move || {
-                    while let Ok(bytes) = rx.recv() {
-                        if stop.load(Relaxed) || sink.write_all(&bytes).is_err() {
-                            break;
-                        }
-                    }
-                });
+                rx
             };
 
             let seek_target_ms = (start_sec as u64) * 1000;
-            let mut audio_dec_child = None;
-            let mut audio_sink_child = None;
             let mut has_audio = false;
 
+            // Pure-Rust WebM + Opus audio decoder feeding PipeWire/ALSA raw PCM sink
             if let Some(au) = audio_url {
-                let adec = Command::new("gst-launch-1.0")
-                    .args([
-                        "-q",
-                        "fdsrc",
-                        "fd=0",
-                        "!",
-                        "queue",
-                        "max-size-bytes=2097152",
-                        "max-size-time=0",
-                        "max-size-buffers=0",
-                        "!",
-                        "matroskademux",
-                        "!",
-                        "opusdec",
-                        "!",
-                        "audioconvert",
-                        "!",
-                        "audioresample",
-                        "!",
-                        "audio/x-raw,format=S16LE,channels=2,rate=48000",
-                        "!",
-                        "fdsink",
-                        "fd=1",
-                    ])
-                    .stdin(Stdio::piped())
-                    .stdout(Stdio::piped())
-                    .stderr(Stdio::null())
-                    .spawn()
-                    .ok();
                 let asink = Command::new("pw-cat")
-                    .args([
-                        "--playback",
-                        "--raw",
-                        "--rate",
-                        "48000",
-                        "--channels",
-                        "2",
-                        "--format",
-                        "s16",
-                        "-",
-                    ])
+                    .args(["--playback", "--raw", "--rate", "48000", "--channels", "2", "--format", "s16", "-"])
                     .stdin(Stdio::piped())
                     .stdout(Stdio::null())
                     .stderr(Stdio::null())
                     .spawn()
                     .ok()
                     .or_else(|| {
-                        Command::new("gst-launch-1.0")
-                            .args([
-                                "-q",
-                                "fdsrc",
-                                "fd=0",
-                                "!",
-                                "rawaudioparse",
-                                "use-sink-caps=false",
-                                "format=pcm",
-                                "pcm-format=s16le",
-                                "sample-rate=48000",
-                                "num-channels=2",
-                                "!",
-                                "queue",
-                                "max-size-time=250000000",
-                                "max-size-bytes=0",
-                                "max-size-buffers=0",
-                                "!",
-                                "autoaudiosink",
-                            ])
+                        Command::new("aplay")
+                            .args(["-f", "S16_LE", "-r", "48000", "-c", "2", "-t", "raw", "-q", "-"])
                             .stdin(Stdio::piped())
                             .stdout(Stdio::null())
                             .stderr(Stdio::null())
@@ -4412,201 +4347,129 @@ impl AeroBrowser {
                             .ok()
                     });
 
-                if let (Some(mut dc), Some(mut sc)) = (adec, asink) {
-                    register_pid(dc.id());
+                if let Some(mut sc) = asink {
                     register_pid(sc.id());
-                    if let (Some(ain), Some(aout), Some(sin)) =
-                        (dc.stdin.take(), dc.stdout.take(), sc.stdin.take())
-                    {
+                    if let Some(mut sin) = sc.stdin.take() {
                         has_audio = true;
-                        spawn_prefetch_feeder(au, ain, stop_flag.clone(), pids_arc.clone());
+                        let audio_rx = spawn_range_channel(au, stop_flag.clone(), pids_arc.clone());
                         let stop_a = stop_flag.clone();
                         let paused_a = paused_flag.clone();
                         let vol_a = vol_atomic.clone();
                         let clk_a = clock_ms_atomic.clone();
                         std::thread::spawn(move || {
-                            let mut aout = aout;
-                            let mut sin = sin;
-                            let mut pcm = vec![0u8; 3840];
+                            let mut demux = aero_engine::media::WebmStreamDemuxer::new();
+                            let Some(mut dec) = aero_engine::media::PureOpusDecoder::new(48_000, 2) else {
+                                let _ = sc.kill();
+                                return;
+                            };
                             let silence = vec![0u8; 3840];
-                            let mut decoded_ms: u64 = 0;
-
-                            // Fast-drain decoded PCM up to seek_target_ms without playing stale audio
-                            while decoded_ms < seek_target_ms && !stop_a.load(Relaxed) {
-                                if aout.read_exact(&mut pcm).is_err() {
+                            'outer: while let Ok(chunk) = audio_rx.recv() {
+                                if stop_a.load(Relaxed) {
                                     break;
                                 }
-                                decoded_ms += 20;
-                            }
-                            clk_a.store(decoded_ms, Relaxed);
-
-                            // Let autoaudiosink pace active PCM writes via pipe backpressure at exact 48kHz
-                            // hardware crystal clock (prevents timer drift / PulseAudio underrun garbage).
-                            while !stop_a.load(Relaxed) {
-                                if paused_a.load(Relaxed) {
-                                    if sin.write_all(&silence).is_err() {
-                                        break;
+                                demux.push(&chunk);
+                                while let Some(frame) = demux.next_frame() {
+                                    if stop_a.load(Relaxed) {
+                                        break 'outer;
                                     }
-                                    std::thread::sleep(std::time::Duration::from_millis(20));
-                                    continue;
-                                }
-                                if aout.read_exact(&mut pcm).is_err() {
-                                    break;
-                                }
-                                let vol = vol_a.load(Relaxed) as i32;
-                                if vol == 0 {
-                                    if sin.write_all(&silence).is_err() {
-                                        break;
+                                    if frame.pts_ms < seek_target_ms {
+                                        continue;
                                     }
-                                } else {
-                                    if vol < 100 {
-                                        for chunk in pcm.chunks_exact_mut(2) {
-                                            let sample = i16::from_le_bytes([chunk[0], chunk[1]]) as i32;
-                                            let scaled = ((sample * vol) / 100).clamp(-32768, 32767) as i16;
-                                            let b = scaled.to_le_bytes();
-                                            chunk[0] = b[0];
-                                            chunk[1] = b[1];
+                                    while paused_a.load(Relaxed) && !stop_a.load(Relaxed) {
+                                        if sin.write_all(&silence).is_err() {
+                                            break 'outer;
+                                        }
+                                        std::thread::sleep(std::time::Duration::from_millis(20));
+                                    }
+                                    let Some(mut pcm) = dec.decode_packet_s16le(&frame.data) else {
+                                        continue;
+                                    };
+                                    let vol = vol_a.load(Relaxed) as i32;
+                                    if vol == 0 {
+                                        let sil = vec![0u8; pcm.len()];
+                                        if sin.write_all(&sil).is_err() {
+                                            break 'outer;
+                                        }
+                                    } else {
+                                        if vol < 100 {
+                                            for c in pcm.chunks_exact_mut(2) {
+                                                let sample = i16::from_le_bytes([c[0], c[1]]) as i32;
+                                                let scaled = ((sample * vol) / 100).clamp(-32768, 32767) as i16;
+                                                let b = scaled.to_le_bytes();
+                                                c[0] = b[0];
+                                                c[1] = b[1];
+                                            }
+                                        }
+                                        if sin.write_all(&pcm).is_err() {
+                                            break 'outer;
                                         }
                                     }
-                                    if sin.write_all(&pcm).is_err() {
-                                        break;
-                                    }
+                                    clk_a.store(frame.pts_ms, Relaxed);
                                 }
-                                decoded_ms += 20;
-                                clk_a.store(decoded_ms, Relaxed);
                             }
+                            let _ = sc.kill();
                         });
-                        audio_dec_child = Some(dc);
-                        audio_sink_child = Some(sc);
                     } else {
-                        let _ = dc.kill();
                         let _ = sc.kill();
                     }
                 }
             }
 
-            // Normalized 30fps square-pixel VP9 WebM decoder pipeline with buffered queues
-            let caps = format!(
-                "video/x-raw,format=BGRx,width={},height={},pixel-aspect-ratio=1/1,framerate=30/1",
-                target_w, target_h
-            );
-            let Ok(mut vchild) = Command::new("gst-launch-1.0")
-                .args([
-                    "-q",
-                    "fdsrc",
-                    "fd=0",
-                    "!",
-                    "queue",
-                    "max-size-bytes=4194304",
-                    "max-size-time=0",
-                    "max-size-buffers=0",
-                    "!",
-                    "matroskademux",
-                    "!",
-                    "vp9dec",
-                    "!",
-                    "videoconvert",
-                    "!",
-                    "videorate",
-                    "!",
-                    "videoscale",
-                    "add-borders=true",
-                    "!",
-                    &caps,
-                    "!",
-                    "queue",
-                    "max-size-buffers=4",
-                    "!",
-                    "fdsink",
-                    "fd=1",
-                ])
-                .stdin(Stdio::piped())
-                .stdout(Stdio::piped())
-                .stderr(Stdio::null())
-                .spawn()
-            else {
-                if let Some(ref mut dc) = audio_dec_child {
-                    let _ = dc.kill();
+            // Pure-Rust WebM + VP9 video decoder (`filmcraft-vp9`)
+            let video_rx = spawn_range_channel(video_url, stop_flag.clone(), pids_arc.clone());
+            let mut vdemux = aero_engine::media::WebmStreamDemuxer::new();
+            let mut vdec = aero_engine::media::PureVp9Decoder::new();
+            let mut start_instant = std::time::Instant::now();
+            let mut base_pts_ms: Option<u64> = None;
+
+            'vouter: while let Ok(chunk) = video_rx.recv() {
+                if stop_flag.load(Relaxed) {
+                    break;
                 }
-                if let Some(ref mut sc) = audio_sink_child {
-                    let _ = sc.kill();
-                }
-                return;
-            };
-            register_pid(vchild.id());
-
-            if let Some(vin) = vchild.stdin.take() {
-                spawn_prefetch_feeder(video_url, vin, stop_flag.clone(), pids_arc.clone());
-            }
-
-            if let Some(mut stdout) = vchild.stdout.take() {
-                let frame_bytes = target_w * target_h * 4;
-                let mut raw = vec![0u8; frame_bytes];
-                let frame_dur = std::time::Duration::from_micros(33_333);
-                let mut frame_idx: u64 = 0;
-
-                // Fast-skip video frames up to seek_target_ms
-                while (frame_idx * 1000) / 30 < seek_target_ms && !stop_flag.load(Relaxed) {
-                    if stdout.read_exact(&mut raw).is_err() {
-                        break;
-                    }
-                    frame_idx += 1;
-                }
-
-                let mut next_tick = std::time::Instant::now();
-                while !stop_flag.load(Relaxed) {
+                vdemux.push(&chunk);
+                while let Some(frame) = vdemux.next_frame() {
                     while paused_flag.load(Relaxed) && !stop_flag.load(Relaxed) {
                         std::thread::sleep(std::time::Duration::from_millis(25));
-                        next_tick = std::time::Instant::now();
+                        if !has_audio {
+                            start_instant = std::time::Instant::now();
+                            base_pts_ms = Some(frame.pts_ms);
+                        }
                     }
                     if stop_flag.load(Relaxed) {
-                        break;
+                        break 'vouter;
                     }
-                    if stdout.read_exact(&mut raw).is_err() {
-                        break;
-                    }
-                    frame_idx += 1;
-                    let video_ms = (frame_idx * 1000) / 30;
-                    let audio_ms = clock_ms_atomic.load(Relaxed);
-
-                    // Catch up cleanly without converting pixels for stale frames if network stalled
-                    if has_audio && video_ms + 90 < audio_ms {
+                    let pics = vdec.decode_to_argb(&frame.data, frame.pts_ms as i64);
+                    if frame.pts_ms < seek_target_ms {
                         continue;
                     }
-
-                    let px: Vec<u32> = raw
-                        .chunks_exact(4)
-                        .map(|c| u32::from_le_bytes([c[0], c[1], c[2], 0]))
-                        .collect();
-                    if let Ok(mut guard) = frame_buf.lock() {
-                        *guard = Some(px);
+                    for (pw, ph, px) in pics {
+                        if let Ok(mut dg) = dims_buf.lock() {
+                            *dg = (pw, ph);
+                        }
+                        if let Ok(mut guard) = frame_buf.lock() {
+                            *guard = Some(px);
+                        }
                     }
-
                     if has_audio {
                         while !stop_flag.load(Relaxed)
                             && !paused_flag.load(Relaxed)
-                            && video_ms > clock_ms_atomic.load(Relaxed) + 20
+                            && frame.pts_ms > clock_ms_atomic.load(Relaxed) + 20
                         {
                             std::thread::sleep(std::time::Duration::from_millis(4));
                         }
                     } else {
-                        clock_ms_atomic.store(video_ms, Relaxed);
-                        next_tick += frame_dur;
-                        let now = std::time::Instant::now();
-                        if next_tick > now {
-                            std::thread::sleep(next_tick - now);
-                        } else if now.duration_since(next_tick) > std::time::Duration::from_millis(200) {
-                            next_tick = now;
+                        let b = *base_pts_ms.get_or_insert_with(|| {
+                            start_instant = std::time::Instant::now();
+                            frame.pts_ms
+                        });
+                        let target_el = frame.pts_ms.saturating_sub(b);
+                        let el = start_instant.elapsed().as_millis() as u64;
+                        if target_el > el {
+                            std::thread::sleep(std::time::Duration::from_millis((target_el - el).min(50)));
                         }
+                        clock_ms_atomic.store(frame.pts_ms, Relaxed);
                     }
                 }
-            }
-            let _ = vchild.kill();
-            if let Some(ref mut dc) = audio_dec_child {
-                let _ = dc.kill();
-            }
-            if let Some(ref mut sc) = audio_sink_child {
-                let _ = sc.kill();
             }
             Self::kill_stream_pids(&pids_arc);
         });
