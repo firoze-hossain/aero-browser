@@ -980,4 +980,25 @@ mod tests {
         assert!(logs2.is_empty(), "Unexpected LS JS logs: {:?}", logs2);
         assert!(hyd2.contains("persisted_val_42"), "localStorage did not persist across sessions: {}", hyd2);
     }
+
+    #[cfg(feature = "std")]
+    #[test]
+    fn av1_h264_and_direct_audio_smoke() {
+        // 1. Verify PureAv1Decoder (rav1d) initializes and rejects empty/truncated OBU gracefully
+        let mut av1 = crate::media::PureAv1Decoder::new().expect("rav1d PureAv1Decoder should initialize");
+        assert!(av1.decode_obu_to_argb(&[]).is_none());
+        assert!(av1.decode_obu_to_argb(&[0x12, 0x00, 0x0a]).is_none());
+
+        // 2. Verify H264Decoder (openh264) initializes and handles empty/non-frame NALs gracefully
+        let mut h264 = crate::media::H264Decoder::new().expect("openh264 H264Decoder should initialize");
+        assert!(h264.decode_annexb_to_argb(&[]).is_none());
+        // Minimal Annex-B SPS NAL (should not panic, returns None until IDR frame arrives)
+        assert!(h264.decode_annexb_to_argb(&[0x00, 0x00, 0x00, 0x01, 0x67, 0x42, 0xc0, 0x1e]).is_none());
+
+        // 3. Verify DirectAudioSink probe never panics (succeeds on Linux PulseAudio/PipeWire hosts, None if headless)
+        if let Some(sink) = crate::media::DirectAudioSink::open_48khz_stereo_s16le("Aero Test") {
+            let silence = [0u8; 320];
+            let _ = sink.write_s16le(&silence);
+        }
+    }
 }

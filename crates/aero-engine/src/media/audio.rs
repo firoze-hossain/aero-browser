@@ -89,3 +89,175 @@ pub fn resample_to_48khz_stereo_s16le(dec: &DecodedAudio) -> Vec<u8> {
     }
     out
 }
+
+/// Direct in-process audio output sink using `libpulse-simple.so.0` via runtime `dlopen`
+/// (works with both PipeWire-Pulse and PulseAudio without requiring compile-time `-dev` headers).
+pub struct DirectAudioSink {
+    #[cfg(target_os = "linux")]
+    inner: PulseSimpleHandle,
+}
+
+#[cfg(target_os = "linux")]
+struct PulseSimpleHandle {
+    lib: *mut libc::c_void,
+    pa: *mut libc::c_void,
+    write_fn: unsafe extern "C" fn(
+        *mut libc::c_void,
+        *const libc::c_void,
+        usize,
+        *mut libc::c_int,
+    ) -> libc::c_int,
+    drain_fn: unsafe extern "C" fn(*mut libc::c_void, *mut libc::c_int) -> libc::c_int,
+    free_fn: unsafe extern "C" fn(*mut libc::c_void),
+}
+
+// SAFETY: `pa_simple*` handle is owned exclusively by one `DirectAudioSink` (moved to the audio playback thread).
+#[cfg(target_os = "linux")]
+unsafe impl Send for PulseSimpleHandle {}
+
+#[cfg(target_os = "linux")]
+#[repr(C)]
+struct PaSampleSpec {
+    format: libc::c_int,
+    rate: u32,
+    channels: u8,
+}
+
+impl DirectAudioSink {
+    /// Opens a 48 kHz stereo `S16LE` playback stream directly in-process via `libpulse-simple.so.0`.
+    pub fn open_48khz_stereo_s16le(app_name: &str) -> Option<Self> {
+        #[cfg(target_os = "linux")]
+        {
+            use std::ffi::CString;
+            use std::ptr;
+
+            const PA_SAMPLE_S16LE: libc::c_int = 3;
+            const PA_STREAM_PLAYBACK: libc::c_int = 1;
+
+            type PaSimpleNewFn = unsafe extern "C" fn(
+                *const libc::c_char,
+                *const libc::c_char,
+                libc::c_int,
+                *const libc::c_char,
+                *const libc::c_char,
+                *const PaSampleSpec,
+                *const libc::c_void,
+                *const libc::c_void,
+                *mut libc::c_int,
+            ) -> *mut libc::c_void;
+            type PaSimpleWriteFn = unsafe extern "C" fn(
+                *mut libc::c_void,
+                *const libc::c_void,
+                usize,
+                *mut libc::c_int,
+            ) -> libc::c_int;
+            type PaSimpleDrainFn =
+                unsafe extern "C" fn(*mut libc::c_void, *mut libc::c_int) -> libc::c_int;
+            type PaSimpleFreeFn = unsafe extern "C" fn(*mut libc::c_void);
+
+            unsafe {
+                let lib = libc::dlopen(c"libpulse-simple.so.0".as_ptr(), libc::RTLD_LAZY);
+                if lib.is_null() {
+                    return None;
+                }
+                let sym_new = libc::dlsym(lib, c"pa_simple_new".as_ptr());
+                let sym_write = libc::dlsym(lib, c"pa_simple_write".as_ptr());
+                let sym_drain = libc::dlsym(lib, c"pa_simple_drain".as_ptr());
+                let sym_free = libc::dlsym(lib, c"pa_simple_free".as_ptr());
+                if sym_new.is_null()
+                    || sym_write.is_null()
+                    || sym_drain.is_null()
+                    || sym_free.is_null()
+                {
+                    libc::dlclose(lib);
+                    return None;
+                }
+                let pa_new: PaSimpleNewFn = std::mem::transmute(sym_new);
+                let write_fn: PaSimpleWriteFn = std::mem::transmute(sym_write);
+                let drain_fn: PaSimpleDrainFn = std::mem::transmute(sym_drain);
+                let free_fn: PaSimpleFreeFn = std::mem::transmute(sym_free);
+
+                let c_app = CString::new(app_name).ok()?;
+                let c_stream = c"Media Playback";
+                let spec = PaSampleSpec {
+                    format: PA_SAMPLE_S16LE,
+                    rate: 48_000,
+                    channels: 2,
+                };
+                let mut err: libc::c_int = 0;
+                let pa = pa_new(
+                    ptr::null(),
+                    c_app.as_ptr(),
+                    PA_STREAM_PLAYBACK,
+                    ptr::null(),
+                    c_stream.as_ptr(),
+                    &spec,
+                    ptr::null(),
+                    ptr::null(),
+                    &mut err,
+                );
+                if pa.is_null() {
+                    libc::dlclose(lib);
+                    return None;
+                }
+                Some(Self {
+                    inner: PulseSimpleHandle {
+                        lib,
+                        pa,
+                        write_fn,
+                        drain_fn,
+                        free_fn,
+                    },
+                })
+            }
+        }
+        #[cfg(not(target_os = "linux"))]
+        {
+            let _ = app_name;
+            None
+        }
+    }
+
+    /// Writes interleaved 48 kHz stereo `S16LE` PCM bytes directly to the audio device.
+    pub fn write_s16le(&self, pcm_bytes: &[u8]) -> bool {
+        if pcm_bytes.is_empty() {
+            return true;
+        }
+        #[cfg(target_os = "linux")]
+        {
+            let mut err: libc::c_int = 0;
+            let rc = unsafe {
+                (self.inner.write_fn)(
+                    self.inner.pa,
+                    pcm_bytes.as_ptr() as *const libc::c_void,
+                    pcm_bytes.len(),
+                    &mut err,
+                )
+            };
+            rc >= 0
+        }
+        #[cfg(not(target_os = "linux"))]
+        {
+            false
+        }
+    }
+
+    /// Drains any buffered audio samples before closing.
+    pub fn drain(&self) {
+        #[cfg(target_os = "linux")]
+        unsafe {
+            let mut err: libc::c_int = 0;
+            let _ = (self.inner.drain_fn)(self.inner.pa, &mut err);
+        }
+    }
+}
+
+#[cfg(target_os = "linux")]
+impl Drop for PulseSimpleHandle {
+    fn drop(&mut self) {
+        unsafe {
+            (self.free_fn)(self.pa);
+            libc::dlclose(self.lib);
+        }
+    }
+}

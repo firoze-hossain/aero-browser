@@ -4434,93 +4434,117 @@ impl AeroBrowser {
             let seek_target_ms = (start_sec as u64) * 1000;
             let audio_alive = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
 
-            // Pure-Rust WebM + Opus audio decoder feeding PipeWire/ALSA raw PCM sink
+            // Pure-Rust WebM + Opus audio decoder feeding direct in-process PipeWire/PulseAudio PCM sink
+            // (with pw-cat/aplay fallback if libpulse-simple.so.0 is unavailable).
             if let Some(au) = audio_url {
-                let asink = Command::new("pw-cat")
-                    .args(["--playback", "--rate", "48000", "--channels", "2", "--format", "s16", "-"])
-                    .stdin(Stdio::piped())
-                    .stdout(Stdio::null())
-                    .stderr(Stdio::null())
-                    .spawn()
-                    .ok()
+                enum PcmOut {
+                    Direct(aero_engine::media::DirectAudioSink),
+                    Pipe(std::process::Child, std::process::ChildStdin),
+                }
+                impl PcmOut {
+                    fn write_pcm(&mut self, bytes: &[u8]) -> bool {
+                        match self {
+                            Self::Direct(s) => s.write_s16le(bytes),
+                            Self::Pipe(_, sin) => sin.write_all(bytes).is_ok(),
+                        }
+                    }
+                    fn finish(self) {
+                        match self {
+                            Self::Direct(s) => s.drain(),
+                            Self::Pipe(mut sc, _) => {
+                                let _ = sc.kill();
+                            }
+                        }
+                    }
+                }
+
+                let pcm_out = aero_engine::media::DirectAudioSink::open_48khz_stereo_s16le("Aero Browser")
+                    .map(PcmOut::Direct)
                     .or_else(|| {
-                        Command::new("aplay")
-                            .args(["-f", "S16_LE", "-r", "48000", "-c", "2", "-t", "raw", "-q", "-"])
+                        let mut sc = Command::new("pw-cat")
+                            .args(["--playback", "--rate", "48000", "--channels", "2", "--format", "s16", "-"])
                             .stdin(Stdio::piped())
                             .stdout(Stdio::null())
                             .stderr(Stdio::null())
                             .spawn()
                             .ok()
+                            .or_else(|| {
+                                Command::new("aplay")
+                                    .args(["-f", "S16_LE", "-r", "48000", "-c", "2", "-t", "raw", "-q", "-"])
+                                    .stdin(Stdio::piped())
+                                    .stdout(Stdio::null())
+                                    .stderr(Stdio::null())
+                                    .spawn()
+                                    .ok()
+                            })?;
+                        register_pid(sc.id());
+                        let sin = sc.stdin.take()?;
+                        Some(PcmOut::Pipe(sc, sin))
                     });
 
-                if let Some(mut sc) = asink {
-                    register_pid(sc.id());
-                    if let Some(mut sin) = sc.stdin.take() {
-                        audio_alive.store(true, Relaxed);
-                        let audio_alive_a = audio_alive.clone();
-                        let audio_rx = spawn_range_channel(au, stop_flag.clone(), pids_arc.clone());
-                        let stop_a = stop_flag.clone();
-                        let paused_a = paused_flag.clone();
-                        let vol_a = vol_atomic.clone();
-                        let clk_a = clock_ms_atomic.clone();
-                        std::thread::spawn(move || {
-                            let mut demux = aero_engine::media::WebmStreamDemuxer::new();
-                            let Some(mut dec) = aero_engine::media::PureOpusDecoder::new(48_000, 2) else {
-                                audio_alive_a.store(false, Relaxed);
-                                let _ = sc.kill();
-                                return;
-                            };
-                            let silence = vec![0u8; 3840];
-                            'outer: while let Ok(chunk) = audio_rx.recv() {
+                if let Some(mut out) = pcm_out {
+                    audio_alive.store(true, Relaxed);
+                    let audio_alive_a = audio_alive.clone();
+                    let audio_rx = spawn_range_channel(au, stop_flag.clone(), pids_arc.clone());
+                    let stop_a = stop_flag.clone();
+                    let paused_a = paused_flag.clone();
+                    let vol_a = vol_atomic.clone();
+                    let clk_a = clock_ms_atomic.clone();
+                    std::thread::spawn(move || {
+                        let mut demux = aero_engine::media::WebmStreamDemuxer::new();
+                        let Some(mut dec) = aero_engine::media::PureOpusDecoder::new(48_000, 2) else {
+                            audio_alive_a.store(false, Relaxed);
+                            out.finish();
+                            return;
+                        };
+                        let silence = vec![0u8; 3840];
+                        'outer: while let Ok(chunk) = audio_rx.recv() {
+                            if stop_a.load(Relaxed) {
+                                break;
+                            }
+                            demux.push(&chunk);
+                            while let Some(frame) = demux.next_frame() {
                                 if stop_a.load(Relaxed) {
-                                    break;
+                                    break 'outer;
                                 }
-                                demux.push(&chunk);
-                                while let Some(frame) = demux.next_frame() {
-                                    if stop_a.load(Relaxed) {
+                                if frame.pts_ms < seek_target_ms {
+                                    continue;
+                                }
+                                while paused_a.load(Relaxed) && !stop_a.load(Relaxed) {
+                                    if !out.write_pcm(&silence) {
                                         break 'outer;
                                     }
-                                    if frame.pts_ms < seek_target_ms {
-                                        continue;
-                                    }
-                                    while paused_a.load(Relaxed) && !stop_a.load(Relaxed) {
-                                        if sin.write_all(&silence).is_err() {
-                                            break 'outer;
-                                        }
-                                        std::thread::sleep(std::time::Duration::from_millis(20));
-                                    }
-                                    let Some(mut pcm) = dec.decode_packet_s16le(&frame.data) else {
-                                        continue;
-                                    };
-                                    let vol = vol_a.load(Relaxed) as i32;
-                                    if vol == 0 {
-                                        let sil = vec![0u8; pcm.len()];
-                                        if sin.write_all(&sil).is_err() {
-                                            break 'outer;
-                                        }
-                                    } else {
-                                        if vol < 100 {
-                                            for c in pcm.chunks_exact_mut(2) {
-                                                let sample = i16::from_le_bytes([c[0], c[1]]) as i32;
-                                                let scaled = ((sample * vol) / 100).clamp(-32768, 32767) as i16;
-                                                let b = scaled.to_le_bytes();
-                                                c[0] = b[0];
-                                                c[1] = b[1];
-                                            }
-                                        }
-                                        if sin.write_all(&pcm).is_err() {
-                                            break 'outer;
-                                        }
-                                    }
-                                    clk_a.store(frame.pts_ms, Relaxed);
+                                    std::thread::sleep(std::time::Duration::from_millis(20));
                                 }
+                                let Some(mut pcm) = dec.decode_packet_s16le(&frame.data) else {
+                                    continue;
+                                };
+                                let vol = vol_a.load(Relaxed) as i32;
+                                if vol == 0 {
+                                    let sil = vec![0u8; pcm.len()];
+                                    if !out.write_pcm(&sil) {
+                                        break 'outer;
+                                    }
+                                } else {
+                                    if vol < 100 {
+                                        for c in pcm.chunks_exact_mut(2) {
+                                            let sample = i16::from_le_bytes([c[0], c[1]]) as i32;
+                                            let scaled = ((sample * vol) / 100).clamp(-32768, 32767) as i16;
+                                            let b = scaled.to_le_bytes();
+                                            c[0] = b[0];
+                                            c[1] = b[1];
+                                        }
+                                    }
+                                    if !out.write_pcm(&pcm) {
+                                        break 'outer;
+                                    }
+                                }
+                                clk_a.store(frame.pts_ms, Relaxed);
                             }
-                            audio_alive_a.store(false, Relaxed);
-                            let _ = sc.kill();
-                        });
-                    } else {
-                        let _ = sc.kill();
-                    }
+                        }
+                        audio_alive_a.store(false, Relaxed);
+                        out.finish();
+                    });
                 }
             }
 

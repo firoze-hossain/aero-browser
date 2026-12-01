@@ -13,10 +13,14 @@ pub mod image;
 pub mod player;
 pub mod streaming;
 #[cfg(feature = "std")]
+pub mod video_codecs;
+#[cfg(feature = "std")]
 pub mod webm_decode;
 
 #[cfg(feature = "std")]
-pub use audio::{decode_audio_to_pcm_s16le, resample_to_48khz_stereo_s16le, DecodedAudio};
+pub use audio::{
+    decode_audio_to_pcm_s16le, resample_to_48khz_stereo_s16le, DecodedAudio, DirectAudioSink,
+};
 
 pub use container::{
     can_play_type, is_type_supported, parse_container_metadata, parse_mp4_metadata,
@@ -28,5 +32,7 @@ pub use streaming::{
     parse_webvtt, CaptionCue, DashManifest, HlsPlaylist, MediaSegment, MediaSource,
     MediaSourceBuffer, StreamVariant, TimeRanges,
 };
+#[cfg(feature = "std")]
+pub use video_codecs::{DecodedVideoFrame, H264Decoder, PureAv1Decoder};
 #[cfg(feature = "std")]
 pub use webm_decode::{PureOpusDecoder, PureVp9Decoder, WebmFrame, WebmStreamDemuxer};
