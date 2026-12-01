@@ -15,6 +15,8 @@ pub mod bookmarks;
 pub mod browser;
 pub mod chrome;
 pub mod devtools;
+#[cfg(feature = "std")]
+pub mod http3;
 pub mod shields_panel;
 pub mod tab;
 pub mod vortex_bridge;
@@ -986,5 +988,40 @@ mod tests {
         }
         assert!(got_frame, "Expected live decoded video frames for 5Eqb_-j3FDA");
         browser.stop_live_video_stream();
+    }
+
+    #[test]
+    fn test_http3_quic_and_symphonia_resample() {
+        // 1. Verify symphonia decode + 48kHz stereo S16LE resampler for pure-Rust audio bridge
+        let mut wav = Vec::new();
+        wav.extend_from_slice(b"RIFF");
+        wav.extend_from_slice(&40u32.to_le_bytes());
+        wav.extend_from_slice(b"WAVEfmt ");
+        wav.extend_from_slice(&16u32.to_le_bytes());
+        wav.extend_from_slice(&1u16.to_le_bytes());
+        wav.extend_from_slice(&1u16.to_le_bytes());
+        wav.extend_from_slice(&24000u32.to_le_bytes());
+        wav.extend_from_slice(&48000u32.to_le_bytes());
+        wav.extend_from_slice(&2u16.to_le_bytes());
+        wav.extend_from_slice(&16u16.to_le_bytes());
+        wav.extend_from_slice(b"data");
+        wav.extend_from_slice(&4u32.to_le_bytes());
+        wav.extend_from_slice(&1234i16.to_le_bytes());
+        wav.extend_from_slice(&(-1234i16).to_le_bytes());
+        let dec = aero_engine::media::decode_audio_to_pcm_s16le(&wav, Some("wav")).unwrap();
+        let pcm = aero_engine::media::resample_to_48khz_stereo_s16le(&dec);
+        // 2 frames @ 24kHz -> 4 frames @ 48kHz stereo (4 * 4 bytes = 16 bytes)
+        assert_eq!(pcm.len(), 16);
+
+        // 2. Live HTTP/3 QUIC request against Cloudflare / Google HTTP/3 endpoint
+        if let Some((status, _hdrs, body)) = crate::tab::Tab::http3_request(
+            "GET",
+            "https://cloudflare-quic.com/",
+            None,
+            &[],
+        ) {
+            assert!((200..400).contains(&status), "Unexpected H3 status {}", status);
+            assert!(!body.is_empty());
+        }
     }
 }

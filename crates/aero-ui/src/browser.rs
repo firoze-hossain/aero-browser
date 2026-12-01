@@ -4367,31 +4367,50 @@ impl AeroBrowser {
                     .stderr(Stdio::null())
                     .spawn()
                     .ok();
-                let asink = Command::new("gst-launch-1.0")
+                let asink = Command::new("pw-cat")
                     .args([
-                        "-q",
-                        "fdsrc",
-                        "fd=0",
-                        "!",
-                        "rawaudioparse",
-                        "use-sink-caps=false",
-                        "format=pcm",
-                        "pcm-format=s16le",
-                        "sample-rate=48000",
-                        "num-channels=2",
-                        "!",
-                        "queue",
-                        "max-size-time=250000000",
-                        "max-size-bytes=0",
-                        "max-size-buffers=0",
-                        "!",
-                        "autoaudiosink",
+                        "--playback",
+                        "--raw",
+                        "--rate",
+                        "48000",
+                        "--channels",
+                        "2",
+                        "--format",
+                        "s16",
+                        "-",
                     ])
                     .stdin(Stdio::piped())
                     .stdout(Stdio::null())
                     .stderr(Stdio::null())
                     .spawn()
-                    .ok();
+                    .ok()
+                    .or_else(|| {
+                        Command::new("gst-launch-1.0")
+                            .args([
+                                "-q",
+                                "fdsrc",
+                                "fd=0",
+                                "!",
+                                "rawaudioparse",
+                                "use-sink-caps=false",
+                                "format=pcm",
+                                "pcm-format=s16le",
+                                "sample-rate=48000",
+                                "num-channels=2",
+                                "!",
+                                "queue",
+                                "max-size-time=250000000",
+                                "max-size-bytes=0",
+                                "max-size-buffers=0",
+                                "!",
+                                "autoaudiosink",
+                            ])
+                            .stdin(Stdio::piped())
+                            .stdout(Stdio::null())
+                            .stderr(Stdio::null())
+                            .spawn()
+                            .ok()
+                    });
 
                 if let (Some(mut dc), Some(mut sc)) = (adec, asink) {
                     register_pid(dc.id());

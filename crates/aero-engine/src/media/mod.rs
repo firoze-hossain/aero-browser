@@ -14,7 +14,7 @@ pub mod player;
 pub mod streaming;
 
 #[cfg(feature = "std")]
-pub use audio::{decode_audio_to_pcm_s16le, DecodedAudio};
+pub use audio::{decode_audio_to_pcm_s16le, resample_to_48khz_stereo_s16le, DecodedAudio};
 
 pub use container::{
     can_play_type, is_type_supported, parse_container_metadata, parse_mp4_metadata,

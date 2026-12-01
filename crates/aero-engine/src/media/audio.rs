@@ -69,3 +69,23 @@ pub fn decode_audio_to_pcm_s16le(data: &[u8], hint_ext: Option<&str>) -> Option<
         samples: out_samples,
     })
 }
+
+/// Converts decoded `DecodedAudio` into 48 kHz stereo interleaved `S16LE` bytes for raw PCM playback.
+pub fn resample_to_48khz_stereo_s16le(dec: &DecodedAudio) -> Vec<u8> {
+    let ch = dec.channels.max(1);
+    let src_frames = dec.samples.len() / ch;
+    if src_frames == 0 || dec.sample_rate == 0 {
+        return Vec::new();
+    }
+    let dst_frames = ((src_frames as u64 * 48_000) / dec.sample_rate as u64).max(1) as usize;
+    let mut out = Vec::with_capacity(dst_frames * 4);
+    for df in 0..dst_frames {
+        let sf = ((df as u64 * dec.sample_rate as u64) / 48_000) as usize;
+        let sf = sf.min(src_frames - 1);
+        let l = dec.samples[sf * ch];
+        let r = if ch >= 2 { dec.samples[sf * ch + 1] } else { l };
+        out.extend_from_slice(&l.to_le_bytes());
+        out.extend_from_slice(&r.to_le_bytes());
+    }
+    out
+}

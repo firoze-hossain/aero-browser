@@ -604,6 +604,23 @@ impl Tab {
     }
 
     #[cfg(feature = "std")]
+    pub fn http3_request(
+        method: &str,
+        url: &str,
+        body: Option<&str>,
+        headers: &[(String, String)],
+    ) -> Option<(u16, Vec<(String, String)>, String)> {
+        let (status, hdrs, bytes) = crate::http3::request_h3(
+            method,
+            url,
+            body.map(|s| s.as_bytes()),
+            headers,
+            6,
+        )?;
+        Some((status, hdrs, String::from_utf8_lossy(&bytes).into_owned()))
+    }
+
+    #[cfg(feature = "std")]
     pub(crate) fn http2_client() -> &'static reqwest::blocking::Client {
         static CLIENT: std::sync::OnceLock<reqwest::blocking::Client> = std::sync::OnceLock::new();
         CLIENT.get_or_init(|| {
