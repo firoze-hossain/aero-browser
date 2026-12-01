@@ -10,6 +10,8 @@
 pub mod audio;
 pub mod container;
 pub mod image;
+#[cfg(feature = "std")]
+pub mod mse_pipeline;
 pub mod player;
 pub mod streaming;
 #[cfg(feature = "std")]
@@ -32,6 +34,8 @@ pub use streaming::{
     parse_webvtt, CaptionCue, DashManifest, HlsPlaylist, MediaSegment, MediaSource,
     MediaSourceBuffer, StreamVariant, TimeRanges,
 };
+#[cfg(feature = "std")]
+pub use mse_pipeline::{mix_webaudio_to_s16le, AudioCodecKind, MseMediaPipeline, VideoCodecKind};
 #[cfg(feature = "std")]
 pub use video_codecs::{DecodedVideoFrame, H264Decoder, PureAv1Decoder};
 #[cfg(feature = "std")]

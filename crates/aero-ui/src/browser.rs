@@ -267,6 +267,13 @@ impl AeroBrowser {
             .join("cookies.tsv")
     }
 
+    /// Clears all persisted session cookies (logout / privacy reset).
+    pub fn logout_clear_cookies(&mut self) {
+        self.cookie_jar.clear();
+        #[cfg(feature = "std")]
+        self.cookie_jar.save_to_file(&Self::cookies_path());
+    }
+
     /// Initializes a new browser session with default homepage tab and bookmarks.
     pub fn new() -> Self {
         let shields = ShieldEngine::new();

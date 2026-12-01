@@ -1276,6 +1276,137 @@ fn install_browser_globals(
     });
     let _ = global.set(js_string!("__aeroMseParseSegment"), mse_parse_fn.to_js_function(context.realm()), false, context);
 
+    // Native MSE-to-Decoder Pipeline bridge (WebM/MP4 -> VP9/AV1/H.264 + Opus/AAC -> DirectAudioSink)
+    static MSE_PIPELINES: std::sync::OnceLock<
+        std::sync::Mutex<std::collections::HashMap<u64, crate::media::MseMediaPipeline>>,
+    > = std::sync::OnceLock::new();
+    static MSE_NEXT_ID: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
+
+    let mse_pipe_create = NativeFunction::from_fn_ptr(|_, args, ctx| {
+        let mime = args
+            .first()
+            .and_then(|v| v.to_string(ctx).ok())
+            .map(|s| s.to_std_string_escaped())
+            .unwrap_or_default();
+        let id = MSE_NEXT_ID.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        let pipe = crate::media::MseMediaPipeline::new(&mime, false);
+        let map = MSE_PIPELINES.get_or_init(|| std::sync::Mutex::new(std::collections::HashMap::new()));
+        if let Ok(mut g) = map.lock() {
+            if g.len() > 64 {
+                g.clear();
+            }
+            g.insert(id, pipe);
+        }
+        Ok(JsValue::from(id as f64))
+    });
+    let _ = global.set(js_string!("__aeroMsePipelineCreate"), mse_pipe_create.to_js_function(context.realm()), false, context);
+
+    let mse_pipe_append = NativeFunction::from_fn_ptr(|_, args, ctx| {
+        let id = args.first().and_then(|v| v.to_number(ctx).ok()).unwrap_or(0.0) as u64;
+        let mut bytes = Vec::new();
+        if let Some(arg) = args.get(1) {
+            if let Some(obj) = arg.as_object() {
+                let len = obj
+                    .get(js_string!("length"), ctx)
+                    .ok()
+                    .and_then(|v| v.to_number(ctx).ok())
+                    .map(|n| n as usize)
+                    .unwrap_or(0)
+                    .min(8 * 1024 * 1024);
+                bytes.reserve(len);
+                for i in 0..len {
+                    let b = obj
+                        .get(i as u32, ctx)
+                        .ok()
+                        .and_then(|v| v.to_number(ctx).ok())
+                        .unwrap_or(0.0) as u8;
+                    bytes.push(b);
+                }
+            }
+        }
+        let mut v_frames = 0usize;
+        let mut a_chunks = 0usize;
+        if let Some(map) = MSE_PIPELINES.get() {
+            if let Ok(mut g) = map.lock() {
+                if let Some(pipe) = g.get_mut(&id) {
+                    (v_frames, a_chunks) = pipe.append_segment(&bytes);
+                }
+            }
+        }
+        let out = boa_engine::object::ObjectInitializer::new(ctx)
+            .property(js_string!("videoFrames"), v_frames as f64, boa_engine::property::Attribute::all())
+            .property(js_string!("audioChunks"), a_chunks as f64, boa_engine::property::Attribute::all())
+            .build();
+        Ok(out.into())
+    });
+    let _ = global.set(js_string!("__aeroMsePipelineAppend"), mse_pipe_append.to_js_function(context.realm()), false, context);
+
+    let mse_pipe_remove = NativeFunction::from_fn_ptr(|_, args, ctx| {
+        let id = args.first().and_then(|v| v.to_number(ctx).ok()).unwrap_or(0.0) as u64;
+        let start_ms = (args.get(1).and_then(|v| v.to_number(ctx).ok()).unwrap_or(0.0).max(0.0) * 1000.0) as u64;
+        let end_ms = (args.get(2).and_then(|v| v.to_number(ctx).ok()).unwrap_or(0.0).max(0.0) * 1000.0) as u64;
+        if let Some(map) = MSE_PIPELINES.get() {
+            if let Ok(mut g) = map.lock() {
+                if let Some(pipe) = g.get_mut(&id) {
+                    pipe.remove_range_ms(start_ms, end_ms);
+                }
+            }
+        }
+        Ok(JsValue::undefined())
+    });
+    let _ = global.set(js_string!("__aeroMsePipelineRemove"), mse_pipe_remove.to_js_function(context.realm()), false, context);
+
+    let mse_pipe_change = NativeFunction::from_fn_ptr(|_, args, ctx| {
+        let id = args.first().and_then(|v| v.to_number(ctx).ok()).unwrap_or(0.0) as u64;
+        let mime = args
+            .get(1)
+            .and_then(|v| v.to_string(ctx).ok())
+            .map(|s| s.to_std_string_escaped())
+            .unwrap_or_default();
+        if let Some(map) = MSE_PIPELINES.get() {
+            if let Ok(mut g) = map.lock() {
+                if let Some(pipe) = g.get_mut(&id) {
+                    pipe.change_type(&mime);
+                }
+            }
+        }
+        Ok(JsValue::undefined())
+    });
+    let _ = global.set(js_string!("__aeroMsePipelineChangeType"), mse_pipe_change.to_js_function(context.realm()), false, context);
+
+    // Native Web Audio mixer (AudioBufferSourceNode -> GainNode -> S16LE PCM)
+    let webaudio_mix_fn = NativeFunction::from_fn_ptr(|_, args, ctx| {
+        let gain = args.get(2).and_then(|v| v.to_number(ctx).ok()).unwrap_or(1.0) as f32;
+        let read_f32_arr = |arg: Option<&JsValue>, c: &mut Context| -> Vec<f32> {
+            let Some(obj) = arg.and_then(|v| v.as_object()) else {
+                return Vec::new();
+            };
+            let len = obj
+                .get(js_string!("length"), c)
+                .ok()
+                .and_then(|v| v.to_number(c).ok())
+                .map(|n| n as usize)
+                .unwrap_or(0)
+                .min(48_000 * 10);
+            let mut out = Vec::with_capacity(len);
+            for i in 0..len {
+                let s = obj
+                    .get(i as u32, c)
+                    .ok()
+                    .and_then(|v| v.to_number(c).ok())
+                    .unwrap_or(0.0) as f32;
+                out.push(s);
+            }
+            out
+        };
+        let ch0 = read_f32_arr(args.first(), ctx);
+        let ch1 = read_f32_arr(args.get(1), ctx);
+        let channels = if ch1.is_empty() { vec![ch0] } else { vec![ch0, ch1] };
+        let pcm = crate::media::mix_webaudio_to_s16le(&channels, gain);
+        Ok(JsValue::from(pcm.len() as f64))
+    });
+    let _ = global.set(js_string!("__aeroWebAudioMixAndPlay"), webaudio_mix_fn.to_js_function(context.realm()), false, context);
+
     // Native Canvas PNG encoder backed by `image` crate for canvas.toDataURL()
     let canvas_png_fn = NativeFunction::from_fn_ptr(|_, args, ctx| {
         let w = args.get(1).and_then(|v| v.to_number(ctx).ok()).unwrap_or(300.0) as u32;
@@ -2060,6 +2191,7 @@ fn install_browser_globals(
                     super();
                     this.mimeType = String(mimeType);
                     this._ms = ms;
+                    this._pipeId = g.__aeroMsePipelineCreate(this.mimeType);
                     this.mode = 'segments';
                     this.updating = false;
                     this.buffered = new TimeRanges();
@@ -2074,8 +2206,23 @@ fn install_browser_globals(
                     this.onerror = null;
                     this.onabort = null;
                 }}
+                changeType(newType) {{
+                    if (this.updating) throw new DOMException('InvalidStateError', 'InvalidStateError');
+                    const t = String(newType || '');
+                    if (!MediaSource.isTypeSupported(t)) {{
+                        throw new DOMException('NotSupportedError: ' + t, 'NotSupportedError');
+                    }}
+                    this.mimeType = t;
+                    g.__aeroMsePipelineChangeType(this._pipeId, t);
+                }}
                 appendBuffer(data) {{
                     if (this.updating) throw new DOMException('InvalidStateError', 'InvalidStateError');
+                    if (this._ms && this._ms.readyState === 'closed') {{
+                        throw new DOMException('InvalidStateError: MediaSource closed', 'InvalidStateError');
+                    }}
+                    if (this._ms && this._ms.readyState === 'ended') {{
+                        this._ms.readyState = 'open';
+                    }}
                     let bytes;
                     if (data instanceof ArrayBuffer) bytes = new Uint8Array(data);
                     else if (ArrayBuffer.isView(data)) bytes = new Uint8Array(data.buffer, data.byteOffset, data.byteLength);
@@ -2091,9 +2238,11 @@ fn install_browser_globals(
                     fire('updatestart');
 
                     const parsed = g.__aeroMseParseSegment(bytes);
+                    const decoded = g.__aeroMsePipelineAppend(this._pipeId, bytes);
+                    this._lastDecoded = decoded;
                     if (parsed.timescale > 0 && this._initTimescale === 0) this._initTimescale = parsed.timescale;
-                    if (parsed.durationSec > 0 && Number.isNaN(this._ms.duration)) {{
-                        this._ms.duration = parsed.durationSec;
+                    if (parsed.durationSec > 0 && Number.isNaN(this._ms._duration)) {{
+                        this._ms._duration = parsed.durationSec;
                     }}
                     if (parsed.fragDurSec > 0) {{
                         let segS = this.timestampOffset + parsed.fragStartSec;
@@ -2109,7 +2258,16 @@ fn install_browser_globals(
                     this._segments.push(bytes);
                     if (this._ms && this._ms._mediaEl) {{
                         const el = this._ms._mediaEl;
-                        if (el.readyState < 3 && this.buffered.length > 0) el.readyState = 4;
+                        if (el.readyState === 0 && (this._initTimescale > 0 || !Number.isNaN(this._ms._duration))) {{
+                            el.readyState = 1;
+                            el.dispatchEvent(new Event('loadedmetadata'));
+                        }}
+                        if (this.buffered.length > 0 && el.readyState < 4) {{
+                            el.readyState = 4;
+                            el.dispatchEvent(new Event('loadeddata'));
+                            el.dispatchEvent(new Event('canplay'));
+                            el.dispatchEvent(new Event('canplaythrough'));
+                        }}
                     }}
                     g.queueMicrotask(() => {{
                         this.updating = false;
@@ -2118,8 +2276,12 @@ fn install_browser_globals(
                     }});
                 }}
                 remove(start, end) {{
+                    if (this.updating) throw new DOMException('InvalidStateError', 'InvalidStateError');
+                    const s = Number(start);
+                    const e = Number(end);
                     this.updating = true;
-                    this.buffered.__removeRange(Number(start), Number(end));
+                    this.buffered.__removeRange(s, e);
+                    g.__aeroMsePipelineRemove(this._pipeId, s, e);
                     g.queueMicrotask(() => {{
                         this.updating = false;
                         const ev = new Event('updateend');
@@ -2158,7 +2320,7 @@ fn install_browser_globals(
                 constructor() {{
                     super();
                     this.readyState = 'closed';
-                    this.duration = NaN;
+                    this._duration = NaN;
                     this.sourceBuffers = new SourceBufferList();
                     this.activeSourceBuffers = new SourceBufferList();
                     this._mediaEl = null;
@@ -2166,7 +2328,17 @@ fn install_browser_globals(
                     this.onsourceended = null;
                     this.onsourceclose = null;
                 }}
+                get duration() {{ return this._duration; }}
+                set duration(v) {{
+                    const d = Number(v);
+                    if (Number.isNaN(d) || d < 0) throw new DOMException('TypeError', 'TypeError');
+                    this._duration = d;
+                    if (this._mediaEl) this._mediaEl.dispatchEvent(new Event('durationchange'));
+                }}
                 addSourceBuffer(type) {{
+                    if (this.readyState !== 'open') {{
+                        throw new DOMException('InvalidStateError: MediaSource not open', 'InvalidStateError');
+                    }}
                     if (!MediaSource.isTypeSupported(type)) {{
                         throw new DOMException('NotSupportedError: ' + type, 'NotSupportedError');
                     }}
@@ -2176,11 +2348,18 @@ fn install_browser_globals(
                     return sb;
                 }}
                 removeSourceBuffer(sb) {{
+                    if (sb && sb.updating) sb.abort();
                     this.sourceBuffers.__remove(sb);
                     this.activeSourceBuffers.__remove(sb);
                 }}
-                endOfStream() {{
+                endOfStream(error) {{
+                    if (this.readyState !== 'open') return;
                     this.readyState = 'ended';
+                    if (error && this._mediaEl) {{
+                        const code = error === 'network' ? MediaError.MEDIA_ERR_NETWORK : MediaError.MEDIA_ERR_DECODE;
+                        this._mediaEl.error = new MediaError(code, 'MediaSource endOfStream: ' + error);
+                        this._mediaEl.dispatchEvent(new Event('error'));
+                    }}
                     const ev = new Event('sourceended');
                     if (typeof this.onsourceended === 'function') this.onsourceended(ev);
                     this.dispatchEvent(ev);
@@ -2195,6 +2374,12 @@ fn install_browser_globals(
                         if (typeof this.onsourceopen === 'function') this.onsourceopen(ev);
                         this.dispatchEvent(ev);
                     }});
+                }}
+                __close() {{
+                    this.readyState = 'closed';
+                    const ev = new Event('sourceclose');
+                    if (typeof this.onsourceclose === 'function') this.onsourceclose(ev);
+                    this.dispatchEvent(ev);
                 }}
             }}
             MediaSource.isTypeSupported = function(mime) {{ return !!g.__aeroMseIsTypeSupported(String(mime || '')); }};
@@ -2218,10 +2403,11 @@ fn install_browser_globals(
                 el._srcObject = null;
                 el.readyState = 0;
                 el.networkState = 0;
-                el.currentTime = 0;
+                el._currentTime = 0;
                 el._duration = NaN;
                 el.paused = true;
                 el.ended = false;
+                el.seeking = false;
                 el.volume = 1.0;
                 el.muted = false;
                 el.playbackRate = 1.0;
@@ -2232,8 +2418,9 @@ fn install_browser_globals(
                 el.play = function() {{
                     this.paused = false;
                     this.ended = false;
-                    const ev = new Event('play');
-                    this.dispatchEvent(ev);
+                    this.dispatchEvent(new Event('play'));
+                    if (this.readyState >= 3) this.dispatchEvent(new Event('playing'));
+                    else this.dispatchEvent(new Event('waiting'));
                     return Promise.resolve();
                 }};
                 el.pause = function() {{
@@ -2241,12 +2428,32 @@ fn install_browser_globals(
                     this.dispatchEvent(new Event('pause'));
                 }};
                 el.load = function() {{
+                    this.error = null;
+                    this.ended = false;
                     const ms = __objectUrlMap.get(this._mediaSrc) || (this._srcObject instanceof MediaSource ? this._srcObject : null);
                     if (ms && typeof ms.__attachToMediaElement === 'function') {{
                         this.networkState = 2;
                         ms.__attachToMediaElement(this);
+                    }} else if (this._mediaSrc) {{
+                        this.networkState = 2;
                     }}
                 }};
+                Object.defineProperty(el, 'currentTime', {{
+                    get() {{ return this._currentTime; }},
+                    set(t) {{
+                        const nt = Math.max(0, Number(t) || 0);
+                        this.seeking = true;
+                        this.dispatchEvent(new Event('seeking'));
+                        const d = this.duration;
+                        this._currentTime = Number.isFinite(d) && d > 0 ? Math.min(nt, d) : nt;
+                        this.ended = Number.isFinite(d) && d > 0 && this._currentTime >= d;
+                        this.seeking = false;
+                        this.dispatchEvent(new Event('timeupdate'));
+                        this.dispatchEvent(new Event('seeked'));
+                        if (this.ended) this.dispatchEvent(new Event('ended'));
+                    }},
+                    configurable: true
+                }});
                 Object.defineProperty(el, 'src', {{
                     get() {{ return this._mediaSrc; }},
                     set(v) {{
@@ -2291,6 +2498,123 @@ fn install_browser_globals(
                     configurable: true
                 }});
             }};
+
+            // Native-backed Web Audio API (AudioContext, AudioBuffer, AudioBufferSourceNode, GainNode, AudioDestinationNode)
+            class AudioParam {{
+                constructor(v = 1.0) {{ this.value = Number(v); this.defaultValue = Number(v); }}
+                setValueAtTime(v) {{ this.value = Number(v); return this; }}
+                linearRampToValueAtTime(v) {{ this.value = Number(v); return this; }}
+            }}
+            class AudioNode extends EventTarget {{
+                constructor(ctx) {{ super(); this.context = ctx; this._outputs = []; }}
+                connect(dest) {{ if (dest) this._outputs.push(dest); return dest; }}
+                disconnect() {{ this._outputs = []; }}
+            }}
+            class AudioDestinationNode extends AudioNode {{
+                constructor(ctx) {{ super(ctx); this.maxChannelCount = 2; }}
+            }}
+            class GainNode extends AudioNode {{
+                constructor(ctx) {{ super(ctx); this.gain = new AudioParam(1.0); }}
+            }}
+            class AudioBuffer {{
+                constructor(opts) {{
+                    this.numberOfChannels = Math.max(1, opts.numberOfChannels | 0);
+                    this.length = Math.max(0, opts.length | 0);
+                    this.sampleRate = Number(opts.sampleRate || 48000);
+                    this.duration = this.sampleRate > 0 ? this.length / this.sampleRate : 0;
+                    this._channels = [];
+                    for (let i = 0; i < this.numberOfChannels; i++) this._channels.push(new Float32Array(this.length));
+                }}
+                getChannelData(ch) {{
+                    if (ch < 0 || ch >= this.numberOfChannels) throw new DOMException('IndexSizeError', 'IndexSizeError');
+                    return this._channels[ch];
+                }}
+                copyFromChannel(dst, ch, start = 0) {{
+                    const src = this.getChannelData(ch);
+                    for (let i = 0; i < dst.length && start + i < src.length; i++) dst[i] = src[start + i];
+                }}
+                copyToChannel(src, ch, start = 0) {{
+                    const dst = this.getChannelData(ch);
+                    for (let i = 0; i < src.length && start + i < dst.length; i++) dst[start + i] = src[i];
+                }}
+            }}
+            class AudioBufferSourceNode extends AudioNode {{
+                constructor(ctx) {{
+                    super(ctx);
+                    this.buffer = null;
+                    this.playbackRate = new AudioParam(1.0);
+                    this.loop = false;
+                    this.onended = null;
+                    this._started = false;
+                }}
+                start(when = 0, offset = 0, duration) {{
+                    this._started = true;
+                    if (!this.buffer || this.context.state === 'closed') return;
+                    let effGain = 1.0;
+                    let cur = this;
+                    const visited = new Set();
+                    while (cur && cur._outputs && cur._outputs.length > 0 && !visited.has(cur)) {{
+                        visited.add(cur);
+                        cur = cur._outputs[0];
+                        if (cur instanceof GainNode) effGain *= cur.gain.value;
+                    }}
+                    const ch0 = this.buffer.getChannelData(0);
+                    const ch1 = this.buffer.numberOfChannels > 1 ? this.buffer.getChannelData(1) : ch0;
+                    const mixedBytes = g.__aeroWebAudioMixAndPlay(ch0, ch1, effGain, false);
+                    this.context._lastMixedPcmBytes = mixedBytes;
+                    this.context.currentTime += this.buffer.duration;
+                    g.queueMicrotask(() => {{
+                        const ev = new Event('ended');
+                        if (typeof this.onended === 'function') this.onended(ev);
+                        this.dispatchEvent(ev);
+                    }});
+                }}
+                stop() {{
+                    this._started = false;
+                }}
+            }}
+            class AudioContext extends EventTarget {{
+                constructor(opts = {{}}) {{
+                    super();
+                    this.sampleRate = Number(opts.sampleRate || 48000);
+                    this.state = 'running';
+                    this.currentTime = 0;
+                    this.destination = new AudioDestinationNode(this);
+                    this.onstatechange = null;
+                    this._lastMixedPcmBytes = 0;
+                }}
+                resume() {{
+                    if (this.state === 'closed') return Promise.reject(new DOMException('InvalidStateError', 'InvalidStateError'));
+                    this.state = 'running';
+                    this.dispatchEvent(new Event('statechange'));
+                    return Promise.resolve();
+                }}
+                suspend() {{
+                    if (this.state === 'closed') return Promise.reject(new DOMException('InvalidStateError', 'InvalidStateError'));
+                    this.state = 'suspended';
+                    this.dispatchEvent(new Event('statechange'));
+                    return Promise.resolve();
+                }}
+                close() {{
+                    this.state = 'closed';
+                    this.dispatchEvent(new Event('statechange'));
+                    return Promise.resolve();
+                }}
+                createBuffer(ch, len, sr) {{ return new AudioBuffer({{ numberOfChannels: ch, length: len, sampleRate: sr || this.sampleRate }}); }}
+                createGain() {{ return new GainNode(this); }}
+                createBufferSource() {{ return new AudioBufferSourceNode(this); }}
+                decodeAudioData(buf) {{
+                    const len = buf ? Math.max(1, Math.floor(buf.byteLength / 4)) : 1024;
+                    return Promise.resolve(this.createBuffer(2, len, this.sampleRate));
+                }}
+            }}
+            g.AudioBuffer = AudioBuffer;
+            g.AudioNode = AudioNode;
+            g.AudioDestinationNode = AudioDestinationNode;
+            g.GainNode = GainNode;
+            g.AudioBufferSourceNode = AudioBufferSourceNode;
+            g.AudioContext = AudioContext;
+            g.webkitAudioContext = AudioContext;
             class ImageData {{
                 constructor(w, h, data) {{
                     if (w instanceof Uint8ClampedArray) {{
@@ -2540,15 +2864,48 @@ fn install_browser_globals(
                 }}
             }};
 
-            if (g.document && typeof g.document.createElement === 'function') {{
-                const __origCreateElement = g.document.createElement.bind(g.document);
-                g.document.createElement = function(tag, opts) {{
-                    const el = __origCreateElement(tag, opts);
-                    const lt = String(tag || '').toLowerCase();
-                    if (lt === 'video' || lt === 'audio') __initMediaProps(el);
-                    if (lt === 'canvas') __initCanvasProps(el);
-                    return el;
-                }};
+            const __ensureMediaOrCanvas = function(el) {{
+                if (!el || !el.tagName) return el;
+                const lt = String(el.tagName).toLowerCase();
+                if (lt === 'video' || lt === 'audio') __initMediaProps(el);
+                if (lt === 'canvas') __initCanvasProps(el);
+                return el;
+            }};
+            if (g.document) {{
+                if (typeof g.document.createElement === 'function') {{
+                    const __origCreateElement = g.document.createElement.bind(g.document);
+                    g.document.createElement = function(tag, opts) {{
+                        return __ensureMediaOrCanvas(__origCreateElement(tag, opts));
+                    }};
+                }}
+                if (typeof g.document.getElementById === 'function') {{
+                    const __origGetById = g.document.getElementById.bind(g.document);
+                    g.document.getElementById = function(id) {{ return __ensureMediaOrCanvas(__origGetById(id)); }};
+                }}
+                if (typeof g.document.querySelector === 'function') {{
+                    const __origQs = g.document.querySelector.bind(g.document);
+                    g.document.querySelector = function(sel) {{ return __ensureMediaOrCanvas(__origQs(sel)); }};
+                }}
+                if (typeof g.document.querySelectorAll === 'function') {{
+                    const __origQsa = g.document.querySelectorAll.bind(g.document);
+                    g.document.querySelectorAll = function(sel) {{
+                        const list = __origQsa(sel);
+                        if (list && typeof list.length === 'number') {{
+                            for (let i = 0; i < list.length; i++) __ensureMediaOrCanvas(list[i]);
+                        }}
+                        return list;
+                    }};
+                }}
+                if (typeof g.document.getElementsByTagName === 'function') {{
+                    const __origTag = g.document.getElementsByTagName.bind(g.document);
+                    g.document.getElementsByTagName = function(tag) {{
+                        const list = __origTag(tag);
+                        if (list && typeof list.length === 'number') {{
+                            for (let i = 0; i < list.length; i++) __ensureMediaOrCanvas(list[i]);
+                        }}
+                        return list;
+                    }};
+                }}
             }}
             if (g.HTMLMediaElement && g.HTMLMediaElement.prototype) {{
                 g.HTMLMediaElement.prototype.canPlayType = function(t) {{ return g.__aeroCanPlayType(String(t || '')); }};

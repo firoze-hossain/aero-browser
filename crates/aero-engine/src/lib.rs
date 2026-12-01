@@ -1001,4 +1001,129 @@ mod tests {
             let _ = sink.write_s16le(&silence);
         }
     }
+
+    #[test]
+    fn test_cookie_jar_security_samesite_expiration_and_isolation() {
+        let mut jar = crate::net::CookieJar::new();
+        let yt_url = crate::net::Url::parse("https://www.youtube.com/watch?v=abc").unwrap();
+        let yt_http = crate::net::Url::parse("http://www.youtube.com/watch?v=abc").unwrap();
+        let other_url = crate::net::Url::parse("https://evil.example/").unwrap();
+        let now = 1_700_000_000u64;
+
+        // 1. HttpOnly + Secure + SameSite=Strict cookie
+        jar.set_from_header_for_url(
+            "SID=secret123; Domain=youtube.com; Path=/; Secure; HttpOnly; SameSite=Strict; Max-Age=3600",
+            &yt_url,
+            now,
+            false,
+            false,
+        );
+        // 2. __Host- prefix rejected if Domain attribute is present, accepted without Domain
+        jar.set_from_header_for_url("__Host-bad=1; Domain=youtube.com; Path=/; Secure", &yt_url, now, false, false);
+        jar.set_from_header_for_url("__Host-ok=1; Path=/; Secure; SameSite=None", &yt_url, now, false, false);
+        // 3. Cross-domain / TLD injection rejected
+        jar.set_from_header_for_url("TLD=x; Domain=com; Path=/", &yt_url, now, false, false);
+        jar.set_from_header_for_url("OTHER=x; Domain=google.com; Path=/", &yt_url, now, false, false);
+
+        let hdr_same_site = jar.header_for_request(&yt_url, now, true, true).unwrap();
+        assert!(hdr_same_site.contains("SID=secret123"));
+        assert!(hdr_same_site.contains("__Host-ok=1"));
+        assert!(!hdr_same_site.contains("__Host-bad"));
+        assert!(!hdr_same_site.contains("TLD="));
+        assert!(!hdr_same_site.contains("OTHER="));
+
+        // Cross-site request excludes SameSite=Strict SID
+        let hdr_cross_site = jar.header_for_request(&yt_url, now, false, true).unwrap();
+        assert!(!hdr_cross_site.contains("SID=secret123"));
+        assert!(hdr_cross_site.contains("__Host-ok=1"));
+
+        // HttpOnly excluded from document.cookie, and Secure excluded from http://
+        let js_cookie = jar.document_cookie_for_url(&yt_url);
+        assert!(!js_cookie.contains("SID=secret123"));
+        assert!(jar.header_for_request(&yt_http, now, true, true).is_none());
+        assert!(jar.header_for_request(&other_url, now, true, true).is_none());
+
+        // Expiration + TSV round-trip + Max-Age=0 deletion + clear()
+        let serialized = jar.serialize_tsv();
+        let mut jar2 = crate::net::CookieJar::new();
+        jar2.load_tsv(&serialized);
+        assert!(jar2.header_for_request(&yt_url, now + 3601, true, true).unwrap().contains("__Host-ok=1"));
+        assert!(!jar2.header_for_request(&yt_url, now + 3601, true, true).unwrap().contains("SID=secret123"));
+
+        jar2.set_from_header_for_url("__Host-ok=; Path=/; Secure; Max-Age=0", &yt_url, now, false, false);
+        assert!(!jar2.header_for_request(&yt_url, now, true, true).unwrap_or_default().contains("__Host-ok"));
+        jar2.clear();
+        assert!(jar2.cookies.is_empty());
+    }
+
+    #[cfg(feature = "std")]
+    #[test]
+    fn test_mse_webaudio_htmlmediaelement_lifecycle() {
+        let html = r#"<html><body><video id="v"></video><div id="out"></div><script>
+        const events = [];
+        const v = document.getElementById('v');
+        ['loadedmetadata','loadeddata','canplay','canplaythrough','play','playing','pause','seeking','seeked','timeupdate','ended'].forEach(ev => {
+            v.addEventListener(ev, () => events.push(ev));
+        });
+        const ms = new MediaSource();
+        ms.addEventListener('sourceopen', () => {
+            events.push('sourceopen');
+            const sb = ms.addSourceBuffer('video/webm; codecs="vp9"');
+            let removed = false;
+            sb.addEventListener('updateend', () => {
+                events.push('updateend');
+                if (!removed) {
+                    removed = true;
+                    sb.remove(0, 5);
+                } else {
+                    ms.endOfStream();
+                }
+            });
+            ms.duration = 42.5;
+            // Minimal valid-header-like WebM buffer triggers MseMediaPipeline + readyState
+            sb.appendBuffer(new Uint8Array([0x1A, 0x45, 0xDF, 0xA3, 0x01, 0x00, 0x00, 0x00]));
+            v.play();
+            v.currentTime = 12.0;
+            v.pause();
+        });
+        v.src = URL.createObjectURL(ms);
+
+        // Web Audio API test
+        const ac = new AudioContext();
+        const buf = ac.createBuffer(2, 480, 48000);
+        const ch0 = buf.getChannelData(0);
+        ch0[0] = 0.5;
+        ch0[1] = -0.5;
+        const src = ac.createBufferSource();
+        src.buffer = buf;
+        const gain = ac.createGain();
+        gain.gain.setValueAtTime(0.5);
+        src.connect(gain);
+        gain.connect(ac.destination);
+        src.start(0);
+
+        setTimeout(() => {
+            document.getElementById('out').textContent = [
+                ms.readyState,
+                v.duration,
+                v.currentTime,
+                v.paused,
+                ac._lastMixedPcmBytes,
+                events.join(',')
+            ].join('|');
+        }, 0);
+        </script></body></html>"#;
+        let mock_http: crate::js::SharedHttpFn = std::sync::Arc::new(|_, _, _, _| None);
+        let (hyd, logs) = crate::js::hydrate_html_with_js("https://www.youtube.com/watch?v=test", html, 800, 600, mock_http);
+        assert!(logs.is_empty(), "Unexpected JS logs: {:?}", logs);
+        assert!(hyd.contains("ended|42.5|12|true|1920|"), "MSE/WebAudio mismatch: {}", hyd);
+        assert!(hyd.contains("sourceopen") && hyd.contains("seeking,timeupdate,seeked"), "Missing media events: {}", hyd);
+
+        // Direct Rust MseMediaPipeline smoke test
+        let mut pipe = crate::media::MseMediaPipeline::new("video/webm; codecs=\"vp9, opus\"", false);
+        pipe.change_type("video/mp4; codecs=\"avc1.42E01E, mp4a.40.2\"");
+        pipe.remove_range_ms(0, 1000);
+        assert_eq!(pipe.video_codec, crate::media::VideoCodecKind::H264);
+        assert_eq!(pipe.audio_codec, crate::media::AudioCodecKind::Aac);
+    }
 }

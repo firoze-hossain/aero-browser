@@ -800,12 +800,23 @@ impl Tab {
 
     #[cfg(feature = "std")]
     pub fn fetch_live_web_with_logs(url: &str) -> Option<(String, String, Vec<String>)> {
+        Self::fetch_live_web_with_cookies(url, None).ok()
+    }
+
+    /// Fetches a live web page using Aero's HTTP/2 + TLS client, forwarding & persisting
+    /// `CookieJar` session cookies (never logged) and returning structured errors on HTTP 401/403
+    /// or network failure.
+    #[cfg(feature = "std")]
+    pub fn fetch_live_web_with_cookies(
+        url: &str,
+        mut cookie_jar: Option<&mut aero_engine::net::CookieJar>,
+    ) -> Result<(String, String, Vec<String>), String> {
         let mut target = url.to_owned();
         if !target.starts_with("http://") && !target.starts_with("https://") {
             target = format!("https://{}", target);
         }
 
-        let h2_res = Self::http2_client()
+        let mut req = Self::http2_client()
             .get(&target)
             .timeout(std::time::Duration::from_secs(8))
             .header("User-Agent", "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36")
@@ -815,20 +826,68 @@ impl Tab {
             .header("Sec-Fetch-Mode", "navigate")
             .header("Sec-Fetch-Site", "none")
             .header("Sec-Fetch-User", "?1")
-            .header("Upgrade-Insecure-Requests", "1")
-            .send()
-            .ok()
-            .and_then(|resp| {
+            .header("Upgrade-Insecure-Requests", "1");
+
+        if let Some(jar) = cookie_jar.as_deref() {
+            if let Some(parsed) = Url::parse(&target) {
+                if let Some(hdr) = jar.header_for_url(&parsed) {
+                    req = req.header("Cookie", hdr);
+                }
+            }
+        }
+
+        let mut http_err: Option<String> = None;
+        let h2_res = match req.send() {
+            Ok(resp) => {
                 let st = resp.status().as_u16();
+                let final_url = resp.url().as_str().to_owned();
+                if let Some(jar) = cookie_jar.as_deref_mut() {
+                    if let Some(parsed) = Url::parse(&final_url) {
+                        let now = aero_engine::net::CookieJar::current_epoch_secs();
+                        jar.prune_expired(now);
+                        for val in resp.headers().get_all("set-cookie") {
+                            if let Ok(sc_str) = val.to_str() {
+                                jar.set_from_header_for_url(sc_str, &parsed, now, false, false);
+                            }
+                        }
+                    }
+                }
                 if (200..400).contains(&st) {
-                    let final_url = resp.url().as_str().to_owned();
                     resp.text().ok().map(|s| (final_url, s))
+                } else if st == 401 {
+                    http_err = Some("HTTP 401 Unauthorized: Authentication failed or session expired. Please sign in again.".to_owned());
+                    None
+                } else if st == 403 {
+                    http_err = Some("HTTP 403 Forbidden: Access denied or security verification required by the origin server.".to_owned());
+                    None
                 } else {
+                    http_err = Some(format!("HTTP {} error returned by {}", st, final_url));
                     None
                 }
-            });
+            }
+            Err(e) => {
+                http_err = Some(format!("Network/TLS request failed: {}", e));
+                None
+            }
+        };
 
-        let (final_url, raw_body) = h2_res.or_else(|| Self::fetch_html_with_curl_fallback(&target))?;
+        let (final_url, raw_body) = match h2_res {
+            Some(pair) => pair,
+            None => {
+                if let Some(err_msg) = http_err {
+                    // Only attempt curl fallback for transport errors, not explicit 401/403 denials.
+                    if err_msg.starts_with("HTTP 401") || err_msg.starts_with("HTTP 403") {
+                        return Err(err_msg);
+                    }
+                    match Self::fetch_html_with_curl_fallback(&target) {
+                        Some(pair) => pair,
+                        None => return Err(err_msg),
+                    }
+                } else {
+                    return Err("Unable to load page: empty or unreadable response.".to_owned());
+                }
+            }
+        };
         let effective_url = Self::extract_base_url(&final_url, &raw_body);
 
         let (hydrated_body, js_logs) = if raw_body.to_ascii_lowercase().contains("<script") {
@@ -856,7 +915,7 @@ impl Tab {
                 Url::parse(&final_url).map(|u| u.host).unwrap_or_else(|| "Aero Web".to_owned())
             });
         let body = Self::inject_external_stylesheets_and_urls(&effective_url, &hydrated_body);
-        Some((title, body, js_logs))
+        Ok((title, body, js_logs))
     }
 
     #[cfg(feature = "std")]
@@ -3541,6 +3600,25 @@ body {{
             {
                 ("Search".to_owned(), InternalPages::new_tab(stats))
             }
+        } else if (trimmed.contains("m.youtube.com")
+            || trimmed.contains("youtube.com/shorts/")
+            || trimmed.contains("official=1"))
+            && trimmed.contains("youtube")
+        {
+            // Official unmodified YouTube Web Player / mobile site path
+            #[cfg(feature = "std")]
+            {
+                match Self::fetch_live_web_with_cookies(trimmed, None) {
+                    Ok((live_title, live_html, _logs)) => return (live_title, live_html),
+                    Err(err_msg) => {
+                        return ("YouTube Playback Error - Aero".to_owned(), InternalPages::error_page(trimmed, &err_msg));
+                    }
+                }
+            }
+            #[cfg(not(feature = "std"))]
+            {
+                ("YouTube".to_owned(), InternalPages::youtube_portal())
+            }
         } else if trimmed.contains("youtube.com") || trimmed.contains("youtube") {
             #[cfg(feature = "std")]
             {
@@ -3554,18 +3632,29 @@ body {{
             // Live network fetch via HTTP/HTTPS for all domains (GitHub, Wikipedia, Google, etc.)
             #[cfg(feature = "std")]
             {
-                if let Some((live_title, live_html)) = Self::fetch_live_web(trimmed) {
-                    return (live_title, live_html);
+                match Self::fetch_live_web_with_cookies(trimmed, None) {
+                    Ok((live_title, live_html, _logs)) => (live_title, live_html),
+                    Err(err_msg) => {
+                        let title = if let Some(url) = Url::parse(trimmed) {
+                            format!("{} - Aero Browser", url.host)
+                        } else {
+                            "Unable to Connect - Aero".to_owned()
+                        };
+                        (title, InternalPages::error_page(trimmed, &err_msg))
+                    }
                 }
             }
 
-            // Fallback for offline or unreachable hosts
-            let title = if let Some(url) = Url::parse(trimmed) {
-                format!("{} - Aero Browser", url.host)
-            } else {
-                "Unable to Connect - Aero".to_owned()
-            };
-            (title, InternalPages::error_page(trimmed, "Could not establish a connection to this server. Ensure the web address is correct or verify network connectivity."))
+            // Fallback for no_std builds
+            #[cfg(not(feature = "std"))]
+            {
+                let title = if let Some(url) = Url::parse(trimmed) {
+                    format!("{} - Aero Browser", url.host)
+                } else {
+                    "Unable to Connect - Aero".to_owned()
+                };
+                (title, InternalPages::error_page(trimmed, "Could not establish a connection to this server."))
+            }
         }
     }
 }

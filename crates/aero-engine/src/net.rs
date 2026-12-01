@@ -1574,6 +1574,19 @@ h1 {
 }
 
 /// HTTP Cookie entry with Brave Shields third-party isolation metadata.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SameSite {
+    Strict,
+    Lax,
+    None,
+}
+
+impl Default for SameSite {
+    fn default() -> Self {
+        Self::Lax
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Cookie {
     pub name: String,
@@ -1582,9 +1595,13 @@ pub struct Cookie {
     pub path: String,
     pub secure: bool,
     pub http_only: bool,
+    pub same_site: SameSite,
+    pub host_only: bool,
+    pub expires_epoch_secs: Option<u64>,
 }
 
-/// Pure-Rust Cookie Jar with third-party blocking support.
+/// Pure-Rust Cookie Jar with RFC 6265 domain/path isolation, `HttpOnly`, `SameSite`,
+/// expiration, `__Secure-`/`__Host-` prefix checks, and third-party blocking support.
 #[derive(Debug, Clone, Default)]
 pub struct CookieJar {
     pub cookies: Vec<Cookie>,
@@ -1595,8 +1612,53 @@ impl CookieJar {
         CookieJar { cookies: Vec::new() }
     }
 
-    /// Parses and stores a `Set-Cookie` header for `request_host`.
+    /// Clears all cookies (used for logout / session reset).
+    pub fn clear(&mut self) {
+        self.cookies.clear();
+    }
+
+    /// Removes all cookies whose `expires_epoch_secs` is at or before `now_epoch_secs`.
+    pub fn prune_expired(&mut self, now_epoch_secs: u64) {
+        self.cookies
+            .retain(|c| c.expires_epoch_secs.map(|exp| exp > now_epoch_secs).unwrap_or(true));
+    }
+
+    #[cfg(feature = "std")]
+    pub fn current_epoch_secs() -> u64 {
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_secs())
+            .unwrap_or(0)
+    }
+
+    #[cfg(not(feature = "std"))]
+    pub fn current_epoch_secs() -> u64 {
+        0
+    }
+
+    /// Parses and stores a `Set-Cookie` header for `request_host` (legacy helper).
     pub fn set_from_header(&mut self, header: &str, request_host: &str, is_third_party: bool, block_third_party: bool) {
+        if let Some(synth_url) = Url::parse(&format!("https://{}/", request_host)) {
+            self.set_from_header_for_url(
+                header,
+                &synth_url,
+                Self::current_epoch_secs(),
+                is_third_party,
+                block_third_party,
+            );
+        }
+    }
+
+    /// Parses and stores a `Set-Cookie` header with full URL context, security prefix checks,
+    /// `SameSite`, `Max-Age` expiration/deletion, and domain-scope validation.
+    pub fn set_from_header_for_url(
+        &mut self,
+        header: &str,
+        request_url: &Url,
+        now_epoch_secs: u64,
+        is_third_party: bool,
+        block_third_party: bool,
+    ) {
         if is_third_party && block_third_party {
             return;
         }
@@ -1609,10 +1671,25 @@ impl CookieJar {
             Some((k, v)) => (k.trim().to_owned(), v.trim().to_owned()),
             None => return,
         };
-        let mut domain = request_host.to_lowercase();
-        let mut path = "/".to_owned();
+        if name.is_empty() {
+            return;
+        }
+
+        let req_host = request_url.host.to_lowercase();
+        let is_https = request_url.scheme.eq_ignore_ascii_case("https");
+        let mut domain = req_host.clone();
+        let mut host_only = true;
+        let mut has_domain_attr = false;
+        let default_path = match request_url.path.rfind('/') {
+            Some(0) | None => "/".to_owned(),
+            Some(idx) => request_url.path[..idx].to_owned(),
+        };
+        let mut path = default_path;
         let mut secure = false;
         let mut http_only = false;
+        let mut same_site = SameSite::Lax;
+        let mut expires_epoch_secs: Option<u64> = None;
+        let mut delete_now = false;
 
         for attr in parts {
             let a = attr.trim();
@@ -1621,34 +1698,149 @@ impl CookieJar {
             } else if a.eq_ignore_ascii_case("httponly") {
                 http_only = true;
             } else if let Some((ak, av)) = a.split_once('=') {
-                if ak.trim().eq_ignore_ascii_case("domain") {
-                    domain = av.trim().trim_start_matches('.').to_lowercase();
-                } else if ak.trim().eq_ignore_ascii_case("path") {
-                    path = av.trim().to_owned();
+                let ak_t = ak.trim();
+                let av_t = av.trim();
+                if ak_t.eq_ignore_ascii_case("domain") {
+                    let dom = av_t.trim_start_matches('.').to_lowercase();
+                    if !dom.is_empty() {
+                        domain = dom;
+                        host_only = false;
+                        has_domain_attr = true;
+                    }
+                } else if ak_t.eq_ignore_ascii_case("path") {
+                    if av_t.starts_with('/') {
+                        path = av_t.to_owned();
+                    }
+                } else if ak_t.eq_ignore_ascii_case("max-age") {
+                    if let Ok(secs) = av_t.parse::<i64>() {
+                        if secs <= 0 {
+                            delete_now = true;
+                            expires_epoch_secs = Some(0);
+                        } else {
+                            expires_epoch_secs = Some(now_epoch_secs.saturating_add(secs as u64));
+                        }
+                    }
+                } else if ak_t.eq_ignore_ascii_case("samesite") {
+                    if av_t.eq_ignore_ascii_case("strict") {
+                        same_site = SameSite::Strict;
+                    } else if av_t.eq_ignore_ascii_case("none") {
+                        same_site = SameSite::None;
+                    } else {
+                        same_site = SameSite::Lax;
+                    }
                 }
             }
         }
 
-        if let Some(existing) = self.cookies.iter_mut().find(|c| c.name == name && c.domain == domain && c.path == path) {
+        // Domain scope check: request host must match or be a subdomain of `domain`,
+        // and disallow single-label TLD cookies (e.g. Domain=com).
+        if !host_only {
+            if !domain.contains('.') {
+                return;
+            }
+            let scope_ok = req_host == domain || req_host.ends_with(&format!(".{}", domain));
+            if !scope_ok {
+                return;
+            }
+        }
+
+        // Security prefix checks (RFC 6265bis)
+        if name.starts_with("__Secure-") && (!secure || !is_https) {
+            return;
+        }
+        if name.starts_with("__Host-") && (!secure || !is_https || has_domain_attr || path != "/") {
+            return;
+        }
+        // SameSite=None requires Secure
+        if same_site == SameSite::None && !secure {
+            return;
+        }
+
+        if delete_now {
+            self.cookies
+                .retain(|c| !(c.name == name && c.domain == domain && c.path == path));
+            return;
+        }
+
+        if let Some(existing) = self
+            .cookies
+            .iter_mut()
+            .find(|c| c.name == name && c.domain == domain && c.path == path)
+        {
             existing.value = value;
             existing.secure = secure;
             existing.http_only = http_only;
+            existing.same_site = same_site;
+            existing.host_only = host_only;
+            existing.expires_epoch_secs = expires_epoch_secs;
         } else {
-            self.cookies.push(Cookie { name, value, domain, path, secure, http_only });
+            self.cookies.push(Cookie {
+                name,
+                value,
+                domain,
+                path,
+                secure,
+                http_only,
+                same_site,
+                host_only,
+                expires_epoch_secs,
+            });
         }
     }
 
-    /// Builds the `Cookie:` header value for a target URL.
+    /// Builds the `Cookie:` header value for an HTTP request to `url` (includes `HttpOnly`).
     pub fn header_for_url(&self, url: &Url) -> Option<String> {
+        self.header_for_request(url, Self::current_epoch_secs(), true, true)
+    }
+
+    /// Builds the `document.cookie` string for `url` (strictly excludes `HttpOnly` cookies).
+    pub fn document_cookie_for_url(&self, url: &Url) -> String {
+        self.header_for_request(url, Self::current_epoch_secs(), true, false)
+            .unwrap_or_default()
+    }
+
+    /// Builds the `Cookie:` header value enforcing `Secure`, `HttpOnly`, `SameSite`,
+    /// expiration, `host_only`, and RFC 6265 path matching.
+    pub fn header_for_request(
+        &self,
+        url: &Url,
+        now_epoch_secs: u64,
+        is_same_site: bool,
+        include_http_only: bool,
+    ) -> Option<String> {
         let host = url.host.to_lowercase();
-        let is_https = url.scheme == "https";
+        let is_https = url.scheme.eq_ignore_ascii_case("https");
         let mut pairs = Vec::new();
         for c in &self.cookies {
+            if let Some(exp) = c.expires_epoch_secs {
+                if exp <= now_epoch_secs {
+                    continue;
+                }
+            }
             if c.secure && !is_https {
                 continue;
             }
-            let domain_ok = host == c.domain || host.ends_with(&format!(".{}", c.domain));
-            let path_ok = url.path.starts_with(&c.path);
+            if c.http_only && !include_http_only {
+                continue;
+            }
+            match c.same_site {
+                SameSite::Strict | SameSite::Lax if !is_same_site => continue,
+                _ => {}
+            }
+            let domain_ok = if c.host_only {
+                host == c.domain
+            } else {
+                host == c.domain || host.ends_with(&format!(".{}", c.domain))
+            };
+            let path_ok = if c.path == "/" {
+                true
+            } else if url.path == c.path {
+                true
+            } else if url.path.starts_with(&c.path) {
+                c.path.ends_with('/') || url.path[c.path.len()..].starts_with('/')
+            } else {
+                false
+            };
             if domain_ok && path_ok {
                 pairs.push(format!("{}={}", c.name, c.value));
             }
@@ -1664,14 +1856,26 @@ impl CookieJar {
     pub fn serialize_tsv(&self) -> String {
         let mut out = String::new();
         for c in &self.cookies {
+            let ss = match c.same_site {
+                SameSite::Strict => 'S',
+                SameSite::Lax => 'L',
+                SameSite::None => 'N',
+            };
+            let exp = c
+                .expires_epoch_secs
+                .map(|e| e.to_string())
+                .unwrap_or_default();
             let line = format!(
-                "{}\t{}\t{}\t{}\t{}\t{}\n",
+                "{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\n",
                 encode_base64(c.name.as_bytes()),
                 encode_base64(c.value.as_bytes()),
                 encode_base64(c.domain.as_bytes()),
                 encode_base64(c.path.as_bytes()),
                 if c.secure { '1' } else { '0' },
-                if c.http_only { '1' } else { '0' }
+                if c.http_only { '1' } else { '0' },
+                ss,
+                if c.host_only { '1' } else { '0' },
+                exp
             );
             out.push_str(&line);
         }
@@ -1695,6 +1899,15 @@ impl CookieJar {
             if name.is_empty() {
                 continue;
             }
+            let same_site = match cols.get(6).copied() {
+                Some("S") => SameSite::Strict,
+                Some("N") => SameSite::None,
+                _ => SameSite::Lax,
+            };
+            let host_only = cols.get(7).copied().map(|v| v == "1").unwrap_or(false);
+            let expires_epoch_secs = cols
+                .get(8)
+                .and_then(|s| if s.is_empty() { None } else { s.parse::<u64>().ok() });
             self.cookies.push(Cookie {
                 name,
                 value: dec(cols[1]),
@@ -1702,6 +1915,9 @@ impl CookieJar {
                 path: dec(cols[3]),
                 secure: cols[4] == "1",
                 http_only: cols[5] == "1",
+                same_site,
+                host_only,
+                expires_epoch_secs,
             });
         }
     }
