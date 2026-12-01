@@ -345,6 +345,8 @@ impl EventLoopState {
     }
 }
 
+pub type SharedCookieJar = std::sync::Arc<std::sync::Mutex<crate::net::CookieJar>>;
+
 /// Persistent browser-tab JavaScript runtime session that keeps the `boa_engine::Context`,
 /// live `DomArena`, timers (`setTimeout`/`setInterval`/`requestAnimationFrame`), and pending
 /// microtasks alive across ticks and user DOM events.
@@ -368,10 +370,23 @@ impl JsTabSession {
         viewport_h: usize,
         http_fn: SharedHttpFn,
     ) -> Self {
+        Self::new_with_cookies(page_url, html, viewport_w, viewport_h, http_fn, None)
+    }
+
+    /// Creates a new persistent JS tab session backed by a shared `CookieJar` for `document.cookie`.
+    pub fn new_with_cookies(
+        page_url: &str,
+        html: &str,
+        viewport_w: usize,
+        viewport_h: usize,
+        http_fn: SharedHttpFn,
+        cookie_jar: Option<SharedCookieJar>,
+    ) -> Self {
         let parsed = HtmlParser::parse(html);
         let scripts_to_run = collect_script_entries(&parsed);
 
         let arena = Rc::new(RefCell::new(DomArena::new(page_url)));
+        arena.borrow_mut().cookie_jar = cookie_jar;
         arena.borrow_mut().import_from_parsed(&parsed);
 
         let loader = Rc::new(AeroModuleLoader::new(page_url, http_fn.clone()));

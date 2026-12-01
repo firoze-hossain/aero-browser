@@ -82,7 +82,7 @@ pub struct Tab {
 impl Tab {
     pub fn new(id: usize, url: &str, stats: &ShieldStats) -> Self {
         #[cfg(feature = "std")]
-        let (title, html, js_session) = Self::load_page_with_session(url, stats);
+        let (title, html, js_session) = Self::load_page_with_session(url, stats, None, None);
         #[cfg(not(feature = "std"))]
         let (title, html) = Self::load_page(url, stats);
         Tab {
@@ -106,18 +106,39 @@ impl Tab {
 
     pub fn navigate(&mut self, url: &str, stats: &ShieldStats) {
         #[cfg(feature = "std")]
-        let (title, html, js_session) = Self::load_page_with_session(url, stats);
+        self.navigate_with_cookies(url, stats, None, None);
         #[cfg(not(feature = "std"))]
-        let (title, html) = Self::load_page(url, stats);
+        {
+            let (title, html) = Self::load_page(url, stats);
+            self.url = url.to_owned();
+            self.title = title;
+            self.html_source = html;
+            self.scroll_y = 0.0;
+            self.reader_mode = false;
+            if self.history_index + 1 < self.history.len() {
+                self.history.truncate(self.history_index + 1);
+            }
+            self.history.push(url.to_owned());
+            self.history_index = self.history.len() - 1;
+        }
+    }
+
+    #[cfg(feature = "std")]
+    pub fn navigate_with_cookies(
+        &mut self,
+        url: &str,
+        stats: &ShieldStats,
+        cookie_jar: Option<aero_engine::js::SharedCookieJar>,
+        cookies_path: Option<std::path::PathBuf>,
+    ) {
+        let (title, html, js_session) =
+            Self::load_page_with_session(url, stats, cookie_jar, cookies_path);
         self.url = url.to_owned();
         self.title = title;
         self.html_source = html;
         self.scroll_y = 0.0;
         self.reader_mode = false;
-        #[cfg(feature = "std")]
-        {
-            self.js_session = js_session;
-        }
+        self.js_session = js_session;
 
         // Truncate forward history if navigating to new URL
         if self.history_index + 1 < self.history.len() {
@@ -136,22 +157,42 @@ impl Tab {
     }
 
     pub fn go_back(&mut self, stats: &ShieldStats) -> bool {
+        #[cfg(feature = "std")]
+        return self.go_back_with_cookies(stats, None, None);
+        #[cfg(not(feature = "std"))]
         if self.can_go_back() {
             self.history_index -= 1;
             let url = self.history[self.history_index].clone();
-            #[cfg(feature = "std")]
-            let (title, html, js_session) = Self::load_page_with_session(&url, stats);
-            #[cfg(not(feature = "std"))]
             let (title, html) = Self::load_page(&url, stats);
             self.url = url;
             self.title = title;
             self.html_source = html;
             self.scroll_y = 0.0;
             self.reader_mode = false;
-            #[cfg(feature = "std")]
-            {
-                self.js_session = js_session;
-            }
+            true
+        } else {
+            false
+        }
+    }
+
+    #[cfg(feature = "std")]
+    pub fn go_back_with_cookies(
+        &mut self,
+        stats: &ShieldStats,
+        cookie_jar: Option<aero_engine::js::SharedCookieJar>,
+        cookies_path: Option<std::path::PathBuf>,
+    ) -> bool {
+        if self.can_go_back() {
+            self.history_index -= 1;
+            let url = self.history[self.history_index].clone();
+            let (title, html, js_session) =
+                Self::load_page_with_session(&url, stats, cookie_jar, cookies_path);
+            self.url = url;
+            self.title = title;
+            self.html_source = html;
+            self.scroll_y = 0.0;
+            self.reader_mode = false;
+            self.js_session = js_session;
             true
         } else {
             false
@@ -159,22 +200,42 @@ impl Tab {
     }
 
     pub fn go_forward(&mut self, stats: &ShieldStats) -> bool {
+        #[cfg(feature = "std")]
+        return self.go_forward_with_cookies(stats, None, None);
+        #[cfg(not(feature = "std"))]
         if self.can_go_forward() {
             self.history_index += 1;
             let url = self.history[self.history_index].clone();
-            #[cfg(feature = "std")]
-            let (title, html, js_session) = Self::load_page_with_session(&url, stats);
-            #[cfg(not(feature = "std"))]
             let (title, html) = Self::load_page(&url, stats);
             self.url = url;
             self.title = title;
             self.html_source = html;
             self.scroll_y = 0.0;
             self.reader_mode = false;
-            #[cfg(feature = "std")]
-            {
-                self.js_session = js_session;
-            }
+            true
+        } else {
+            false
+        }
+    }
+
+    #[cfg(feature = "std")]
+    pub fn go_forward_with_cookies(
+        &mut self,
+        stats: &ShieldStats,
+        cookie_jar: Option<aero_engine::js::SharedCookieJar>,
+        cookies_path: Option<std::path::PathBuf>,
+    ) -> bool {
+        if self.can_go_forward() {
+            self.history_index += 1;
+            let url = self.history[self.history_index].clone();
+            let (title, html, js_session) =
+                Self::load_page_with_session(&url, stats, cookie_jar, cookies_path);
+            self.url = url;
+            self.title = title;
+            self.html_source = html;
+            self.scroll_y = 0.0;
+            self.reader_mode = false;
+            self.js_session = js_session;
             true
         } else {
             false
@@ -183,15 +244,27 @@ impl Tab {
 
     pub fn reload(&mut self, stats: &ShieldStats) {
         #[cfg(feature = "std")]
-        let (title, html, js_session) = Self::load_page_with_session(&self.url, stats);
+        self.reload_with_cookies(stats, None, None);
         #[cfg(not(feature = "std"))]
-        let (title, html) = Self::load_page(&self.url, stats);
+        {
+            let (title, html) = Self::load_page(&self.url, stats);
+            self.title = title;
+            self.html_source = html;
+        }
+    }
+
+    #[cfg(feature = "std")]
+    pub fn reload_with_cookies(
+        &mut self,
+        stats: &ShieldStats,
+        cookie_jar: Option<aero_engine::js::SharedCookieJar>,
+        cookies_path: Option<std::path::PathBuf>,
+    ) {
+        let (title, html, js_session) =
+            Self::load_page_with_session(&self.url, stats, cookie_jar, cookies_path);
         self.title = title;
         self.html_source = html;
-        #[cfg(feature = "std")]
-        {
-            self.js_session = js_session;
-        }
+        self.js_session = js_session;
     }
 
     pub fn toggle_reader_mode(&mut self) {
@@ -686,6 +759,51 @@ impl Tab {
         })
     }
 
+    /// Executes an HTTP request forwarding and persisting `CookieJar` cookies (never logged).
+    #[cfg(feature = "std")]
+    pub fn http_request_with_cookies(
+        method: &str,
+        url: &str,
+        body: Option<&str>,
+        headers: &[(String, String)],
+        cookie_jar: Option<&aero_engine::js::SharedCookieJar>,
+        cookies_path: Option<&std::path::Path>,
+    ) -> Option<(u16, Vec<(String, String)>, String)> {
+        let mut merged_headers = headers.to_vec();
+        let has_cookie_hdr = merged_headers
+            .iter()
+            .any(|(k, _)| k.eq_ignore_ascii_case("cookie"));
+        if !has_cookie_hdr {
+            if let (Some(jar_arc), Some(parsed)) = (cookie_jar, Url::parse(url)) {
+                if let Ok(jar) = jar_arc.lock() {
+                    if let Some(hdr) = jar.header_for_url(&parsed) {
+                        merged_headers.push(("Cookie".to_owned(), hdr));
+                    }
+                }
+            }
+        }
+        let resp = Self::http_request_raw(method, url, body, &merged_headers)?;
+        if let (Some(jar_arc), Some(parsed)) = (cookie_jar, Url::parse(url)) {
+            let mut updated = false;
+            if let Ok(mut jar) = jar_arc.lock() {
+                let now = aero_engine::net::CookieJar::current_epoch_secs();
+                jar.prune_expired(now);
+                for (k, v) in &resp.1 {
+                    if k.eq_ignore_ascii_case("set-cookie") {
+                        jar.set_from_header_for_url(v, &parsed, now, false, false);
+                        updated = true;
+                    }
+                }
+                if updated {
+                    if let Some(path) = cookies_path {
+                        jar.save_to_file(path);
+                    }
+                }
+            }
+        }
+        Some(resp)
+    }
+
     #[cfg(feature = "std")]
     pub fn http_request_raw(
         method: &str,
@@ -864,14 +982,26 @@ impl Tab {
         url: &str,
         cookie_jar: Option<&mut aero_engine::net::CookieJar>,
     ) -> Result<(String, String, Vec<String>), String> {
-        Self::fetch_live_web_session(url, cookie_jar).map(|(t, b, l, _)| (t, b, l))
+        let shared = cookie_jar.as_ref().map(|j| {
+            std::sync::Arc::new(std::sync::Mutex::new((*j).clone()))
+        });
+        let res = Self::fetch_live_web_session(url, shared.clone(), None);
+        if let (Some(dst), Some(src)) = (cookie_jar, shared) {
+            if let Ok(g) = src.lock() {
+                *dst = g.clone();
+            }
+        }
+        res.map(|(t, b, l, _)| (t, b, l))
     }
 
-    /// Fetches a live web page and returns `(title, html, js_logs, persistent_js_session)`.
+    /// Fetches a live web page and returns `(title, html, js_logs, persistent_js_session)`,
+    /// forwarding & persisting `CookieJar` session cookies across navigation, `fetch()`, `XHR`,
+    /// and `document.cookie` (never logging cookie values).
     #[cfg(feature = "std")]
     pub fn fetch_live_web_session(
         url: &str,
-        mut cookie_jar: Option<&mut aero_engine::net::CookieJar>,
+        cookie_jar: Option<aero_engine::js::SharedCookieJar>,
+        cookies_path: Option<std::path::PathBuf>,
     ) -> Result<(String, String, Vec<String>, Option<SharedJsSession>), String> {
         let mut target = url.to_owned();
         if !target.starts_with("http://") && !target.starts_with("https://") {
@@ -890,8 +1020,8 @@ impl Tab {
             .header("Sec-Fetch-User", "?1")
             .header("Upgrade-Insecure-Requests", "1");
 
-        if let Some(jar) = cookie_jar.as_deref() {
-            if let Some(parsed) = Url::parse(&target) {
+        if let (Some(ref jar_arc), Some(parsed)) = (&cookie_jar, Url::parse(&target)) {
+            if let Ok(jar) = jar_arc.lock() {
                 if let Some(hdr) = jar.header_for_url(&parsed) {
                     req = req.header("Cookie", hdr);
                 }
@@ -903,13 +1033,20 @@ impl Tab {
             Ok(resp) => {
                 let st = resp.status().as_u16();
                 let final_url = resp.url().as_str().to_owned();
-                if let Some(jar) = cookie_jar.as_deref_mut() {
-                    if let Some(parsed) = Url::parse(&final_url) {
+                if let (Some(ref jar_arc), Some(parsed)) = (&cookie_jar, Url::parse(&final_url)) {
+                    if let Ok(mut jar) = jar_arc.lock() {
                         let now = aero_engine::net::CookieJar::current_epoch_secs();
                         jar.prune_expired(now);
+                        let mut updated = false;
                         for val in resp.headers().get_all("set-cookie") {
                             if let Ok(sc_str) = val.to_str() {
                                 jar.set_from_header_for_url(sc_str, &parsed, now, false, false);
+                                updated = true;
+                            }
+                        }
+                        if updated {
+                            if let Some(ref path) = cookies_path {
+                                jar.save_to_file(path);
                             }
                         }
                     }
@@ -953,14 +1090,18 @@ impl Tab {
         let effective_url = Self::extract_base_url(&final_url, &raw_body);
 
         let (hydrated_body, js_logs, js_session) = if raw_body.to_ascii_lowercase().contains("<script") {
-            let http_fn: aero_engine::js::SharedHttpFn =
-                std::sync::Arc::new(|m, u, b, h| Self::http_request_raw(m, u, b, h));
-            let mut session = aero_engine::js::JsTabSession::new(
+            let jar_for_http = cookie_jar.clone();
+            let path_for_http = cookies_path.clone();
+            let http_fn: aero_engine::js::SharedHttpFn = std::sync::Arc::new(move |m, u, b, h| {
+                Self::http_request_with_cookies(m, u, b, h, jar_for_http.as_ref(), path_for_http.as_deref())
+            });
+            let mut session = aero_engine::js::JsTabSession::new_with_cookies(
                 &effective_url,
                 &raw_body,
                 1280,
                 720,
                 http_fn,
+                cookie_jar,
             );
             session.tick(350);
             let out_html = session.export_html();
@@ -3590,6 +3731,8 @@ body {{
     fn load_page_with_session(
         url_str: &str,
         stats: &ShieldStats,
+        cookie_jar: Option<aero_engine::js::SharedCookieJar>,
+        cookies_path: Option<std::path::PathBuf>,
     ) -> (String, String, Option<SharedJsSession>) {
         let trimmed = url_str.trim();
         let is_official_yt = (trimmed.contains("m.youtube.com")
@@ -3610,7 +3753,7 @@ body {{
                 && !trimmed.contains("youtube"));
 
         if is_live_web {
-            match Self::fetch_live_web_session(trimmed, None) {
+            match Self::fetch_live_web_session(trimmed, cookie_jar, cookies_path) {
                 Ok((live_title, live_html, _logs, sess)) => (live_title, live_html, sess),
                 Err(err_msg) => {
                     let title = if is_official_yt {

@@ -82,6 +82,7 @@ pub struct DomArena {
     pub ready_state: String,
     pub document_url: String,
     pub cookie: String,
+    pub cookie_jar: Option<std::sync::Arc<std::sync::Mutex<crate::net::CookieJar>>>,
     pub prototypes: Option<DomPrototypes>,
     pub template_contents: BTreeMap<usize, usize>,
     /// Newly appended `<script>` element node IDs queued during execution.
@@ -113,6 +114,7 @@ impl DomArena {
             ready_state: "loading".to_owned(),
             document_url: document_url.to_owned(),
             cookie: String::new(),
+            cookie_jar: None,
             prototypes: None,
             template_contents: BTreeMap::new(),
             pending_dynamic_scripts: Vec::new(),
@@ -2641,10 +2643,29 @@ fn bind_document_proto(proto: &JsObject, arena: Rc<RefCell<DomArena>>, ctx: &mut
         proto,
         "cookie",
         arena.clone(),
-        |_, arena, _| Ok(JsValue::from(js_string!(arena.borrow().cookie.as_str()))),
+        |_, arena, _| {
+            let a = arena.borrow();
+            if let (Some(ref jar_arc), Some(url)) = (&a.cookie_jar, crate::net::Url::parse(&a.document_url)) {
+                if let Ok(jar) = jar_arc.lock() {
+                    return Ok(JsValue::from(js_string!(jar.document_cookie_for_url(&url).as_str())));
+                }
+            }
+            Ok(JsValue::from(js_string!(a.cookie.as_str())))
+        },
         Some(|_: &JsValue, val: &JsValue, arena: &Rc<RefCell<DomArena>>, ctx: &mut Context| {
             let s = val.to_string(ctx)?.to_std_string_escaped();
+            // RFC 6265: non-HTTP APIs (document.cookie) must ignore Set-Cookie strings with HttpOnly
+            if s.to_ascii_lowercase().contains("httponly") {
+                return Ok(());
+            }
             let mut a = arena.borrow_mut();
+            if let (Some(jar_arc), Some(url)) = (a.cookie_jar.clone(), crate::net::Url::parse(&a.document_url)) {
+                if let Ok(mut jar) = jar_arc.lock() {
+                    let now = crate::net::CookieJar::current_epoch_secs();
+                    jar.set_from_header_for_url(&s, &url, now, false, false);
+                    return Ok(());
+                }
+            }
             if !a.cookie.is_empty() {
                 a.cookie.push_str("; ");
             }

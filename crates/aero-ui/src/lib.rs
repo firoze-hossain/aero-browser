@@ -1057,4 +1057,52 @@ mod tests {
             browser.tab_mgr.active_tab().html_source
         );
     }
+
+    #[cfg(feature = "std")]
+    #[test]
+    fn test_cookie_jar_session_document_cookie_and_logout_flow() {
+        let mut browser = AeroBrowser::new();
+        browser.logout_clear_cookies();
+        assert!(!browser.has_youtube_session());
+
+        // Inject an HttpOnly + JS-visible cookie into shared_jar for youtube.com
+        {
+            let yt = aero_engine::net::Url::parse("https://www.youtube.com/").unwrap();
+            let now = aero_engine::net::CookieJar::current_epoch_secs();
+            let mut j = browser.shared_jar.lock().unwrap();
+            j.set_from_header_for_url("SID=http_only_secret; Domain=youtube.com; Path=/; Secure; HttpOnly", &yt, now, false, false);
+            j.set_from_header_for_url("PREF=theme=dark; Domain=youtube.com; Path=/; Secure", &yt, now, false, false);
+        }
+        browser.sync_cookie_jar();
+        assert!(browser.has_youtube_session());
+
+        // Verify JsTabSession document.cookie exposes PREF but strictly hides HttpOnly SID,
+        // and ignores JS attempts to set HttpOnly cookies.
+        let html = r#"<html><body><div id="c"></div><script>
+            document.cookie = 'EVIL=1; HttpOnly';
+            document.cookie = 'JS_SET=ok; Path=/; Secure';
+            document.getElementById('c').textContent = document.cookie;
+        </script></body></html>"#;
+        let mock_http: aero_engine::js::SharedHttpFn = std::sync::Arc::new(|_, _, _, _| None);
+        let sess = aero_engine::js::JsTabSession::new_with_cookies(
+            "https://www.youtube.com/",
+            html,
+            1280,
+            720,
+            mock_http,
+            Some(browser.shared_jar.clone()),
+        );
+        let out = sess.export_html();
+        assert!(
+            out.contains("<div id=\"c\">PREF=theme=dark; JS_SET=ok</div>"),
+            "Unexpected document.cookie div output: {}",
+            out
+        );
+        assert!(!out.contains("http_only_secret"), "HttpOnly SID leaked to JS: {}", out);
+
+        // Verify about:logout clears both cookie_jar and shared_jar
+        browser.navigate("about:logout");
+        assert!(!browser.has_youtube_session());
+        assert!(browser.shared_jar.lock().unwrap().cookies.is_empty());
+    }
 }

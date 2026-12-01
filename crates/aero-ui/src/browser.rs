@@ -254,6 +254,8 @@ pub struct AeroBrowser {
     /// Per-tab media sessions keyed by `Tab::id` so background tabs stay active across tab switches.
     pub tab_media: BTreeMap<usize, TabMediaSession>,
     pub cookie_jar: aero_engine::net::CookieJar,
+    #[cfg(feature = "std")]
+    pub shared_jar: aero_engine::js::SharedCookieJar,
 }
 
 impl AeroBrowser {
@@ -267,11 +269,31 @@ impl AeroBrowser {
             .join("cookies.tsv")
     }
 
+    /// Syncs `self.cookie_jar` from the thread-safe `shared_jar`.
+    pub fn sync_cookie_jar(&mut self) {
+        #[cfg(feature = "std")]
+        if let Ok(g) = self.shared_jar.lock() {
+            self.cookie_jar = g.clone();
+        }
+    }
+
+    /// Returns `true` if `cookie_jar` holds at least one session cookie for YouTube or Google.
+    pub fn has_youtube_session(&self) -> bool {
+        self.cookie_jar.cookies.iter().any(|c| {
+            c.domain.ends_with("youtube.com") || c.domain.ends_with("google.com")
+        })
+    }
+
     /// Clears all persisted session cookies (logout / privacy reset).
     pub fn logout_clear_cookies(&mut self) {
         self.cookie_jar.clear();
         #[cfg(feature = "std")]
-        self.cookie_jar.save_to_file(&Self::cookies_path());
+        {
+            if let Ok(mut g) = self.shared_jar.lock() {
+                g.clear();
+            }
+            self.cookie_jar.save_to_file(&Self::cookies_path());
+        }
     }
 
     /// Initializes a new browser session with default homepage tab and bookmarks.
@@ -285,6 +307,8 @@ impl AeroBrowser {
         let cookie_jar = aero_engine::net::CookieJar::load_from_file(&Self::cookies_path());
         #[cfg(not(feature = "std"))]
         let cookie_jar = aero_engine::net::CookieJar::new();
+        #[cfg(feature = "std")]
+        let shared_jar = std::sync::Arc::new(std::sync::Mutex::new(cookie_jar.clone()));
 
         AeroBrowser {
             tab_mgr,
@@ -390,6 +414,8 @@ impl AeroBrowser {
             live_stream_pids: None,
             tab_media: BTreeMap::new(),
             cookie_jar,
+            #[cfg(feature = "std")]
+            shared_jar,
         }
     }
 
@@ -1505,10 +1531,16 @@ impl AeroBrowser {
             self.refresh_current_page();
             return;
         }
+        if url == "about:logout" || url == "about:signout" {
+            self.logout_clear_cookies();
+            self.navigate("https://www.youtube.com");
+            return;
+        }
         if url == "about:clear-data?confirm=1" {
             self.history_entries.clear();
             self.yt_search_history.clear();
             self.saved_files.clear();
+            self.logout_clear_cookies();
             self.vortex.status_text = None;
             self.tab_mgr.active_tab_mut().url = "about:clear-data".to_owned();
             self.omnibox_text = "about:clear-data".to_owned();
@@ -1540,6 +1572,22 @@ impl AeroBrowser {
 
         let active_id = self.tab_mgr.active_tab().id;
         let is_priv = self.tab_mgr.active_tab().is_private || self.tab_mgr.active_tab().is_tor;
+        #[cfg(feature = "std")]
+        {
+            let (jar_opt, path_opt) = if is_priv {
+                (None, None)
+            } else {
+                (Some(self.shared_jar.clone()), Some(Self::cookies_path()))
+            };
+            self.tab_mgr.active_tab_mut().navigate_with_cookies(
+                &target_url,
+                &self.shields.stats,
+                jar_opt,
+                path_opt,
+            );
+            self.sync_cookie_jar();
+        }
+        #[cfg(not(feature = "std"))]
         self.tab_mgr.navigate_active(&target_url, &self.shields.stats);
         let new_title = self.tab_mgr.active_tab().title.clone();
         self.omnibox_text = self.tab_mgr.active_tab().url.clone();
@@ -1578,9 +1626,23 @@ impl AeroBrowser {
     /// Navigates back in history for the active tab.
     pub fn go_back(&mut self) -> bool {
         let active_id = self.tab_mgr.active_tab().id;
-        let stats = &self.shields.stats;
-        let res = self.tab_mgr.active_tab_mut().go_back(stats);
+        let is_priv = self.tab_mgr.active_tab().is_private || self.tab_mgr.active_tab().is_tor;
+        let stats = self.shields.stats.clone();
+        #[cfg(feature = "std")]
+        let res = {
+            let (jar_opt, path_opt) = if is_priv {
+                (None, None)
+            } else {
+                (Some(self.shared_jar.clone()), Some(Self::cookies_path()))
+            };
+            self.tab_mgr
+                .active_tab_mut()
+                .go_back_with_cookies(&stats, jar_opt, path_opt)
+        };
+        #[cfg(not(feature = "std"))]
+        let res = self.tab_mgr.active_tab_mut().go_back(&stats);
         if res {
+            self.sync_cookie_jar();
             let new_url = self.tab_mgr.active_tab().url.clone();
             self.omnibox_text = new_url.clone();
             self.cached_dom = None;
@@ -1600,9 +1662,23 @@ impl AeroBrowser {
     /// Navigates forward in history for the active tab.
     pub fn go_forward(&mut self) -> bool {
         let active_id = self.tab_mgr.active_tab().id;
-        let stats = &self.shields.stats;
-        let res = self.tab_mgr.active_tab_mut().go_forward(stats);
+        let is_priv = self.tab_mgr.active_tab().is_private || self.tab_mgr.active_tab().is_tor;
+        let stats = self.shields.stats.clone();
+        #[cfg(feature = "std")]
+        let res = {
+            let (jar_opt, path_opt) = if is_priv {
+                (None, None)
+            } else {
+                (Some(self.shared_jar.clone()), Some(Self::cookies_path()))
+            };
+            self.tab_mgr
+                .active_tab_mut()
+                .go_forward_with_cookies(&stats, jar_opt, path_opt)
+        };
+        #[cfg(not(feature = "std"))]
+        let res = self.tab_mgr.active_tab_mut().go_forward(&stats);
         if res {
+            self.sync_cookie_jar();
             let new_url = self.tab_mgr.active_tab().url.clone();
             self.omnibox_text = new_url.clone();
             self.cached_dom = None;
@@ -2780,7 +2856,13 @@ impl AeroBrowser {
                             self.navigate("https://www.youtube.com/results?search_query=music");
                             return true;
                         } else if vx >= (geo.vp_w as i32 - 140).max(800) {
-                            // Sign in pill
+                            // Sign in / Sign out pill
+                            if self.has_youtube_session() {
+                                self.logout_clear_cookies();
+                                self.refresh_current_page();
+                            } else {
+                                self.navigate("https://accounts.google.com/ServiceLogin?service=youtube&continue=https%3A%2F%2Fwww.youtube.com%2F");
+                            }
                             return true;
                         }
                     }
