@@ -345,6 +345,197 @@ impl EventLoopState {
     }
 }
 
+/// Persistent browser-tab JavaScript runtime session that keeps the `boa_engine::Context`,
+/// live `DomArena`, timers (`setTimeout`/`setInterval`/`requestAnimationFrame`), and pending
+/// microtasks alive across ticks and user DOM events.
+pub struct JsTabSession {
+    pub page_url: String,
+    arena: Rc<RefCell<DomArena>>,
+    loader: Rc<AeroModuleLoader>,
+    http_fn: SharedHttpFn,
+    loop_state: Rc<RefCell<EventLoopState>>,
+    context: Context,
+}
+
+impl JsTabSession {
+    /// Creates a new persistent JS tab session, executes initial `<script>` tags,
+    /// and transitions `document.readyState` through `interactive` (`DOMContentLoaded`)
+    /// and `complete` (`load`).
+    pub fn new(
+        page_url: &str,
+        html: &str,
+        viewport_w: usize,
+        viewport_h: usize,
+        http_fn: SharedHttpFn,
+    ) -> Self {
+        let parsed = HtmlParser::parse(html);
+        let scripts_to_run = collect_script_entries(&parsed);
+
+        let arena = Rc::new(RefCell::new(DomArena::new(page_url)));
+        arena.borrow_mut().import_from_parsed(&parsed);
+
+        let loader = Rc::new(AeroModuleLoader::new(page_url, http_fn.clone()));
+        for (stype, _, inline_code) in &scripts_to_run {
+            if stype == "importmap" {
+                if let Some(crate::js::JsValue::Object(root)) =
+                    crate::js::vm::parse_json_str(inline_code)
+                {
+                    if let Some(crate::js::JsValue::Object(imports)) =
+                        root.borrow().props.get("imports")
+                    {
+                        let mut imap = loader.import_map.borrow_mut();
+                        for (k, v) in &imports.borrow().props {
+                            imap.insert(k.clone(), v.to_js_string());
+                        }
+                    }
+                }
+            }
+        }
+
+        let loop_state = Rc::new(RefCell::new(EventLoopState::new()));
+        let mut context = Context::builder()
+            .module_loader(loader.clone())
+            .build()
+            .expect("Boa context creation");
+
+        let doc_obj = init_dom_globals(arena.clone(), &mut context);
+        install_browser_globals(
+            page_url,
+            viewport_w,
+            viewport_h,
+            arena.clone(),
+            loop_state.clone(),
+            http_fn.clone(),
+            &doc_obj,
+            &mut context,
+        );
+
+        if !scripts_to_run.is_empty() {
+            let mut preload_list = Vec::new();
+            for (_stype, src, _body) in &scripts_to_run {
+                if let Some(s) = src {
+                    preload_list.push(resolve_web_url(page_url, s));
+                }
+            }
+            for lid in arena.borrow().collect_by_tag(0, "link") {
+                let rel = arena
+                    .borrow()
+                    .get_attr(lid, "rel")
+                    .unwrap_or_default()
+                    .to_ascii_lowercase();
+                if rel == "modulepreload" || rel == "preload" {
+                    if let Some(href) = arena.borrow().get_attr(lid, "href") {
+                        if href.contains(".js") || href.contains(".mjs") {
+                            preload_list.push(resolve_web_url(page_url, &href));
+                        }
+                    }
+                }
+            }
+            loader.preload_urls(preload_list);
+
+            let script_node_ids = arena.borrow().collect_by_tag(0, "script");
+            let script_budget = Duration::from_millis(12_000);
+            let script_start = Instant::now();
+
+            for sid in script_node_ids {
+                if script_start.elapsed() > script_budget {
+                    break;
+                }
+                execute_script_node(
+                    sid,
+                    page_url,
+                    &arena,
+                    &loader,
+                    &http_fn,
+                    &loop_state,
+                    &mut context,
+                );
+            }
+        }
+
+        arena.borrow_mut().ready_state = "interactive".to_owned();
+        let _ = context.eval(Source::from_bytes(
+            br#"
+            try {
+                var __dcl = new Event('DOMContentLoaded', { bubbles: true });
+                document.dispatchEvent(__dcl);
+                window.dispatchEvent(__dcl);
+            } catch(e) {}
+            "#,
+        ));
+        let _ = context.run_jobs();
+
+        arena.borrow_mut().ready_state = "complete".to_owned();
+        let _ = context.eval(Source::from_bytes(
+            br#"
+            try {
+                var __ld = new Event('load', { bubbles: false });
+                window.dispatchEvent(__ld);
+                if (typeof window.onload === 'function') window.onload(__ld);
+            } catch(e) {}
+            "#,
+        ));
+
+        Self {
+            page_url: page_url.to_owned(),
+            arena,
+            loader,
+            http_fn,
+            loop_state,
+            context,
+        }
+    }
+
+    /// Advances the event loop (timers, `requestAnimationFrame`, microtasks) for up to `budget_ms`.
+    pub fn tick(&mut self, budget_ms: u64) {
+        pump_event_loop(
+            &self.page_url,
+            &self.arena,
+            &self.loader,
+            &self.http_fn,
+            &self.loop_state,
+            &mut self.context,
+            Instant::now() + Duration::from_millis(budget_ms),
+        );
+    }
+
+    /// Evaluates JavaScript inside the live tab session and flushes microtasks.
+    pub fn eval(&mut self, code: &str) -> Result<String, String> {
+        let res = self
+            .context
+            .eval(Source::from_bytes(code.as_bytes()))
+            .map_err(|e| e.to_string())?;
+        let _ = self.context.run_jobs();
+        Ok(res
+            .to_string(&mut self.context)
+            .map(|s| s.to_std_string_escaped())
+            .unwrap_or_default())
+    }
+
+    /// Dispatches a DOM `Event` on the element matching `element_id` inside the persistent VM.
+    pub fn dispatch_event(&mut self, element_id: &str, event_type: &str) -> bool {
+        let escaped_id = element_id.replace('\\', "\\\\").replace('\'', "\\'");
+        let escaped_ev = event_type.replace('\\', "\\\\").replace('\'', "\\'");
+        let script = format!(
+            "(function(){{ const el = document.getElementById('{}'); if (!el) return false; el.dispatchEvent(new Event('{}', {{ bubbles: true, cancelable: true }})); return true; }})()",
+            escaped_id, escaped_ev
+        );
+        self.eval(&script).map(|s| s == "true").unwrap_or(false)
+    }
+
+    /// Serializes the current live DOM back to HTML.
+    pub fn export_html(&self) -> String {
+        self.arena.borrow().export_html()
+    }
+
+    /// Returns accumulated console & module-loader logs.
+    pub fn logs(&self) -> Vec<String> {
+        let mut logs = self.loop_state.borrow().console_logs.clone();
+        logs.extend(self.loader.errors.borrow().iter().cloned());
+        logs
+    }
+}
+
 /// Hydrates SSR/SPA HTML by executing classic `<script>` and `<script type="module">` tags,
 /// resolving ES modules, `fetch()`, `XMLHttpRequest`, and microtask/timer queues cleanly.
 pub fn hydrate_html_with_js(
@@ -355,125 +546,12 @@ pub fn hydrate_html_with_js(
     http_fn: SharedHttpFn,
 ) -> (String, Vec<String>) {
     let parsed = HtmlParser::parse(html);
-    let scripts_to_run = collect_script_entries(&parsed);
-    if scripts_to_run.is_empty() {
+    if collect_script_entries(&parsed).is_empty() {
         return (html.to_owned(), Vec::new());
     }
-
-    let arena = Rc::new(RefCell::new(DomArena::new(page_url)));
-    arena.borrow_mut().import_from_parsed(&parsed);
-
-    let loader = Rc::new(AeroModuleLoader::new(page_url, http_fn.clone()));
-    // Load any <script type="importmap">
-    for (stype, _, inline_code) in &scripts_to_run {
-        if stype == "importmap" {
-            if let Some(crate::js::JsValue::Object(root)) = crate::js::vm::parse_json_str(inline_code) {
-                if let Some(crate::js::JsValue::Object(imports)) = root.borrow().props.get("imports") {
-                    let mut imap = loader.import_map.borrow_mut();
-                    for (k, v) in &imports.borrow().props {
-                        imap.insert(k.clone(), v.to_js_string());
-                    }
-                }
-            }
-        }
-    }
-
-    let loop_state = Rc::new(RefCell::new(EventLoopState::new()));
-    let mut context = Context::builder()
-        .module_loader(loader.clone())
-        .build()
-        .expect("Boa context creation");
-
-    let doc_obj = init_dom_globals(arena.clone(), &mut context);
-    install_browser_globals(
-        page_url,
-        viewport_w,
-        viewport_h,
-        arena.clone(),
-        loop_state.clone(),
-        http_fn.clone(),
-        &doc_obj,
-        &mut context,
-    );
-
-    // Preload all `<script src>` and `<link rel="modulepreload">` + relative ES imports concurrently
-    let mut preload_list = Vec::new();
-    for (_stype, src, _body) in &scripts_to_run {
-        if let Some(s) = src {
-            preload_list.push(resolve_web_url(page_url, s));
-        }
-    }
-    for lid in arena.borrow().collect_by_tag(0, "link") {
-        let rel = arena.borrow().get_attr(lid, "rel").unwrap_or_default().to_ascii_lowercase();
-        if rel == "modulepreload" || rel == "preload" {
-            if let Some(href) = arena.borrow().get_attr(lid, "href") {
-                if href.contains(".js") || href.contains(".mjs") {
-                    preload_list.push(resolve_web_url(page_url, &href));
-                }
-            }
-        }
-    }
-    loader.preload_urls(preload_list);
-
-    // Connect pre-existing <script> elements to their LiveNode IDs
-    let script_node_ids = arena.borrow().collect_by_tag(0, "script");
-    let script_budget = Duration::from_millis(12_000);
-    let script_start = Instant::now();
-
-    for sid in script_node_ids {
-        if script_start.elapsed() > script_budget {
-            break;
-        }
-        execute_script_node(
-            sid,
-            page_url,
-            &arena,
-            &loader,
-            &http_fn,
-            &loop_state,
-            &mut context,
-        );
-    }
-
-    // Transition document readyState and dispatch DOMContentLoaded + window load
-    arena.borrow_mut().ready_state = "interactive".to_owned();
-    let _ = context.eval(Source::from_bytes(
-        br#"
-        try {
-            var __dcl = new Event('DOMContentLoaded', { bubbles: true });
-            document.dispatchEvent(__dcl);
-            window.dispatchEvent(__dcl);
-        } catch(e) {}
-        "#,
-    ));
-    let _ = context.run_jobs();
-
-    arena.borrow_mut().ready_state = "complete".to_owned();
-    let _ = context.eval(Source::from_bytes(
-        br#"
-        try {
-            var __ld = new Event('load', { bubbles: false });
-            window.dispatchEvent(__ld);
-            if (typeof window.onload === 'function') window.onload(__ld);
-        } catch(e) {}
-        "#,
-    ));
-
-    let loop_budget = Duration::from_millis(3500);
-    pump_event_loop(
-        page_url,
-        &arena,
-        &loader,
-        &http_fn,
-        &loop_state,
-        &mut context,
-        Instant::now() + loop_budget,
-    );
-
-    let out_html = arena.borrow().export_html();
-    let mut logs = loop_state.borrow().console_logs.clone();
-    logs.extend(loader.errors.borrow().iter().cloned());
-    (out_html, logs)
+    let mut session = JsTabSession::new(page_url, html, viewport_w, viewport_h, http_fn);
+    session.tick(3500);
+    (session.export_html(), session.logs())
 }
 
 fn collect_script_entries(node: &crate::dom::Node) -> Vec<(String, Option<String>, String)> {
@@ -2087,10 +2165,49 @@ fn install_browser_globals(
             }}
             g.MessagePort = MessagePort; g.MessageChannel = MessageChannel;
 
-            function MutationObserver(cb) {{ this._cb = cb; }}
-            MutationObserver.prototype.observe = function() {{}};
-            MutationObserver.prototype.disconnect = function() {{}};
-            MutationObserver.prototype.takeRecords = function() {{ return []; }};
+            // Real MutationObserver hooked into DOM mutations
+            const __moList = new Set();
+            const __notifyMutationObservers = function(target, record) {{
+                for (const obs of __moList) {{
+                    for (const entry of obs._targets) {{
+                        const match = entry.target === target || (entry.subtree && entry.target && typeof entry.target.contains === 'function' && entry.target.contains(target));
+                        if (!match) continue;
+                        if (record.type === 'childList' && !entry.opts.childList) continue;
+                        if (record.type === 'attributes' && !entry.opts.attributes) continue;
+                        obs._queue.push(record);
+                        if (!obs._scheduled) {{
+                            obs._scheduled = true;
+                            g.queueMicrotask(() => {{
+                                obs._scheduled = false;
+                                const recs = obs._queue.splice(0, obs._queue.length);
+                                if (recs.length > 0 && typeof obs._cb === 'function') {{
+                                    try {{ obs._cb(recs, obs); }} catch {{}}
+                                }}
+                            }});
+                        }}
+                        break;
+                    }}
+                }}
+            }};
+            function MutationObserver(cb) {{
+                this._cb = cb;
+                this._targets = [];
+                this._queue = [];
+                this._scheduled = false;
+            }}
+            MutationObserver.prototype.observe = function(target, opts = {{}}) {{
+                if (!target) return;
+                this._targets.push({{ target, opts: {{ childList: !!opts.childList, attributes: !!opts.attributes, subtree: !!opts.subtree }} }});
+                __moList.add(this);
+            }};
+            MutationObserver.prototype.disconnect = function() {{
+                this._targets = [];
+                this._queue = [];
+                __moList.delete(this);
+            }};
+            MutationObserver.prototype.takeRecords = function() {{
+                return this._queue.splice(0, this._queue.length);
+            }};
             function ResizeObserver(cb) {{ this._cb = cb; }}
             ResizeObserver.prototype.observe = function(el) {{
                 if (typeof this._cb === 'function') {{
@@ -2112,12 +2229,167 @@ fn install_browser_globals(
             g.ResizeObserver = ResizeObserver;
             g.IntersectionObserver = IntersectionObserver;
 
+            // Real ShadowDOM + CustomElementRegistry + TrustedTypes
+            class ShadowRoot {{
+                constructor(host, mode) {{
+                    this.host = host;
+                    this.mode = mode === 'closed' ? 'closed' : 'open';
+                    this.nodeType = 11;
+                    this._container = g.document.createElement('aero-shadow-root');
+                    this.adoptedStyleSheets = [];
+                }}
+                get innerHTML() {{ return this._container.innerHTML; }}
+                set innerHTML(v) {{ this._container.innerHTML = String(v || ''); }}
+                get textContent() {{ return this._container.textContent; }}
+                set textContent(v) {{ this._container.textContent = String(v || ''); }}
+                get childNodes() {{ return this._container.childNodes; }}
+                get children() {{ return this._container.children; }}
+                get firstChild() {{ return this._container.firstChild; }}
+                appendChild(n) {{ return this._container.appendChild(n); }}
+                insertBefore(n, r) {{ return this._container.insertBefore(n, r); }}
+                removeChild(n) {{ return this._container.removeChild(n); }}
+                querySelector(s) {{ return this._container.querySelector(s); }}
+                querySelectorAll(s) {{ return this._container.querySelectorAll(s); }}
+                getElementById(id) {{ return this._container.querySelector('#' + String(id)); }}
+            }}
+            g.ShadowRoot = ShadowRoot;
+
+            if (typeof Element !== 'undefined' && Element.prototype) {{
+                const ep = Element.prototype;
+                ep.attachShadow = function(init = {{}}) {{
+                    if (this._shadowRoot) return this._shadowRoot;
+                    const sr = new ShadowRoot(this, init && init.mode);
+                    this._shadowRoot = sr;
+                    if (!Object.getOwnPropertyDescriptor(this, 'shadowRoot')) {{
+                        Object.defineProperty(this, 'shadowRoot', {{
+                            get() {{ return this._shadowRoot && this._shadowRoot.mode === 'open' ? this._shadowRoot : null; }},
+                            configurable: true
+                        }});
+                    }}
+                    return sr;
+                }};
+                const __origAppend = ep.appendChild;
+                if (typeof __origAppend === 'function') {{
+                    ep.appendChild = function(child) {{
+                        const r = __origAppend.call(this, child);
+                        __notifyMutationObservers(this, {{ type: 'childList', target: this, addedNodes: [child], removedNodes: [] }});
+                        if (child && child.__ceUpgraded && typeof child.connectedCallback === 'function') {{
+                            try {{ child.connectedCallback(); }} catch {{}}
+                        }}
+                        return r;
+                    }};
+                }}
+                const __origRemove = ep.removeChild;
+                if (typeof __origRemove === 'function') {{
+                    ep.removeChild = function(child) {{
+                        const r = __origRemove.call(this, child);
+                        __notifyMutationObservers(this, {{ type: 'childList', target: this, addedNodes: [], removedNodes: [child] }});
+                        if (child && child.__ceUpgraded && typeof child.disconnectedCallback === 'function') {{
+                            try {{ child.disconnectedCallback(); }} catch {{}}
+                        }}
+                        return r;
+                    }};
+                }}
+                const __origSetAttr = ep.setAttribute;
+                if (typeof __origSetAttr === 'function') {{
+                    ep.setAttribute = function(k, v) {{
+                        const name = String(k);
+                        const oldVal = this.getAttribute ? this.getAttribute(name) : null;
+                        const r = __origSetAttr.call(this, name, String(v));
+                        __notifyMutationObservers(this, {{ type: 'attributes', target: this, attributeName: name, oldValue: oldVal }});
+                        if (this.__ceObserved && this.__ceObserved.includes(name) && typeof this.attributeChangedCallback === 'function') {{
+                            try {{ this.attributeChangedCallback(name, oldVal, String(v)); }} catch {{}}
+                        }}
+                        return r;
+                    }};
+                }}
+            }}
+
             const __ceRegistry = new Map();
+            const __ceWaiters = new Map();
+            const __upgradeCustomElement = function(el) {{
+                if (!el || !el.tagName || el.__ceUpgraded) return el;
+                const tag = String(el.tagName).toLowerCase();
+                const entry = __ceRegistry.get(tag);
+                if (!entry) return el;
+                el.__ceUpgraded = true;
+                el.__ceObserved = entry.observed;
+                const proto = entry.ctor && entry.ctor.prototype;
+                if (proto) {{
+                    for (const key of Object.getOwnPropertyNames(proto)) {{
+                        if (key === 'constructor') continue;
+                        const desc = Object.getOwnPropertyDescriptor(proto, key);
+                        if (desc) {{
+                            try {{ Object.defineProperty(el, key, desc); }} catch {{}}
+                        }}
+                    }}
+                }}
+                if (typeof el.connectedCallback === 'function') {{
+                    try {{ el.connectedCallback(); }} catch {{}}
+                }}
+                return el;
+            }};
             g.customElements = {{
-                define(name, ctor) {{ __ceRegistry.set(String(name), ctor); }},
-                get(name) {{ return __ceRegistry.get(String(name)); }},
-                whenDefined() {{ return Promise.resolve(); }},
-                upgrade() {{}}
+                define(name, ctor) {{
+                    const tag = String(name).toLowerCase();
+                    const observed = Array.isArray(ctor && ctor.observedAttributes) ? ctor.observedAttributes.map(String) : [];
+                    __ceRegistry.set(tag, {{ ctor, observed }});
+                    if (g.document && typeof g.document.querySelectorAll === 'function') {{
+                        const existing = g.document.querySelectorAll(tag);
+                        for (let i = 0; i < existing.length; i++) __upgradeCustomElement(existing[i]);
+                    }}
+                    const w = __ceWaiters.get(tag);
+                    if (w) {{
+                        __ceWaiters.delete(tag);
+                        for (const res of w) res(ctor);
+                    }}
+                }},
+                get(name) {{
+                    const e = __ceRegistry.get(String(name).toLowerCase());
+                    return e ? e.ctor : undefined;
+                }},
+                whenDefined(name) {{
+                    const tag = String(name).toLowerCase();
+                    const e = __ceRegistry.get(tag);
+                    if (e) return Promise.resolve(e.ctor);
+                    return new Promise(res => {{
+                        if (!__ceWaiters.has(tag)) __ceWaiters.set(tag, []);
+                        __ceWaiters.get(tag).push(res);
+                    }});
+                }},
+                upgrade(root) {{
+                    if (!root) return;
+                    __upgradeCustomElement(root);
+                    if (typeof root.querySelectorAll === 'function') {{
+                        for (const [tag] of __ceRegistry) {{
+                            const list = root.querySelectorAll(tag);
+                            for (let i = 0; i < list.length; i++) __upgradeCustomElement(list[i]);
+                        }}
+                    }}
+                }}
+            }};
+
+            // W3C Trusted Types API (required by YouTube's CSP)
+            const __ttPolicies = new Map();
+            g.trustedTypes = {{
+                defaultPolicy: null,
+                createPolicy(name, rules = {{}}) {{
+                    const pname = String(name);
+                    const policy = {{
+                        name: pname,
+                        createHTML: (s, ...a) => typeof rules.createHTML === 'function' ? rules.createHTML(String(s), ...a) : String(s),
+                        createScript: (s, ...a) => typeof rules.createScript === 'function' ? rules.createScript(String(s), ...a) : String(s),
+                        createScriptURL: (s, ...a) => typeof rules.createScriptURL === 'function' ? rules.createScriptURL(String(s), ...a) : String(s),
+                    }};
+                    __ttPolicies.set(pname, policy);
+                    if (pname === 'default') g.trustedTypes.defaultPolicy = policy;
+                    return policy;
+                }},
+                isHTML: (v) => typeof v === 'string' || (v != null && typeof v.toHTML === 'function'),
+                isScript: (v) => typeof v === 'string',
+                isScriptURL: (v) => typeof v === 'string',
+                getAttributeType: () => null,
+                getPropertyType: () => null,
             }};
 
             class CSSStyleSheet {{
@@ -2869,6 +3141,7 @@ fn install_browser_globals(
                 const lt = String(el.tagName).toLowerCase();
                 if (lt === 'video' || lt === 'audio') __initMediaProps(el);
                 if (lt === 'canvas') __initCanvasProps(el);
+                if (typeof __upgradeCustomElement === 'function') __upgradeCustomElement(el);
                 return el;
             }};
             if (g.document) {{

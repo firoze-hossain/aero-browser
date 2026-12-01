@@ -1126,4 +1126,114 @@ mod tests {
         assert_eq!(pipe.video_codec, crate::media::VideoCodecKind::H264);
         assert_eq!(pipe.audio_codec, crate::media::AudioCodecKind::Aac);
     }
+
+    #[cfg(feature = "std")]
+    #[test]
+    fn test_persistent_js_session_shadow_dom_custom_elements_and_fmp4() {
+        let html = r#"<html><body>
+            <ytd-player id="host"></ytd-player>
+            <button id="btn">Click</button>
+            <div id="obs"></div>
+            <div id="out"></div>
+            <script>
+            const log = [];
+            // 1. TrustedTypes
+            const pol = trustedTypes.createPolicy('youtube', {
+                createHTML: s => s,
+                createScriptURL: s => s
+            });
+            log.push('tt:' + pol.name);
+
+            // 2. CustomElements + ShadowDOM
+            class YtdPlayer extends HTMLElement {
+                static get observedAttributes() { return ['video-id']; }
+                connectedCallback() {
+                    const sr = this.attachShadow({ mode: 'open' });
+                    sr.innerHTML = pol.createHTML('<span class="inner">ready</span>');
+                    log.push('ce_conn:' + sr.querySelector('.inner').textContent);
+                }
+                attributeChangedCallback(name, oldV, newV) {
+                    log.push('ce_attr:' + name + '=' + newV);
+                }
+            }
+            customElements.define('ytd-player', YtdPlayer);
+            const host = document.getElementById('host');
+            host.setAttribute('video-id', '5Eqb_-j3FDA');
+
+            // 3. MutationObserver
+            const moTarget = document.getElementById('obs');
+            const mo = new MutationObserver((recs) => {
+                log.push('mo:' + recs.map(r => r.type).join(','));
+            });
+            mo.observe(moTarget, { childList: true, attributes: true });
+            const child = document.createElement('span');
+            moTarget.appendChild(child);
+            moTarget.setAttribute('data-ready', '1');
+
+            // 4. Persistent event across ticks
+            let clicks = 0;
+            document.getElementById('btn').addEventListener('click', () => {
+                clicks++;
+                document.getElementById('out').textContent = log.join('|') + '|clicks:' + clicks;
+            });
+            </script>
+        </body></html>"#;
+
+        let mock_http: crate::js::SharedHttpFn = std::sync::Arc::new(|_, _, _, _| None);
+        let mut session = crate::js::JsTabSession::new(
+            "https://www.youtube.com/watch?v=5Eqb_-j3FDA",
+            html,
+            1280,
+            720,
+            mock_http,
+        );
+        session.tick(50);
+        assert!(session.dispatch_event("btn", "click"));
+        session.tick(50);
+        let out_html = session.export_html();
+        assert!(session.logs().is_empty(), "Unexpected JS logs: {:?}", session.logs());
+        assert!(out_html.contains("tt:youtube"), "Missing TrustedTypes: {}", out_html);
+        assert!(out_html.contains("ce_conn:ready"), "Missing ShadowDOM/CE: {}", out_html);
+        assert!(out_html.contains("ce_attr:video-id=5Eqb_-j3FDA"), "Missing CE attr: {}", out_html);
+        assert!(out_html.contains("mo:childList,attributes"), "Missing MutationObserver: {}", out_html);
+        assert!(out_html.contains("clicks:1"), "Missing persistent click event: {}", out_html);
+
+        // 5. Real fMP4 moof/traf/tfhd/tfdt/trun + mdat sample extraction
+        fn mk_box(ty: &[u8; 4], payload: &[u8]) -> Vec<u8> {
+            let len = (8 + payload.len()) as u32;
+            let mut b = Vec::with_capacity(len as usize);
+            b.extend_from_slice(&len.to_be_bytes());
+            b.extend_from_slice(ty);
+            b.extend_from_slice(payload);
+            b
+        }
+        // Minimal Annex-B SPS/PPS converted to AVCC inside fMP4 mdat
+        let sps_nal: &[u8] = &[0x67, 0x42, 0xc0, 0x1e, 0xd9, 0x00, 0xa0, 0x47, 0xfe, 0xc8];
+        let mut avcc_sample = Vec::new();
+        avcc_sample.extend_from_slice(&(sps_nal.len() as u32).to_be_bytes());
+        avcc_sample.extend_from_slice(sps_nal);
+        let mut tfhd_p = vec![0u8; 4]; // version+flags=0
+        tfhd_p.extend_from_slice(&1u32.to_be_bytes()); // track_id
+        let tfhd = mk_box(b"tfhd", &tfhd_p);
+        let mut tfdt_p = vec![0u8; 4];
+        tfdt_p.extend_from_slice(&90_000u32.to_be_bytes()); // 1s at 90kHz
+        let tfdt = mk_box(b"tfdt", &tfdt_p);
+        let mut trun_p = vec![0, 0, 0x02, 0x00]; // flags: sample_size_present
+        trun_p.extend_from_slice(&1u32.to_be_bytes()); // sample_count=1
+        trun_p.extend_from_slice(&(avcc_sample.len() as u32).to_be_bytes());
+        let trun = mk_box(b"trun", &trun_p);
+        let mut traf_p = Vec::new();
+        traf_p.extend_from_slice(&tfhd);
+        traf_p.extend_from_slice(&tfdt);
+        traf_p.extend_from_slice(&trun);
+        let traf = mk_box(b"traf", &traf_p);
+        let moof = mk_box(b"moof", &traf);
+        let mdat = mk_box(b"mdat", &avcc_sample);
+        let mut fmp4 = Vec::new();
+        fmp4.extend_from_slice(&moof);
+        fmp4.extend_from_slice(&mdat);
+        let mut mp4_pipe = crate::media::MseMediaPipeline::new("video/mp4; codecs=\"avc1.42E01E\"", false);
+        let (_vf, _af) = mp4_pipe.append_segment(&fmp4);
+        assert!(mp4_pipe.last_error.is_none(), "fMP4 parse error: {:?}", mp4_pipe.last_error);
+    }
 }
