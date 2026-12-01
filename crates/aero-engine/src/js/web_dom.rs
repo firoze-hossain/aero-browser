@@ -85,6 +85,7 @@ pub struct DomArena {
     pub cookie_jar: Option<std::sync::Arc<std::sync::Mutex<crate::net::CookieJar>>>,
     pub prototypes: Option<DomPrototypes>,
     pub template_contents: BTreeMap<usize, usize>,
+    pub shadow_roots: BTreeMap<usize, usize>,
     /// Newly appended `<script>` element node IDs queued during execution.
     pub pending_dynamic_scripts: Vec<usize>,
     pub dom_mutations: usize,
@@ -117,6 +118,7 @@ impl DomArena {
             cookie_jar: None,
             prototypes: None,
             template_contents: BTreeMap::new(),
+            shadow_roots: BTreeMap::new(),
             pending_dynamic_scripts: Vec::new(),
             dom_mutations: 0,
         }
@@ -485,12 +487,49 @@ impl DomArena {
     }
 
     pub fn export_node_tree(&self, id: usize) -> Node {
+        self.export_node_tree_with_host(id, None)
+    }
+
+    fn export_node_tree_with_host(&self, id: usize, shadow_host_id: Option<usize>) -> Node {
         let n = &self.nodes[id];
-        let children: Vec<Node> = n
-            .children
-            .iter()
-            .map(|&cid| self.export_node_tree(cid))
-            .collect();
+        let children: Vec<Node> = if let Some(&sr_id) = self.shadow_roots.get(&id) {
+            // Project ShadowRoot tree with `id` as the shadow host so `<slot>` resolves light-DOM children
+            vec![self.export_node_tree_with_host(sr_id, Some(id))]
+        } else if n.kind == LiveNodeKind::Element && n.tag_name == "slot" {
+            if let Some(host_id) = shadow_host_id {
+                let slot_name = self.get_attr(id, "name").unwrap_or_default();
+                let mut projected = Vec::new();
+                for &light_cid in &self.nodes[host_id].children {
+                    let light_node = &self.nodes[light_cid];
+                    let target_slot = if light_node.kind == LiveNodeKind::Element {
+                        self.get_attr(light_cid, "slot").unwrap_or_default()
+                    } else {
+                        String::new()
+                    };
+                    if target_slot == slot_name {
+                        projected.push(self.export_node_tree_with_host(light_cid, None));
+                    }
+                }
+                if !projected.is_empty() {
+                    projected
+                } else {
+                    n.children
+                        .iter()
+                        .map(|&cid| self.export_node_tree_with_host(cid, shadow_host_id))
+                        .collect()
+                }
+            } else {
+                n.children
+                    .iter()
+                    .map(|&cid| self.export_node_tree_with_host(cid, shadow_host_id))
+                    .collect()
+            }
+        } else {
+            n.children
+                .iter()
+                .map(|&cid| self.export_node_tree_with_host(cid, shadow_host_id))
+                .collect()
+        };
         match n.kind {
             LiveNodeKind::Document | LiveNodeKind::DocumentFragment => Node::new_document(children),
             LiveNodeKind::Element => Node {
@@ -869,7 +908,7 @@ fn register_dom_constructor<T: boa_engine::NativeObject>(
     ctor.into()
 }
 
-fn get_node_id(this: &JsValue) -> Option<usize> {
+pub(crate) fn get_node_id(this: &JsValue) -> Option<usize> {
     let obj = this.as_object()?;
     let data = obj.downcast_ref::<DomNodeData>()?;
     if data.id == usize::MAX {

@@ -1179,7 +1179,7 @@ fn install_browser_globals(
     // Native async Fetch & XHR dispatcher
     let net_cap = NetCap {
         state: loop_state.clone(),
-        http: http_fn,
+        http: http_fn.clone(),
         base_url: page_url.to_owned(),
     };
     let fetch_start_fn = FunctionObjectBuilder::new(
@@ -1527,6 +1527,252 @@ fn install_browser_globals(
         Ok(JsValue::from(pcm.len() as f64))
     });
     let _ = global.set(js_string!("__aeroWebAudioMixAndPlay"), webaudio_mix_fn.to_js_function(context.realm()), false, context);
+
+    // Native WebCrypto bindings (SHA-1 / SHA-256 / SHA-384 / SHA-512 / HMAC-SHA256)
+    fn read_u8_vec(arg: Option<&JsValue>, c: &mut Context) -> Vec<u8> {
+        let Some(obj) = arg.and_then(|v| v.as_object()) else {
+            return Vec::new();
+        };
+        let len = obj
+            .get(js_string!("length"), c)
+            .ok()
+            .and_then(|v| v.to_number(c).ok())
+            .map(|n| n as usize)
+            .unwrap_or(0)
+            .min(8 * 1024 * 1024);
+        let mut out = Vec::with_capacity(len);
+        for i in 0..len {
+            let b = obj
+                .get(i as u32, c)
+                .ok()
+                .and_then(|v| v.to_number(c).ok())
+                .unwrap_or(0.0) as u8;
+            out.push(b);
+        }
+        out
+    }
+    let crypto_digest_fn = NativeFunction::from_fn_ptr(|_, args, ctx| {
+        let alg = args
+            .first()
+            .and_then(|v| v.to_string(ctx).ok())
+            .map(|s| s.to_std_string_escaped().to_ascii_uppercase())
+            .unwrap_or_else(|| "SHA-256".to_owned());
+        let data = read_u8_vec(args.get(1), ctx);
+        let digest: Vec<u8> = match alg.as_str() {
+            "SHA-1" => super::web_crypto::sha1(&data).to_vec(),
+            "SHA-384" => super::web_crypto::sha512_or_384(&data, true),
+            "SHA-512" => super::web_crypto::sha512_or_384(&data, false),
+            _ => super::web_crypto::sha256(&data).to_vec(),
+        };
+        let arr = boa_engine::object::builtins::JsArray::new(ctx)?;
+        for b in digest {
+            let _ = arr.push(JsValue::from(b as i32), ctx);
+        }
+        Ok(arr.into())
+    });
+    let _ = global.set(js_string!("__aeroCryptoDigest"), crypto_digest_fn.to_js_function(context.realm()), false, context);
+
+    let crypto_hmac_fn = NativeFunction::from_fn_ptr(|_, args, ctx| {
+        let key = read_u8_vec(args.first(), ctx);
+        let data = read_u8_vec(args.get(1), ctx);
+        let mac = super::web_crypto::hmac_sha256(&key, &data);
+        let arr = boa_engine::object::builtins::JsArray::new(ctx)?;
+        for b in mac {
+            let _ = arr.push(JsValue::from(b as i32), ctx);
+        }
+        Ok(arr.into())
+    });
+    let _ = global.set(js_string!("__aeroCryptoHmacSha256"), crypto_hmac_fn.to_js_function(context.realm()), false, context);
+
+    // ShadowRoot registration helper so DomArena::export_html projects <slot> & scoped <style>
+    let arena_shadow = arena.clone();
+    let attach_shadow_fn = unsafe {
+        NativeFunction::from_closure(move |_, args, _| {
+            let host_id = args.first().and_then(super::web_dom::get_node_id);
+            let sr_id = args.get(1).and_then(super::web_dom::get_node_id);
+            if let (Some(hid), Some(sid)) = (host_id, sr_id) {
+                arena_shadow.borrow_mut().shadow_roots.insert(hid, sid);
+            }
+            Ok(JsValue::undefined())
+        })
+    };
+    let _ = global.set(js_string!("__aeroAttachShadowRoot"), attach_shadow_fn.to_js_function(context.realm()), false, context);
+
+    // Real background Web Worker threads (each running its own boa_engine::Context)
+    struct WorkerHandle {
+        tx: std::sync::mpsc::Sender<String>,
+        rx: std::sync::mpsc::Receiver<String>,
+        stop: std::sync::Arc<std::sync::atomic::AtomicBool>,
+    }
+    static WORKERS: std::sync::OnceLock<std::sync::Mutex<std::collections::HashMap<u64, WorkerHandle>>> =
+        std::sync::OnceLock::new();
+    static WORKER_NEXT_ID: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
+
+    let http_for_worker = http_fn.clone();
+    let page_for_worker = page_url.to_owned();
+    let worker_spawn_fn = unsafe {
+        NativeFunction::from_closure(move |_, args, ctx| {
+            let raw_url = args
+                .first()
+                .and_then(|v| v.to_string(ctx).ok())
+                .map(|s| s.to_std_string_escaped())
+                .unwrap_or_default();
+            let script_code = if let Some(rest) = raw_url.strip_prefix("data:") {
+                rest.split_once(',').map(|(_, d)| d.to_owned()).unwrap_or_default()
+            } else {
+                let resolved = resolve_web_url(&page_for_worker, &raw_url);
+                http_for_worker("GET", &resolved, None, &[])
+                    .map(|(_, _, body)| body)
+                    .unwrap_or_default()
+            };
+            let id = WORKER_NEXT_ID.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+            let (to_w_tx, to_w_rx) = std::sync::mpsc::channel::<String>();
+            let (from_w_tx, from_w_rx) = std::sync::mpsc::channel::<String>();
+            let stop = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+            let stop_bg = stop.clone();
+
+            std::thread::spawn(move || {
+                let mut wctx = Context::default();
+                let tx_out = from_w_tx.clone();
+                let post_fn = NativeFunction::from_closure(move |_, wargs, wc| {
+                    let msg = wargs
+                        .first()
+                        .and_then(|v| v.to_string(wc).ok())
+                        .map(|s| s.to_std_string_escaped())
+                        .unwrap_or_else(|| "null".to_owned());
+                    let _ = tx_out.send(msg);
+                    Ok(JsValue::undefined())
+                });
+                let g = wctx.global_object();
+                let _ = g.set(js_string!("self"), g.clone(), false, &mut wctx);
+                let _ = g.set(js_string!("__aeroWorkerReply"), post_fn.to_js_function(wctx.realm()), false, &mut wctx);
+                let _ = wctx.eval(Source::from_bytes(
+                    br#"self.postMessage = function(d) { __aeroWorkerReply(JSON.stringify(d === undefined ? null : d)); };"#,
+                ));
+                let _ = wctx.eval(Source::from_bytes(script_code.as_bytes()));
+                let _ = wctx.run_jobs();
+
+                while !stop_bg.load(std::sync::atomic::Ordering::Relaxed) {
+                    match to_w_rx.recv_timeout(std::time::Duration::from_millis(25)) {
+                        Ok(json_payload) => {
+                            let call_src = format!(
+                                "try {{ const __d = JSON.parse({:?}); if (typeof self.onmessage === 'function') self.onmessage({{ data: __d }}); }} catch(e) {{}}",
+                                json_payload
+                            );
+                            let _ = wctx.eval(Source::from_bytes(call_src.as_bytes()));
+                            let _ = wctx.run_jobs();
+                        }
+                        Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {}
+                        Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => break,
+                    }
+                }
+            });
+
+            let map = WORKERS.get_or_init(|| std::sync::Mutex::new(std::collections::HashMap::new()));
+            if let Ok(mut g) = map.lock() {
+                g.insert(id, WorkerHandle { tx: to_w_tx, rx: from_w_rx, stop });
+            }
+            Ok(JsValue::from(id as f64))
+        })
+    };
+    let _ = global.set(js_string!("__aeroWorkerSpawn"), worker_spawn_fn.to_js_function(context.realm()), false, context);
+
+    let worker_post_fn = NativeFunction::from_fn_ptr(|_, args, ctx| {
+        let id = args.first().and_then(|v| v.to_number(ctx).ok()).unwrap_or(0.0) as u64;
+        let msg = args
+            .get(1)
+            .and_then(|v| v.to_string(ctx).ok())
+            .map(|s| s.to_std_string_escaped())
+            .unwrap_or_else(|| "null".to_owned());
+        if let Some(map) = WORKERS.get() {
+            if let Ok(g) = map.lock() {
+                if let Some(h) = g.get(&id) {
+                    let _ = h.tx.send(msg);
+                }
+            }
+        }
+        Ok(JsValue::undefined())
+    });
+    let _ = global.set(js_string!("__aeroWorkerPost"), worker_post_fn.to_js_function(context.realm()), false, context);
+
+    let worker_poll_fn = NativeFunction::from_fn_ptr(|_, args, ctx| {
+        let id = args.first().and_then(|v| v.to_number(ctx).ok()).unwrap_or(0.0) as u64;
+        let arr = boa_engine::object::builtins::JsArray::new(ctx)?;
+        if let Some(map) = WORKERS.get() {
+            if let Ok(g) = map.lock() {
+                if let Some(h) = g.get(&id) {
+                    if let Ok(first) = h.rx.recv_timeout(std::time::Duration::from_millis(150)) {
+                        let _ = arr.push(JsValue::from(js_string!(first.as_str())), ctx);
+                        while let Ok(msg) = h.rx.try_recv() {
+                            let _ = arr.push(JsValue::from(js_string!(msg.as_str())), ctx);
+                        }
+                    }
+                }
+            }
+        }
+        Ok(arr.into())
+    });
+    let _ = global.set(js_string!("__aeroWorkerPoll"), worker_poll_fn.to_js_function(context.realm()), false, context);
+
+    let worker_term_fn = NativeFunction::from_fn_ptr(|_, args, ctx| {
+        let id = args.first().and_then(|v| v.to_number(ctx).ok()).unwrap_or(0.0) as u64;
+        if let Some(map) = WORKERS.get() {
+            if let Ok(mut g) = map.lock() {
+                if let Some(h) = g.remove(&id) {
+                    h.stop.store(true, std::sync::atomic::Ordering::Relaxed);
+                }
+            }
+        }
+        Ok(JsValue::undefined())
+    });
+    let _ = global.set(js_string!("__aeroWorkerTerminate"), worker_term_fn.to_js_function(context.realm()), false, context);
+
+    // Persistent IndexedDB backing store per origin+dbName
+    let idb_load_fn = NativeFunction::from_fn_ptr(|_, args, ctx| {
+        let key = args
+            .first()
+            .and_then(|v| v.to_string(ctx).ok())
+            .map(|s| s.to_std_string_escaped())
+            .unwrap_or_default();
+        let hash = super::web_crypto::sha256(key.as_bytes());
+        let hex: String = hash[..8].iter().map(|b| format!("{:02x}", b)).collect();
+        let home = std::env::var("HOME").unwrap_or_else(|_| ".".to_owned());
+        let path = std::path::PathBuf::from(home)
+            .join(".local")
+            .join("share")
+            .join("aero-browser")
+            .join(format!("idb_{}.json", hex));
+        let txt = std::fs::read_to_string(path).unwrap_or_default();
+        Ok(JsValue::from(js_string!(txt.as_str())))
+    });
+    let _ = global.set(js_string!("__aeroIdbLoad"), idb_load_fn.to_js_function(context.realm()), false, context);
+
+    let idb_save_fn = NativeFunction::from_fn_ptr(|_, args, ctx| {
+        let key = args
+            .first()
+            .and_then(|v| v.to_string(ctx).ok())
+            .map(|s| s.to_std_string_escaped())
+            .unwrap_or_default();
+        let json = args
+            .get(1)
+            .and_then(|v| v.to_string(ctx).ok())
+            .map(|s| s.to_std_string_escaped())
+            .unwrap_or_default();
+        let hash = super::web_crypto::sha256(key.as_bytes());
+        let hex: String = hash[..8].iter().map(|b| format!("{:02x}", b)).collect();
+        let home = std::env::var("HOME").unwrap_or_else(|_| ".".to_owned());
+        let path = std::path::PathBuf::from(home)
+            .join(".local")
+            .join("share")
+            .join("aero-browser")
+            .join(format!("idb_{}.json", hex));
+        if let Some(p) = path.parent() {
+            let _ = std::fs::create_dir_all(p);
+        }
+        let _ = std::fs::write(path, json);
+        Ok(JsValue::undefined())
+    });
+    let _ = global.set(js_string!("__aeroIdbSave"), idb_save_fn.to_js_function(context.realm()), false, context);
 
     // Native Canvas PNG encoder backed by `image` crate for canvas.toDataURL()
     let canvas_png_fn = NativeFunction::from_fn_ptr(|_, args, ctx| {
@@ -2273,13 +2519,19 @@ fn install_browser_globals(
             g.IntersectionObserver = IntersectionObserver;
 
             // Real ShadowDOM + CustomElementRegistry + TrustedTypes
+            let __shadowScopeSeq = 1;
             class ShadowRoot {{
                 constructor(host, mode) {{
                     this.host = host;
                     this.mode = mode === 'closed' ? 'closed' : 'open';
                     this.nodeType = 11;
+                    this._scopeId = String(__shadowScopeSeq++);
                     this._container = g.document.createElement('aero-shadow-root');
+                    this._container.setAttribute('data-aero-shadow', this._scopeId);
                     this.adoptedStyleSheets = [];
+                    if (typeof g.__aeroAttachShadowRoot === 'function') {{
+                        g.__aeroAttachShadowRoot(host, this._container);
+                    }}
                 }}
                 get innerHTML() {{ return this._container.innerHTML; }}
                 set innerHTML(v) {{ this._container.innerHTML = String(v || ''); }}
@@ -3268,6 +3520,209 @@ fn install_browser_globals(
             }}
             g.WebSocket = WebSocket;
 
+            // Real BroadcastChannel
+            const __bcRegistry = new Map();
+            class BroadcastChannel extends EventTarget {{
+                constructor(name) {{
+                    super();
+                    this.name = String(name);
+                    this.onmessage = null;
+                    this._closed = false;
+                    if (!__bcRegistry.has(this.name)) __bcRegistry.set(this.name, []);
+                    __bcRegistry.get(this.name).push(this);
+                }}
+                postMessage(msg) {{
+                    if (this._closed) throw new DOMException('InvalidStateError', 'InvalidStateError');
+                    const peers = __bcRegistry.get(this.name);
+                    if (!peers) return;
+                    const payload = g.structuredClone(msg);
+                    for (let i = 0; i < peers.length; i++) {{
+                        const peer = peers[i];
+                        if (peer === this || peer._closed) continue;
+                        g.queueMicrotask(() => {{
+                            const ev = new Event('message');
+                            ev.data = payload;
+                            ev.origin = g.location ? g.location.origin : '';
+                            if (typeof peer.onmessage === 'function') peer.onmessage(ev);
+                            peer.dispatchEvent(ev);
+                        }});
+                    }}
+                }}
+                close() {{
+                    this._closed = true;
+                    const peers = __bcRegistry.get(this.name);
+                    if (peers) __bcRegistry.set(this.name, peers.filter(p => p !== this));
+                }}
+            }}
+            g.BroadcastChannel = BroadcastChannel;
+
+            // Real background Web Worker backed by dedicated boa_engine thread
+            class Worker extends EventTarget {{
+                constructor(url) {{
+                    super();
+                    this.onmessage = null;
+                    this.onerror = null;
+                    this._id = g.__aeroWorkerSpawn(String(url || ''));
+                    this._timer = g.setInterval(() => {{
+                        const msgs = g.__aeroWorkerPoll(this._id);
+                        for (let i = 0; i < msgs.length; i++) {{
+                            let data = msgs[i];
+                            try {{ data = JSON.parse(data); }} catch {{}}
+                            const ev = new Event('message');
+                            ev.data = data;
+                            if (typeof this.onmessage === 'function') this.onmessage(ev);
+                            this.dispatchEvent(ev);
+                        }}
+                    }}, 15);
+                }}
+                postMessage(msg) {{
+                    g.__aeroWorkerPost(this._id, JSON.stringify(msg === undefined ? null : msg));
+                }}
+                terminate() {{
+                    g.clearInterval(this._timer);
+                    g.__aeroWorkerTerminate(this._id);
+                }}
+            }}
+            g.Worker = Worker;
+
+            // Persistent IndexedDB (IDBFactory / IDBDatabase / IDBTransaction / IDBObjectStore)
+            const __idbMem = new Map();
+            const __idbSaveState = (db) => {{
+                const obj = {{ version: db.version, stores: {{}} }};
+                for (const [sname, map] of db._stores) {{
+                    obj.stores[sname] = Array.from(map.entries());
+                }}
+                g.__aeroIdbSave(g.location.origin + '::' + db.name, JSON.stringify(obj));
+            }};
+            class IDBRequest extends EventTarget {{
+                constructor() {{ super(); this.result = undefined; this.error = null; this.readyState = 'pending'; this.onsuccess = null; this.onerror = null; }}
+                __succeed(res) {{
+                    this.result = res;
+                    this.readyState = 'done';
+                    g.queueMicrotask(() => {{
+                        const ev = new Event('success');
+                        ev.target = this;
+                        if (typeof this.onsuccess === 'function') this.onsuccess(ev);
+                        this.dispatchEvent(ev);
+                    }});
+                }}
+            }}
+            class IDBObjectStore {{
+                constructor(db, name, map) {{ this._db = db; this.name = name; this._map = map; }}
+                put(val, key) {{
+                    const k = key !== undefined ? String(key) : String(val && val.id != null ? val.id : (this._map.size + 1));
+                    this._map.set(k, g.structuredClone(val));
+                    __idbSaveState(this._db);
+                    const req = new IDBRequest(); req.__succeed(k); return req;
+                }}
+                add(val, key) {{ return this.put(val, key); }}
+                get(key) {{
+                    const req = new IDBRequest();
+                    const v = this._map.get(String(key));
+                    req.__succeed(v === undefined ? undefined : g.structuredClone(v));
+                    return req;
+                }}
+                delete(key) {{
+                    this._map.delete(String(key));
+                    __idbSaveState(this._db);
+                    const req = new IDBRequest(); req.__succeed(undefined); return req;
+                }}
+                clear() {{
+                    this._map.clear();
+                    __idbSaveState(this._db);
+                    const req = new IDBRequest(); req.__succeed(undefined); return req;
+                }}
+                getAll() {{
+                    const req = new IDBRequest();
+                    req.__succeed(Array.from(this._map.values()).map(v => g.structuredClone(v)));
+                    return req;
+                }}
+                count() {{
+                    const req = new IDBRequest(); req.__succeed(this._map.size); return req;
+                }}
+            }}
+            class IDBTransaction extends EventTarget {{
+                constructor(db, mode) {{
+                    super(); this.db = db; this.mode = mode || 'readonly'; this.oncomplete = null;
+                    g.queueMicrotask(() => {{
+                        const ev = new Event('complete');
+                        if (typeof this.oncomplete === 'function') this.oncomplete(ev);
+                        this.dispatchEvent(ev);
+                    }});
+                }}
+                objectStore(name) {{
+                    const sname = String(name);
+                    if (!this.db._stores.has(sname)) throw new DOMException('NotFoundError', 'NotFoundError');
+                    return new IDBObjectStore(this.db, sname, this.db._stores.get(sname));
+                }}
+            }}
+            class IDBDatabase extends EventTarget {{
+                constructor(name, version) {{ super(); this.name = name; this.version = version; this._stores = new Map(); }}
+                get objectStoreNames() {{ return Array.from(this._stores.keys()); }}
+                createObjectStore(name) {{
+                    const sname = String(name);
+                    if (!this._stores.has(sname)) this._stores.set(sname, new Map());
+                    __idbSaveState(this);
+                    return new IDBObjectStore(this, sname, this._stores.get(sname));
+                }}
+                deleteObjectStore(name) {{ this._stores.delete(String(name)); __idbSaveState(this); }}
+                transaction(stores, mode) {{ return new IDBTransaction(this, mode); }}
+                close() {{}}
+            }}
+            g.indexedDB = {{
+                open(name, version = 1) {{
+                    const dbName = String(name);
+                    const ver = Number(version || 1);
+                    const key = g.location.origin + '::' + dbName;
+                    let db = __idbMem.get(key);
+                    let needUpgrade = false;
+                    if (!db) {{
+                        const saved = g.__aeroIdbLoad(key);
+                        if (saved) {{
+                            try {{
+                                const parsed = JSON.parse(saved);
+                                db = new IDBDatabase(dbName, parsed.version || ver);
+                                for (const [sn, entries] of Object.entries(parsed.stores || {{}})) {{
+                                    db._stores.set(sn, new Map(entries));
+                                }}
+                                if (ver > db.version) {{ db.version = ver; needUpgrade = true; }}
+                            }} catch {{ db = null; }}
+                        }}
+                        if (!db) {{
+                            db = new IDBDatabase(dbName, ver);
+                            needUpgrade = true;
+                        }}
+                        __idbMem.set(key, db);
+                    }} else if (ver > db.version) {{
+                        db.version = ver;
+                        needUpgrade = true;
+                    }}
+                    const req = new IDBRequest();
+                    req.onupgradeneeded = null;
+                    g.queueMicrotask(() => {{
+                        req.result = db;
+                        if (needUpgrade) {{
+                            const uev = new Event('upgradeneeded');
+                            uev.target = req;
+                            if (typeof req.onupgradeneeded === 'function') req.onupgradeneeded(uev);
+                            req.dispatchEvent(uev);
+                        }}
+                        req.readyState = 'done';
+                        const sev = new Event('success');
+                        sev.target = req;
+                        if (typeof req.onsuccess === 'function') req.onsuccess(sev);
+                        req.dispatchEvent(sev);
+                    }});
+                    return req;
+                }},
+                deleteDatabase(name) {{
+                    const key = g.location.origin + '::' + String(name);
+                    __idbMem.delete(key);
+                    g.__aeroIdbSave(key, '');
+                    const req = new IDBRequest(); req.__succeed(undefined); return req;
+                }}
+            }};
+
             class DOMException extends Error {{
                 constructor(msg = '', name = 'Error') {{ super(msg); this.name = name; }}
             }}
@@ -3296,10 +3751,6 @@ fn install_browser_globals(
             g.WritableStream = WritableStream;
             g.TransformStream = TransformStream;
 
-            class BroadcastChannel {{
-                constructor(name) {{ this.name = String(name || ''); this.onmessage = null; }}
-                postMessage() {{}} close() {{}} addEventListener() {{}} removeEventListener() {{}}
-            }}
             class PerformanceObserver {{
                 constructor(cb) {{ this._cb = cb; }}
                 observe() {{}} disconnect() {{}} takeRecords() {{ return []; }}
@@ -3309,14 +3760,8 @@ fn install_browser_globals(
                 constructor() {{}}
                 observe() {{}} disconnect() {{}} takeRecords() {{ return []; }}
             }}
-            class Worker {{
-                constructor() {{ this.onmessage = null; this.onerror = null; }}
-                postMessage() {{}} terminate() {{}} addEventListener() {{}} removeEventListener() {{}}
-            }}
-            g.BroadcastChannel = BroadcastChannel;
             g.PerformanceObserver = PerformanceObserver;
             g.ReportingObserver = ReportingObserver;
-            g.Worker = Worker;
             g.CSS = g.CSS || {{ supports: () => true, escape: s => String(s) }};
             g.Image = function Image(w, h) {{
                 const el = document.createElement('img');
@@ -3400,10 +3845,56 @@ fn install_browser_globals(
             g.navigator.mediaDevices = {{ getUserMedia: () => Promise.reject(new DOMException('NotAllowedError')), enumerateDevices: () => Promise.resolve([]) }};
             g.navigator.storage = {{ estimate: () => Promise.resolve({{ quota: 1e9, usage: 0 }}), persist: () => Promise.resolve(false) }};
             g.navigator.userAgentData = {{ brands: [{{ brand: 'Chromium', version: '131' }}], mobile: false, platform: 'Linux' }};
-            g.crypto.subtle = g.crypto.subtle || {{
-                digest: () => Promise.resolve(new ArrayBuffer(32)),
-                importKey: () => Promise.resolve({{}}),
-                sign: () => Promise.resolve(new ArrayBuffer(32))
+            g.navigator.mediaCapabilities = {{
+                decodingInfo(cfg = {{}}) {{
+                    const vMime = cfg && cfg.video && cfg.video.contentType ? String(cfg.video.contentType) : '';
+                    const aMime = cfg && cfg.audio && cfg.audio.contentType ? String(cfg.audio.contentType) : '';
+                    const check = (m) => !m || !!g.__aeroMseIsTypeSupported(m) || g.__aeroCanPlayType(m) !== '';
+                    const supported = !!(check(vMime) && check(aMime) && (vMime || aMime));
+                    return Promise.resolve({{
+                        supported,
+                        smooth: supported,
+                        powerEfficient: supported,
+                        keySystemAccess: null,
+                        configuration: cfg
+                    }});
+                }}
+            }};
+            const __toU8 = (buf) => buf instanceof Uint8Array ? buf : ArrayBuffer.isView(buf) ? new Uint8Array(buf.buffer, buf.byteOffset, buf.byteLength) : new Uint8Array(buf || 0);
+            g.crypto.subtle = {{
+                digest(alg, data) {{
+                    const name = typeof alg === 'string' ? alg : (alg && alg.name) || 'SHA-256';
+                    const out = g.__aeroCryptoDigest(String(name), __toU8(data));
+                    return Promise.resolve(new Uint8Array(out).buffer);
+                }},
+                importKey(format, keyData, alg, extractable, usages) {{
+                    let rawBytes;
+                    if (String(format).toLowerCase() === 'raw') {{
+                        rawBytes = __toU8(keyData).slice();
+                    }} else if (keyData && keyData.k) {{
+                        const b64 = String(keyData.k).replace(/-/g, '+').replace(/_/g, '/');
+                        const bin = g.atob(b64);
+                        rawBytes = new Uint8Array(bin.length);
+                        for (let i = 0; i < bin.length; i++) rawBytes[i] = bin.charCodeAt(i);
+                    }} else {{
+                        rawBytes = new Uint8Array(0);
+                    }}
+                    return Promise.resolve({{ type: 'secret', extractable: !!extractable, algorithm: alg, usages: usages || [], _raw: rawBytes }});
+                }},
+                sign(alg, key, data) {{
+                    const k = key && key._raw ? key._raw : new Uint8Array(0);
+                    const out = g.__aeroCryptoHmacSha256(k, __toU8(data));
+                    return Promise.resolve(new Uint8Array(out).buffer);
+                }},
+                verify(alg, key, signature, data) {{
+                    const k = key && key._raw ? key._raw : new Uint8Array(0);
+                    const expected = new Uint8Array(g.__aeroCryptoHmacSha256(k, __toU8(data)));
+                    const actual = __toU8(signature);
+                    if (expected.length !== actual.length) return Promise.resolve(false);
+                    let diff = 0;
+                    for (let i = 0; i < expected.length; i++) diff |= expected[i] ^ actual[i];
+                    return Promise.resolve(diff === 0);
+                }}
             }};
 
             // Extend Intl so constructors also work without `new` + Segmenter/ListFormat/DisplayNames

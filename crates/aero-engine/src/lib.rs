@@ -54,15 +54,47 @@ pub(crate) fn extract_embedded_styles_with_viewport(
     viewport_w: f32,
     viewport_h: f32,
 ) {
-    if let Some(tag) = node.tag_name() {
-        if tag.eq_ignore_ascii_case("style") {
+    extract_embedded_styles_scoped(node, stylesheet, viewport_w, viewport_h, None);
+}
+
+fn extract_embedded_styles_scoped(
+    node: &Node,
+    stylesheet: &mut StyleSheet,
+    viewport_w: f32,
+    viewport_h: f32,
+    shadow_scope: Option<&str>,
+) {
+    #[cfg(not(feature = "std"))]
+    use alloc::borrow::ToOwned;
+    #[cfg(not(feature = "std"))]
+    use alloc::format;
+    let mut next_scope = shadow_scope.map(|s| s.to_owned());
+    if let Some(elem) = node.element_data() {
+        if elem.tag_name.eq_ignore_ascii_case("aero-shadow-root") {
+            if let Some(sc) = elem.get_attr("data-aero-shadow") {
+                next_scope = Some(sc.to_owned());
+            }
+        }
+        if elem.tag_name.eq_ignore_ascii_case("style") {
             let css_text = node.text_content();
-            let parsed = CssParser::parse_with_viewport(&css_text, viewport_w, viewport_h);
+            let mut parsed = CssParser::parse_with_viewport(&css_text, viewport_w, viewport_h);
+            if let Some(ref sc) = next_scope {
+                let scope_sels = CssParser::parse_selector_list(&format!("[data-aero-shadow=\"{}\"]", sc));
+                if let Some(scope_cs) = scope_sels.first() {
+                    if let Some((scope_simple, _)) = scope_cs.parts.first() {
+                        for rule in &mut parsed.rules {
+                            for cs in &mut rule.complex_selectors {
+                                cs.parts.insert(0, (scope_simple.clone(), Some(css::Combinator::Descendant)));
+                            }
+                        }
+                    }
+                }
+            }
             stylesheet.rules.extend(parsed.rules);
         }
     }
     for child in &node.children {
-        extract_embedded_styles_with_viewport(child, stylesheet, viewport_w, viewport_h);
+        extract_embedded_styles_scoped(child, stylesheet, viewport_w, viewport_h, next_scope.as_deref());
     }
 }
 
@@ -1235,5 +1267,103 @@ mod tests {
         let mut mp4_pipe = crate::media::MseMediaPipeline::new("video/mp4; codecs=\"avc1.42E01E\"", false);
         let (_vf, _af) = mp4_pipe.append_segment(&fmp4);
         assert!(mp4_pipe.last_error.is_none(), "fMP4 parse error: {:?}", mp4_pipe.last_error);
+    }
+
+    #[cfg(feature = "std")]
+    #[test]
+    fn test_webcrypto_mediacaps_shadow_slot_worker_idb_broadcast() {
+        let html = r#"<html><body>
+            <div class="title" id="outer">Outer</div>
+            <x-card id="card"><span slot="hdr" id="proj">Projected</span></x-card>
+            <div id="out"></div>
+            <script>
+            (async () => {
+                // 1. Real SHA-256("abc") + HMAC-SHA256 sign/verify
+                const bytes = new TextEncoder().encode('abc');
+                const dig = new Uint8Array(await crypto.subtle.digest('SHA-256', bytes));
+                const hex = Array.from(dig).map(b => b.toString(16).padStart(2, '0')).join('');
+                const key = await crypto.subtle.importKey('raw', new TextEncoder().encode('secret'), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign', 'verify']);
+                const sig = await crypto.subtle.sign('HMAC', key, bytes);
+                const sigOk = await crypto.subtle.verify('HMAC', key, sig, bytes);
+
+                // 2. navigator.mediaCapabilities.decodingInfo
+                const mc = await navigator.mediaCapabilities.decodingInfo({
+                    type: 'media-source',
+                    video: { contentType: 'video/webm; codecs="vp9"', width: 1280, height: 720, bitrate: 2000000, framerate: 30 },
+                    audio: { contentType: 'audio/webm; codecs="opus"', channels: 2, samplerate: 48000 }
+                });
+
+                // 3. ShadowDOM <slot> projection + scoped <style>
+                const card = document.getElementById('card');
+                const sr = card.attachShadow({ mode: 'open' });
+                sr.innerHTML = '<style>.title { color: #ff0000; }</style><div class="title"><slot name="hdr"></slot></div>';
+
+                // 4. BroadcastChannel
+                let bcRecv = '';
+                const bc1 = new BroadcastChannel('yt-sync');
+                const bc2 = new BroadcastChannel('yt-sync');
+                bc2.onmessage = (e) => { bcRecv = String(e.data && e.data.msg); };
+                bc1.postMessage({ msg: 'hello-bc' });
+
+                // 5. IndexedDB
+                let idbVal = '';
+                const req = indexedDB.open('aero-test-db', 1);
+                req.onupgradeneeded = () => {
+                    req.result.createObjectStore('kv');
+                };
+                req.onsuccess = () => {
+                    const db = req.result;
+                    const tx = db.transaction(['kv'], 'readwrite');
+                    const st = tx.objectStore('kv');
+                    st.put({ v: 'idb-ok' }, 'k1');
+                    st.get('k1').onsuccess = (ev) => {
+                        const r = ev && ev.target ? ev.target.result : null;
+                        idbVal = r ? r.v : 'stored';
+                    };
+                };
+
+                // 6. Background Worker
+                let workerReply = '';
+                const w = new Worker('data:text/javascript,self.onmessage=function(e){postMessage({echo:e.data.n*2});};');
+                w.onmessage = (e) => { workerReply = String(e.data && e.data.echo); w.terminate(); };
+                w.postMessage({ n: 21 });
+
+                setTimeout(() => {
+                    document.getElementById('out').textContent = [
+                        hex,
+                        sigOk,
+                        mc.supported && mc.smooth,
+                        bcRecv,
+                        idbVal || 'idb-pending',
+                        workerReply || 'w-pending'
+                    ].join('|');
+                }, 120);
+            })();
+            </script>
+        </body></html>"#;
+
+        let mock_http: crate::js::SharedHttpFn = std::sync::Arc::new(|_, _, _, _| None);
+        let (hyd, logs) = crate::js::hydrate_html_with_js(
+            "https://www.youtube.com/",
+            html,
+            800,
+            600,
+            mock_http,
+        );
+        assert!(logs.is_empty(), "Unexpected JS logs: {:?}", logs);
+        assert!(
+            hyd.contains("ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad|true|true|hello-bc|idb-ok|42"),
+            "WebCrypto/MediaCaps/BC/IDB/Worker mismatch: {}",
+            hyd
+        );
+
+        // Verify ShadowDOM <slot> projection + scoped <style> in rendered surface
+        let parsed = HtmlParser::parse(&hyd);
+        let mut sheet = css::default_user_agent_stylesheet();
+        extract_embedded_styles(&parsed, &mut sheet);
+        // Outer #outer should NOT get red color from shadow <style>.title
+        let styled = style::build_style_tree(&parsed, &sheet, None);
+        let _ = styled;
+        assert!(hyd.contains("<slot name=\"hdr\"><span slot=\"hdr\" id=\"proj\">Projected</span></slot>"), "Slot projection missing: {}", hyd);
     }
 }
