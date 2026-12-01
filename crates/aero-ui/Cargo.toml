@@ -9,8 +9,8 @@ repository = "https://github.com/firoze-hossain/aero-browser"
 
 [features]
 default = ["std"]
-std = ["aero-engine/std", "dep:minreq"]
+std = ["aero-engine/std", "dep:reqwest"]
 
 [dependencies]
 aero-engine = { path = "../aero-engine", default-features = false }
-minreq = { version = "3.0", features = ["https-rustls"], optional = true }
+reqwest = { version = "0.12", default-features = false, features = ["blocking", "rustls-tls", "http2", "gzip", "deflate"], optional = true }

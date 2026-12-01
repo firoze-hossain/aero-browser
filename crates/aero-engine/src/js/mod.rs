@@ -8,6 +8,8 @@ pub mod lexer;
 pub mod parser;
 pub mod vm;
 #[cfg(feature = "std")]
+pub mod wasm_runtime;
+#[cfg(feature = "std")]
 pub mod web_dom;
 #[cfg(feature = "std")]
 pub mod web_runtime;

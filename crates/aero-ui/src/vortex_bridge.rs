@@ -221,16 +221,17 @@ impl VortexOverlayState {
             std::thread::spawn(move || {
                 let payload = format!(r#"{{"url":"{}"}}"#, json_escape(&target));
                 let endpoint = format!("{}/api/preview", VORTEX_BRIDGE_URL);
-                let res = minreq::post(&endpoint)
-                    .with_header("Content-Type", "application/json")
-                    .with_timeout(6)
-                    .with_body(payload)
+                let res = crate::tab::Tab::http2_client()
+                    .post(&endpoint)
+                    .header("Content-Type", "application/json")
+                    .timeout(std::time::Duration::from_secs(6))
+                    .body(payload)
                     .send();
 
                 match res {
-                    Ok(resp) if resp.status_code >= 200 && resp.status_code < 300 => {
-                        let body = resp.as_str().unwrap_or("");
-                        let parsed = parse_preview_qualities(body, &target);
+                    Ok(resp) if resp.status().is_success() => {
+                        let body = resp.text().unwrap_or_default();
+                        let parsed = parse_preview_qualities(&body, &target);
                         let _ = tx.send(VortexWorkerEvent::PreviewReady {
                             page_url: target,
                             options: parsed,
@@ -271,15 +272,16 @@ impl VortexOverlayState {
                     json_escape(&referer)
                 );
                 let endpoint = format!("{}/api/download/stream", VORTEX_BRIDGE_URL);
-                let msg = match minreq::post(&endpoint)
-                    .with_header("Content-Type", "application/json")
-                    .with_timeout(5)
-                    .with_body(payload)
+                let msg = match crate::tab::Tab::http2_client()
+                    .post(&endpoint)
+                    .header("Content-Type", "application/json")
+                    .timeout(std::time::Duration::from_secs(5))
+                    .body(payload)
                     .send()
                 {
-                    Ok(resp) if resp.status_code >= 200 && resp.status_code < 300 => {
-                        let body = resp.as_str().unwrap_or("");
-                        let fname = extract_json_str(body, "filename").unwrap_or(quality);
+                    Ok(resp) if resp.status().is_success() => {
+                        let body = resp.text().unwrap_or_default();
+                        let fname = extract_json_str(&body, "filename").unwrap_or(quality);
                         VortexWorkerEvent::DownloadQueued {
                             ok: true,
                             message: format!("Queued in Vortex: {}", truncate_str(&fname, 26)),
@@ -287,7 +289,7 @@ impl VortexOverlayState {
                     }
                     Ok(resp) => VortexWorkerEvent::DownloadQueued {
                         ok: false,
-                        message: format!("Vortex HTTP {}", resp.status_code),
+                        message: format!("Vortex HTTP {}", resp.status().as_u16()),
                     },
                     Err(_) => VortexWorkerEvent::DownloadQueued {
                         ok: false,

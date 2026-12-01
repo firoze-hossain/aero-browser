@@ -348,15 +348,15 @@ impl Tab {
                         if let Some(c) = Self::css_cache().lock().ok().and_then(|m| m.get(&abs).cloned()) {
                             return Some(c);
                         }
-                        let fetched_txt = minreq::get(&abs)
-                            .with_timeout(4)
-                            .with_max_redirects(4)
-                            .with_header("User-Agent", "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36")
-                            .with_header("Accept", "text/css,*/*;q=0.1")
+                        let fetched_txt = Self::http2_client()
+                            .get(&abs)
+                            .timeout(std::time::Duration::from_secs(4))
+                            .header("User-Agent", "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36")
+                            .header("Accept", "text/css,*/*;q=0.1")
                             .send()
                             .ok()
-                            .filter(|r| r.status_code >= 200 && r.status_code < 400)
-                            .and_then(|r| r.as_str().ok().map(|s| s.to_owned()))
+                            .filter(|r| r.status().is_success() || r.status().is_redirection())
+                            .and_then(|r| r.text().ok())
                             .or_else(|| {
                                 let out = std::process::Command::new("curl")
                                     .args([
@@ -513,15 +513,16 @@ impl Tab {
                 .into_iter()
                 .map(|img_url| {
                     s.spawn(move || {
-                        let decoded = minreq::get(&img_url)
-                            .with_timeout(3)
-                            .with_max_redirects(4)
-                            .with_header("User-Agent", "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36")
-                            .with_header("Accept", "image/png,image/jpeg,image/webp,image/gif,image/svg+xml,*/*;q=0.8")
+                        let decoded = Self::http2_client()
+                            .get(&img_url)
+                            .timeout(std::time::Duration::from_secs(3))
+                            .header("User-Agent", "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36")
+                            .header("Accept", "image/png,image/jpeg,image/webp,image/gif,image/svg+xml,*/*;q=0.8")
                             .send()
                             .ok()
-                            .filter(|r| r.status_code >= 200 && r.status_code < 400)
-                            .and_then(|r| aero_engine::media::ImageSurface::decode_auto(r.as_bytes()));
+                            .filter(|r| r.status().is_success() || r.status().is_redirection())
+                            .and_then(|r| r.bytes().ok())
+                            .and_then(|b| aero_engine::media::ImageSurface::decode_auto(&b));
                         (img_url, decoded)
                     })
                 })
@@ -603,6 +604,19 @@ impl Tab {
     }
 
     #[cfg(feature = "std")]
+    pub(crate) fn http2_client() -> &'static reqwest::blocking::Client {
+        static CLIENT: std::sync::OnceLock<reqwest::blocking::Client> = std::sync::OnceLock::new();
+        CLIENT.get_or_init(|| {
+            reqwest::blocking::Client::builder()
+                .timeout(std::time::Duration::from_secs(10))
+                .redirect(reqwest::redirect::Policy::limited(8))
+                .http2_adaptive_window(true)
+                .build()
+                .unwrap_or_else(|_| reqwest::blocking::Client::new())
+        })
+    }
+
+    #[cfg(feature = "std")]
     pub fn http_request_raw(
         method: &str,
         url: &str,
@@ -626,52 +640,40 @@ impl Tab {
             }
         }
 
-        let m_enum = match method_up.as_str() {
-            "GET" => minreq::Method::Get,
-            "POST" => minreq::Method::Post,
-            "PUT" => minreq::Method::Put,
-            "DELETE" => minreq::Method::Delete,
-            "HEAD" => minreq::Method::Head,
-            "OPTIONS" => minreq::Method::Options,
-            "PATCH" => minreq::Method::Patch,
-            other => minreq::Method::Custom(other.to_owned()),
-        };
-        let mut req = minreq::Request::new(m_enum, url)
-            .with_timeout(8)
-            .with_max_redirects(8);
-        let mut has_ua = false;
-        for (k, v) in headers {
-            if k.eq_ignore_ascii_case("user-agent") {
-                has_ua = true;
+        // Primary: pooled native Rust HTTP/2 + rustls client (reqwest/hyper/h2)
+        if let Ok(rmethod) = reqwest::Method::from_bytes(method_up.as_bytes()) {
+            let mut rreq = Self::http2_client().request(rmethod, url);
+            let mut has_ua = false;
+            for (k, v) in headers {
+                if k.eq_ignore_ascii_case("user-agent") {
+                    has_ua = true;
+                }
+                rreq = rreq.header(k.as_str(), v.as_str());
             }
-            req = req.with_header(k, v);
-        }
-        if !has_ua {
-            req = req.with_header(
-                "User-Agent",
-                "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
-            );
-        }
-        if let Some(b) = body {
-            req = req.with_body(b.as_bytes().to_vec());
+            if !has_ua {
+                rreq = rreq.header(
+                    "User-Agent",
+                    "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+                );
+            }
+            if let Some(b) = body {
+                rreq = rreq.body(b.as_bytes().to_vec());
+            }
+            if let Ok(resp) = rreq.send() {
+                let status = resp.status().as_u16();
+                let hdrs: Vec<(String, String)> = resp
+                    .headers()
+                    .iter()
+                    .map(|(k, v)| (k.as_str().to_ascii_lowercase(), v.to_str().unwrap_or("").to_owned()))
+                    .collect();
+                if let Ok(bytes) = resp.bytes() {
+                    let text = String::from_utf8_lossy(&bytes).into_owned();
+                    return Some((status, hdrs, text));
+                }
+            }
         }
 
-        let minreq_out = req.send().ok().and_then(|resp| {
-            let status = if resp.status_code > 0 {
-                resp.status_code as u16
-            } else {
-                return None;
-            };
-            let text = String::from_utf8_lossy(resp.as_bytes()).into_owned();
-            let hdrs: Vec<(String, String)> = resp
-                .headers
-                .into_iter()
-                .map(|(k, v)| (k.to_ascii_lowercase(), v))
-                .collect();
-            Some((status, hdrs, text))
-        });
-
-        let result = minreq_out.or_else(|| {
+        let result: Option<(u16, Vec<(String, String)>, String)> = None.or_else(|| {
             let mut cmd = std::process::Command::new("curl");
             cmd.args([
                 "-sL",
@@ -786,33 +788,30 @@ impl Tab {
             target = format!("https://{}", target);
         }
 
-        let minreq_res = minreq::get(&target)
-            .with_timeout(8)
-            .with_max_redirects(8)
-            .with_header("User-Agent", "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36")
-            .with_header("Accept", "text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,*/*;q=0.8")
-            .with_header("Accept-Language", "en-US,en;q=0.9")
-            .with_header("Sec-Fetch-Dest", "document")
-            .with_header("Sec-Fetch-Mode", "navigate")
-            .with_header("Sec-Fetch-Site", "none")
-            .with_header("Sec-Fetch-User", "?1")
-            .with_header("Upgrade-Insecure-Requests", "1")
+        let h2_res = Self::http2_client()
+            .get(&target)
+            .timeout(std::time::Duration::from_secs(8))
+            .header("User-Agent", "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36")
+            .header("Accept", "text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,*/*;q=0.8")
+            .header("Accept-Language", "en-US,en;q=0.9")
+            .header("Sec-Fetch-Dest", "document")
+            .header("Sec-Fetch-Mode", "navigate")
+            .header("Sec-Fetch-Site", "none")
+            .header("Sec-Fetch-User", "?1")
+            .header("Upgrade-Insecure-Requests", "1")
             .send()
             .ok()
             .and_then(|resp| {
-                if resp.status_code >= 200 && resp.status_code < 400 {
-                    let final_url = if resp.url.starts_with("http") {
-                        resp.url.clone()
-                    } else {
-                        target.clone()
-                    };
-                    resp.as_str().ok().map(|s| (final_url, s.to_owned()))
+                let st = resp.status().as_u16();
+                if (200..400).contains(&st) {
+                    let final_url = resp.url().as_str().to_owned();
+                    resp.text().ok().map(|s| (final_url, s))
                 } else {
                     None
                 }
             });
 
-        let (final_url, raw_body) = minreq_res.or_else(|| Self::fetch_html_with_curl_fallback(&target))?;
+        let (final_url, raw_body) = h2_res.or_else(|| Self::fetch_html_with_curl_fallback(&target))?;
         let effective_url = Self::extract_base_url(&final_url, &raw_body);
 
         let (hydrated_body, js_logs) = if raw_body.to_ascii_lowercase().contains("<script") {
@@ -979,14 +978,16 @@ impl Tab {
             "{{\"context\":{{\"client\":{{\"clientName\":\"WEB\",\"clientVersion\":\"2.20240101.00.00\"}}}},\"query\":\"{}\"}}",
             q_clean
         );
-        let resp = minreq::post("https://www.youtube.com/youtubei/v1/search")
-            .with_timeout(4)
-            .with_header("Content-Type", "application/json")
-            .with_header("User-Agent", "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36")
-            .with_body(payload)
+        let resp = Self::http2_client()
+            .post("https://www.youtube.com/youtubei/v1/search")
+            .timeout(std::time::Duration::from_secs(4))
+            .header("Content-Type", "application/json")
+            .header("User-Agent", "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36")
+            .body(payload)
             .send()
             .ok()?;
-        let body = resp.as_str().ok()?;
+        let body_str = resp.text().ok()?;
+        let body = body_str.as_str();
         let mut videos = Self::parse_youtube_videos_from_html(body);
         if !videos.is_empty() {
             return Some(videos);
@@ -1080,11 +1081,15 @@ impl Tab {
             return Some(cached);
         }
         let url = format!("https://i.ytimg.com/vi/{}/mqdefault.jpg", video_id);
-        let resp = minreq::get(&url).with_timeout(2).send().ok()?;
-        if resp.status_code >= 200 && resp.status_code < 300 {
-            let bytes = resp.as_bytes();
+        let resp = Self::http2_client()
+            .get(&url)
+            .timeout(std::time::Duration::from_secs(2))
+            .send()
+            .ok()?;
+        if resp.status().is_success() {
+            let bytes = resp.bytes().ok()?;
             if bytes.len() >= 3 && bytes[0] == 0xFF && bytes[1] == 0xD8 {
-                let b64 = aero_engine::net::encode_base64(bytes);
+                let b64 = aero_engine::net::encode_base64(&bytes);
                 let uri = format!("data:image/jpeg;base64,{}", b64);
                 if let Ok(mut map) = yt_thumb_cache().lock() {
                     map.insert(video_id.to_owned(), uri.clone());
@@ -1134,14 +1139,16 @@ impl Tab {
             "{{\"context\":{{\"client\":{{\"clientName\":\"IOS\",\"clientVersion\":\"20.10.4\",\"deviceMake\":\"Apple\",\"deviceModel\":\"iPhone16,2\",\"osName\":\"iPhone\",\"osVersion\":\"18.3.2.22D82\"}}}},\"videoId\":\"{}\"}}",
             vid
         );
-        let resp = minreq::post("https://www.youtube.com/youtubei/v1/player")
-            .with_timeout(4)
-            .with_header("Content-Type", "application/json")
-            .with_header("User-Agent", "com.google.ios.youtube/20.10.4 (iPhone16,2; U; CPU iOS 18_3_2 like Mac OS X)")
-            .with_body(payload)
+        let resp = Self::http2_client()
+            .post("https://www.youtube.com/youtubei/v1/player")
+            .timeout(std::time::Duration::from_secs(4))
+            .header("Content-Type", "application/json")
+            .header("User-Agent", "com.google.ios.youtube/20.10.4 (iPhone16,2; U; CPU iOS 18_3_2 like Mac OS X)")
+            .body(payload)
             .send()
             .ok()?;
-        let body = resp.as_str().ok()?;
+        let body_str = resp.text().ok()?;
+        let body = body_str.as_str();
         let mut parsed_meta: Option<(String, String, String, u32, String, String)> = None;
         if let Some(aero_engine::js::JsValue::Object(root)) = aero_engine::js::vm::parse_json_str(body) {
             let root_ref = root.borrow();
@@ -1241,8 +1248,13 @@ impl Tab {
                 "https://suggestqueries.google.com/complete/search?client=firefox&ds=yt&q={}",
                 q_bg.replace(' ', "+")
             );
-            if let Ok(resp) = minreq::get(&url).with_timeout(2).send() {
-                if let Ok(body) = resp.as_str() {
+            if let Ok(resp) = Self::http2_client()
+                .get(&url)
+                .timeout(std::time::Duration::from_secs(2))
+                .send()
+            {
+                if let Ok(body_str) = resp.text() {
+                    let body = body_str.as_str();
                     if let Some(aero_engine::js::JsValue::Array(root)) =
                         aero_engine::js::vm::parse_json_str(body)
                     {
@@ -1300,17 +1312,92 @@ impl Tab {
                 return Some(cached);
             }
         }
-        // 1. Try yt-dlp if installed on host
-        let mut candidates = vec!["yt-dlp".to_owned()];
-        if let Ok(home) = std::env::var("HOME") {
-            candidates.push(format!("{}/.local/bin/yt-dlp", home));
-        }
-        let watch_url = format!("https://www.youtube.com/watch?v={}", vid);
         let pref_h: u32 = preferred_quality
             .trim_end_matches(" HD")
             .trim_end_matches('p')
             .parse()
             .unwrap_or(720);
+
+        // 1. Primary (fast ~200ms): InnerTube iOS 20.10.4 via pooled HTTP/2 client
+        let payload = format!(
+            "{{\"context\":{{\"client\":{{\"clientName\":\"IOS\",\"clientVersion\":\"20.10.4\",\"deviceMake\":\"Apple\",\"deviceModel\":\"iPhone16,2\",\"osName\":\"iPhone\",\"osVersion\":\"18.3.2.22D82\"}}}},\"videoId\":\"{}\"}}",
+            vid
+        );
+        if let Some(body) = Self::http2_client()
+            .post("https://www.youtube.com/youtubei/v1/player")
+            .timeout(std::time::Duration::from_secs(5))
+            .header("Content-Type", "application/json")
+            .header("User-Agent", "com.google.ios.youtube/20.10.4 (iPhone16,2; U; CPU iOS 18_3_2 like Mac OS X)")
+            .body(payload)
+            .send()
+            .ok()
+            .and_then(|r| r.text().ok())
+        {
+            let mut video_streams: Vec<(u32, String, String)> = Vec::new();
+            let mut best_audio: Option<(u32, String)> = None;
+
+            if let Some(aero_engine::js::JsValue::Object(root)) = aero_engine::js::vm::parse_json_str(&body) {
+                let root_ref = root.borrow();
+                if let Some(aero_engine::js::JsValue::Object(sd)) = root_ref.props.get("streamingData") {
+                    let sd_ref = sd.borrow();
+                    for list_key in ["adaptiveFormats", "formats"] {
+                        if let Some(aero_engine::js::JsValue::Array(arr)) = sd_ref.props.get(list_key) {
+                            for item in arr.borrow().iter() {
+                                if let aero_engine::js::JsValue::Object(obj) = item {
+                                    let o = obj.borrow();
+                                    let mime = o.props.get("mimeType").map(|v| v.to_js_string()).unwrap_or_default();
+                                    let url = o.props.get("url").map(|v| v.to_js_string()).unwrap_or_default();
+                                    if !url.starts_with("http") {
+                                        continue;
+                                    }
+                                    if mime.contains("video/webm") {
+                                        let h = o.props.get("height").map(|v| v.to_number() as u32).unwrap_or(0);
+                                        let label = o
+                                            .props
+                                            .get("qualityLabel")
+                                            .map(|v| v.to_js_string())
+                                            .unwrap_or_else(|| format!("{}p", h));
+                                        if h > 0 && !video_streams.iter().any(|(eh, _, _)| *eh == h) {
+                                            video_streams.push((h, label, url));
+                                        }
+                                    } else if mime.contains("audio/webm") && mime.contains("opus") {
+                                        let br = o.props.get("bitrate").map(|v| v.to_number() as u32).unwrap_or(0);
+                                        if best_audio.as_ref().map_or(true, |(b, _)| br > *b) {
+                                            best_audio = Some((br, url));
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            video_streams.sort_by(|a, b| b.0.cmp(&a.0));
+            if !video_streams.is_empty() {
+                let avail_labels: Vec<String> = video_streams.iter().map(|(_, l, _)| l.clone()).collect();
+                let chosen = video_streams
+                    .iter()
+                    .find(|(h, _, _)| *h == pref_h)
+                    .or_else(|| video_streams.iter().find(|(h, _, _)| *h <= pref_h))
+                    .unwrap_or(&video_streams[0]);
+                let res = (chosen.2.clone(), best_audio.map(|(_, u)| u), avail_labels, chosen.1.clone());
+                if let Ok(mut m) = STREAMS_CACHE
+                    .get_or_init(|| std::sync::Mutex::new(std::collections::HashMap::new()))
+                    .lock()
+                {
+                    m.insert(cache_key, (std::time::Instant::now(), res.clone()));
+                }
+                return Some(res);
+            }
+        }
+
+        // 2. Fallback: yt-dlp if installed on host
+        let mut candidates = vec!["yt-dlp".to_owned()];
+        if let Ok(home) = std::env::var("HOME") {
+            candidates.push(format!("{}/.local/bin/yt-dlp", home));
+        }
+        let watch_url = format!("https://www.youtube.com/watch?v={}", vid);
         let fmt_ytdlp = format!(
             "bv[vcodec^=vp9][height<={}]+ba[acodec=opus]/bv[vcodec^=vp8][height<={}]+ba[acodec=opus]/bv[ext=webm]+ba[ext=webm]/b",
             pref_h, pref_h
@@ -1335,78 +1422,7 @@ impl Tab {
                 }
             }
         }
-
-        // 2. InnerTube iOS 20.10.4 client (returns unlocked VP9 WebM + Opus adaptiveFormats)
-        let payload = format!(
-            "{{\"context\":{{\"client\":{{\"clientName\":\"IOS\",\"clientVersion\":\"20.10.4\",\"deviceMake\":\"Apple\",\"deviceModel\":\"iPhone16,2\",\"osName\":\"iPhone\",\"osVersion\":\"18.3.2.22D82\"}}}},\"videoId\":\"{}\"}}",
-            vid
-        );
-        let resp = minreq::post("https://www.youtube.com/youtubei/v1/player")
-            .with_timeout(5)
-            .with_header("Content-Type", "application/json")
-            .with_header("User-Agent", "com.google.ios.youtube/20.10.4 (iPhone16,2; U; CPU iOS 18_3_2 like Mac OS X)")
-            .with_body(payload)
-            .send()
-            .ok()?;
-        let body = resp.as_str().ok()?;
-        let mut video_streams: Vec<(u32, String, String)> = Vec::new();
-        let mut best_audio: Option<(u32, String)> = None;
-
-        if let Some(aero_engine::js::JsValue::Object(root)) = aero_engine::js::vm::parse_json_str(body) {
-            let root_ref = root.borrow();
-            if let Some(aero_engine::js::JsValue::Object(sd)) = root_ref.props.get("streamingData") {
-                let sd_ref = sd.borrow();
-                for list_key in ["adaptiveFormats", "formats"] {
-                    if let Some(aero_engine::js::JsValue::Array(arr)) = sd_ref.props.get(list_key) {
-                        for item in arr.borrow().iter() {
-                            if let aero_engine::js::JsValue::Object(obj) = item {
-                                let o = obj.borrow();
-                                let mime = o.props.get("mimeType").map(|v| v.to_js_string()).unwrap_or_default();
-                                let url = o.props.get("url").map(|v| v.to_js_string()).unwrap_or_default();
-                                if !url.starts_with("http") {
-                                    continue;
-                                }
-                                if mime.contains("video/webm") {
-                                    let h = o.props.get("height").map(|v| v.to_number() as u32).unwrap_or(0);
-                                    let label = o
-                                        .props
-                                        .get("qualityLabel")
-                                        .map(|v| v.to_js_string())
-                                        .unwrap_or_else(|| format!("{}p", h));
-                                    if h > 0 && !video_streams.iter().any(|(eh, _, _)| *eh == h) {
-                                        video_streams.push((h, label, url));
-                                    }
-                                } else if mime.contains("audio/webm") && mime.contains("opus") {
-                                    let br = o.props.get("bitrate").map(|v| v.to_number() as u32).unwrap_or(0);
-                                    if best_audio.as_ref().map_or(true, |(b, _)| br > *b) {
-                                        best_audio = Some((br, url));
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-        }
-
-        video_streams.sort_by(|a, b| b.0.cmp(&a.0));
-        if video_streams.is_empty() {
-            return None;
-        }
-        let avail_labels: Vec<String> = video_streams.iter().map(|(_, l, _)| l.clone()).collect();
-        let chosen = video_streams
-            .iter()
-            .find(|(h, _, _)| *h == pref_h)
-            .or_else(|| video_streams.iter().find(|(h, _, _)| *h <= pref_h))
-            .unwrap_or(&video_streams[0]);
-        let res = (chosen.2.clone(), best_audio.map(|(_, u)| u), avail_labels, chosen.1.clone());
-        if let Ok(mut m) = STREAMS_CACHE
-            .get_or_init(|| std::sync::Mutex::new(std::collections::HashMap::new()))
-            .lock()
-        {
-            m.insert(cache_key, (std::time::Instant::now(), res.clone()));
-        }
-        Some(res)
+        None
     }
 
     /// Resolves direct playable video + optional audio stream URLs for `vid` (VP9/VP8 WebM + Opus).
@@ -1828,14 +1844,15 @@ impl Tab {
             "{{\"context\":{{\"client\":{{\"clientName\":\"WEB\",\"clientVersion\":\"2.20250312.01.00\",\"hl\":\"en\",\"gl\":\"US\"}}}},\"videoId\":\"{}\"}}",
             vid
         );
-        if let Ok(resp) = minreq::post("https://www.youtube.com/youtubei/v1/next?prettyPrint=false")
-            .with_timeout(5)
-            .with_header("Content-Type", "application/json")
-            .with_header("User-Agent", web_ua)
-            .with_body(init_payload)
+        if let Ok(resp) = Self::http2_client()
+            .post("https://www.youtube.com/youtubei/v1/next?prettyPrint=false")
+            .timeout(std::time::Duration::from_secs(5))
+            .header("Content-Type", "application/json")
+            .header("User-Agent", web_ua)
+            .body(init_payload)
             .send()
         {
-            if let Ok(json_txt) = resp.as_str() {
+            if let Ok(json_txt) = resp.text() {
                 for marker in ["\"comment-item-section\"", "\"comments-section\""] {
                     if let Some(idx) = json_txt.find(marker) {
                         let win_start = idx.saturating_sub(1500);
@@ -1886,15 +1903,16 @@ impl Tab {
                 "{{\"context\":{{\"client\":{{\"clientName\":\"WEB\",\"clientVersion\":\"2.20250312.01.00\",\"hl\":\"en\",\"gl\":\"US\"}}}},\"continuation\":\"{}\"}}",
                 tok
             );
-            if let Ok(resp) = minreq::post("https://www.youtube.com/youtubei/v1/next?prettyPrint=false")
-                .with_timeout(5)
-                .with_header("Content-Type", "application/json")
-                .with_header("User-Agent", web_ua)
-                .with_body(payload)
+            if let Ok(resp) = Self::http2_client()
+                .post("https://www.youtube.com/youtubei/v1/next?prettyPrint=false")
+                .timeout(std::time::Duration::from_secs(5))
+                .header("Content-Type", "application/json")
+                .header("User-Agent", web_ua)
+                .body(payload)
                 .send()
             {
-                if let Ok(body) = resp.as_str() {
-                    let parsed = Self::parse_youtube_comments_json(body);
+                if let Ok(body_str) = resp.text() {
+                    let parsed = Self::parse_youtube_comments_json(&body_str);
                     if !parsed.1.is_empty() {
                         if let Ok(mut map) = yt_comments_cache().lock() {
                             map.insert(vid.to_owned(), parsed.clone());
@@ -3736,9 +3754,13 @@ impl Tab {
 
         // Live DuckDuckGo Instant Answer API lookup (1.5s timeout)
         let api_url = format!("https://api.duckduckgo.com/?q={}&format=json&no_html=1", q.replace(' ', "+"));
-        if let Ok(resp) = minreq::get(&api_url).with_timeout(2).send() {
-            if let Ok(body) = resp.as_str() {
-                if let Some(aero_engine::js::JsValue::Object(obj)) = aero_engine::js::vm::parse_json_str(body) {
+        if let Ok(resp) = Self::http2_client()
+            .get(&api_url)
+            .timeout(std::time::Duration::from_secs(2))
+            .send()
+        {
+            if let Ok(body_str) = resp.text() {
+                if let Some(aero_engine::js::JsValue::Object(obj)) = aero_engine::js::vm::parse_json_str(&body_str) {
                     let b = obj.borrow();
                     if let (Some(aero_engine::js::JsValue::String(abs_url)), Some(aero_engine::js::JsValue::String(abs_txt))) =
                         (b.props.get("AbstractURL"), b.props.get("AbstractText"))

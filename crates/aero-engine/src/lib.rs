@@ -880,5 +880,34 @@ mod tests {
             "Hydration mismatch: {}",
             hydrated
         );
+
+        // 3. Full Wasm bytecode execution via wasmi (`add(17, 25) === 42` + exported Memory)
+        // Minimal valid Wasm module: exports `add(i32, i32) -> i32` and `mem` (1 page)
+        let wasm_add: &[u8] = &[
+            0x00, 0x61, 0x73, 0x6d, 0x01, 0x00, 0x00, 0x00, // magic + version
+            0x01, 0x07, 0x01, 0x60, 0x02, 0x7f, 0x7f, 0x01, 0x7f, // type: (i32, i32) -> i32
+            0x03, 0x02, 0x01, 0x00, // function 0: type 0
+            0x05, 0x03, 0x01, 0x00, 0x01, // memory 0: min 1 page
+            0x07, 0x0d, 0x02, // export section: 2 exports
+            0x03, b'a', b'd', b'd', 0x00, 0x00, // export "add" func 0
+            0x03, b'm', b'e', b'm', 0x02, 0x00, // export "mem" memory 0
+            0x0a, 0x09, 0x01, 0x07, 0x00, 0x20, 0x00, 0x20, 0x01, 0x6a, 0x0b, // code: local.get 0, local.get 1, i32.add, end
+        ];
+        let wasm_js = wasm_add.iter().map(|b| b.to_string()).collect::<Vec<_>>().join(",");
+        let wasm_html = format!(
+            r#"<html><body><div id="wout">pending</div><script>
+            (async () => {{
+                const bytes = new Uint8Array([{wasm_js}]);
+                const {{ instance }} = await WebAssembly.instantiate(bytes);
+                const sum = instance.exports.add(17, 25);
+                instance.exports.mem.grow(1);
+                document.getElementById('wout').textContent = sum + '|' + instance.exports.mem.buffer.byteLength;
+            }})();
+            </script></body></html>"#
+        );
+        let mock_http2: crate::js::SharedHttpFn = std::sync::Arc::new(|_, _, _, _| None);
+        let (whyd, wlogs) = crate::js::hydrate_html_with_js("https://example.test/", &wasm_html, 800, 600, mock_http2);
+        assert!(wlogs.is_empty(), "Unexpected Wasm JS logs: {:?}", wlogs);
+        assert!(whyd.contains("42|131072"), "Wasm execution mismatch: {}", whyd);
     }
 }

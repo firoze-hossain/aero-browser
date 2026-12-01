@@ -4247,21 +4247,31 @@ impl AeroBrowser {
                         let range_hdr = format!("bytes={}-{}", off, end);
                         let range_arg = format!("{}-{}", off, end);
                         let mut downloaded: Option<Vec<u8>> = None;
+                        static STREAM_H2: std::sync::OnceLock<reqwest::blocking::Client> =
+                            std::sync::OnceLock::new();
+                        let h2_client = STREAM_H2.get_or_init(|| {
+                            reqwest::blocking::Client::builder()
+                                .timeout(std::time::Duration::from_secs(12))
+                                .http2_adaptive_window(true)
+                                .build()
+                                .unwrap_or_else(|_| reqwest::blocking::Client::new())
+                        });
                         for attempt in 0..4 {
                             if stop_dl.load(Relaxed) {
                                 return;
                             }
-                            if let Ok(resp) = minreq::get(&url)
-                                .with_timeout(12)
-                                .with_header("User-Agent", ua_ios)
-                                .with_header("Range", &range_hdr)
+                            if let Ok(resp) = h2_client
+                                .get(&url)
+                                .header("User-Agent", ua_ios)
+                                .header("Range", &range_hdr)
                                 .send()
                             {
+                                let code = resp.status().as_u16();
                                 if total_len.is_none() {
-                                    if let Some((_, cr)) = resp
-                                        .headers
-                                        .iter()
-                                        .find(|(k, _)| k.eq_ignore_ascii_case("content-range"))
+                                    if let Some(cr) = resp
+                                        .headers()
+                                        .get("content-range")
+                                        .and_then(|v| v.to_str().ok())
                                     {
                                         if let Some(tot) = cr.split('/').nth(1).and_then(|s| s.trim().parse::<u64>().ok()) {
                                             if tot > 0 {
@@ -4270,12 +4280,16 @@ impl AeroBrowser {
                                         }
                                     }
                                 }
-                                if resp.status_code == 416 {
+                                if code == 416 {
                                     return;
                                 }
-                                if (200..300).contains(&resp.status_code) && !resp.as_bytes().is_empty() {
-                                    downloaded = Some(resp.as_bytes().to_vec());
-                                    break;
+                                if (200..300).contains(&code) {
+                                    if let Ok(b) = resp.bytes() {
+                                        if !b.is_empty() {
+                                            downloaded = Some(b.to_vec());
+                                            break;
+                                        }
+                                    }
                                 }
                             }
                             if let Ok(child) = Command::new("curl")

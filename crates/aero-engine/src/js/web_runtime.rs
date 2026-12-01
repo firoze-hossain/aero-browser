@@ -1313,6 +1313,7 @@ fn install_browser_globals(
         Ok(JsValue::from(js_string!(data_url.as_str())))
     });
     let _ = global.set(js_string!("__aeroEncodeCanvasPng"), canvas_png_fn.to_js_function(context.realm()), false, context);
+    super::wasm_runtime::install_wasm_runtime(context);
 
     // matchMedia evaluated via Aero's CSS media query evaluator
     let match_media_fn = FunctionObjectBuilder::new(
@@ -2390,17 +2391,25 @@ fn install_browser_globals(
                     this._bytes = u8;
                 }}
             }}
-            class WasmInstance {{ constructor(mod, imports = {{}}) {{ this.exports = {{}}; this._module = mod; }} }}
+            class WasmInstance {{
+                constructor(mod, imports = {{}}) {{
+                    const inst = g.__aeroWasmInstantiate(mod._bytes, imports);
+                    this.exports = inst.exports;
+                    this._module = mod;
+                }}
+            }}
             g.WebAssembly = {{
                 Memory: WasmMemory, Table: WasmTable, Global: WasmGlobal, Module: WasmModule, Instance: WasmInstance,
                 validate(bytes) {{
                     const u8 = bytes instanceof ArrayBuffer ? new Uint8Array(bytes) : (ArrayBuffer.isView(bytes) ? new Uint8Array(bytes.buffer, bytes.byteOffset, bytes.byteLength) : null);
-                    return !!(u8 && u8.length >= 8 && u8[0] === 0x00 && u8[1] === 0x61 && u8[2] === 0x73 && u8[3] === 0x6d && u8[4] === 0x01 && u8[5] === 0x00 && u8[6] === 0x00 && u8[7] === 0x00);
+                    return !!(u8 && g.__aeroWasmValidate(u8));
                 }},
                 compile(bytes) {{ try {{ return Promise.resolve(new WasmModule(bytes)); }} catch(e) {{ return Promise.reject(e); }} }},
                 instantiate(src, imports) {{
-                    if (src instanceof WasmModule) return Promise.resolve(new WasmInstance(src, imports));
-                    return g.WebAssembly.compile(src).then(mod => ({{ module: mod, instance: new WasmInstance(mod, imports) }}));
+                    try {{
+                        if (src instanceof WasmModule) return Promise.resolve(new WasmInstance(src, imports));
+                        return g.WebAssembly.compile(src).then(mod => ({{ module: mod, instance: new WasmInstance(mod, imports) }}));
+                    }} catch(e) {{ return Promise.reject(e); }}
                 }},
                 instantiateStreaming(respPromise, imports) {{
                     return Promise.resolve(respPromise).then(r => r.arrayBuffer()).then(ab => g.WebAssembly.instantiate(ab, imports));
