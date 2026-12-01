@@ -1076,6 +1076,44 @@ impl AeroBrowser {
             }
         }
 
+        #[cfg(feature = "std")]
+        if let Some(js_sess) = self.tab_mgr.active_tab().js_session.clone() {
+            if let Ok(mut s) = js_sess.0.try_borrow_mut() {
+                let prev_mut = s.dom_mutations();
+                s.tick(16);
+                if s.dom_mutations() != prev_mut {
+                    let updated_html = s.export_html();
+                    if !updated_html.trim().is_empty() {
+                        self.tab_mgr.active_tab_mut().html_source = updated_html;
+                        need_html_refresh = true;
+                        changed = true;
+                    }
+                }
+            }
+            if let Some((mw, mh, margb)) =
+                aero_engine::js::latest_mse_video_frame((self.playback_sec as u64) * 1000)
+            {
+                if self.live_stream_frame.is_none() {
+                    self.live_stream_frame = Some(std::sync::Arc::new(std::sync::Mutex::new(None)));
+                }
+                if self.live_stream_dims.is_none() {
+                    self.live_stream_dims =
+                        Some(std::sync::Arc::new(std::sync::Mutex::new((mw as usize, mh as usize))));
+                }
+                if let Some(ref d_arc) = self.live_stream_dims {
+                    if let Ok(mut dg) = d_arc.lock() {
+                        *dg = (mw as usize, mh as usize);
+                    }
+                }
+                if let Some(ref f_arc) = self.live_stream_frame {
+                    if let Ok(mut fg) = f_arc.lock() {
+                        *fg = Some(margb);
+                        changed = true;
+                    }
+                }
+            }
+        }
+
         if self.sync_tab_audio_indicators() {
             changed = true;
         }
@@ -1083,6 +1121,28 @@ impl AeroBrowser {
             self.refresh_current_page();
         }
         changed
+    }
+
+    /// Dispatches a DOM event into the active tab's persistent `JsTabSession` and syncs any DOM updates.
+    #[cfg(feature = "std")]
+    pub fn dispatch_active_js_event(&mut self, element_id: &str, event_type: &str) -> bool {
+        let Some(js_sess) = self.tab_mgr.active_tab().js_session.clone() else {
+            return false;
+        };
+        let Ok(mut s) = js_sess.0.try_borrow_mut() else {
+            return false;
+        };
+        let prev_mut = s.dom_mutations();
+        let handled = s.dispatch_event(element_id, event_type);
+        s.tick(16);
+        if s.dom_mutations() != prev_mut {
+            let updated_html = s.export_html();
+            if !updated_html.trim().is_empty() {
+                self.tab_mgr.active_tab_mut().html_source = updated_html;
+                self.refresh_current_page();
+            }
+        }
+        handled
     }
 
     /// Calculates the layout geometry for the webpage viewport and DevTools panel based on dock side.

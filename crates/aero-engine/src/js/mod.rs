@@ -18,4 +18,7 @@ pub mod webgl;
 
 pub use vm::{JsRuntime, JsValue};
 #[cfg(feature = "std")]
-pub use web_runtime::{hydrate_html_with_js, JsTabSession, SharedHttpFn};
+pub use web_runtime::{
+    active_mse_pipeline_count, hydrate_html_with_js, latest_mse_video_frame, JsTabSession,
+    SharedHttpFn,
+};

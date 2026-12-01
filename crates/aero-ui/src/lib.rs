@@ -1024,4 +1024,37 @@ mod tests {
             assert!(!body.is_empty());
         }
     }
+
+    #[cfg(feature = "std")]
+    #[test]
+    fn test_persistent_tab_js_session_and_tick_bridge() {
+        let mut browser = AeroBrowser::new();
+        let html = r#"<html><body>
+            <button id="playbtn">Play</button>
+            <div id="state">init</div>
+            <script>
+                let n = 0;
+                document.getElementById('playbtn').addEventListener('click', () => {
+                    n++;
+                    document.getElementById('state').textContent = 'playing:' + n;
+                });
+            </script>
+        </body></html>"#;
+        let mock_http: aero_engine::js::SharedHttpFn = std::sync::Arc::new(|_, _, _, _| None);
+        let sess = aero_engine::js::JsTabSession::new(
+            "https://www.youtube.com/watch?v=test&official=1",
+            html,
+            1280,
+            720,
+            mock_http,
+        );
+        browser.tab_mgr.active_tab_mut().js_session = Some(crate::tab::SharedJsSession::new(sess));
+        assert!(browser.dispatch_active_js_event("playbtn", "click"));
+        let _ = browser.tick_animation();
+        assert!(
+            browser.tab_mgr.active_tab().html_source.contains("playing:1"),
+            "Expected persistent tab JS session to update DOM on click+tick: {}",
+            browser.tab_mgr.active_tab().html_source
+        );
+    }
 }

@@ -41,6 +41,24 @@ pub struct YouTubeComment {
     pub replies: String,
 }
 
+#[cfg(feature = "std")]
+#[derive(Clone)]
+pub struct SharedJsSession(pub std::rc::Rc<std::cell::RefCell<aero_engine::js::JsTabSession>>);
+
+#[cfg(feature = "std")]
+impl SharedJsSession {
+    pub fn new(session: aero_engine::js::JsTabSession) -> Self {
+        Self(std::rc::Rc::new(std::cell::RefCell::new(session)))
+    }
+}
+
+#[cfg(feature = "std")]
+impl std::fmt::Debug for SharedJsSession {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("SharedJsSession").finish()
+    }
+}
+
 /// A single browser tab instance.
 #[derive(Debug, Clone)]
 pub struct Tab {
@@ -57,10 +75,15 @@ pub struct Tab {
     pub has_playing_audio: bool,
     pub is_private: bool,
     pub is_tor: bool,
+    #[cfg(feature = "std")]
+    pub js_session: Option<SharedJsSession>,
 }
 
 impl Tab {
     pub fn new(id: usize, url: &str, stats: &ShieldStats) -> Self {
+        #[cfg(feature = "std")]
+        let (title, html, js_session) = Self::load_page_with_session(url, stats);
+        #[cfg(not(feature = "std"))]
         let (title, html) = Self::load_page(url, stats);
         Tab {
             id,
@@ -76,16 +99,25 @@ impl Tab {
             has_playing_audio: false,
             is_private: false,
             is_tor: false,
+            #[cfg(feature = "std")]
+            js_session,
         }
     }
 
     pub fn navigate(&mut self, url: &str, stats: &ShieldStats) {
+        #[cfg(feature = "std")]
+        let (title, html, js_session) = Self::load_page_with_session(url, stats);
+        #[cfg(not(feature = "std"))]
         let (title, html) = Self::load_page(url, stats);
         self.url = url.to_owned();
         self.title = title;
         self.html_source = html;
         self.scroll_y = 0.0;
         self.reader_mode = false;
+        #[cfg(feature = "std")]
+        {
+            self.js_session = js_session;
+        }
 
         // Truncate forward history if navigating to new URL
         if self.history_index + 1 < self.history.len() {
@@ -107,12 +139,19 @@ impl Tab {
         if self.can_go_back() {
             self.history_index -= 1;
             let url = self.history[self.history_index].clone();
+            #[cfg(feature = "std")]
+            let (title, html, js_session) = Self::load_page_with_session(&url, stats);
+            #[cfg(not(feature = "std"))]
             let (title, html) = Self::load_page(&url, stats);
             self.url = url;
             self.title = title;
             self.html_source = html;
             self.scroll_y = 0.0;
             self.reader_mode = false;
+            #[cfg(feature = "std")]
+            {
+                self.js_session = js_session;
+            }
             true
         } else {
             false
@@ -123,12 +162,19 @@ impl Tab {
         if self.can_go_forward() {
             self.history_index += 1;
             let url = self.history[self.history_index].clone();
+            #[cfg(feature = "std")]
+            let (title, html, js_session) = Self::load_page_with_session(&url, stats);
+            #[cfg(not(feature = "std"))]
             let (title, html) = Self::load_page(&url, stats);
             self.url = url;
             self.title = title;
             self.html_source = html;
             self.scroll_y = 0.0;
             self.reader_mode = false;
+            #[cfg(feature = "std")]
+            {
+                self.js_session = js_session;
+            }
             true
         } else {
             false
@@ -136,9 +182,16 @@ impl Tab {
     }
 
     pub fn reload(&mut self, stats: &ShieldStats) {
+        #[cfg(feature = "std")]
+        let (title, html, js_session) = Self::load_page_with_session(&self.url, stats);
+        #[cfg(not(feature = "std"))]
         let (title, html) = Self::load_page(&self.url, stats);
         self.title = title;
         self.html_source = html;
+        #[cfg(feature = "std")]
+        {
+            self.js_session = js_session;
+        }
     }
 
     pub fn toggle_reader_mode(&mut self) {
@@ -809,8 +862,17 @@ impl Tab {
     #[cfg(feature = "std")]
     pub fn fetch_live_web_with_cookies(
         url: &str,
-        mut cookie_jar: Option<&mut aero_engine::net::CookieJar>,
+        cookie_jar: Option<&mut aero_engine::net::CookieJar>,
     ) -> Result<(String, String, Vec<String>), String> {
+        Self::fetch_live_web_session(url, cookie_jar).map(|(t, b, l, _)| (t, b, l))
+    }
+
+    /// Fetches a live web page and returns `(title, html, js_logs, persistent_js_session)`.
+    #[cfg(feature = "std")]
+    pub fn fetch_live_web_session(
+        url: &str,
+        mut cookie_jar: Option<&mut aero_engine::net::CookieJar>,
+    ) -> Result<(String, String, Vec<String>, Option<SharedJsSession>), String> {
         let mut target = url.to_owned();
         if !target.starts_with("http://") && !target.starts_with("https://") {
             target = format!("https://{}", target);
@@ -890,23 +952,27 @@ impl Tab {
         };
         let effective_url = Self::extract_base_url(&final_url, &raw_body);
 
-        let (hydrated_body, js_logs) = if raw_body.to_ascii_lowercase().contains("<script") {
+        let (hydrated_body, js_logs, js_session) = if raw_body.to_ascii_lowercase().contains("<script") {
             let http_fn: aero_engine::js::SharedHttpFn =
                 std::sync::Arc::new(|m, u, b, h| Self::http_request_raw(m, u, b, h));
-            let (out_html, logs) = aero_engine::js::hydrate_html_with_js(
+            let mut session = aero_engine::js::JsTabSession::new(
                 &effective_url,
                 &raw_body,
                 1280,
                 720,
                 http_fn,
             );
-            if out_html.trim().is_empty() {
-                (raw_body.clone(), logs)
+            session.tick(350);
+            let out_html = session.export_html();
+            let logs = session.logs();
+            let body = if out_html.trim().is_empty() {
+                raw_body.clone()
             } else {
-                (out_html, logs)
-            }
+                out_html
+            };
+            (body, logs, Some(SharedJsSession::new(session)))
         } else {
-            (raw_body.clone(), Vec::new())
+            (raw_body.clone(), Vec::new(), None)
         };
 
         let title = Self::extract_title_from_html(&hydrated_body)
@@ -915,7 +981,7 @@ impl Tab {
                 Url::parse(&final_url).map(|u| u.host).unwrap_or_else(|| "Aero Web".to_owned())
             });
         let body = Self::inject_external_stylesheets_and_urls(&effective_url, &hydrated_body);
-        Ok((title, body, js_logs))
+        Ok((title, body, js_logs, js_session))
     }
 
     #[cfg(feature = "std")]
@@ -3518,6 +3584,49 @@ body {{
             }
         }
         None
+    }
+
+    #[cfg(feature = "std")]
+    fn load_page_with_session(
+        url_str: &str,
+        stats: &ShieldStats,
+    ) -> (String, String, Option<SharedJsSession>) {
+        let trimmed = url_str.trim();
+        let is_official_yt = (trimmed.contains("m.youtube.com")
+            || trimmed.contains("youtube.com/shorts/")
+            || trimmed.contains("official=1"))
+            && trimmed.contains("youtube");
+        let is_live_web = is_official_yt
+            || (!trimmed.is_empty()
+                && trimmed != "about:newtab"
+                && trimmed != "about:blank"
+                && !trimmed.starts_with("about:")
+                && !trimmed.starts_with("brave://")
+                && !trimmed.contains("google.com/search?q=")
+                && !trimmed.contains("search.brave.com/search?q=")
+                && !trimmed.contains("duckduckgo.com/?q=")
+                && !trimmed.contains("bing.com/search?q=")
+                && !trimmed.contains("youtube.com")
+                && !trimmed.contains("youtube"));
+
+        if is_live_web {
+            match Self::fetch_live_web_session(trimmed, None) {
+                Ok((live_title, live_html, _logs, sess)) => (live_title, live_html, sess),
+                Err(err_msg) => {
+                    let title = if is_official_yt {
+                        "YouTube Playback Error - Aero".to_owned()
+                    } else if let Some(url) = Url::parse(trimmed) {
+                        format!("{} - Aero Browser", url.host)
+                    } else {
+                        "Unable to Connect - Aero".to_owned()
+                    };
+                    (title, InternalPages::error_page(trimmed, &err_msg), None)
+                }
+            }
+        } else {
+            let (t, h) = Self::load_page(url_str, stats);
+            (t, h, None)
+        }
     }
 
     fn load_page(url_str: &str, stats: &ShieldStats) -> (String, String) {

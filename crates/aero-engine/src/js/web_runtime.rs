@@ -499,6 +499,11 @@ impl JsTabSession {
         );
     }
 
+    /// Returns the number of DOM mutations recorded in this session so callers know when to re-render.
+    pub fn dom_mutations(&self) -> usize {
+        self.arena.borrow().dom_mutations
+    }
+
     /// Evaluates JavaScript inside the live tab session and flushes microtasks.
     pub fn eval(&mut self, code: &str) -> Result<String, String> {
         let res = self
@@ -534,6 +539,34 @@ impl JsTabSession {
         logs.extend(self.loader.errors.borrow().iter().cloned());
         logs
     }
+}
+
+// Shared MSE-to-Decoder Pipeline registry so `aero-ui` can blit decoded MSE video frames
+// from active `SourceBuffer` instances directly into the browser viewport.
+static MSE_PIPELINES: std::sync::OnceLock<
+    std::sync::Mutex<std::collections::HashMap<u64, crate::media::MseMediaPipeline>>,
+> = std::sync::OnceLock::new();
+static MSE_NEXT_ID: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
+
+/// Returns the latest decoded `(width, height, argb_pixels)` video frame at `target_ms`
+/// from any active MSE `SourceBuffer` pipeline.
+pub fn latest_mse_video_frame(target_ms: u64) -> Option<(u32, u32, Vec<u32>)> {
+    let map = MSE_PIPELINES.get()?;
+    let guard = map.lock().ok()?;
+    for pipe in guard.values() {
+        if let Some(frame) = pipe.frame_at_ms(target_ms) {
+            return Some((frame.width, frame.height, frame.argb.clone()));
+        }
+    }
+    None
+}
+
+/// Returns the number of currently registered MSE `SourceBuffer` pipelines.
+pub fn active_mse_pipeline_count() -> usize {
+    MSE_PIPELINES
+        .get()
+        .and_then(|m| m.lock().ok().map(|g| g.len()))
+        .unwrap_or(0)
 }
 
 /// Hydrates SSR/SPA HTML by executing classic `<script>` and `<script type="module">` tags,
@@ -1355,11 +1388,6 @@ fn install_browser_globals(
     let _ = global.set(js_string!("__aeroMseParseSegment"), mse_parse_fn.to_js_function(context.realm()), false, context);
 
     // Native MSE-to-Decoder Pipeline bridge (WebM/MP4 -> VP9/AV1/H.264 + Opus/AAC -> DirectAudioSink)
-    static MSE_PIPELINES: std::sync::OnceLock<
-        std::sync::Mutex<std::collections::HashMap<u64, crate::media::MseMediaPipeline>>,
-    > = std::sync::OnceLock::new();
-    static MSE_NEXT_ID: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
-
     let mse_pipe_create = NativeFunction::from_fn_ptr(|_, args, ctx| {
         let mime = args
             .first()
@@ -1367,7 +1395,7 @@ fn install_browser_globals(
             .map(|s| s.to_std_string_escaped())
             .unwrap_or_default();
         let id = MSE_NEXT_ID.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-        let pipe = crate::media::MseMediaPipeline::new(&mime, false);
+        let pipe = crate::media::MseMediaPipeline::new(&mime, true);
         let map = MSE_PIPELINES.get_or_init(|| std::sync::Mutex::new(std::collections::HashMap::new()));
         if let Ok(mut g) = map.lock() {
             if g.len() > 64 {
