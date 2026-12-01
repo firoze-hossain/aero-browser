@@ -876,7 +876,7 @@ mod tests {
         );
         assert!(logs.is_empty(), "Unexpected JS logs: {:?}", logs);
         assert!(
-            hydrated.contains("5|0|255|128|255|0|255|true|Aero WebGL 2.0 (Rust)|true|131072"),
+            hydrated.contains("5|0|255|128|255|0|255|true|Aero WebGL 2.0 (Rust 3D)|true|131072"),
             "Hydration mismatch: {}",
             hydrated
         );
@@ -909,5 +909,75 @@ mod tests {
         let (whyd, wlogs) = crate::js::hydrate_html_with_js("https://example.test/", &wasm_html, 800, 600, mock_http2);
         assert!(wlogs.is_empty(), "Unexpected Wasm JS logs: {:?}", wlogs);
         assert!(whyd.contains("42|131072"), "Wasm execution mismatch: {}", whyd);
+    }
+
+    #[test]
+    fn test_webgl_3d_shader_rasterization_and_persistent_storage() {
+        // 1. CookieJar TSV round-trip persistence
+        let mut jar = crate::net::CookieJar::new();
+        jar.set_from_header("session=abc123; Path=/; Secure; HttpOnly", "example.test", false, true);
+        let tsv = jar.serialize_tsv();
+        let mut jar2 = crate::net::CookieJar::new();
+        jar2.load_tsv(&tsv);
+        let u = crate::net::Url::parse("https://example.test/app").unwrap();
+        assert_eq!(jar2.header_for_url(&u).as_deref(), Some("session=abc123"));
+
+        // 2. Real 3D WebGL shader compilation, vertex buffer, triangle rasterization, readPixels, & PNG export
+        let gl_html = r#"<html><body><div id="glout">pending</div><script>
+        const c = document.createElement('canvas');
+        c.width = 64; c.height = 64;
+        const gl = c.getContext('webgl');
+        gl.viewport(0, 0, 64, 64);
+        gl.clearColor(0.0, 0.0, 1.0, 1.0);
+        gl.clear(gl.COLOR_BUFFER_BIT);
+
+        const vs = gl.createShader(gl.VERTEX_SHADER);
+        gl.shaderSource(vs, 'attribute vec3 aPos; varying vec3 vCol; void main() { vCol = vec3(1.0, 0.0, 0.0); gl_Position = vec4(aPos, 1.0); }');
+        gl.compileShader(vs);
+
+        const fs = gl.createShader(gl.FRAGMENT_SHADER);
+        gl.shaderSource(fs, 'precision mediump float; varying vec3 vCol; void main() { gl_FragColor = vec4(vCol, 1.0); }');
+        gl.compileShader(fs);
+
+        const prog = gl.createProgram();
+        gl.attachShader(prog, vs);
+        gl.attachShader(prog, fs);
+        gl.linkProgram(prog);
+        gl.useProgram(prog);
+
+        const buf = gl.createBuffer();
+        gl.bindBuffer(gl.ARRAY_BUFFER, buf);
+        gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1,-1,0, 1,-1,0, 0,1,0]), gl.STATIC_DRAW);
+        const loc = gl.getAttribLocation(prog, 'aPos');
+        gl.enableVertexAttribArray(loc);
+        gl.vertexAttribPointer(loc, 3, gl.FLOAT, false, 0, 0);
+        gl.drawArrays(gl.TRIANGLES, 0, 3);
+
+        const px = new Uint8Array(4);
+        gl.readPixels(32, 32, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px);
+        const corner = new Uint8Array(4);
+        gl.readPixels(2, 62, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, corner);
+
+        localStorage.setItem('aero_persist_k', 'persisted_val_42');
+        document.getElementById('glout').textContent = [
+            px[0], px[1], px[2], px[3],
+            corner[0], corner[1], corner[2], corner[3],
+            c.toDataURL().startsWith('data:image/png;base64,')
+        ].join('|');
+        </script></body></html>"#;
+        let mock_http: crate::js::SharedHttpFn = std::sync::Arc::new(|_, _, _, _| None);
+        let (hyd1, logs1) = crate::js::hydrate_html_with_js("https://webgl.example.test/", gl_html, 800, 600, mock_http.clone());
+        assert!(logs1.is_empty(), "Unexpected WebGL JS logs: {:?}", logs1);
+        // Center pixel (32,32) inside triangle is red (255,0,0,255); top-left corner is blue clearColor (0,0,255,255)
+        assert!(hyd1.contains("255|0|0|255|0|0|255|255|true"), "WebGL rasterization mismatch: {}", hyd1);
+
+        // 3. Verify localStorage persisted across a brand-new JS runtime hydration on the same origin
+        let ls_html = r#"<html><body><div id="lsout"></div><script>
+        document.getElementById('lsout').textContent = localStorage.getItem('aero_persist_k') || 'missing';
+        localStorage.removeItem('aero_persist_k');
+        </script></body></html>"#;
+        let (hyd2, logs2) = crate::js::hydrate_html_with_js("https://webgl.example.test/next", ls_html, 800, 600, mock_http);
+        assert!(logs2.is_empty(), "Unexpected LS JS logs: {:?}", logs2);
+        assert!(hyd2.contains("persisted_val_42"), "localStorage did not persist across sessions: {}", hyd2);
     }
 }

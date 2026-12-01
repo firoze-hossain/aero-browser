@@ -13,6 +13,8 @@ pub mod wasm_runtime;
 pub mod web_dom;
 #[cfg(feature = "std")]
 pub mod web_runtime;
+#[cfg(feature = "std")]
+pub mod webgl;
 
 pub use vm::{JsRuntime, JsValue};
 #[cfg(feature = "std")]

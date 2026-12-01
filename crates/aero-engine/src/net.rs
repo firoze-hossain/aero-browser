@@ -1659,6 +1659,69 @@ impl CookieJar {
             Some(pairs.join("; "))
         }
     }
+
+    /// Serializes cookies to a base64-escaped TSV string (`no_std + alloc`).
+    pub fn serialize_tsv(&self) -> String {
+        let mut out = String::new();
+        for c in &self.cookies {
+            let line = format!(
+                "{}\t{}\t{}\t{}\t{}\t{}\n",
+                encode_base64(c.name.as_bytes()),
+                encode_base64(c.value.as_bytes()),
+                encode_base64(c.domain.as_bytes()),
+                encode_base64(c.path.as_bytes()),
+                if c.secure { '1' } else { '0' },
+                if c.http_only { '1' } else { '0' }
+            );
+            out.push_str(&line);
+        }
+        out
+    }
+
+    /// Loads cookies from a serialized TSV string (`no_std + alloc`).
+    pub fn load_tsv(&mut self, data: &str) {
+        self.cookies.clear();
+        for line in data.lines() {
+            let cols: Vec<&str> = line.split('\t').collect();
+            if cols.len() < 6 {
+                continue;
+            }
+            let dec = |s: &str| {
+                decode_base64(s)
+                    .and_then(|b| String::from_utf8(b).ok())
+                    .unwrap_or_default()
+            };
+            let name = dec(cols[0]);
+            if name.is_empty() {
+                continue;
+            }
+            self.cookies.push(Cookie {
+                name,
+                value: dec(cols[1]),
+                domain: dec(cols[2]),
+                path: dec(cols[3]),
+                secure: cols[4] == "1",
+                http_only: cols[5] == "1",
+            });
+        }
+    }
+
+    #[cfg(feature = "std")]
+    pub fn save_to_file(&self, path: &std::path::Path) {
+        if let Some(parent) = path.parent() {
+            let _ = std::fs::create_dir_all(parent);
+        }
+        let _ = std::fs::write(path, self.serialize_tsv());
+    }
+
+    #[cfg(feature = "std")]
+    pub fn load_from_file(path: &std::path::Path) -> Self {
+        let mut jar = Self::new();
+        if let Ok(txt) = std::fs::read_to_string(path) {
+            jar.load_tsv(&txt);
+        }
+        jar
+    }
 }
 
 /// Cached HTTP/resource payload.

@@ -1314,6 +1314,113 @@ fn install_browser_globals(
     });
     let _ = global.set(js_string!("__aeroEncodeCanvasPng"), canvas_png_fn.to_js_function(context.realm()), false, context);
     super::wasm_runtime::install_wasm_runtime(context);
+    super::webgl::install_webgl_runtime(context);
+
+    // Persistent per-origin disk localStorage (~/.local/share/aero-browser/local_storage.tsv)
+    static LS_STORE: std::sync::OnceLock<std::sync::Mutex<BTreeMap<String, BTreeMap<String, String>>>> =
+        std::sync::OnceLock::new();
+    let ls_path = || -> std::path::PathBuf {
+        let home = std::env::var("HOME").unwrap_or_else(|_| ".".to_owned());
+        std::path::PathBuf::from(home)
+            .join(".local")
+            .join("share")
+            .join("aero-browser")
+            .join("local_storage.tsv")
+    };
+    let ls_map = LS_STORE.get_or_init(|| {
+        let mut m: BTreeMap<String, BTreeMap<String, String>> = BTreeMap::new();
+        if let Ok(txt) = std::fs::read_to_string(ls_path()) {
+            for line in txt.lines() {
+                let cols: Vec<&str> = line.split('\t').collect();
+                if cols.len() == 3 {
+                    let dec = |s: &str| {
+                        crate::net::decode_base64(s)
+                            .and_then(|b| String::from_utf8(b).ok())
+                            .unwrap_or_default()
+                    };
+                    let origin = dec(cols[0]);
+                    let k = dec(cols[1]);
+                    let v = dec(cols[2]);
+                    if !origin.is_empty() && !k.is_empty() {
+                        m.entry(origin).or_default().insert(k, v);
+                    }
+                }
+            }
+        }
+        std::sync::Mutex::new(m)
+    });
+
+    let ls_load = NativeFunction::from_fn_ptr(|_, args, ctx| {
+        let origin = args
+            .first()
+            .and_then(|v| v.to_string(ctx).ok())
+            .map(|s| s.to_std_string_escaped())
+            .unwrap_or_default();
+        let arr = boa_engine::object::builtins::JsArray::new(ctx)?;
+        if let Some(lock) = LS_STORE.get() {
+            if let Ok(guard) = lock.lock() {
+                if let Some(entries) = guard.get(&origin) {
+                    for (k, v) in entries {
+                        let pair = boa_engine::object::builtins::JsArray::new(ctx)?;
+                        let _ = pair.push(js_string!(k.as_str()), ctx);
+                        let _ = pair.push(js_string!(v.as_str()), ctx);
+                        let _ = arr.push(pair, ctx);
+                    }
+                }
+            }
+        }
+        Ok(arr.into())
+    });
+    let _ = global.set(js_string!("__aeroStorageLoad"), ls_load.to_js_function(context.realm()), false, context);
+
+    let _ = ls_map;
+    let ls_mut = NativeFunction::from_fn_ptr(|_, args, ctx| {
+        let origin = args.first().and_then(|v| v.to_string(ctx).ok()).map(|s| s.to_std_string_escaped()).unwrap_or_default();
+        let op = args.get(1).and_then(|v| v.to_string(ctx).ok()).map(|s| s.to_std_string_escaped()).unwrap_or_default();
+        let k = args.get(2).and_then(|v| v.to_string(ctx).ok()).map(|s| s.to_std_string_escaped()).unwrap_or_default();
+        let v = args.get(3).and_then(|v| v.to_string(ctx).ok()).map(|s| s.to_std_string_escaped()).unwrap_or_default();
+        if let Some(lock) = LS_STORE.get() {
+            if let Ok(mut guard) = lock.lock() {
+                match op.as_str() {
+                    "set" => {
+                        guard.entry(origin).or_default().insert(k, v);
+                    }
+                    "remove" => {
+                        if let Some(m) = guard.get_mut(&origin) {
+                            m.remove(&k);
+                        }
+                    }
+                    "clear" => {
+                        guard.remove(&origin);
+                    }
+                    _ => {}
+                }
+                let mut out = String::new();
+                for (orig, kv) in guard.iter() {
+                    for (kk, vv) in kv.iter() {
+                        out.push_str(&format!(
+                            "{}\t{}\t{}\n",
+                            crate::net::encode_base64(orig.as_bytes()),
+                            crate::net::encode_base64(kk.as_bytes()),
+                            crate::net::encode_base64(vv.as_bytes())
+                        ));
+                    }
+                }
+                let home = std::env::var("HOME").unwrap_or_else(|_| ".".to_owned());
+                let p = std::path::PathBuf::from(home)
+                    .join(".local")
+                    .join("share")
+                    .join("aero-browser")
+                    .join("local_storage.tsv");
+                if let Some(par) = p.parent() {
+                    let _ = std::fs::create_dir_all(par);
+                }
+                let _ = std::fs::write(p, out);
+            }
+        }
+        Ok(JsValue::undefined())
+    });
+    let _ = global.set(js_string!("__aeroStorageMut"), ls_mut.to_js_function(context.realm()), false, context);
 
     // matchMedia evaluated via Aero's CSS media query evaluator
     let match_media_fn = FunctionObjectBuilder::new(
@@ -1599,19 +1706,34 @@ fn install_browser_globals(
             }};
             g.screen = {{ width: {vw}, height: {vh}, availWidth: {vw}, availHeight: {vh}, colorDepth: 24, pixelDepth: 24 }};
 
-            function makeStorage() {{
+            function makeStorage(persistent = false) {{
+                const origin = (g.location && g.location.origin) ? String(g.location.origin) : 'null';
                 const store = new Map();
+                if (persistent && typeof g.__aeroStorageLoad === 'function') {{
+                    for (const [k, v] of g.__aeroStorageLoad(origin)) store.set(k, v);
+                }}
                 return {{
                     get length() {{ return store.size; }},
                     getItem(k) {{ const v = store.get(String(k)); return v === undefined ? null : v; }},
-                    setItem(k, v) {{ store.set(String(k), String(v)); }},
-                    removeItem(k) {{ store.delete(String(k)); }},
-                    clear() {{ store.clear(); }},
+                    setItem(k, v) {{
+                        const ks = String(k), vs = String(v);
+                        store.set(ks, vs);
+                        if (persistent && typeof g.__aeroStorageMut === 'function') g.__aeroStorageMut(origin, 'set', ks, vs);
+                    }},
+                    removeItem(k) {{
+                        const ks = String(k);
+                        store.delete(ks);
+                        if (persistent && typeof g.__aeroStorageMut === 'function') g.__aeroStorageMut(origin, 'remove', ks, '');
+                    }},
+                    clear() {{
+                        store.clear();
+                        if (persistent && typeof g.__aeroStorageMut === 'function') g.__aeroStorageMut(origin, 'clear', '', '');
+                    }},
                     key(i) {{ return Array.from(store.keys())[i] ?? null; }}
                 }};
             }}
-            g.localStorage = makeStorage();
-            g.sessionStorage = makeStorage();
+            g.localStorage = makeStorage(true);
+            g.sessionStorage = makeStorage(false);
 
             g.crypto = g.crypto || {{}};
             if (!g.crypto.getRandomValues) {{
@@ -2361,12 +2483,14 @@ fn install_browser_globals(
                 el.getContext = function(type) {{
                     const t = String(type || '').toLowerCase();
                     if (t === '2d') return this._ctx2d || (this._ctx2d = new CanvasRenderingContext2D(this));
-                    if (t === 'webgl' || t === 'experimental-webgl') return new WebGLRenderingContext(this, false);
-                    if (t === 'webgl2') return new WebGLRenderingContext(this, true);
+                    if (t === 'webgl' || t === 'experimental-webgl') return this._gl || (this._gl = g.__aeroCreateWebGL(this, false));
+                    if (t === 'webgl2') return this._gl || (this._gl = g.__aeroCreateWebGL(this, true));
                     return null;
                 }};
                 el.toDataURL = function() {{
-                    const buf = this._rgba || new Uint8ClampedArray(this._w * this._h * 4);
+                    const buf = (this._gl && typeof this._gl.__readColorBuffer === 'function')
+                        ? this._gl.__readColorBuffer()
+                        : (this._rgba || new Uint8ClampedArray(this._w * this._h * 4));
                     return g.__aeroEncodeCanvasPng(buf, this._w, this._h);
                 }};
             }};

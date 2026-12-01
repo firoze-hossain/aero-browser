@@ -220,6 +220,11 @@ pub struct AeroBrowser {
     pub video_quality: String,
     pub available_qualities: Vec<String>,
     pub quality_menu_open: bool,
+    pub settings_submenu_quality: bool,
+    pub player_annotations: bool,
+    pub player_captions_on: bool,
+    pub sleep_timer_mins: u16,
+    pub playback_speed_x100: u16,
     pub video_fullscreen: bool,
     pub desc_expanded: bool,
     pub video_muted: bool,
@@ -248,9 +253,20 @@ pub struct AeroBrowser {
     pub live_stream_pids: Option<std::sync::Arc<std::sync::Mutex<Vec<u32>>>>,
     /// Per-tab media sessions keyed by `Tab::id` so background tabs stay active across tab switches.
     pub tab_media: BTreeMap<usize, TabMediaSession>,
+    pub cookie_jar: aero_engine::net::CookieJar,
 }
 
 impl AeroBrowser {
+    #[cfg(feature = "std")]
+    fn cookies_path() -> std::path::PathBuf {
+        let home = std::env::var("HOME").unwrap_or_else(|_| ".".to_owned());
+        std::path::PathBuf::from(home)
+            .join(".local")
+            .join("share")
+            .join("aero-browser")
+            .join("cookies.tsv")
+    }
+
     /// Initializes a new browser session with default homepage tab and bookmarks.
     pub fn new() -> Self {
         let shields = ShieldEngine::new();
@@ -258,6 +274,10 @@ impl AeroBrowser {
         let bookmarks = BookmarkManager::new();
         let devtools = DevToolsState::default();
         let omnibox_text = tab_mgr.active_tab().url.clone();
+        #[cfg(feature = "std")]
+        let cookie_jar = aero_engine::net::CookieJar::load_from_file(&Self::cookies_path());
+        #[cfg(not(feature = "std"))]
+        let cookie_jar = aero_engine::net::CookieJar::new();
 
         AeroBrowser {
             tab_mgr,
@@ -326,6 +346,11 @@ impl AeroBrowser {
                 "360p".to_owned(),
             ],
             quality_menu_open: false,
+            settings_submenu_quality: false,
+            player_annotations: true,
+            player_captions_on: false,
+            sleep_timer_mins: 0,
+            playback_speed_x100: 100,
             video_fullscreen: false,
             desc_expanded: false,
             video_muted: false,
@@ -357,6 +382,7 @@ impl AeroBrowser {
             #[cfg(feature = "std")]
             live_stream_pids: None,
             tab_media: BTreeMap::new(),
+            cookie_jar,
         }
     }
 
@@ -2746,30 +2772,73 @@ impl AeroBrowser {
                         let ctrl_y = stage_y + stage_h + 6;
                         let ctrl_h = 44;
 
-                        // Quality popup selector hit-test (seeks smoothly to current playback_sec on quality switch)
+                        // Brave-style YouTube Settings Gear & Quality Submenu hit-test
                         if self.quality_menu_open {
-                            let q_count = self.available_qualities.len().clamp(1, 6) as i32;
-                            let qm_w = 152;
-                            let qm_h = 26 + q_count * 26 + 8;
-                            let qm_x = (px + pw - qm_w - 92).max(px + 12);
-                            let qm_y = (ctrl_y - qm_h - 6).max(8);
-                            if vx >= qm_x && vx <= qm_x + qm_w && vy >= qm_y && vy <= qm_y + qm_h {
-                                let row = vy - (qm_y + 26);
-                                if row >= 0 {
+                            if self.settings_submenu_quality {
+                                let q_count = self.available_qualities.len().clamp(1, 6) as i32;
+                                let qm_w = 180;
+                                let qm_h = 30 + q_count * 26 + 8;
+                                let qm_x = (px + pw - qm_w - 72).max(px + 12);
+                                let qm_y = (ctrl_y - qm_h - 6).max(8);
+                                if vx >= qm_x && vx <= qm_x + qm_w && vy >= qm_y && vy <= qm_y + qm_h {
+                                    let row = vy - (qm_y + 30);
+                                    if row < 0 {
+                                        self.settings_submenu_quality = false;
+                                        return true;
+                                    }
                                     let idx = (row / 26) as usize;
                                     if let Some(q) = self.available_qualities.get(idx).cloned() {
                                         self.video_quality = q;
                                         self.quality_menu_open = false;
+                                        self.settings_submenu_quality = false;
                                         let resume_sec = self.playback_sec;
                                         self.refresh_current_page();
                                         #[cfg(feature = "std")]
                                         self.start_live_video_stream_at(&active_url, resume_sec);
                                         return true;
                                     }
+                                    return true;
                                 }
-                                return true;
+                            } else {
+                                let sm_w = 246;
+                                let sm_h = 162;
+                                let sm_x = (px + pw - sm_w - 60).max(px + 12);
+                                let sm_y = (ctrl_y - sm_h - 6).max(8);
+                                if vx >= sm_x && vx <= sm_x + sm_w && vy >= sm_y && vy <= sm_y + sm_h {
+                                    let rel_y = vy - (sm_y + 10);
+                                    if rel_y >= 0 {
+                                        match rel_y / 30 {
+                                            0 => self.player_annotations = !self.player_annotations,
+                                            1 => self.player_captions_on = !self.player_captions_on,
+                                            2 => {
+                                                self.sleep_timer_mins = match self.sleep_timer_mins {
+                                                    0 => 15,
+                                                    15 => 30,
+                                                    30 => 60,
+                                                    _ => 0,
+                                                };
+                                            }
+                                            3 => {
+                                                self.playback_speed_x100 = match self.playback_speed_x100 {
+                                                    50 => 75,
+                                                    75 => 100,
+                                                    100 => 125,
+                                                    125 => 150,
+                                                    150 => 200,
+                                                    _ => 50,
+                                                };
+                                            }
+                                            4 => {
+                                                self.settings_submenu_quality = true;
+                                            }
+                                            _ => {}
+                                        }
+                                    }
+                                    return true;
+                                }
                             }
                             self.quality_menu_open = false;
+                            self.settings_submenu_quality = false;
                             return true;
                         }
 
@@ -4113,24 +4182,61 @@ impl AeroBrowser {
             aero_engine::font::render_text(vp_slice, vp_w, vp_h, ex_btn_x + 10, cy + 15, "Exit Full", Color::WHITE, 12.0, true);
         }
 
-        // 4. Quality Selection Popup Menu
+        // 4. Brave-style YouTube Settings Gear Popup & Quality Submenu
         if self.quality_menu_open {
-            let count = self.available_qualities.len().clamp(1, 6) as i32;
-            let qm_w = 152;
-            let qm_h = 26 + count * 26 + 8;
-            let qm_x = (px + pw - qm_w - 92).max(px + 12);
-            let qm_y = (bar_y - qm_h - 4).max(8);
-            fill_rounded_rect(vp_slice, vp_w, vp_h, qm_x, qm_y, qm_w, qm_h, 8, Color::rgb(18, 24, 38));
-            draw_border(vp_slice, vp_w, vp_h, qm_x, qm_y, qm_w, qm_h, 1, 8, Color::rgb(71, 85, 105));
-            aero_engine::font::render_text(vp_slice, vp_w, vp_h, qm_x + 12, qm_y + 7, "Video Quality", Color::rgb(148, 163, 184), 11.5, true);
-            fill_rect(vp_slice, vp_w, vp_h, qm_x + 8, qm_y + 24, qm_w - 16, 1, Color::rgb(51, 65, 85));
-            for (i, q) in self.available_qualities.iter().take(6).enumerate() {
-                let ry = qm_y + 28 + (i as i32) * 26;
-                let active = *q == self.video_quality;
-                let row_bg = if active { Color::rgb(30, 58, 138) } else { Color::rgb(26, 34, 54) };
-                fill_rounded_rect(vp_slice, vp_w, vp_h, qm_x + 6, ry, qm_w - 12, 22, 5, row_bg);
-                let lbl = if active { format!("* {} HD", q) } else { format!("  {} HD", q) };
-                aero_engine::font::render_text(vp_slice, vp_w, vp_h, qm_x + 12, ry + 5, &lbl, Color::WHITE, 11.5, active);
+            if self.settings_submenu_quality {
+                let count = self.available_qualities.len().clamp(1, 6) as i32;
+                let qm_w = 180;
+                let qm_h = 30 + count * 26 + 8;
+                let qm_x = (px + pw - qm_w - 72).max(px + 12);
+                let qm_y = (bar_y - qm_h - 4).max(8);
+                fill_rounded_rect(vp_slice, vp_w, vp_h, qm_x, qm_y, qm_w, qm_h, 10, Color::rgba(24, 24, 27, 240));
+                draw_border(vp_slice, vp_w, vp_h, qm_x, qm_y, qm_w, qm_h, 1, 10, Color::rgb(63, 63, 70));
+                aero_engine::font::render_text(vp_slice, vp_w, vp_h, qm_x + 12, qm_y + 8, "<  Quality", Color::WHITE, 12.0, true);
+                fill_rect(vp_slice, vp_w, vp_h, qm_x + 8, qm_y + 27, qm_w - 16, 1, Color::rgb(63, 63, 70));
+                for (i, q) in self.available_qualities.iter().take(6).enumerate() {
+                    let ry = qm_y + 32 + (i as i32) * 26;
+                    let active = *q == self.video_quality;
+                    let row_bg = if active { Color::rgb(39, 39, 42) } else { Color::rgb(24, 24, 27) };
+                    fill_rounded_rect(vp_slice, vp_w, vp_h, qm_x + 6, ry, qm_w - 12, 22, 5, row_bg);
+                    let lbl = if active { format!("*  {} HD", q) } else { format!("   {} HD", q) };
+                    aero_engine::font::render_text(vp_slice, vp_w, vp_h, qm_x + 12, ry + 5, &lbl, Color::WHITE, 11.5, active);
+                }
+            } else {
+                let sm_w = 246;
+                let sm_h = 162;
+                let sm_x = (px + pw - sm_w - 60).max(px + 12);
+                let sm_y = (bar_y - sm_h - 4).max(8);
+                fill_rounded_rect(vp_slice, vp_w, vp_h, sm_x, sm_y, sm_w, sm_h, 12, Color::rgba(24, 24, 27, 242));
+                draw_border(vp_slice, vp_w, vp_h, sm_x, sm_y, sm_w, sm_h, 1, 12, Color::rgb(63, 63, 70));
+
+                let speed_lbl = if self.playback_speed_x100 == 100 {
+                    "Normal >".to_owned()
+                } else {
+                    format!("{:.2}x >", self.playback_speed_x100 as f32 / 100.0)
+                };
+                let sleep_lbl = if self.sleep_timer_mins == 0 {
+                    "Off >".to_owned()
+                } else {
+                    format!("{}m >", self.sleep_timer_mins)
+                };
+                let rows = [
+                    ("Annotations", if self.player_annotations { "ON" } else { "OFF" }),
+                    ("Subtitles/CC", if self.player_captions_on { "English >" } else { "Off >" }),
+                    ("Sleep timer", sleep_lbl.as_str()),
+                    ("Playback speed", speed_lbl.as_str()),
+                    ("Quality", &format!("Auto ({}) >", self.video_quality)),
+                ];
+                for (i, (label, val)) in rows.iter().enumerate() {
+                    let ry = sm_y + 10 + (i as i32) * 30;
+                    aero_engine::font::render_text(vp_slice, vp_w, vp_h, sm_x + 16, ry + 7, label, Color::WHITE, 12.0, false);
+                    let val_col = if *label == "Annotations" && self.player_annotations {
+                        Color::rgb(56, 189, 248)
+                    } else {
+                        Color::rgb(203, 213, 225)
+                    };
+                    aero_engine::font::render_text(vp_slice, vp_w, vp_h, sm_x + sm_w - 88, ry + 7, val, val_col, 11.5, true);
+                }
             }
         }
     }
@@ -4326,12 +4432,12 @@ impl AeroBrowser {
             };
 
             let seek_target_ms = (start_sec as u64) * 1000;
-            let mut has_audio = false;
+            let audio_alive = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
 
             // Pure-Rust WebM + Opus audio decoder feeding PipeWire/ALSA raw PCM sink
             if let Some(au) = audio_url {
                 let asink = Command::new("pw-cat")
-                    .args(["--playback", "--raw", "--rate", "48000", "--channels", "2", "--format", "s16", "-"])
+                    .args(["--playback", "--rate", "48000", "--channels", "2", "--format", "s16", "-"])
                     .stdin(Stdio::piped())
                     .stdout(Stdio::null())
                     .stderr(Stdio::null())
@@ -4350,7 +4456,8 @@ impl AeroBrowser {
                 if let Some(mut sc) = asink {
                     register_pid(sc.id());
                     if let Some(mut sin) = sc.stdin.take() {
-                        has_audio = true;
+                        audio_alive.store(true, Relaxed);
+                        let audio_alive_a = audio_alive.clone();
                         let audio_rx = spawn_range_channel(au, stop_flag.clone(), pids_arc.clone());
                         let stop_a = stop_flag.clone();
                         let paused_a = paused_flag.clone();
@@ -4359,6 +4466,7 @@ impl AeroBrowser {
                         std::thread::spawn(move || {
                             let mut demux = aero_engine::media::WebmStreamDemuxer::new();
                             let Some(mut dec) = aero_engine::media::PureOpusDecoder::new(48_000, 2) else {
+                                audio_alive_a.store(false, Relaxed);
                                 let _ = sc.kill();
                                 return;
                             };
@@ -4407,6 +4515,7 @@ impl AeroBrowser {
                                     clk_a.store(frame.pts_ms, Relaxed);
                                 }
                             }
+                            audio_alive_a.store(false, Relaxed);
                             let _ = sc.kill();
                         });
                     } else {
@@ -4430,7 +4539,7 @@ impl AeroBrowser {
                 while let Some(frame) = vdemux.next_frame() {
                     while paused_flag.load(Relaxed) && !stop_flag.load(Relaxed) {
                         std::thread::sleep(std::time::Duration::from_millis(25));
-                        if !has_audio {
+                        if !audio_alive.load(Relaxed) {
                             start_instant = std::time::Instant::now();
                             base_pts_ms = Some(frame.pts_ms);
                         }
@@ -4450,9 +4559,10 @@ impl AeroBrowser {
                             *guard = Some(px);
                         }
                     }
-                    if has_audio {
+                    if audio_alive.load(Relaxed) {
                         while !stop_flag.load(Relaxed)
                             && !paused_flag.load(Relaxed)
+                            && audio_alive.load(Relaxed)
                             && frame.pts_ms > clock_ms_atomic.load(Relaxed) + 20
                         {
                             std::thread::sleep(std::time::Duration::from_millis(4));
@@ -4493,5 +4603,6 @@ impl Drop for AeroBrowser {
                 Self::kill_stream_pids(pids);
             }
         }
+        self.cookie_jar.save_to_file(&Self::cookies_path());
     }
 }

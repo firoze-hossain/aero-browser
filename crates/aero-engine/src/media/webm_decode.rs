@@ -3,6 +3,8 @@
 //! Incremental EBML/Matroska demuxer paired with `filmcraft-vp9` (VP9 video)
 //! and `opus-pure` (Opus audio) for zero-GStreamer native Rust playback.
 
+use std::collections::VecDeque;
+
 use filmcraft_vp9::{Decoder as Vp9Decoder, Picture};
 use opus_pure::OpusDecoder;
 
@@ -20,6 +22,7 @@ pub struct WebmStreamDemuxer {
     pos: usize,
     timecode_scale_ns: u64,
     cluster_timecode: u64,
+    pending_frames: VecDeque<WebmFrame>,
 }
 
 impl Default for WebmStreamDemuxer {
@@ -35,6 +38,7 @@ impl WebmStreamDemuxer {
             pos: 0,
             timecode_scale_ns: 1_000_000,
             cluster_timecode: 0,
+            pending_frames: VecDeque::new(),
         }
     }
 
@@ -50,6 +54,9 @@ impl WebmStreamDemuxer {
     /// Extracts the next elementary frame (`SimpleBlock` / `Block`), returning `None`
     /// when more bytes are needed.
     pub fn next_frame(&mut self) -> Option<WebmFrame> {
+        if let Some(f) = self.pending_frames.pop_front() {
+            return Some(f);
+        }
         loop {
             let rem = self.buf.get(self.pos..)?;
             if rem.len() < 4 {
@@ -70,7 +77,6 @@ impl WebmStreamDemuxer {
             }
 
             if unknown_sz {
-                // Skip unknown-sized non-master element if any
                 self.pos += hdr_len;
                 continue;
             }
@@ -78,24 +84,26 @@ impl WebmStreamDemuxer {
             if rem.len() < hdr_len + sz_usize {
                 return None;
             }
-            let payload = &rem[hdr_len..hdr_len + sz_usize];
-            self.pos += hdr_len + sz_usize;
+            let payload_start = self.pos + hdr_len;
+            let payload_end = payload_start + sz_usize;
+            self.pos = payload_end;
 
             match id {
                 // TimecodeScale (0x2AD7B1)
                 0x2AD7_B1 => {
-                    let s = read_uint(payload);
+                    let s = read_uint(&self.buf[payload_start..payload_end]);
                     if s > 0 {
                         self.timecode_scale_ns = s;
                     }
                 }
                 // Cluster Timecode (0xE7)
                 0xE7 => {
-                    self.cluster_timecode = read_uint(payload);
+                    self.cluster_timecode = read_uint(&self.buf[payload_start..payload_end]);
                 }
                 // SimpleBlock (0xA3) or Block (0xA1)
                 0xA3 | 0xA1 => {
-                    if let Some(frame) = self.parse_block_payload(payload) {
+                    self.push_block_frames_range(payload_start, payload_end);
+                    if let Some(frame) = self.pending_frames.pop_front() {
                         return Some(frame);
                     }
                 }
@@ -104,10 +112,13 @@ impl WebmStreamDemuxer {
         }
     }
 
-    fn parse_block_payload(&self, payload: &[u8]) -> Option<WebmFrame> {
-        let (track_num, tr_len, _) = read_ebml_vint_size(payload)?;
+    fn push_block_frames_range(&mut self, start: usize, end: usize) {
+        let payload = &self.buf[start..end];
+        let Some((track_num, tr_len, _)) = read_ebml_vint_size(payload) else {
+            return;
+        };
         if payload.len() < tr_len + 3 {
-            return None;
+            return;
         }
         let rel_tc = i16::from_be_bytes([payload[tr_len], payload[tr_len + 1]]) as i64;
         let flags = payload[tr_len + 2];
@@ -117,57 +128,122 @@ impl WebmStreamDemuxer {
         let pts_ms = (abs_tc.saturating_mul(self.timecode_scale_ns)) / 1_000_000;
 
         let raw = &payload[data_start..];
-        let frame_bytes = if lacing == 0 {
-            raw.to_vec()
-        } else {
-            // Unlace first frame or concatenated frames if laced
-            unlace_first(raw, lacing).unwrap_or_else(|| raw.to_vec())
-        };
-        if frame_bytes.is_empty() {
-            return None;
+        if raw.is_empty() {
+            return;
         }
-        Some(WebmFrame {
-            track_number: track_num,
-            pts_ms,
-            data: frame_bytes,
-        })
+        if lacing == 0 {
+            self.pending_frames.push_back(WebmFrame {
+                track_number: track_num,
+                pts_ms,
+                data: raw.to_vec(),
+            });
+        } else {
+            let slices = unlace_all(raw, lacing);
+            if slices.is_empty() {
+                self.pending_frames.push_back(WebmFrame {
+                    track_number: track_num,
+                    pts_ms,
+                    data: raw.to_vec(),
+                });
+            } else {
+                for (idx, s) in slices.into_iter().enumerate() {
+                    if !s.is_empty() {
+                        self.pending_frames.push_back(WebmFrame {
+                            track_number: track_num,
+                            pts_ms: pts_ms + (idx as u64 * 20),
+                            data: s,
+                        });
+                    }
+                }
+            }
+        }
     }
 }
 
-fn unlace_first(raw: &[u8], lacing: u8) -> Option<Vec<u8>> {
-    let count = (*raw.first()? as usize) + 1;
+fn read_ebml_signed_vint(data: &[u8]) -> Option<(i64, usize)> {
+    let (uval, len, _) = read_ebml_vint_size(data)?;
+    let bias = (1i64 << (7 * len - 1)) - 1;
+    Some((uval as i64 - bias, len))
+}
+
+fn unlace_all(raw: &[u8], lacing: u8) -> Vec<Vec<u8>> {
+    let Some(&cnt_m1) = raw.first() else {
+        return Vec::new();
+    };
+    let count = cnt_m1 as usize + 1;
     let mut pos = 1usize;
+    let mut sizes: Vec<usize> = Vec::with_capacity(count);
+
     match lacing {
         1 => {
             // Xiph lacing
-            let mut first_len = 0usize;
-            for i in 0..count.saturating_sub(1) {
+            for _ in 0..count.saturating_sub(1) {
                 let mut l = 0usize;
                 loop {
-                    let b = *raw.get(pos)?;
+                    let Some(&b) = raw.get(pos) else {
+                        return Vec::new();
+                    };
                     pos += 1;
                     l += b as usize;
                     if b != 255 {
                         break;
                     }
                 }
-                if i == 0 {
-                    first_len = l;
-                }
+                sizes.push(l);
             }
-            if count == 1 {
-                return Some(raw.get(pos..)?.to_vec());
-            }
-            Some(raw.get(pos..pos + first_len)?.to_vec())
         }
         2 => {
             // Fixed-size lacing
-            let rem = raw.len().checked_sub(1)?;
+            let Some(rem) = raw.len().checked_sub(1) else {
+                return Vec::new();
+            };
             let sz = rem / count;
-            Some(raw.get(1..1 + sz)?.to_vec())
+            for _ in 0..count {
+                sizes.push(sz);
+            }
         }
-        _ => None,
+        3 => {
+            // EBML lacing
+            let Some((first_sz, l0, _)) = read_ebml_vint_size(raw.get(pos..).unwrap_or(&[])) else {
+                return Vec::new();
+            };
+            pos += l0;
+            let mut prev = first_sz as i64;
+            sizes.push(prev.max(0) as usize);
+            for _ in 1..count.saturating_sub(1) {
+                let Some((delta, dl)) = read_ebml_signed_vint(raw.get(pos..).unwrap_or(&[])) else {
+                    return Vec::new();
+                };
+                pos += dl;
+                prev += delta;
+                sizes.push(prev.max(0) as usize);
+            }
+        }
+        _ => return Vec::new(),
     }
+
+    let mut out = Vec::with_capacity(count);
+    if lacing == 1 || lacing == 3 {
+        for sz in sizes {
+            if pos + sz > raw.len() {
+                return out;
+            }
+            out.push(raw[pos..pos + sz].to_vec());
+            pos += sz;
+        }
+        if pos <= raw.len() {
+            out.push(raw[pos..].to_vec());
+        }
+    } else {
+        for sz in sizes {
+            if pos + sz > raw.len() {
+                break;
+            }
+            out.push(raw[pos..pos + sz].to_vec());
+            pos += sz;
+        }
+    }
+    out
 }
 
 fn read_ebml_id(data: &[u8]) -> Option<(u32, usize)> {
@@ -240,19 +316,21 @@ impl PureVp9Decoder {
 }
 
 fn picture_to_argb(pic: &Picture) -> (usize, usize, Vec<u32>) {
-    let w = pic.width as usize;
-    let h = pic.height as usize;
-    let mut out = vec![0u32; w * h];
+    let cw = pic.width as usize;
+    let ch = pic.height as usize;
+    let dw = if pic.render_width > 0 { pic.render_width as usize } else { cw };
+    let dh = if pic.render_height > 0 { pic.render_height as usize } else { ch };
+    let mut coded = vec![0u32; cw * ch];
     let shift = pic.bit_depth.saturating_sub(8);
     let sx = if pic.subsampling_x { 1 } else { 0 };
     let sy = if pic.subsampling_y { 1 } else { 0 };
 
-    for y in 0..h {
+    for y in 0..ch {
         let cy = (y >> sy).min(pic.chroma_height.saturating_sub(1) as usize);
         let y_row = y * pic.y_stride;
         let uv_row = cy * pic.uv_stride;
-        let out_row = y * w;
-        for x in 0..w {
+        let out_row = y * cw;
+        for x in 0..cw {
             let cx = (x >> sx).min(pic.chroma_width.saturating_sub(1) as usize);
             let yv = (pic.y.get(y_row + x) >> shift) as i32;
             let uv = (pic.u.get(uv_row + cx) >> shift) as i32 - 128;
@@ -262,10 +340,24 @@ fn picture_to_argb(pic: &Picture) -> (usize, usize, Vec<u32>) {
             let r = ((298 * c + 409 * vv + 128) >> 8).clamp(0, 255) as u32;
             let g = ((298 * c - 100 * uv - 208 * vv + 128) >> 8).clamp(0, 255) as u32;
             let b = ((298 * c + 516 * uv + 128) >> 8).clamp(0, 255) as u32;
-            out[out_row + x] = (r << 16) | (g << 8) | b;
+            coded[out_row + x] = (r << 16) | (g << 8) | b;
         }
     }
-    (w, h, out)
+    if dw == cw && dh == ch {
+        return (cw, ch, coded);
+    }
+    // Resample to intended display aspect ratio (render_width x render_height)
+    let mut out = vec![0u32; dw * dh];
+    for dy in 0..dh {
+        let sy_i = (dy * ch) / dh;
+        let srow = sy_i * cw;
+        let drow = dy * dw;
+        for dx in 0..dw {
+            let sx_i = (dx * cw) / dw;
+            out[drow + dx] = coded[srow + sx_i];
+        }
+    }
+    (dw, dh, out)
 }
 
 /// Pure-Rust Opus audio packet decoder (`opus-pure`) producing 48 kHz stereo `S16LE` bytes.
