@@ -1286,6 +1286,13 @@ impl AeroBrowser {
         changed
     }
 
+    /// Returns a tab's live DOM tree if hydrated, avoiding HTML re-parsing.
+    fn tab_dom_node(tab: &Tab) -> aero_engine::dom::Node {
+        tab.live_dom
+            .clone()
+            .unwrap_or_else(|| HtmlParser::parse(&tab.html_source))
+    }
+
     /// Dispatches a DOM event into the active tab's persistent `JsTabSession` and syncs any DOM updates.
     #[cfg(feature = "std")]
     pub fn dispatch_active_js_event(&mut self, element_id: &str, event_type: &str) -> bool {
@@ -3006,9 +3013,9 @@ impl AeroBrowser {
                 {
                     let vy = y - TOTAL_CHROME_HEIGHT + self.active_tab().scroll_y as i32;
                     let links: Vec<String> = {
-                        let dom = self.cached_dom.get_or_insert_with(|| {
-                            HtmlParser::parse(&self.tab_mgr.active_tab().html_source)
-                        });
+                        let dom = self
+                            .cached_dom
+                            .get_or_insert_with(|| Self::tab_dom_node(self.tab_mgr.active_tab()));
                         dom.get_elements_by_tag_name("a")
                             .into_iter()
                             .filter_map(|a| a.element_data()?.href().map(|s| s.to_owned()))
@@ -3399,7 +3406,7 @@ impl AeroBrowser {
                                     self.start_live_video_stream_at(&active_url, 0);
                                 } else if vx < px + 128 {
                                     let dom = self.cached_dom.get_or_insert_with(|| {
-                                        HtmlParser::parse(&self.tab_mgr.active_tab().html_source)
+                                        Self::tab_dom_node(self.tab_mgr.active_tab())
                                     });
                                     if let Some(next_href) = dom
                                         .get_elements_by_tag_name("a")
@@ -3477,7 +3484,7 @@ impl AeroBrowser {
                             }
                             let links: Vec<String> = {
                                 let dom = self.cached_dom.get_or_insert_with(|| {
-                                    HtmlParser::parse(&self.tab_mgr.active_tab().html_source)
+                                    Self::tab_dom_node(self.tab_mgr.active_tab())
                                 });
                                 dom.get_elements_by_tag_name("a")
                                     .into_iter()
@@ -3514,7 +3521,7 @@ impl AeroBrowser {
                             }
                             let links: Vec<String> = {
                                 let dom = self.cached_dom.get_or_insert_with(|| {
-                                    HtmlParser::parse(&self.tab_mgr.active_tab().html_source)
+                                    Self::tab_dom_node(self.tab_mgr.active_tab())
                                 });
                                 dom.get_elements_by_tag_name("a")
                                     .into_iter()
@@ -3553,7 +3560,7 @@ impl AeroBrowser {
                         }
                         let links: Vec<String> = {
                             let dom = self.cached_dom.get_or_insert_with(|| {
-                                HtmlParser::parse(&self.tab_mgr.active_tab().html_source)
+                                Self::tab_dom_node(self.tab_mgr.active_tab())
                             });
                             dom.get_elements_by_tag_name("a")
                                 .into_iter()
@@ -4379,9 +4386,9 @@ impl AeroBrowser {
                         Color::rgb(148, 163, 184),
                     );
 
-                    let dom = self.cached_dom.get_or_insert_with(|| {
-                        HtmlParser::parse(&self.tab_mgr.active_tab().html_source)
-                    });
+                    let dom = self
+                        .cached_dom
+                        .get_or_insert_with(|| Self::tab_dom_node(self.tab_mgr.active_tab()));
                     render_devtools_panel(
                         surface,
                         width,
@@ -4420,9 +4427,9 @@ impl AeroBrowser {
                         Color::rgb(148, 163, 184),
                     );
 
-                    let dom = self.cached_dom.get_or_insert_with(|| {
-                        HtmlParser::parse(&self.tab_mgr.active_tab().html_source)
-                    });
+                    let dom = self
+                        .cached_dom
+                        .get_or_insert_with(|| Self::tab_dom_node(self.tab_mgr.active_tab()));
                     render_devtools_panel(
                         surface,
                         width,
@@ -4461,9 +4468,9 @@ impl AeroBrowser {
                         Color::rgb(148, 163, 184),
                     );
 
-                    let dom = self.cached_dom.get_or_insert_with(|| {
-                        HtmlParser::parse(&self.tab_mgr.active_tab().html_source)
-                    });
+                    let dom = self
+                        .cached_dom
+                        .get_or_insert_with(|| Self::tab_dom_node(self.tab_mgr.active_tab()));
                     render_devtools_panel(
                         surface,
                         width,
@@ -4572,9 +4579,9 @@ impl AeroBrowser {
                     );
 
                     // Panel Content
-                    let dom = self.cached_dom.get_or_insert_with(|| {
-                        HtmlParser::parse(&self.tab_mgr.active_tab().html_source)
-                    });
+                    let dom = self
+                        .cached_dom
+                        .get_or_insert_with(|| Self::tab_dom_node(self.tab_mgr.active_tab()));
                     render_devtools_panel(
                         surface,
                         width,

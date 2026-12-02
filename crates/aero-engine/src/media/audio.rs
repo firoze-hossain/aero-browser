@@ -100,6 +100,8 @@ pub fn resample_to_48khz_stereo_s16le(dec: &DecodedAudio) -> Vec<u8> {
 pub struct DirectAudioSink {
     #[cfg(target_os = "linux")]
     inner: PulseSimpleHandle,
+    #[cfg(not(target_os = "linux"))]
+    _private: (),
 }
 
 #[cfg(target_os = "linux")]
@@ -243,6 +245,7 @@ impl DirectAudioSink {
         }
         #[cfg(not(target_os = "linux"))]
         {
+            let _ = pcm_bytes;
             false
         }
     }

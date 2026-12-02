@@ -1114,6 +1114,7 @@ mod tests {
     }
 
     #[test]
+    #[ignore = "Requires live internet access to youtube.com (run with --ignored)"]
     fn test_youtube_5eqb_live_video_frames_and_audio_clock() {
         let mut browser = AeroBrowser::new();
         browser.navigate("https://www.youtube.com/watch?v=5Eqb_-j3FDA");
