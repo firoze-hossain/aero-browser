@@ -172,6 +172,37 @@ impl<'a> LayoutBox<'a> {
         self.layout_with_viewport(containing_block, (vw, vh));
     }
 
+    /// Runs layout with explicit `QuirksMode` (applying quirks box-sizing on `table`/`input`).
+    pub fn layout_with_quirks(
+        &mut self,
+        containing_block: Dimensions,
+        viewport: (f32, f32),
+        quirks: crate::dom::QuirksMode,
+    ) {
+        self.layout_with_viewport(containing_block, viewport);
+        if quirks == crate::dom::QuirksMode::Quirks {
+            self.apply_quirks_box_sizing();
+        }
+    }
+
+    fn apply_quirks_box_sizing(&mut self) {
+        if let Some(s) = self.get_styled_node() {
+            if matches!(s.node.tag_name(), Some("table" | "input" | "select")) {
+                let pad_border_w = self.dimensions.padding.left
+                    + self.dimensions.padding.right
+                    + self.dimensions.border.left
+                    + self.dimensions.border.right;
+                if self.dimensions.content.width > pad_border_w {
+                    self.dimensions.content.width =
+                        (self.dimensions.content.width - pad_border_w).max(0.0);
+                }
+            }
+        }
+        for child in &mut self.children {
+            child.apply_quirks_box_sizing();
+        }
+    }
+
     /// Recursively computes layout geometry using an explicit `(viewport_w, viewport_h)`
     /// for viewport-relative CSS units (`vw`, `vh`, `vmin`, `vmax`).
     pub fn layout_with_viewport(&mut self, containing_block: Dimensions, viewport: (f32, f32)) {
@@ -1474,7 +1505,36 @@ impl<'a> LayoutBox<'a> {
         end_x: f32,
         text_align: &str,
     ) {
-        if row_indices.is_empty() || avail_w <= 0.0 {
+        if row_indices.is_empty() {
+            return;
+        }
+        // Vertical alignment (`baseline`, `middle`, `bottom`, `top`, `sub`, `super`)
+        let max_h = row_indices
+            .iter()
+            .map(|&i| children[i].dimensions.margin_box().height)
+            .fold(0.0f32, f32::max);
+        for &i in row_indices {
+            let ch = children[i].dimensions.margin_box().height;
+            let valign = children[i]
+                .get_styled_node()
+                .and_then(|s| match s.value("vertical-align") {
+                    Some(Value::Keyword(k)) => Some(k.to_ascii_lowercase()),
+                    _ => None,
+                })
+                .unwrap_or_default();
+            let dy = match valign.as_str() {
+                "middle" => ((max_h - ch) * 0.5).max(0.0),
+                "bottom" | "text-bottom" => (max_h - ch).max(0.0),
+                "sub" => (max_h * 0.25).max(2.0),
+                "super" => -(max_h * 0.2).max(2.0),
+                "top" | "text-top" => 0.0,
+                _ => (max_h - ch).max(0.0), // baseline approximation for mixed inline heights
+            };
+            if dy.abs() > 0.5 {
+                children[i].translate_y(dy);
+            }
+        }
+        if avail_w <= 0.0 {
             return;
         }
         let row_w = (end_x - start_x).max(0.0);
@@ -2074,6 +2134,31 @@ fn append_layout_children<'a>(child: &'a StyledNode<'a>, out: &mut Vec<LayoutBox
             }
         }
         _ => out.push(build_layout_tree(child)),
+    }
+}
+
+/// Immutable layout fragment node produced from constraint-space layout (`Phase 3.3`).
+#[derive(Debug, Clone)]
+pub struct FragmentNode {
+    pub border_box: Rect,
+    pub content_box: Rect,
+    pub tag_name: Option<String>,
+    pub children: Vec<FragmentNode>,
+}
+
+/// Converts a laid-out `LayoutBox` tree into an immutable `FragmentNode` tree.
+pub fn build_fragment_tree(layout_box: &LayoutBox<'_>) -> FragmentNode {
+    FragmentNode {
+        border_box: layout_box.dimensions.border_box(),
+        content_box: layout_box.dimensions.content,
+        tag_name: layout_box
+            .get_styled_node()
+            .and_then(|s| s.node.tag_name().map(|t| t.to_owned())),
+        children: layout_box
+            .children
+            .iter()
+            .map(build_fragment_tree)
+            .collect(),
     }
 }
 

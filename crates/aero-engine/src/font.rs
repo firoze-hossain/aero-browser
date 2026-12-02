@@ -984,8 +984,9 @@ mod ttf {
         let eng = engine()?;
         let px = effective_px(font_size);
         let scale = PxScale::from(px);
+        let shaped = super::shape_text_for_visual(text, false);
         let mut width = 0.0f32;
-        for ch in text.chars() {
+        for ch in shaped.chars() {
             if ch == '\n' || ch == '\r' {
                 continue;
             }
@@ -1034,6 +1035,28 @@ mod ttf {
                 let word_w = measure_text_ttf(word, font_size, bold)
                     .map(|x| x.0)
                     .unwrap_or(0.0);
+                // UAX#14 CJK breakable segments when a single non-space token exceeds max_width
+                if word_w > max_width && word.chars().any(super::is_cjk_ideograph) {
+                    if !current.trim().is_empty() {
+                        lines.push(current);
+                        current = String::new();
+                        cur_w = 0.0;
+                    }
+                    for cluster in super::grapheme_clusters(word) {
+                        let cw = measure_text_ttf(cluster, font_size, bold)
+                            .map(|x| x.0)
+                            .unwrap_or(0.0);
+                        if !current.is_empty() && cur_w + cw > max_width {
+                            lines.push(current);
+                            current = cluster.to_owned();
+                            cur_w = cw;
+                        } else {
+                            current.push_str(cluster);
+                            cur_w += cw;
+                        }
+                    }
+                    continue;
+                }
                 let need_space = wi > 0 && !current.ends_with(' ');
                 let add_w = if need_space { space_w + word_w } else { word_w };
                 if !current.trim().is_empty() && cur_w + add_w > max_width {
@@ -1337,8 +1360,16 @@ pub fn shape_bengali_run(text: &str) -> String {
         }
         let mut pre_base: Option<char> = None;
         let mut post_base: Option<char> = None;
-        let mut body = String::new();
-        for &c in &chars {
+        let mut has_reph = false;
+        let mut body_chars: Vec<char> = Vec::new();
+        // Bengali Reph: `র` (0x09B0) + `্` (0x09CD) + Consonant
+        let start_idx = if chars.len() >= 3 && chars[0] == '\u{09B0}' && chars[1] == '\u{09CD}' {
+            has_reph = true;
+            2
+        } else {
+            0
+        };
+        for &c in &chars[start_idx..] {
             match c {
                 '\u{09BF}' | '\u{09C7}' | '\u{09C8}' => pre_base = Some(c),
                 '\u{09CB}' => {
@@ -1349,13 +1380,20 @@ pub fn shape_bengali_run(text: &str) -> String {
                     pre_base = Some('\u{09C7}');
                     post_base = Some('\u{09D7}');
                 }
-                _ => body.push(c),
+                _ => body_chars.push(c),
             }
         }
         if let Some(pre) = pre_base {
             out.push(pre);
         }
-        out.push_str(&body);
+        for c in body_chars {
+            out.push(c);
+        }
+        if has_reph {
+            // Canonical Reph marker sequence preserved after base consonant/conjunct
+            out.push('\u{09B0}');
+            out.push('\u{09CD}');
+        }
         if let Some(post) = post_base {
             out.push(post);
         }
@@ -1474,4 +1512,95 @@ pub fn matches_unicode_range(range_spec: &str, ch: char) -> bool {
         }
     }
     false
+}
+
+/// Parsed WOFF2 (`wOF2`) header metadata (`no_std + alloc`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Woff2Header {
+    pub flavor: u32,
+    pub length: u32,
+    pub num_tables: u16,
+    pub total_sfnt_size: u32,
+}
+
+/// Parses a WOFF2 binary header (`0x774F4632` magic).
+pub fn parse_woff2_header(bytes: &[u8]) -> Option<Woff2Header> {
+    if bytes.len() < 48 || &bytes[0..4] != b"wOF2" {
+        return None;
+    }
+    let flavor = u32::from_be_bytes([bytes[4], bytes[5], bytes[6], bytes[7]]);
+    let length = u32::from_be_bytes([bytes[8], bytes[9], bytes[10], bytes[11]]);
+    let num_tables = u16::from_be_bytes([bytes[12], bytes[13]]);
+    let total_sfnt_size = u32::from_be_bytes([bytes[16], bytes[17], bytes[18], bytes[19]]);
+    Some(Woff2Header {
+        flavor,
+        length,
+        num_tables,
+        total_sfnt_size,
+    })
+}
+
+/// CSS `@font-face` `font-display` strategy.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum FontDisplay {
+    #[default]
+    Auto,
+    Block,
+    Swap,
+    Fallback,
+    Optional,
+}
+
+impl FontDisplay {
+    pub fn from_css(s: &str) -> Self {
+        match s.trim().to_ascii_lowercase().as_str() {
+            "block" => Self::Block,
+            "swap" => Self::Swap,
+            "fallback" => Self::Fallback,
+            "optional" => Self::Optional,
+            _ => Self::Auto,
+        }
+    }
+}
+
+/// Cross-OS system font discovery (Linux/macOS/Windows).
+#[cfg(feature = "std")]
+pub fn discover_system_fonts() -> Vec<std::path::PathBuf> {
+    let mut dirs = vec![
+        std::path::PathBuf::from("/usr/share/fonts"),
+        std::path::PathBuf::from("/usr/local/share/fonts"),
+        std::path::PathBuf::from("/System/Library/Fonts"),
+        std::path::PathBuf::from("/Library/Fonts"),
+        std::path::PathBuf::from("C:\\Windows\\Fonts"),
+    ];
+    if let Ok(home) = std::env::var("HOME") {
+        dirs.push(std::path::PathBuf::from(&home).join(".local/share/fonts"));
+        dirs.push(std::path::PathBuf::from(home).join("Library/Fonts"));
+    }
+    let mut found = Vec::new();
+    fn walk(dir: &std::path::Path, out: &mut Vec<std::path::PathBuf>, depth: usize) {
+        if depth > 3 || out.len() >= 256 || !dir.is_dir() {
+            return;
+        }
+        if let Ok(rd) = std::fs::read_dir(dir) {
+            for ent in rd.flatten() {
+                let p = ent.path();
+                if p.is_dir() {
+                    walk(&p, out, depth + 1);
+                } else if matches!(
+                    p.extension()
+                        .and_then(|e| e.to_str())
+                        .map(|s| s.to_ascii_lowercase())
+                        .as_deref(),
+                    Some("ttf" | "otf" | "ttc" | "woff" | "woff2")
+                ) {
+                    out.push(p);
+                }
+            }
+        }
+    }
+    for d in &dirs {
+        walk(d, &mut found, 0);
+    }
+    found
 }

@@ -489,6 +489,33 @@ fn render_layout_box(
     }
 
     if clips {
+        let is_scrollable = styled.is_some_and(|s| {
+            matches!(
+                s.overflow(),
+                crate::style::Overflow::Scroll | crate::style::Overflow::Auto
+            )
+        });
+        if is_scrollable {
+            let pbox = layout_box.dimensions.padding_box();
+            let children_bottom = layout_box
+                .children
+                .iter()
+                .map(|c| c.dimensions.margin_box().y + c.dimensions.margin_box().height)
+                .fold(pbox.y, f32::max);
+            let content_h = (children_bottom - pbox.y).max(pbox.height);
+            if pbox.height > 12.0
+                && (content_h > pbox.height + 1.0
+                    || styled
+                        .is_some_and(|s| matches!(s.overflow(), crate::style::Overflow::Scroll)))
+            {
+                let ratio = (pbox.height / content_h).clamp(0.15, 1.0);
+                let thumb_h = (pbox.height * ratio).max(12.0);
+                list.push(DisplayItem::SolidColor {
+                    rect: Rect::new(pbox.x + pbox.width - 5.0, pbox.y + 2.0, 4.0, thumb_h - 4.0),
+                    color: Color::rgba(148, 163, 184, 160),
+                });
+            }
+        }
         list.push(DisplayItem::PopClip);
     }
 }
@@ -942,6 +969,28 @@ fn render_content(
                         };
                         let ty = layout_box.dimensions.content.y
                             + (layout_box.dimensions.content.height - th).max(0.0) * 0.5;
+                        // Render selection highlight if `data-aero-sel-start` / `data-aero-sel-end` are set
+                        if let (Some(ss), Some(se)) = (
+                            elem.get_attr("data-aero-sel-start")
+                                .and_then(|v| v.parse::<usize>().ok()),
+                            elem.get_attr("data-aero-sel-end")
+                                .and_then(|v| v.parse::<usize>().ok()),
+                        ) {
+                            let char_count = display_val.chars().count();
+                            let s0 = ss.min(se).min(char_count);
+                            let s1 = ss.max(se).min(char_count);
+                            if s1 > s0 {
+                                let prefix: String = display_val.chars().take(s0).collect();
+                                let selected: String =
+                                    display_val.chars().skip(s0).take(s1 - s0).collect();
+                                let x0 = tx + crate::font::measure_text(&prefix, font_size).0;
+                                let sw = crate::font::measure_text(&selected, font_size).0.max(4.0);
+                                list.push(DisplayItem::SolidColor {
+                                    rect: Rect::new(x0, ty, sw, th.max(12.0)),
+                                    color: Color::rgba(59, 130, 246, 96),
+                                });
+                            }
+                        }
                         list.push(DisplayItem::TextRun {
                             text: display_val,
                             x: tx,
@@ -950,6 +999,25 @@ fn render_content(
                             font_size,
                             bold: is_submit || bold,
                         });
+                        // Render IME composition preedit text with underline
+                        if let Some(ime) = elem.get_attr("data-aero-ime-preedit") {
+                            if !ime.is_empty() {
+                                let (iw, _) = crate::font::measure_text(ime, font_size);
+                                let ix = tx + tw + 1.0;
+                                list.push(DisplayItem::TextRun {
+                                    text: ime.to_owned(),
+                                    x: ix,
+                                    y: ty,
+                                    color,
+                                    font_size,
+                                    bold: false,
+                                });
+                                list.push(DisplayItem::SolidColor {
+                                    rect: Rect::new(ix, ty + th.max(12.0) - 1.0, iw.max(6.0), 1.5),
+                                    color: Color::CHROME_BLUE,
+                                });
+                            }
+                        }
                         if is_focused && !is_submit {
                             list.push(DisplayItem::SolidColor {
                                 rect: Rect::new(tx + tw + 1.0, ty, 1.5, th.max(12.0)),

@@ -1993,10 +1993,11 @@ mod tests {
         let breaks = font::line_break_opportunities("বাংলা দেশ");
         assert!(breaks.len() >= 2);
 
-        // 3. Bengali pre-base matra & split-matra visual shaping
+        // 3. Bengali pre-base matra, split-matra & Reph visual shaping
         assert_eq!(font::shape_bengali_run("কি"), "িক");
         assert_eq!(font::shape_bengali_run("কো"), "\u{09C7}\u{0995}\u{09BE}");
         assert_eq!(font::shape_bengali_run("ক্ষি"), "িক্ষ");
+        assert_eq!(font::shape_bengali_run("র্ক"), "কর্");
 
         // 4. Arabic contextual joining + UAX#9 Bidi visual reordering
         let joined = font::shape_arabic_joining("سلام");
@@ -2004,7 +2005,7 @@ mod tests {
         let bidi = font::reorder_bidi_visual("مرحبا 2026 (test)", false);
         assert!(bidi.contains("2026"));
 
-        // 5. WOFF1 header parser & CSS unicode-range matching
+        // 5. WOFF1 & WOFF2 header parsers, FontDisplay, unicode-range & system font discovery
         let mut woff = [0u8; 44];
         woff[0..4].copy_from_slice(b"wOFF");
         woff[4..8].copy_from_slice(&0x00010000u32.to_be_bytes());
@@ -2014,30 +2015,53 @@ mod tests {
         let hdr = font::parse_woff1_header(&woff).expect("valid WOFF1 header");
         assert_eq!(hdr.num_tables, 12);
         assert_eq!(hdr.total_sfnt_size, 2048);
+
+        let mut woff2 = [0u8; 48];
+        woff2[0..4].copy_from_slice(b"wOF2");
+        woff2[12..14].copy_from_slice(&14u16.to_be_bytes());
+        woff2[16..20].copy_from_slice(&4096u32.to_be_bytes());
+        let hdr2 = font::parse_woff2_header(&woff2).expect("valid WOFF2 header");
+        assert_eq!(hdr2.num_tables, 14);
+        assert_eq!(hdr2.total_sfnt_size, 4096);
+        assert_eq!(font::FontDisplay::from_css("swap"), font::FontDisplay::Swap);
         assert!(font::matches_unicode_range("U+0980-09FF, U+0020-007F", 'ক'));
         assert!(!font::matches_unicode_range("U+0980-09FF", 'أ'));
+        let _sys_fonts = font::discover_system_fonts();
 
-        // 6. BFC margin collapsing, float + clear:both, text-overflow:ellipsis, native forms
+        // 6. BFC margin collapsing, float + clear:both, text-overflow:ellipsis, overflow:scroll,
+        //    FragmentNode tree, QuirksMode layout, and native form selection/IME
         let html = r#"<!DOCTYPE html><html><head><style>
             .b1 { height: 20px; margin-bottom: 30px; }
             .b2 { height: 20px; margin-top: 10px; }
             .fl { float: left; width: 80px; height: 40px; }
             .cl { clear: left; height: 20px; }
             .ell { width: 60px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+            .scr { width: 120px; height: 30px; overflow: scroll; }
         </style></head><body>
             <div class="b1">A</div>
             <div class="b2">B</div>
             <div class="fl">Float</div>
             <div class="cl">Cleared</div>
             <div class="ell">VeryLongTextThatEllipsizes</div>
-            <input type="text" value="Hello" autofocus />
+            <div class="scr"><div style="height:80px">Scrollable</div></div>
+            <input type="text" value="Hello" autofocus data-aero-sel-start="1" data-aero-sel-end="4" data-aero-ime-preedit="বা" />
             <input type="date" />
             <input type="file" />
             <select><option>First</option><option selected>Second</option></select>
         </body></html>"#;
+        let doc = html::HtmlParser::parse(html);
+        let sheet = css::CssParser::parse("");
+        let styled = style::build_style_tree(&doc, &sheet, None);
+        let mut lbox = layout::build_layout_tree(&styled);
+        let mut cb = layout::Dimensions::default();
+        cb.content.width = 800.0;
+        lbox.layout_with_quirks(cb, (800.0, 600.0), dom::QuirksMode::Quirks);
+        let frag = layout::build_fragment_tree(&lbox);
+        assert!(!frag.children.is_empty());
+
         let mut surface = vec![0u32; 800 * 600];
         let (_h, dl) = render_html_to_surface(html, &mut surface, 800, 600, 0.0);
-        // Verify ellipsis truncation, native <select> selected option, and file input label
+        // Verify ellipsis truncation, native <select> selected option, file input, and IME preedit
         let has_ellipsis = dl.items.iter().any(|it| match it {
             render::DisplayItem::TextRun { text, .. } => text.ends_with("..."),
             _ => false,
@@ -2050,8 +2074,13 @@ mod tests {
             render::DisplayItem::TextRun { text, .. } => text.contains("Choose File"),
             _ => false,
         });
+        let has_ime = dl.items.iter().any(|it| match it {
+            render::DisplayItem::TextRun { text, .. } => text == "বা",
+            _ => false,
+        });
         assert!(has_ellipsis, "expected text-overflow: ellipsis output");
         assert!(has_select, "expected selected <option> text");
         assert!(has_file, "expected input[type=file] label");
+        assert!(has_ime, "expected IME preedit text run");
     }
 }
