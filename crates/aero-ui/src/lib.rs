@@ -1105,4 +1105,82 @@ mod tests {
         assert!(!browser.has_youtube_session());
         assert!(browser.shared_jar.lock().unwrap().cookies.is_empty());
     }
+
+    #[cfg(feature = "std")]
+    #[test]
+    #[ignore = "Requires live internet access to youtube.com"]
+    fn test_live_youtube_official_and_mobile_validation() {
+        let handle = std::thread::Builder::new()
+            .stack_size(16 * 1024 * 1024)
+            .spawn(|| {
+                let jar = std::sync::Arc::new(std::sync::Mutex::new(aero_engine::net::CookieJar::new()));
+
+                // 1. Official desktop watch page with &official=1
+                match crate::tab::Tab::fetch_live_web_session(
+                    "https://www.youtube.com/watch?v=5Eqb_-j3FDA&official=1",
+                    Some(jar.clone()),
+                    None,
+                ) {
+                    Ok((title, html, logs, sess_opt)) => {
+                        println!(
+                            "[LIVE OFFICIAL WATCH] title={:?} html_len={} js_logs_count={} has_session={} mse_pipelines={}",
+                            title,
+                            html.len(),
+                            logs.len(),
+                            sess_opt.is_some(),
+                            aero_engine::js::active_mse_pipeline_count(),
+                        );
+                        for (i, l) in logs.iter().take(15).enumerate() {
+                            println!("  [WATCH JS LOG {}] {}", i, l);
+                        }
+                        if let Some(sess) = sess_opt {
+                            let mut s = sess.0.borrow_mut();
+                            s.tick(500);
+                            let video_probe = s.eval(
+                                "(function(){ const v = document.querySelector('video'); return v ? ('video:ready=' + v.readyState + ',src=' + (v.src||'').slice(0,40)) : 'no-video-el'; })()"
+                            );
+                            println!("  [WATCH VIDEO PROBE] {:?}", video_probe);
+                        }
+                    }
+                    Err(e) => println!("[LIVE OFFICIAL WATCH ERROR] {}", e),
+                }
+
+                // 2. Official mobile YouTube homepage
+                match crate::tab::Tab::fetch_live_web_session("https://m.youtube.com/", Some(jar.clone()), None) {
+                    Ok((title, html, logs, _)) => {
+                        println!(
+                            "[LIVE MOBILE YT] title={:?} html_len={} js_logs_count={}",
+                            title,
+                            html.len(),
+                            logs.len(),
+                        );
+                        for (i, l) in logs.iter().take(15).enumerate() {
+                            println!("  [MOBILE JS LOG {}] {}", i, l);
+                        }
+                    }
+                    Err(e) => println!("[LIVE MOBILE YT ERROR] {}", e),
+                }
+
+                // 3. Probe Range request past ~31s on unauthenticated stream (honest CDN status check)
+                if let Some((v_url, _a_url, quals, chosen)) =
+                    crate::tab::Tab::fetch_youtube_av_streams_with_quality("5Eqb_-j3FDA", "720p")
+                {
+                    println!("[STREAM PROBE] chosen={} quals={:?}", chosen, quals);
+                    let client = reqwest::blocking::Client::builder()
+                        .timeout(std::time::Duration::from_secs(10))
+                        .build()
+                        .unwrap();
+                    let ua = "com.google.ios.youtube/20.10.4 (iPhone16,2; U; CPU iOS 18_3_2 like Mac OS X)";
+                    let r0 = client.get(&v_url).header("User-Agent", ua).header("Range", "bytes=0-1023").send();
+                    let r_late = client.get(&v_url).header("User-Agent", ua).header("Range", "bytes=5000000-5001023").send();
+                    println!(
+                        "[CDN RANGE STATUS] 0-1KB={:?} 5MB-gate={:?}",
+                        r0.map(|r| r.status().as_u16()),
+                        r_late.map(|r| r.status().as_u16())
+                    );
+                }
+            })
+            .unwrap();
+        handle.join().unwrap();
+    }
 }
