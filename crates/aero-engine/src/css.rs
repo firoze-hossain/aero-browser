@@ -159,6 +159,12 @@ impl Color {
             }
         } else {
             #[cfg(feature = "std")]
+            if s.starts_with("color-mix(") && s.ends_with(')') {
+                if let Some(mixed) = parse_color_mix(&s[10..s.len() - 1]) {
+                    return Some(mixed);
+                }
+            }
+            #[cfg(feature = "std")]
             if (s.starts_with("oklch(") || s.starts_with("oklab(")) && s.ends_with(')') {
                 let is_lch = s.starts_with("oklch(");
                 let inner = &s[6..s.len() - 1];
@@ -449,6 +455,7 @@ pub enum PseudoClass {
     NotList(Vec<ComplexSelector>),
     Is(Vec<ComplexSelector>),
     Where(Vec<ComplexSelector>),
+    Has(Vec<ComplexSelector>),
     Hover,
     Focus,
     FocusWithin,
@@ -491,7 +498,7 @@ impl SimpleSelector {
                     b += ib;
                     c += ic;
                 }
-                PseudoClass::NotList(list) | PseudoClass::Is(list) => {
+                PseudoClass::NotList(list) | PseudoClass::Is(list) | PseudoClass::Has(list) => {
                     if let Some((ia, ib, ic)) = list.iter().map(|cs| cs.specificity()).max() {
                         a += ia;
                         b += ib;
@@ -629,6 +636,7 @@ impl SimpleSelector {
                 PseudoClass::Is(list) | PseudoClass::Where(list) => list
                     .iter()
                     .any(|cs| cs.matches_in_tree(node, ancestors, siblings, elem_idx)),
+                PseudoClass::Has(list) => matches_has_list(node, list),
                 PseudoClass::Link | PseudoClass::AnyLink => {
                     (elem.tag_name == "a" || elem.tag_name == "area") && elem.href().is_some()
                 }
@@ -834,25 +842,70 @@ pub struct Rule {
     pub selectors: Vec<SimpleSelector>,
     pub complex_selectors: Vec<ComplexSelector>,
     pub declarations: Vec<Declaration>,
+    pub layer: Option<String>,
+}
+
+/// Parsed `@font-face` rule descriptor.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct FontFaceRule {
+    pub font_family: String,
+    pub src: String,
+    pub font_weight: Option<String>,
+    pub font_style: Option<String>,
+    pub unicode_range: Option<String>,
+}
+
+/// A single keyframe stop (`from`, `to`, `50%`).
+#[derive(Debug, Clone, PartialEq)]
+pub struct KeyframeStep {
+    pub offset: f32,
+    pub declarations: Vec<Declaration>,
+}
+
+/// Parsed `@keyframes` rule.
+#[derive(Debug, Clone, PartialEq)]
+pub struct KeyframesRule {
+    pub name: String,
+    pub steps: Vec<KeyframeStep>,
 }
 
 /// A parsed stylesheet holding multiple styling rules.
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct StyleSheet {
     pub rules: Vec<Rule>,
+    pub layer_order: Vec<String>,
+    pub font_faces: Vec<FontFaceRule>,
+    pub keyframes: Vec<KeyframesRule>,
 }
 
 impl StyleSheet {
     pub fn new() -> Self {
-        StyleSheet { rules: Vec::new() }
+        StyleSheet {
+            rules: Vec::new(),
+            layer_order: Vec::new(),
+            font_faces: Vec::new(),
+            keyframes: Vec::new(),
+        }
     }
 
     pub fn add_rule(&mut self, rule: Rule) {
         self.rules.push(rule);
     }
 
+    pub fn register_layer(&mut self, name: &str) {
+        let trimmed = name.trim();
+        if !trimmed.is_empty() && !self.layer_order.iter().any(|l| l == trimmed) {
+            self.layer_order.push(trimmed.to_owned());
+        }
+    }
+
     pub fn extend(&mut self, other: StyleSheet) {
+        for layer in other.layer_order {
+            self.register_layer(&layer);
+        }
         self.rules.extend(other.rules);
+        self.font_faces.extend(other.font_faces);
+        self.keyframes.extend(other.keyframes);
     }
 }
 
@@ -963,16 +1016,91 @@ impl CssParser {
         }
         if self.peek() == Some(';') {
             self.next();
+            if name == "layer" {
+                for layer_name in prelude.split(',') {
+                    sheet.register_layer(layer_name);
+                }
+            }
             return;
         }
         if self.peek() == Some('{') {
             self.next();
             let block = self.consume_balanced_braces();
-            if (name == "media" || name == "supports" || name == "layer")
-                && (name != "media" || self.eval_media_query(&prelude))
-            {
-                let inner = Self::parse_with_viewport(&block, self.viewport_w, self.viewport_h);
-                sheet.extend(inner);
+            match name.as_str() {
+                "media" => {
+                    if self.eval_media_query(&prelude) {
+                        let inner =
+                            Self::parse_with_viewport(&block, self.viewport_w, self.viewport_h);
+                        sheet.extend(inner);
+                    }
+                }
+                "supports" => {
+                    if eval_supports_condition(&prelude) {
+                        let inner =
+                            Self::parse_with_viewport(&block, self.viewport_w, self.viewport_h);
+                        sheet.extend(inner);
+                    }
+                }
+                "container" => {
+                    if self.eval_media_query(&prelude) {
+                        let inner =
+                            Self::parse_with_viewport(&block, self.viewport_w, self.viewport_h);
+                        sheet.extend(inner);
+                    }
+                }
+                "layer" => {
+                    let layer_name = prelude.trim();
+                    if !layer_name.is_empty() {
+                        sheet.register_layer(layer_name);
+                    }
+                    let mut inner =
+                        Self::parse_with_viewport(&block, self.viewport_w, self.viewport_h);
+                    if !layer_name.is_empty() {
+                        for r in &mut inner.rules {
+                            if r.layer.is_none() {
+                                r.layer = Some(layer_name.to_owned());
+                            }
+                        }
+                    }
+                    sheet.extend(inner);
+                }
+                "font-face" => {
+                    let mut p =
+                        CssParser::new_with_viewport(&block, self.viewport_w, self.viewport_h);
+                    let decls = p.parse_declarations();
+                    let mut ff = FontFaceRule::default();
+                    for d in decls {
+                        let val_str = match &d.value {
+                            Value::Keyword(s) | Value::Text(s) => s.clone(),
+                            Value::Number(n) => format!("{n}"),
+                            _ => String::new(),
+                        };
+                        match d.name.as_str() {
+                            "font-family" => {
+                                ff.font_family = val_str.trim_matches(['"', '\'', ' ']).to_owned();
+                            }
+                            "src" => ff.src = val_str,
+                            "font-weight" => ff.font_weight = Some(val_str),
+                            "font-style" => ff.font_style = Some(val_str),
+                            "unicode-range" => ff.unicode_range = Some(val_str),
+                            _ => {}
+                        }
+                    }
+                    if !ff.font_family.is_empty() {
+                        sheet.font_faces.push(ff);
+                    }
+                }
+                "keyframes" | "-webkit-keyframes" => {
+                    let kf_name = prelude.trim().to_owned();
+                    let steps = parse_keyframes_block(&block, self.viewport_w, self.viewport_h);
+                    if !kf_name.is_empty() {
+                        sheet.keyframes.push(KeyframesRule {
+                            name: kf_name,
+                            steps,
+                        });
+                    }
+                }
+                _ => {}
             }
         }
     }
@@ -1199,6 +1327,7 @@ impl CssParser {
                                 selectors: sels,
                                 complex_selectors: complex_selectors.clone(),
                                 declarations: sub_decls,
+                                layer: None,
                             });
                         }
                     }
@@ -1275,6 +1404,7 @@ impl CssParser {
                 selectors,
                 complex_selectors,
                 declarations,
+                layer: None,
             });
         }
         true
@@ -1519,6 +1649,14 @@ impl CssParser {
                         None
                     } else {
                         Some(PseudoClass::Where(list))
+                    }
+                }
+                "has" => {
+                    let list = CssParser::parse_selector_list(inner_trim);
+                    if list.is_empty() {
+                        None
+                    } else {
+                        Some(PseudoClass::Has(list))
                     }
                 }
                 "not" => {
@@ -2567,4 +2705,187 @@ th {
 }
 ";
     CssParser::parse(css)
+}
+
+#[cfg(feature = "std")]
+fn parse_color_mix(inner: &str) -> Option<Color> {
+    let mut parts = Vec::new();
+    let mut depth = 0usize;
+    let mut start = 0usize;
+    for (i, ch) in inner.char_indices() {
+        match ch {
+            '(' => depth += 1,
+            ')' => depth = depth.saturating_sub(1),
+            ',' if depth == 0 => {
+                parts.push(inner[start..i].trim());
+                start = i + 1;
+            }
+            _ => {}
+        }
+    }
+    parts.push(inner[start..].trim());
+    if parts.len() != 3 || !parts[0].starts_with("in ") {
+        return None;
+    }
+
+    let parse_component = |tok: &str| -> Option<(Color, Option<f32>)> {
+        let trimmed = tok.trim();
+        // Split trailing percentage if present outside parentheses
+        let mut pdepth = 0usize;
+        let mut last_space = None;
+        for (i, c) in trimmed.char_indices() {
+            match c {
+                '(' => pdepth += 1,
+                ')' => pdepth = pdepth.saturating_sub(1),
+                ' ' | '\t' if pdepth == 0 => last_space = Some(i),
+                _ => {}
+            }
+        }
+        if let Some(sp) = last_space {
+            let tail = trimmed[sp + 1..].trim();
+            if let Some(pct) = tail.strip_suffix('%') {
+                if let Ok(p) = pct.parse::<f32>() {
+                    if let Some(col) = Color::parse(&trimmed[..sp]) {
+                        return Some((col, Some(p.clamp(0.0, 100.0) / 100.0)));
+                    }
+                }
+            }
+        }
+        Color::parse(trimmed).map(|c| (c, None))
+    };
+
+    let (c1, p1_opt) = parse_component(parts[1])?;
+    let (c2, p2_opt) = parse_component(parts[2])?;
+    let (p1, p2) = match (p1_opt, p2_opt) {
+        (Some(a), Some(b)) => (a, b),
+        (Some(a), None) => (a, (1.0 - a).max(0.0)),
+        (None, Some(b)) => ((1.0 - b).max(0.0), b),
+        (None, None) => (0.5, 0.5),
+    };
+    let sum = p1 + p2;
+    if sum <= 0.0 {
+        return None;
+    }
+    let w1 = p1 / sum;
+    let w2 = p2 / sum;
+    let alpha_mult = sum.clamp(0.0, 1.0);
+    let r = (c1.r as f32 * w1 + c2.r as f32 * w2)
+        .round()
+        .clamp(0.0, 255.0) as u8;
+    let g = (c1.g as f32 * w1 + c2.g as f32 * w2)
+        .round()
+        .clamp(0.0, 255.0) as u8;
+    let b = (c1.b as f32 * w1 + c2.b as f32 * w2)
+        .round()
+        .clamp(0.0, 255.0) as u8;
+    let a = ((c1.a as f32 * w1 + c2.a as f32 * w2) * alpha_mult)
+        .round()
+        .clamp(0.0, 255.0) as u8;
+    Some(Color::rgba(r, g, b, a))
+}
+
+fn matches_has_list(anchor: &Node, list: &[ComplexSelector]) -> bool {
+    fn walk_descendants<'a>(
+        node: &'a Node,
+        ancestors: &mut Vec<&'a Node>,
+        list: &[ComplexSelector],
+    ) -> bool {
+        for (idx, child) in node.children.iter().enumerate() {
+            if child.is_element() {
+                for cs in list {
+                    if cs.matches_in_tree(child, ancestors, &node.children, idx) {
+                        return true;
+                    }
+                }
+                ancestors.push(child);
+                if walk_descendants(child, ancestors, list) {
+                    return true;
+                }
+                ancestors.pop();
+            }
+        }
+        false
+    }
+    let mut ancestors = vec![anchor];
+    walk_descendants(anchor, &mut ancestors, list)
+}
+
+fn eval_supports_condition(cond: &str) -> bool {
+    let trimmed = cond.trim().to_ascii_lowercase();
+    if trimmed.is_empty() {
+        return false;
+    }
+    if let Some(rest) = trimmed.strip_prefix("not ") {
+        return !eval_supports_condition(rest);
+    }
+    if trimmed.contains(" or ") {
+        return trimmed.split(" or ").any(eval_supports_condition);
+    }
+    if trimmed.contains(" and ") {
+        return trimmed.split(" and ").all(eval_supports_condition);
+    }
+    let inner = trimmed
+        .strip_prefix('(')
+        .and_then(|s| s.strip_suffix(')'))
+        .unwrap_or(&trimmed)
+        .trim();
+    if let Some(sel) = inner
+        .strip_prefix("selector(")
+        .and_then(|s| s.strip_suffix(')'))
+    {
+        return !CssParser::parse_selector_list(sel).is_empty();
+    }
+    if let Some((prop, val)) = inner.split_once(':') {
+        let p = prop.trim();
+        let v = val.trim();
+        if p.is_empty() || v.is_empty() {
+            return false;
+        }
+        return !matches!(p, "unknown-prop" | "-unsupported-prop");
+    }
+    true
+}
+
+fn parse_keyframes_block(block: &str, viewport_w: f32, viewport_h: f32) -> Vec<KeyframeStep> {
+    let mut steps = Vec::new();
+    let mut p = CssParser::new_with_viewport(block, viewport_w, viewport_h);
+    while p.pos < p.chars.len() {
+        p.consume_whitespace();
+        if p.pos >= p.chars.len() {
+            break;
+        }
+        let mut sel = String::new();
+        while let Some(c) = p.peek() {
+            if c == '{' {
+                break;
+            }
+            sel.push(c);
+            p.next();
+        }
+        if p.peek() != Some('{') {
+            p.next();
+            continue;
+        }
+        p.next();
+        let body = p.consume_balanced_braces();
+        let mut dp = CssParser::new_with_viewport(&body, viewport_w, viewport_h);
+        let decls = dp.parse_declarations();
+        for key in sel.split(',') {
+            let k = key.trim().to_ascii_lowercase();
+            let offset = if k == "from" {
+                0.0
+            } else if k == "to" {
+                1.0
+            } else if let Some(pct) = k.strip_suffix('%') {
+                pct.trim().parse::<f32>().unwrap_or(0.0) / 100.0
+            } else {
+                continue;
+            };
+            steps.push(KeyframeStep {
+                offset: offset.clamp(0.0, 1.0),
+                declarations: decls.clone(),
+            });
+        }
+    }
+    steps
 }

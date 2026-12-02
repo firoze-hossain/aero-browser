@@ -518,3 +518,130 @@ pub fn is_void_tag(tag: &str) -> bool {
             | "wbr"
     )
 }
+
+/// Compact handle into `ArenaDom` (Phase 2.1 single-arena live DOM).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct NodeId(pub u32);
+
+/// Document quirks mode determined from the DOCTYPE token.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum QuirksMode {
+    #[default]
+    NoQuirks,
+    Quirks,
+    LimitedQuirks,
+}
+
+/// DOM element namespace (HTML, SVG, or MathML).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Namespace {
+    #[default]
+    Html,
+    Svg,
+    MathMl,
+}
+
+/// A single slot in `ArenaDom`.
+#[derive(Debug, Clone, PartialEq)]
+pub struct ArenaNode {
+    pub id: NodeId,
+    pub parent: Option<NodeId>,
+    pub children: Vec<NodeId>,
+    pub namespace: Namespace,
+    pub node_type: NodeType,
+}
+
+/// Single-arena DOM storage indexed by `NodeId(u32)` (`no_std + alloc`).
+#[derive(Debug, Clone)]
+pub struct ArenaDom {
+    pub nodes: Vec<ArenaNode>,
+    pub doc_id: NodeId,
+    pub quirks_mode: QuirksMode,
+}
+
+impl Default for ArenaDom {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl ArenaDom {
+    /// Creates a new `ArenaDom` with a root `Document` node at `NodeId(0)`.
+    pub fn new() -> Self {
+        let root = ArenaNode {
+            id: NodeId(0),
+            parent: None,
+            children: Vec::new(),
+            namespace: Namespace::Html,
+            node_type: NodeType::Document,
+        };
+        Self {
+            nodes: vec![root],
+            doc_id: NodeId(0),
+            quirks_mode: QuirksMode::NoQuirks,
+        }
+    }
+
+    /// Allocates a new node in the arena and returns its `NodeId`.
+    pub fn alloc(&mut self, node_type: NodeType, namespace: Namespace) -> NodeId {
+        let id = NodeId(self.nodes.len() as u32);
+        self.nodes.push(ArenaNode {
+            id,
+            parent: None,
+            children: Vec::new(),
+            namespace,
+            node_type,
+        });
+        id
+    }
+
+    /// Appends `child` to `parent`, detaching from any previous parent.
+    pub fn append_child(&mut self, parent: NodeId, child: NodeId) {
+        if let Some(old_parent) = self.nodes.get(child.0 as usize).and_then(|n| n.parent) {
+            if let Some(p_node) = self.nodes.get_mut(old_parent.0 as usize) {
+                p_node.children.retain(|&c| c != child);
+            }
+        }
+        if let Some(c_node) = self.nodes.get_mut(child.0 as usize) {
+            c_node.parent = Some(parent);
+        }
+        if let Some(p_node) = self.nodes.get_mut(parent.0 as usize) {
+            p_node.children.push(child);
+        }
+    }
+
+    /// Returns a reference to the node for `id`.
+    pub fn get(&self, id: NodeId) -> Option<&ArenaNode> {
+        self.nodes.get(id.0 as usize)
+    }
+
+    /// Returns a mutable reference to the node for `id`.
+    pub fn get_mut(&mut self, id: NodeId) -> Option<&mut ArenaNode> {
+        self.nodes.get_mut(id.0 as usize)
+    }
+
+    /// Imports an existing `Node` tree into this arena under `parent`.
+    pub fn import_node_tree(&mut self, node: &Node, parent: NodeId) -> NodeId {
+        let id = self.alloc(node.node_type.clone(), Namespace::Html);
+        self.append_child(parent, id);
+        for child in &node.children {
+            self.import_node_tree(child, id);
+        }
+        id
+    }
+
+    /// Materializes a `Node` view from `id` without HTML string serialization.
+    pub fn to_node_tree(&self, id: NodeId) -> Node {
+        let Some(slot) = self.get(id) else {
+            return Node::new_text("");
+        };
+        let mut children = Vec::with_capacity(slot.children.len());
+        for &cid in &slot.children {
+            children.push(self.to_node_tree(cid));
+        }
+        Node {
+            node_type: slot.node_type.clone(),
+            children,
+        }
+    }
+}

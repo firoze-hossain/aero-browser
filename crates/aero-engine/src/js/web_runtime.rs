@@ -577,6 +577,17 @@ impl JsTabSession {
         self.eval(&script).map(|s| s == "true").unwrap_or(false)
     }
 
+    /// Returns the root document `NodeId` of this session's live `DomArena`.
+    pub fn doc_node_id(&self) -> crate::dom::NodeId {
+        crate::dom::NodeId(self.arena.borrow().doc_id as u32)
+    }
+
+    /// Exports the current live DOM directly as a `dom::Node` tree without HTML string serialization.
+    pub fn export_dom_tree(&self) -> crate::dom::Node {
+        let arena = self.arena.borrow();
+        arena.export_node_tree(arena.doc_id)
+    }
+
     /// Serializes the current live DOM back to HTML.
     pub fn export_html(&self) -> String {
         self.arena.borrow().export_html()

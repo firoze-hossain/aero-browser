@@ -138,20 +138,49 @@ pub fn render_html_to_surface_with_images(
     scroll_y: f32,
     image_resolver: Option<ImageResolver<'_>>,
 ) -> (f32, DisplayList) {
-    // 1. Parse HTML into DOM tree
     let dom_root = HtmlParser::parse(html_src);
+    render_dom_to_surface_with_images(
+        &dom_root,
+        surface,
+        viewport_w,
+        viewport_h,
+        scroll_y,
+        image_resolver,
+    )
+}
 
-    // 2. Load default user-agent stylesheet + extract embedded <style> rules
+/// Renders an already-parsed or live-hydrated `dom::Node` tree onto a 32-bit pixel surface
+/// without an HTML string serialization round-trip.
+pub fn render_dom_to_surface(
+    dom_root: &Node,
+    surface: &mut [u32],
+    viewport_w: usize,
+    viewport_h: usize,
+    scroll_y: f32,
+) -> (f32, DisplayList) {
+    render_dom_to_surface_with_images(dom_root, surface, viewport_w, viewport_h, scroll_y, None)
+}
+
+/// Renders a live `dom::Node` tree onto a 32-bit pixel surface with optional external image resolution.
+pub fn render_dom_to_surface_with_images(
+    dom_root: &Node,
+    surface: &mut [u32],
+    viewport_w: usize,
+    viewport_h: usize,
+    scroll_y: f32,
+    image_resolver: Option<ImageResolver<'_>>,
+) -> (f32, DisplayList) {
+    // 1. Load default user-agent stylesheet + extract embedded <style> rules
     let mut stylesheet = css::default_user_agent_stylesheet();
     extract_embedded_styles_with_viewport(
-        &dom_root,
+        dom_root,
         &mut stylesheet,
         viewport_w as f32,
         viewport_h as f32,
     );
 
-    // 3. Resolve CSS styling cascade to build StyledNode tree
-    let styled_root = build_style_tree(&dom_root, &stylesheet, None);
+    // 2. Resolve CSS styling cascade to build StyledNode tree
+    let styled_root = build_style_tree(dom_root, &stylesheet, None);
 
     // 4. Construct Layout Box tree
     let mut layout_root = build_layout_tree(&styled_root);
@@ -1864,5 +1893,93 @@ mod tests {
                 rect.width
             );
         }
+    }
+
+    #[test]
+    fn test_phase2_arena_dom_html5_and_css4() {
+        // 1. Single-arena NodeId(u32) + parse_to_arena + render_dom_to_surface
+        let html = r#"<!DOCTYPE html>
+        <html>
+        <head><style>
+            @layer base, theme;
+            @layer theme { .card { color: rgb(255 0 0); } }
+            @layer base { .card { color: rgb(0 0 255); } }
+            .card:has(.badge) { background-color: color-mix(in srgb, #ff0000 50%, #0000ff 50%); }
+            @supports (display: grid) { .box { width: 100px; height: 40px; } }
+            @container (min-width: 200px) { .box { color: oklch(0.6 0.2 30); } }
+            @font-face { font-family: "AeroSans"; src: url("aero.woff2"); }
+            @keyframes fade { from { opacity: 0; } to { opacity: 1; } }
+        </style></head>
+        <body>
+            <div class="card"><span class="badge">New</span></div>
+            <div class="box">Box</div>
+            <template><p>Inert</p></template>
+            <svg viewBox="0 0 24 24"><rect width="24" height="24"/></svg>
+        </body></html>"#;
+
+        let arena = html::HtmlParser::parse_to_arena(html);
+        assert_eq!(arena.quirks_mode, dom::QuirksMode::NoQuirks);
+        assert!(arena.nodes.len() > 5);
+        let root_node = arena.to_node_tree(arena.doc_id);
+        let mut surface = vec![0u32; 640 * 360];
+        let (_h, dl) = render_dom_to_surface(&root_node, &mut surface, 640, 360, 0.0);
+        assert!(!dl.items.is_empty());
+
+        // 2. Encoding sniffing (UTF-8 BOM, UTF-16LE BOM, windows-1252)
+        assert_eq!(
+            html::decode_html_bytes(&[0xEF, 0xBB, 0xBF, b'H', b'i'], None),
+            "Hi"
+        );
+        assert_eq!(
+            html::decode_html_bytes(&[0xFF, 0xFE, b'O', 0, b'K', 0], None),
+            "OK"
+        );
+        assert_eq!(
+            html::decode_html_bytes(&[0x80, 0x93], Some("windows-1252")),
+            "€“"
+        );
+
+        // 3. QuirksMode detection & CSS4 cascade (@layer + :has + @font-face + @keyframes)
+        let (_qnode, qm) = html::HtmlParser::parse_with_quirks("<html><body>Hi</body></html>");
+        assert_eq!(qm, dom::QuirksMode::Quirks);
+
+        let mut sheet = css::CssParser::parse_with_viewport(
+            r#"
+            @layer base, theme;
+            @layer theme { .card { color: rgb(255 0 0); } }
+            @layer base { .card { color: rgb(0 0 255); } }
+            .card:has(.badge) { background-color: color-mix(in srgb, #ff0000 50%, #0000ff 50%); }
+            @font-face { font-family: "AeroSans"; src: url("aero.woff2"); }
+            @keyframes fade { from { opacity: 0; } to { opacity: 1; } }
+            "#,
+            640.0,
+            360.0,
+        );
+        assert_eq!(sheet.layer_order, vec!["base", "theme"]);
+        assert_eq!(sheet.font_faces.len(), 1);
+        assert_eq!(sheet.keyframes.len(), 1);
+        let styled = style::build_style_tree(&root_node, &sheet, None);
+        let card = styled
+            .children
+            .iter()
+            .flat_map(|c| c.children.iter())
+            .flat_map(|c| c.children.iter())
+            .find(|n| n.node.element_data().is_some_and(|e| e.has_class("card")))
+            .expect("card styled node");
+        // `theme` layer comes after `base`, so rgb(255, 0, 0) wins
+        assert_eq!(card.color(), css::Color::rgb(255, 0, 0));
+        // `:has(.badge)` matched & `color-mix` blended #ff0000 + #0000ff -> (128, 0, 128)
+        assert_eq!(card.background_color(), Some(css::Color::rgb(128, 0, 128)));
+        // Unlayered rule beats layered rule
+        sheet.extend(css::CssParser::parse(".card { color: rgb(0 255 0); }"));
+        let styled2 = style::build_style_tree(&root_node, &sheet, None);
+        let card2 = styled2
+            .children
+            .iter()
+            .flat_map(|c| c.children.iter())
+            .flat_map(|c| c.children.iter())
+            .find(|n| n.node.element_data().is_some_and(|e| e.has_class("card")))
+            .expect("card2 styled node");
+        assert_eq!(card2.color(), css::Color::rgb(0, 255, 0));
     }
 }

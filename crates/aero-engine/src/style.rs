@@ -625,7 +625,17 @@ fn match_rules_in_tree<'a>(
             }
         }
         if let Some(specificity) = best_spec {
+            let layer_rank = match rule.layer.as_deref() {
+                None => usize::MAX,
+                Some(name) => index
+                    .stylesheet
+                    .layer_order
+                    .iter()
+                    .position(|l| l == name)
+                    .unwrap_or(index.stylesheet.layer_order.len()),
+            };
             matched_rules.push(MatchedRule {
+                layer_rank,
                 specificity,
                 order,
                 rule,
@@ -633,34 +643,51 @@ fn match_rules_in_tree<'a>(
         }
     }
 
-    // Sort by CSS specificity (a, b, c) then source order
+    // Sort normal rules by (layer_rank, specificity, source order) per CSS Cascade 5
     matched_rules.sort_by(|a, b| {
-        a.specificity
-            .cmp(&b.specificity)
+        a.layer_rank
+            .cmp(&b.layer_rank)
+            .then(a.specificity.cmp(&b.specificity))
             .then(a.order.cmp(&b.order))
     });
 
     let mut normal_values: Vec<(String, Value)> = Vec::new();
-    let mut important_values: Vec<(String, Value)> = Vec::new();
+    let mut important_rules: Vec<MatchedRule<'_>> = Vec::new();
 
     for matched in matched_rules {
+        let mut has_important = false;
         for decl in &matched.rule.declarations {
             if decl.important {
-                set_property(&mut important_values, decl.name.clone(), decl.value.clone());
+                has_important = true;
             } else {
                 set_property(&mut normal_values, decl.name.clone(), decl.value.clone());
             }
         }
+        if has_important {
+            important_rules.push(matched);
+        }
     }
 
-    for (k, v) in important_values {
-        set_property(&mut normal_values, k, v);
+    // `!important` reverses layer priority (earlier layers beat later layers & unlayered)
+    important_rules.sort_by(|a, b| {
+        b.layer_rank
+            .cmp(&a.layer_rank)
+            .then(a.specificity.cmp(&b.specificity))
+            .then(a.order.cmp(&b.order))
+    });
+    for matched in important_rules {
+        for decl in &matched.rule.declarations {
+            if decl.important {
+                set_property(&mut normal_values, decl.name.clone(), decl.value.clone());
+            }
+        }
     }
 
     normal_values
 }
 
 struct MatchedRule<'a> {
+    layer_rank: usize,
     specificity: Specificity,
     order: usize,
     rule: &'a Rule,

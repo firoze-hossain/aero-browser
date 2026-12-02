@@ -75,14 +75,20 @@ pub struct Tab {
     pub is_tor: bool,
     #[cfg(feature = "std")]
     pub js_session: Option<SharedJsSession>,
+    pub live_dom: Option<aero_engine::dom::Node>,
+    pub dom_version: u64,
 }
 
 impl Tab {
     pub fn new(id: usize, url: &str, stats: &ShieldStats) -> Self {
         #[cfg(feature = "std")]
         let (title, html, js_session) = Self::load_page_with_session(url, stats, None, None);
+        #[cfg(feature = "std")]
+        let live_dom = js_session.as_ref().map(|s| s.0.borrow().export_dom_tree());
         #[cfg(not(feature = "std"))]
         let (title, html) = Self::load_page(url, stats);
+        #[cfg(not(feature = "std"))]
+        let live_dom = None;
         Tab {
             id,
             title,
@@ -99,6 +105,8 @@ impl Tab {
             is_tor: false,
             #[cfg(feature = "std")]
             js_session,
+            live_dom,
+            dom_version: 0,
         }
     }
 
@@ -136,6 +144,8 @@ impl Tab {
         self.html_source = html;
         self.scroll_y = 0.0;
         self.reader_mode = false;
+        self.live_dom = js_session.as_ref().map(|s| s.0.borrow().export_dom_tree());
+        self.dom_version = self.dom_version.wrapping_add(1);
         self.js_session = js_session;
 
         // Truncate forward history if navigating to new URL
@@ -190,6 +200,8 @@ impl Tab {
             self.html_source = html;
             self.scroll_y = 0.0;
             self.reader_mode = false;
+            self.live_dom = js_session.as_ref().map(|s| s.0.borrow().export_dom_tree());
+            self.dom_version = self.dom_version.wrapping_add(1);
             self.js_session = js_session;
             true
         } else {
@@ -233,6 +245,8 @@ impl Tab {
             self.html_source = html;
             self.scroll_y = 0.0;
             self.reader_mode = false;
+            self.live_dom = js_session.as_ref().map(|s| s.0.borrow().export_dom_tree());
+            self.dom_version = self.dom_version.wrapping_add(1);
             self.js_session = js_session;
             true
         } else {
@@ -262,6 +276,8 @@ impl Tab {
             Self::load_page_with_session(&self.url, stats, cookie_jar, cookies_path);
         self.title = title;
         self.html_source = html;
+        self.live_dom = js_session.as_ref().map(|s| s.0.borrow().export_dom_tree());
+        self.dom_version = self.dom_version.wrapping_add(1);
         self.js_session = js_session;
     }
 
@@ -1010,51 +1026,45 @@ impl Tab {
             }
         };
         let effective_url = Self::extract_base_url(&final_url, &raw_body);
+        let body = Self::inject_external_stylesheets_and_urls(&effective_url, &raw_body);
 
-        let (hydrated_body, js_logs, js_session) =
-            if raw_body.to_ascii_lowercase().contains("<script") {
-                let jar_for_http = cookie_jar.clone();
-                let path_for_http = cookies_path.clone();
-                let http_fn: aero_engine::js::SharedHttpFn =
-                    std::sync::Arc::new(move |m, u, b, h| {
-                        Self::http_request_with_cookies(
-                            m,
-                            u,
-                            b,
-                            h,
-                            jar_for_http.as_ref(),
-                            path_for_http.as_deref(),
-                        )
-                    });
-                let mut session = aero_engine::js::JsTabSession::new_with_cookies(
-                    &effective_url,
-                    &raw_body,
-                    1280,
-                    720,
-                    http_fn,
-                    cookie_jar,
-                );
-                session.tick(350);
-                let out_html = session.export_html();
-                let logs = session.logs();
-                let body = if out_html.trim().is_empty() {
-                    raw_body.clone()
-                } else {
-                    out_html
-                };
-                (body, logs, Some(SharedJsSession::new(session)))
-            } else {
-                (raw_body.clone(), Vec::new(), None)
-            };
+        let (live_title, js_logs, js_session) = if body.to_ascii_lowercase().contains("<script") {
+            let jar_for_http = cookie_jar.clone();
+            let path_for_http = cookies_path.clone();
+            let http_fn: aero_engine::js::SharedHttpFn = std::sync::Arc::new(move |m, u, b, h| {
+                Self::http_request_with_cookies(
+                    m,
+                    u,
+                    b,
+                    h,
+                    jar_for_http.as_ref(),
+                    path_for_http.as_deref(),
+                )
+            });
+            let mut session = aero_engine::js::JsTabSession::new_with_cookies(
+                &effective_url,
+                &body,
+                1280,
+                720,
+                http_fn,
+                cookie_jar,
+            );
+            session.tick(350);
+            let dom_title = session.export_dom_tree().title();
+            let logs = session.logs();
+            (dom_title, logs, Some(SharedJsSession::new(session)))
+        } else {
+            (None, Vec::new(), None)
+        };
 
-        let title = Self::extract_title_from_html(&hydrated_body)
+        let title = live_title
+            .or_else(|| Self::extract_title_from_html(&body))
             .or_else(|| Self::extract_title_from_html(&raw_body))
             .unwrap_or_else(|| {
                 Url::parse(&final_url)
                     .map(|u| u.host)
                     .unwrap_or_else(|| "Aero Web".to_owned())
             });
-        let body = Self::inject_external_stylesheets_and_urls(&effective_url, &hydrated_body);
         Ok((title, body, js_logs, js_session))
     }
 

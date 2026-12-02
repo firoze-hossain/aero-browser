@@ -1201,14 +1201,17 @@ mod tests {
         browser.tab_mgr.active_tab_mut().js_session = Some(crate::tab::SharedJsSession::new(sess));
         assert!(browser.dispatch_active_js_event("playbtn", "click"));
         let _ = browser.tick_animation();
+        let live_text = browser
+            .tab_mgr
+            .active_tab()
+            .live_dom
+            .as_ref()
+            .map(|d| d.text_content())
+            .unwrap_or_default();
         assert!(
-            browser
-                .tab_mgr
-                .active_tab()
-                .html_source
-                .contains("playing:1"),
-            "Expected persistent tab JS session to update DOM on click+tick: {}",
-            browser.tab_mgr.active_tab().html_source
+            live_text.contains("playing:1"),
+            "Expected persistent tab JS session to update live_dom on click+tick: {}",
+            live_text
         );
     }
 

@@ -20,8 +20,12 @@ use aero_engine::css::Color;
 use aero_engine::dom::Node;
 use aero_engine::html::HtmlParser;
 use aero_engine::net::Url;
+#[cfg(not(feature = "std"))]
+use aero_engine::render_dom_to_surface;
 use aero_engine::shields::ShieldEngine;
-use aero_engine::{render_html_to_surface_with_images, DisplayList, HitAction};
+use aero_engine::{
+    render_dom_to_surface_with_images, render_html_to_surface_with_images, DisplayList, HitAction,
+};
 
 use crate::bookmarks::{BookmarkItem, BookmarkManager};
 use crate::chrome::{
@@ -1229,17 +1233,23 @@ impl AeroBrowser {
 
         #[cfg(feature = "std")]
         if let Some(js_sess) = self.tab_mgr.active_tab().js_session.clone() {
-            if let Ok(mut s) = js_sess.0.try_borrow_mut() {
+            let updated_dom = if let Ok(mut s) = js_sess.0.try_borrow_mut() {
                 let prev_mut = s.dom_mutations();
                 s.tick(16);
                 if s.dom_mutations() != prev_mut {
-                    let updated_html = s.export_html();
-                    if !updated_html.trim().is_empty() {
-                        self.tab_mgr.active_tab_mut().html_source = updated_html;
-                        need_html_refresh = true;
-                        changed = true;
-                    }
+                    Some(s.export_dom_tree())
+                } else {
+                    None
                 }
+            } else {
+                None
+            };
+            if let Some(dom) = updated_dom {
+                let tab = self.tab_mgr.active_tab_mut();
+                tab.live_dom = Some(dom);
+                tab.dom_version = tab.dom_version.wrapping_add(1);
+                need_html_refresh = true;
+                changed = true;
             }
             if let Some((mw, mh, margb)) =
                 aero_engine::js::latest_mse_video_frame((self.playback_sec as u64) * 1000)
@@ -1282,18 +1292,25 @@ impl AeroBrowser {
         let Some(js_sess) = self.tab_mgr.active_tab().js_session.clone() else {
             return false;
         };
-        let Ok(mut s) = js_sess.0.try_borrow_mut() else {
-            return false;
+        let (handled, updated_dom) = {
+            let Ok(mut s) = js_sess.0.try_borrow_mut() else {
+                return false;
+            };
+            let prev_mut = s.dom_mutations();
+            let handled = s.dispatch_event(element_id, event_type);
+            s.tick(16);
+            let dom = if s.dom_mutations() != prev_mut {
+                Some(s.export_dom_tree())
+            } else {
+                None
+            };
+            (handled, dom)
         };
-        let prev_mut = s.dom_mutations();
-        let handled = s.dispatch_event(element_id, event_type);
-        s.tick(16);
-        if s.dom_mutations() != prev_mut {
-            let updated_html = s.export_html();
-            if !updated_html.trim().is_empty() {
-                self.tab_mgr.active_tab_mut().html_source = updated_html;
-                self.refresh_current_page();
-            }
+        if let Some(dom) = updated_dom {
+            let tab = self.tab_mgr.active_tab_mut();
+            tab.live_dom = Some(dom);
+            tab.dom_version = tab.dom_version.wrapping_add(1);
+            self.refresh_current_page();
         }
         handled
     }
@@ -4165,7 +4182,10 @@ impl AeroBrowser {
                         let active_tab = self.tab_mgr.active_tab();
                         (
                             active_tab.url.clone(),
-                            active_tab.html_source.len(),
+                            active_tab
+                                .html_source
+                                .len()
+                                .wrapping_add(active_tab.dom_version as usize),
                             active_tab.scroll_y,
                             active_tab.reader_mode,
                         )
@@ -4191,22 +4211,43 @@ impl AeroBrowser {
                     } else {
                         let active_tab = self.tab_mgr.active_tab();
                         #[cfg(feature = "std")]
-                        let (ch, dl) = render_html_to_surface_with_images(
-                            &active_tab.html_source,
-                            vp_slice,
-                            width,
-                            geo.vp_h,
-                            active_tab.scroll_y,
-                            Some(&|src: &str| Tab::resolve_cached_image(src)),
-                        );
+                        let (ch, dl) = if let Some(ref dom) = active_tab.live_dom {
+                            render_dom_to_surface_with_images(
+                                dom,
+                                vp_slice,
+                                width,
+                                geo.vp_h,
+                                active_tab.scroll_y,
+                                Some(&|src: &str| Tab::resolve_cached_image(src)),
+                            )
+                        } else {
+                            render_html_to_surface_with_images(
+                                &active_tab.html_source,
+                                vp_slice,
+                                width,
+                                geo.vp_h,
+                                active_tab.scroll_y,
+                                Some(&|src: &str| Tab::resolve_cached_image(src)),
+                            )
+                        };
                         #[cfg(not(feature = "std"))]
-                        let (ch, dl) = render_html_to_surface(
-                            &active_tab.html_source,
-                            vp_slice,
-                            width,
-                            geo.vp_h,
-                            active_tab.scroll_y,
-                        );
+                        let (ch, dl) = if let Some(ref dom) = active_tab.live_dom {
+                            render_dom_to_surface(
+                                dom,
+                                vp_slice,
+                                width,
+                                geo.vp_h,
+                                active_tab.scroll_y,
+                            )
+                        } else {
+                            render_html_to_surface(
+                                &active_tab.html_source,
+                                vp_slice,
+                                width,
+                                geo.vp_h,
+                                active_tab.scroll_y,
+                            )
+                        };
                         self.cached_display_list = Some(dl);
                         self.cached_vp_pixels = Some((
                             width,
@@ -4239,22 +4280,43 @@ impl AeroBrowser {
                 let mut vp_buffer = vec![0; geo.vp_w * geo.vp_h];
                 let active_tab = self.tab_mgr.active_tab();
                 #[cfg(feature = "std")]
-                let (content_height, dl) = render_html_to_surface_with_images(
-                    &active_tab.html_source,
-                    &mut vp_buffer,
-                    geo.vp_w,
-                    geo.vp_h,
-                    active_tab.scroll_y,
-                    Some(&|src: &str| Tab::resolve_cached_image(src)),
-                );
+                let (content_height, dl) = if let Some(ref dom) = active_tab.live_dom {
+                    render_dom_to_surface_with_images(
+                        dom,
+                        &mut vp_buffer,
+                        geo.vp_w,
+                        geo.vp_h,
+                        active_tab.scroll_y,
+                        Some(&|src: &str| Tab::resolve_cached_image(src)),
+                    )
+                } else {
+                    render_html_to_surface_with_images(
+                        &active_tab.html_source,
+                        &mut vp_buffer,
+                        geo.vp_w,
+                        geo.vp_h,
+                        active_tab.scroll_y,
+                        Some(&|src: &str| Tab::resolve_cached_image(src)),
+                    )
+                };
                 #[cfg(not(feature = "std"))]
-                let (content_height, dl) = render_html_to_surface(
-                    &active_tab.html_source,
-                    &mut vp_buffer,
-                    geo.vp_w,
-                    geo.vp_h,
-                    active_tab.scroll_y,
-                );
+                let (content_height, dl) = if let Some(ref dom) = active_tab.live_dom {
+                    render_dom_to_surface(
+                        dom,
+                        &mut vp_buffer,
+                        geo.vp_w,
+                        geo.vp_h,
+                        active_tab.scroll_y,
+                    )
+                } else {
+                    render_html_to_surface(
+                        &active_tab.html_source,
+                        &mut vp_buffer,
+                        geo.vp_w,
+                        geo.vp_h,
+                        active_tab.scroll_y,
+                    )
+                };
                 self.cached_display_list = Some(dl);
                 let scroll_y_val = active_tab.scroll_y;
                 let cur_u = active_tab.url.clone();
