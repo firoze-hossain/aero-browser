@@ -1,6 +1,7 @@
 [workspace]
 members = [
     "crates/aero-engine",
+    "crates/aero-gfx",
     "crates/aero-ui",
     "crates/aero-app",
 ]

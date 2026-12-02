@@ -67,6 +67,16 @@ pub enum DisplayItem {
         top_color: Color,
         bottom_color: Color,
     },
+    /// Soft Gaussian box-shadow (`aero-gfx`).
+    BoxShadow {
+        rect: Rect,
+        dx: f32,
+        dy: f32,
+        blur: f32,
+        spread: f32,
+        radius: f32,
+        color: Color,
+    },
     /// Image / Video / Canvas surface blit.
     Image {
         rect: Rect,
@@ -139,6 +149,7 @@ impl DisplayList {
                 | DisplayItem::RoundedRect { rect, .. }
                 | DisplayItem::Border { rect, .. }
                 | DisplayItem::LinearGradient { rect, .. }
+                | DisplayItem::BoxShadow { rect, .. }
                 | DisplayItem::Image { rect, .. } => {
                     let sy = rect.y - scroll_y;
                     sy + rect.height >= 0.0 && sy <= sh_f
@@ -181,6 +192,31 @@ impl DisplayList {
                     } else {
                         img.blit_scaled(surface, surface_w, surface_h, rx, ry, rw, rh);
                     }
+                }
+                DisplayItem::BoxShadow {
+                    rect,
+                    dx,
+                    dy,
+                    blur,
+                    spread,
+                    radius,
+                    color,
+                } => {
+                    aero_gfx::render_box_shadow(
+                        surface,
+                        surface_w,
+                        surface_h,
+                        rect.x,
+                        rect.y - scroll_y,
+                        rect.width,
+                        rect.height,
+                        *dx,
+                        *dy,
+                        *blur,
+                        *spread,
+                        *radius,
+                        aero_gfx::Rgba8::new(color.r, color.g, color.b, color.a),
+                    );
                 }
                 DisplayItem::SolidColor { rect, color } => {
                     let rx = round_i32(rect.x);
@@ -531,6 +567,35 @@ fn render_background(
             .value("border-radius")
             .map(|v| v.to_px())
             .unwrap_or(0.0);
+
+        if let Some(Value::Keyword(bs)) = styled.value("box-shadow") {
+            let bs_trim = bs.trim();
+            if !bs_trim.is_empty() && !bs_trim.eq_ignore_ascii_case("none") {
+                let mut nums = Vec::new();
+                for tok in bs_trim.split_whitespace() {
+                    if let Some(px_s) = tok.strip_suffix("px") {
+                        if let Ok(v) = px_s.parse::<f32>() {
+                            nums.push(v);
+                        }
+                    } else if tok == "0" {
+                        nums.push(0.0);
+                    }
+                }
+                let dx = nums.first().copied().unwrap_or(0.0);
+                let dy = nums.get(1).copied().unwrap_or(4.0);
+                let blur = nums.get(2).copied().unwrap_or(8.0);
+                let spread = nums.get(3).copied().unwrap_or(0.0);
+                list.push(DisplayItem::BoxShadow {
+                    rect: border_box,
+                    dx,
+                    dy,
+                    blur,
+                    spread,
+                    radius: base_radius,
+                    color: Color::rgba(0, 0, 0, 72),
+                });
+            }
+        }
 
         let tl = styled
             .value("border-top-left-radius")
