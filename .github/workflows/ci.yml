@@ -53,10 +53,9 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - uses: EmbarkStudios/cargo-deny-action@v2
-        with:
-          command: check
-          arguments: licenses sources
+      - uses: taiki-e/install-action@cargo-deny
+      - name: Check licenses and sources
+        run: cargo deny check licenses sources
       - uses: rustsec/audit-check@v2
         with:
           token: ${{ secrets.GITHUB_TOKEN }}
