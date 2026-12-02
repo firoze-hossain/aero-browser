@@ -49,6 +49,7 @@ struct Mp4FragmentDemuxer {
     nal_len_size: usize,
     avcc_extradata_annexb: Option<Vec<u8>>,
     sent_extradata: bool,
+    init_segment_bytes: Option<Vec<u8>>,
 }
 
 impl Mp4FragmentDemuxer {
@@ -58,6 +59,7 @@ impl Mp4FragmentDemuxer {
             nal_len_size: 4,
             avcc_extradata_annexb: None,
             sent_extradata: false,
+            init_segment_bytes: None,
         }
     }
 
@@ -130,7 +132,8 @@ impl Mp4FragmentDemuxer {
         });
     }
 
-    /// Extracts `(pts_ms, raw_or_annexb_sample_bytes)` from a `moof` + `mdat` segment.
+    /// Extracts `(pts_ms, raw_or_annexb_sample_bytes)` from a `moof` + `mdat` segment,
+    /// applying `trun` `0x0800` composition-time offsets (`cts`) for B-frame PTS accuracy.
     fn extract_samples(
         &mut self,
         segment: &[u8],
@@ -138,10 +141,12 @@ impl Mp4FragmentDemuxer {
     ) -> Vec<(u64, Vec<u8>)> {
         let mut out = Vec::new();
         let mut last_moof_off: Option<usize> = None;
-        let mut pending_runs: Vec<(u64, Vec<(u32, u32)>, Option<i32>)> = Vec::new();
+        let mut pending_runs: Vec<(u64, Vec<(u32, u32, i32)>, Option<i32>)> = Vec::new();
+        let mut has_moov = false;
 
         Self::parse_boxes(segment, |ty, box_off, body| {
             if ty == b"moov" {
+                has_moov = true;
                 self.scan_moov(body);
             } else if ty == b"moof" {
                 last_moof_off = Some(box_off);
@@ -198,6 +203,7 @@ impl Mp4FragmentDemuxer {
                             }
                             b"trun" => {
                                 if tbody.len() >= 8 {
+                                    let ver = tbody[0];
                                     let flags =
                                         u32::from_be_bytes([0, tbody[1], tbody[2], tbody[3]]);
                                     let count = u32::from_be_bytes([
@@ -249,10 +255,23 @@ impl Mp4FragmentDemuxer {
                                         if flags & 0x0400 != 0 {
                                             p += 4;
                                         }
-                                        if flags & 0x0800 != 0 {
+                                        let cts = if flags & 0x0800 != 0 && p + 4 <= tbody.len() {
+                                            let raw_bytes = [
+                                                tbody[p],
+                                                tbody[p + 1],
+                                                tbody[p + 2],
+                                                tbody[p + 3],
+                                            ];
                                             p += 4;
-                                        }
-                                        samples.push((dur, sz));
+                                            if ver == 1 {
+                                                i32::from_be_bytes(raw_bytes)
+                                            } else {
+                                                u32::from_be_bytes(raw_bytes) as i32
+                                            }
+                                        } else {
+                                            0
+                                        };
+                                        samples.push((dur, sz, cts));
                                     }
                                     pending_runs.push((base_decode, samples, data_offset));
                                 }
@@ -274,11 +293,12 @@ impl Mp4FragmentDemuxer {
                         _ => mdat_payload_start,
                     };
                     let mut dts = *base_dts;
-                    for &(dur, sz) in samples {
+                    for &(dur, sz, cts) in samples {
                         let ssz = sz as usize;
                         if ssz > 0 && cursor + ssz <= segment.len() {
                             let raw = &segment[cursor..cursor + ssz];
-                            let pts_ms = (dts * 1000) / ts;
+                            let pts = (dts as i64 + cts as i64).max(0) as u64;
+                            let pts_ms = (pts * 1000) / ts;
                             let sample_bytes = if convert_avcc_to_annexb {
                                 avcc_sample_to_annexb(raw, self.nal_len_size)
                             } else {
@@ -295,6 +315,9 @@ impl Mp4FragmentDemuxer {
                 pending_runs.clear();
             }
         });
+        if has_moov && self.init_segment_bytes.is_none() {
+            self.init_segment_bytes = Some(segment.to_vec());
+        }
         out
     }
 }
@@ -493,14 +516,47 @@ impl MseMediaPipeline {
             || self.mime_type.to_ascii_lowercase().contains("mp4")
         {
             if self.audio_codec != AudioCodecKind::Unknown {
-                if let Some(dec) = decode_audio_to_pcm_s16le(bytes, Some("mp4")) {
-                    let pcm = resample_to_48khz_stereo_s16le(&dec);
-                    if !pcm.is_empty() {
+                let samples = self.mp4_demux.extract_samples(bytes, false);
+                if self.audio_codec == AudioCodecKind::Opus && !samples.is_empty() {
+                    let mut decoded_pcm = Vec::new();
+                    if let Some(dec) = self.opus.as_mut() {
+                        for (pts_ms, pkt) in samples {
+                            if let Some(pcm) = dec.decode_packet_s16le(&pkt) {
+                                decoded_pcm.push((pts_ms, pcm));
+                            }
+                        }
+                    }
+                    for (pts_ms, pcm) in decoded_pcm {
                         if let Some(sink) = self.audio_sink.as_ref() {
                             let _ = sink.write_s16le(&pcm);
                         }
-                        self.push_audio_pcm(0, pcm);
+                        self.push_audio_pcm(pts_ms, pcm);
                         a_count += 1;
+                    }
+                } else {
+                    let first_pts = samples.first().map(|(p, _)| *p).unwrap_or(0);
+                    let mut combined;
+                    let audio_input = if let Some(ref init) = self.mp4_demux.init_segment_bytes {
+                        if !samples.is_empty() {
+                            combined = Vec::with_capacity(init.len() + bytes.len());
+                            combined.extend_from_slice(init);
+                            combined.extend_from_slice(bytes);
+                            combined.as_slice()
+                        } else {
+                            bytes
+                        }
+                    } else {
+                        bytes
+                    };
+                    if let Some(dec) = decode_audio_to_pcm_s16le(audio_input, Some("mp4")) {
+                        let pcm = resample_to_48khz_stereo_s16le(&dec);
+                        if !pcm.is_empty() {
+                            if let Some(sink) = self.audio_sink.as_ref() {
+                                let _ = sink.write_s16le(&pcm);
+                            }
+                            self.push_audio_pcm(first_pts, pcm);
+                            a_count += 1;
+                        }
                     }
                 }
             }
@@ -553,12 +609,25 @@ impl MseMediaPipeline {
         (v_count, a_count)
     }
 
+    /// Exposes extracted `(pts_ms, sample_bytes)` from a fragmented MP4 segment.
+    pub fn extract_mp4_samples(
+        &mut self,
+        segment: &[u8],
+        convert_avcc_to_annexb: bool,
+    ) -> Vec<(u64, Vec<u8>)> {
+        self.mp4_demux.extract_samples(segment, convert_avcc_to_annexb)
+    }
+
     fn push_video_frame(&mut self, pts_ms: u64, frame: DecodedVideoFrame) {
-        // Bounded buffer (max 120 frames) to prevent unbounded memory growth.
+        // Bounded buffer (max 120 frames) to prevent unbounded memory growth,
+        // inserted in presentation-timestamp (`pts_ms`) order for B-frame reordering.
         if self.buffered_video_frames.len() >= 120 {
             self.buffered_video_frames.remove(0);
         }
-        self.buffered_video_frames.push((pts_ms, frame));
+        let pos = self
+            .buffered_video_frames
+            .partition_point(|(p, _)| *p <= pts_ms);
+        self.buffered_video_frames.insert(pos, (pts_ms, frame));
     }
 
     fn push_audio_pcm(&mut self, pts_ms: u64, pcm: Vec<u8>) {

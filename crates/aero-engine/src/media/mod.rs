@@ -17,6 +17,8 @@ pub mod streaming;
 #[cfg(feature = "std")]
 pub mod video_codecs;
 #[cfg(feature = "std")]
+pub mod webaudio_mixer;
+#[cfg(feature = "std")]
 pub mod webm_decode;
 
 #[cfg(feature = "std")]
@@ -38,5 +40,9 @@ pub use streaming::{
 pub use mse_pipeline::{mix_webaudio_to_s16le, AudioCodecKind, MseMediaPipeline, VideoCodecKind};
 #[cfg(feature = "std")]
 pub use video_codecs::{DecodedVideoFrame, H264Decoder, PureAv1Decoder};
+#[cfg(feature = "std")]
+pub use webaudio_mixer::{
+    AnalyserState, BiquadFilterState, BiquadFilterType, ScheduledVoice, WebAudioMixer,
+};
 #[cfg(feature = "std")]
 pub use webm_decode::{PureOpusDecoder, PureVp9Decoder, WebmFrame, WebmStreamDemuxer};

@@ -1366,4 +1366,126 @@ mod tests {
         let _ = styled;
         assert!(hyd.contains("<slot name=\"hdr\"><span slot=\"hdr\" id=\"proj\">Projected</span></slot>"), "Slot projection missing: {}", hyd);
     }
+
+    #[cfg(feature = "std")]
+    #[test]
+    fn test_fmp4_cts_pts_reordering_and_webaudio_mixer_dsp() {
+        // 1. Verify fMP4 trun 0x0800 (CTS) B-frame PTS extraction + sorted reordering
+        fn mk_box(ty: &[u8; 4], payload: &[u8]) -> Vec<u8> {
+            let len = (8 + payload.len()) as u32;
+            let mut b = Vec::with_capacity(len as usize);
+            b.extend_from_slice(&len.to_be_bytes());
+            b.extend_from_slice(ty);
+            b.extend_from_slice(payload);
+            b
+        }
+        let s1 = [0x01u8, 0x02, 0x03, 0x04];
+        let s2 = [0x05u8, 0x06, 0x07, 0x08];
+        let mut mdat_p = Vec::new();
+        mdat_p.extend_from_slice(&s1);
+        mdat_p.extend_from_slice(&s2);
+
+        let mut tfhd_p = vec![0u8; 4];
+        tfhd_p.extend_from_slice(&1u32.to_be_bytes());
+        let tfhd = mk_box(b"tfhd", &tfhd_p);
+        let mut tfdt_p = vec![0u8; 4];
+        tfdt_p.extend_from_slice(&0u32.to_be_bytes());
+        let tfdt = mk_box(b"tfdt", &tfdt_p);
+        // trun v1: sample_duration (0x0100) + sample_size (0x0200) + sample_cts (0x0800)
+        let mut trun_p = vec![1, 0, 0x0B, 0x00];
+        trun_p.extend_from_slice(&2u32.to_be_bytes());
+        // Sample 0: dur=3000 (33ms at 90kHz), size=4, cts=+6000 -> pts = 6000 (66ms)
+        trun_p.extend_from_slice(&3000u32.to_be_bytes());
+        trun_p.extend_from_slice(&(s1.len() as u32).to_be_bytes());
+        trun_p.extend_from_slice(&6000i32.to_be_bytes());
+        // Sample 1: dur=3000, dts=3000, size=4, cts=-3000 -> pts = 0 (0ms)
+        trun_p.extend_from_slice(&3000u32.to_be_bytes());
+        trun_p.extend_from_slice(&(s2.len() as u32).to_be_bytes());
+        trun_p.extend_from_slice(&(-3000i32).to_be_bytes());
+        let trun = mk_box(b"trun", &trun_p);
+        let mut traf_p = Vec::new();
+        traf_p.extend_from_slice(&tfhd);
+        traf_p.extend_from_slice(&tfdt);
+        traf_p.extend_from_slice(&trun);
+        let moof = mk_box(b"moof", &mk_box(b"traf", &traf_p));
+        let mdat = mk_box(b"mdat", &mdat_p);
+        let mut fmp4 = Vec::new();
+        fmp4.extend_from_slice(&moof);
+        fmp4.extend_from_slice(&mdat);
+
+        let mut pipe = crate::media::MseMediaPipeline::new("video/mp4; codecs=\"av01.0.04M.08\"", false);
+        let samples = pipe.extract_mp4_samples(&fmp4, false);
+        assert_eq!(samples.len(), 2);
+        assert_eq!(samples[0].0, 66);
+        assert_eq!(samples[1].0, 0);
+
+        // 2. Verify continuous WebAudioMixer + BiquadFilterState + AnalyserState + loop/offset
+        let mixer = crate::media::WebAudioMixer::start(false);
+        let mut tone = Vec::with_capacity(480);
+        for i in 0..480 {
+            tone.push((2.0 * std::f32::consts::PI * 1000.0 * (i as f32) / 48_000.0).sin() * 0.5);
+        }
+        mixer.schedule_voice(crate::media::ScheduledVoice {
+            id: 0,
+            ch0: tone.clone(),
+            ch1: tone,
+            start_frame: 0,
+            end_frame: None,
+            cursor: 0.0,
+            rate: 1.0,
+            loop_enabled: true,
+            loop_start: 0,
+            loop_end: 480,
+            gain: 0.8,
+            filter: Some(crate::media::BiquadFilterState::new(
+                crate::media::BiquadFilterType::Lowpass,
+                2000.0,
+                0.707,
+                0.0,
+            )),
+            stopped: false,
+        });
+        let pcm_blk = mixer.render_block_for_test(480);
+        assert_eq!(pcm_blk.len(), 480 * 4);
+        assert!(pcm_blk.iter().any(|&b| b != 0), "Mixed WebAudio PCM should be non-silent");
+        let td = mixer.analyser_byte_time_domain();
+        assert_eq!(td.len(), 256);
+        let fd = mixer.analyser_float_frequency();
+        assert_eq!(fd.len(), 128);
+        assert!(fd.iter().any(|&db| db > -60.0), "Expected audible frequency bin in AnalyserNode");
+
+        // 3. Verify JS AudioContext.createBiquadFilter() + createAnalyser() + loop/offset
+        let html = r#"<html><body><div id="wa"></div><script>
+            const ac = new AudioContext();
+            const buf = ac.createBuffer(2, 480, 48000);
+            buf.getChannelData(0)[0] = 0.5;
+            const src = ac.createBufferSource();
+            src.buffer = buf;
+            src.loop = true;
+            const filt = ac.createBiquadFilter();
+            filt.type = 'lowpass';
+            filt.frequency.setValueAtTime(1200);
+            const an = ac.createAnalyser();
+            src.connect(filt);
+            filt.connect(an);
+            an.connect(ac.destination);
+            src.start(0, 0, 0.01);
+            const td = new Uint8Array(an.frequencyBinCount * 2);
+            an.getByteTimeDomainData(td);
+            const fd = new Float32Array(an.frequencyBinCount);
+            an.getFloatFrequencyData(fd);
+            src.stop();
+            document.getElementById('wa').textContent = [
+                filt.type,
+                an.frequencyBinCount,
+                td.length,
+                fd.length,
+                src._voiceId > 0
+            ].join('|');
+        </script></body></html>"#;
+        let mock_http: crate::js::SharedHttpFn = std::sync::Arc::new(|_, _, _, _| None);
+        let (hyd, logs) = crate::js::hydrate_html_with_js("https://www.youtube.com/", html, 800, 600, mock_http);
+        assert!(logs.is_empty(), "Unexpected JS logs: {:?}", logs);
+        assert!(hyd.contains("lowpass|128|256|128|true"), "WebAudio DSP mismatch: {}", hyd);
+    }
 }

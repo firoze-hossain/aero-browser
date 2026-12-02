@@ -1528,6 +1528,196 @@ fn install_browser_globals(
     });
     let _ = global.set(js_string!("__aeroWebAudioMixAndPlay"), webaudio_mix_fn.to_js_function(context.realm()), false, context);
 
+    // Continuous Web Audio Mixer Thread registry (AudioContext -> WebAudioMixer)
+    static WEBAUDIO_MIXERS: std::sync::OnceLock<
+        std::sync::Mutex<std::collections::HashMap<u64, crate::media::WebAudioMixer>>,
+    > = std::sync::OnceLock::new();
+    static WEBAUDIO_NEXT_ID: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
+
+    let wa_create_fn = NativeFunction::from_fn_ptr(|_, _, _| {
+        let id = WEBAUDIO_NEXT_ID.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        let mixer = crate::media::WebAudioMixer::start(true);
+        let map = WEBAUDIO_MIXERS.get_or_init(|| std::sync::Mutex::new(std::collections::HashMap::new()));
+        if let Ok(mut g) = map.lock() {
+            if g.len() > 16 {
+                g.clear();
+            }
+            g.insert(id, mixer);
+        }
+        Ok(JsValue::from(id as f64))
+    });
+    let _ = global.set(js_string!("__aeroWebAudioCreateContext"), wa_create_fn.to_js_function(context.realm()), false, context);
+
+    fn read_f32_js(arg: Option<&JsValue>, c: &mut Context) -> Vec<f32> {
+        let Some(obj) = arg.and_then(|v| v.as_object()) else {
+            return Vec::new();
+        };
+        let len = obj
+            .get(js_string!("length"), c)
+            .ok()
+            .and_then(|v| v.to_number(c).ok())
+            .map(|n| n as usize)
+            .unwrap_or(0)
+            .min(48_000 * 30);
+        let mut out = Vec::with_capacity(len);
+        for i in 0..len {
+            let s = obj
+                .get(i as u32, c)
+                .ok()
+                .and_then(|v| v.to_number(c).ok())
+                .unwrap_or(0.0) as f32;
+            out.push(s);
+        }
+        out
+    }
+
+    let wa_sched_fn = NativeFunction::from_fn_ptr(|_, args, ctx| {
+        let ctx_id = args.first().and_then(|v| v.to_number(ctx).ok()).unwrap_or(0.0) as u64;
+        let ch0 = read_f32_js(args.get(1), ctx);
+        let mut ch1 = read_f32_js(args.get(2), ctx);
+        if ch1.is_empty() {
+            ch1 = ch0.clone();
+        }
+        let mut when_sec = 0.0f64;
+        let mut offset_sec = 0.0f64;
+        let mut duration_sec: Option<f64> = None;
+        let mut rate = 1.0f64;
+        let mut loop_enabled = false;
+        let mut loop_start_sec = 0.0f64;
+        let mut loop_end_sec = 0.0f64;
+        let mut gain = 1.0f32;
+        let mut filter_opt = None;
+
+        if let Some(opts) = args.get(3).and_then(|v| v.as_object()) {
+            let get_num = |k: &str, c: &mut Context| -> Option<f64> {
+                opts.get(js_string!(k), c).ok().and_then(|v| v.to_number(c).ok()).filter(|n| n.is_finite())
+            };
+            when_sec = get_num("when", ctx).unwrap_or(0.0).max(0.0);
+            offset_sec = get_num("offset", ctx).unwrap_or(0.0).max(0.0);
+            duration_sec = get_num("duration", ctx).filter(|&d| d > 0.0);
+            rate = get_num("rate", ctx).unwrap_or(1.0).clamp(0.05, 8.0);
+            loop_enabled = opts.get(js_string!("loop"), ctx).ok().map(|v| v.to_boolean()).unwrap_or(false);
+            loop_start_sec = get_num("loopStart", ctx).unwrap_or(0.0).max(0.0);
+            loop_end_sec = get_num("loopEnd", ctx).unwrap_or(0.0).max(0.0);
+            gain = get_num("gain", ctx).unwrap_or(1.0) as f32;
+            if let Ok(ft_val) = opts.get(js_string!("filterType"), ctx) {
+                if !ft_val.is_undefined() && !ft_val.is_null() {
+                    let ft_str = ft_val.to_string(ctx).map(|s| s.to_std_string_escaped()).unwrap_or_default();
+                    let ff = get_num("filterFreq", ctx).unwrap_or(1000.0) as f32;
+                    let fq = get_num("filterQ", ctx).unwrap_or(1.0) as f32;
+                    let fg = get_num("filterGain", ctx).unwrap_or(0.0) as f32;
+                    filter_opt = Some(crate::media::BiquadFilterState::new(
+                        crate::media::BiquadFilterType::from_str(&ft_str),
+                        ff,
+                        fq,
+                        fg,
+                    ));
+                }
+            }
+        }
+
+        let mut voice_id = 0u64;
+        if let Some(map) = WEBAUDIO_MIXERS.get() {
+            if let Ok(g) = map.lock() {
+                if let Some(mixer) = g.get(&ctx_id) {
+                    let sr = crate::media::webaudio_mixer::SAMPLE_RATE as f64;
+                    let cur_sec = mixer.current_time_sec();
+                    let start_frame = ((when_sec.max(cur_sec)) * sr) as u64;
+                    let end_frame = duration_sec.map(|d| start_frame + (d * sr) as u64);
+                    let voice = crate::media::ScheduledVoice {
+                        id: 0,
+                        ch0,
+                        ch1,
+                        start_frame,
+                        end_frame,
+                        cursor: offset_sec * sr,
+                        rate,
+                        loop_enabled,
+                        loop_start: (loop_start_sec * sr) as usize,
+                        loop_end: (loop_end_sec * sr) as usize,
+                        gain,
+                        filter: filter_opt,
+                        stopped: false,
+                    };
+                    voice_id = mixer.schedule_voice(voice);
+                }
+            }
+        }
+        Ok(JsValue::from(voice_id as f64))
+    });
+    let _ = global.set(js_string!("__aeroWebAudioScheduleSource"), wa_sched_fn.to_js_function(context.realm()), false, context);
+
+    let wa_stop_fn = NativeFunction::from_fn_ptr(|_, args, ctx| {
+        let ctx_id = args.first().and_then(|v| v.to_number(ctx).ok()).unwrap_or(0.0) as u64;
+        let voice_id = args.get(1).and_then(|v| v.to_number(ctx).ok()).unwrap_or(0.0) as u64;
+        if let Some(map) = WEBAUDIO_MIXERS.get() {
+            if let Ok(g) = map.lock() {
+                if let Some(mixer) = g.get(&ctx_id) {
+                    mixer.stop_voice(voice_id);
+                }
+            }
+        }
+        Ok(JsValue::undefined())
+    });
+    let _ = global.set(js_string!("__aeroWebAudioStopSource"), wa_stop_fn.to_js_function(context.realm()), false, context);
+
+    let wa_pause_fn = NativeFunction::from_fn_ptr(|_, args, ctx| {
+        let ctx_id = args.first().and_then(|v| v.to_number(ctx).ok()).unwrap_or(0.0) as u64;
+        let paused = args.get(1).map(|v| v.to_boolean()).unwrap_or(false);
+        if let Some(map) = WEBAUDIO_MIXERS.get() {
+            if let Ok(g) = map.lock() {
+                if let Some(mixer) = g.get(&ctx_id) {
+                    mixer.set_paused(paused);
+                }
+            }
+        }
+        Ok(JsValue::undefined())
+    });
+    let _ = global.set(js_string!("__aeroWebAudioSetPaused"), wa_pause_fn.to_js_function(context.realm()), false, context);
+
+    let wa_close_fn = NativeFunction::from_fn_ptr(|_, args, ctx| {
+        let ctx_id = args.first().and_then(|v| v.to_number(ctx).ok()).unwrap_or(0.0) as u64;
+        if let Some(map) = WEBAUDIO_MIXERS.get() {
+            if let Ok(mut g) = map.lock() {
+                g.remove(&ctx_id);
+            }
+        }
+        Ok(JsValue::undefined())
+    });
+    let _ = global.set(js_string!("__aeroWebAudioCloseContext"), wa_close_fn.to_js_function(context.realm()), false, context);
+
+    let wa_analyser_time_fn = NativeFunction::from_fn_ptr(|_, args, ctx| {
+        let ctx_id = args.first().and_then(|v| v.to_number(ctx).ok()).unwrap_or(0.0) as u64;
+        let arr = boa_engine::object::builtins::JsArray::new(ctx)?;
+        if let Some(map) = WEBAUDIO_MIXERS.get() {
+            if let Ok(g) = map.lock() {
+                if let Some(mixer) = g.get(&ctx_id) {
+                    for b in mixer.analyser_byte_time_domain() {
+                        let _ = arr.push(JsValue::from(b as i32), ctx);
+                    }
+                }
+            }
+        }
+        Ok(arr.into())
+    });
+    let _ = global.set(js_string!("__aeroWebAudioAnalyserTime"), wa_analyser_time_fn.to_js_function(context.realm()), false, context);
+
+    let wa_analyser_freq_fn = NativeFunction::from_fn_ptr(|_, args, ctx| {
+        let ctx_id = args.first().and_then(|v| v.to_number(ctx).ok()).unwrap_or(0.0) as u64;
+        let arr = boa_engine::object::builtins::JsArray::new(ctx)?;
+        if let Some(map) = WEBAUDIO_MIXERS.get() {
+            if let Ok(g) = map.lock() {
+                if let Some(mixer) = g.get(&ctx_id) {
+                    for db in mixer.analyser_float_frequency() {
+                        let _ = arr.push(JsValue::from(db as f64), ctx);
+                    }
+                }
+            }
+        }
+        Ok(arr.into())
+    });
+    let _ = global.set(js_string!("__aeroWebAudioAnalyserFreq"), wa_analyser_freq_fn.to_js_function(context.realm()), false, context);
+
     // Native WebCrypto bindings (SHA-1 / SHA-256 / SHA-384 / SHA-512 / HMAC-SHA256)
     fn read_u8_vec(arg: Option<&JsValue>, c: &mut Context) -> Vec<u8> {
         let Some(obj) = arg.and_then(|v| v.as_object()) else {
@@ -3083,6 +3273,49 @@ fn install_browser_globals(
             class GainNode extends AudioNode {{
                 constructor(ctx) {{ super(ctx); this.gain = new AudioParam(1.0); }}
             }}
+            class BiquadFilterNode extends AudioNode {{
+                constructor(ctx) {{
+                    super(ctx);
+                    this.type = 'lowpass';
+                    this.frequency = new AudioParam(350);
+                    this.Q = new AudioParam(1.0);
+                    this.gain = new AudioParam(0.0);
+                    this.detune = new AudioParam(0.0);
+                }}
+            }}
+            class AnalyserNode extends AudioNode {{
+                constructor(ctx) {{
+                    super(ctx);
+                    this.fftSize = 256;
+                    this.minDecibels = -100;
+                    this.maxDecibels = -30;
+                    this.smoothingTimeConstant = 0.8;
+                }}
+                get frequencyBinCount() {{ return (this.fftSize | 0) >> 1; }}
+                getByteTimeDomainData(arr) {{
+                    const src = g.__aeroWebAudioAnalyserTime(this.context._ctxId);
+                    const n = Math.min(arr.length, src.length);
+                    for (let i = 0; i < n; i++) arr[i] = src[i];
+                }}
+                getFloatTimeDomainData(arr) {{
+                    const src = g.__aeroWebAudioAnalyserTime(this.context._ctxId);
+                    const n = Math.min(arr.length, src.length);
+                    for (let i = 0; i < n; i++) arr[i] = (src[i] - 128) / 128.0;
+                }}
+                getFloatFrequencyData(arr) {{
+                    const src = g.__aeroWebAudioAnalyserFreq(this.context._ctxId);
+                    const n = Math.min(arr.length, src.length);
+                    for (let i = 0; i < n; i++) arr[i] = src[i];
+                }}
+                getByteFrequencyData(arr) {{
+                    const src = g.__aeroWebAudioAnalyserFreq(this.context._ctxId);
+                    const span = Math.max(1, this.maxDecibels - this.minDecibels);
+                    const n = Math.min(arr.length, src.length);
+                    for (let i = 0; i < n; i++) {{
+                        arr[i] = Math.max(0, Math.min(255, Math.round(((src[i] - this.minDecibels) / span) * 255)));
+                    }}
+                }}
+            }}
             class AudioBuffer {{
                 constructor(opts) {{
                     this.numberOfChannels = Math.max(1, opts.numberOfChannels | 0);
@@ -3111,22 +3344,44 @@ fn install_browser_globals(
                     this.buffer = null;
                     this.playbackRate = new AudioParam(1.0);
                     this.loop = false;
+                    this.loopStart = 0;
+                    this.loopEnd = 0;
                     this.onended = null;
                     this._started = false;
+                    this._voiceId = 0;
                 }}
                 start(when = 0, offset = 0, duration) {{
                     this._started = true;
                     if (!this.buffer || this.context.state === 'closed') return;
                     let effGain = 1.0;
+                    let filterOpts = {{}};
                     let cur = this;
                     const visited = new Set();
                     while (cur && cur._outputs && cur._outputs.length > 0 && !visited.has(cur)) {{
                         visited.add(cur);
                         cur = cur._outputs[0];
                         if (cur instanceof GainNode) effGain *= cur.gain.value;
+                        if (cur instanceof BiquadFilterNode) {{
+                            filterOpts = {{
+                                filterType: cur.type,
+                                filterFreq: cur.frequency.value,
+                                filterQ: cur.Q.value,
+                                filterGain: cur.gain.value
+                            }};
+                        }}
                     }}
                     const ch0 = this.buffer.getChannelData(0);
                     const ch1 = this.buffer.numberOfChannels > 1 ? this.buffer.getChannelData(1) : ch0;
+                    this._voiceId = g.__aeroWebAudioScheduleSource(this.context._ctxId, ch0, ch1, Object.assign({{
+                        when: Number(when) || 0,
+                        offset: Number(offset) || 0,
+                        duration: duration !== undefined ? Number(duration) : undefined,
+                        rate: this.playbackRate.value,
+                        loop: !!this.loop,
+                        loopStart: Number(this.loopStart) || 0,
+                        loopEnd: Number(this.loopEnd) || 0,
+                        gain: effGain
+                    }}, filterOpts));
                     const mixedBytes = g.__aeroWebAudioMixAndPlay(ch0, ch1, effGain, false);
                     this.context._lastMixedPcmBytes = mixedBytes;
                     this.context.currentTime += this.buffer.duration;
@@ -3138,6 +3393,7 @@ fn install_browser_globals(
                 }}
                 stop() {{
                     this._started = false;
+                    if (this._voiceId) g.__aeroWebAudioStopSource(this.context._ctxId, this._voiceId);
                 }}
             }}
             class AudioContext extends EventTarget {{
@@ -3149,26 +3405,32 @@ fn install_browser_globals(
                     this.destination = new AudioDestinationNode(this);
                     this.onstatechange = null;
                     this._lastMixedPcmBytes = 0;
+                    this._ctxId = g.__aeroWebAudioCreateContext();
                 }}
                 resume() {{
                     if (this.state === 'closed') return Promise.reject(new DOMException('InvalidStateError', 'InvalidStateError'));
                     this.state = 'running';
+                    g.__aeroWebAudioSetPaused(this._ctxId, false);
                     this.dispatchEvent(new Event('statechange'));
                     return Promise.resolve();
                 }}
                 suspend() {{
                     if (this.state === 'closed') return Promise.reject(new DOMException('InvalidStateError', 'InvalidStateError'));
                     this.state = 'suspended';
+                    g.__aeroWebAudioSetPaused(this._ctxId, true);
                     this.dispatchEvent(new Event('statechange'));
                     return Promise.resolve();
                 }}
                 close() {{
                     this.state = 'closed';
+                    g.__aeroWebAudioCloseContext(this._ctxId);
                     this.dispatchEvent(new Event('statechange'));
                     return Promise.resolve();
                 }}
                 createBuffer(ch, len, sr) {{ return new AudioBuffer({{ numberOfChannels: ch, length: len, sampleRate: sr || this.sampleRate }}); }}
                 createGain() {{ return new GainNode(this); }}
+                createBiquadFilter() {{ return new BiquadFilterNode(this); }}
+                createAnalyser() {{ return new AnalyserNode(this); }}
                 createBufferSource() {{ return new AudioBufferSourceNode(this); }}
                 decodeAudioData(buf) {{
                     const len = buf ? Math.max(1, Math.floor(buf.byteLength / 4)) : 1024;
@@ -3179,6 +3441,8 @@ fn install_browser_globals(
             g.AudioNode = AudioNode;
             g.AudioDestinationNode = AudioDestinationNode;
             g.GainNode = GainNode;
+            g.BiquadFilterNode = BiquadFilterNode;
+            g.AnalyserNode = AnalyserNode;
             g.AudioBufferSourceNode = AudioBufferSourceNode;
             g.AudioContext = AudioContext;
             g.webkitAudioContext = AudioContext;
