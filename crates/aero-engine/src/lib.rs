@@ -1488,4 +1488,59 @@ mod tests {
         assert!(logs.is_empty(), "Unexpected JS logs: {:?}", logs);
         assert!(hyd.contains("lowpass|128|256|128|true"), "WebAudio DSP mismatch: {}", hyd);
     }
+
+    #[cfg(feature = "std")]
+    #[test]
+    fn test_phase_a_web_animations_constructible_htmlelement_and_composed_path() {
+        let html = r#"<html><body><div id="wrap"></div><div id="out"></div><script>
+            // 1. Constructible HTMLElement (`class extends HTMLElement` + `super()`)
+            class AeroCustomCard extends HTMLElement {
+                constructor() {
+                    super();
+                    this._constructed = true;
+                }
+                connectedCallback() {
+                    this.setAttribute('data-connected', 'yes');
+                }
+            }
+            customElements.define('aero-custom-card', AeroCustomCard);
+            const card = new AeroCustomCard();
+            document.getElementById('wrap').appendChild(card);
+
+            // 2. Real Element.prototype.animate() -> Animation + KeyframeEffect + finished Promise
+            const anim = card.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 10, fill: 'forwards' });
+            let animFinished = false;
+            anim.finished.then(() => { animFinished = anim.playState === 'finished'; });
+
+            // 3. composedPath() + getRootNode() + isConnected
+            let pathLen = 0;
+            card.addEventListener('ping', (ev) => {
+                pathLen = ev.composedPath().length;
+            });
+            card.dispatchEvent(new Event('ping', { bubbles: true, composed: true }));
+
+            setTimeout(() => {
+                document.getElementById('out').textContent = [
+                    card instanceof HTMLElement,
+                    card instanceof AeroCustomCard,
+                    card._constructed,
+                    card.tagName.toLowerCase(),
+                    card.getAttribute('data-connected'),
+                    card.isConnected,
+                    card.getRootNode() === document,
+                    typeof anim.play === 'function' && typeof anim.cancel === 'function',
+                    animFinished,
+                    pathLen >= 4
+                ].join('|');
+            }, 30);
+        </script></body></html>"#;
+        let mock_http: crate::js::SharedHttpFn = std::sync::Arc::new(|_, _, _, _| None);
+        let (hyd, logs) = crate::js::hydrate_html_with_js("https://www.youtube.com/", html, 800, 600, mock_http);
+        assert!(logs.is_empty(), "Unexpected JS logs: {:?}", logs);
+        assert!(
+            hyd.contains("true|true|true|aero-custom-card|yes|true|true|true|true|true"),
+            "Phase A WebComponents/Animation mismatch: {}",
+            hyd
+        );
+    }
 }

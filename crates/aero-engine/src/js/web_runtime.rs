@@ -2791,7 +2791,68 @@ fn install_browser_globals(
             }}
 
             const __ceRegistry = new Map();
+            const __ceTagByCtor = new WeakMap();
             const __ceWaiters = new Map();
+            const __OrigHtmlElemCtor = g.HTMLElement;
+            const __AeroHtmlElement = function HTMLElement() {{
+                const targetCtor = (typeof new.target === 'function') ? new.target : __AeroHtmlElement;
+                const tag = __ceTagByCtor.get(targetCtor) || 'div';
+                const el = g.document.createElement(tag);
+                if (targetCtor && targetCtor.prototype && Object.setPrototypeOf) {{
+                    try {{ Object.setPrototypeOf(el, targetCtor.prototype); }} catch {{}}
+                }}
+                return el;
+            }};
+            __AeroHtmlElement.prototype = (__OrigHtmlElemCtor && __OrigHtmlElemCtor.prototype)
+                || (typeof Element !== 'undefined' ? Element.prototype : {{}});
+            g.HTMLElement = __AeroHtmlElement;
+
+            if (typeof Event !== 'undefined' && Event.prototype) {{
+                if (!Object.getOwnPropertyDescriptor(Event.prototype, 'composed')) {{
+                    Object.defineProperty(Event.prototype, 'composed', {{
+                        get() {{ return this._composed !== undefined ? !!this._composed : true; }},
+                        configurable: true
+                    }});
+                }}
+                Event.prototype.composedPath = Event.prototype.composedPath || function() {{
+                    const path = [];
+                    let cur = this.target || null;
+                    while (cur) {{
+                        path.push(cur);
+                        cur = cur.parentNode || cur.host || null;
+                    }}
+                    if (g.document && !path.includes(g.document)) path.push(g.document);
+                    path.push(g);
+                    return path;
+                }};
+            }}
+            if (typeof Node !== 'undefined' && Node.prototype) {{
+                Node.prototype.getRootNode = Node.prototype.getRootNode || function(opts = {{}}) {{
+                    let cur = this;
+                    while (cur && cur.parentNode) {{
+                        cur = cur.parentNode;
+                    }}
+                    if (cur && cur.tagName && String(cur.tagName).toLowerCase() === 'aero-shadow-root' && opts && opts.composed) {{
+                        return g.document;
+                    }}
+                    return cur || g.document;
+                }};
+                if (!Object.getOwnPropertyDescriptor(Node.prototype, 'isConnected')) {{
+                    Object.defineProperty(Node.prototype, 'isConnected', {{
+                        get() {{
+                            let cur = this;
+                            while (cur) {{
+                                if (cur === g.document) return true;
+                                cur = cur.parentNode || cur.host || null;
+                            }}
+                            return false;
+                        }},
+                        configurable: true
+                    }});
+                }}
+            }}
+            g.document.adoptedStyleSheets = g.document.adoptedStyleSheets || [];
+
             const __upgradeCustomElement = function(el) {{
                 if (!el || !el.tagName || el.__ceUpgraded) return el;
                 const tag = String(el.tagName).toLowerCase();
@@ -2819,6 +2880,7 @@ fn install_browser_globals(
                     const tag = String(name).toLowerCase();
                     const observed = Array.isArray(ctor && ctor.observedAttributes) ? ctor.observedAttributes.map(String) : [];
                     __ceRegistry.set(tag, {{ ctor, observed }});
+                    if (typeof ctor === 'function') __ceTagByCtor.set(ctor, tag);
                     if (g.document && typeof g.document.querySelectorAll === 'function') {{
                         const existing = g.document.querySelectorAll(tag);
                         for (let i = 0; i < existing.length; i++) __upgradeCustomElement(existing[i]);
@@ -4187,6 +4249,75 @@ fn install_browser_globals(
             document.writeln = document.writeln || (() => {{}});
             document.open = document.open || (() => document);
             document.close = document.close || (() => {{}});
+            // Real Web Animations API (KeyframeEffect, Animation, document.timeline, Element.prototype.animate)
+            class KeyframeEffect {{
+                constructor(target, keyframes, options = {{}}) {{
+                    this.target = target || null;
+                    this._keyframes = Array.isArray(keyframes) ? keyframes : (keyframes ? [keyframes] : []);
+                    this._timing = typeof options === 'number' ? {{ duration: options }} : Object.assign({{ duration: 0, iterations: 1, delay: 0, fill: 'none', easing: 'linear' }}, options || {{}});
+                }}
+                getKeyframes() {{ return this._keyframes; }}
+                setKeyframes(kf) {{ this._keyframes = Array.isArray(kf) ? kf : (kf ? [kf] : []); }}
+                getTiming() {{ return Object.assign({{}}, this._timing); }}
+                getComputedTiming() {{ return Object.assign({{ progress: 1, currentIteration: 0, activeDuration: this._timing.duration || 0 }}, this._timing); }}
+                updateTiming(t) {{ Object.assign(this._timing, t || {{}}); }}
+            }}
+            class Animation extends EventTarget {{
+                constructor(effect = null, timeline = null) {{
+                    super();
+                    this.effect = effect;
+                    this.timeline = timeline || (g.document && g.document.timeline) || {{ currentTime: 0 }};
+                    this.id = '';
+                    this.playState = 'running';
+                    this.startTime = 0;
+                    this.currentTime = 0;
+                    this.playbackRate = 1;
+                    this.onfinish = null;
+                    this.oncancel = null;
+                    this.onremove = null;
+                    this.ready = Promise.resolve(this);
+                    this._resolveFin = null;
+                    this.finished = new Promise(res => {{ this._resolveFin = res; }});
+                    const dur = effect && effect._timing && Number(effect._timing.duration) > 0 ? Number(effect._timing.duration) : 0;
+                    g.setTimeout(() => {{
+                        if (this.playState === 'running') this.finish();
+                    }}, Math.min(dur, 16));
+                }}
+                play() {{ this.playState = 'running'; }}
+                pause() {{ this.playState = 'paused'; }}
+                reverse() {{ this.playbackRate = -this.playbackRate; }}
+                updatePlaybackRate(r) {{ this.playbackRate = Number(r) || 1; }}
+                persist() {{}}
+                commitStyles() {{}}
+                finish() {{
+                    if (this.playState === 'finished') return;
+                    this.playState = 'finished';
+                    if (this.effect && this.effect.target && this.effect._keyframes.length > 0 && this.effect._timing.fill !== 'none') {{
+                        const last = this.effect._keyframes[this.effect._keyframes.length - 1];
+                        if (last && this.effect.target.style) {{
+                            for (const k of Object.keys(last)) {{
+                                if (k !== 'offset' && k !== 'easing') this.effect.target.style[k] = last[k];
+                            }}
+                        }}
+                    }}
+                    if (this._resolveFin) {{ this._resolveFin(this); this._resolveFin = null; }}
+                    const ev = new Event('finish');
+                    if (typeof this.onfinish === 'function') this.onfinish(ev);
+                    this.dispatchEvent(ev);
+                }}
+                cancel() {{
+                    this.playState = 'idle';
+                    if (this._resolveFin) {{ this._resolveFin(this); this._resolveFin = null; }}
+                    const ev = new Event('cancel');
+                    if (typeof this.oncancel === 'function') this.oncancel(ev);
+                    this.dispatchEvent(ev);
+                }}
+            }}
+            g.KeyframeEffect = KeyframeEffect;
+            g.Animation = Animation;
+            g.document.timeline = g.document.timeline || {{ currentTime: 0 }};
+            g.document.getAnimations = g.document.getAnimations || (() => []);
+
             if (typeof Element !== 'undefined' && Element.prototype) {{
                 const ep = Element.prototype;
                 ep.scrollIntoView = ep.scrollIntoView || (() => {{}});
@@ -4197,7 +4328,11 @@ fn install_browser_globals(
                 ep.blur = ep.blur || (() => {{}});
                 ep.click = ep.click || (() => {{}});
                 ep.getClientRects = ep.getClientRects || (() => [ep.getBoundingClientRect ? ep.getBoundingClientRect() : {{ top: 0, left: 0, width: 100, height: 20, right: 100, bottom: 20 }}]);
-                ep.animate = ep.animate || (() => ({{ finished: Promise.resolve(), cancel(){{}}, play(){{}}, pause(){{}}, finish(){{}}, addEventListener(){{}}, removeEventListener(){{}} }}));
+                ep.animate = function(keyframes, options) {{
+                    const eff = new KeyframeEffect(this, keyframes, options);
+                    return new Animation(eff, g.document.timeline);
+                }};
+                ep.getAnimations = () => [];
                 ep.toggleAttribute = ep.toggleAttribute || function(name, force) {{
                     const has = this.hasAttribute(name);
                     const next = force === undefined ? !has : !!force;

@@ -491,54 +491,78 @@ impl DomArena {
     }
 
     fn export_node_tree_with_host(&self, id: usize, shadow_host_id: Option<usize>) -> Node {
-        let n = &self.nodes[id];
-        let children: Vec<Node> = if let Some(&sr_id) = self.shadow_roots.get(&id) {
-            // Project ShadowRoot tree with `id` as the shadow host so `<slot>` resolves light-DOM children
-            vec![self.export_node_tree_with_host(sr_id, Some(id))]
-        } else if n.kind == LiveNodeKind::Element && n.tag_name == "slot" {
-            if let Some(host_id) = shadow_host_id {
-                let slot_name = self.get_attr(id, "name").unwrap_or_default();
-                let mut projected = Vec::new();
-                for &light_cid in &self.nodes[host_id].children {
-                    let light_node = &self.nodes[light_cid];
-                    let target_slot = if light_node.kind == LiveNodeKind::Element {
-                        self.get_attr(light_cid, "slot").unwrap_or_default()
-                    } else {
-                        String::new()
-                    };
-                    if target_slot == slot_name {
-                        projected.push(self.export_node_tree_with_host(light_cid, None));
+        enum Step {
+            Enter(usize, Option<usize>),
+            Exit(usize, usize), // (node_id, child_count)
+        }
+
+        let mut work = vec![Step::Enter(id, shadow_host_id)];
+        let mut results: Vec<Node> = Vec::new();
+
+        while let Some(step) = work.pop() {
+            match step {
+                Step::Enter(nid, host_opt) => {
+                    let n = &self.nodes[nid];
+                    let child_specs: Vec<(usize, Option<usize>)> =
+                        if let Some(&sr_id) = self.shadow_roots.get(&nid) {
+                            vec![(sr_id, Some(nid))]
+                        } else if n.kind == LiveNodeKind::Element && n.tag_name == "slot" {
+                            if let Some(host_id) = host_opt {
+                                let slot_name = self.get_attr(nid, "name").unwrap_or_default();
+                                let mut projected = Vec::new();
+                                for &light_cid in &self.nodes[host_id].children {
+                                    let light_node = &self.nodes[light_cid];
+                                    let target_slot = if light_node.kind == LiveNodeKind::Element {
+                                        self.get_attr(light_cid, "slot").unwrap_or_default()
+                                    } else {
+                                        String::new()
+                                    };
+                                    if target_slot == slot_name {
+                                        projected.push((light_cid, None));
+                                    }
+                                }
+                                if !projected.is_empty() {
+                                    projected
+                                } else {
+                                    n.children.iter().map(|&cid| (cid, host_opt)).collect()
+                                }
+                            } else {
+                                n.children.iter().map(|&cid| (cid, host_opt)).collect()
+                            }
+                        } else {
+                            n.children.iter().map(|&cid| (cid, host_opt)).collect()
+                        };
+
+                    let count = child_specs.len();
+                    work.push(Step::Exit(nid, count));
+                    for (cid, h) in child_specs.into_iter().rev() {
+                        work.push(Step::Enter(cid, h));
                     }
                 }
-                if !projected.is_empty() {
-                    projected
-                } else {
-                    n.children
-                        .iter()
-                        .map(|&cid| self.export_node_tree_with_host(cid, shadow_host_id))
-                        .collect()
+                Step::Exit(nid, count) => {
+                    let start = results.len().saturating_sub(count);
+                    let children: Vec<Node> = results.drain(start..).collect();
+                    let n = &self.nodes[nid];
+                    let built = match n.kind {
+                        LiveNodeKind::Document | LiveNodeKind::DocumentFragment => {
+                            Node::new_document(children)
+                        }
+                        LiveNodeKind::Element => Node {
+                            node_type: NodeType::Element(ElementData::new(
+                                n.tag_name.clone(),
+                                n.attributes.clone(),
+                            )),
+                            children,
+                        },
+                        LiveNodeKind::Text => Node::new_text(&n.text),
+                        LiveNodeKind::Comment => Node::new_comment(&n.text),
+                    };
+                    results.push(built);
                 }
-            } else {
-                n.children
-                    .iter()
-                    .map(|&cid| self.export_node_tree_with_host(cid, shadow_host_id))
-                    .collect()
             }
-        } else {
-            n.children
-                .iter()
-                .map(|&cid| self.export_node_tree_with_host(cid, shadow_host_id))
-                .collect()
-        };
-        match n.kind {
-            LiveNodeKind::Document | LiveNodeKind::DocumentFragment => Node::new_document(children),
-            LiveNodeKind::Element => Node {
-                node_type: NodeType::Element(ElementData::new(n.tag_name.clone(), n.attributes.clone())),
-                children,
-            },
-            LiveNodeKind::Text => Node::new_text(&n.text),
-            LiveNodeKind::Comment => Node::new_comment(&n.text),
         }
+
+        results.pop().unwrap_or_else(|| Node::new_document(Vec::new()))
     }
 
     pub fn export_html(&self) -> String {
