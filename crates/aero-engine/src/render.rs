@@ -6,7 +6,7 @@
 #[cfg(not(feature = "std"))]
 extern crate alloc;
 #[cfg(not(feature = "std"))]
-use alloc::{borrow::ToOwned, string::String, vec, vec::Vec};
+use alloc::{borrow::ToOwned, format, string::String, vec, vec::Vec};
 
 use crate::css::{Color, Value};
 use crate::font::render_text_clipped;
@@ -416,7 +416,10 @@ fn render_layout_box(
                             });
                         }
                     }
-                } else if elem.tag_name == "input" || elem.tag_name == "textarea" {
+                } else if elem.tag_name == "input"
+                    || elem.tag_name == "textarea"
+                    || elem.tag_name == "select"
+                {
                     let itype = elem.get_attr("type").unwrap_or("text").to_ascii_lowercase();
                     if matches!(itype.as_str(), "submit" | "button") {
                         list.hit_regions.push(HitRegion {
@@ -742,9 +745,41 @@ fn render_content(
             let is_center = styled.lookup("text-align", "left")
                 == crate::css::Value::Keyword("center".to_owned());
             let nowrap = matches!(styled.value("white-space"), Some(Value::Keyword(k)) if k.eq_ignore_ascii_case("nowrap"));
-            let avail_w = (layout_box.dimensions.content.width + 1.5).max(40.0);
+            let ellipsis = matches!(styled.value("text-overflow"), Some(Value::Keyword(k)) if k.eq_ignore_ascii_case("ellipsis"));
+            let mut active_clip_right: Option<f32> = None;
+            if ellipsis {
+                let mut depth = 0usize;
+                for item in list.items.iter().rev() {
+                    match item {
+                        DisplayItem::PopClip => depth += 1,
+                        DisplayItem::PushClip { rect } => {
+                            if depth == 0 {
+                                active_clip_right = Some(rect.x + rect.width);
+                                break;
+                            }
+                            depth -= 1;
+                        }
+                        _ => {}
+                    }
+                }
+            }
+            let avail_w = if let Some(cr) = active_clip_right {
+                (cr - layout_box.dimensions.content.x).max(16.0)
+            } else {
+                (layout_box.dimensions.content.width + 1.5).max(40.0)
+            };
             let lines = if nowrap {
-                vec![text.to_owned()]
+                let mut s = text.to_owned();
+                if ellipsis && crate::font::measure_text_styled(&s, font_size, bold).0 > avail_w {
+                    while !s.is_empty()
+                        && crate::font::measure_text_styled(&format!("{}...", s), font_size, bold).0
+                            > avail_w
+                    {
+                        s.pop();
+                    }
+                    s.push_str("...");
+                }
+                vec![s]
             } else {
                 crate::font::wrap_text_styled(text, font_size, avail_w, bold)
             };
@@ -832,6 +867,38 @@ fn render_content(
                     }
                     let raw_val = elem.get_attr("value");
                     let is_submit = matches!(input_type.as_str(), "submit" | "button" | "reset");
+                    let is_focused =
+                        elem.has_attr("autofocus") || elem.has_attr("data-aero-focused");
+                    if is_focused {
+                        let bb = layout_box.dimensions.border_box();
+                        let fc = Color::CHROME_BLUE;
+                        list.push(DisplayItem::SolidColor {
+                            rect: Rect::new(bb.x - 1.0, bb.y - 1.0, bb.width + 2.0, 2.0),
+                            color: fc,
+                        });
+                        list.push(DisplayItem::SolidColor {
+                            rect: Rect::new(
+                                bb.x - 1.0,
+                                bb.y + bb.height - 1.0,
+                                bb.width + 2.0,
+                                2.0,
+                            ),
+                            color: fc,
+                        });
+                        list.push(DisplayItem::SolidColor {
+                            rect: Rect::new(bb.x - 1.0, bb.y - 1.0, 2.0, bb.height + 2.0),
+                            color: fc,
+                        });
+                        list.push(DisplayItem::SolidColor {
+                            rect: Rect::new(
+                                bb.x + bb.width - 1.0,
+                                bb.y - 1.0,
+                                2.0,
+                                bb.height + 2.0,
+                            ),
+                            color: fc,
+                        });
+                    }
                     let display_val = if input_type == "password" {
                         if let Some(v) = raw_val {
                             if !v.is_empty() {
@@ -842,6 +909,16 @@ fn render_content(
                         } else {
                             elem.get_attr("placeholder").unwrap_or("").to_owned()
                         }
+                    } else if input_type == "date" {
+                        raw_val
+                            .filter(|v| !v.is_empty())
+                            .unwrap_or("YYYY-MM-DD")
+                            .to_owned()
+                    } else if input_type == "file" {
+                        let chosen = raw_val
+                            .filter(|v| !v.is_empty())
+                            .unwrap_or("No file chosen");
+                        format!("Choose File  {}", chosen)
                     } else {
                         raw_val
                             .filter(|v| !v.is_empty())
@@ -851,7 +928,7 @@ fn render_content(
                     };
                     if !display_val.is_empty() {
                         let has_val = raw_val.is_some_and(|v| !v.is_empty());
-                        let text_col = if has_val || is_submit {
+                        let text_col = if has_val || is_submit || input_type == "file" {
                             color
                         } else {
                             Color::TEXT_MUTED
@@ -873,8 +950,59 @@ fn render_content(
                             font_size,
                             bold: is_submit || bold,
                         });
+                        if is_focused && !is_submit {
+                            list.push(DisplayItem::SolidColor {
+                                rect: Rect::new(tx + tw + 1.0, ty, 1.5, th.max(12.0)),
+                                color,
+                            });
+                        }
+                    }
+                    if input_type == "date" {
+                        let bx = layout_box.dimensions.content;
+                        list.push(DisplayItem::TextRun {
+                            text: "v".to_owned(),
+                            x: (bx.x + bx.width - 14.0).max(bx.x + 2.0),
+                            y: bx.y + (bx.height - 12.0).max(0.0) * 0.5,
+                            color: Color::TEXT_MUTED,
+                            font_size: 11.0,
+                            bold: true,
+                        });
                     }
                 }
+            } else if tag == "select" {
+                let mut selected_label = String::new();
+                for child in &styled.node.children {
+                    if let Some(opt) = child.element_data() {
+                        if opt.tag_name == "option"
+                            && (opt.has_attr("selected") || selected_label.is_empty())
+                        {
+                            selected_label = child.text_content().trim().to_owned();
+                            if opt.has_attr("selected") {
+                                break;
+                            }
+                        }
+                    }
+                }
+                let bx = layout_box.dimensions.content;
+                if !selected_label.is_empty() {
+                    let (_, th) = crate::font::measure_text(&selected_label, font_size);
+                    list.push(DisplayItem::TextRun {
+                        text: selected_label,
+                        x: bx.x + 6.0,
+                        y: bx.y + (bx.height - th).max(0.0) * 0.5,
+                        color,
+                        font_size,
+                        bold,
+                    });
+                }
+                list.push(DisplayItem::TextRun {
+                    text: "v".to_owned(),
+                    x: (bx.x + bx.width - 14.0).max(bx.x + 2.0),
+                    y: bx.y + (bx.height - 12.0).max(0.0) * 0.5,
+                    color: Color::TEXT_MUTED,
+                    font_size: 11.0,
+                    bold: true,
+                });
             } else if tag == "svg" {
                 let w = (layout_box.dimensions.content.width as usize).max(12);
                 let h = (layout_box.dimensions.content.height as usize).max(12);

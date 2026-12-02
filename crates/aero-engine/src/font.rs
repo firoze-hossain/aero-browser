@@ -904,13 +904,19 @@ mod ttf {
                     "/usr/share/fonts/truetype/noto/NotoSansBengali-Regular.ttf",
                     "/usr/share/fonts/truetype/noto/NotoSansArabic-Regular.ttf",
                     "/usr/share/fonts/truetype/noto/NotoSansDevanagari-Regular.ttf",
+                    "/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc",
                     "/usr/share/fonts/truetype/noto/NotoSansSymbols2-Regular.ttf",
                     "/usr/share/fonts/truetype/noto/NotoSansSymbols-Regular.ttf",
                     "/usr/share/fonts/truetype/noto/NotoSansMath-Regular.ttf",
                     "/usr/share/fonts/truetype/droid/DroidSansFallbackFull.ttf",
                     "/System/Library/Fonts/Helvetica.ttc",
+                    "/System/Library/Fonts/Supplemental/Bangla Sangam MN.ttc",
+                    "/System/Library/Fonts/GeezaPro.ttc",
+                    "/System/Library/Fonts/PingFang.ttc",
                     "/Library/Fonts/Arial.ttf",
                     "C:\\Windows\\Fonts\\segoeui.ttf",
+                    "C:\\Windows\\Fonts\\Nirmala.ttf",
+                    "C:\\Windows\\Fonts\\vrinda.ttf",
                     "C:\\Windows\\Fonts\\arial.ttf",
                 ]);
                 if regular.is_empty() {
@@ -1078,7 +1084,8 @@ mod ttf {
         let y1_clip = cy1.min(surface_h as i32);
 
         let mut pen_x = x as f32;
-        for ch in text.chars() {
+        let visual_text = super::shape_text_for_visual(text, false);
+        for ch in visual_text.chars() {
             if ch == '\n' || ch == '\r' {
                 continue;
             }
@@ -1156,4 +1163,315 @@ mod ttf {
         }
         true
     }
+}
+
+// ============================================================================
+// Phase 3.1 & 3.2: Unicode (UAX#29, UAX#14, UAX#9 Bidi), Bengali/Arabic Shaping & WOFF1
+// ============================================================================
+
+/// Returns true if `ch` is a Unicode combining/extending mark that stays in the preceding grapheme cluster.
+fn is_grapheme_extend(ch: char) -> bool {
+    let u = ch as u32;
+    matches!(
+        u,
+        0x0300..=0x036F
+            | 0x064B..=0x065F
+            | 0x0670
+            | 0x0981..=0x0983
+            | 0x09BC
+            | 0x09BE..=0x09CC
+            | 0x09CD
+            | 0x09D7
+            | 0x09E2..=0x09E3
+            | 0x09FE
+            | 0x200C..=0x200D
+            | 0xFE00..=0xFE0F
+    )
+}
+
+/// UAX#29 Grapheme Cluster Segmentation (handles CRLF, combining marks, ZWJ, and Bengali conjuncts).
+pub fn grapheme_clusters(text: &str) -> Vec<&str> {
+    let mut out = Vec::new();
+    let mut start = 0usize;
+    let mut prev_virama_or_zwj = false;
+    let mut prev_cr = false;
+
+    for (idx, ch) in text.char_indices() {
+        if idx == 0 {
+            prev_cr = ch == '\r';
+            prev_virama_or_zwj = ch == '\u{09CD}' || ch == '\u{200D}';
+            continue;
+        }
+        let extend = (prev_cr && ch == '\n') || is_grapheme_extend(ch) || prev_virama_or_zwj;
+        if !extend {
+            out.push(&text[start..idx]);
+            start = idx;
+        }
+        prev_cr = ch == '\r';
+        prev_virama_or_zwj = ch == '\u{09CD}' || ch == '\u{200D}';
+    }
+    if start < text.len() {
+        out.push(&text[start..]);
+    }
+    out
+}
+
+fn is_cjk_ideograph(ch: char) -> bool {
+    let u = ch as u32;
+    matches!(
+        u,
+        0x3040..=0x30FF | 0x3400..=0x4DBF | 0x4E00..=0x9FFF | 0xAC00..=0xD7AF
+    )
+}
+
+/// UAX#14 Line Break Opportunities (byte offsets where a line break is permitted).
+pub fn line_break_opportunities(text: &str) -> Vec<usize> {
+    let mut breaks = Vec::new();
+    let clusters = grapheme_clusters(text);
+    let mut offset = 0usize;
+    for cluster in clusters {
+        offset += cluster.len();
+        let last_ch = cluster.chars().next_back().unwrap_or(' ');
+        if last_ch == '\n' || last_ch.is_whitespace() || last_ch == '-' || is_cjk_ideograph(last_ch)
+        {
+            breaks.push(offset);
+        }
+    }
+    if breaks.last().copied() != Some(text.len()) {
+        breaks.push(text.len());
+    }
+    breaks
+}
+
+/// Returns true if `ch` has strong right-to-left (Arabic/Hebrew/Syriac/Thaana) directionality.
+pub fn is_rtl_char(ch: char) -> bool {
+    let u = ch as u32;
+    matches!(
+        u,
+        0x0590..=0x08FF | 0xFB1D..=0xFDFF | 0xFE70..=0xFEFC
+    )
+}
+
+fn mirror_bidi_char(ch: char) -> char {
+    match ch {
+        '(' => ')',
+        ')' => '(',
+        '[' => ']',
+        ']' => '[',
+        '{' => '}',
+        '}' => '{',
+        '<' => '>',
+        '>' => '<',
+        _ => ch,
+    }
+}
+
+/// UAX#9 Simplified Bidi visual reordering for mixed LTR/RTL paragraphs.
+pub fn reorder_bidi_visual(text: &str, base_rtl: bool) -> String {
+    let has_rtl = text.chars().any(is_rtl_char);
+    if !has_rtl && !base_rtl {
+        return text.to_owned();
+    }
+
+    // Split into directional runs (RTL vs LTR/Numeric)
+    #[derive(Clone, Copy, PartialEq, Eq)]
+    enum Dir {
+        Ltr,
+        Rtl,
+    }
+    let mut runs: Vec<(Dir, String)> = Vec::new();
+    for ch in text.chars() {
+        let dir = if is_rtl_char(ch) {
+            Dir::Rtl
+        } else if ch.is_ascii_digit() || ch.is_ascii_alphabetic() {
+            Dir::Ltr
+        } else if base_rtl {
+            Dir::Rtl
+        } else {
+            runs.last().map(|(d, _)| *d).unwrap_or(Dir::Ltr)
+        };
+        if let Some((last_dir, buf)) = runs.last_mut() {
+            if *last_dir == dir {
+                buf.push(ch);
+                continue;
+            }
+        }
+        let mut s = String::new();
+        s.push(ch);
+        runs.push((dir, s));
+    }
+
+    if base_rtl {
+        runs.reverse();
+    }
+    let mut out = String::with_capacity(text.len());
+    for (dir, run) in runs {
+        if dir == Dir::Rtl {
+            for ch in run.chars().rev() {
+                out.push(mirror_bidi_char(ch));
+            }
+        } else {
+            out.push_str(&run);
+        }
+    }
+    out
+}
+
+fn is_bengali_consonant(ch: char) -> bool {
+    let u = ch as u32;
+    matches!(u, 0x0995..=0x09B9 | 0x09DC..=0x09DF)
+}
+
+/// Shapes Bengali pre-base matras (`ি`, `ে`, `ৈ`, split `ো`/`ৌ`) and conjunct clusters (`যুক্তাক্ষর`).
+pub fn shape_bengali_run(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    for cluster in grapheme_clusters(text) {
+        let chars: Vec<char> = cluster.chars().collect();
+        if chars.is_empty() {
+            continue;
+        }
+        let starts_bengali = is_bengali_consonant(chars[0]);
+        if !starts_bengali {
+            out.push_str(cluster);
+            continue;
+        }
+        let mut pre_base: Option<char> = None;
+        let mut post_base: Option<char> = None;
+        let mut body = String::new();
+        for &c in &chars {
+            match c {
+                '\u{09BF}' | '\u{09C7}' | '\u{09C8}' => pre_base = Some(c),
+                '\u{09CB}' => {
+                    pre_base = Some('\u{09C7}');
+                    post_base = Some('\u{09BE}');
+                }
+                '\u{09CC}' => {
+                    pre_base = Some('\u{09C7}');
+                    post_base = Some('\u{09D7}');
+                }
+                _ => body.push(c),
+            }
+        }
+        if let Some(pre) = pre_base {
+            out.push(pre);
+        }
+        out.push_str(&body);
+        if let Some(post) = post_base {
+            out.push(post);
+        }
+    }
+    out
+}
+
+/// Arabic contextual joining forms `(isolated, final, initial, medial)` for Presentation Forms-B.
+fn arabic_forms(ch: char) -> Option<(char, char, Option<char>, Option<char>)> {
+    match ch {
+        '\u{0627}' => Some(('\u{FE8D}', '\u{FE8E}', None, None)), // Alef
+        '\u{0628}' => Some(('\u{FE8F}', '\u{FE90}', Some('\u{FE91}'), Some('\u{FE92}'))), // Beh
+        '\u{062A}' => Some(('\u{FE95}', '\u{FE96}', Some('\u{FE97}'), Some('\u{FE98}'))), // Teh
+        '\u{062C}' => Some(('\u{FE9D}', '\u{FE9E}', Some('\u{FE9F}'), Some('\u{FEA0}'))), // Jeem
+        '\u{062D}' => Some(('\u{FEA1}', '\u{FEA2}', Some('\u{FEA3}'), Some('\u{FEA4}'))), // Hah
+        '\u{062F}' => Some(('\u{FEA9}', '\u{FEAA}', None, None)), // Dal
+        '\u{0631}' => Some(('\u{FEAD}', '\u{FEAE}', None, None)), // Reh
+        '\u{0633}' => Some(('\u{FEB1}', '\u{FEB2}', Some('\u{FEB3}'), Some('\u{FEB4}'))), // Seen
+        '\u{0634}' => Some(('\u{FEB5}', '\u{FEB6}', Some('\u{FEB7}'), Some('\u{FEB8}'))), // Sheen
+        '\u{0635}' => Some(('\u{FEB9}', '\u{FEBA}', Some('\u{FEBB}'), Some('\u{FEBC}'))), // Sad
+        '\u{0639}' => Some(('\u{FEC9}', '\u{FECA}', Some('\u{FECB}'), Some('\u{FECC}'))), // Ain
+        '\u{0641}' => Some(('\u{FED1}', '\u{FED2}', Some('\u{FED3}'), Some('\u{FED4}'))), // Feh
+        '\u{0642}' => Some(('\u{FED5}', '\u{FED6}', Some('\u{FED7}'), Some('\u{FED8}'))), // Qaf
+        '\u{0643}' => Some(('\u{FED9}', '\u{FEDA}', Some('\u{FEDB}'), Some('\u{FEDC}'))), // Kaf
+        '\u{0644}' => Some(('\u{FEDD}', '\u{FEDE}', Some('\u{FEDF}'), Some('\u{FEE0}'))), // Lam
+        '\u{0645}' => Some(('\u{FEE1}', '\u{FEE2}', Some('\u{FEE3}'), Some('\u{FEE4}'))), // Meem
+        '\u{0646}' => Some(('\u{FEE5}', '\u{FEE6}', Some('\u{FEE7}'), Some('\u{FEE8}'))), // Noon
+        '\u{0647}' => Some(('\u{FEE9}', '\u{FEEA}', Some('\u{FEEB}'), Some('\u{FEEC}'))), // Heh
+        '\u{0648}' => Some(('\u{FEED}', '\u{FEEE}', None, None)), // Waw
+        '\u{064A}' => Some(('\u{FEF1}', '\u{FEF2}', Some('\u{FEF3}'), Some('\u{FEF4}'))), // Yeh
+        _ => None,
+    }
+}
+
+/// Applies Arabic contextual joining (isolated/initial/medial/final) before Bidi visual reordering.
+pub fn shape_arabic_joining(text: &str) -> String {
+    let chars: Vec<char> = text.chars().collect();
+    let mut out = String::with_capacity(text.len());
+    for i in 0..chars.len() {
+        let ch = chars[i];
+        let Some((iso, fin, init, med)) = arabic_forms(ch) else {
+            out.push(ch);
+            continue;
+        };
+        let prev_joins_left =
+            i > 0 && arabic_forms(chars[i - 1]).is_some_and(|(_, _, i_f, _)| i_f.is_some());
+        let next_joins_right = i + 1 < chars.len() && arabic_forms(chars[i + 1]).is_some();
+        let shaped = match (prev_joins_left, next_joins_right) {
+            (true, true) => med.unwrap_or(fin),
+            (true, false) => fin,
+            (false, true) => init.unwrap_or(iso),
+            (false, false) => iso,
+        };
+        out.push(shaped);
+    }
+    out
+}
+
+/// Full visual shaping pipeline: Bengali matra/conjunct shaping + Arabic contextual joining + UAX#9 Bidi.
+pub fn shape_text_for_visual(text: &str, base_rtl: bool) -> String {
+    let bengali = shape_bengali_run(text);
+    let arabic = shape_arabic_joining(&bengali);
+    reorder_bidi_visual(&arabic, base_rtl)
+}
+
+/// Parsed WOFF1 (`wOFF`) header metadata (`no_std + alloc`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct WoffHeader {
+    pub flavor: u32,
+    pub length: u32,
+    pub num_tables: u16,
+    pub total_sfnt_size: u32,
+}
+
+/// Parses a WOFF1 binary header (`0x774F4646` magic).
+pub fn parse_woff1_header(bytes: &[u8]) -> Option<WoffHeader> {
+    if bytes.len() < 44 || &bytes[0..4] != b"wOFF" {
+        return None;
+    }
+    let flavor = u32::from_be_bytes([bytes[4], bytes[5], bytes[6], bytes[7]]);
+    let length = u32::from_be_bytes([bytes[8], bytes[9], bytes[10], bytes[11]]);
+    let num_tables = u16::from_be_bytes([bytes[12], bytes[13]]);
+    let total_sfnt_size = u32::from_be_bytes([bytes[16], bytes[17], bytes[18], bytes[19]]);
+    Some(WoffHeader {
+        flavor,
+        length,
+        num_tables,
+        total_sfnt_size,
+    })
+}
+
+/// Evaluates a CSS `@font-face` `unicode-range` descriptor (e.g. `U+0980-09FF, U+0020-007F`).
+pub fn matches_unicode_range(range_spec: &str, ch: char) -> bool {
+    let cp = ch as u32;
+    for part in range_spec.split(',') {
+        let tok = part
+            .trim()
+            .trim_start_matches("U+")
+            .trim_start_matches("u+");
+        if tok.is_empty() {
+            continue;
+        }
+        if let Some((start_s, end_s)) = tok.split_once('-') {
+            if let (Ok(s), Ok(e)) = (
+                u32::from_str_radix(start_s.trim(), 16),
+                u32::from_str_radix(end_s.trim(), 16),
+            ) {
+                if (s..=e).contains(&cp) {
+                    return true;
+                }
+            }
+        } else if let Ok(single) = u32::from_str_radix(tok, 16) {
+            if cp == single {
+                return true;
+            }
+        }
+    }
+    false
 }

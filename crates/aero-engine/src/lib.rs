@@ -1982,4 +1982,76 @@ mod tests {
             .expect("card2 styled node");
         assert_eq!(card2.color(), css::Color::rgb(0, 255, 0));
     }
+
+    #[test]
+    fn test_phase3_shaping_bidi_woff_layout_and_forms() {
+        // 1. UAX#29 grapheme segmentation & Bengali conjuncts (`যুক্তাক্ষর`)
+        let clusters = font::grapheme_clusters("ক্ষি বাংলা");
+        assert_eq!(clusters[0], "ক্ষি");
+
+        // 2. UAX#14 line break opportunities (keeps Bengali clusters intact, splits CJK/spaces)
+        let breaks = font::line_break_opportunities("বাংলা দেশ");
+        assert!(breaks.len() >= 2);
+
+        // 3. Bengali pre-base matra & split-matra visual shaping
+        assert_eq!(font::shape_bengali_run("কি"), "িক");
+        assert_eq!(font::shape_bengali_run("কো"), "\u{09C7}\u{0995}\u{09BE}");
+        assert_eq!(font::shape_bengali_run("ক্ষি"), "িক্ষ");
+
+        // 4. Arabic contextual joining + UAX#9 Bidi visual reordering
+        let joined = font::shape_arabic_joining("سلام");
+        assert_ne!(joined, "سلام");
+        let bidi = font::reorder_bidi_visual("مرحبا 2026 (test)", false);
+        assert!(bidi.contains("2026"));
+
+        // 5. WOFF1 header parser & CSS unicode-range matching
+        let mut woff = [0u8; 44];
+        woff[0..4].copy_from_slice(b"wOFF");
+        woff[4..8].copy_from_slice(&0x00010000u32.to_be_bytes());
+        woff[8..12].copy_from_slice(&1024u32.to_be_bytes());
+        woff[12..14].copy_from_slice(&12u16.to_be_bytes());
+        woff[16..20].copy_from_slice(&2048u32.to_be_bytes());
+        let hdr = font::parse_woff1_header(&woff).expect("valid WOFF1 header");
+        assert_eq!(hdr.num_tables, 12);
+        assert_eq!(hdr.total_sfnt_size, 2048);
+        assert!(font::matches_unicode_range("U+0980-09FF, U+0020-007F", 'ক'));
+        assert!(!font::matches_unicode_range("U+0980-09FF", 'أ'));
+
+        // 6. BFC margin collapsing, float + clear:both, text-overflow:ellipsis, native forms
+        let html = r#"<!DOCTYPE html><html><head><style>
+            .b1 { height: 20px; margin-bottom: 30px; }
+            .b2 { height: 20px; margin-top: 10px; }
+            .fl { float: left; width: 80px; height: 40px; }
+            .cl { clear: left; height: 20px; }
+            .ell { width: 60px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+        </style></head><body>
+            <div class="b1">A</div>
+            <div class="b2">B</div>
+            <div class="fl">Float</div>
+            <div class="cl">Cleared</div>
+            <div class="ell">VeryLongTextThatEllipsizes</div>
+            <input type="text" value="Hello" autofocus />
+            <input type="date" />
+            <input type="file" />
+            <select><option>First</option><option selected>Second</option></select>
+        </body></html>"#;
+        let mut surface = vec![0u32; 800 * 600];
+        let (_h, dl) = render_html_to_surface(html, &mut surface, 800, 600, 0.0);
+        // Verify ellipsis truncation, native <select> selected option, and file input label
+        let has_ellipsis = dl.items.iter().any(|it| match it {
+            render::DisplayItem::TextRun { text, .. } => text.ends_with("..."),
+            _ => false,
+        });
+        let has_select = dl.items.iter().any(|it| match it {
+            render::DisplayItem::TextRun { text, .. } => text == "Second",
+            _ => false,
+        });
+        let has_file = dl.items.iter().any(|it| match it {
+            render::DisplayItem::TextRun { text, .. } => text.contains("Choose File"),
+            _ => false,
+        });
+        assert!(has_ellipsis, "expected text-overflow: ellipsis output");
+        assert!(has_select, "expected selected <option> text");
+        assert!(has_file, "expected input[type=file] label");
+    }
 }

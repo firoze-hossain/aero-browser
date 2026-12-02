@@ -1493,12 +1493,25 @@ impl<'a> LayoutBox<'a> {
         }
     }
 
+    fn collapse_vertical_margins(a: f32, b: f32) -> f32 {
+        if a >= 0.0 && b >= 0.0 {
+            a.max(b)
+        } else if a < 0.0 && b < 0.0 {
+            a.min(b)
+        } else {
+            a + b
+        }
+    }
+
     fn layout_block_children_with_viewport(&mut self, viewport: (f32, f32)) {
         let mut cur_y = self.dimensions.content.y;
         let mut cur_x = self.dimensions.content.x;
         let mut right_cur_x = self.dimensions.content.x + self.dimensions.content.width;
         let mut row_h: f32 = 0.0;
         let mut row_indices: Vec<usize> = Vec::new();
+        let mut prev_block_margin_bottom: Option<f32> = None;
+        let mut float_left_bottom: f32 = cur_y;
+        let mut float_right_bottom: f32 = cur_y;
         let text_align = self
             .get_styled_node()
             .and_then(|s| match s.value("text-align") {
@@ -1519,9 +1532,50 @@ impl<'a> LayoutBox<'a> {
                 continue;
             }
 
-            let is_float_right = self.children[idx]
+            if let Some(clear_kw) =
+                self.children[idx]
+                    .get_styled_node()
+                    .and_then(|s| match s.value("clear") {
+                        Some(Value::Keyword(k)) => Some(k.to_ascii_lowercase()),
+                        _ => None,
+                    })
+            {
+                let clear_y = match clear_kw.as_str() {
+                    "left" => float_left_bottom,
+                    "right" => float_right_bottom,
+                    "both" => float_left_bottom.max(float_right_bottom),
+                    _ => cur_y,
+                };
+                if clear_y > cur_y {
+                    cur_y = clear_y;
+                    cur_x = start_x;
+                    right_cur_x = start_x + avail_w;
+                    row_h = 0.0;
+                    prev_block_margin_bottom = None;
+                }
+            }
+
+            let float_kw = self.children[idx]
                 .get_styled_node()
-                .is_some_and(|s| s.lookup("float", "none") == Value::Keyword("right".to_owned()));
+                .and_then(|s| match s.value("float") {
+                    Some(Value::Keyword(k)) => Some(k.to_ascii_lowercase()),
+                    _ => None,
+                })
+                .unwrap_or_default();
+            let is_float_right = float_kw == "right";
+            let is_float_left = float_kw == "left";
+
+            if is_float_left {
+                let mut child_cb = self.dimensions;
+                child_cb.content.x = cur_x;
+                child_cb.content.y = cur_y;
+                self.children[idx].layout_with_viewport(child_cb, viewport);
+                let mb = self.children[idx].dimensions.margin_box();
+                cur_x += mb.width;
+                row_h = row_h.max(mb.height);
+                float_left_bottom = float_left_bottom.max(cur_y + mb.height);
+                continue;
+            }
 
             if is_float_right {
                 let mut child_cb = self.dimensions;
@@ -1541,6 +1595,7 @@ impl<'a> LayoutBox<'a> {
                 }
                 right_cur_x = right_x - self.children[idx].dimensions.margin.left;
                 row_h = row_h.max(mb.height);
+                float_right_bottom = float_right_bottom.max(cur_y + mb.height);
                 continue;
             }
 
@@ -1597,6 +1652,7 @@ impl<'a> LayoutBox<'a> {
                 }
                 row_indices.push(idx);
                 cur_x += mb.width;
+                prev_block_margin_bottom = None;
             } else {
                 if !row_indices.is_empty() || row_h > 0.0 {
                     Self::align_inline_row(
@@ -1612,12 +1668,23 @@ impl<'a> LayoutBox<'a> {
                     right_cur_x = start_x + avail_w;
                     row_h = 0.0;
                     cur_x = start_x;
+                    prev_block_margin_bottom = None;
                 }
                 let mut child_cb = self.dimensions;
                 child_cb.content.y = cur_y;
                 self.children[idx].layout_with_viewport(child_cb, viewport);
 
+                let m_top = self.children[idx].dimensions.margin.top;
+                if let Some(prev_mb) = prev_block_margin_bottom {
+                    let collapsed = Self::collapse_vertical_margins(prev_mb, m_top);
+                    let overlap = (prev_mb + m_top) - collapsed;
+                    if overlap.abs() > 0.01 {
+                        self.children[idx].translate_y(-overlap);
+                        cur_y -= overlap;
+                    }
+                }
                 cur_y += self.children[idx].dimensions.margin_box().height;
+                prev_block_margin_bottom = Some(self.children[idx].dimensions.margin.bottom);
             }
         }
 

@@ -314,6 +314,7 @@ fn build_style_tree_inner<'a>(
             "line-height",
             "text-align",
             "text-decoration",
+            "text-overflow",
             "text-transform",
             "letter-spacing",
             "white-space",
