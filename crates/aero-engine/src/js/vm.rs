@@ -9,7 +9,6 @@ extern crate alloc;
 #[cfg(not(feature = "std"))]
 use alloc::{
     borrow::ToOwned,
-    boxed::Box,
     collections::BTreeMap,
     format,
     rc::Rc,

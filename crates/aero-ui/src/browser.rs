@@ -3663,18 +3663,47 @@ impl AeroBrowser {
                 let vy = y - TOTAL_CHROME_HEIGHT;
                 if vy >= 0 {
                     let scroll_y = self.active_tab().scroll_y;
-                    let target_link = self
+                    let target_action = self
                         .cached_display_list
                         .as_ref()
                         .and_then(|dl| dl.hit_test_action(x as f32, vy as f32 + scroll_y))
                         .cloned();
-                    if let Some(HitAction::Link(href)) = target_link {
-                        let resolved = Url::parse(&active_url)
-                            .and_then(|base| base.resolve(&href))
-                            .map(|u| u.display_string())
-                            .unwrap_or(href);
-                        self.navigate(&resolved);
-                        return true;
+                    match target_action {
+                        Some(HitAction::Link(href)) => {
+                            let resolved = Url::parse(&active_url)
+                                .and_then(|base| base.resolve(&href))
+                                .map(|u| u.display_string())
+                                .unwrap_or(href);
+                            self.navigate(&resolved);
+                            return true;
+                        }
+                        Some(HitAction::Input {
+                            name, input_type, ..
+                        }) => {
+                            self.page_input_focused = true;
+                            if !name.is_empty() {
+                                #[cfg(feature = "std")]
+                                {
+                                    self.dispatch_active_js_event(&name, "focus");
+                                    self.dispatch_active_js_event(&name, "click");
+                                }
+                            }
+                            if input_type == "checkbox" || input_type == "radio" {
+                                self.refresh_current_page();
+                            }
+                            return true;
+                        }
+                        Some(HitAction::SubmitButton { .. }) => {
+                            #[cfg(feature = "std")]
+                            if let Some(js_sess) = self.tab_mgr.active_tab().js_session.clone() {
+                                if let Ok(mut s) = js_sess.0.try_borrow_mut() {
+                                    let _ = s.eval("document.activeElement && document.activeElement.click && document.activeElement.click()");
+                                    s.tick(16);
+                                }
+                            }
+                            return true;
+                        }
+                        None => {}
                     }
                 }
                 false

@@ -7,12 +7,7 @@
 #[cfg(not(feature = "std"))]
 extern crate alloc;
 #[cfg(not(feature = "std"))]
-use alloc::{
-    borrow::ToOwned,
-    format,
-    string::{String, ToString},
-    vec::Vec,
-};
+use alloc::{borrow::ToOwned, format, string::String, vec::Vec};
 
 /// High-performance pattern matchers for tracking and advertising endpoints.
 pub const TRACKER_BLOCKLIST: &[&str] = &[

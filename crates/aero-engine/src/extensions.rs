@@ -10,9 +10,7 @@
 #[cfg(not(feature = "std"))]
 extern crate alloc;
 #[cfg(not(feature = "std"))]
-use alloc::{
-    borrow::ToOwned, collections::BTreeMap, format, rc::Rc, string::String, vec, vec::Vec,
-};
+use alloc::{borrow::ToOwned, collections::BTreeMap, format, rc::Rc, string::String, vec::Vec};
 #[cfg(feature = "std")]
 use std::{collections::BTreeMap, rc::Rc};
 
