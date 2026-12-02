@@ -313,7 +313,7 @@ impl DomArena {
         let was_connected = self.is_connected(parent_id);
 
         if self.nodes[new_child_id].kind == LiveNodeKind::DocumentFragment {
-            let frag_kids: Vec<usize> = self.nodes[new_child_id].children.drain(..).collect();
+            let frag_kids: Vec<usize> = std::mem::take(&mut self.nodes[new_child_id].children);
             for fk in frag_kids {
                 self.nodes[fk].parent = None;
                 self.insert_before(parent_id, fk, ref_child_id);
@@ -390,7 +390,7 @@ impl DomArena {
                 self.dom_mutations += 1;
             }
             LiveNodeKind::Element | LiveNodeKind::DocumentFragment => {
-                let old_kids: Vec<usize> = self.nodes[id].children.drain(..).collect();
+                let old_kids: Vec<usize> = std::mem::take(&mut self.nodes[id].children);
                 for ok in old_kids {
                     self.nodes[ok].parent = None;
                 }
@@ -441,7 +441,7 @@ impl DomArena {
 
     pub fn set_inner_html(&mut self, id: usize, html: &str) {
         self.template_contents.remove(&id);
-        let old_kids: Vec<usize> = self.nodes[id].children.drain(..).collect();
+        let old_kids: Vec<usize> = std::mem::take(&mut self.nodes[id].children);
         for ok in old_kids {
             self.nodes[ok].parent = None;
         }
@@ -587,14 +587,13 @@ impl DomArena {
         let mut stack = self.nodes[root_id].children.clone();
         stack.reverse();
         while let Some(cid) = stack.pop() {
-            if self.nodes[cid].kind == LiveNodeKind::Element {
-                if self.matches_any_complex(cid, &sels) {
+            if self.nodes[cid].kind == LiveNodeKind::Element
+                && self.matches_any_complex(cid, &sels) {
                     results.push(cid);
                     if first_only {
                         return results;
                     }
                 }
-            }
             for &sub in self.nodes[cid].children.iter().rev() {
                 stack.push(sub);
             }
@@ -620,7 +619,7 @@ impl DomArena {
         }
         chain_ids.reverse();
         // Skip document node
-        if chain_ids.first().map_or(false, |&r| self.nodes[r].kind == LiveNodeKind::Document) {
+        if chain_ids.first().is_some_and(|&r| self.nodes[r].kind == LiveNodeKind::Document) {
             chain_ids.remove(0);
         }
         if chain_ids.is_empty() {
@@ -708,11 +707,10 @@ impl DomArena {
     pub fn get_element_by_id(&self, root_id: usize, want_id: &str) -> Option<usize> {
         let mut stack: Vec<usize> = self.nodes[root_id].children.iter().copied().rev().collect();
         while let Some(cid) = stack.pop() {
-            if self.nodes[cid].kind == LiveNodeKind::Element {
-                if self.get_attr(cid, "id").as_deref() == Some(want_id) {
+            if self.nodes[cid].kind == LiveNodeKind::Element
+                && self.get_attr(cid, "id").as_deref() == Some(want_id) {
                     return Some(cid);
                 }
-            }
             for &sub in self.nodes[cid].children.iter().rev() {
                 stack.push(sub);
             }
@@ -1028,14 +1026,14 @@ fn def_method<F>(
         (),
     );
     let _ = f;
-    let rc_fn: Rc<dyn Fn(&JsValue, &[JsValue], &Rc<RefCell<DomArena>>, &mut Context) -> JsResult<JsValue>> =
-        Rc::new(func);
+    type DomMethodFn = Rc<dyn Fn(&JsValue, &[JsValue], &Rc<RefCell<DomArena>>, &mut Context) -> JsResult<JsValue>>;
+    let rc_fn: DomMethodFn = Rc::new(func);
     #[derive(Clone, Trace, Finalize)]
     struct Cap {
         #[unsafe_ignore_trace]
         arena: Rc<RefCell<DomArena>>,
         #[unsafe_ignore_trace]
-        f: Rc<dyn Fn(&JsValue, &[JsValue], &Rc<RefCell<DomArena>>, &mut Context) -> JsResult<JsValue>>,
+        f: DomMethodFn,
     }
     let nf = NativeFunction::from_copy_closure_with_captures(
         |this, args, cap, ctx| (cap.f)(this, args, &cap.arena, ctx),
@@ -1058,12 +1056,13 @@ fn def_getter_setter<G, S>(
     G: Fn(&JsValue, &Rc<RefCell<DomArena>>, &mut Context) -> JsResult<JsValue> + 'static,
     S: Fn(&JsValue, &JsValue, &Rc<RefCell<DomArena>>, &mut Context) -> JsResult<()> + 'static,
 {
+    type DomGetterFn = Rc<dyn Fn(&JsValue, &Rc<RefCell<DomArena>>, &mut Context) -> JsResult<JsValue>>;
     #[derive(Clone, Trace, Finalize)]
     struct GCap {
         #[unsafe_ignore_trace]
         arena: Rc<RefCell<DomArena>>,
         #[unsafe_ignore_trace]
-        g: Rc<dyn Fn(&JsValue, &Rc<RefCell<DomArena>>, &mut Context) -> JsResult<JsValue>>,
+        g: DomGetterFn,
     }
     let g_obj = FunctionObjectBuilder::new(
         context.realm(),
@@ -1084,12 +1083,13 @@ fn def_getter_setter<G, S>(
         .configurable(true);
 
     if let Some(s_fn) = setter {
+        type DomSetterFn = Rc<dyn Fn(&JsValue, &JsValue, &Rc<RefCell<DomArena>>, &mut Context) -> JsResult<()>>;
         #[derive(Clone, Trace, Finalize)]
         struct SCap {
             #[unsafe_ignore_trace]
             arena: Rc<RefCell<DomArena>>,
             #[unsafe_ignore_trace]
-            s: Rc<dyn Fn(&JsValue, &JsValue, &Rc<RefCell<DomArena>>, &mut Context) -> JsResult<()>>,
+            s: DomSetterFn,
         }
         let s_obj = FunctionObjectBuilder::new(
             context.realm(),
@@ -1140,7 +1140,7 @@ fn bind_et_methods(proto: &JsObject, arena: Rc<RefCell<DomArena>>, ctx: &mut Con
                     .get(2)
                     .and_then(|v| v.as_object())
                     .and_then(|o| o.get(js_string!("once"), ctx).ok())
-                    .map_or(false, |v| v.to_boolean());
+                    .is_some_and(|v| v.to_boolean());
                 arena.borrow_mut().nodes[id]
                     .listeners
                     .entry(ev_name)
@@ -1198,7 +1198,7 @@ fn bind_et_methods(proto: &JsObject, arena: Rc<RefCell<DomArena>>, ctx: &mut Con
                                 if let Ok(new_arr) = JsArray::new(ctx) {
                                     for i in 0..len {
                                         if let Ok(item) = arr.get(i, ctx) {
-                                            if item.as_object().map_or(true, |o| !JsObject::equals(&o, &cb)) {
+                                            if item.as_object().is_none_or(|o| !JsObject::equals(&o, &cb)) {
                                                 let _ = new_arr.push(item, ctx);
                                             }
                                         }
@@ -1426,7 +1426,7 @@ fn bind_node_proto(proto: &JsObject, arena: Rc<RefCell<DomArena>>, ctx: &mut Con
         "isConnected",
         arena.clone(),
         |this, arena, _| {
-            let conn = get_node_id(this).map_or(false, |id| arena.borrow().is_connected(id));
+            let conn = get_node_id(this).is_some_and(|id| arena.borrow().is_connected(id));
             Ok(JsValue::from(conn))
         },
         Some(no_setter),
@@ -1584,7 +1584,7 @@ fn bind_node_proto(proto: &JsObject, arena: Rc<RefCell<DomArena>>, ctx: &mut Con
         arena.clone(),
         |this, args, arena, ctx| {
             let Some(id) = get_node_id(this) else { return Ok(JsValue::null()); };
-            let deep = args.first().map_or(false, |v| v.to_boolean());
+            let deep = args.first().is_some_and(|v| v.to_boolean());
             let new_id = arena.borrow_mut().clone_node_subtree(id, deep);
             Ok(wrap_node(arena, new_id, ctx))
         },
@@ -1608,7 +1608,7 @@ fn bind_node_proto(proto: &JsObject, arena: Rc<RefCell<DomArena>>, ctx: &mut Con
         "hasChildNodes",
         arena.clone(),
         |this, _, arena, _| {
-            let has = get_node_id(this).map_or(false, |id| !arena.borrow().nodes[id].children.is_empty());
+            let has = get_node_id(this).is_some_and(|id| !arena.borrow().nodes[id].children.is_empty());
             Ok(JsValue::from(has))
         },
         ctx,
@@ -2087,7 +2087,7 @@ fn bind_element_proto(proto: &JsObject, arena: Rc<RefCell<DomArena>>, ctx: &mut 
         |this, _, ctx| {
             if let Ok(wrap_fn) = ctx.global_object().get(js_string!("__aeroWrapDataset"), ctx) {
                 if let Some(f) = wrap_fn.as_callable() {
-                    if let Ok(proxied) = f.call(&JsValue::undefined(), &[this.clone()], ctx) {
+                    if let Ok(proxied) = f.call(&JsValue::undefined(), std::slice::from_ref(this), ctx) {
                         return Ok(proxied);
                     }
                 }
@@ -2856,7 +2856,7 @@ fn bind_document_proto(proto: &JsObject, arena: Rc<RefCell<DomArena>>, ctx: &mut
             let Some(src_id) = args.first().and_then(get_node_id) else {
                 return Ok(JsValue::null());
             };
-            let deep = args.get(1).map_or(false, |v| v.to_boolean());
+            let deep = args.get(1).is_some_and(|v| v.to_boolean());
             let nid = arena.borrow_mut().clone_node_subtree(src_id, deep);
             Ok(wrap_node(arena, nid, ctx))
         },

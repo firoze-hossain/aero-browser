@@ -4,7 +4,6 @@
 //! automatic HTTPS upgrading, script gating, fingerprinting protection,
 //! and privacy savings telemetry.
 
-#![allow(unused)]
 
 #[cfg(not(feature = "std"))]
 extern crate alloc;
@@ -100,6 +99,12 @@ pub struct ShieldEngine {
     pub config: ShieldConfig,
     pub stats: ShieldStats,
     pub site_shields: Vec<(String, bool)>, // (domain, enabled)
+}
+
+impl Default for ShieldEngine {
+    fn default() -> Self {
+        Self::new()
+    }
 }
 
 impl ShieldEngine {

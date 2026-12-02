@@ -7,7 +7,6 @@
 //! - Isolated `chrome` / `browser` WebExtension APIs (`chrome.storage.local`, `chrome.runtime`)
 //! - `webRequest` network interception hooks (`Allow`, `Block`, `Redirect`)
 
-#![allow(unused)]
 
 #[cfg(not(feature = "std"))]
 extern crate alloc;

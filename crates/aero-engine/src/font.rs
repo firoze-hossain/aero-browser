@@ -2,7 +2,6 @@
 //!
 //! Provides crisp software font rendering and text measurement for web pages and UI chrome.
 
-#![allow(unused)]
 
 #[cfg(not(feature = "std"))]
 extern crate alloc;
@@ -352,6 +351,7 @@ pub fn blend_pixel(bg: u32, fg_col: Color, alpha: u8) -> u32 {
 }
 
 /// Renders a character glyph onto a 32-bit pixel surface.
+#[allow(clippy::too_many_arguments)]
 pub fn render_char(
     surface: &mut [u32],
     surface_w: usize,
@@ -368,7 +368,7 @@ pub fn render_char(
     }
 
     let code = c as u32;
-    let (char_idx, custom_8x8) = if code >= 32 && code <= 126 {
+    let (char_idx, custom_8x8) = if (32..=126).contains(&code) {
         ((code - 32) as usize, None)
     } else {
         match code {
@@ -415,16 +415,15 @@ pub fn render_char(
     };
 
     if let Some(bitmap) = custom_8x8 {
-        let y_offset = if font_size >= 24.0 { 4 } else if font_size > 11.0 { 4 } else { 0 };
-        for row in 0..8 {
+        let y_offset = if font_size > 11.0 { 4 } else { 0 };
+        for (row, &row_bits) in bitmap.iter().enumerate() {
             let py = y + y_offset + row as i32;
             if py < 0 || py >= surface_h as i32 {
                 continue;
             }
-            let row_bits = bitmap[row];
             let row_offset = py as usize * surface_w;
             for col in 0..8 {
-                let px = x + col as i32;
+                let px = x + col;
                 if px < 0 || px >= surface_w as i32 {
                     continue;
                 }
@@ -441,15 +440,14 @@ pub fn render_char(
     if font_size <= 11.0 {
         // Small 8x8 font
         let bitmap = FONT_8X8[char_idx];
-        for row in 0..8 {
+        for (row, &row_bits) in bitmap.iter().enumerate() {
             let py = y + row as i32;
             if py < 0 || py >= surface_h as i32 {
                 continue;
             }
-            let row_bits = bitmap[row];
             let row_offset = py as usize * surface_w;
             for col in 0..8 {
-                let px = x + col as i32;
+                let px = x + col;
                 if px < 0 || px >= surface_w as i32 {
                     continue;
                 }
@@ -463,9 +461,8 @@ pub fn render_char(
     } else if font_size >= 24.0 {
         // 2x Scaled 16x32 font for titles
         let bitmap = FONT_8X16[char_idx];
-        for row in 0..16 {
+        for (row, &row_bits) in bitmap.iter().enumerate() {
             let py0 = y + (row as i32 * 2);
-            let row_bits = bitmap[row];
             for dy in 0..2 {
                 let py = py0 + dy;
                 if py < 0 || py >= surface_h as i32 {
@@ -473,7 +470,7 @@ pub fn render_char(
                 }
                 let row_offset = py as usize * surface_w;
                 for col in 0..8 {
-                    let px0 = x + (col as i32 * 2);
+                    let px0 = x + (col * 2);
                     let bit_set = (row_bits & (0x80 >> col)) != 0;
                     if bit_set {
                         for dx in 0..2 {
@@ -489,15 +486,14 @@ pub fn render_char(
     } else {
         // Standard 1:1 8x16 font (super crisp body, tabs, buttons, omnibox)
         let bitmap = FONT_8X16[char_idx];
-        for row in 0..16 {
+        for (row, &row_bits) in bitmap.iter().enumerate() {
             let py = y + row as i32;
             if py < 0 || py >= surface_h as i32 {
                 continue;
             }
-            let row_bits = bitmap[row];
             let row_offset = py as usize * surface_w;
             for col in 0..8 {
-                let px = x + col as i32;
+                let px = x + col;
                 if px < 0 || px >= surface_w as i32 {
                     continue;
                 }
@@ -512,6 +508,7 @@ pub fn render_char(
 }
 
 /// Renders a full string of text onto a 32-bit pixel surface with word clipping.
+#[allow(clippy::too_many_arguments)]
 pub fn render_text(
     surface: &mut [u32],
     surface_w: usize,
@@ -527,6 +524,7 @@ pub fn render_text(
 }
 
 /// Renders text onto a 32-bit pixel surface respecting an optional clip rectangle `(x0, y0, x1, y1)`.
+#[allow(clippy::too_many_arguments)]
 pub fn render_text_clipped(
     surface: &mut [u32],
     surface_w: usize,
@@ -644,7 +642,7 @@ mod ttf {
             .as_ref()
     }
 
-    fn pick_font<'a>(eng: &'a FontEngine, ch: char, bold: bool) -> (usize, &'a FontArc, ab_glyph::GlyphId) {
+    fn pick_font(eng: &FontEngine, ch: char, bold: bool) -> (usize, &FontArc, ab_glyph::GlyphId) {
         let list = if bold { &eng.bold } else { &eng.regular };
         let base_idx = if bold { 1000 } else { 0 };
         for (i, f) in list.iter().enumerate() {
@@ -745,6 +743,7 @@ mod ttf {
         Some(lines)
     }
 
+    #[allow(clippy::too_many_arguments)]
     pub fn render_text_ttf(
         surface: &mut [u32],
         surface_w: usize,

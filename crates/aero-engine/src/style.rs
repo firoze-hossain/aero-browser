@@ -4,7 +4,6 @@
 //! `!important`, CSS custom properties `--var`/`var()`, and property inheritance)
 //! to produce a fully resolved `StyledNode` tree.
 
-#![allow(unused)]
 
 #[cfg(not(feature = "std"))]
 extern crate alloc;
@@ -20,8 +19,8 @@ use alloc::{
 #[cfg(feature = "std")]
 use std::{collections::BTreeMap, rc::Rc};
 
-use crate::css::{Color, CssParser, Declaration, Rule, Specificity, StyleSheet, Value};
-use crate::dom::{ElementData, Node, NodeType};
+use crate::css::{Color, CssParser, Rule, Specificity, StyleSheet, Value};
+use crate::dom::{Node, NodeType};
 
 /// Computed display mode for layout generation.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -79,16 +78,15 @@ impl<'a> StyledNode<'a> {
     }
 
     pub fn display(&self) -> Display {
-        if self.node.tag_name().map_or(false, |t| t.eq_ignore_ascii_case("input")) {
-            if self
+        if self.node.tag_name().is_some_and(|t| t.eq_ignore_ascii_case("input"))
+            && self
                 .node
                 .element_data()
                 .and_then(|e| e.get_attr("type"))
-                .map_or(false, |t| t.eq_ignore_ascii_case("hidden"))
+                .is_some_and(|t| t.eq_ignore_ascii_case("hidden"))
             {
                 return Display::None;
             }
-        }
         match self.value("display") {
             Some(Value::Keyword(k)) => match k.to_lowercase().as_str() {
                 "block" => Display::Block,
@@ -537,10 +535,9 @@ fn resolve_var_expr_recursive(expr: &str, vars: &BTreeMap<String, String>, depth
             };
             let replacement = if let Some(raw_val) = vars.get(var_name) {
                 resolve_var_expr_recursive(raw_val, vars, depth + 1)?
-            } else if let Some(fb) = fallback {
-                resolve_var_expr_recursive(fb, vars, depth + 1)?
             } else {
-                return None;
+                let fb = fallback?;
+                resolve_var_expr_recursive(fb, vars, depth + 1)?
             };
             out.push_str(&replacement);
             i = j + 1;
@@ -606,7 +603,7 @@ fn match_rules_in_tree<'a>(
                 }
                 if sel.matches_in_tree(node, ancestors, siblings, elem_idx) {
                     let spec = sel.specificity();
-                    if best_spec.map_or(true, |b| spec > b) {
+                    if best_spec.is_none_or(|b| spec > b) {
                         best_spec = Some(spec);
                     }
                 }
@@ -615,7 +612,7 @@ fn match_rules_in_tree<'a>(
             for sel in &rule.selectors {
                 if sel.matches(elem) {
                     let spec = sel.specificity();
-                    if best_spec.map_or(true, |b| spec > b) {
+                    if best_spec.is_none_or(|b| spec > b) {
                         best_spec = Some(spec);
                     }
                 }

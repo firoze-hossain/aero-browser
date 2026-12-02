@@ -3,3 +3,5 @@ target/
 *.elf
 *.o
 .idea/
+.DS_Store
+**/.DS_Store

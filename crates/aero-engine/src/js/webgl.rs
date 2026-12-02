@@ -117,7 +117,7 @@ impl WebGlState {
             let g = (self.clear_color[1].clamp(0.0, 1.0) * 255.0).round() as u8;
             let b = (self.clear_color[2].clamp(0.0, 1.0) * 255.0).round() as u8;
             let a = (self.clear_color[3].clamp(0.0, 1.0) * 255.0).round() as u8;
-            for px in self.color_buf.chunks_exact_mut(4) {
+            for px in self.color_buf.as_chunks_mut::<4>().0 {
                 px[0] = r;
                 px[1] = g;
                 px[2] = b;
@@ -146,10 +146,11 @@ impl WebGlState {
         };
         let base = attr.offset + v_idx * stride;
         let mut out = [0.0f32, 0.0, 0.0, 1.0];
-        for i in 0..attr.size.min(4) {
+        let count = attr.size.min(4);
+        for (i, slot) in out.iter_mut().enumerate().take(count) {
             let p = base + i * 4;
             if p + 4 <= buf.len() {
-                out[i] = f32::from_le_bytes([buf[p], buf[p + 1], buf[p + 2], buf[p + 3]]);
+                *slot = f32::from_le_bytes([buf[p], buf[p + 1], buf[p + 2], buf[p + 3]]);
             }
         }
         out
@@ -226,7 +227,7 @@ impl WebGlState {
         let mut i = 0usize;
         while i < limit {
             let (i0, i1, i2) = if mode == 5 {
-                if i % 2 == 0 {
+                if i.is_multiple_of(2) {
                     (i, i + 1, i + 2)
                 } else {
                     (i + 1, i, i + 2)
@@ -371,7 +372,6 @@ fn parse_shader_stmts(src: &str) -> Vec<ShaderStmt> {
         }
         if let Some((l, r)) = s.split_once('=') {
             let lhs = l
-                .trim()
                 .split_whitespace()
                 .last()
                 .unwrap_or("")
@@ -1049,8 +1049,8 @@ pub fn install_webgl_runtime(context: &mut Context) {
                 let name = a.first().and_then(|v| v.to_string(gctx).ok()).map(|s| s.to_std_string_escaped()).unwrap_or_default();
                 let mut mat = [0.0f32; 16];
                 if let Some(arr_obj) = a.get(2).and_then(|v| v.as_object()) {
-                    for i in 0..16 {
-                        mat[i] = arr_obj.get(i, gctx).ok().and_then(|v| v.to_number(gctx).ok()).unwrap_or(0.0) as f32;
+                    for (i, slot) in mat.iter_mut().enumerate() {
+                        *slot = arr_obj.get(i, gctx).ok().and_then(|v| v.to_number(gctx).ok()).unwrap_or(0.0) as f32;
                     }
                 }
                 let mut st = c.state.borrow_mut();

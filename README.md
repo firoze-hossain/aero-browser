@@ -86,5 +86,16 @@ cargo run -p aero-app -- https://novaos.org
 
 ---
 
+## 📚 Documentation, Roadmap & Benchmarks
+
+- [10-Phase Enterprise Project Plan](docs/PROJECT_PLAN.md)
+- [Phase 1 Baseline Metrics](docs/BASELINE.md) & [Conformance Harness](tools/README.md) (`bash tools/run_conformance.sh`)
+- [Architecture Decision Records](docs/adr/0001-independent-rust-engine-and-crate-boundaries.md)
+- [YouTube Playback & Media Architecture](docs/YOUTUBE_PLAYBACK_ARCHITECTURE.md)
+
+**Ecosystem Crates Used Behind Aero Boundaries (`std` desktop profile):** `boa_engine` (JS), `wasmi` (Wasm), `tiny-skia` & `ab_glyph` (2D/glyphs), `rav1d` (AV1), `openh264` (H.264), `filmcraft-vp9` (VP9), `opus-pure` (Opus), `symphonia` (audio), `reqwest`/`rustls` & `quinn`/`h3` (HTTP/2 & HTTP/3), `winit`/`softbuffer` (windowing). Core `aero-engine` remains `no_std + alloc` compatible (`cargo check -p aero-engine --no-default-features`).
+
+---
+
 ## 📄 License
 Licensed under the [MIT License](LICENSE).

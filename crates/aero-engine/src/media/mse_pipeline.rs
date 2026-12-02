@@ -141,7 +141,8 @@ impl Mp4FragmentDemuxer {
     ) -> Vec<(u64, Vec<u8>)> {
         let mut out = Vec::new();
         let mut last_moof_off: Option<usize> = None;
-        let mut pending_runs: Vec<(u64, Vec<(u32, u32, i32)>, Option<i32>)> = Vec::new();
+        type TrunPendingRun = (u64, Vec<(u32, u32, i32)>, Option<i32>);
+        let mut pending_runs: Vec<TrunPendingRun> = Vec::new();
         let mut has_moov = false;
 
         Self::parse_boxes(segment, |ty, box_off, body| {
@@ -201,8 +202,8 @@ impl Mp4FragmentDemuxer {
                                     };
                                 }
                             }
-                            b"trun" => {
-                                if tbody.len() >= 8 {
+                            b"trun"
+                                if tbody.len() >= 8 => {
                                     let ver = tbody[0];
                                     let flags =
                                         u32::from_be_bytes([0, tbody[1], tbody[2], tbody[3]]);
@@ -275,7 +276,6 @@ impl Mp4FragmentDemuxer {
                                     }
                                     pending_runs.push((base_decode, samples, data_offset));
                                 }
-                            }
                             _ => {}
                         });
                     }

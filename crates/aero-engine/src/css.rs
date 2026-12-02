@@ -5,7 +5,6 @@
 //! CSS custom properties (`--var` / `var()`), `calc()`/`min()`/`max()`/`clamp()`,
 //! `!important`, and shorthand property expansion.
 
-#![allow(unused)]
 
 #[cfg(not(feature = "std"))]
 extern crate alloc;
@@ -66,8 +65,7 @@ impl Color {
     /// Parses a CSS color string (`#hex`, `rgb()`, `rgba()`, `hsl()`, `hsla()`, or named colors).
     pub fn parse(s: &str) -> Option<Self> {
         let s = s.trim().to_lowercase();
-        if s.starts_with('#') {
-            let hex = &s[1..];
+        if let Some(hex) = s.strip_prefix('#') {
             match hex.len() {
                 3 => {
                     let r = u8::from_str_radix(&hex[0..1].repeat(2), 16).ok()?;
@@ -398,18 +396,18 @@ impl AttributeSelector {
             AttributeSelector::Equals(k, v) => elem.get_attr(k) == Some(v.as_str()),
             AttributeSelector::Includes(k, v) => elem
                 .get_attr(k)
-                .map_or(false, |val| val.split_whitespace().any(|w| w == v)),
-            AttributeSelector::DashMatch(k, v) => elem.get_attr(k).map_or(false, |val| {
+                .is_some_and(|val| val.split_whitespace().any(|w| w == v)),
+            AttributeSelector::DashMatch(k, v) => elem.get_attr(k).is_some_and(|val| {
                 val == v || (val.starts_with(v.as_str()) && val[v.len()..].starts_with('-'))
             }),
             AttributeSelector::Prefix(k, v) => {
-                !v.is_empty() && elem.get_attr(k).map_or(false, |val| val.starts_with(v.as_str()))
+                !v.is_empty() && elem.get_attr(k).is_some_and(|val| val.starts_with(v.as_str()))
             }
             AttributeSelector::Suffix(k, v) => {
-                !v.is_empty() && elem.get_attr(k).map_or(false, |val| val.ends_with(v.as_str()))
+                !v.is_empty() && elem.get_attr(k).is_some_and(|val| val.ends_with(v.as_str()))
             }
             AttributeSelector::Substring(k, v) => {
-                !v.is_empty() && elem.get_attr(k).map_or(false, |val| val.contains(v.as_str()))
+                !v.is_empty() && elem.get_attr(k).is_some_and(|val| val.contains(v.as_str()))
             }
         }
     }
@@ -610,7 +608,7 @@ impl SimpleSelector {
                 PseudoClass::Enabled => !elem.has_attr("disabled"),
                 PseudoClass::Checked => elem.has_attr("checked"),
                 PseudoClass::PlaceholderShown => {
-                    elem.has_attr("placeholder") && elem.get_attr("value").map_or(true, |v| v.is_empty())
+                    elem.has_attr("placeholder") && elem.get_attr("value").is_none_or(|v| v.is_empty())
                 }
                 // Interactive/unsupported states default to false in static cascade
                 PseudoClass::Hover
@@ -912,12 +910,11 @@ impl CssParser {
         if self.peek() == Some('{') {
             self.next();
             let block = self.consume_balanced_braces();
-            if name == "media" || name == "supports" || name == "layer" {
-                if name != "media" || self.eval_media_query(&prelude) {
+            if (name == "media" || name == "supports" || name == "layer")
+                && (name != "media" || self.eval_media_query(&prelude)) {
                     let inner = Self::parse_with_viewport(&block, self.viewport_w, self.viewport_h);
                     sheet.extend(inner);
                 }
-            }
         }
     }
 
@@ -1215,33 +1212,6 @@ impl CssParser {
         }
     }
 
-    fn parse_rule(&mut self) -> Option<Rule> {
-        let complex_selectors = self.parse_complex_selectors();
-        if complex_selectors.is_empty() {
-            return None;
-        }
-        self.consume_whitespace();
-        if self.peek() == Some('{') {
-            self.next();
-        } else {
-            return None;
-        }
-        let declarations = self.parse_declarations();
-        self.consume_whitespace();
-        if self.peek() == Some('}') {
-            self.next();
-        }
-        let selectors = complex_selectors
-            .iter()
-            .filter_map(|cs| cs.parts.last().map(|(s, _)| s.clone()))
-            .collect();
-        Some(Rule {
-            selectors,
-            complex_selectors,
-            declarations,
-        })
-    }
-
     fn parse_complex_selectors(&mut self) -> Vec<ComplexSelector> {
         let mut list = Vec::new();
         loop {
@@ -1269,7 +1239,7 @@ impl CssParser {
             };
 
             // Check for combinator without consuming '{' or ','
-            let had_ws = self.peek().map_or(false, |c| c.is_whitespace());
+            let had_ws = self.peek().is_some_and(|c| c.is_whitespace());
             self.consume_whitespace();
             let comb = match self.peek() {
                 Some('>') => {
@@ -1465,7 +1435,7 @@ impl CssParser {
                 }
                 "not" => {
                     let list = CssParser::parse_selector_list(inner_trim);
-                    if list.len() > 1 || list.first().map_or(false, |cs| cs.parts.len() > 1) {
+                    if list.len() > 1 || list.first().is_some_and(|cs| cs.parts.len() > 1) {
                         Some(PseudoClass::NotList(list))
                     } else {
                         let mut p = CssParser::new(inner_trim);
@@ -1928,40 +1898,26 @@ impl CssParser {
         if trimmed.is_empty() {
             return None;
         }
-        if trimmed.ends_with("px") {
-            let num = trimmed[..trimmed.len() - 2].trim().parse::<f32>().ok()?;
-            Some(Value::Length(num, Unit::Px))
-        } else if trimmed.ends_with("pt") {
-            let num = trimmed[..trimmed.len() - 2].trim().parse::<f32>().ok()?;
-            Some(Value::Length(num, Unit::Pt))
-        } else if trimmed.ends_with("rem") {
-            let num = trimmed[..trimmed.len() - 3].trim().parse::<f32>().ok()?;
-            Some(Value::Length(num, Unit::Rem))
-        } else if trimmed.ends_with("em") {
-            let num = trimmed[..trimmed.len() - 2].trim().parse::<f32>().ok()?;
-            Some(Value::Length(num, Unit::Em))
-        } else if trimmed.ends_with("vmin") {
-            let num = trimmed[..trimmed.len() - 4].trim().parse::<f32>().ok()?;
-            Some(Value::Length(num, Unit::Vmin))
-        } else if trimmed.ends_with("vmax") {
-            let num = trimmed[..trimmed.len() - 4].trim().parse::<f32>().ok()?;
-            Some(Value::Length(num, Unit::Vmax))
-        } else if trimmed.ends_with("vw") {
-            let num = trimmed[..trimmed.len() - 2].trim().parse::<f32>().ok()?;
-            Some(Value::Length(num, Unit::Vw))
-        } else if trimmed.ends_with("vh") {
-            let num = trimmed[..trimmed.len() - 2].trim().parse::<f32>().ok()?;
-            Some(Value::Length(num, Unit::Vh))
-        } else if trimmed.ends_with("fr") {
-            let num = trimmed[..trimmed.len() - 2].trim().parse::<f32>().ok()?;
-            Some(Value::Length(num, Unit::Fr))
-        } else if trimmed.ends_with("ch") {
-            let num = trimmed[..trimmed.len() - 2].trim().parse::<f32>().ok()?;
-            Some(Value::Length(num, Unit::Ch))
-        } else if trimmed.ends_with('%') {
-            let num = trimmed[..trimmed.len() - 1].trim().parse::<f32>().ok()?;
-            Some(Value::Length(num, Unit::Percent))
-        } else if let Ok(num) = trimmed.parse::<f32>() {
+        const UNIT_SUFFIXES: &[(&str, Unit)] = &[
+            ("px", Unit::Px),
+            ("pt", Unit::Pt),
+            ("rem", Unit::Rem),
+            ("em", Unit::Em),
+            ("vmin", Unit::Vmin),
+            ("vmax", Unit::Vmax),
+            ("vw", Unit::Vw),
+            ("vh", Unit::Vh),
+            ("fr", Unit::Fr),
+            ("ch", Unit::Ch),
+            ("%", Unit::Percent),
+        ];
+        for &(suffix, unit) in UNIT_SUFFIXES {
+            if let Some(rest) = trimmed.strip_suffix(suffix) {
+                let num = rest.trim().parse::<f32>().ok()?;
+                return Some(Value::Length(num, unit));
+            }
+        }
+        if let Ok(num) = trimmed.parse::<f32>() {
             Some(Value::Number(num))
         } else {
             None
@@ -2074,7 +2030,7 @@ fn eval_math_func_ctx(s: &str, em_px: f32, vw_px: f32, vh_px: f32, percent_basis
     None
 }
 
-fn split_calc_top_level<'a>(expr: &'a str, ops: (char, char)) -> Vec<(char, &'a str)> {
+fn split_calc_top_level(expr: &str, ops: (char, char)) -> Vec<(char, &str)> {
     let mut parts = Vec::new();
     let mut depth = 0usize;
     let mut start = 0usize;
@@ -2169,10 +2125,6 @@ fn eval_calc_expr_ctx(expr: &str, em_px: f32, vw_px: f32, vh_px: f32, percent_ba
 
     eval_math_func_ctx(trimmed, em_px, vw_px, vh_px, percent_basis)
         .or_else(|| CssParser::try_parse_length(trimmed).map(|v| v.to_px_with_context(em_px, vw_px, vh_px, percent_basis)))
-}
-
-fn eval_calc_expr(expr: &str) -> Option<f32> {
-    eval_calc_expr_ctx(expr, 16.0, 1280.0, 720.0, 0.0)
 }
 
 /// Default built-in user agent stylesheet following W3C HTML/CSS standard defaults.

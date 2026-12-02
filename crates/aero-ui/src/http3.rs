@@ -35,13 +35,15 @@ fn build_h3_client_config() -> Option<quinn::ClientConfig> {
 }
 
 /// Performs an HTTP/3 (`h3` over `quinn` QUIC) request and returns `(status, headers, body_bytes)`.
+pub type Http3Response = (u16, Vec<(String, String)>, Vec<u8>);
+
 pub fn request_h3(
     method: &str,
     url_str: &str,
     body: Option<&[u8]>,
     headers: &[(String, String)],
     timeout_secs: u64,
-) -> Option<(u16, Vec<(String, String)>, Vec<u8>)> {
+) -> Option<Http3Response> {
     let parsed = aero_engine::net::Url::parse(url_str)?;
     if parsed.scheme != "https" || parsed.host.is_empty() {
         return None;

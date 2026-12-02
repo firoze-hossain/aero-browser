@@ -5,7 +5,6 @@
 //! Uses native `winit` + `softbuffer` for Wayland, X11, macOS, and Windows
 //! (full maximize, minimize, close, native window dragging, and manual resizing).
 
-#![allow(unused)]
 
 use aero_ui::{AeroBrowser, AeroCursor, WindowAction};
 use std::env;
@@ -204,6 +203,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         pixel_buf: Vec::new(),
         width: DEFAULT_WIDTH,
         height: DEFAULT_HEIGHT,
+        phys_width: DEFAULT_WIDTH,
+        phys_height: DEFAULT_HEIGHT,
+        scale_factor: 1.0,
         cursor_pos: (0.0, 0.0),
         left_down: false,
         modifiers: ModifiersState::empty(),
@@ -229,6 +231,9 @@ struct AeroDesktopApp {
     pixel_buf: Vec<u32>,
     width: usize,
     height: usize,
+    phys_width: usize,
+    phys_height: usize,
+    scale_factor: f64,
     cursor_pos: (f64, f64),
     left_down: bool,
     modifiers: ModifiersState,
@@ -252,25 +257,48 @@ impl ApplicationHandler for AeroDesktopApp {
         let context = softbuffer::Context::new(win.clone()).expect("softbuffer context");
         let surface = softbuffer::Surface::new(&context, win.clone()).expect("softbuffer surface");
 
+        self.scale_factor = win.scale_factor().max(1.0);
         let sz = win.inner_size();
-        self.width = (sz.width as usize).max(320);
-        self.height = (sz.height as usize).max(240);
+        self.phys_width = (sz.width as usize).max(320);
+        self.phys_height = (sz.height as usize).max(240);
+        self.width = ((self.phys_width as f64 / self.scale_factor).round() as usize).max(320);
+        self.height = ((self.phys_height as f64 / self.scale_factor).round() as usize).max(240);
         self.pixel_buf = vec![0u32; self.width * self.height];
         self.window = Some(win);
         self.surface = Some(surface);
-        println!("[Aero] Native window created ({}x{}).", self.width, self.height);
+        println!(
+            "[Aero] Native window created ({}x{} logical, {}x{} physical, scale {:.2}x).",
+            self.width, self.height, self.phys_width, self.phys_height, self.scale_factor
+        );
     }
 
     fn window_event(&mut self, event_loop: &ActiveEventLoop, _id: WindowId, event: WindowEvent) {
         match event {
             WindowEvent::CloseRequested => event_loop.exit(),
+            WindowEvent::ScaleFactorChanged { scale_factor, .. } => {
+                self.scale_factor = scale_factor.max(1.0);
+                let nw = ((self.phys_width as f64 / self.scale_factor).round() as usize).max(320);
+                let nh = ((self.phys_height as f64 / self.scale_factor).round() as usize).max(240);
+                if nw != self.width || nh != self.height {
+                    self.width = nw;
+                    self.height = nh;
+                    self.pixel_buf = vec![0u32; self.width * self.height];
+                    if let Some(ref win) = self.window {
+                        win.request_redraw();
+                    }
+                }
+            }
             WindowEvent::Resized(new_sz) => {
-                let nw = (new_sz.width as usize).max(320);
-                let nh = (new_sz.height as usize).max(240);
+                let pw = (new_sz.width as usize).max(320);
+                let ph = (new_sz.height as usize).max(240);
+                let nw = ((pw as f64 / self.scale_factor).round() as usize).max(320);
+                let nh = ((ph as f64 / self.scale_factor).round() as usize).max(240);
                 if let Some(ref win) = self.window {
                     self.browser.is_maximized = win.is_maximized();
                 }
-                if nw != self.width || nh != self.height {
+                if pw != self.phys_width || ph != self.phys_height || nw != self.width || nh != self.height {
+                    self.phys_width = pw;
+                    self.phys_height = ph;
                     self.width = nw;
                     self.height = nh;
                     self.pixel_buf = vec![0u32; self.width * self.height];
@@ -283,9 +311,11 @@ impl ApplicationHandler for AeroDesktopApp {
                 self.modifiers = mods.state();
             }
             WindowEvent::CursorMoved { position, .. } => {
-                self.cursor_pos = (position.x, position.y);
-                let px = position.x as i32;
-                let py = position.y as i32;
+                let lx = position.x / self.scale_factor;
+                let ly = position.y / self.scale_factor;
+                self.cursor_pos = (lx, ly);
+                let px = lx as i32;
+                let py = ly as i32;
                 if let Some(ref win) = self.window {
                     let cursor = match self.browser.cursor_icon_at(px, py, self.width, self.height) {
                         AeroCursor::Default => winit::window::CursorIcon::Default,
@@ -357,7 +387,7 @@ impl ApplicationHandler for AeroDesktopApp {
                                     let now = Instant::now();
                                     let is_double = self
                                         .last_tabstrip_click
-                                        .map_or(false, |prev| now.duration_since(prev) <= Duration::from_millis(400));
+                                        .is_some_and(|prev| now.duration_since(prev) <= Duration::from_millis(400));
                                     if is_double {
                                         self.last_tabstrip_click = None;
                                         let max = !win.is_maximized();
@@ -477,11 +507,10 @@ impl ApplicationHandler for AeroDesktopApp {
                         Key::Named(NamedKey::Space) => changed = self.browser.handle_key_with_mods(b' ', ' ', false),
                         Key::Character(ref s) => {
                             for ch in s.chars() {
-                                if !ch.is_control() {
-                                    if self.browser.handle_key_with_mods(0, ch, false) {
+                                if !ch.is_control()
+                                    && self.browser.handle_key_with_mods(0, ch, false) {
                                         changed = true;
                                     }
-                                }
                             }
                         }
                         _ => {}
@@ -496,14 +525,32 @@ impl ApplicationHandler for AeroDesktopApp {
             }
             WindowEvent::RedrawRequested => {
                 if let (Some(ref mut surf), Some(ref win)) = (&mut self.surface, &self.window) {
-                    let w = NonZeroU32::new(self.width as u32);
-                    let h = NonZeroU32::new(self.height as u32);
+                    let w = NonZeroU32::new(self.phys_width as u32);
+                    let h = NonZeroU32::new(self.phys_height as u32);
                     if let (Some(nw), Some(nh)) = (w, h) {
                         let _ = surf.resize(nw, nh);
                         self.browser.render(&mut self.pixel_buf, self.width, self.height);
                         if let Ok(mut buffer) = surf.buffer_mut() {
-                            let len = buffer.len().min(self.pixel_buf.len());
-                            buffer[..len].copy_from_slice(&self.pixel_buf[..len]);
+                            if self.phys_width == self.width && self.phys_height == self.height {
+                                let len = buffer.len().min(self.pixel_buf.len());
+                                buffer[..len].copy_from_slice(&self.pixel_buf[..len]);
+                            } else {
+                                let pw = self.phys_width;
+                                let ph = self.phys_height;
+                                let lw = self.width;
+                                let lh = self.height;
+                                for y in 0..ph {
+                                    let sy = (y * lh / ph).min(lh - 1);
+                                    let src_row = sy * lw;
+                                    let dst_row = y * pw;
+                                    for x in 0..pw {
+                                        let sx = (x * lw / pw).min(lw - 1);
+                                        if dst_row + x < buffer.len() {
+                                            buffer[dst_row + x] = self.pixel_buf[src_row + sx];
+                                        }
+                                    }
+                                }
+                            }
                             let _ = buffer.present();
                         }
                     }

@@ -3,7 +3,6 @@
 //! Handles URL tokenization, scheme dispatch (`http`, `https`, `about`, `file`),
 //! internal browser pages (`about:newtab`, `about:shields`, `about:version`), and HTTP request/response payloads.
 
-#![allow(unused)]
 
 #[cfg(not(feature = "std"))]
 extern crate alloc;
@@ -37,49 +36,49 @@ impl Url {
         }
 
         // Support internal about: schemes
-        if input_trimmed.starts_with("about:") {
+        if let Some(path) = input_trimmed.strip_prefix("about:") {
             return Some(Url {
                 raw: input_trimmed.to_owned(),
                 scheme: "about".to_owned(),
                 host: String::new(),
                 port: 0,
-                path: input_trimmed[6..].to_owned(),
+                path: path.to_owned(),
                 query: None,
             });
         }
 
         // Support local file:/// schemes
-        if input_trimmed.starts_with("file://") {
+        if let Some(path) = input_trimmed.strip_prefix("file://") {
             return Some(Url {
                 raw: input_trimmed.to_owned(),
                 scheme: "file".to_owned(),
                 host: "localhost".to_owned(),
                 port: 0,
-                path: input_trimmed[7..].to_owned(),
+                path: path.to_owned(),
                 query: None,
             });
         }
 
         // Support data: URIs (e.g. data:image/png;base64,...)
-        if input_trimmed.starts_with("data:") {
+        if let Some(path) = input_trimmed.strip_prefix("data:") {
             return Some(Url {
                 raw: input_trimmed.to_owned(),
                 scheme: "data".to_owned(),
                 host: String::new(),
                 port: 0,
-                path: input_trimmed[5..].to_owned(),
+                path: path.to_owned(),
                 query: None,
             });
         }
 
         // Support blob: URIs
-        if input_trimmed.starts_with("blob:") {
+        if let Some(path) = input_trimmed.strip_prefix("blob:") {
             return Some(Url {
                 raw: input_trimmed.to_owned(),
                 scheme: "blob".to_owned(),
                 host: String::new(),
                 port: 0,
-                path: input_trimmed[5..].to_owned(),
+                path: path.to_owned(),
                 query: None,
             });
         }
@@ -1575,17 +1574,14 @@ h1 {
 
 /// HTTP Cookie entry with Brave Shields third-party isolation metadata.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Default)]
 pub enum SameSite {
     Strict,
+    #[default]
     Lax,
     None,
 }
 
-impl Default for SameSite {
-    fn default() -> Self {
-        Self::Lax
-    }
-}
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Cookie {
@@ -1832,9 +1828,7 @@ impl CookieJar {
             } else {
                 host == c.domain || host.ends_with(&format!(".{}", c.domain))
             };
-            let path_ok = if c.path == "/" {
-                true
-            } else if url.path == c.path {
+            let path_ok = if c.path == "/" || url.path == c.path {
                 true
             } else if url.path.starts_with(&c.path) {
                 c.path.ends_with('/') || url.path[c.path.len()..].starts_with('/')
@@ -2019,7 +2013,7 @@ pub fn decode_base64(input: &str) -> Option<Vec<u8>> {
 /// Encodes raw bytes into a standard Base64 string (`no_std + alloc`).
 pub fn encode_base64(input: &[u8]) -> String {
     const TABLE: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
-    let mut out = String::with_capacity(((input.len() + 2) / 3) * 4);
+    let mut out = String::with_capacity(input.len().div_ceil(3) * 4);
     for chunk in input.chunks(3) {
         let b0 = chunk[0] as u32;
         let b1 = if chunk.len() > 1 { chunk[1] as u32 } else { 0 };

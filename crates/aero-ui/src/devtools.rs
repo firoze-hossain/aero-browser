@@ -12,7 +12,6 @@
 //! - Lighthouse: Performance, Accessibility, Best Practices, SEO audit gauge dials
 //! - Docking & Options: Undock, Dock Left, Dock Bottom, Dock Right, Console Drawer (Image 5)
 
-#![allow(unused)]
 
 #[cfg(not(feature = "std"))]
 extern crate alloc;
@@ -311,15 +310,15 @@ pub fn hit_test_devtools(
             let side_w = 200;
             if x >= devtools_x && x < devtools_x + side_w {
                 let rel_y = y - content_y;
-                if rel_y >= 20 && rel_y < 42 {
+                if (20..42).contains(&rel_y) {
                     return DevToolsClickTarget::SetAppSelectedItem("manifest".to_owned());
-                } else if rel_y >= 96 && rel_y < 118 {
+                } else if (96..118).contains(&rel_y) {
                     return DevToolsClickTarget::SetAppSelectedItem("local_storage".to_owned());
-                } else if rel_y >= 118 && rel_y < 140 {
+                } else if (118..140).contains(&rel_y) {
                     return DevToolsClickTarget::SetAppSelectedItem("session_storage".to_owned());
-                } else if rel_y >= 140 && rel_y < 162 {
+                } else if (140..162).contains(&rel_y) {
                     return DevToolsClickTarget::SetAppSelectedItem("indexed_db".to_owned());
-                } else if rel_y >= 162 && rel_y < 190 {
+                } else if (162..190).contains(&rel_y) {
                     return DevToolsClickTarget::SetAppSelectedItem("cookies".to_owned());
                 }
             }
@@ -341,6 +340,7 @@ pub fn hit_test_devtools(
 }
 
 /// Renders the complete Developer Tools Inspector panel.
+#[allow(clippy::too_many_arguments)]
 pub fn render_devtools_panel(
     surface: &mut [u32],
     surface_w: usize,
@@ -468,6 +468,7 @@ pub fn render_devtools_panel(
 }
 
 /// Renders the Elements inspector with DOM tree on left and CSS Styles/Computed box model on right.
+#[allow(clippy::too_many_arguments)]
 fn render_elements_panel(
     surface: &mut [u32],
     sw: usize,
@@ -477,7 +478,7 @@ fn render_elements_panel(
     w: i32,
     h: i32,
     dom_root: &Node,
-    state: &DevToolsState,
+    _state: &DevToolsState,
 ) {
     let split_w = (w * 6) / 10;
     // Split border
@@ -545,6 +546,7 @@ fn render_elements_panel(
 }
 
 /// Renders the Network activity inspection table and waterfall chart (Image 1).
+#[allow(clippy::too_many_arguments)]
 fn render_network_panel(
     surface: &mut [u32],
     sw: usize,
@@ -651,6 +653,7 @@ fn render_network_panel(
 }
 
 /// Renders the Performance Core Web Vitals and flame chart timeline (Image 4).
+#[allow(clippy::too_many_arguments)]
 fn render_performance_panel(
     surface: &mut [u32],
     sw: usize,
@@ -659,7 +662,7 @@ fn render_performance_panel(
     y: i32,
     w: i32,
     h: i32,
-    state: &DevToolsState,
+    _state: &DevToolsState,
 ) {
     // 1. Performance Sub-Toolbar
     let tool_h = 28;
@@ -768,6 +771,7 @@ fn render_performance_panel(
 }
 
 /// Renders the Memory Heap Snapshot profiler (Image 3).
+#[allow(clippy::too_many_arguments)]
 fn render_memory_panel(
     surface: &mut [u32],
     sw: usize,
@@ -850,6 +854,7 @@ fn render_memory_panel(
 }
 
 /// Renders the Application panel with Storage, Cookies, and Manifest (Image 2).
+#[allow(clippy::too_many_arguments)]
 fn render_application_panel(
     surface: &mut [u32],
     sw: usize,
@@ -858,7 +863,7 @@ fn render_application_panel(
     y: i32,
     w: i32,
     h: i32,
-    state: &DevToolsState,
+    _state: &DevToolsState,
 ) {
     // 1. Left Tree Sidebar: Application, Storage, Cookies (Image 2)
     let side_w = 200;
@@ -944,6 +949,7 @@ fn render_application_panel(
 }
 
 /// Renders the Sources code editor, file tree, and breakpoint manager (Image 5).
+#[allow(clippy::too_many_arguments)]
 fn render_sources_panel(
     surface: &mut [u32],
     sw: usize,
@@ -952,7 +958,7 @@ fn render_sources_panel(
     y: i32,
     w: i32,
     h: i32,
-    state: &DevToolsState,
+    _state: &DevToolsState,
 ) {
     // 1. Left Sidebar: Page file tree (width: 180px)
     let left_w = 180;
@@ -1020,6 +1026,7 @@ fn render_sources_panel(
 }
 
 /// Renders the Console log streams and REPL CLI prompt.
+#[allow(clippy::too_many_arguments)]
 fn render_console_panel(
     surface: &mut [u32],
     sw: usize,
@@ -1028,7 +1035,7 @@ fn render_console_panel(
     y: i32,
     w: i32,
     h: i32,
-    state: &DevToolsState,
+    _state: &DevToolsState,
 ) {
     // 1. Console Filter Sub-Bar
     fill_rect(surface, sw, sh, x, y, w, 24, Color::rgb(20, 27, 42));
@@ -1068,6 +1075,7 @@ fn render_console_panel(
 }
 
 /// Renders the Brave Shields and TLS Security telemetry panel.
+#[allow(clippy::too_many_arguments)]
 fn render_shields_panel_view(
     surface: &mut [u32],
     sw: usize,
@@ -1075,8 +1083,8 @@ fn render_shields_panel_view(
     x: i32,
     y: i32,
     w: i32,
-    h: i32,
-    state: &DevToolsState,
+    _h: i32,
+    _state: &DevToolsState,
 ) {
     let mut cur_y = y + 16;
     render_text(surface, sw, sh, x + 16, cur_y, "Aero Brave Shields & Security Telemetry", Color::BRAVE_ORANGE, 14.0, true);
@@ -1095,15 +1103,16 @@ fn render_shields_panel_view(
 }
 
 /// Renders the Lighthouse / Audit gauge report panel.
+#[allow(clippy::too_many_arguments)]
 fn render_lighthouse_panel(
     surface: &mut [u32],
     sw: usize,
     sh: usize,
     x: i32,
     y: i32,
-    w: i32,
-    h: i32,
-    state: &DevToolsState,
+    _w: i32,
+    _h: i32,
+    _state: &DevToolsState,
 ) {
     let mut cur_y = y + 16;
     render_text(surface, sw, sh, x + 16, cur_y, "Lighthouse Web Vitals & Audit Scores", Color::WHITE, 14.0, true);
@@ -1214,6 +1223,7 @@ fn render_dock_side_popup(
 }
 
 /// Recursively renders DOM tree nodes with colored tags and attributes.
+#[allow(clippy::too_many_arguments)]
 fn render_node_recursive(
     surface: &mut [u32],
     sw: usize,
@@ -1331,13 +1341,14 @@ fn draw_reload_icon(surface: &mut [u32], sw: usize, sh: usize, x: i32, y: i32, c
     for dy in -3..=3 {
         for dx in -3..=3 {
             let dist_sq = dx * dx + dy * dy;
-            if dist_sq >= 6 && dist_sq <= 12 && !(dx > 0 && dy < 0) {
+            if (6..=12).contains(&dist_sq) && !(dx > 0 && dy < 0) {
                 fill_rect(surface, sw, sh, x + 4 + dx, y + 4 + dy, 1, 1, color);
             }
         }
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn fill_rect(surface: &mut [u32], sw: usize, sh: usize, x: i32, y: i32, w: i32, h: i32, color: Color) {
     let x0 = x.clamp(0, sw as i32) as usize;
     let y0 = y.clamp(0, sh as i32) as usize;
@@ -1353,10 +1364,12 @@ pub(crate) fn fill_rect(surface: &mut [u32], sw: usize, sh: usize, x: i32, y: i3
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn fill_rounded_rect(surface: &mut [u32], sw: usize, sh: usize, x: i32, y: i32, w: i32, h: i32, _r: i32, color: Color) {
     fill_rect(surface, sw, sh, x, y, w, h, color);
 }
 
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn draw_border(surface: &mut [u32], sw: usize, sh: usize, x: i32, y: i32, w: i32, h: i32, b: i32, _r: i32, color: Color) {
     fill_rect(surface, sw, sh, x, y, w, b, color);
     fill_rect(surface, sw, sh, x, y + h - b, w, b, color);

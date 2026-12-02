@@ -3,7 +3,6 @@
 //! Orchestrates the multi-tab manager, Omnibox, navigation controls,
 //! Brave Shields privacy flyout, Chrome DevTools inspector, and layout renderer.
 
-#![allow(unused)]
 
 #[cfg(not(feature = "std"))]
 extern crate alloc;
@@ -22,7 +21,7 @@ use aero_engine::css::Color;
 use aero_engine::dom::Node;
 use aero_engine::html::HtmlParser;
 use aero_engine::net::Url;
-use aero_engine::{render_html_to_surface, render_html_to_surface_with_images, DisplayList, HitAction};
+use aero_engine::{render_html_to_surface_with_images, DisplayList, HitAction};
 use aero_engine::shields::ShieldEngine;
 
 use crate::bookmarks::{BookmarkItem, BookmarkManager};
@@ -133,6 +132,8 @@ pub enum WindowAction {
     DragStart,
 }
 
+pub type CachedViewportPixels = (usize, usize, i32, String, usize, bool, Vec<u32>, f32);
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum QuickOverlayMode {
     TabSearch,
@@ -206,7 +207,7 @@ pub struct AeroBrowser {
     pub clipboard_text: String,
     pub cached_dom: Option<Node>,
     pub cached_display_list: Option<DisplayList>,
-    pub cached_vp_pixels: Option<(usize, usize, i32, String, usize, bool, Vec<u32>, f32)>,
+    pub cached_vp_pixels: Option<CachedViewportPixels>,
     // In-page interactive YouTube search and streaming playback state
     pub page_input_focused: bool,
     pub page_search_query: String,
@@ -256,6 +257,12 @@ pub struct AeroBrowser {
     pub cookie_jar: aero_engine::net::CookieJar,
     #[cfg(feature = "std")]
     pub shared_jar: aero_engine::js::SharedCookieJar,
+}
+
+impl Default for AeroBrowser {
+    fn default() -> Self {
+        Self::new()
+    }
 }
 
 impl AeroBrowser {
@@ -864,15 +871,7 @@ impl AeroBrowser {
     #[cfg(feature = "std")]
     fn kill_stream_pids(pids: &std::sync::Arc<std::sync::Mutex<Vec<u32>>>) {
         if let Ok(mut list) = pids.lock() {
-            if !list.is_empty() {
-                let args: Vec<String> = list.drain(..).map(|p| p.to_string()).collect();
-                let _ = std::process::Command::new("kill")
-                    .arg("-9")
-                    .args(&args)
-                    .stdout(std::process::Stdio::null())
-                    .stderr(std::process::Stdio::null())
-                    .status();
-            }
+            list.clear();
         }
     }
 
@@ -1081,7 +1080,7 @@ impl AeroBrowser {
                     }
                 }
                 if active_is_watch && self.video_playing {
-                    if self.playback_frame % 10 == 0 && self.playback_sec < self.playback_total_sec {
+                    if self.playback_frame.is_multiple_of(10) && self.playback_sec < self.playback_total_sec {
                         self.playback_sec = self.playback_sec.saturating_add(1);
                         need_html_refresh = true;
                     }
@@ -1335,7 +1334,7 @@ impl AeroBrowser {
             return false;
         }
 
-        let chrome_h = TOTAL_CHROME_HEIGHT as i32;
+        let chrome_h = TOTAL_CHROME_HEIGHT;
 
         match self.devtools.drag_mode {
             DevToolsDragMode::ResizeBottom => {
@@ -1627,7 +1626,7 @@ impl AeroBrowser {
     pub fn go_back(&mut self) -> bool {
         let active_id = self.tab_mgr.active_tab().id;
         let is_priv = self.tab_mgr.active_tab().is_private || self.tab_mgr.active_tab().is_tor;
-        let stats = self.shields.stats.clone();
+        let stats = self.shields.stats;
         #[cfg(feature = "std")]
         let res = {
             let (jar_opt, path_opt) = if is_priv {
@@ -1663,7 +1662,7 @@ impl AeroBrowser {
     pub fn go_forward(&mut self) -> bool {
         let active_id = self.tab_mgr.active_tab().id;
         let is_priv = self.tab_mgr.active_tab().is_private || self.tab_mgr.active_tab().is_tor;
-        let stats = self.shields.stats.clone();
+        let stats = self.shields.stats;
         #[cfg(feature = "std")]
         let res = {
             let (jar_opt, path_opt) = if is_priv {
@@ -1770,7 +1769,7 @@ impl AeroBrowser {
         }
 
         let chrome_h = self.chrome_height() as i32;
-        if self.sidebar_mode == SidebarMode::On && x >= 0 && x < 44 && y >= chrome_h {
+        if self.sidebar_mode == SidebarMode::On && (0..44).contains(&x) && y >= chrome_h {
             return AeroCursor::Pointer;
         }
 
@@ -2193,7 +2192,7 @@ impl AeroBrowser {
 
         // 0D. Left Quick-Access Sidebar (when SidebarMode::On)
         let top_y = self.chrome_height() as i32;
-        if self.sidebar_mode == SidebarMode::On && x >= 0 && x < 44 && y >= top_y {
+        if self.sidebar_mode == SidebarMode::On && (0..44).contains(&x) && y >= top_y {
             let idx = ((y - top_y - 12) / 44).max(0) as usize;
             let targets = [
                 "about:bookmarks",
@@ -2217,9 +2216,9 @@ impl AeroBrowser {
             let sub_y = TOTAL_CHROME_HEIGHT + 216;
             if x >= sub_x && x < sub_x + sub_w && y >= sub_y && y < sub_y + sub_h {
                 let rel_y = y - sub_y - 8;
-                if rel_y >= 0 && rel_y < 24 {
+                if (0..24).contains(&rel_y) {
                     self.open_bookmark_dialog();
-                } else if rel_y >= 24 && rel_y < 48 {
+                } else if (24..48).contains(&rel_y) {
                     let fidx = self.bookmarks.add_folder("Saved Tabs");
                     let tabs: Vec<(String, String)> = self.tab_mgr.tabs.iter().map(|t| (t.title.clone(), t.url.clone())).collect();
                     for (t, u) in tabs {
@@ -2227,7 +2226,7 @@ impl AeroBrowser {
                     }
                     self.show_main_menu = false;
                     self.active_submenu = MenuSubmenuKind::None;
-                } else if rel_y >= 48 && rel_y < 72 {
+                } else if (48..72).contains(&rel_y) {
                     self.show_bookmarks_bar = !self.show_bookmarks_bar;
                     self.show_main_menu = false;
                     self.active_submenu = MenuSubmenuKind::None;
@@ -2250,10 +2249,10 @@ impl AeroBrowser {
                 let rel_y = y - sub_y - 8;
                 self.show_main_menu = false;
                 self.active_submenu = MenuSubmenuKind::None;
-                if rel_y >= 0 && rel_y < 24 {
+                if (0..24).contains(&rel_y) {
                     self.save_active_page_to_downloads();
                     self.navigate("about:downloads");
-                } else if rel_y >= 24 && rel_y < 48 {
+                } else if (24..48).contains(&rel_y) {
                     self.clipboard_text = self.active_tab().url.clone();
                 } else {
                     self.clipboard_text = self.active_tab().url.clone();
@@ -2277,30 +2276,30 @@ impl AeroBrowser {
                 self.show_main_menu = false;
                 self.show_more_tools_submenu = false;
                 self.active_submenu = MenuSubmenuKind::None;
-                if rel_y >= 0 && rel_y < 24 {
+                if (0..24).contains(&rel_y) {
                     self.active_profile = "Profile 2".to_owned();
-                } else if rel_y >= 24 && rel_y < 48 {
+                } else if (24..48).contains(&rel_y) {
                     self.active_profile = "Guest".to_owned();
-                } else if rel_y >= 55 && rel_y < 79 {
+                } else if (55..79).contains(&rel_y) {
                     self.navigate("about:sync");
-                } else if rel_y >= 86 && rel_y < 110 {
+                } else if (86..110).contains(&rel_y) {
                     self.quick_overlay = Some(QuickOverlayMode::TabSearch);
                     self.quick_overlay_query.clear();
-                } else if rel_y >= 110 && rel_y < 134 {
+                } else if (110..134).contains(&rel_y) {
                     self.quick_overlay = Some(QuickOverlayMode::NameWindow);
                     self.quick_overlay_query = self.window_title_override.clone();
-                } else if rel_y >= 134 && rel_y < 158 {
+                } else if (134..158).contains(&rel_y) {
                     self.quick_overlay = Some(QuickOverlayMode::QuickCommands);
                     self.quick_overlay_query.clear();
-                } else if rel_y >= 158 && rel_y < 182 {
+                } else if (158..182).contains(&rel_y) {
                     self.navigate("about:apps");
-                } else if rel_y >= 182 && rel_y < 206 {
+                } else if (182..206).contains(&rel_y) {
                     self.vertical_tabs = !self.vertical_tabs;
-                } else if rel_y >= 213 && rel_y < 237 {
+                } else if (213..237).contains(&rel_y) {
                     self.navigate("about:performance");
-                } else if rel_y >= 237 && rel_y < 261 {
+                } else if (237..261).contains(&rel_y) {
                     self.devtools.is_open = !self.devtools.is_open;
-                } else if rel_y >= 261 && rel_y < 285 {
+                } else if (261..285).contains(&rel_y) {
                     self.navigate("about:task-manager");
                 }
                 return true;
@@ -2321,31 +2320,31 @@ impl AeroBrowser {
 
             if x >= menu_x && x < menu_x + menu_w && y >= menu_y && y < menu_y + menu_h {
                 let rel_y = y - menu_y - 8;
-                if rel_y >= 0 && rel_y < 24 {
+                if (0..24).contains(&rel_y) {
                     self.new_tab("about:newtab");
                     self.show_main_menu = false;
                     return true;
-                } else if rel_y >= 24 && rel_y < 48 {
+                } else if (24..48).contains(&rel_y) {
                     self.pending_window_action = Some(WindowAction::NewWindow);
                     self.show_main_menu = false;
                     return true;
-                } else if rel_y >= 48 && rel_y < 72 {
+                } else if (48..72).contains(&rel_y) {
                     self.new_private_tab(false);
                     self.show_main_menu = false;
                     return true;
-                } else if rel_y >= 72 && rel_y < 96 {
+                } else if (72..96).contains(&rel_y) {
                     self.new_private_tab(true);
                     self.show_main_menu = false;
                     return true;
-                } else if rel_y >= 103 && rel_y < 127 {
+                } else if (103..127).contains(&rel_y) {
                     self.navigate("about:ai");
                     self.show_main_menu = false;
                     return true;
-                } else if rel_y >= 127 && rel_y < 151 {
+                } else if (127..151).contains(&rel_y) {
                     self.navigate("about:wallet");
                     self.show_main_menu = false;
                     return true;
-                } else if rel_y >= 158 && rel_y < 182 {
+                } else if (158..182).contains(&rel_y) {
                     // Sidebar pill: On | Autohide | Off
                     let pill_x = menu_x + menu_w - 128;
                     if x >= pill_x && x < pill_x + 28 {
@@ -2356,15 +2355,15 @@ impl AeroBrowser {
                         self.sidebar_mode = SidebarMode::Off;
                     }
                     return true;
-                } else if rel_y >= 189 && rel_y < 213 {
+                } else if (189..213).contains(&rel_y) {
                     self.navigate("about:passwords");
                     self.show_main_menu = false;
                     return true;
-                } else if rel_y >= 213 && rel_y < 237 {
+                } else if (213..237).contains(&rel_y) {
                     self.navigate("about:history");
                     self.show_main_menu = false;
                     return true;
-                } else if rel_y >= 237 && rel_y < 261 {
+                } else if (237..261).contains(&rel_y) {
                     // Bookmarks and lists > submenu
                     self.active_submenu = if self.active_submenu == MenuSubmenuKind::Bookmarks {
                         MenuSubmenuKind::None
@@ -2373,19 +2372,19 @@ impl AeroBrowser {
                     };
                     self.show_more_tools_submenu = false;
                     return true;
-                } else if rel_y >= 261 && rel_y < 285 {
+                } else if (261..285).contains(&rel_y) {
                     self.navigate("about:downloads");
                     self.show_main_menu = false;
                     return true;
-                } else if rel_y >= 285 && rel_y < 309 {
+                } else if (285..309).contains(&rel_y) {
                     self.navigate("about:extensions");
                     self.show_main_menu = false;
                     return true;
-                } else if rel_y >= 309 && rel_y < 333 {
+                } else if (309..333).contains(&rel_y) {
                     self.navigate("about:clear-data");
                     self.show_main_menu = false;
                     return true;
-                } else if rel_y >= 340 && rel_y < 364 {
+                } else if (340..364).contains(&rel_y) {
                     // Zoom: - {zoom_pct}% + []
                     let zoom_x = menu_x + menu_w - 104;
                     if x >= zoom_x - 6 && x < zoom_x + 18 {
@@ -2397,15 +2396,15 @@ impl AeroBrowser {
                         self.show_main_menu = false;
                     }
                     return true;
-                } else if rel_y >= 371 && rel_y < 395 {
+                } else if (371..395).contains(&rel_y) {
                     self.navigate("about:print");
                     self.show_main_menu = false;
                     return true;
-                } else if rel_y >= 395 && rel_y < 419 {
+                } else if (395..419).contains(&rel_y) {
                     self.find_bar_open = true;
                     self.show_main_menu = false;
                     return true;
-                } else if rel_y >= 419 && rel_y < 443 {
+                } else if (419..443).contains(&rel_y) {
                     self.active_submenu = if self.active_submenu == MenuSubmenuKind::SaveShare {
                         MenuSubmenuKind::None
                     } else {
@@ -2413,23 +2412,23 @@ impl AeroBrowser {
                     };
                     self.show_more_tools_submenu = false;
                     return true;
-                } else if rel_y >= 443 && rel_y < 467 {
+                } else if (443..467).contains(&rel_y) {
                     let next = !self.show_more_tools_submenu;
                     self.show_more_tools_submenu = next;
                     self.active_submenu = if next { MenuSubmenuKind::MoreTools } else { MenuSubmenuKind::None };
                     return true;
-                } else if rel_y >= 474 && rel_y < 498 {
+                } else if (474..498).contains(&rel_y) {
                     self.navigate("about:help");
                     self.show_main_menu = false;
                     return true;
-                } else if rel_y >= 498 && rel_y < 522 {
+                } else if (498..522).contains(&rel_y) {
                     // Settings (kept untouched as requested)
                     self.navigate("about:settings");
                     self.show_main_menu = false;
                     self.show_more_tools_submenu = false;
                     self.active_submenu = MenuSubmenuKind::None;
                     return true;
-                } else if rel_y >= 522 && rel_y < 546 {
+                } else if (522..546).contains(&rel_y) {
                     // Exit
                     self.show_main_menu = false;
                     self.active_submenu = MenuSubmenuKind::None;
@@ -2743,7 +2742,7 @@ impl AeroBrowser {
                 // Interactive Settings Page Navigation (Image 4)
                 if active_url.starts_with("about:settings") || active_url.starts_with("brave://settings") {
                     let vy = y - TOTAL_CHROME_HEIGHT;
-                    if x >= 20 && x <= 270 && vy >= 56 && vy <= 56 + (17 * 32) {
+                    if (20..=270).contains(&x) && (56..=56 + (17 * 32)).contains(&vy) {
                         let cat_idx = ((vy - 56) / 32) as usize;
                         let categories = [
                             "get-started",
@@ -2776,14 +2775,14 @@ impl AeroBrowser {
                     let search_x = box_x + (640 - 580) / 2;
 
                     // Click on Search Box -> focus & clear Omnibox
-                    if x >= search_x && x < search_x + 580 && y >= 210 && y <= 270 {
+                    if x >= search_x && x < search_x + 580 && (210..=270).contains(&y) {
                         self.omnibox_focused = true;
                         self.omnibox_text.clear();
                         return true;
                     }
 
                     // Click on Shortcuts Row
-                    if y >= 275 && y <= 370 {
+                    if (275..=370).contains(&y) {
                         let step = 102; // 86px width + 16px margin
                         let row_start = box_x + (640 - (6 * step)) / 2;
                         if x >= row_start && x < row_start + step {
@@ -2824,7 +2823,7 @@ impl AeroBrowser {
                     let sc_x = ((geo.vp_w as i32 - 540).max(400) / 2).min(240.max((geo.vp_w as i32 - 540) / 2));
 
                     // 1. YouTube Top Bar (vy: 0..52)
-                    if vy >= 0 && vy <= 52 {
+                    if (0..=52).contains(&vy) {
                         if vx >= 10 && vx <= sc_x.min(220) {
                             // Logo or hamburger -> Live Dynamic Home Feed
                             self.page_input_focused = false;
@@ -2869,7 +2868,7 @@ impl AeroBrowser {
 
                     // 2. Left Sidebar (vx: 0..200, vy: 53..600 on non-Watch pages)
                     let is_watch_url = active_url.contains("watch?v=") || active_url.contains("/watch");
-                    if !is_watch_url && vx >= 0 && vx <= 200 && vy >= 53 {
+                    if !is_watch_url && (0..=200).contains(&vx) && vy >= 53 {
                         self.page_input_focused = false;
                         if let Some(HitAction::Link(href)) = self
                             .cached_display_list
@@ -2880,7 +2879,7 @@ impl AeroBrowser {
                             self.navigate(&href);
                             return true;
                         }
-                        if vy >= 53 && vy <= 95 {
+                        if (53..=95).contains(&vy) {
                             self.navigate("https://www.youtube.com?feed=true");
                             return true;
                         } else if vy > 95 && vy <= 135 {
@@ -3236,7 +3235,7 @@ impl AeroBrowser {
                     // 3D. Clean Landing Page & Interactive Search History Dropdown
                     if vx >= 200 {
                         // Interactive Search Dropdown when focused (History + Remove + Clear All + Live Predictions)
-                        if self.page_input_focused && vx >= 240 && vx <= 760 && vy >= 56 && vy <= 260 {
+                        if self.page_input_focused && (240..=760).contains(&vx) && (56..=260).contains(&vy) {
                             let items = Tab::youtube_dropdown_items(&self.page_search_query, &self.yt_search_history);
                             let rel_y = vy - 60;
                             let row_idx = (rel_y / 32) as usize;
@@ -3264,7 +3263,7 @@ impl AeroBrowser {
                         }
 
                         // Welcome card / center search pill (Image 1)
-                        if vy >= 140 && vy <= 240 && vx >= 260 && vx <= 780 {
+                        if (140..=240).contains(&vy) && (260..=780).contains(&vx) {
                             self.omnibox_focused = false;
                             self.page_input_focused = true;
                             self.search_cursor_visible = true;
@@ -3273,9 +3272,9 @@ impl AeroBrowser {
                         }
 
                         // Quick Pills
-                        if vy >= 240 && vy <= 350 {
+                        if (240..=350).contains(&vy) {
                             self.page_input_focused = false;
-                            if vx >= 230 && vx <= 410 {
+                            if (230..=410).contains(&vx) {
                                 self.navigate("https://www.youtube.com/results?search_query=naki+in+bangla");
                                 return true;
                             } else if vx > 410 && vx <= 620 {
@@ -3894,8 +3893,7 @@ impl AeroBrowser {
                 }
             } else {
                 // Viewport has custom width/offset (Right or Left dock)
-                let mut vp_buffer = Vec::new();
-                vp_buffer.resize(geo.vp_w * geo.vp_h, 0u32);
+                let mut vp_buffer = vec![0; geo.vp_w * geo.vp_h];
                 let active_tab = self.tab_mgr.active_tab();
                 #[cfg(feature = "std")]
                 let (content_height, dl) = render_html_to_surface_with_images(
@@ -4446,15 +4444,7 @@ impl AeroBrowser {
         self.sync_tab_audio_indicators();
 
         std::thread::spawn(move || {
-            use std::io::{Read, Write};
-            use std::process::{Command, Stdio};
             use std::sync::atomic::Ordering::Relaxed;
-
-            let register_pid = |pid: u32| {
-                if let Ok(mut list) = pids_arc.lock() {
-                    list.push(pid);
-                }
-            };
 
             let Some((video_url, audio_url, avail_quals, _chosen_q)) =
                 Tab::fetch_youtube_av_streams_with_quality(&vid, &quality_pref)
@@ -4468,10 +4458,10 @@ impl AeroBrowser {
                 return;
             }
 
-            let ua_ios = "com.google.ios.youtube/20.10.4 (iPhone16,2; U; CPU iOS 18_3_2 like Mac OS X)";
+            let ua_ios = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36";
             let spawn_range_channel = |url: String,
                                        stop: std::sync::Arc<std::sync::atomic::AtomicBool>,
-                                       pids: std::sync::Arc<std::sync::Mutex<Vec<u32>>>|
+                                       _pids: std::sync::Arc<std::sync::Mutex<Vec<u32>>>|
              -> std::sync::mpsc::Receiver<Vec<u8>> {
                 // Bounded Range-chunked stream: 512 KB initial chunk for fast preroll,
                 // then 1 MB chunks into an 8-slot ring channel. Tracks exact `clen=` /
@@ -4499,7 +4489,6 @@ impl AeroBrowser {
                             end = end.min(t - 1);
                         }
                         let range_hdr = format!("bytes={}-{}", off, end);
-                        let range_arg = format!("{}-{}", off, end);
                         let mut downloaded: Option<Vec<u8>> = None;
                         static STREAM_H2: std::sync::OnceLock<reqwest::blocking::Client> =
                             std::sync::OnceLock::new();
@@ -4546,23 +4535,6 @@ impl AeroBrowser {
                                     }
                                 }
                             }
-                            if let Ok(child) = Command::new("curl")
-                                .args(["-sL", "--http1.1", "-m", "15", "-A", ua_ios, "-r", &range_arg, &url])
-                                .stdin(Stdio::null())
-                                .stdout(Stdio::piped())
-                                .stderr(Stdio::null())
-                                .spawn()
-                            {
-                                if let Ok(mut list) = pids.lock() {
-                                    list.push(child.id());
-                                }
-                                if let Ok(out) = child.wait_with_output() {
-                                    if out.status.success() && !out.stdout.is_empty() {
-                                        downloaded = Some(out.stdout);
-                                        break;
-                                    }
-                                }
-                            }
                             if attempt < 3 {
                                 std::thread::sleep(std::time::Duration::from_millis(120));
                             }
@@ -4584,54 +4556,8 @@ impl AeroBrowser {
             let audio_alive = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
 
             // Pure-Rust WebM + Opus audio decoder feeding direct in-process PipeWire/PulseAudio PCM sink
-            // (with pw-cat/aplay fallback if libpulse-simple.so.0 is unavailable).
             if let Some(au) = audio_url {
-                enum PcmOut {
-                    Direct(aero_engine::media::DirectAudioSink),
-                    Pipe(std::process::Child, std::process::ChildStdin),
-                }
-                impl PcmOut {
-                    fn write_pcm(&mut self, bytes: &[u8]) -> bool {
-                        match self {
-                            Self::Direct(s) => s.write_s16le(bytes),
-                            Self::Pipe(_, sin) => sin.write_all(bytes).is_ok(),
-                        }
-                    }
-                    fn finish(self) {
-                        match self {
-                            Self::Direct(s) => s.drain(),
-                            Self::Pipe(mut sc, _) => {
-                                let _ = sc.kill();
-                            }
-                        }
-                    }
-                }
-
-                let pcm_out = aero_engine::media::DirectAudioSink::open_48khz_stereo_s16le("Aero Browser")
-                    .map(PcmOut::Direct)
-                    .or_else(|| {
-                        let mut sc = Command::new("pw-cat")
-                            .args(["--playback", "--rate", "48000", "--channels", "2", "--format", "s16", "-"])
-                            .stdin(Stdio::piped())
-                            .stdout(Stdio::null())
-                            .stderr(Stdio::null())
-                            .spawn()
-                            .ok()
-                            .or_else(|| {
-                                Command::new("aplay")
-                                    .args(["-f", "S16_LE", "-r", "48000", "-c", "2", "-t", "raw", "-q", "-"])
-                                    .stdin(Stdio::piped())
-                                    .stdout(Stdio::null())
-                                    .stderr(Stdio::null())
-                                    .spawn()
-                                    .ok()
-                            })?;
-                        register_pid(sc.id());
-                        let sin = sc.stdin.take()?;
-                        Some(PcmOut::Pipe(sc, sin))
-                    });
-
-                if let Some(mut out) = pcm_out {
+                if let Some(out) = aero_engine::media::DirectAudioSink::open_48khz_stereo_s16le("Aero Browser") {
                     audio_alive.store(true, Relaxed);
                     let audio_alive_a = audio_alive.clone();
                     let audio_rx = spawn_range_channel(au, stop_flag.clone(), pids_arc.clone());
@@ -4643,7 +4569,7 @@ impl AeroBrowser {
                         let mut demux = aero_engine::media::WebmStreamDemuxer::new();
                         let Some(mut dec) = aero_engine::media::PureOpusDecoder::new(48_000, 2) else {
                             audio_alive_a.store(false, Relaxed);
-                            out.finish();
+                            out.drain();
                             return;
                         };
                         let silence = vec![0u8; 3840];
@@ -4660,7 +4586,7 @@ impl AeroBrowser {
                                     continue;
                                 }
                                 while paused_a.load(Relaxed) && !stop_a.load(Relaxed) {
-                                    if !out.write_pcm(&silence) {
+                                    if !out.write_s16le(&silence) {
                                         break 'outer;
                                     }
                                     std::thread::sleep(std::time::Duration::from_millis(20));
@@ -4671,12 +4597,12 @@ impl AeroBrowser {
                                 let vol = vol_a.load(Relaxed) as i32;
                                 if vol == 0 {
                                     let sil = vec![0u8; pcm.len()];
-                                    if !out.write_pcm(&sil) {
+                                    if !out.write_s16le(&sil) {
                                         break 'outer;
                                     }
                                 } else {
                                     if vol < 100 {
-                                        for c in pcm.chunks_exact_mut(2) {
+                                        for c in pcm.as_chunks_mut::<2>().0 {
                                             let sample = i16::from_le_bytes([c[0], c[1]]) as i32;
                                             let scaled = ((sample * vol) / 100).clamp(-32768, 32767) as i16;
                                             let b = scaled.to_le_bytes();
@@ -4684,7 +4610,7 @@ impl AeroBrowser {
                                             c[1] = b[1];
                                         }
                                     }
-                                    if !out.write_pcm(&pcm) {
+                                    if !out.write_s16le(&pcm) {
                                         break 'outer;
                                     }
                                 }
@@ -4692,7 +4618,7 @@ impl AeroBrowser {
                             }
                         }
                         audio_alive_a.store(false, Relaxed);
-                        out.finish();
+                        out.drain();
                     });
                 }
             }

@@ -2,7 +2,6 @@
 //!
 //! Pure-Rust, `no_std + alloc` HTML5 `<video>` / `<audio>` playback controller.
 
-#![allow(unused)]
 
 #[cfg(not(feature = "std"))]
 extern crate alloc;

@@ -2,7 +2,6 @@
 //!
 //! Pure-Rust recursive-descent + Pratt expression parser for ECMAScript.
 
-#![allow(unused)]
 
 #[cfg(not(feature = "std"))]
 extern crate alloc;

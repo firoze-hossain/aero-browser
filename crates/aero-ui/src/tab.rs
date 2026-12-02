@@ -3,7 +3,6 @@
 //! Handles multi-tab session state, navigation history stack, scroll offsets,
 //! and page loading lifecycle for Aero Browser.
 
-#![allow(unused)]
 
 #[cfg(not(feature = "std"))]
 extern crate alloc;
@@ -482,23 +481,7 @@ impl Tab {
                             .send()
                             .ok()
                             .filter(|r| r.status().is_success() || r.status().is_redirection())
-                            .and_then(|r| r.text().ok())
-                            .or_else(|| {
-                                let out = std::process::Command::new("curl")
-                                    .args([
-                                        "-sL", "-m", "4",
-                                        "-A", "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
-                                        "-H", "Accept: text/css,*/*;q=0.1",
-                                        &abs,
-                                    ])
-                                    .output()
-                                    .ok()?;
-                                if out.status.success() && !out.stdout.is_empty() {
-                                    String::from_utf8(out.stdout).ok()
-                                } else {
-                                    None
-                                }
-                            });
+                            .and_then(|r| r.text().ok());
                         if let Some(txt) = fetched_txt {
                             let owned = if txt.len() > 1_500_000 {
                                 let mut end = 1_500_000;
@@ -618,11 +601,9 @@ impl Tab {
                 && !rl.ends_with(".eot")
                 && !rl.ends_with(".css")
                 && !rl.ends_with(".js")
-            {
-                if !urls.iter().any(|u| u == raw) {
+                && !urls.iter().any(|u| u == raw) {
                     urls.push(raw.to_owned());
                 }
-            }
             cpos = start + end_rel + 1;
         }
 
@@ -735,7 +716,7 @@ impl Tab {
         url: &str,
         body: Option<&str>,
         headers: &[(String, String)],
-    ) -> Option<(u16, Vec<(String, String)>, String)> {
+    ) -> Option<HttpTextResponse> {
         let (status, hdrs, bytes) = crate::http3::request_h3(
             method,
             url,
@@ -768,7 +749,7 @@ impl Tab {
         headers: &[(String, String)],
         cookie_jar: Option<&aero_engine::js::SharedCookieJar>,
         cookies_path: Option<&std::path::Path>,
-    ) -> Option<(u16, Vec<(String, String)>, String)> {
+    ) -> Option<HttpTextResponse> {
         let mut merged_headers = headers.to_vec();
         let has_cookie_hdr = merged_headers
             .iter()
@@ -810,7 +791,7 @@ impl Tab {
         url: &str,
         body: Option<&str>,
         headers: &[(String, String)],
-    ) -> Option<(u16, Vec<(String, String)>, String)> {
+    ) -> Option<HttpTextResponse> {
         let method_up = method.trim().to_ascii_uppercase();
         let path_part = url.split('?').next().unwrap_or(url).to_ascii_lowercase();
         let is_static_js = method_up == "GET"
@@ -856,117 +837,20 @@ impl Tab {
                     .collect();
                 if let Ok(bytes) = resp.bytes() {
                     let text = String::from_utf8_lossy(&bytes).into_owned();
-                    return Some((status, hdrs, text));
-                }
-            }
-        }
-
-        let result: Option<(u16, Vec<(String, String)>, String)> = None.or_else(|| {
-            let mut cmd = std::process::Command::new("curl");
-            cmd.args([
-                "-sL",
-                "-m",
-                "8",
-                "--compressed",
-                "-X",
-                &method_up,
-                "-D",
-                "-",
-                "-w",
-                "\n__AERO_META__%{http_code}",
-                "-A",
-                "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
-            ]);
-            for (k, v) in headers {
-                cmd.arg("-H").arg(format!("{}: {}", k, v));
-            }
-            if let Some(b) = body {
-                cmd.arg("--data-raw").arg(b);
-            }
-            cmd.arg(url);
-            let out = cmd.output().ok()?;
-            if !out.status.success() {
-                return None;
-            }
-            let full = String::from_utf8_lossy(&out.stdout);
-            let (raw_plus_hdrs, code_s) = full.rsplit_once("\n__AERO_META__")?;
-            let status = code_s.trim().parse::<u16>().unwrap_or(0);
-            if status == 0 {
-                return None;
-            }
-            let mut rest = raw_plus_hdrs;
-            let mut resp_headers = Vec::new();
-            while rest.starts_with("HTTP/") {
-                if let Some(split_pos) = rest.find("\r\n\r\n").or_else(|| rest.find("\n\n")) {
-                    let sep_len = if rest[split_pos..].starts_with("\r\n\r\n") { 4 } else { 2 };
-                    let hdr_block = &rest[..split_pos];
-                    resp_headers.clear();
-                    for line in hdr_block.lines().skip(1) {
-                        if let Some((k, v)) = line.split_once(':') {
-                            resp_headers.push((k.trim().to_ascii_lowercase(), v.trim().to_owned()));
+                    let result = (status, hdrs, text);
+                    if is_static_js && (200..=299).contains(&result.0) && !result.2.is_empty() {
+                        if let Ok(mut guard) = Self::js_asset_cache().lock() {
+                            if guard.len() > 256 {
+                                guard.clear();
+                            }
+                            guard.insert(url.to_owned(), result.2.clone());
                         }
                     }
-                    rest = &rest[split_pos + sep_len..];
-                } else {
-                    break;
-                }
-            }
-            Some((status, resp_headers, rest.to_owned()))
-        });
-
-        if is_static_js {
-            if let Some((200..=299, _, ref text)) = result {
-                if !text.is_empty() {
-                    if let Ok(mut guard) = Self::js_asset_cache().lock() {
-                        if guard.len() > 256 {
-                            guard.clear();
-                        }
-                        guard.insert(url.to_owned(), text.clone());
-                    }
+                    return Some(result);
                 }
             }
         }
-        result
-    }
-
-    #[cfg(feature = "std")]
-    fn fetch_html_with_curl_fallback(target: &str) -> Option<(String, String)> {
-        let out = std::process::Command::new("curl")
-            .args([
-                "-sL",
-                "-m",
-                "10",
-                "--compressed",
-                "--http1.1",
-                "-w",
-                "\n__AERO_META__%{http_code}|%{url_effective}",
-                "-A",
-                "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
-                "-H",
-                "Accept: text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
-                "-H",
-                "Accept-Language: en-US,en;q=0.9",
-                target,
-            ])
-            .output()
-            .ok()?;
-        if !out.status.success() {
-            return None;
-        }
-        let full = String::from_utf8_lossy(&out.stdout);
-        let (body, meta) = full.rsplit_once("\n__AERO_META__")?;
-        let (code_s, eff_url) = meta.trim().split_once('|')?;
-        let code = code_s.parse::<i32>().unwrap_or(0);
-        if (200..400).contains(&code) && !body.trim().is_empty() {
-            let final_url = if eff_url.starts_with("http") {
-                eff_url.to_owned()
-            } else {
-                target.to_owned()
-            };
-            Some((final_url, body.to_owned()))
-        } else {
-            None
-        }
+        None
     }
 
     #[cfg(feature = "std")]
@@ -1074,14 +958,7 @@ impl Tab {
             Some(pair) => pair,
             None => {
                 if let Some(err_msg) = http_err {
-                    // Only attempt curl fallback for transport errors, not explicit 401/403 denials.
-                    if err_msg.starts_with("HTTP 401") || err_msg.starts_with("HTTP 403") {
-                        return Err(err_msg);
-                    }
-                    match Self::fetch_html_with_curl_fallback(&target) {
-                        Some(pair) => pair,
-                        None => return Err(err_msg),
-                    }
+                    return Err(err_msg);
                 } else {
                     return Err("Unable to load page: empty or unreadable response.".to_owned());
                 }
@@ -1572,18 +1449,12 @@ impl Tab {
     pub fn fetch_youtube_av_streams_with_quality(
         vid: &str,
         preferred_quality: &str,
-    ) -> Option<(String, Option<String>, Vec<String>, String)> {
+    ) -> Option<ResolvedYtStream> {
         if vid.len() != 11 {
             return None;
         }
-        static STREAMS_CACHE: std::sync::OnceLock<
-            std::sync::Mutex<
-                std::collections::HashMap<
-                    String,
-                    (std::time::Instant, (String, Option<String>, Vec<String>, String)),
-                >,
-            >,
-        > = std::sync::OnceLock::new();
+        static STREAMS_CACHE: std::sync::OnceLock<std::sync::Mutex<YtStreamCacheMap>> =
+            std::sync::OnceLock::new();
         let cache_key = format!("{}|{}", vid, preferred_quality);
         if let Some((ts, cached)) = STREAMS_CACHE
             .get_or_init(|| std::sync::Mutex::new(std::collections::HashMap::new()))
@@ -1645,7 +1516,7 @@ impl Tab {
                                         }
                                     } else if mime.contains("audio/webm") && mime.contains("opus") {
                                         let br = o.props.get("bitrate").map(|v| v.to_number() as u32).unwrap_or(0);
-                                        if best_audio.as_ref().map_or(true, |(b, _)| br > *b) {
+                                        if best_audio.as_ref().is_none_or(|(b, _)| br > *b) {
                                             best_audio = Some((br, url));
                                         }
                                     }
@@ -1656,7 +1527,7 @@ impl Tab {
                 }
             }
 
-            video_streams.sort_by(|a, b| b.0.cmp(&a.0));
+            video_streams.sort_by_key(|b| std::cmp::Reverse(b.0));
             if !video_streams.is_empty() {
                 let avail_labels: Vec<String> = video_streams.iter().map(|(_, l, _)| l.clone()).collect();
                 let chosen = video_streams
@@ -1676,35 +1547,6 @@ impl Tab {
         }
 
         // 2. Fallback: yt-dlp if installed on host
-        let mut candidates = vec!["yt-dlp".to_owned()];
-        if let Ok(home) = std::env::var("HOME") {
-            candidates.push(format!("{}/.local/bin/yt-dlp", home));
-        }
-        let watch_url = format!("https://www.youtube.com/watch?v={}", vid);
-        let fmt_ytdlp = format!(
-            "bv[vcodec^=vp9][height<={}]+ba[acodec=opus]/bv[vcodec^=vp8][height<={}]+ba[acodec=opus]/bv[ext=webm]+ba[ext=webm]/b",
-            pref_h, pref_h
-        );
-        for bin in &candidates {
-            if let Ok(out) = std::process::Command::new(bin)
-                .args(["--js-runtimes", "node", "-f", &fmt_ytdlp, "-g", &watch_url])
-                .output()
-            {
-                if out.status.success() {
-                    if let Ok(s) = String::from_utf8(out.stdout) {
-                        let lines: Vec<&str> = s.lines().map(|l| l.trim()).filter(|l| l.starts_with("http")).collect();
-                        if !lines.is_empty() {
-                            return Some((
-                                lines[0].to_owned(),
-                                lines.get(1).map(|u| (*u).to_owned()),
-                                vec!["1080p".to_owned(), "720p".to_owned(), "480p".to_owned(), "360p".to_owned()],
-                                format!("{}p", pref_h),
-                            ));
-                        }
-                    }
-                }
-            }
-        }
         None
     }
 
@@ -2093,7 +1935,7 @@ impl Tab {
                 let replies = extract_json_simple_after(win, "\"replyCount\"")
                     .or_else(|| {
                         let idx = win.find("\"replyCount\"")?;
-                        let after = win[idx + 12..].trim_start_matches(|c: char| c == ':' || c == ' ' || c == '"');
+                        let after = win[idx + 12..].trim_start_matches([':', ' ', '"']);
                         let digits: String = after.chars().take_while(|c| c.is_ascii_digit()).collect();
                         (!digits.is_empty()).then_some(digits)
                     })
@@ -2138,8 +1980,14 @@ impl Tab {
             if let Ok(json_txt) = resp.text() {
                 for marker in ["\"comment-item-section\"", "\"comments-section\""] {
                     if let Some(idx) = json_txt.find(marker) {
-                        let win_start = idx.saturating_sub(1500);
-                        let win_end = (idx + 500).min(json_txt.len());
+                        let mut win_start = idx.saturating_sub(1500);
+                        while win_start < json_txt.len() && !json_txt.is_char_boundary(win_start) {
+                            win_start += 1;
+                        }
+                        let mut win_end = (idx + 500).min(json_txt.len());
+                        while win_end > win_start && !json_txt.is_char_boundary(win_end) {
+                            win_end -= 1;
+                        }
                         let win = &json_txt[win_start..win_end];
                         let mut pos = 0usize;
                         while let Some(rel) = win[pos..].find("\"token\":\"") {
@@ -2296,19 +2144,6 @@ impl Tab {
             Self::get_video_by_id("rel_destroy"),
             Self::get_video_by_id("rel_humble"),
         ]
-    }
-
-    #[cfg(feature = "std")]
-    fn fetch_live_youtube(query: Option<&str>) -> Option<(String, String)> {
-        if let Some(q) = query {
-            let videos = Self::get_default_search_results(q);
-            let html = Self::build_youtube_search_results_html(q, &videos, q, false, false);
-            Some((format!("{} - YouTube", q), html))
-        } else {
-            let videos = Self::fetch_youtube_feed_live("All");
-            let html = Self::build_youtube_feed_html("All", &videos, "", false, false);
-            Some(("YouTube".to_owned(), html))
-        }
     }
 
     #[cfg(feature = "std")]
@@ -2774,6 +2609,7 @@ impl Tab {
 
     /// Builds the authentic search results page matching Chrome/Brave/Firefox light mode with Flexbox topbar and SVG sidebar.
     #[cfg(feature = "std")]
+    #[allow(clippy::too_many_arguments)]
     pub fn build_youtube_search_results_html(
         query: &str,
         videos: &[YouTubeVideo],
@@ -2867,6 +2703,7 @@ impl Tab {
     /// Builds the Cinema Player watch page with crisp SVG icons, expandable description,
     /// active quality/mute readouts, and reserved right-column Vortex clearance.
     #[cfg(feature = "std")]
+    #[allow(clippy::too_many_arguments)]
     pub fn build_youtube_watch_html(
         video: &YouTubeVideo,
         related: &[YouTubeVideo],
@@ -2897,6 +2734,7 @@ impl Tab {
     }
 
     #[cfg(feature = "std")]
+    #[allow(clippy::too_many_arguments)]
     pub fn build_youtube_watch_html_full(
         video: &YouTubeVideo,
         related: &[YouTubeVideo],
@@ -2931,6 +2769,7 @@ impl Tab {
     }
 
     #[cfg(feature = "std")]
+    #[allow(clippy::too_many_arguments)]
     pub fn build_youtube_watch_html_with_vol(
         video: &YouTubeVideo,
         related: &[YouTubeVideo],
@@ -3396,6 +3235,7 @@ body {{
 
     /// Builds the dynamic Home Feed matching Chrome/Brave/Firefox light mode with Flexbox topbar and SVG sidebar.
     #[cfg(feature = "std")]
+    #[allow(clippy::too_many_arguments)]
     pub fn build_youtube_feed_html(
         category: &str,
         videos: &[YouTubeVideo],
@@ -3525,6 +3365,7 @@ body {{
     }
 
     #[cfg(feature = "std")]
+    #[allow(clippy::too_many_arguments)]
     pub fn build_youtube_page_html(
         url_str: &str,
         query_input: &str,
@@ -3551,6 +3392,7 @@ body {{
     }
 
     #[cfg(feature = "std")]
+    #[allow(clippy::too_many_arguments)]
     pub fn build_youtube_page_html_with_history(
         url_str: &str,
         query_input: &str,
@@ -3581,6 +3423,7 @@ body {{
     }
 
     #[cfg(feature = "std")]
+    #[allow(clippy::too_many_arguments)]
     pub fn build_youtube_page_html_with_watch_opts(
         url_str: &str,
         query_input: &str,
@@ -3615,6 +3458,7 @@ body {{
     }
 
     #[cfg(feature = "std")]
+    #[allow(clippy::too_many_arguments)]
     pub fn build_youtube_page_html_with_player_opts(
         url_str: &str,
         query_input: &str,
@@ -3843,10 +3687,10 @@ body {{
                     .next()
                     .unwrap_or("")
                     .replace('+', " ");
-                return (
+                (
                     format!("{} - {} Search", q, engine_name),
                     Self::build_web_search_results_html(engine_name, &q),
-                );
+                )
             }
             #[cfg(not(feature = "std"))]
             {
@@ -3861,9 +3705,9 @@ body {{
             #[cfg(feature = "std")]
             {
                 match Self::fetch_live_web_with_cookies(trimmed, None) {
-                    Ok((live_title, live_html, _logs)) => return (live_title, live_html),
+                    Ok((live_title, live_html, _logs)) => (live_title, live_html),
                     Err(err_msg) => {
-                        return ("YouTube Playback Error - Aero".to_owned(), InternalPages::error_page(trimmed, &err_msg));
+                        ("YouTube Playback Error - Aero".to_owned(), InternalPages::error_page(trimmed, &err_msg))
                     }
                 }
             }
@@ -3874,7 +3718,7 @@ body {{
         } else if trimmed.contains("youtube.com") || trimmed.contains("youtube") {
             #[cfg(feature = "std")]
             {
-                return Self::build_youtube_page_html(trimmed, "", false, false, true, false, 4300, 134, 0);
+                Self::build_youtube_page_html(trimmed, "", false, false, true, false, 4300, 134, 0)
             }
             #[cfg(not(feature = "std"))]
             {
@@ -3910,6 +3754,13 @@ body {{
         }
     }
 }
+
+pub type HttpTextResponse = (u16, Vec<(String, String)>, String);
+pub type ResolvedYtStream = (String, Option<String>, Vec<String>, String);
+#[cfg(feature = "std")]
+type YtStreamCacheMap = std::collections::HashMap<String, (std::time::Instant, ResolvedYtStream)>;
+#[cfg(feature = "std")]
+type YtCommentsCacheMap = std::collections::HashMap<String, (String, Vec<YouTubeComment>)>;
 
 /// Manages multiple tabs in an Aero browser session.
 #[derive(Debug, Clone)]
@@ -4009,8 +3860,8 @@ fn yt_feed_cache() -> &'static std::sync::Mutex<std::collections::HashMap<String
 }
 
 #[cfg(feature = "std")]
-fn yt_comments_cache() -> &'static std::sync::Mutex<std::collections::HashMap<String, (String, Vec<YouTubeComment>)>> {
-    static CACHE: std::sync::OnceLock<std::sync::Mutex<std::collections::HashMap<String, (String, Vec<YouTubeComment>)>>> =
+fn yt_comments_cache() -> &'static std::sync::Mutex<YtCommentsCacheMap> {
+    static CACHE: std::sync::OnceLock<std::sync::Mutex<YtCommentsCacheMap>> =
         std::sync::OnceLock::new();
     CACHE.get_or_init(|| std::sync::Mutex::new(std::collections::HashMap::new()))
 }
@@ -4040,7 +3891,7 @@ fn extract_json_text_after(slice: &str, key: &str) -> Option<String> {
     let mut best: Option<(usize, &str)> = None;
     for pat in patterns {
         if let Some(i) = sub.find(pat) {
-            if best.map_or(true, |(bi, _)| i < bi) {
+            if best.is_none_or(|(bi, _)| i < bi) {
                 best = Some((i, pat));
             }
         }

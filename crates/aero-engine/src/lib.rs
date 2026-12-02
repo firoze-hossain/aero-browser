@@ -1543,4 +1543,33 @@ mod tests {
             hyd
         );
     }
+
+    #[test]
+    fn test_layout_uses_real_viewport_sizes() {
+        let html = r#"<!doctype html><html><body style="margin:0;padding:0"><div id="box" style="width:50vw;height:40px;background:#ff0000"></div></body></html>"#;
+        for &(vw, vh) in &[(800usize, 600usize), (1280, 720), (1920, 1080)] {
+            let mut page = WebPage::new();
+            page.load_html(Some("https://example.com"), html, None);
+            let mut surface = vec![0u32; vw * vh];
+            let (_h, dl) = page.render(&mut surface, vw, vh);
+            let red_rect = dl.items.iter().find_map(|item| match item {
+                render::DisplayItem::SolidColor { rect, color }
+                    if color.r == 255 && color.g == 0 && color.b == 0 =>
+                {
+                    Some(*rect)
+                }
+                _ => None,
+            });
+            let rect = red_rect.expect("expected red box display command");
+            let expected_w = (vw as f32) * 0.5;
+            assert!(
+                (rect.width - expected_w).abs() < 0.5,
+                "at viewport {}x{}, expected 50vw == {}, got {}",
+                vw,
+                vh,
+                expected_w,
+                rect.width
+            );
+        }
+    }
 }

@@ -2,7 +2,6 @@
 //!
 //! Pure-Rust, `no_std + alloc` ECMAScript tokenizer.
 
-#![allow(unused)]
 
 #[cfg(not(feature = "std"))]
 extern crate alloc;
@@ -198,7 +197,7 @@ pub fn tokenize(src: &str) -> Vec<Token> {
         }
 
         // Numbers
-        if c.is_ascii_digit() || (c == '.' && chars.get(pos + 1).map_or(false, |d| d.is_ascii_digit())) {
+        if c.is_ascii_digit() || (c == '.' && chars.get(pos + 1).is_some_and(|d| d.is_ascii_digit())) {
             let start = pos;
             if c == '0' && matches!(chars.get(pos + 1), Some('x') | Some('X')) {
                 pos += 2;

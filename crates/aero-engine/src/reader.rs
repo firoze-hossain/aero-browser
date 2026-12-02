@@ -4,7 +4,6 @@
 //! strips navigation boilerplate, advertisements, and clutter, and generates a
 //! clean, beautifully typeset article view with customizable typography and themes.
 
-#![allow(unused)]
 
 #[cfg(not(feature = "std"))]
 extern crate alloc;
@@ -16,7 +15,7 @@ use alloc::{
     format,
 };
 
-use crate::dom::{Node, NodeType};
+use crate::dom::Node;
 
 /// Visual theme for Reader Mode view.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

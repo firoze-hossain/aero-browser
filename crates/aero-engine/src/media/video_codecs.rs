@@ -212,7 +212,7 @@ impl H264Decoder {
         let mut rgba = vec![0u8; w * h * 4];
         yuv.write_rgba8(&mut rgba);
         let mut argb = Vec::with_capacity(w * h);
-        for px in rgba.chunks_exact(4) {
+        for px in rgba.as_chunks::<4>().0 {
             argb.push(((px[0] as u32) << 16) | ((px[1] as u32) << 8) | (px[2] as u32));
         }
         Some(DecodedVideoFrame {

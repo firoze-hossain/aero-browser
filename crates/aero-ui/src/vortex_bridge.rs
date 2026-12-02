@@ -61,6 +61,12 @@ pub struct VortexOverlayState {
     rx: Option<std::sync::mpsc::Receiver<VortexWorkerEvent>>,
 }
 
+impl Default for VortexOverlayState {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 impl VortexOverlayState {
     pub fn new() -> Self {
         Self {

@@ -5,7 +5,6 @@
 //! void elements, raw-text elements (`<script>`, `<style>`, `<textarea>`, `<title>`),
 //! CDATA sections, SVG/MathML foreign tags, and HTML5 character entities.
 
-#![allow(unused)]
 
 #[cfg(not(feature = "std"))]
 extern crate alloc;
@@ -410,7 +409,7 @@ impl HtmlParser {
                     if !collapsed.trim().is_empty() {
                         // Preserve single boundary spaces adjacent to inline siblings (e.g. `things <span>you</span>`)
                         let mut text_val = collapsed;
-                        let is_inline_parent = parent_tag.map_or(false, is_inline_tag_name);
+                        let is_inline_parent = parent_tag.is_some_and(is_inline_tag_name);
                         if nodes.is_empty() && !is_inline_parent {
                             text_val = text_val.trim_start().to_owned();
                         }
@@ -419,10 +418,10 @@ impl HtmlParser {
                         }
                     } else if collapsed == " " {
                         // Keep inter-element space inside inline contexts or after an inline element
-                        let prev_is_inline = nodes.last().map_or(false, |n| {
-                            n.tag_name().map_or(false, is_inline_tag_name)
+                        let prev_is_inline = nodes.last().is_some_and(|n| {
+                            n.tag_name().is_some_and(is_inline_tag_name)
                         });
-                        let is_inline_parent = parent_tag.map_or(false, is_inline_tag_name);
+                        let is_inline_parent = parent_tag.is_some_and(is_inline_tag_name);
                         if (is_inline_parent && !nodes.is_empty()) || prev_is_inline {
                             nodes.push(Node::new_text(" "));
                         }

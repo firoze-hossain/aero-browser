@@ -3,7 +3,6 @@
 //! Pure-Rust, `no_std + alloc` ISOBMFF/MP4 (including fragmented MP4 `moof`/`tfdt`/`trun`/`sidx`)
 //! and Matroska/WebM EBML parser + MIME/codec support matcher.
 
-#![allow(unused)]
 
 #[cfg(not(feature = "std"))]
 extern crate alloc;
@@ -410,7 +409,7 @@ fn parse_ebml_elements(data: &[u8], start: usize, end: usize, info: &mut MediaCo
                 parse_ebml_elements(data, payload, elem_end, info, depth + 1);
             }
             // TimecodeScale (0x2AD7B1)
-            0x2AD7_B1 if payload < elem_end => {
+            0x002A_D7B1 if payload < elem_end => {
                 let s = read_ebml_uint(&data[payload..elem_end]);
                 if s > 0 {
                     info.webm_timecode_scale_ns = s;

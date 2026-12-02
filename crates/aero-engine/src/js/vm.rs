@@ -4,7 +4,6 @@
 //! closures, classes, Promises, JSON, Math, Array/String/Object built-ins,
 //! timers, console, storage, and live DOM bindings (`document`, `window`, `Element`).
 
-#![allow(unused)]
 
 #[cfg(not(feature = "std"))]
 extern crate alloc;
@@ -28,6 +27,8 @@ use crate::dom::Node;
 use crate::html::HtmlParser;
 use crate::js::ast::{BinOp, Expr, Stmt, UnaryOp};
 
+pub type NativeJsFn = Rc<dyn Fn(&mut JsRuntime, JsValue, Vec<JsValue>) -> Result<JsValue, String>>;
+
 /// Runtime JavaScript value.
 #[derive(Clone)]
 pub enum JsValue {
@@ -39,7 +40,7 @@ pub enum JsValue {
     Array(Rc<RefCell<Vec<JsValue>>>),
     Object(Rc<RefCell<JsObject>>),
     Function(Rc<JsFunction>),
-    NativeFunc(Rc<dyn Fn(&mut JsRuntime, JsValue, Vec<JsValue>) -> Result<JsValue, String>>),
+    NativeFunc(NativeJsFn),
 }
 
 impl core::fmt::Debug for JsValue {
@@ -1376,7 +1377,7 @@ impl JsValue {
             JsValue::Undefined | JsValue::Function(_) | JsValue::NativeFunc(_) => "null".to_owned(),
             JsValue::Null => "null".to_owned(),
             JsValue::Bool(b) => if *b { "true".to_owned() } else { "false".to_owned() },
-            JsValue::Number(n) => self.to_js_string(),
+            JsValue::Number(_n) => self.to_js_string(),
             JsValue::String(s) => format!("\"{}\"", s.replace('\\', "\\\\").replace('"', "\\\"")),
             JsValue::Array(a) => {
                 let parts: Vec<String> = a.borrow().iter().map(|v| v.to_json_string()).collect();

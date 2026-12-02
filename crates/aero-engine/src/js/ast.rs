@@ -2,7 +2,6 @@
 //!
 //! Abstract Syntax Tree definitions for AeroJS.
 
-#![allow(unused)]
 
 #[cfg(not(feature = "std"))]
 extern crate alloc;

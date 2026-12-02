@@ -3,23 +3,21 @@
 //! Converts layout box trees into hardware-independent display lists, then rasterizes
 //! rectangles, rounded corners, borders, gradients, and typography directly to 32-bit pixel buffers.
 
-#![allow(unused)]
 
 #[cfg(not(feature = "std"))]
 extern crate alloc;
 #[cfg(not(feature = "std"))]
 use alloc::{
-    string::{String, ToString},
-    vec::Vec,
     borrow::ToOwned,
-    format,
+    string::String,
+    vec,
+    vec::Vec,
 };
 
 use crate::css::{Color, Value};
-use crate::font::{blend_pixel, render_text, render_text_clipped};
-use crate::layout::{BoxType, LayoutBox, Rect};
+use crate::font::render_text_clipped;
+use crate::layout::{LayoutBox, Rect};
 use crate::media::ImageSurface;
-use crate::style::StyledNode;
 
 /// Callback type for resolving external image URLs (`http://`, `https://`, etc.) during display list construction.
 pub type ImageResolver<'a> = &'a dyn Fn(&str) -> Option<ImageSurface>;
@@ -301,7 +299,7 @@ fn render_layout_box(
     image_resolver: Option<ImageResolver<'_>>,
 ) {
     let styled = layout_box.get_styled_node();
-    if styled.map_or(false, |s| {
+    if styled.is_some_and(|s| {
         if s.visibility_hidden() {
             return true;
         }
@@ -318,14 +316,14 @@ fn render_layout_box(
         }
         if matches!(s.position(), crate::style::Position::Absolute | crate::style::Position::Fixed)
             && matches!(s.overflow(), crate::style::Overflow::Hidden)
-            && s.value("width").map_or(false, |v| v.to_px() <= 1.5)
-            && s.value("height").map_or(false, |v| v.to_px() <= 1.5)
+            && s.value("width").is_some_and(|v| v.to_px() <= 1.5)
+            && s.value("height").is_some_and(|v| v.to_px() <= 1.5)
         {
             return true;
         }
         if s.opacity() <= 0.0 {
             let is_inline_ssr_reveal = !matches!(s.position(), crate::style::Position::Absolute | crate::style::Position::Fixed)
-                && s.node.element_data().and_then(|e| e.get_attr("style")).map_or(false, |st| st.contains("opacity"));
+                && s.node.element_data().and_then(|e| e.get_attr("style")).is_some_and(|st| st.contains("opacity"));
             return !is_inline_ssr_reveal;
         }
         false
@@ -374,7 +372,7 @@ fn render_layout_box(
         }
     }
 
-    let clips = styled.map_or(false, |s| {
+    let clips = styled.is_some_and(|s| {
         matches!(
             s.overflow(),
             crate::style::Overflow::Hidden | crate::style::Overflow::Scroll | crate::style::Overflow::Auto
@@ -613,7 +611,7 @@ fn render_content(
             .unwrap_or(16.0);
         let bold = styled
             .value("font-weight")
-            .map_or(false, |v| match v {
+            .is_some_and(|v| match v {
                 Value::Keyword(k) => matches!(k.to_ascii_lowercase().as_str(), "bold" | "bolder"),
                 Value::Number(n) => *n >= 600.0,
                 _ => false,
@@ -640,9 +638,7 @@ fn render_content(
             let nowrap = matches!(styled.value("white-space"), Some(Value::Keyword(k)) if k.eq_ignore_ascii_case("nowrap"));
             let avail_w = (layout_box.dimensions.content.width + 1.5).max(40.0);
             let lines = if nowrap {
-                let mut v = Vec::new();
-                v.push(text.to_owned());
-                v
+                vec![text.to_owned()]
             } else {
                 crate::font::wrap_text_styled(text, font_size, avail_w, bold)
             };
@@ -742,7 +738,7 @@ fn render_content(
                             .to_owned()
                     };
                     if !display_val.is_empty() {
-                        let has_val = raw_val.map_or(false, |v| !v.is_empty());
+                        let has_val = raw_val.is_some_and(|v| !v.is_empty());
                         let text_col = if has_val || is_submit { color } else { Color::TEXT_MUTED };
                         let (tw, th) = crate::font::measure_text(&display_val, font_size);
                         let tx = if is_submit {
@@ -823,6 +819,7 @@ fn blend_xrgb(dst: u32, color: Color) -> u32 {
     (r << 16) | (g << 8) | b
 }
 
+#[allow(clippy::too_many_arguments)]
 fn fill_rect(surface: &mut [u32], sw: usize, sh: usize, x: i32, y: i32, w: i32, h: i32, color: Color) {
     if color.a == 0 {
         return;
@@ -850,6 +847,7 @@ fn fill_rect(surface: &mut [u32], sw: usize, sh: usize, x: i32, y: i32, w: i32, 
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 fn is_inside_rounded_corners(cx: i32, cy: i32, w: i32, h: i32, tl: i32, tr: i32, br: i32, bl: i32) -> bool {
     if cx < 0 || cy < 0 || cx >= w || cy >= h {
         return false;
@@ -875,6 +873,7 @@ fn is_inside_rounded_corners(cx: i32, cy: i32, w: i32, h: i32, tl: i32, tr: i32,
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 fn fill_rounded_rect_clipped(
     surface: &mut [u32],
     sw: usize,
@@ -931,6 +930,7 @@ fn fill_rounded_rect_clipped(
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 fn draw_rounded_border_clipped(
     surface: &mut [u32],
     sw: usize,
@@ -1008,31 +1008,7 @@ fn draw_rounded_border_clipped(
     }
 }
 
-fn draw_border(
-    surface: &mut [u32],
-    sw: usize,
-    sh: usize,
-    x: i32,
-    y: i32,
-    w: i32,
-    h: i32,
-    b_width: i32,
-    r: i32,
-    color: Color,
-) {
-    if b_width <= 0 {
-        return;
-    }
-    // Top border
-    fill_rect(surface, sw, sh, x, y, w, b_width, color);
-    // Bottom border
-    fill_rect(surface, sw, sh, x, y + h - b_width, w, b_width, color);
-    // Left border
-    fill_rect(surface, sw, sh, x, y, b_width, h, color);
-    // Right border
-    fill_rect(surface, sw, sh, x + w - b_width, y, b_width, h, color);
-}
-
+#[allow(clippy::too_many_arguments)]
 fn fill_gradient(
     surface: &mut [u32],
     sw: usize,

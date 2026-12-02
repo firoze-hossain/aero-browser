@@ -3,7 +3,6 @@
 //! Stores and manages hierarchical bookmarks, folders, and quick-dial shortcuts.
 //! Provides interactive folder navigation and instant bookmarking matching Brave and Chrome.
 
-#![allow(unused)]
 
 #[cfg(not(feature = "std"))]
 extern crate alloc;
@@ -69,6 +68,12 @@ pub struct BookmarkManager {
     pub items: Vec<BookmarkItem>,
     #[cfg(feature = "std")]
     storage_path: Option<std::path::PathBuf>,
+}
+
+impl Default for BookmarkManager {
+    fn default() -> Self {
+        Self::new()
+    }
 }
 
 impl BookmarkManager {
@@ -187,7 +192,7 @@ impl BookmarkManager {
         let insert_at = if self
             .items
             .last()
-            .map_or(false, |b| b.is_folder() && b.title() == "All Bookmarks")
+            .is_some_and(|b| b.is_folder() && b.title() == "All Bookmarks")
         {
             self.items.len().saturating_sub(1)
         } else {
@@ -207,7 +212,7 @@ impl BookmarkManager {
         let insert_at = if self
             .items
             .last()
-            .map_or(false, |b| b.is_folder() && b.title() == "All Bookmarks")
+            .is_some_and(|b| b.is_folder() && b.title() == "All Bookmarks")
         {
             self.items.len().saturating_sub(1)
         } else {
@@ -330,7 +335,7 @@ impl BookmarkManager {
         let insert_at = if self
             .items
             .last()
-            .map_or(false, |b| b.is_folder() && b.title() == "All Bookmarks")
+            .is_some_and(|b| b.is_folder() && b.title() == "All Bookmarks")
         {
             self.items.len().saturating_sub(1)
         } else {

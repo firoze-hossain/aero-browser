@@ -3,7 +3,6 @@
 //! Brave-style drop-down privacy panel providing real-time tracker counters,
 //! per-site shield toggles, and cryptographic HTTPS enforcement details.
 
-#![allow(unused)]
 
 #[cfg(not(feature = "std"))]
 extern crate alloc;
@@ -17,7 +16,7 @@ use alloc::{
 
 use aero_engine::css::Color;
 use aero_engine::font::render_text;
-use aero_engine::shields::{ShieldConfig, ShieldEngine, ShieldStats};
+use aero_engine::shields::ShieldEngine;
 
 /// Renders the interactive Brave-style Shields Flyout drop-down panel.
 pub fn render_shields_flyout(
@@ -46,7 +45,7 @@ pub fn render_shields_flyout(
     let header_bg = if is_up { Color::rgb(30, 41, 59) } else { Color::rgb(40, 20, 20) };
     fill_rounded_rect(surface, surface_w, surface_h, px + 2, py + 2, panel_w - 4, 46, 6, header_bg);
 
-    let title = format!("AERO SHIELDS");
+    let title = "AERO SHIELDS".to_string();
     render_text(surface, surface_w, surface_h, px + 16, py + 10, &title, Color::BRAVE_ORANGE, 13.0, true);
 
     let site_name = if domain.is_empty() { "Local Browser Page" } else { domain };
@@ -96,6 +95,7 @@ fn render_option_row(surface: &mut [u32], sw: usize, sh: usize, x: i32, y: i32, 
     render_text(surface, sw, sh, x + 20, y, label, Color::rgb(226, 232, 240), 12.0, false);
 }
 
+#[allow(clippy::too_many_arguments)]
 fn fill_rect(surface: &mut [u32], sw: usize, sh: usize, x: i32, y: i32, w: i32, h: i32, color: Color) {
     let x0 = x.clamp(0, sw as i32) as usize;
     let y0 = y.clamp(0, sh as i32) as usize;
@@ -111,10 +111,12 @@ fn fill_rect(surface: &mut [u32], sw: usize, sh: usize, x: i32, y: i32, w: i32, 
     }
 }
 
-fn fill_rounded_rect(surface: &mut [u32], sw: usize, sh: usize, x: i32, y: i32, w: i32, h: i32, r: i32, color: Color) {
+#[allow(clippy::too_many_arguments)]
+fn fill_rounded_rect(surface: &mut [u32], sw: usize, sh: usize, x: i32, y: i32, w: i32, h: i32, _r: i32, color: Color) {
     fill_rect(surface, sw, sh, x, y, w, h, color);
 }
 
+#[allow(clippy::too_many_arguments)]
 fn draw_border(surface: &mut [u32], sw: usize, sh: usize, x: i32, y: i32, w: i32, h: i32, b: i32, _r: i32, color: Color) {
     fill_rect(surface, sw, sh, x, y, w, b, color);
     fill_rect(surface, sw, sh, x, y + h - b, w, b, color);

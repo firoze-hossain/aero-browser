@@ -7,7 +7,6 @@
 //! - CORS (`Access-Control-Allow-Origin`) validation
 //! - Site Permission Policy (camera, microphone, geolocation, autoplay, storage)
 
-#![allow(unused)]
 
 #[cfg(not(feature = "std"))]
 extern crate alloc;

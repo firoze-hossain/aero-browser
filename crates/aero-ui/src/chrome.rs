@@ -9,7 +9,6 @@
 //! - Main hamburger toggle menu [≡] with full browser options (Image 3)
 //! - Secondary "More tools >" flyout popover with Developer Tools (Image 5)
 
-#![allow(unused)]
 
 #[cfg(not(feature = "std"))]
 extern crate alloc;
@@ -24,7 +23,7 @@ use alloc::{
 use aero_engine::css::Color;
 use aero_engine::font::render_text;
 use crate::bookmarks::{BookmarkItem, BookmarkManager};
-use crate::tab::{Tab, TabManager};
+use crate::tab::TabManager;
 
 pub const TAB_STRIP_HEIGHT: i32 = 34;
 pub const NAVBAR_HEIGHT: i32 = 40;
@@ -72,6 +71,7 @@ pub enum ChromeClickTarget {
 }
 
 /// Renders the complete browser chrome banner (Tabs, Navigation, Omnibox, Bookmarks).
+#[allow(clippy::too_many_arguments)]
 pub fn render_chrome(
     surface: &mut [u32],
     surface_w: usize,
@@ -103,6 +103,7 @@ pub fn render_chrome(
 }
 
 /// Renders the complete browser chrome banner with explicit Omnibox cursor & selection state.
+#[allow(clippy::too_many_arguments)]
 pub fn render_chrome_with_cursor(
     surface: &mut [u32],
     surface_w: usize,
@@ -138,6 +139,7 @@ pub fn render_chrome_with_cursor(
 }
 
 /// Full Chrome renderer with dynamic window maximize/restore icon & hover states.
+#[allow(clippy::too_many_arguments)]
 pub fn render_chrome_full(
     surface: &mut [u32],
     surface_w: usize,
@@ -176,6 +178,7 @@ pub fn render_chrome_full(
     );
 }
 
+#[allow(clippy::too_many_arguments)]
 pub fn render_chrome_with_opts(
     surface: &mut [u32],
     surface_w: usize,
@@ -408,7 +411,6 @@ pub fn render_chrome_with_opts(
     fill_rounded_rect(surface, surface_w, surface_h, action_x, omni_y, 36, omni_h, 6, Color::rgb(20, 27, 45));
     draw_border(surface, surface_w, surface_h, action_x, omni_y, 36, omni_h, 1, 6, Color::rgb(51, 65, 85));
     draw_devtools_icon(surface, surface_w, surface_h, action_x + 10, omni_y + 10, Color::rgb(56, 189, 248));
-    action_x += 44;
 
     // 4. Hamburger Main Menu Toggle Button `[≡]` (Image 3 trigger)
     let menu_btn_x = w - 38;
@@ -542,6 +544,7 @@ pub fn render_bookmark_folder_dropdown_at(
 }
 
 /// Renders Brave-style Bookmarks Bar Right-Click Context Menu (Image 1 for Link, Image 3 for Folder).
+#[allow(clippy::too_many_arguments)]
 pub fn render_bookmark_context_menu(
     surface: &mut [u32],
     surface_w: usize,
@@ -628,6 +631,7 @@ pub fn render_bookmark_context_menu(
 }
 
 /// Renders the Brave/Chrome interactive "Bookmark added / Edit bookmark" dialog anchored under the Omnibox Star.
+#[allow(clippy::too_many_arguments)]
 pub fn render_bookmark_dialog(
     surface: &mut [u32],
     surface_w: usize,
@@ -971,6 +975,7 @@ pub fn render_quick_overlay(
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 fn draw_menu_row(
     surface: &mut [u32],
     sw: usize,
@@ -1056,6 +1061,7 @@ pub fn render_more_tools_submenu(
     draw_submenu_row(surface, surface_w, surface_h, sub_x, cur_y, sub_w, "Task manager", "Shift+Esc", false);
 }
 
+#[allow(clippy::too_many_arguments)]
 fn draw_submenu_row(
     surface: &mut [u32],
     sw: usize,
@@ -1099,15 +1105,15 @@ pub fn hit_test_chrome_with_opts(
     let w = surface_w as i32;
 
     // 1. Tab Strip
-    if y >= 0 && y < TAB_STRIP_HEIGHT {
+    if (0..TAB_STRIP_HEIGHT).contains(&y) {
         // Window Controls at top-right
-        if x >= w - 110 && x < w - 78 && y >= 4 && y <= 30 {
+        if x >= w - 110 && x < w - 78 && (4..=30).contains(&y) {
             return ChromeClickTarget::WindowMinimize;
         }
-        if x >= w - 74 && x < w - 42 && y >= 4 && y <= 30 {
+        if x >= w - 74 && x < w - 42 && (4..=30).contains(&y) {
             return ChromeClickTarget::WindowMaximize;
         }
-        if x >= w - 38 && x < w - 4 && y >= 4 && y <= 30 {
+        if x >= w - 38 && x < w - 4 && (4..=30).contains(&y) {
             return ChromeClickTarget::WindowClose;
         }
 
@@ -1120,7 +1126,7 @@ pub fn hit_test_chrome_with_opts(
         for idx in 0..tab_mgr.tabs.len() {
             if x >= tab_x && x < tab_x + tab_w - 6 {
                 let close_cx = tab_x + tab_w - 18;
-                if x >= close_cx - 8 && x <= close_cx + 8 && y >= 8 && y <= 26 {
+                if x >= close_cx - 8 && x <= close_cx + 8 && (8..=26).contains(&y) {
                     return ChromeClickTarget::TabClose(idx);
                 }
                 return ChromeClickTarget::TabSelect(idx);
@@ -1138,13 +1144,13 @@ pub fn hit_test_chrome_with_opts(
     // 2. Navigation Bar
     let nav_y = TAB_STRIP_HEIGHT;
     if y >= nav_y && y < nav_y + NAVBAR_HEIGHT {
-        if x >= 8 && x < 28 {
+        if (8..28).contains(&x) {
             return ChromeClickTarget::NavBack;
-        } else if x >= 30 && x < 50 {
+        } else if (30..50).contains(&x) {
             return ChromeClickTarget::NavForward;
-        } else if x >= 52 && x < 74 {
+        } else if (52..74).contains(&x) {
             return ChromeClickTarget::NavReload;
-        } else if x >= 76 && x < 98 {
+        } else if (76..98).contains(&x) {
             return ChromeClickTarget::NavHome;
         }
 
@@ -1212,6 +1218,7 @@ pub fn hit_test_chrome_with_opts(
     ChromeClickTarget::None
 }
 
+#[allow(clippy::too_many_arguments)]
 fn fill_rect(surface: &mut [u32], sw: usize, sh: usize, x: i32, y: i32, w: i32, h: i32, color: Color) {
     let x0 = x.clamp(0, sw as i32) as usize;
     let y0 = y.clamp(0, sh as i32) as usize;
@@ -1227,10 +1234,12 @@ fn fill_rect(surface: &mut [u32], sw: usize, sh: usize, x: i32, y: i32, w: i32, 
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 fn fill_rounded_rect(surface: &mut [u32], sw: usize, sh: usize, x: i32, y: i32, w: i32, h: i32, _r: i32, color: Color) {
     fill_rect(surface, sw, sh, x, y, w, h, color);
 }
 
+#[allow(clippy::too_many_arguments)]
 fn draw_border(surface: &mut [u32], sw: usize, sh: usize, x: i32, y: i32, w: i32, h: i32, b: i32, _r: i32, color: Color) {
     fill_rect(surface, sw, sh, x, y, w, b, color);
     fill_rect(surface, sw, sh, x, y + h - b, w, b, color);
@@ -1258,7 +1267,7 @@ fn draw_reload_icon(surface: &mut [u32], sw: usize, sh: usize, cx: i32, cy: i32,
     for dy in -4..=4 {
         for dx in -4..=4 {
             let dist_sq = dx * dx + dy * dy;
-            if dist_sq >= 9 && dist_sq <= 18 && !(dx > 1 && dy < -1) {
+            if (9..=18).contains(&dist_sq) && !(dx > 1 && dy < -1) {
                 fill_rect(surface, sw, sh, cx + dx, cy + dy, 1, 1, color);
             }
         }

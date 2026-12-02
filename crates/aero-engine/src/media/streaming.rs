@@ -3,7 +3,6 @@
 //! Pure-Rust, `no_std + alloc` HLS (`.m3u8`), DASH (`.mpd`), MediaSource Extensions (MSE),
 //! Adaptive Bitrate (ABR) selector, and WebVTT (`.vtt`) caption parser.
 
-#![allow(unused)]
 
 #[cfg(not(feature = "std"))]
 extern crate alloc;

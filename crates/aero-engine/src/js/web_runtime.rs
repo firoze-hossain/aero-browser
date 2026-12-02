@@ -45,8 +45,8 @@ fn scan_relative_module_imports(code: &str) -> Vec<String> {
     let bytes = code.as_bytes();
     let mut i = 0;
     while i + 4 < bytes.len() {
-        if bytes[i] == b'.' && (bytes[i + 1] == b'/' || (bytes[i + 1] == b'.' && bytes[i + 2] == b'/')) {
-            if i > 0 && (bytes[i - 1] == b'"' || bytes[i - 1] == b'\'') {
+        if bytes[i] == b'.' && (bytes[i + 1] == b'/' || (bytes[i + 1] == b'.' && bytes[i + 2] == b'/'))
+            && i > 0 && (bytes[i - 1] == b'"' || bytes[i - 1] == b'\'') {
                 let q = bytes[i - 1];
                 let mut end = i + 2;
                 while end < bytes.len() && end - i < 160 && bytes[end] != q && bytes[end] != b'\n' {
@@ -62,7 +62,6 @@ fn scan_relative_module_imports(code: &str) -> Vec<String> {
                 i = end;
                 continue;
             }
-        }
         i += 1;
     }
     out
@@ -752,14 +751,14 @@ fn pump_event_loop(
             let _ = cb.call(&JsValue::undefined(), &args, context);
             did_work = true;
         }
-        if let Err(_) = context.run_jobs() {
+        if context.run_jobs().is_err() {
             // Keep running subsequent hydration tasks
         }
 
         // 2. Run any dynamically appended <script> nodes
         let dyn_scripts: Vec<usize> = {
             let mut a = arena.borrow_mut();
-            a.pending_dynamic_scripts.drain(..).collect()
+            std::mem::take(&mut a.pending_dynamic_scripts)
         };
         for sid in dyn_scripts {
             execute_script_node(sid, page_url, arena, loader, http_fn, loop_state, context);
@@ -963,6 +962,7 @@ struct MediaCap {
     vh: f32,
 }
 
+#[allow(clippy::too_many_arguments)]
 fn install_browser_globals(
     page_url: &str,
     viewport_w: usize,
@@ -1981,8 +1981,8 @@ fn install_browser_globals(
                     .map(|n| n as usize)
                     .unwrap_or(0)
                     .min(expected);
-                for i in 0..len {
-                    rgba[i] = obj
+                for (i, slot) in rgba.iter_mut().enumerate().take(len) {
+                    *slot = obj
                         .get(i, ctx)
                         .ok()
                         .and_then(|v| v.to_number(ctx).ok())

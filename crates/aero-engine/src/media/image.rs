@@ -3,7 +3,6 @@
 //! Pure-Rust, `no_std + alloc` image buffer, PPM/BMP/TGA decoders,
 //! alpha-blended blitting, and basic `<canvas>` / `<svg>` rasterization.
 
-#![allow(unused)]
 
 #[cfg(not(feature = "std"))]
 extern crate alloc;
@@ -56,6 +55,7 @@ impl ImageSurface {
     }
 
     /// Blits this image onto a target XRGB surface at `(dx, dy)` scaled to `(dw, dh)`.
+    #[allow(clippy::too_many_arguments)]
     pub fn blit_scaled(
         &self,
         surface: &mut [u32],
@@ -158,7 +158,7 @@ impl ImageSurface {
             return None;
         }
         let bytes_per_px = bpp / 8;
-        let row_stride = ((w * bytes_per_px + 3) / 4) * 4;
+        let row_stride = (w * bytes_per_px).div_ceil(4) * 4;
         if data.len() < pixel_offset + row_stride * h {
             return None;
         }
@@ -194,7 +194,7 @@ impl ImageSurface {
             if trimmed_start.starts_with(b"<svg")
                 || (trimmed_start.starts_with(b"<?xml")
                     && core::str::from_utf8(trimmed_start)
-                        .map_or(false, |s| s.contains("<svg")))
+                        .is_ok_and(|s| s.contains("<svg")))
             {
                 if let Ok(svg_str) = core::str::from_utf8(trimmed_start) {
                     let dom = crate::html::HtmlParser::parse(svg_str);
@@ -276,7 +276,7 @@ impl ImageSurface {
                     color_type = chunk[9];
                 }
                 b"PLTE" => {
-                    for rgb in chunk.chunks_exact(3) {
+                    for rgb in chunk.as_chunks::<3>().0 {
                         palette.push([rgb[0], rgb[1], rgb[2]]);
                     }
                 }
@@ -654,7 +654,7 @@ mod svg_skia {
                 if pts.len() >= 4 {
                     let mut pb = PathBuilder::new();
                     pb.move_to(pts[0], pts[1]);
-                    for pair in pts[2..].chunks_exact(2) {
+                    for pair in pts[2..].as_chunks::<2>().0 {
                         pb.line_to(pair[0], pair[1]);
                     }
                     if tag == "polygon" {
@@ -674,7 +674,7 @@ mod svg_skia {
                 let a = ((fc.a as f32) * opacity).round().clamp(0.0, 255.0) as u8;
                 paint.set_color_rgba8(fc.r, fc.g, fc.b, a);
                 paint.anti_alias = true;
-                let rule = if elem.get_attr("fill-rule").map_or(false, |r| r.eq_ignore_ascii_case("evenodd")) {
+                let rule = if elem.get_attr("fill-rule").is_some_and(|r| r.eq_ignore_ascii_case("evenodd")) {
                     FillRule::EvenOdd
                 } else {
                     FillRule::Winding
@@ -686,10 +686,12 @@ mod svg_skia {
                 let a = ((sc.a as f32) * opacity).round().clamp(0.0, 255.0) as u8;
                 paint.set_color_rgba8(sc.r, sc.g, sc.b, a);
                 paint.anti_alias = true;
-                let mut st = Stroke::default();
-                st.width = stroke_width.max(0.5);
-                st.line_cap = LineCap::Round;
-                st.line_join = LineJoin::Round;
+                let st = Stroke {
+                    width: stroke_width.max(0.5),
+                    line_cap: LineCap::Round,
+                    line_join: LineJoin::Round,
+                    ..Stroke::default()
+                };
                 pixmap.stroke_path(p, &paint, &st, tx, None);
             }
         }
@@ -1036,6 +1038,7 @@ mod svg_skia {
         pb.finish()
     }
 
+    #[allow(clippy::too_many_arguments)]
     fn arc_to_cubic(
         pb: &mut PathBuilder,
         x1: f32,
@@ -1654,8 +1657,8 @@ fn decode_jpeg_baseline(data: &[u8]) -> Option<ImageSurface> {
     let max_v = comps.iter().map(|c| c.v_samp as usize).max().unwrap_or(1);
     let mcu_w = max_h * 8;
     let mcu_h = max_v * 8;
-    let mcus_x = (width + mcu_w - 1) / mcu_w;
-    let mcus_y = (height + mcu_h - 1) / mcu_h;
+    let mcus_x = width.div_ceil(mcu_w);
+    let mcus_y = height.div_ceil(mcu_h);
 
     let mut reader = JpegBitReader::new(data, pos);
     let mut pixels = vec![0u32; width * height];
@@ -1663,7 +1666,7 @@ fn decode_jpeg_baseline(data: &[u8]) -> Option<ImageSurface> {
 
     for my in 0..mcus_y {
         for mx in 0..mcus_x {
-            if restart_interval > 0 && mcu_count > 0 && mcu_count % restart_interval == 0 {
+            if restart_interval > 0 && mcu_count > 0 && mcu_count.is_multiple_of(restart_interval) {
                 reader.bit_cnt = 0;
                 for c in &mut comps {
                     c.dc_pred = 0;

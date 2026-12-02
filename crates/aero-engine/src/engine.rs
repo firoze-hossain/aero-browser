@@ -9,7 +9,6 @@
 //! 6. DisplayList generation & viewport-culled software rasterization (`DisplayList::paint`)
 //! 7. Media playback (`MediaPlayer` for `<video>` / `<audio>`)
 
-#![allow(unused)]
 
 #[cfg(not(feature = "std"))]
 extern crate alloc;
@@ -277,7 +276,7 @@ impl WebPage {
         surface: &mut [u32],
         viewport_w: usize,
         viewport_h: usize,
-    ) -> (f32, DisplayList) {
+    ) -> (f32, &DisplayList) {
         self.render_with_images(surface, viewport_w, viewport_h, None)
     }
 
@@ -288,7 +287,7 @@ impl WebPage {
         viewport_w: usize,
         viewport_h: usize,
         image_resolver: Option<ImageResolver<'_>>,
-    ) -> (f32, DisplayList) {
+    ) -> (f32, &DisplayList) {
         if self.dirty_layout || self.cached_viewport != (viewport_w, viewport_h) {
             let dom_ref = self.dom.borrow();
             let styled_root = build_style_tree(&dom_ref, &self.stylesheet, None);
@@ -296,7 +295,8 @@ impl WebPage {
 
             let mut viewport_dims = Dimensions::default();
             viewport_dims.content.width = viewport_w as f32;
-            layout_root.layout(viewport_dims);
+            viewport_dims.content.height = viewport_h as f32;
+            layout_root.layout_with_viewport(viewport_dims, (viewport_w as f32, viewport_h as f32));
 
             self.content_height = layout_root.dimensions.content.height.max(viewport_h as f32);
             self.cached_display_list = match image_resolver {
@@ -338,7 +338,7 @@ impl WebPage {
             .paint(surface, viewport_w, viewport_h, self.scroll_y);
         self.metrics.paint_count += 1;
 
-        (self.content_height, self.cached_display_list.clone())
+        (self.content_height, &self.cached_display_list)
     }
 }
 

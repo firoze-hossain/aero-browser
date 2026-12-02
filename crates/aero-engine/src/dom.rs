@@ -4,7 +4,6 @@
 //! attributes, and hierarchy trees with CSS selector querying (`querySelector`,
 //! `querySelectorAll`), DOM mutation, and HTML serialization.
 
-#![allow(unused)]
 
 #[cfg(not(feature = "std"))]
 extern crate alloc;
@@ -99,7 +98,7 @@ impl ElementData {
 
     /// Checks if this element possesses the specified CSS class.
     pub fn has_class(&self, class_name: &str) -> bool {
-        self.classes().iter().any(|&c| c == class_name)
+        self.classes().contains(&class_name)
     }
 
     /// Adds a CSS class if not already present.
@@ -275,7 +274,7 @@ impl Node {
             if let Some(elem) = link.element_data() {
                 let is_css = elem
                     .get_attr("rel")
-                    .map_or(false, |r| r.split_whitespace().any(|w| w.eq_ignore_ascii_case("stylesheet")));
+                    .is_some_and(|r| r.split_whitespace().any(|w| w.eq_ignore_ascii_case("stylesheet")));
                 if is_css {
                     if let Some(href) = elem.href() {
                         urls.push(href.to_owned());

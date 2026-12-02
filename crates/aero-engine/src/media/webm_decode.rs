@@ -90,7 +90,7 @@ impl WebmStreamDemuxer {
 
             match id {
                 // TimecodeScale (0x2AD7B1)
-                0x2AD7_B1 => {
+                0x002A_D7B1 => {
                     let s = read_uint(&self.buf[payload_start..payload_end]);
                     if s > 0 {
                         self.timecode_scale_ns = s;
