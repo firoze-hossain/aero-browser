@@ -2083,4 +2083,92 @@ mod tests {
         assert!(has_file, "expected input[type=file] label");
         assert!(has_ime, "expected IME preedit text run");
     }
+
+    #[test]
+    fn test_phase5_event_loop_web_apis_and_spa_todomvc() {
+        use crate::js::JsEngineBackend;
+        let html = r#"<!DOCTYPE html><html><body>
+            <dialog id="dlg">Modal</dialog>
+            <details id="det"><summary>More</summary>Body</details>
+            <div id="pop" popover>Popover</div>
+            <ul id="todos"></ul>
+            <button id="add">Add</button>
+            <div id="status">init</div>
+            <script>
+                let results = {};
+                // 1. Event passive + stopImmediatePropagation
+                let calls = 0;
+                const ev1 = new Event('x', { cancelable: true });
+                window.addEventListener('x', (e) => { calls++; e.preventDefault(); e.stopImmediatePropagation(); }, { passive: true });
+                window.addEventListener('x', () => { calls++; });
+                window.dispatchEvent(ev1);
+                results.passiveAndImm = (calls === 1 && ev1.defaultPrevented === false);
+
+                // 2. Dialog, Details, Popover, DragEvent/DataTransfer
+                const dlg = document.getElementById('dlg');
+                dlg.showModal();
+                const openDuringModal = dlg.open;
+                dlg.close('ok');
+                const det = document.getElementById('det');
+                det.open = true;
+                const pop = document.getElementById('pop');
+                pop.showPopover();
+                const popOpen = pop.togglePopover();
+                const dt = new DataTransfer();
+                dt.setData('text/plain', 'aero');
+                const de = new DragEvent('drop', { dataTransfer: dt });
+                results.ui = openDuringModal && !dlg.open && dlg.returnValue === 'ok' && det.open && !popOpen && de.dataTransfer.getData('text/plain') === 'aero';
+
+                // 3. ReadableStream + Clipboard + ServiceWorker + Observers
+                const rs = new ReadableStream({ start(c) { c.enqueue('chunk1'); c.close(); } });
+                const reader = rs.getReader();
+                Promise.all([
+                    reader.read(),
+                    navigator.clipboard.writeText('clip-ok').then(() => navigator.clipboard.readText()),
+                    navigator.serviceWorker.register('/sw.js', { scope: '/app' }),
+                ]).then(([chunk, clip, reg]) => {
+                    results.asyncApis = (chunk.value === 'chunk1' && !chunk.done && clip === 'clip-ok' && reg.active.state === 'activated');
+                });
+
+                // 4. ResizeObserver + IntersectionObserver
+                let obsOk = 0;
+                const ro = new ResizeObserver((entries) => { if (entries.length === 1) obsOk++; });
+                ro.observe(pop);
+                const io = new IntersectionObserver((entries) => { if (entries[0].isIntersecting) obsOk++; });
+                io.observe(pop);
+
+                // 5. TodoMVC-like reactive SPA flow
+                let count = 0;
+                document.getElementById('add').addEventListener('click', () => {
+                    count++;
+                    const li = document.createElement('li');
+                    li.textContent = 'Todo ' + count;
+                    document.getElementById('todos').appendChild(li);
+                    document.getElementById('status').textContent = JSON.stringify({ results, obsOk, count });
+                });
+                document.getElementById('status').textContent = JSON.stringify({ results, obsOk, count });
+            </script>
+        </body></html>"#;
+
+        let mock_http: js::SharedHttpFn = std::sync::Arc::new(|_, _, _, _| None);
+        let mut sess = js::JsTabSession::new("https://spa.aero.local/", html, 1280, 720, mock_http);
+        sess.tick(50);
+        assert!(sess.dispatch_dom_event("add", "click"));
+        sess.tick(50);
+        let out = sess.export_dom_tree().text_content();
+        assert!(out.contains("Todo 1"), "expected TodoMVC item: {out}");
+        assert!(
+            out.contains("\"passiveAndImm\":true"),
+            "expected passive + stopImmediatePropagation: {out}"
+        );
+        assert!(
+            out.contains("\"ui\":true"),
+            "expected dialog/details/popover/DragEvent: {out}"
+        );
+        assert!(
+            out.contains("\"asyncApis\":true"),
+            "expected ReadableStream/clipboard/serviceWorker: {out}"
+        );
+        assert!(out.contains("\"obsOk\":2"), "expected Observers: {out}");
+    }
 }

@@ -2624,7 +2624,9 @@ fn install_browser_globals(
             const __winListeners = Object.create(null);
             g.addEventListener = function(type, fn, opts) {{
                 if (!type || typeof fn !== 'function') return;
-                (__winListeners[type] ||= []).push({{ fn, once: !!(opts && opts.once) }});
+                const once = !!(opts && typeof opts === 'object' && opts.once);
+                const passive = !!(opts && typeof opts === 'object' && opts.passive);
+                (__winListeners[type] ||= []).push({{ fn, once, passive }});
             }};
             g.removeEventListener = function(type, fn) {{
                 const arr = __winListeners[type];
@@ -2633,14 +2635,20 @@ fn install_browser_globals(
             }};
             g.dispatchEvent = function(ev) {{
                 if (!ev || !ev.type) return true;
+                if (!ev.target) ev.target = g;
+                ev.currentTarget = g;
                 const arr = (__winListeners[ev.type] || []).slice();
                 if (arr.some(x => x.once)) {{
                     __winListeners[ev.type] = (__winListeners[ev.type] || []).filter(x => !x.once);
                 }}
                 for (const item of arr) {{
+                    if (ev._immediateStopped) break;
+                    const prevPassive = ev._passive;
+                    ev._passive = !!item.passive;
                     try {{ item.fn.call(g, ev); }} catch(e) {{}}
+                    ev._passive = prevPassive;
                 }}
-                return true;
+                return !ev.defaultPrevented;
             }};
 
             class Event {{
@@ -2648,14 +2656,19 @@ fn install_browser_globals(
                     this.type = String(type || '');
                     this.bubbles = !!init.bubbles;
                     this.cancelable = !!init.cancelable;
+                    this._composed = !!init.composed;
                     this.defaultPrevented = false;
+                    this.cancelBubble = false;
+                    this._stopped = false;
+                    this._immediateStopped = false;
+                    this._passive = false;
                     this.target = null;
                     this.currentTarget = null;
                     this.timeStamp = g.performance ? g.performance.now() : 0;
                 }}
-                preventDefault() {{ this.defaultPrevented = true; }}
-                stopPropagation() {{}}
-                stopImmediatePropagation() {{}}
+                preventDefault() {{ if (!this._passive) this.defaultPrevented = true; }}
+                stopPropagation() {{ this.cancelBubble = true; this._stopped = true; }}
+                stopImmediatePropagation() {{ this.cancelBubble = true; this._stopped = true; this._immediateStopped = true; }}
             }}
             class CustomEvent extends Event {{
                 constructor(type, init = {{}}) {{ super(type, init); this.detail = init.detail !== undefined ? init.detail : null; }}
@@ -2676,6 +2689,18 @@ fn install_browser_globals(
             }}
             class ErrorEvent extends Event {{}}
             class PromiseRejectionEvent extends Event {{}}
+            class DataTransfer {{
+                constructor() {{ this._map = new Map(); this.dropEffect = 'none'; this.effectAllowed = 'all'; }}
+                setData(t, d) {{ this._map.set(String(t), String(d)); }}
+                getData(t) {{ return this._map.get(String(t)) || ''; }}
+                clearData(t) {{ if (t === undefined) this._map.clear(); else this._map.delete(String(t)); }}
+                get types() {{ return Array.from(this._map.keys()); }}
+            }}
+            class DragEvent extends MouseEvent {{
+                constructor(type, init = {{}}) {{ super(type, init); this.dataTransfer = init.dataTransfer || new DataTransfer(); }}
+            }}
+            g.DataTransfer = DataTransfer;
+            g.DragEvent = DragEvent;
             g.Event = Event; g.CustomEvent = CustomEvent; g.UIEvent = UIEvent;
             g.MouseEvent = MouseEvent; g.KeyboardEvent = KeyboardEvent; g.FocusEvent = FocusEvent;
             g.ProgressEvent = ProgressEvent; g.MessageEvent = MessageEvent;
@@ -3135,23 +3160,50 @@ fn install_browser_globals(
             MutationObserver.prototype.takeRecords = function() {{
                 return this._queue.splice(0, this._queue.length);
             }};
-            function ResizeObserver(cb) {{ this._cb = cb; }}
+            function ResizeObserver(cb) {{ this._cb = cb; this._targets = new Set(); this._records = []; }}
             ResizeObserver.prototype.observe = function(el) {{
+                if (!el) return;
+                this._targets.add(el);
+                const rect = el.getBoundingClientRect ? el.getBoundingClientRect() : {{ width: 800, height: 600, top: 0, left: 0, right: 800, bottom: 600 }};
+                const entry = {{ target: el, contentRect: rect, borderBoxSize: [{{ inlineSize: rect.width, blockSize: rect.height }}] }};
+                this._records.push(entry);
                 if (typeof this._cb === 'function') {{
-                    g.queueMicrotask(() => this._cb([{{ target: el, contentRect: el && el.getBoundingClientRect ? el.getBoundingClientRect() : {{ width: 800, height: 600 }} }}], this));
+                    g.queueMicrotask(() => {{
+                        if (this._targets.has(el) && this._records.length) {{
+                            const recs = this._records.splice(0, this._records.length);
+                            this._cb(recs, this);
+                        }}
+                    }});
                 }}
             }};
-            ResizeObserver.prototype.unobserve = function() {{}};
-            ResizeObserver.prototype.disconnect = function() {{}};
-            function IntersectionObserver(cb) {{ this._cb = cb; }}
+            ResizeObserver.prototype.unobserve = function(el) {{ this._targets.delete(el); }};
+            ResizeObserver.prototype.disconnect = function() {{ this._targets.clear(); this._records = []; }};
+            function IntersectionObserver(cb, opts = {{}}) {{
+                this._cb = cb;
+                this.root = opts.root || null;
+                this.rootMargin = opts.rootMargin || '0px';
+                this.thresholds = Array.isArray(opts.threshold) ? opts.threshold : [opts.threshold || 0];
+                this._targets = new Set();
+                this._records = [];
+            }}
             IntersectionObserver.prototype.observe = function(el) {{
+                if (!el) return;
+                this._targets.add(el);
+                const rect = el.getBoundingClientRect ? el.getBoundingClientRect() : {{ width: 100, height: 20, top: 0, left: 0, right: 100, bottom: 20 }};
+                const entry = {{ target: el, isIntersecting: true, intersectionRatio: 1.0, boundingClientRect: rect, intersectionRect: rect }};
+                this._records.push(entry);
                 if (typeof this._cb === 'function') {{
-                    g.queueMicrotask(() => this._cb([{{ target: el, isIntersecting: true, intersectionRatio: 1.0 }}], this));
+                    g.queueMicrotask(() => {{
+                        if (this._targets.has(el) && this._records.length) {{
+                            const recs = this._records.splice(0, this._records.length);
+                            this._cb(recs, this);
+                        }}
+                    }});
                 }}
             }};
-            IntersectionObserver.prototype.unobserve = function() {{}};
-            IntersectionObserver.prototype.disconnect = function() {{}};
-            IntersectionObserver.prototype.takeRecords = function() {{ return []; }};
+            IntersectionObserver.prototype.unobserve = function(el) {{ this._targets.delete(el); }};
+            IntersectionObserver.prototype.disconnect = function() {{ this._targets.clear(); this._records = []; }};
+            IntersectionObserver.prototype.takeRecords = function() {{ return this._records.splice(0, this._records.length); }};
             g.MutationObserver = MutationObserver;
             g.ResizeObserver = ResizeObserver;
             g.IntersectionObserver = IntersectionObserver;
@@ -4608,14 +4660,141 @@ fn install_browser_globals(
                 return {{ rangeCount: 0, removeAllRanges(){{}}, addRange(){{}}, toString(){{ return ''; }} }};
             }};
             g.getSelection = document.getSelection;
-            g.scrollTo = g.scroll = g.scrollBy = g.focus = g.blur = function() {{}};
+            g.scrollY = g.pageYOffset = g.scrollY || 0;
+            g.scrollX = g.pageXOffset = g.scrollX || 0;
+            g.scrollTo = g.scroll = function(x, y) {{
+                if (x && typeof x === 'object') {{
+                    g.scrollX = g.pageXOffset = Number(x.left) || 0;
+                    g.scrollY = g.pageYOffset = Number(x.top) || 0;
+                }} else {{
+                    g.scrollX = g.pageXOffset = Number(x) || 0;
+                    g.scrollY = g.pageYOffset = Number(y) || 0;
+                }}
+            }};
+            g.scrollBy = function(x, y) {{
+                const dx = x && typeof x === 'object' ? (Number(x.left) || 0) : (Number(x) || 0);
+                const dy = x && typeof x === 'object' ? (Number(x.top) || 0) : (Number(y) || 0);
+                g.scrollTo(g.scrollX + dx, g.scrollY + dy);
+            }};
+            g.focus = g.blur = function() {{}};
             g.requestIdleCallback = function(cb) {{ return g.setTimeout(() => cb({{ didTimeout: false, timeRemaining: () => 50 }}), 0); }};
             g.cancelIdleCallback = function(id) {{ g.clearTimeout(id); }};
+
+            class ReadableStream {{
+                constructor(underlying = {{}}) {{
+                    this._queue = [];
+                    this._closed = false;
+                    this._locked = false;
+                    const controller = {{
+                        enqueue: (chunk) => this._queue.push(chunk),
+                        close: () => {{ this._closed = true; }},
+                        error: () => {{ this._closed = true; }}
+                    }};
+                    if (underlying && typeof underlying.start === 'function') {{
+                        underlying.start(controller);
+                    }}
+                }}
+                get locked() {{ return this._locked; }}
+                getReader() {{
+                    this._locked = true;
+                    const self = this;
+                    return {{
+                        read() {{
+                            if (self._queue.length > 0) {{
+                                return Promise.resolve({{ value: self._queue.shift(), done: false }});
+                            }}
+                            return Promise.resolve({{ value: undefined, done: true }});
+                        }},
+                        cancel() {{ self._closed = true; self._queue = []; return Promise.resolve(); }},
+                        releaseLock() {{ self._locked = false; }}
+                    }};
+                }}
+            }}
+            g.ReadableStream = ReadableStream;
+
+            class EventSource {{
+                constructor(url) {{
+                    this.url = String(url || '');
+                    this.readyState = 0;
+                    this._ls = Object.create(null);
+                    this.onopen = null; this.onmessage = null; this.onerror = null;
+                    g.queueMicrotask(() => {{
+                        if (typeof g.fetch === 'function') {{
+                            g.fetch(this.url).then(res => res.text()).then(txt => {{
+                                this.readyState = 1;
+                                const openEv = new Event('open');
+                                if (typeof this.onopen === 'function') this.onopen(openEv);
+                                this.dispatchEvent(openEv);
+                                let evType = 'message';
+                                let dataLines = [];
+                                for (const line of String(txt || '').split(/\r?\n/)) {{
+                                    if (line.startsWith('event:')) evType = line.slice(6).trim();
+                                    else if (line.startsWith('data:')) dataLines.push(line.slice(5).trimStart());
+                                    else if (line === '' && dataLines.length) {{
+                                        const mev = new MessageEvent(evType, {{ data: dataLines.join('\n') }});
+                                        if (evType === 'message' && typeof this.onmessage === 'function') this.onmessage(mev);
+                                        this.dispatchEvent(mev);
+                                        evType = 'message'; dataLines = [];
+                                    }}
+                                }}
+                                if (dataLines.length) {{
+                                    const mev = new MessageEvent(evType, {{ data: dataLines.join('\n') }});
+                                    if (evType === 'message' && typeof this.onmessage === 'function') this.onmessage(mev);
+                                    this.dispatchEvent(mev);
+                                }}
+                            }}).catch(() => {{
+                                this.readyState = 2;
+                                const errEv = new Event('error');
+                                if (typeof this.onerror === 'function') this.onerror(errEv);
+                                this.dispatchEvent(errEv);
+                            }});
+                        }}
+                    }});
+                }}
+                addEventListener(t, f) {{ if (typeof f === 'function') (this._ls[t] ||= []).push(f); }}
+                removeEventListener(t, f) {{ if (this._ls[t]) this._ls[t] = this._ls[t].filter(x => x !== f); }}
+                dispatchEvent(ev) {{ for (const f of (this._ls[ev.type] || [])) try {{ f.call(this, ev); }} catch(e) {{}} return true; }}
+                close() {{ this.readyState = 2; }}
+            }}
+            g.EventSource = EventSource;
+
+            let __clipboardText = '';
+            g.navigator.clipboard = {{
+                writeText(t) {{ __clipboardText = String(t == null ? '' : t); return Promise.resolve(); }},
+                readText() {{ return Promise.resolve(__clipboardText); }}
+            }};
+
+            const __swRegs = new Map();
+            let __swReadyRes = null;
+            const __swReadyProm = new Promise((r) => {{ __swReadyRes = r; }});
+            g.navigator.serviceWorker = {{
+                controller: null,
+                ready: __swReadyProm,
+                register(scriptURL, opts = {{}}) {{
+                    const scope = (opts && opts.scope) || '/';
+                    const worker = {{ scriptURL: String(scriptURL), state: 'activated', postMessage() {{}} }};
+                    const reg = {{
+                        scope,
+                        active: worker,
+                        installing: null,
+                        waiting: null,
+                        update() {{ return Promise.resolve(reg); }},
+                        unregister() {{ __swRegs.delete(scope); return Promise.resolve(true); }},
+                        addEventListener() {{}}
+                    }};
+                    __swRegs.set(scope, reg);
+                    g.navigator.serviceWorker.controller = worker;
+                    if (__swReadyRes) {{ __swReadyRes(reg); __swReadyRes = null; }}
+                    return Promise.resolve(reg);
+                }},
+                getRegistration(scope = '/') {{ return Promise.resolve(__swRegs.get(scope) || Array.from(__swRegs.values())[0]); }},
+                getRegistrations() {{ return Promise.resolve(Array.from(__swRegs.values())); }},
+                addEventListener() {{}}
+            }};
 
             g.navigator.sendBeacon = () => true;
             g.navigator.locks = {{ request: (_, fn) => Promise.resolve(typeof fn === 'function' ? fn({{}}) : null) }};
             g.navigator.permissions = {{ query: () => Promise.resolve({{ state: 'prompt', addEventListener(){{}} }}) }};
-            g.navigator.serviceWorker = {{ register: () => Promise.resolve({{}}), ready: new Promise(() => {{}}), addEventListener(){{}}, controller: null }};
             g.navigator.mediaDevices = {{ getUserMedia: () => Promise.reject(new DOMException('NotAllowedError')), enumerateDevices: () => Promise.resolve([]) }};
             g.navigator.storage = {{ estimate: () => Promise.resolve({{ quota: 1e9, usage: 0 }}), persist: () => Promise.resolve(false) }};
             g.navigator.userAgentData = {{ brands: [{{ brand: 'Chromium', version: '131' }}], mobile: false, platform: 'Linux' }};
@@ -4768,13 +4947,57 @@ fn install_browser_globals(
 
             if (typeof Element !== 'undefined' && Element.prototype) {{
                 const ep = Element.prototype;
-                ep.scrollIntoView = ep.scrollIntoView || (() => {{}});
-                ep.scroll = ep.scroll || (() => {{}});
-                ep.scrollTo = ep.scrollTo || (() => {{}});
-                ep.scrollBy = ep.scrollBy || (() => {{}});
-                ep.focus = ep.focus || (() => {{}});
-                ep.blur = ep.blur || (() => {{}});
-                ep.click = ep.click || (() => {{}});
+                ep.scrollIntoView = function() {{
+                    if (this.getBoundingClientRect) {{
+                        const r = this.getBoundingClientRect();
+                        if (r && typeof r.top === 'number') g.scrollTo(g.scrollX || 0, Math.max(0, (g.scrollY || 0) + r.top));
+                    }}
+                }};
+                ep.scroll = ep.scrollTo = function(x, y) {{
+                    if (x && typeof x === 'object') {{ this.scrollLeft = x.left || 0; this.scrollTop = x.top || 0; }}
+                    else {{ this.scrollLeft = x || 0; this.scrollTop = y || 0; }}
+                }};
+                ep.scrollBy = function(x, y) {{
+                    const dx = x && typeof x === 'object' ? (x.left || 0) : (x || 0);
+                    const dy = x && typeof x === 'object' ? (x.top || 0) : (y || 0);
+                    this.scrollLeft = (this.scrollLeft || 0) + dx;
+                    this.scrollTop = (this.scrollTop || 0) + dy;
+                }};
+                ep.focus = function() {{
+                    g.document._activeElement = this;
+                    try {{ this.dispatchEvent(new FocusEvent('focus', {{ bubbles: false }})); }} catch(e) {{}}
+                }};
+                ep.blur = function() {{
+                    if (g.document._activeElement === this) g.document._activeElement = g.document.body || null;
+                    try {{ this.dispatchEvent(new FocusEvent('blur', {{ bubbles: false }})); }} catch(e) {{}}
+                }};
+                ep.click = ep.click || function() {{
+                    try {{ this.dispatchEvent(new MouseEvent('click', {{ bubbles: true, cancelable: true }})); }} catch(e) {{}}
+                }};
+                // <dialog>, <details>, and Popover API
+                ep.show = function() {{ this.setAttribute('open', ''); }};
+                ep.showModal = function() {{ this.setAttribute('open', ''); this.setAttribute('data-aero-modal', 'true'); }};
+                ep.close = function(ret) {{
+                    this.removeAttribute('open');
+                    this.removeAttribute('data-aero-modal');
+                    if (ret !== undefined) this.returnValue = String(ret);
+                    try {{ this.dispatchEvent(new Event('close')); }} catch(e) {{}}
+                }};
+                if (!Object.getOwnPropertyDescriptor(ep, 'open')) {{
+                    Object.defineProperty(ep, 'open', {{
+                        get() {{ return this.hasAttribute('open'); }},
+                        set(v) {{ if (v) this.setAttribute('open', ''); else this.removeAttribute('open'); }},
+                        configurable: true
+                    }});
+                }}
+                ep.showPopover = function() {{ this.setAttribute('data-aero-popover-open', 'true'); }};
+                ep.hidePopover = function() {{ this.removeAttribute('data-aero-popover-open'); }};
+                ep.togglePopover = function(force) {{
+                    const isOpen = this.hasAttribute('data-aero-popover-open');
+                    const next = force === undefined ? !isOpen : !!force;
+                    if (next) this.showPopover(); else this.hidePopover();
+                    return next;
+                }};
                 ep.getClientRects = ep.getClientRects || (() => [ep.getBoundingClientRect ? ep.getBoundingClientRect() : {{ top: 0, left: 0, width: 100, height: 20, right: 100, bottom: 20 }}]);
                 ep.animate = function(keyframes, options) {{
                     const eff = new KeyframeEffect(this, keyframes, options);
