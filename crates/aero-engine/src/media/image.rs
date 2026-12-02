@@ -3,15 +3,10 @@
 //! Pure-Rust, `no_std + alloc` image buffer, PPM/BMP/TGA decoders,
 //! alpha-blended blitting, and basic `<canvas>` / `<svg>` rasterization.
 
-
 #[cfg(not(feature = "std"))]
 extern crate alloc;
 #[cfg(not(feature = "std"))]
-use alloc::{
-    string::String,
-    vec,
-    vec::Vec,
-};
+use alloc::{string::String, vec, vec::Vec};
 
 use crate::css::Color;
 
@@ -149,7 +144,8 @@ impl ImageSurface {
             return None;
         }
         let pixel_offset = u32::from_le_bytes([data[10], data[11], data[12], data[13]]) as usize;
-        let w = i32::from_le_bytes([data[18], data[19], data[20], data[21]]).unsigned_abs() as usize;
+        let w =
+            i32::from_le_bytes([data[18], data[19], data[20], data[21]]).unsigned_abs() as usize;
         let h_raw = i32::from_le_bytes([data[22], data[23], data[24], data[25]]);
         let top_down = h_raw < 0;
         let h = h_raw.unsigned_abs() as usize;
@@ -193,8 +189,7 @@ impl ImageSurface {
                 .unwrap_or(data);
             if trimmed_start.starts_with(b"<svg")
                 || (trimmed_start.starts_with(b"<?xml")
-                    && core::str::from_utf8(trimmed_start)
-                        .is_ok_and(|s| s.contains("<svg")))
+                    && core::str::from_utf8(trimmed_start).is_ok_and(|s| s.contains("<svg")))
             {
                 if let Ok(svg_str) = core::str::from_utf8(trimmed_start) {
                     let dom = crate::html::HtmlParser::parse(svg_str);
@@ -224,7 +219,11 @@ impl ImageSurface {
                     let [r, g, b, a] = px.0;
                     pixels.push(Color::rgba(r, g, b, a).to_argb());
                 }
-                return Some(ImageSurface { width: w, height: h, pixels });
+                return Some(ImageSurface {
+                    width: w,
+                    height: h,
+                    pixels,
+                });
             }
         }
         if data.starts_with(b"\x89PNG\r\n\x1a\n") {
@@ -260,7 +259,8 @@ impl ImageSurface {
         let mut idat = Vec::new();
 
         while pos + 12 <= data.len() {
-            let len = u32::from_be_bytes([data[pos], data[pos + 1], data[pos + 2], data[pos + 3]]) as usize;
+            let len = u32::from_be_bytes([data[pos], data[pos + 1], data[pos + 2], data[pos + 3]])
+                as usize;
             let ctype = &data[pos + 4..pos + 8];
             let cstart = pos + 8;
             let cend = cstart.checked_add(len)?;
@@ -427,15 +427,23 @@ impl ImageSurface {
             if let Some(elem) = child.element_data() {
                 let fill = elem
                     .get_attr("fill")
-                    .and_then(|s| if s.eq_ignore_ascii_case("currentcolor") { Some(current_color) } else { Color::parse(s) })
+                    .and_then(|s| {
+                        if s.eq_ignore_ascii_case("currentcolor") {
+                            Some(current_color)
+                        } else {
+                            Color::parse(s)
+                        }
+                    })
                     .unwrap_or(current_color);
                 let stroke = elem.get_attr("stroke").and_then(Color::parse);
                 match elem.tag_name.as_str() {
                     "rect" => {
                         let x = parse_svg_num(elem.get_attr("x")).unwrap_or(0.0) as i32;
                         let y = parse_svg_num(elem.get_attr("y")).unwrap_or(0.0) as i32;
-                        let w = parse_svg_num(elem.get_attr("width")).unwrap_or(width as f32) as i32;
-                        let h = parse_svg_num(elem.get_attr("height")).unwrap_or(height as f32) as i32;
+                        let w =
+                            parse_svg_num(elem.get_attr("width")).unwrap_or(width as f32) as i32;
+                        let h =
+                            parse_svg_num(elem.get_attr("height")).unwrap_or(height as f32) as i32;
                         if fill != Color::TRANSPARENT {
                             surf.fill_rect(x, y, w, h, fill);
                         }
@@ -468,7 +476,9 @@ mod svg_skia {
     use super::ImageSurface;
     use crate::css::Color;
     use crate::dom::Node;
-    use tiny_skia::{FillRule, LineCap, LineJoin, Paint, Path, PathBuilder, Pixmap, Stroke, Transform};
+    use tiny_skia::{
+        FillRule, LineCap, LineJoin, Paint, Path, PathBuilder, Pixmap, Stroke, Transform,
+    };
 
     #[derive(Clone, Copy)]
     struct SvgInherit {
@@ -491,7 +501,10 @@ mod svg_skia {
 
         let mut base_tx = Transform::identity();
         if let Some(elem) = svg_node.element_data() {
-            if let Some(vb) = elem.get_attr("viewbox").or_else(|| elem.get_attr("viewBox")) {
+            if let Some(vb) = elem
+                .get_attr("viewbox")
+                .or_else(|| elem.get_attr("viewBox"))
+            {
                 let nums = parse_num_list(vb);
                 if nums.len() == 4 && nums[2] > 0.0 && nums[3] > 0.0 {
                     let sx = w as f32 / nums[2];
@@ -563,7 +576,10 @@ mod svg_skia {
             return;
         };
         let tag = elem.tag_name.as_str();
-        if matches!(tag, "defs" | "title" | "desc" | "metadata" | "clippath" | "mask") {
+        if matches!(
+            tag,
+            "defs" | "title" | "desc" | "metadata" | "clippath" | "mask"
+        ) {
             return;
         }
         let local_tx = elem
@@ -650,7 +666,10 @@ mod svg_skia {
                 pb.finish()
             }
             "polygon" | "polyline" => {
-                let pts = elem.get_attr("points").map(parse_num_list).unwrap_or_default();
+                let pts = elem
+                    .get_attr("points")
+                    .map(parse_num_list)
+                    .unwrap_or_default();
                 if pts.len() >= 4 {
                     let mut pb = PathBuilder::new();
                     pb.move_to(pts[0], pts[1]);
@@ -674,7 +693,10 @@ mod svg_skia {
                 let a = ((fc.a as f32) * opacity).round().clamp(0.0, 255.0) as u8;
                 paint.set_color_rgba8(fc.r, fc.g, fc.b, a);
                 paint.anti_alias = true;
-                let rule = if elem.get_attr("fill-rule").is_some_and(|r| r.eq_ignore_ascii_case("evenodd")) {
+                let rule = if elem
+                    .get_attr("fill-rule")
+                    .is_some_and(|r| r.eq_ignore_ascii_case("evenodd"))
+                {
                     FillRule::EvenOdd
                 } else {
                     FillRule::Winding
@@ -896,8 +918,12 @@ mod svg_skia {
 
             match cmd {
                 'M' | 'm' => {
-                    let Some(x) = next_num(&toks, &mut idx) else { break };
-                    let Some(y) = next_num(&toks, &mut idx) else { break };
+                    let Some(x) = next_num(&toks, &mut idx) else {
+                        break;
+                    };
+                    let Some(y) = next_num(&toks, &mut idx) else {
+                        break;
+                    };
                     if cmd == 'm' {
                         cx += x;
                         cy += y;
@@ -910,8 +936,12 @@ mod svg_skia {
                     pb.move_to(cx, cy);
                 }
                 'L' | 'l' => {
-                    let Some(x) = next_num(&toks, &mut idx) else { break };
-                    let Some(y) = next_num(&toks, &mut idx) else { break };
+                    let Some(x) = next_num(&toks, &mut idx) else {
+                        break;
+                    };
+                    let Some(y) = next_num(&toks, &mut idx) else {
+                        break;
+                    };
                     if cmd == 'l' {
                         cx += x;
                         cy += y;
@@ -922,12 +952,16 @@ mod svg_skia {
                     pb.line_to(cx, cy);
                 }
                 'H' | 'h' => {
-                    let Some(x) = next_num(&toks, &mut idx) else { break };
+                    let Some(x) = next_num(&toks, &mut idx) else {
+                        break;
+                    };
                     cx = if cmd == 'h' { cx + x } else { x };
                     pb.line_to(cx, cy);
                 }
                 'V' | 'v' => {
-                    let Some(y) = next_num(&toks, &mut idx) else { break };
+                    let Some(y) = next_num(&toks, &mut idx) else {
+                        break;
+                    };
                     cy = if cmd == 'v' { cy + y } else { y };
                     pb.line_to(cx, cy);
                 }
@@ -999,7 +1033,8 @@ mod svg_skia {
                     cy = ay;
                 }
                 'T' | 't' => {
-                    let (Some(x), Some(y)) = (next_num(&toks, &mut idx), next_num(&toks, &mut idx)) else {
+                    let (Some(x), Some(y)) = (next_num(&toks, &mut idx), next_num(&toks, &mut idx))
+                    else {
                         break;
                     };
                     let (ax1, ay1) = if matches!(last_cmd, 'Q' | 'q' | 'T' | 't') {
@@ -1027,7 +1062,18 @@ mod svg_skia {
                         break;
                     };
                     let (ax, ay) = if cmd == 'a' { (cx + x, cy + y) } else { (x, y) };
-                    arc_to_cubic(&mut pb, cx, cy, rx, ry, rot, large != 0.0, sweep != 0.0, ax, ay);
+                    arc_to_cubic(
+                        &mut pb,
+                        cx,
+                        cy,
+                        rx,
+                        ry,
+                        rot,
+                        large != 0.0,
+                        sweep != 0.0,
+                        ax,
+                        ay,
+                    );
                     cx = ax;
                     cy = ay;
                 }
@@ -1091,11 +1137,20 @@ mod svg_skia {
             let dot = ux * vx + uy * vy;
             let len = ((ux * ux + uy * uy) * (vx * vx + vy * vy)).sqrt().max(1e-6);
             let a = (dot / len).clamp(-1.0, 1.0).acos();
-            if ux * vy - uy * vx < 0.0 { -a } else { a }
+            if ux * vy - uy * vx < 0.0 {
+                -a
+            } else {
+                a
+            }
         };
 
         let theta1 = vec_angle(1.0, 0.0, (x1p - cxp) / rx, (y1p - cyp) / ry);
-        let mut dtheta = vec_angle((x1p - cxp) / rx, (y1p - cyp) / ry, (-x1p - cxp) / rx, (-y1p - cyp) / ry);
+        let mut dtheta = vec_angle(
+            (x1p - cxp) / rx,
+            (y1p - cyp) / ry,
+            (-x1p - cxp) / rx,
+            (-y1p - cyp) / ry,
+        );
         if !sweep && dtheta > 0.0 {
             dtheta -= core::f32::consts::TAU;
         } else if sweep && dtheta < 0.0 {
@@ -1395,9 +1450,9 @@ fn decode_huffman_block(
 // --- Pure-Rust Baseline JPEG (SOF0) Decoder ---
 
 const ZIGZAG: [usize; 64] = [
-    0, 1, 8, 16, 9, 2, 3, 10, 17, 24, 32, 25, 18, 11, 4, 5, 12, 19, 26, 33, 40, 48, 41, 34, 27,
-    20, 13, 6, 7, 14, 21, 28, 35, 42, 49, 56, 57, 50, 43, 36, 29, 22, 15, 23, 30, 37, 44, 51, 58,
-    59, 52, 45, 38, 31, 39, 46, 53, 60, 61, 54, 47, 55, 62, 63,
+    0, 1, 8, 16, 9, 2, 3, 10, 17, 24, 32, 25, 18, 11, 4, 5, 12, 19, 26, 33, 40, 48, 41, 34, 27, 20,
+    13, 6, 7, 14, 21, 28, 35, 42, 49, 56, 57, 50, 43, 36, 29, 22, 15, 23, 30, 37, 44, 51, 58, 59,
+    52, 45, 38, 31, 39, 46, 53, 60, 61, 54, 47, 55, 62, 63,
 ];
 
 #[derive(Clone, Default)]
@@ -1450,7 +1505,9 @@ impl<'a> JpegBitReader<'a> {
                 if v == 0xFF {
                     if self.pos < self.data.len() && self.data[self.pos] == 0x00 {
                         self.pos += 1; // byte stuffing
-                    } else if self.pos < self.data.len() && (0xD0..=0xD7).contains(&self.data[self.pos]) {
+                    } else if self.pos < self.data.len()
+                        && (0xD0..=0xD7).contains(&self.data[self.pos])
+                    {
                         self.pos += 1; // RSTn marker
                         continue;
                     }
@@ -1762,14 +1819,11 @@ fn decode_jpeg_baseline(data: &[u8]) -> Option<ImageSurface> {
 fn idct_8x8(coeffs: &[i32; 64]) -> [i32; 64] {
     // Fixed-point 8x8 separable IDCT (scaled by 2^10)
     const COS: [i32; 64] = [
-        1024, 1024, 1024, 1024, 1024, 1024, 1024, 1024,
-        1420, 1202, 804, 283, -283, -804, -1202, -1420,
-        1338, 554, -554, -1338, -1338, -554, 554, 1338,
-        1202, -283, -1420, -804, 804, 1420, 283, -1202,
-        1024, -1024, -1024, 1024, 1024, -1024, -1024, 1024,
-        804, -1420, 283, 1202, -1202, -283, 1420, -804,
-        554, -1338, 1338, -554, -554, 1338, -1338, 554,
-        283, -804, 1202, -1420, 1420, -1202, 804, -283,
+        1024, 1024, 1024, 1024, 1024, 1024, 1024, 1024, 1420, 1202, 804, 283, -283, -804, -1202,
+        -1420, 1338, 554, -554, -1338, -1338, -554, 554, 1338, 1202, -283, -1420, -804, 804, 1420,
+        283, -1202, 1024, -1024, -1024, 1024, 1024, -1024, -1024, 1024, 804, -1420, 283, 1202,
+        -1202, -283, 1420, -804, 554, -1338, 1338, -554, -554, 1338, -1338, 554, 283, -804, 1202,
+        -1420, 1420, -1202, 804, -283,
     ];
     let mut tmp = [0i32; 64];
     for row in 0..8 {

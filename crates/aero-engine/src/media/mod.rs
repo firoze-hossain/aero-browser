@@ -31,13 +31,13 @@ pub use container::{
     parse_webm_metadata, sniff_container, ContainerFormat, MediaContainerInfo,
 };
 pub use image::ImageSurface;
+#[cfg(feature = "std")]
+pub use mse_pipeline::{mix_webaudio_to_s16le, AudioCodecKind, MseMediaPipeline, VideoCodecKind};
 pub use player::{MediaError, MediaPlayer, PlaybackState};
 pub use streaming::{
     parse_webvtt, CaptionCue, DashManifest, HlsPlaylist, MediaSegment, MediaSource,
     MediaSourceBuffer, StreamVariant, TimeRanges,
 };
-#[cfg(feature = "std")]
-pub use mse_pipeline::{mix_webaudio_to_s16le, AudioCodecKind, MseMediaPipeline, VideoCodecKind};
 #[cfg(feature = "std")]
 pub use video_codecs::{DecodedVideoFrame, H264Decoder, PureAv1Decoder};
 #[cfg(feature = "std")]

@@ -2,15 +2,10 @@
 //!
 //! Pure-Rust, `no_std + alloc` HTML5 `<video>` / `<audio>` playback controller.
 
-
 #[cfg(not(feature = "std"))]
 extern crate alloc;
 #[cfg(not(feature = "std"))]
-use alloc::{
-    borrow::ToOwned,
-    string::String,
-    vec::Vec,
-};
+use alloc::{borrow::ToOwned, string::String, vec::Vec};
 
 use crate::media::image::ImageSurface;
 use crate::media::streaming::{CaptionCue, MediaSourceBuffer, TimeRanges};

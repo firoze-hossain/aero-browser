@@ -174,7 +174,9 @@ impl WebGlState {
             for i in 0..count {
                 let p = offset + i * 4;
                 if p + 4 <= buf.len() {
-                    indices.push(u32::from_le_bytes([buf[p], buf[p + 1], buf[p + 2], buf[p + 3]]) as usize);
+                    indices.push(
+                        u32::from_le_bytes([buf[p], buf[p + 1], buf[p + 2], buf[p + 3]]) as usize,
+                    );
                 }
             }
         } else {
@@ -202,13 +204,17 @@ impl WebGlState {
         let vs_stmts = parse_shader_stmts(&prog.vs_source);
         let fs_stmts = parse_shader_stmts(&prog.fs_source);
 
-        let mut shaded: Vec<([f32; 4], BTreeMap<String, UniformVal>)> = Vec::with_capacity(indices.len());
+        let mut shaded: Vec<([f32; 4], BTreeMap<String, UniformVal>)> =
+            Vec::with_capacity(indices.len());
         for &vi in indices {
             let mut vars: BTreeMap<String, UniformVal> = prog.uniforms.clone();
             for (loc, name) in prog.attribs.iter().enumerate() {
                 vars.insert(name.clone(), UniformVal::Vec4(self.read_attrib(loc, vi)));
             }
-            vars.insert("gl_Position".to_owned(), UniformVal::Vec4([0.0, 0.0, 0.0, 1.0]));
+            vars.insert(
+                "gl_Position".to_owned(),
+                UniformVal::Vec4([0.0, 0.0, 0.0, 1.0]),
+            );
             eval_stmts(&vs_stmts, &mut vars);
             let pos = vars
                 .get("gl_Position")
@@ -236,7 +242,13 @@ impl WebGlState {
                 (i, i + 1, i + 2)
             };
             if i2 < shaded.len() {
-                self.rasterize_triangle(&shaded[i0], &shaded[i1], &shaded[i2], &prog.uniforms, &fs_stmts);
+                self.rasterize_triangle(
+                    &shaded[i0],
+                    &shaded[i1],
+                    &shaded[i2],
+                    &prog.uniforms,
+                    &fs_stmts,
+                );
             }
             i += tri_step;
         }
@@ -277,17 +289,24 @@ impl WebGlState {
         }
 
         let min_x = p0[0].min(p1[0]).min(p2[0]).floor().max(0.0) as i32;
-        let max_x = p0[0].max(p1[0]).max(p2[0]).ceil().min((self.width as f32) - 1.0) as i32;
+        let max_x = p0[0]
+            .max(p1[0])
+            .max(p2[0])
+            .ceil()
+            .min((self.width as f32) - 1.0) as i32;
         let min_y = p0[1].min(p1[1]).min(p2[1]).floor().max(0.0) as i32;
-        let max_y = p0[1].max(p1[1]).max(p2[1]).ceil().min((self.height as f32) - 1.0) as i32;
+        let max_y = p0[1]
+            .max(p1[1])
+            .max(p2[1])
+            .ceil()
+            .min((self.height as f32) - 1.0) as i32;
 
         // Collect varying keys
-        let varying_keys: Vec<String> = v0
-            .1
-            .keys()
-            .filter(|k| *k != "gl_Position" && !uniforms.contains_key(*k))
-            .cloned()
-            .collect();
+        let varying_keys: Vec<String> =
+            v0.1.keys()
+                .filter(|k| *k != "gl_Position" && !uniforms.contains_key(*k))
+                .cloned()
+                .collect();
 
         for py in min_y..=max_y {
             for px in min_x..=max_x {
@@ -318,21 +337,32 @@ impl WebGlState {
 
                 // Perspective-correct interpolation
                 let w_interp = b0 * inv_w[0] + b1 * inv_w[1] + b2 * inv_w[2];
-                let w_rec = if w_interp.abs() < 1e-9 { 1.0 } else { 1.0 / w_interp };
+                let w_rec = if w_interp.abs() < 1e-9 {
+                    1.0
+                } else {
+                    1.0 / w_interp
+                };
                 let mut fvars = uniforms.clone();
                 for key in &varying_keys {
                     let a = v0.1.get(key).map(|v| v.as_vec4()).unwrap_or([0.0; 4]);
                     let b = v1.1.get(key).map(|v| v.as_vec4()).unwrap_or([0.0; 4]);
                     let c = v2.1.get(key).map(|v| v.as_vec4()).unwrap_or([0.0; 4]);
                     let interp = [
-                        (b0 * a[0] * inv_w[0] + b1 * b[0] * inv_w[1] + b2 * c[0] * inv_w[2]) * w_rec,
-                        (b0 * a[1] * inv_w[0] + b1 * b[1] * inv_w[1] + b2 * c[1] * inv_w[2]) * w_rec,
-                        (b0 * a[2] * inv_w[0] + b1 * b[2] * inv_w[1] + b2 * c[2] * inv_w[2]) * w_rec,
-                        (b0 * a[3] * inv_w[0] + b1 * b[3] * inv_w[1] + b2 * c[3] * inv_w[2]) * w_rec,
+                        (b0 * a[0] * inv_w[0] + b1 * b[0] * inv_w[1] + b2 * c[0] * inv_w[2])
+                            * w_rec,
+                        (b0 * a[1] * inv_w[0] + b1 * b[1] * inv_w[1] + b2 * c[1] * inv_w[2])
+                            * w_rec,
+                        (b0 * a[2] * inv_w[0] + b1 * b[2] * inv_w[1] + b2 * c[2] * inv_w[2])
+                            * w_rec,
+                        (b0 * a[3] * inv_w[0] + b1 * b[3] * inv_w[1] + b2 * c[3] * inv_w[2])
+                            * w_rec,
                     ];
                     fvars.insert(key.clone(), UniformVal::Vec4(interp));
                 }
-                fvars.insert("gl_FragColor".to_owned(), UniformVal::Vec4([1.0, 1.0, 1.0, 1.0]));
+                fvars.insert(
+                    "gl_FragColor".to_owned(),
+                    UniformVal::Vec4([1.0, 1.0, 1.0, 1.0]),
+                );
                 eval_stmts(fs_stmts, &mut fvars);
                 let col = fvars
                     .get("gl_FragColor")
@@ -371,11 +401,7 @@ fn parse_shader_stmts(src: &str) -> Vec<ShaderStmt> {
             continue;
         }
         if let Some((l, r)) = s.split_once('=') {
-            let lhs = l
-                .split_whitespace()
-                .last()
-                .unwrap_or("")
-                .to_owned();
+            let lhs = l.split_whitespace().last().unwrap_or("").to_owned();
             if !lhs.is_empty() {
                 out.push(ShaderStmt {
                     lhs,
@@ -470,7 +496,13 @@ fn find_top_level_op(s: &str, ops: &[char]) -> Option<(usize, char)> {
                 // Skip unary +/- after another operator or at start
                 if (c == '+' || c == '-') && i > 0 {
                     let prev = bytes[i - 1] as char;
-                    if prev == '(' || prev == ',' || prev == '+' || prev == '-' || prev == '*' || prev == '/' {
+                    if prev == '('
+                        || prev == ','
+                        || prev == '+'
+                        || prev == '-'
+                        || prev == '*'
+                        || prev == '/'
+                    {
                         continue;
                     }
                 }
@@ -608,21 +640,37 @@ fn combine_val(l: &UniformVal, r: &UniformVal, op: char) -> UniformVal {
         '+' => a + b,
         '-' => a - b,
         '*' => a * b,
-        '/' => if b.abs() < 1e-9 { 0.0 } else { a / b },
+        '/' => {
+            if b.abs() < 1e-9 {
+                0.0
+            } else {
+                a / b
+            }
+        }
         _ => a,
     };
     match (l, r) {
         (UniformVal::Float(a), UniformVal::Float(b)) => UniformVal::Float(apply(*a, *b)),
-        (UniformVal::Float(s), UniformVal::Vec3(v)) | (UniformVal::Vec3(v), UniformVal::Float(s)) => {
+        (UniformVal::Float(s), UniformVal::Vec3(v))
+        | (UniformVal::Vec3(v), UniformVal::Float(s)) => {
             UniformVal::Vec3([apply(v[0], *s), apply(v[1], *s), apply(v[2], *s)])
         }
-        (UniformVal::Float(s), UniformVal::Vec4(v)) | (UniformVal::Vec4(v), UniformVal::Float(s)) => {
-            UniformVal::Vec4([apply(v[0], *s), apply(v[1], *s), apply(v[2], *s), apply(v[3], *s)])
-        }
+        (UniformVal::Float(s), UniformVal::Vec4(v))
+        | (UniformVal::Vec4(v), UniformVal::Float(s)) => UniformVal::Vec4([
+            apply(v[0], *s),
+            apply(v[1], *s),
+            apply(v[2], *s),
+            apply(v[3], *s),
+        ]),
         _ => {
             let a = l.as_vec4();
             let b = r.as_vec4();
-            UniformVal::Vec4([apply(a[0], b[0]), apply(a[1], b[1]), apply(a[2], b[2]), apply(a[3], b[3])])
+            UniformVal::Vec4([
+                apply(a[0], b[0]),
+                apply(a[1], b[1]),
+                apply(a[2], b[2]),
+                apply(a[3], b[3]),
+            ])
         }
     }
 }
@@ -647,8 +695,16 @@ fn read_typed_bytes(val: &JsValue, ctx: &mut Context) -> Vec<u8> {
         if let Some(buf_obj) = buf_val.as_object() {
             if let Ok(ab) = JsArrayBuffer::from_object(buf_obj) {
                 if let Some(slice) = ab.data() {
-                    let off = obj.get(js_string!("byteOffset"), ctx).ok().and_then(|v| v.to_number(ctx).ok()).unwrap_or(0.0) as usize;
-                    let len = obj.get(js_string!("byteLength"), ctx).ok().and_then(|v| v.to_number(ctx).ok()).unwrap_or(slice.len() as f64) as usize;
+                    let off = obj
+                        .get(js_string!("byteOffset"), ctx)
+                        .ok()
+                        .and_then(|v| v.to_number(ctx).ok())
+                        .unwrap_or(0.0) as usize;
+                    let len = obj
+                        .get(js_string!("byteLength"), ctx)
+                        .ok()
+                        .and_then(|v| v.to_number(ctx).ok())
+                        .unwrap_or(slice.len() as f64) as usize;
                     let end = (off + len).min(slice.len());
                     if off <= end {
                         return slice[off..end].to_vec();
@@ -712,19 +768,22 @@ pub fn install_webgl_runtime(context: &mut Context) {
             let _ = gl.set(js_string!(name), val, false, ctx);
         }
 
-        let cap = GlCap { state: state.clone() };
-        let add_fn = |gl_obj: &JsObject,
-                      name: &str,
-                      f: fn(&JsValue, &[JsValue], &GlCap, &mut Context) -> boa_engine::JsResult<JsValue>,
-                      c: GlCap,
-                      ctx: &mut Context| {
-            let fun = FunctionObjectBuilder::new(
-                ctx.realm(),
-                NativeFunction::from_copy_closure_with_captures(f, c),
-            )
-            .build();
-            let _ = gl_obj.set(js_string!(name), fun, false, ctx);
+        let cap = GlCap {
+            state: state.clone(),
         };
+        let add_fn =
+            |gl_obj: &JsObject,
+             name: &str,
+             f: fn(&JsValue, &[JsValue], &GlCap, &mut Context) -> boa_engine::JsResult<JsValue>,
+             c: GlCap,
+             ctx: &mut Context| {
+                let fun = FunctionObjectBuilder::new(
+                    ctx.realm(),
+                    NativeFunction::from_copy_closure_with_captures(f, c),
+                )
+                .build();
+                let _ = gl_obj.set(js_string!(name), fun, false, ctx);
+            };
 
         add_fn(
             &gl,
@@ -734,9 +793,19 @@ pub fn install_webgl_runtime(context: &mut Context) {
                 let gl2 = c.state.borrow().is_gl2;
                 Ok(match p {
                     0x1F00 => JsValue::from(js_string!("Aero")),
-                    0x1F01 => JsValue::from(js_string!(if gl2 { "Aero WebGL 2.0 (Rust 3D)" } else { "Aero WebGL 1.0 (Rust 3D)" })),
-                    0x1F02 => JsValue::from(js_string!(if gl2 { "WebGL 2.0" } else { "WebGL 1.0" })),
-                    0x8B8C => JsValue::from(js_string!(if gl2 { "WebGL GLSL ES 3.00" } else { "WebGL GLSL ES 1.00" })),
+                    0x1F01 => JsValue::from(js_string!(if gl2 {
+                        "Aero WebGL 2.0 (Rust 3D)"
+                    } else {
+                        "Aero WebGL 1.0 (Rust 3D)"
+                    })),
+                    0x1F02 => {
+                        JsValue::from(js_string!(if gl2 { "WebGL 2.0" } else { "WebGL 1.0" }))
+                    }
+                    0x8B8C => JsValue::from(js_string!(if gl2 {
+                        "WebGL GLSL ES 3.00"
+                    } else {
+                        "WebGL GLSL ES 1.00"
+                    })),
                     _ => JsValue::from(0),
                 })
             },
@@ -755,8 +824,20 @@ pub fn install_webgl_runtime(context: &mut Context) {
             cap.clone(),
             ctx,
         );
-        add_fn(&gl, "getExtension", |_, _, _, cctx| Ok(JsObject::with_object_proto(cctx.intrinsics()).into()), cap.clone(), ctx);
-        add_fn(&gl, "getError", |_, _, _, _| Ok(JsValue::from(0)), cap.clone(), ctx);
+        add_fn(
+            &gl,
+            "getExtension",
+            |_, _, _, cctx| Ok(JsObject::with_object_proto(cctx.intrinsics()).into()),
+            cap.clone(),
+            ctx,
+        );
+        add_fn(
+            &gl,
+            "getError",
+            |_, _, _, _| Ok(JsValue::from(0)),
+            cap.clone(),
+            ctx,
+        );
         add_fn(
             &gl,
             "enable",
@@ -785,10 +866,19 @@ pub fn install_webgl_runtime(context: &mut Context) {
             &gl,
             "viewport",
             |_, a, c, gctx| {
-                let x = a.first().and_then(|v| v.to_number(gctx).ok()).unwrap_or(0.0) as i32;
+                let x = a
+                    .first()
+                    .and_then(|v| v.to_number(gctx).ok())
+                    .unwrap_or(0.0) as i32;
                 let y = a.get(1).and_then(|v| v.to_number(gctx).ok()).unwrap_or(0.0) as i32;
-                let vw = a.get(2).and_then(|v| v.to_number(gctx).ok()).unwrap_or(300.0) as i32;
-                let vh = a.get(3).and_then(|v| v.to_number(gctx).ok()).unwrap_or(150.0) as i32;
+                let vw = a
+                    .get(2)
+                    .and_then(|v| v.to_number(gctx).ok())
+                    .unwrap_or(300.0) as i32;
+                let vh = a
+                    .get(3)
+                    .and_then(|v| v.to_number(gctx).ok())
+                    .unwrap_or(150.0) as i32;
                 let mut st = c.state.borrow_mut();
                 st.resize(vw.max(1) as usize, vh.max(1) as usize);
                 st.vp = (x, y, vw, vh);
@@ -801,7 +891,10 @@ pub fn install_webgl_runtime(context: &mut Context) {
             &gl,
             "clearColor",
             |_, a, c, gctx| {
-                let r = a.first().and_then(|v| v.to_number(gctx).ok()).unwrap_or(0.0) as f32;
+                let r = a
+                    .first()
+                    .and_then(|v| v.to_number(gctx).ok())
+                    .unwrap_or(0.0) as f32;
                 let g = a.get(1).and_then(|v| v.to_number(gctx).ok()).unwrap_or(0.0) as f32;
                 let b = a.get(2).and_then(|v| v.to_number(gctx).ok()).unwrap_or(0.0) as f32;
                 let al = a.get(3).and_then(|v| v.to_number(gctx).ok()).unwrap_or(0.0) as f32;
@@ -839,7 +932,11 @@ pub fn install_webgl_runtime(context: &mut Context) {
             "bindBuffer",
             |_, a, c, gctx| {
                 let target = a.first().and_then(|v| v.to_u32(gctx).ok()).unwrap_or(0);
-                let id = a.get(1).and_then(|v| v.to_i32(gctx).ok()).filter(|&x| x >= 0).map(|x| x as usize);
+                let id = a
+                    .get(1)
+                    .and_then(|v| v.to_i32(gctx).ok())
+                    .filter(|&x| x >= 0)
+                    .map(|x| x as usize);
                 let mut st = c.state.borrow_mut();
                 if target == 0x8892 {
                     st.array_buffer = id;
@@ -856,9 +953,16 @@ pub fn install_webgl_runtime(context: &mut Context) {
             "bufferData",
             |_, a, c, gctx| {
                 let target = a.first().and_then(|v| v.to_u32(gctx).ok()).unwrap_or(0);
-                let bytes = a.get(1).map(|v| read_typed_bytes(v, gctx)).unwrap_or_default();
+                let bytes = a
+                    .get(1)
+                    .map(|v| read_typed_bytes(v, gctx))
+                    .unwrap_or_default();
                 let mut st = c.state.borrow_mut();
-                let id_opt = if target == 0x8893 { st.element_buffer } else { st.array_buffer };
+                let id_opt = if target == 0x8893 {
+                    st.element_buffer
+                } else {
+                    st.array_buffer
+                };
                 if let Some(id) = id_opt {
                     if let Some(buf) = st.buffers.get_mut(id) {
                         *buf = bytes;
@@ -873,10 +977,16 @@ pub fn install_webgl_runtime(context: &mut Context) {
             &gl,
             "createShader",
             |_, a, c, gctx| {
-                let kind = a.first().and_then(|v| v.to_u32(gctx).ok()).unwrap_or(0x8B31);
+                let kind = a
+                    .first()
+                    .and_then(|v| v.to_u32(gctx).ok())
+                    .unwrap_or(0x8B31);
                 let mut st = c.state.borrow_mut();
                 let id = st.shaders.len();
-                st.shaders.push(ShaderObj { kind, source: String::new() });
+                st.shaders.push(ShaderObj {
+                    kind,
+                    source: String::new(),
+                });
                 Ok(JsValue::from(id as i32))
             },
             cap.clone(),
@@ -887,7 +997,11 @@ pub fn install_webgl_runtime(context: &mut Context) {
             "shaderSource",
             |_, a, c, gctx| {
                 let id = a.first().and_then(|v| v.to_i32(gctx).ok()).unwrap_or(-1) as usize;
-                let src = a.get(1).and_then(|v| v.to_string(gctx).ok()).map(|s| s.to_std_string_escaped()).unwrap_or_default();
+                let src = a
+                    .get(1)
+                    .and_then(|v| v.to_string(gctx).ok())
+                    .map(|s| s.to_std_string_escaped())
+                    .unwrap_or_default();
                 if let Some(sh) = c.state.borrow_mut().shaders.get_mut(id) {
                     sh.source = src;
                 }
@@ -896,8 +1010,20 @@ pub fn install_webgl_runtime(context: &mut Context) {
             cap.clone(),
             ctx,
         );
-        add_fn(&gl, "compileShader", |_, _, _, _| Ok(JsValue::undefined()), cap.clone(), ctx);
-        add_fn(&gl, "getShaderParameter", |_, _, _, _| Ok(JsValue::from(true)), cap.clone(), ctx);
+        add_fn(
+            &gl,
+            "compileShader",
+            |_, _, _, _| Ok(JsValue::undefined()),
+            cap.clone(),
+            ctx,
+        );
+        add_fn(
+            &gl,
+            "getShaderParameter",
+            |_, _, _, _| Ok(JsValue::from(true)),
+            cap.clone(),
+            ctx,
+        );
         add_fn(
             &gl,
             "createProgram",
@@ -931,13 +1057,29 @@ pub fn install_webgl_runtime(context: &mut Context) {
             cap.clone(),
             ctx,
         );
-        add_fn(&gl, "linkProgram", |_, _, _, _| Ok(JsValue::undefined()), cap.clone(), ctx);
-        add_fn(&gl, "getProgramParameter", |_, _, _, _| Ok(JsValue::from(true)), cap.clone(), ctx);
+        add_fn(
+            &gl,
+            "linkProgram",
+            |_, _, _, _| Ok(JsValue::undefined()),
+            cap.clone(),
+            ctx,
+        );
+        add_fn(
+            &gl,
+            "getProgramParameter",
+            |_, _, _, _| Ok(JsValue::from(true)),
+            cap.clone(),
+            ctx,
+        );
         add_fn(
             &gl,
             "useProgram",
             |_, a, c, gctx| {
-                let pid = a.first().and_then(|v| v.to_i32(gctx).ok()).filter(|&x| x >= 0).map(|x| x as usize);
+                let pid = a
+                    .first()
+                    .and_then(|v| v.to_i32(gctx).ok())
+                    .filter(|&x| x >= 0)
+                    .map(|x| x as usize);
                 c.state.borrow_mut().current_program = pid;
                 Ok(JsValue::undefined())
             },
@@ -949,7 +1091,11 @@ pub fn install_webgl_runtime(context: &mut Context) {
             "getAttribLocation",
             |_, a, c, gctx| {
                 let pid = a.first().and_then(|v| v.to_i32(gctx).ok()).unwrap_or(-1) as usize;
-                let name = a.get(1).and_then(|v| v.to_string(gctx).ok()).map(|s| s.to_std_string_escaped()).unwrap_or_default();
+                let name = a
+                    .get(1)
+                    .and_then(|v| v.to_string(gctx).ok())
+                    .map(|s| s.to_std_string_escaped())
+                    .unwrap_or_default();
                 let mut st = c.state.borrow_mut();
                 if let Some(prog) = st.programs.get_mut(pid) {
                     if let Some(idx) = prog.attribs.iter().position(|n| n == &name) {
@@ -999,7 +1145,11 @@ pub fn install_webgl_runtime(context: &mut Context) {
             &gl,
             "getUniformLocation",
             |_, a, _, gctx| {
-                let name = a.get(1).and_then(|v| v.to_string(gctx).ok()).map(|s| s.to_std_string_escaped()).unwrap_or_default();
+                let name = a
+                    .get(1)
+                    .and_then(|v| v.to_string(gctx).ok())
+                    .map(|s| s.to_std_string_escaped())
+                    .unwrap_or_default();
                 Ok(JsValue::from(js_string!(name.as_str())))
             },
             cap.clone(),
@@ -1009,7 +1159,11 @@ pub fn install_webgl_runtime(context: &mut Context) {
             &gl,
             "uniform1f",
             |_, a, c, gctx| {
-                let name = a.first().and_then(|v| v.to_string(gctx).ok()).map(|s| s.to_std_string_escaped()).unwrap_or_default();
+                let name = a
+                    .first()
+                    .and_then(|v| v.to_string(gctx).ok())
+                    .map(|s| s.to_std_string_escaped())
+                    .unwrap_or_default();
                 let x = a.get(1).and_then(|v| v.to_number(gctx).ok()).unwrap_or(0.0) as f32;
                 let mut st = c.state.borrow_mut();
                 if let Some(pid) = st.current_program {
@@ -1026,7 +1180,11 @@ pub fn install_webgl_runtime(context: &mut Context) {
             &gl,
             "uniform4f",
             |_, a, c, gctx| {
-                let name = a.first().and_then(|v| v.to_string(gctx).ok()).map(|s| s.to_std_string_escaped()).unwrap_or_default();
+                let name = a
+                    .first()
+                    .and_then(|v| v.to_string(gctx).ok())
+                    .map(|s| s.to_std_string_escaped())
+                    .unwrap_or_default();
                 let x = a.get(1).and_then(|v| v.to_number(gctx).ok()).unwrap_or(0.0) as f32;
                 let y = a.get(2).and_then(|v| v.to_number(gctx).ok()).unwrap_or(0.0) as f32;
                 let z = a.get(3).and_then(|v| v.to_number(gctx).ok()).unwrap_or(0.0) as f32;
@@ -1046,11 +1204,19 @@ pub fn install_webgl_runtime(context: &mut Context) {
             &gl,
             "uniformMatrix4fv",
             |_, a, c, gctx| {
-                let name = a.first().and_then(|v| v.to_string(gctx).ok()).map(|s| s.to_std_string_escaped()).unwrap_or_default();
+                let name = a
+                    .first()
+                    .and_then(|v| v.to_string(gctx).ok())
+                    .map(|s| s.to_std_string_escaped())
+                    .unwrap_or_default();
                 let mut mat = [0.0f32; 16];
                 if let Some(arr_obj) = a.get(2).and_then(|v| v.as_object()) {
                     for (i, slot) in mat.iter_mut().enumerate() {
-                        *slot = arr_obj.get(i, gctx).ok().and_then(|v| v.to_number(gctx).ok()).unwrap_or(0.0) as f32;
+                        *slot = arr_obj
+                            .get(i, gctx)
+                            .ok()
+                            .and_then(|v| v.to_number(gctx).ok())
+                            .unwrap_or(0.0) as f32;
                     }
                 }
                 let mut st = c.state.borrow_mut();
@@ -1069,8 +1235,16 @@ pub fn install_webgl_runtime(context: &mut Context) {
             "drawArrays",
             |_, a, c, gctx| {
                 let mode = a.first().and_then(|v| v.to_u32(gctx).ok()).unwrap_or(4);
-                let first = a.get(1).and_then(|v| v.to_i32(gctx).ok()).unwrap_or(0).max(0) as usize;
-                let count = a.get(2).and_then(|v| v.to_i32(gctx).ok()).unwrap_or(0).max(0) as usize;
+                let first = a
+                    .get(1)
+                    .and_then(|v| v.to_i32(gctx).ok())
+                    .unwrap_or(0)
+                    .max(0) as usize;
+                let count = a
+                    .get(2)
+                    .and_then(|v| v.to_i32(gctx).ok())
+                    .unwrap_or(0)
+                    .max(0) as usize;
                 c.state.borrow_mut().draw_arrays(mode, first, count);
                 Ok(JsValue::undefined())
             },
@@ -1082,9 +1256,17 @@ pub fn install_webgl_runtime(context: &mut Context) {
             "drawElements",
             |_, a, c, gctx| {
                 let mode = a.first().and_then(|v| v.to_u32(gctx).ok()).unwrap_or(4);
-                let count = a.get(1).and_then(|v| v.to_i32(gctx).ok()).unwrap_or(0).max(0) as usize;
+                let count = a
+                    .get(1)
+                    .and_then(|v| v.to_i32(gctx).ok())
+                    .unwrap_or(0)
+                    .max(0) as usize;
                 let ty = a.get(2).and_then(|v| v.to_u32(gctx).ok()).unwrap_or(0x1403);
-                let off = a.get(3).and_then(|v| v.to_i32(gctx).ok()).unwrap_or(0).max(0) as usize;
+                let off = a
+                    .get(3)
+                    .and_then(|v| v.to_i32(gctx).ok())
+                    .unwrap_or(0)
+                    .max(0) as usize;
                 c.state.borrow_mut().draw_elements(mode, count, ty, off);
                 Ok(JsValue::undefined())
             },
@@ -1095,10 +1277,26 @@ pub fn install_webgl_runtime(context: &mut Context) {
             &gl,
             "readPixels",
             |_, a, c, gctx| {
-                let x = a.first().and_then(|v| v.to_i32(gctx).ok()).unwrap_or(0).max(0) as usize;
-                let y = a.get(1).and_then(|v| v.to_i32(gctx).ok()).unwrap_or(0).max(0) as usize;
-                let rw = a.get(2).and_then(|v| v.to_i32(gctx).ok()).unwrap_or(1).max(0) as usize;
-                let rh = a.get(3).and_then(|v| v.to_i32(gctx).ok()).unwrap_or(1).max(0) as usize;
+                let x = a
+                    .first()
+                    .and_then(|v| v.to_i32(gctx).ok())
+                    .unwrap_or(0)
+                    .max(0) as usize;
+                let y = a
+                    .get(1)
+                    .and_then(|v| v.to_i32(gctx).ok())
+                    .unwrap_or(0)
+                    .max(0) as usize;
+                let rw = a
+                    .get(2)
+                    .and_then(|v| v.to_i32(gctx).ok())
+                    .unwrap_or(1)
+                    .max(0) as usize;
+                let rh = a
+                    .get(3)
+                    .and_then(|v| v.to_i32(gctx).ok())
+                    .unwrap_or(1)
+                    .max(0) as usize;
                 let st = c.state.borrow();
                 if let Some(dst) = a.get(6).and_then(|v| v.as_object()) {
                     for dy in 0..rh {

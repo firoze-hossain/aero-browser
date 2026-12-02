@@ -35,6 +35,10 @@ jobs:
       - name: Cache Cargo
         uses: Swatinem/rust-cache@v2
 
+      - name: Check no_std build (aero-engine)
+        if: matrix.os == 'ubuntu-latest'
+        run: cargo check -p aero-engine --no-default-features
+
       - name: Check formatting
         run: cargo fmt --all -- --check
 
@@ -43,3 +47,15 @@ jobs:
 
       - name: Test
         run: cargo test --workspace
+
+  security:
+    name: Security & License Audit
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: EmbarkStudios/cargo-deny-action@v2
+        with:
+          arguments: check advisories licenses sources
+      - uses: rustsec/audit-check@v2
+        with:
+          token: ${{ secrets.GITHUB_TOKEN }}

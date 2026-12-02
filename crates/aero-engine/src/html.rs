@@ -5,7 +5,6 @@
 //! void elements, raw-text elements (`<script>`, `<style>`, `<textarea>`, `<title>`),
 //! CDATA sections, SVG/MathML foreign tags, and HTML5 character entities.
 
-
 #[cfg(not(feature = "std"))]
 extern crate alloc;
 #[cfg(not(feature = "std"))]
@@ -117,11 +116,9 @@ fn decode_named_or_numeric(entity: &str) -> Option<char> {
         "spades" => Some('♠'),
         "clubs" => Some('♣'),
         "diams" => Some('♦'),
-        s if s.starts_with("#x") || s.starts_with("#X") => {
-            u32::from_str_radix(&s[2..], 16)
-                .ok()
-                .map(|v| core::char::from_u32(v).unwrap_or('\u{FFFD}'))
-        }
+        s if s.starts_with("#x") || s.starts_with("#X") => u32::from_str_radix(&s[2..], 16)
+            .ok()
+            .map(|v| core::char::from_u32(v).unwrap_or('\u{FFFD}')),
         s if s.starts_with('#') => s[1..]
             .parse::<u32>()
             .ok()
@@ -202,15 +199,39 @@ fn should_implicitly_close(open_tag: &str, new_tag: &str) -> bool {
 
 /// Returns true if `tag` preserves raw whitespace (no collapsing).
 fn preserves_whitespace(tag: Option<&str>) -> bool {
-    matches!(tag, Some("pre") | Some("code") | Some("textarea") | Some("xmp"))
+    matches!(
+        tag,
+        Some("pre") | Some("code") | Some("textarea") | Some("xmp")
+    )
 }
 
 fn is_inline_tag_name(tag: &str) -> bool {
     matches!(
         tag,
-        "a" | "span" | "strong" | "b" | "em" | "i" | "u" | "s" | "small" | "mark" | "abbr"
-            | "cite" | "code" | "kbd" | "sub" | "sup" | "label" | "button" | "img" | "svg"
-            | "input" | "select" | "time" | "data" | "q"
+        "a" | "span"
+            | "strong"
+            | "b"
+            | "em"
+            | "i"
+            | "u"
+            | "s"
+            | "small"
+            | "mark"
+            | "abbr"
+            | "cite"
+            | "code"
+            | "kbd"
+            | "sub"
+            | "sup"
+            | "label"
+            | "button"
+            | "img"
+            | "svg"
+            | "input"
+            | "select"
+            | "time"
+            | "data"
+            | "q"
     )
 }
 
@@ -362,9 +383,24 @@ impl HtmlParser {
                         // like `</div>` while inside `<p>`, break out so ancestor can close.
                         if matches!(
                             close_name.as_str(),
-                            "html" | "body" | "head" | "div" | "section" | "article" | "main"
-                                | "header" | "footer" | "nav" | "ul" | "ol" | "table" | "tr"
-                                | "tbody" | "thead" | "tfoot" | "form"
+                            "html"
+                                | "body"
+                                | "head"
+                                | "div"
+                                | "section"
+                                | "article"
+                                | "main"
+                                | "header"
+                                | "footer"
+                                | "nav"
+                                | "ul"
+                                | "ol"
+                                | "table"
+                                | "tr"
+                                | "tbody"
+                                | "thead"
+                                | "tfoot"
+                                | "form"
                         ) {
                             break;
                         }
@@ -418,9 +454,9 @@ impl HtmlParser {
                         }
                     } else if collapsed == " " {
                         // Keep inter-element space inside inline contexts or after an inline element
-                        let prev_is_inline = nodes.last().is_some_and(|n| {
-                            n.tag_name().is_some_and(is_inline_tag_name)
-                        });
+                        let prev_is_inline = nodes
+                            .last()
+                            .is_some_and(|n| n.tag_name().is_some_and(is_inline_tag_name));
                         let is_inline_parent = parent_tag.is_some_and(is_inline_tag_name);
                         if (is_inline_parent && !nodes.is_empty()) || prev_is_inline {
                             nodes.push(Node::new_text(" "));
@@ -630,7 +666,10 @@ impl HtmlParser {
         while self.pos < self.chars.len() {
             if self.starts_with_ignore_ascii_case(&close_needle) {
                 let after = self.peek_at(close_needle.len());
-                if matches!(after, Some('>') | Some(' ') | Some('\t') | Some('\n') | Some('\r') | None) {
+                if matches!(
+                    after,
+                    Some('>') | Some(' ') | Some('\t') | Some('\n') | Some('\r') | None
+                ) {
                     self.pos += close_needle.len();
                     self.consume_until_char('>');
                     if self.peek() == Some('>') {

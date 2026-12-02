@@ -4,7 +4,6 @@
 //! closures, classes, Promises, JSON, Math, Array/String/Object built-ins,
 //! timers, console, storage, and live DOM bindings (`document`, `window`, `Element`).
 
-
 #[cfg(not(feature = "std"))]
 extern crate alloc;
 #[cfg(not(feature = "std"))]
@@ -194,7 +193,8 @@ impl JsRuntime {
     pub fn dispatch_event(&mut self, event_name: &str) {
         if let Some(listeners) = self.event_listeners.get(event_name).cloned() {
             let mut evt = JsObject::default();
-            evt.props.insert("type".to_owned(), JsValue::String(event_name.to_owned()));
+            evt.props
+                .insert("type".to_owned(), JsValue::String(event_name.to_owned()));
             let evt_val = JsValue::Object(Rc::new(RefCell::new(evt)));
             for cb in listeners {
                 let _ = self.call_value(cb, JsValue::Undefined, vec![evt_val.clone()]);
@@ -214,14 +214,19 @@ impl JsRuntime {
         console_obj.props.insert("warn".to_owned(), log_fn.clone());
         console_obj.props.insert("error".to_owned(), log_fn.clone());
         console_obj.props.insert("info".to_owned(), log_fn);
-        self.global
-            .borrow_mut()
-            .define("console", JsValue::Object(Rc::new(RefCell::new(console_obj))));
+        self.global.borrow_mut().define(
+            "console",
+            JsValue::Object(Rc::new(RefCell::new(console_obj))),
+        );
 
         // Math
         let mut math_obj = JsObject::default();
-        math_obj.props.insert("PI".to_owned(), JsValue::Number(core::f64::consts::PI));
-        math_obj.props.insert("E".to_owned(), JsValue::Number(core::f64::consts::E));
+        math_obj
+            .props
+            .insert("PI".to_owned(), JsValue::Number(core::f64::consts::PI));
+        math_obj
+            .props
+            .insert("E".to_owned(), JsValue::Number(core::f64::consts::E));
         math_obj.props.insert(
             "floor".to_owned(),
             JsValue::NativeFunc(Rc::new(|_, _, a| {
@@ -306,7 +311,12 @@ impl JsRuntime {
             "keys".to_owned(),
             JsValue::NativeFunc(Rc::new(|_, _, args| {
                 if let Some(JsValue::Object(o)) = args.first() {
-                    let keys: Vec<JsValue> = o.borrow().props.keys().map(|k| JsValue::String(k.clone())).collect();
+                    let keys: Vec<JsValue> = o
+                        .borrow()
+                        .props
+                        .keys()
+                        .map(|k| JsValue::String(k.clone()))
+                        .collect();
                     Ok(JsValue::Array(Rc::new(RefCell::new(keys))))
                 } else {
                     Ok(JsValue::Array(Rc::new(RefCell::new(Vec::new()))))
@@ -381,9 +391,10 @@ impl JsRuntime {
                 Ok(make_resolved_promise(val, false))
             })),
         );
-        self.global
-            .borrow_mut()
-            .define("Promise", JsValue::Object(Rc::new(RefCell::new(promise_cls))));
+        self.global.borrow_mut().define(
+            "Promise",
+            JsValue::Object(Rc::new(RefCell::new(promise_cls))),
+        );
 
         // URL constructor
         let mut url_cls = JsObject::default();
@@ -393,14 +404,25 @@ impl JsRuntime {
                 let raw = args.first().map(|v| v.to_js_string()).unwrap_or_default();
                 if let (JsValue::Object(o), Some(parsed)) = (this, crate::net::Url::parse(&raw)) {
                     let mut b = o.borrow_mut();
-                    b.props.insert("href".to_owned(), JsValue::String(parsed.display_string()));
-                    b.props.insert("protocol".to_owned(), JsValue::String(format!("{}:", parsed.scheme)));
-                    b.props.insert("hostname".to_owned(), JsValue::String(parsed.host));
-                    b.props.insert("port".to_owned(), JsValue::String(format!("{}", parsed.port)));
-                    b.props.insert("pathname".to_owned(), JsValue::String(parsed.path));
+                    b.props
+                        .insert("href".to_owned(), JsValue::String(parsed.display_string()));
+                    b.props.insert(
+                        "protocol".to_owned(),
+                        JsValue::String(format!("{}:", parsed.scheme)),
+                    );
+                    b.props
+                        .insert("hostname".to_owned(), JsValue::String(parsed.host));
+                    b.props.insert(
+                        "port".to_owned(),
+                        JsValue::String(format!("{}", parsed.port)),
+                    );
+                    b.props
+                        .insert("pathname".to_owned(), JsValue::String(parsed.path));
                     b.props.insert(
                         "search".to_owned(),
-                        JsValue::String(parsed.query.map(|q| format!("?{}", q)).unwrap_or_default()),
+                        JsValue::String(
+                            parsed.query.map(|q| format!("?{}", q)).unwrap_or_default(),
+                        ),
                     );
                 }
                 Ok(JsValue::Undefined)
@@ -415,7 +437,11 @@ impl JsRuntime {
             "parseInt",
             JsValue::NativeFunc(Rc::new(|_, _, args| {
                 let s = args.first().map(|v| v.to_js_string()).unwrap_or_default();
-                let n = s.trim().parse::<i64>().map(|i| i as f64).unwrap_or(f64::NAN);
+                let n = s
+                    .trim()
+                    .parse::<i64>()
+                    .map(|i| i as f64)
+                    .unwrap_or(f64::NAN);
                 Ok(JsValue::Number(n))
             })),
         );
@@ -433,7 +459,10 @@ impl JsRuntime {
             "setTimeout",
             JsValue::NativeFunc(Rc::new(|rt, _, args| {
                 let cb = args.first().cloned().unwrap_or(JsValue::Undefined);
-                let delay = args.get(1).map(|v| v.to_number().max(0.0) as u64).unwrap_or(0);
+                let delay = args
+                    .get(1)
+                    .map(|v| v.to_number().max(0.0) as u64)
+                    .unwrap_or(0);
                 let id = rt.next_timer_id;
                 rt.next_timer_id += 1;
                 rt.timers.push(TimerTask {
@@ -482,7 +511,9 @@ impl JsRuntime {
             })),
         );
         let ls_val = JsValue::Object(Rc::new(RefCell::new(ls)));
-        self.global.borrow_mut().define("localStorage", ls_val.clone());
+        self.global
+            .borrow_mut()
+            .define("localStorage", ls_val.clone());
         self.global.borrow_mut().define("sessionStorage", ls_val);
 
         // document
@@ -516,14 +547,21 @@ impl JsRuntime {
             JsValue::NativeFunc(Rc::new(|rt, _, args| {
                 let sel = args.first().map(|v| v.to_js_string()).unwrap_or_default();
                 let dom = rt.dom.borrow();
-                let list: Vec<JsValue> = dom.query_selector_all(&sel).into_iter().map(wrap_dom_node).collect();
+                let list: Vec<JsValue> = dom
+                    .query_selector_all(&sel)
+                    .into_iter()
+                    .map(wrap_dom_node)
+                    .collect();
                 Ok(JsValue::Array(Rc::new(RefCell::new(list))))
             })),
         );
         doc.props.insert(
             "createElement".to_owned(),
             JsValue::NativeFunc(Rc::new(|_, _, args| {
-                let tag = args.first().map(|v| v.to_js_string()).unwrap_or_else(|| "div".to_owned());
+                let tag = args
+                    .first()
+                    .map(|v| v.to_js_string())
+                    .unwrap_or_else(|| "div".to_owned());
                 let node = Node::new_element(&tag, Vec::new(), Vec::new());
                 Ok(wrap_dom_node(&node))
             })),
@@ -544,14 +582,19 @@ impl JsRuntime {
         // window
         let mut win = JsObject::default();
         win.props.insert("document".to_owned(), doc_val);
-        win.props.insert("innerWidth".to_owned(), JsValue::Number(1280.0));
-        win.props.insert("innerHeight".to_owned(), JsValue::Number(720.0));
+        win.props
+            .insert("innerWidth".to_owned(), JsValue::Number(1280.0));
+        win.props
+            .insert("innerHeight".to_owned(), JsValue::Number(720.0));
         let mut nav = JsObject::default();
         nav.props.insert(
             "userAgent".to_owned(),
             JsValue::String("Mozilla/5.0 (NovaOS; AeroEngine/1.0) Aero/1.0".to_owned()),
         );
-        win.props.insert("navigator".to_owned(), JsValue::Object(Rc::new(RefCell::new(nav))));
+        win.props.insert(
+            "navigator".to_owned(),
+            JsValue::Object(Rc::new(RefCell::new(nav))),
+        );
         self.global
             .borrow_mut()
             .define("window", JsValue::Object(Rc::new(RefCell::new(win))));
@@ -676,7 +719,9 @@ impl JsRuntime {
                 let items: Vec<JsValue> = match iter_val {
                     JsValue::Array(arr) => {
                         if *is_in {
-                            (0..arr.borrow().len()).map(|i| JsValue::Number(i as f64)).collect()
+                            (0..arr.borrow().len())
+                                .map(|i| JsValue::Number(i as f64))
+                                .collect()
                         } else {
                             arr.borrow().clone()
                         }
@@ -687,7 +732,9 @@ impl JsRuntime {
                         .keys()
                         .map(|k| JsValue::String(k.clone()))
                         .collect(),
-                    JsValue::String(s) => s.chars().map(|c| JsValue::String(c.to_string())).collect(),
+                    JsValue::String(s) => {
+                        s.chars().map(|c| JsValue::String(c.to_string())).collect()
+                    }
                     _ => Vec::new(),
                 };
                 let loop_env = Env::new(Some(env.clone()));
@@ -724,8 +771,12 @@ impl JsRuntime {
                         for s in body {
                             let (cf, v) = self.exec_stmt(s, env, this_val.clone())?;
                             match cf {
-                                ControlFlow::Break => return Ok((ControlFlow::None, JsValue::Undefined)),
-                                ControlFlow::Return(_) | ControlFlow::Throw(_) => return Ok((cf, v)),
+                                ControlFlow::Break => {
+                                    return Ok((ControlFlow::None, JsValue::Undefined))
+                                }
+                                ControlFlow::Return(_) | ControlFlow::Throw(_) => {
+                                    return Ok((cf, v))
+                                }
                                 _ => {}
                             }
                         }
@@ -798,13 +849,20 @@ impl JsRuntime {
                     if m_name == "constructor" {
                         ctor_fn = Some(f);
                     } else {
-                        proto.props.insert(m_name.clone(), JsValue::Function(Rc::new(f)));
+                        proto
+                            .props
+                            .insert(m_name.clone(), JsValue::Function(Rc::new(f)));
                     }
                 }
                 let mut class_obj = JsObject::default();
-                class_obj.props.insert("prototype".to_owned(), JsValue::Object(Rc::new(RefCell::new(proto))));
+                class_obj.props.insert(
+                    "prototype".to_owned(),
+                    JsValue::Object(Rc::new(RefCell::new(proto))),
+                );
                 if let Some(ctor) = ctor_fn {
-                    class_obj.props.insert("__ctor__".to_owned(), JsValue::Function(Rc::new(ctor)));
+                    class_obj
+                        .props
+                        .insert("__ctor__".to_owned(), JsValue::Function(Rc::new(ctor)));
                 }
                 let val = JsValue::Object(Rc::new(RefCell::new(class_obj)));
                 env.borrow_mut().define(name, val.clone());
@@ -1091,8 +1149,12 @@ impl JsRuntime {
                 })),
                 "join" => JsValue::NativeFunc(Rc::new(|_, this, args| {
                     if let JsValue::Array(a) = this {
-                        let sep = args.first().map(|v| v.to_js_string()).unwrap_or_else(|| ",".to_owned());
-                        let parts: Vec<String> = a.borrow().iter().map(|v| v.to_js_string()).collect();
+                        let sep = args
+                            .first()
+                            .map(|v| v.to_js_string())
+                            .unwrap_or_else(|| ",".to_owned());
+                        let parts: Vec<String> =
+                            a.borrow().iter().map(|v| v.to_js_string()).collect();
                         Ok(JsValue::String(parts.join(&sep)))
                     } else {
                         Ok(JsValue::String(String::new()))
@@ -1104,7 +1166,11 @@ impl JsRuntime {
                     if let JsValue::Array(a) = this {
                         let items = a.borrow().clone();
                         for (i, item) in items.into_iter().enumerate() {
-                            out.push(rt.call_value(cb.clone(), JsValue::Undefined, vec![item, JsValue::Number(i as f64)])?);
+                            out.push(rt.call_value(
+                                cb.clone(),
+                                JsValue::Undefined,
+                                vec![item, JsValue::Number(i as f64)],
+                            )?);
                         }
                     }
                     Ok(JsValue::Array(Rc::new(RefCell::new(out))))
@@ -1115,7 +1181,11 @@ impl JsRuntime {
                     if let JsValue::Array(a) = this {
                         let items = a.borrow().clone();
                         for (i, item) in items.into_iter().enumerate() {
-                            let keep = rt.call_value(cb.clone(), JsValue::Undefined, vec![item.clone(), JsValue::Number(i as f64)])?;
+                            let keep = rt.call_value(
+                                cb.clone(),
+                                JsValue::Undefined,
+                                vec![item.clone(), JsValue::Number(i as f64)],
+                            )?;
                             if keep.is_truthy() {
                                 out.push(item);
                             }
@@ -1128,7 +1198,11 @@ impl JsRuntime {
                     if let JsValue::Array(a) = this {
                         let items = a.borrow().clone();
                         for (i, item) in items.into_iter().enumerate() {
-                            rt.call_value(cb.clone(), JsValue::Undefined, vec![item, JsValue::Number(i as f64)])?;
+                            rt.call_value(
+                                cb.clone(),
+                                JsValue::Undefined,
+                                vec![item, JsValue::Number(i as f64)],
+                            )?;
                         }
                     }
                     Ok(JsValue::Undefined)
@@ -1140,7 +1214,11 @@ impl JsRuntime {
                         let items = a.borrow().clone();
                         for (i, item) in items.into_iter().enumerate() {
                             if let Some(cur) = acc {
-                                acc = Some(rt.call_value(cb.clone(), JsValue::Undefined, vec![cur, item, JsValue::Number(i as f64)])?);
+                                acc = Some(rt.call_value(
+                                    cb.clone(),
+                                    JsValue::Undefined,
+                                    vec![cur, item, JsValue::Number(i as f64)],
+                                )?);
                             } else {
                                 acc = Some(item);
                             }
@@ -1153,7 +1231,14 @@ impl JsRuntime {
                     if let JsValue::Array(a) = this {
                         let items = a.borrow().clone();
                         for (i, item) in items.into_iter().enumerate() {
-                            if rt.call_value(cb.clone(), JsValue::Undefined, vec![item.clone(), JsValue::Number(i as f64)])?.is_truthy() {
+                            if rt
+                                .call_value(
+                                    cb.clone(),
+                                    JsValue::Undefined,
+                                    vec![item.clone(), JsValue::Number(i as f64)],
+                                )?
+                                .is_truthy()
+                            {
                                 return Ok(item);
                             }
                         }
@@ -1165,7 +1250,14 @@ impl JsRuntime {
                     if let JsValue::Array(a) = this {
                         let items = a.borrow().clone();
                         for (i, item) in items.into_iter().enumerate() {
-                            if rt.call_value(cb.clone(), JsValue::Undefined, vec![item, JsValue::Number(i as f64)])?.is_truthy() {
+                            if rt
+                                .call_value(
+                                    cb.clone(),
+                                    JsValue::Undefined,
+                                    vec![item, JsValue::Number(i as f64)],
+                                )?
+                                .is_truthy()
+                            {
                                 return Ok(JsValue::Bool(true));
                             }
                         }
@@ -1177,7 +1269,14 @@ impl JsRuntime {
                     if let JsValue::Array(a) = this {
                         let items = a.borrow().clone();
                         for (i, item) in items.into_iter().enumerate() {
-                            if !rt.call_value(cb.clone(), JsValue::Undefined, vec![item, JsValue::Number(i as f64)])?.is_truthy() {
+                            if !rt
+                                .call_value(
+                                    cb.clone(),
+                                    JsValue::Undefined,
+                                    vec![item, JsValue::Number(i as f64)],
+                                )?
+                                .is_truthy()
+                            {
                                 return Ok(JsValue::Bool(false));
                             }
                         }
@@ -1187,7 +1286,9 @@ impl JsRuntime {
                 "includes" => JsValue::NativeFunc(Rc::new(|_, this, args| {
                     let needle = args.first().cloned().unwrap_or(JsValue::Undefined);
                     if let JsValue::Array(a) = this {
-                        return Ok(JsValue::Bool(a.borrow().iter().any(|x| strict_eq(x, &needle))));
+                        return Ok(JsValue::Bool(
+                            a.borrow().iter().any(|x| strict_eq(x, &needle)),
+                        ));
                     }
                     Ok(JsValue::Bool(false))
                 })),
@@ -1197,8 +1298,16 @@ impl JsRuntime {
                         let len = b.len() as i32;
                         let start = args.first().map(|v| v.to_number() as i32).unwrap_or(0);
                         let end = args.get(1).map(|v| v.to_number() as i32).unwrap_or(len);
-                        let s = if start < 0 { (len + start).max(0) } else { start.min(len) } as usize;
-                        let e = if end < 0 { (len + end).max(0) } else { end.min(len) } as usize;
+                        let s = if start < 0 {
+                            (len + start).max(0)
+                        } else {
+                            start.min(len)
+                        } as usize;
+                        let e = if end < 0 {
+                            (len + end).max(0)
+                        } else {
+                            end.min(len)
+                        } as usize;
                         let slice = if s < e { b[s..e].to_vec() } else { Vec::new() };
                         return Ok(JsValue::Array(Rc::new(RefCell::new(slice))));
                     }
@@ -1241,7 +1350,11 @@ impl JsRuntime {
                 })),
                 "indexOf" => JsValue::NativeFunc(Rc::new(|_, this, args| {
                     let needle = args.first().map(|v| v.to_js_string()).unwrap_or_default();
-                    let idx = this.to_js_string().find(&needle).map(|i| i as f64).unwrap_or(-1.0);
+                    let idx = this
+                        .to_js_string()
+                        .find(&needle)
+                        .map(|i| i as f64)
+                        .unwrap_or(-1.0);
                     Ok(JsValue::Number(idx))
                 })),
                 "split" => JsValue::NativeFunc(Rc::new(|_, this, args| {
@@ -1250,7 +1363,9 @@ impl JsRuntime {
                     let parts: Vec<JsValue> = if sep.is_empty() {
                         s.chars().map(|c| JsValue::String(c.to_string())).collect()
                     } else {
-                        s.split(&sep).map(|p| JsValue::String(p.to_owned())).collect()
+                        s.split(&sep)
+                            .map(|p| JsValue::String(p.to_owned()))
+                            .collect()
                     };
                     Ok(JsValue::Array(Rc::new(RefCell::new(parts))))
                 })),
@@ -1300,7 +1415,9 @@ impl JsRuntime {
                     let (cf, _) = self.exec_stmt(stmt, &fn_env, this_val.clone())?;
                     match cf {
                         ControlFlow::Return(v) => return Ok(v),
-                        ControlFlow::Throw(v) => return Err(format!("Uncaught {}", v.to_js_string())),
+                        ControlFlow::Throw(v) => {
+                            return Err(format!("Uncaught {}", v.to_js_string()))
+                        }
                         _ => {}
                     }
                 }
@@ -1317,12 +1434,25 @@ fn wrap_dom_node(node: &Node) -> JsValue {
     if let Some(elem) = node.element_data() {
         obj.dom_id = elem.id().map(|s| s.to_owned());
         obj.dom_tag = Some(elem.tag_name.clone());
-        obj.props.insert("tagName".to_owned(), JsValue::String(elem.tag_name.to_uppercase()));
-        obj.props.insert("id".to_owned(), JsValue::String(elem.id().unwrap_or("").to_owned()));
-        obj.props.insert("className".to_owned(), JsValue::String(elem.get_attr("class").unwrap_or("").to_owned()));
+        obj.props.insert(
+            "tagName".to_owned(),
+            JsValue::String(elem.tag_name.to_uppercase()),
+        );
+        obj.props.insert(
+            "id".to_owned(),
+            JsValue::String(elem.id().unwrap_or("").to_owned()),
+        );
+        obj.props.insert(
+            "className".to_owned(),
+            JsValue::String(elem.get_attr("class").unwrap_or("").to_owned()),
+        );
     }
-    obj.props.insert("textContent".to_owned(), JsValue::String(node.text_content()));
-    obj.props.insert("innerHTML".to_owned(), JsValue::String(node.inner_html()));
+    obj.props.insert(
+        "textContent".to_owned(),
+        JsValue::String(node.text_content()),
+    );
+    obj.props
+        .insert("innerHTML".to_owned(), JsValue::String(node.inner_html()));
     JsValue::Object(Rc::new(RefCell::new(obj)))
 }
 
@@ -1341,9 +1471,19 @@ impl JsValue {
         match self {
             JsValue::Undefined => f64::NAN,
             JsValue::Null => 0.0,
-            JsValue::Bool(b) => if *b { 1.0 } else { 0.0 },
+            JsValue::Bool(b) => {
+                if *b {
+                    1.0
+                } else {
+                    0.0
+                }
+            }
             JsValue::Number(n) => *n,
-            JsValue::String(s) => s.trim().parse::<f64>().unwrap_or(if s.trim().is_empty() { 0.0 } else { f64::NAN }),
+            JsValue::String(s) => {
+                s.trim()
+                    .parse::<f64>()
+                    .unwrap_or(if s.trim().is_empty() { 0.0 } else { f64::NAN })
+            }
             _ => f64::NAN,
         }
     }
@@ -1352,7 +1492,13 @@ impl JsValue {
         match self {
             JsValue::Undefined => "undefined".to_owned(),
             JsValue::Null => "null".to_owned(),
-            JsValue::Bool(b) => if *b { "true".to_owned() } else { "false".to_owned() },
+            JsValue::Bool(b) => {
+                if *b {
+                    "true".to_owned()
+                } else {
+                    "false".to_owned()
+                }
+            }
             JsValue::Number(n) => {
                 if n.is_nan() {
                     "NaN".to_owned()
@@ -1376,7 +1522,13 @@ impl JsValue {
         match self {
             JsValue::Undefined | JsValue::Function(_) | JsValue::NativeFunc(_) => "null".to_owned(),
             JsValue::Null => "null".to_owned(),
-            JsValue::Bool(b) => if *b { "true".to_owned() } else { "false".to_owned() },
+            JsValue::Bool(b) => {
+                if *b {
+                    "true".to_owned()
+                } else {
+                    "false".to_owned()
+                }
+            }
             JsValue::Number(_n) => self.to_js_string(),
             JsValue::String(s) => format!("\"{}\"", s.replace('\\', "\\\\").replace('"', "\\\"")),
             JsValue::Array(a) => {
@@ -1430,30 +1582,51 @@ fn eval_binop(op: BinOp, l: JsValue, r: JsValue) -> Result<JsValue, String> {
         BinOp::Mul => Ok(JsValue::Number(l.to_number() * r.to_number())),
         BinOp::Div => Ok(JsValue::Number(l.to_number() / r.to_number())),
         BinOp::Mod => Ok(JsValue::Number(l.to_number() % r.to_number())),
-        BinOp::Pow => Ok(JsValue::Number(pow_f64(l.to_number(), r.to_number() as i32))),
+        BinOp::Pow => Ok(JsValue::Number(pow_f64(
+            l.to_number(),
+            r.to_number() as i32,
+        ))),
         BinOp::EqEq | BinOp::EqEqEq => Ok(JsValue::Bool(strict_eq(&l, &r))),
         BinOp::NotEq | BinOp::NotEqEq => Ok(JsValue::Bool(!strict_eq(&l, &r))),
         BinOp::Lt => Ok(JsValue::Bool(l.to_number() < r.to_number())),
         BinOp::Le => Ok(JsValue::Bool(l.to_number() <= r.to_number())),
         BinOp::Gt => Ok(JsValue::Bool(l.to_number() > r.to_number())),
         BinOp::Ge => Ok(JsValue::Bool(l.to_number() >= r.to_number())),
-        BinOp::BitAnd => Ok(JsValue::Number(((l.to_number() as i32) & (r.to_number() as i32)) as f64)),
-        BinOp::BitOr => Ok(JsValue::Number(((l.to_number() as i32) | (r.to_number() as i32)) as f64)),
-        BinOp::BitXor => Ok(JsValue::Number(((l.to_number() as i32) ^ (r.to_number() as i32)) as f64)),
-        BinOp::Shl => Ok(JsValue::Number(((l.to_number() as i32) << (r.to_number() as u32 & 31)) as f64)),
-        BinOp::Shr => Ok(JsValue::Number(((l.to_number() as i32) >> (r.to_number() as u32 & 31)) as f64)),
+        BinOp::BitAnd => Ok(JsValue::Number(
+            ((l.to_number() as i32) & (r.to_number() as i32)) as f64,
+        )),
+        BinOp::BitOr => Ok(JsValue::Number(
+            ((l.to_number() as i32) | (r.to_number() as i32)) as f64,
+        )),
+        BinOp::BitXor => Ok(JsValue::Number(
+            ((l.to_number() as i32) ^ (r.to_number() as i32)) as f64,
+        )),
+        BinOp::Shl => Ok(JsValue::Number(
+            ((l.to_number() as i32) << (r.to_number() as u32 & 31)) as f64,
+        )),
+        BinOp::Shr => Ok(JsValue::Number(
+            ((l.to_number() as i32) >> (r.to_number() as u32 & 31)) as f64,
+        )),
         _ => Ok(JsValue::Bool(false)),
     }
 }
 
 fn floor_f64(x: f64) -> f64 {
     let i = x as i64;
-    if (i as f64) > x { (i - 1) as f64 } else { i as f64 }
+    if (i as f64) > x {
+        (i - 1) as f64
+    } else {
+        i as f64
+    }
 }
 
 fn ceil_f64(x: f64) -> f64 {
     let i = x as i64;
-    if (i as f64) < x { (i + 1) as f64 } else { i as f64 }
+    if (i as f64) < x {
+        (i + 1) as f64
+    } else {
+        i as f64
+    }
 }
 
 fn pow_f64(base: f64, exp: i32) -> f64 {
@@ -1465,7 +1638,11 @@ fn pow_f64(base: f64, exp: i32) -> f64 {
     for _ in 0..abs_e {
         res *= base;
     }
-    if exp < 0 { 1.0 / res } else { res }
+    if exp < 0 {
+        1.0 / res
+    } else {
+        res
+    }
 }
 
 impl JsRuntime {
@@ -1513,7 +1690,8 @@ impl JsRuntime {
 
 fn make_resolved_promise(val: JsValue, ok: bool) -> JsValue {
     let mut obj = JsObject::default();
-    obj.props.insert("__fulfilled__".to_owned(), JsValue::Bool(ok));
+    obj.props
+        .insert("__fulfilled__".to_owned(), JsValue::Bool(ok));
     obj.props.insert("__value__".to_owned(), val);
     obj.props.insert(
         "then".to_owned(),
@@ -1521,8 +1699,16 @@ fn make_resolved_promise(val: JsValue, ok: bool) -> JsValue {
             if let JsValue::Object(o) = this {
                 let (fulfilled, v) = {
                     let b = o.borrow();
-                    let f = b.props.get("__fulfilled__").map(|x| x.is_truthy()).unwrap_or(true);
-                    let v = b.props.get("__value__").cloned().unwrap_or(JsValue::Undefined);
+                    let f = b
+                        .props
+                        .get("__fulfilled__")
+                        .map(|x| x.is_truthy())
+                        .unwrap_or(true);
+                    let v = b
+                        .props
+                        .get("__value__")
+                        .cloned()
+                        .unwrap_or(JsValue::Undefined);
                     (f, v)
                 };
                 if fulfilled {
@@ -1542,8 +1728,16 @@ fn make_resolved_promise(val: JsValue, ok: bool) -> JsValue {
             if let JsValue::Object(o) = this {
                 let (fulfilled, v) = {
                     let b = o.borrow();
-                    let f = b.props.get("__fulfilled__").map(|x| x.is_truthy()).unwrap_or(true);
-                    let v = b.props.get("__value__").cloned().unwrap_or(JsValue::Undefined);
+                    let f = b
+                        .props
+                        .get("__fulfilled__")
+                        .map(|x| x.is_truthy())
+                        .unwrap_or(true);
+                    let v = b
+                        .props
+                        .get("__value__")
+                        .cloned()
+                        .unwrap_or(JsValue::Undefined);
                     (f, v)
                 };
                 if !fulfilled {

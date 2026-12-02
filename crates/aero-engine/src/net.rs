@@ -3,15 +3,14 @@
 //! Handles URL tokenization, scheme dispatch (`http`, `https`, `about`, `file`),
 //! internal browser pages (`about:newtab`, `about:shields`, `about:version`), and HTTP request/response payloads.
 
-
 #[cfg(not(feature = "std"))]
 extern crate alloc;
 #[cfg(not(feature = "std"))]
 use alloc::{
-    string::{String, ToString},
-    vec::Vec,
     borrow::ToOwned,
     format,
+    string::{String, ToString},
+    vec::Vec,
 };
 
 use crate::shields::ShieldStats;
@@ -99,7 +98,10 @@ impl Url {
         };
 
         let (host_port, path_query) = if let Some(slash_idx) = without_fragment.find('/') {
-            (&without_fragment[..slash_idx], &without_fragment[slash_idx..])
+            (
+                &without_fragment[..slash_idx],
+                &without_fragment[slash_idx..],
+            )
         } else if let Some(q_idx) = without_fragment.find('?') {
             (&without_fragment[..q_idx], &without_fragment[q_idx..])
         } else {
@@ -116,11 +118,12 @@ impl Url {
         };
 
         let (path, query) = if let Some(q_idx) = path_query.find('?') {
-            let p = if q_idx == 0 { "/" } else { &path_query[..q_idx] };
-            (
-                p.to_owned(),
-                Some(path_query[q_idx + 1..].to_owned()),
-            )
+            let p = if q_idx == 0 {
+                "/"
+            } else {
+                &path_query[..q_idx]
+            };
+            (p.to_owned(), Some(path_query[q_idx + 1..].to_owned()))
         } else {
             (path_query.to_owned(), None)
         };
@@ -148,7 +151,10 @@ impl Url {
             return Url::parse(&format!("{}://{}", self.scheme, after_slashes));
         }
         if r.starts_with('/') {
-            return Url::parse(&format!("{}://{}:{}{}", self.scheme, self.host, self.port, r));
+            return Url::parse(&format!(
+                "{}://{}:{}{}",
+                self.scheme, self.host, self.port, r
+            ));
         }
         let base_dir = match self.path.rfind('/') {
             Some(idx) => &self.path[..=idx],
@@ -183,7 +189,10 @@ impl Url {
                 format!(":{}", self.port)
             };
             match &self.query {
-                Some(q) if !q.is_empty() => format!("{}://{}{}{}?{}", self.scheme, self.host, port_part, self.path, q),
+                Some(q) if !q.is_empty() => format!(
+                    "{}://{}{}{}?{}",
+                    self.scheme, self.host, port_part, self.path, q
+                ),
                 _ => format!("{}://{}{}{}", self.scheme, self.host, port_part, self.path),
             }
         }
@@ -335,7 +344,8 @@ body {
     </div>
 </div>
 </body>
-</html>".to_owned()
+</html>"
+            .to_owned()
     }
 
     /// Generates YouTube web portal interface.
@@ -1127,7 +1137,11 @@ p {{ color: #94a3b8; font-size: 14px; line-height: 1.5; }}
 
     /// Generates the authentic Brave/Chrome/Firefox styled browser Settings page.
     pub fn settings_page(category: &str, stats: &ShieldStats) -> String {
-        let cat = if category.is_empty() { "get-started" } else { category };
+        let cat = if category.is_empty() {
+            "get-started"
+        } else {
+            category
+        };
 
         let content_html = match cat {
             "appearance" => {
@@ -1568,20 +1582,19 @@ h1 {
     </div>
 </div>
 </body>
-</html>".to_owned()
+</html>"
+            .to_owned()
     }
 }
 
 /// HTTP Cookie entry with Brave Shields third-party isolation metadata.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-#[derive(Default)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum SameSite {
     Strict,
     #[default]
     Lax,
     None,
 }
-
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Cookie {
@@ -1605,7 +1618,9 @@ pub struct CookieJar {
 
 impl CookieJar {
     pub fn new() -> Self {
-        CookieJar { cookies: Vec::new() }
+        CookieJar {
+            cookies: Vec::new(),
+        }
     }
 
     /// Clears all cookies (used for logout / session reset).
@@ -1615,8 +1630,11 @@ impl CookieJar {
 
     /// Removes all cookies whose `expires_epoch_secs` is at or before `now_epoch_secs`.
     pub fn prune_expired(&mut self, now_epoch_secs: u64) {
-        self.cookies
-            .retain(|c| c.expires_epoch_secs.map(|exp| exp > now_epoch_secs).unwrap_or(true));
+        self.cookies.retain(|c| {
+            c.expires_epoch_secs
+                .map(|exp| exp > now_epoch_secs)
+                .unwrap_or(true)
+        });
     }
 
     #[cfg(feature = "std")]
@@ -1633,7 +1651,13 @@ impl CookieJar {
     }
 
     /// Parses and stores a `Set-Cookie` header for `request_host` (legacy helper).
-    pub fn set_from_header(&mut self, header: &str, request_host: &str, is_third_party: bool, block_third_party: bool) {
+    pub fn set_from_header(
+        &mut self,
+        header: &str,
+        request_host: &str,
+        is_third_party: bool,
+        block_third_party: bool,
+    ) {
         if let Some(synth_url) = Url::parse(&format!("https://{}/", request_host)) {
             self.set_from_header_for_url(
                 header,
@@ -1899,9 +1923,13 @@ impl CookieJar {
                 _ => SameSite::Lax,
             };
             let host_only = cols.get(7).copied().map(|v| v == "1").unwrap_or(false);
-            let expires_epoch_secs = cols
-                .get(8)
-                .and_then(|s| if s.is_empty() { None } else { s.parse::<u64>().ok() });
+            let expires_epoch_secs = cols.get(8).and_then(|s| {
+                if s.is_empty() {
+                    None
+                } else {
+                    s.parse::<u64>().ok()
+                }
+            });
             self.cookies.push(Cookie {
                 name,
                 value: dec(cols[1]),
@@ -1951,7 +1979,9 @@ pub struct ResourceCache {
 
 impl ResourceCache {
     pub fn new() -> Self {
-        ResourceCache { entries: Vec::new() }
+        ResourceCache {
+            entries: Vec::new(),
+        }
     }
 
     pub fn get(&self, url: &str) -> Option<&CachedResource> {
@@ -2021,8 +2051,16 @@ pub fn encode_base64(input: &[u8]) -> String {
         let n = (b0 << 16) | (b1 << 8) | b2;
         out.push(TABLE[((n >> 18) & 63) as usize] as char);
         out.push(TABLE[((n >> 12) & 63) as usize] as char);
-        out.push(if chunk.len() > 1 { TABLE[((n >> 6) & 63) as usize] as char } else { '=' });
-        out.push(if chunk.len() > 2 { TABLE[(n & 63) as usize] as char } else { '=' });
+        out.push(if chunk.len() > 1 {
+            TABLE[((n >> 6) & 63) as usize] as char
+        } else {
+            '='
+        });
+        out.push(if chunk.len() > 2 {
+            TABLE[(n & 63) as usize] as char
+        } else {
+            '='
+        });
     }
     out
 }

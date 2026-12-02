@@ -3,7 +3,6 @@
 //! Stores and manages hierarchical bookmarks, folders, and quick-dial shortcuts.
 //! Provides interactive folder navigation and instant bookmarking matching Brave and Chrome.
 
-
 #[cfg(not(feature = "std"))]
 extern crate alloc;
 #[cfg(not(feature = "std"))]
@@ -171,7 +170,11 @@ impl BookmarkManager {
     /// Adds a bookmark either to the top-level bookmarks bar (`folder_idx == None`)
     /// or inside the specified folder, avoiding duplicate URLs in the same container.
     pub fn add_bookmark(&mut self, title: &str, url: &str, folder_idx: Option<usize>) {
-        let clean_title = if title.trim().is_empty() { url } else { title.trim() };
+        let clean_title = if title.trim().is_empty() {
+            url
+        } else {
+            title.trim()
+        };
         let link = BookmarkItem::Link {
             title: clean_title.to_owned(),
             url: url.to_owned(),
@@ -208,7 +211,11 @@ impl BookmarkManager {
 
     /// Creates a new top-level bookmark folder before "All Bookmarks" and returns its index.
     pub fn add_folder(&mut self, title: &str) -> usize {
-        let clean = if title.trim().is_empty() { "New Folder" } else { title.trim() };
+        let clean = if title.trim().is_empty() {
+            "New Folder"
+        } else {
+            title.trim()
+        };
         let insert_at = if self
             .items
             .last()
@@ -230,7 +237,12 @@ impl BookmarkManager {
     }
 
     /// Updates a bookmark's title and optionally moves it to `target_folder_idx`.
-    pub fn update_bookmark(&mut self, url: &str, new_title: &str, target_folder_idx: Option<usize>) {
+    pub fn update_bookmark(
+        &mut self,
+        url: &str,
+        new_title: &str,
+        target_folder_idx: Option<usize>,
+    ) {
         self.remove_bookmark_url_no_save(url);
         self.add_bookmark(new_title, url, target_folder_idx);
     }
@@ -299,7 +311,9 @@ impl BookmarkManager {
                     return Some((title.clone(), None));
                 }
                 BookmarkItem::Folder { children, .. } => {
-                    if let Some(BookmarkItem::Link { title, .. }) = children.iter().find(|c| c.url() == Some(url)) {
+                    if let Some(BookmarkItem::Link { title, .. }) =
+                        children.iter().find(|c| c.url() == Some(url))
+                    {
                         return Some((title.clone(), Some(idx)));
                     }
                 }
@@ -429,8 +443,16 @@ impl BookmarkManager {
                     continue;
                 };
                 let b = obj.borrow();
-                let kind = b.props.get("type").map(|v| v.to_js_string()).unwrap_or_default();
-                let title = b.props.get("title").map(|v| v.to_js_string()).unwrap_or_default();
+                let kind = b
+                    .props
+                    .get("type")
+                    .map(|v| v.to_js_string())
+                    .unwrap_or_default();
+                let title = b
+                    .props
+                    .get("title")
+                    .map(|v| v.to_js_string())
+                    .unwrap_or_default();
                 if kind == "folder" {
                     let children = b
                         .props
@@ -439,8 +461,16 @@ impl BookmarkManager {
                         .unwrap_or_default();
                     out.push(BookmarkItem::Folder { title, children });
                 } else if kind == "link" {
-                    let url = b.props.get("url").map(|v| v.to_js_string()).unwrap_or_default();
-                    let icon = b.props.get("icon").map(|v| v.to_js_string()).unwrap_or_else(|| "★".to_owned());
+                    let url = b
+                        .props
+                        .get("url")
+                        .map(|v| v.to_js_string())
+                        .unwrap_or_default();
+                    let icon = b
+                        .props
+                        .get("icon")
+                        .map(|v| v.to_js_string())
+                        .unwrap_or_else(|| "★".to_owned());
                     if !url.is_empty() {
                         out.push(BookmarkItem::Link { title, url, icon });
                     }
@@ -450,6 +480,10 @@ impl BookmarkManager {
         }
         let parsed = aero_engine::js::vm::parse_json_str(text)?;
         let items = convert(&parsed)?;
-        if items.is_empty() { None } else { Some(items) }
+        if items.is_empty() {
+            None
+        } else {
+            Some(items)
+        }
     }
 }

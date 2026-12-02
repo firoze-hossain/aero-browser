@@ -4,7 +4,6 @@
 //! attributes, and hierarchy trees with CSS selector querying (`querySelector`,
 //! `querySelectorAll`), DOM mutation, and HTML serialization.
 
-
 #[cfg(not(feature = "std"))]
 extern crate alloc;
 #[cfg(not(feature = "std"))]
@@ -79,7 +78,8 @@ impl ElementData {
     pub fn remove_attr(&mut self, name: &str) -> bool {
         let name_lower = name.to_lowercase();
         let before = self.attributes.len();
-        self.attributes.retain(|(k, _)| k.to_lowercase() != name_lower);
+        self.attributes
+            .retain(|(k, _)| k.to_lowercase() != name_lower);
         self.attributes.len() != before
     }
 
@@ -272,9 +272,10 @@ impl Node {
         let mut urls = Vec::new();
         for link in self.get_elements_by_tag_name("link") {
             if let Some(elem) = link.element_data() {
-                let is_css = elem
-                    .get_attr("rel")
-                    .is_some_and(|r| r.split_whitespace().any(|w| w.eq_ignore_ascii_case("stylesheet")));
+                let is_css = elem.get_attr("rel").is_some_and(|r| {
+                    r.split_whitespace()
+                        .any(|w| w.eq_ignore_ascii_case("stylesheet"))
+                });
                 if is_css {
                     if let Some(href) = elem.href() {
                         urls.push(href.to_owned());

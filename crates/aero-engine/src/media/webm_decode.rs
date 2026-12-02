@@ -307,7 +307,11 @@ impl PureVp9Decoder {
     }
 
     /// Decodes a VP9 WebM chunk into `(width, height, argb_pixels)` frames.
-    pub fn decode_to_argb(&mut self, vp9_chunk: &[u8], pts_ms: i64) -> Vec<(usize, usize, Vec<u32>)> {
+    pub fn decode_to_argb(
+        &mut self,
+        vp9_chunk: &[u8],
+        pts_ms: i64,
+    ) -> Vec<(usize, usize, Vec<u32>)> {
         let Ok(pics) = self.inner.decode(vp9_chunk, pts_ms) else {
             return Vec::new();
         };
@@ -318,8 +322,16 @@ impl PureVp9Decoder {
 fn picture_to_argb(pic: &Picture) -> (usize, usize, Vec<u32>) {
     let cw = pic.width as usize;
     let ch = pic.height as usize;
-    let dw = if pic.render_width > 0 { pic.render_width as usize } else { cw };
-    let dh = if pic.render_height > 0 { pic.render_height as usize } else { ch };
+    let dw = if pic.render_width > 0 {
+        pic.render_width as usize
+    } else {
+        cw
+    };
+    let dh = if pic.render_height > 0 {
+        pic.render_height as usize
+    } else {
+        ch
+    };
     let mut coded = vec![0u32; cw * ch];
     let shift = pic.bit_depth.saturating_sub(8);
     let sx = if pic.subsampling_x { 1 } else { 0 };
@@ -377,7 +389,10 @@ impl PureOpusDecoder {
 
     /// Decodes one raw Opus packet into interleaved `S16LE` PCM bytes.
     pub fn decode_packet_s16le(&mut self, packet: &[u8]) -> Option<Vec<u8>> {
-        let samples_per_ch = self.inner.decode_s16(packet, 5760, &mut self.pcm_buf).ok()?;
+        let samples_per_ch = self
+            .inner
+            .decode_s16(packet, 5760, &mut self.pcm_buf)
+            .ok()?;
         let ch = 2usize;
         let total = samples_per_ch * ch;
         let mut bytes = Vec::with_capacity(total * 2);

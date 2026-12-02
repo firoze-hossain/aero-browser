@@ -4,15 +4,14 @@
 //! automatic HTTPS upgrading, script gating, fingerprinting protection,
 //! and privacy savings telemetry.
 
-
 #[cfg(not(feature = "std"))]
 extern crate alloc;
 #[cfg(not(feature = "std"))]
 use alloc::{
-    string::{String, ToString},
-    vec::Vec,
     borrow::ToOwned,
     format,
+    string::{String, ToString},
+    vec::Vec,
 };
 
 /// High-performance pattern matchers for tracking and advertising endpoints.
@@ -49,7 +48,10 @@ impl ShieldStats {
         } else if self.bandwidth_saved_bytes < 1024 * 1024 {
             format!("{:.1} KB", self.bandwidth_saved_bytes as f64 / 1024.0)
         } else {
-            format!("{:.2} MB", self.bandwidth_saved_bytes as f64 / (1024.0 * 1024.0))
+            format!(
+                "{:.2} MB",
+                self.bandwidth_saved_bytes as f64 / (1024.0 * 1024.0)
+            )
         }
     }
 

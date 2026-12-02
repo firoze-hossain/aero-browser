@@ -562,7 +562,9 @@ impl DomArena {
             }
         }
 
-        results.pop().unwrap_or_else(|| Node::new_document(Vec::new()))
+        results
+            .pop()
+            .unwrap_or_else(|| Node::new_document(Vec::new()))
     }
 
     pub fn export_html(&self) -> String {
@@ -578,7 +580,12 @@ impl DomArena {
     }
 
     /// Evaluates CSS selector list within `root_id`'s subtree.
-    pub fn query_selector_all(&self, root_id: usize, selector_str: &str, first_only: bool) -> Vec<usize> {
+    pub fn query_selector_all(
+        &self,
+        root_id: usize,
+        selector_str: &str,
+        first_only: bool,
+    ) -> Vec<usize> {
         let sels = CssParser::parse_selector_list(selector_str);
         if sels.is_empty() {
             return Vec::new();
@@ -587,13 +594,13 @@ impl DomArena {
         let mut stack = self.nodes[root_id].children.clone();
         stack.reverse();
         while let Some(cid) = stack.pop() {
-            if self.nodes[cid].kind == LiveNodeKind::Element
-                && self.matches_any_complex(cid, &sels) {
-                    results.push(cid);
-                    if first_only {
-                        return results;
-                    }
+            if self.nodes[cid].kind == LiveNodeKind::Element && self.matches_any_complex(cid, &sels)
+            {
+                results.push(cid);
+                if first_only {
+                    return results;
                 }
+            }
             for &sub in self.nodes[cid].children.iter().rev() {
                 stack.push(sub);
             }
@@ -619,7 +626,10 @@ impl DomArena {
         }
         chain_ids.reverse();
         // Skip document node
-        if chain_ids.first().is_some_and(|&r| self.nodes[r].kind == LiveNodeKind::Document) {
+        if chain_ids
+            .first()
+            .is_some_and(|&r| self.nodes[r].kind == LiveNodeKind::Document)
+        {
             chain_ids.remove(0);
         }
         if chain_ids.is_empty() {
@@ -630,7 +640,10 @@ impl DomArena {
             .map(|&nid| {
                 let ln = &self.nodes[nid];
                 Node {
-                    node_type: NodeType::Element(ElementData::new(ln.tag_name.clone(), ln.attributes.clone())),
+                    node_type: NodeType::Element(ElementData::new(
+                        ln.tag_name.clone(),
+                        ln.attributes.clone(),
+                    )),
                     children: Vec::new(),
                 }
             })
@@ -649,7 +662,10 @@ impl DomArena {
                     }
                     let sn = &self.nodes[sid];
                     s_nodes.push(Node {
-                        node_type: NodeType::Element(ElementData::new(sn.tag_name.clone(), sn.attributes.clone())),
+                        node_type: NodeType::Element(ElementData::new(
+                            sn.tag_name.clone(),
+                            sn.attributes.clone(),
+                        )),
                         children: Vec::new(),
                     });
                 }
@@ -708,9 +724,10 @@ impl DomArena {
         let mut stack: Vec<usize> = self.nodes[root_id].children.iter().copied().rev().collect();
         while let Some(cid) = stack.pop() {
             if self.nodes[cid].kind == LiveNodeKind::Element
-                && self.get_attr(cid, "id").as_deref() == Some(want_id) {
-                    return Some(cid);
-                }
+                && self.get_attr(cid, "id").as_deref() == Some(want_id)
+            {
+                return Some(cid);
+            }
             for &sub in self.nodes[cid].children.iter().rev() {
                 stack.push(sub);
             }
@@ -722,14 +739,22 @@ impl DomArena {
 /// Initializes WebIDL DOM prototypes and binds `document` onto `context`.
 pub fn init_dom_globals(arena: Rc<RefCell<DomArena>>, context: &mut Context) -> JsObject {
     let et_proto = JsObject::with_object_proto(context.intrinsics());
-    let node_proto = JsObject::from_proto_and_data(et_proto.clone(), DomNodeData { id: usize::MAX });
-    let elem_proto = JsObject::from_proto_and_data(node_proto.clone(), DomNodeData { id: usize::MAX });
-    let html_elem_proto = JsObject::from_proto_and_data(elem_proto.clone(), DomNodeData { id: usize::MAX });
-    let html_template_proto = JsObject::from_proto_and_data(html_elem_proto.clone(), DomNodeData { id: usize::MAX });
-    let text_proto = JsObject::from_proto_and_data(node_proto.clone(), DomNodeData { id: usize::MAX });
-    let comment_proto = JsObject::from_proto_and_data(node_proto.clone(), DomNodeData { id: usize::MAX });
-    let frag_proto = JsObject::from_proto_and_data(node_proto.clone(), DomNodeData { id: usize::MAX });
-    let doc_proto = JsObject::from_proto_and_data(node_proto.clone(), DomNodeData { id: usize::MAX });
+    let node_proto =
+        JsObject::from_proto_and_data(et_proto.clone(), DomNodeData { id: usize::MAX });
+    let elem_proto =
+        JsObject::from_proto_and_data(node_proto.clone(), DomNodeData { id: usize::MAX });
+    let html_elem_proto =
+        JsObject::from_proto_and_data(elem_proto.clone(), DomNodeData { id: usize::MAX });
+    let html_template_proto =
+        JsObject::from_proto_and_data(html_elem_proto.clone(), DomNodeData { id: usize::MAX });
+    let text_proto =
+        JsObject::from_proto_and_data(node_proto.clone(), DomNodeData { id: usize::MAX });
+    let comment_proto =
+        JsObject::from_proto_and_data(node_proto.clone(), DomNodeData { id: usize::MAX });
+    let frag_proto =
+        JsObject::from_proto_and_data(node_proto.clone(), DomNodeData { id: usize::MAX });
+    let doc_proto =
+        JsObject::from_proto_and_data(node_proto.clone(), DomNodeData { id: usize::MAX });
     let cl_proto = JsObject::with_object_proto(context.intrinsics());
     let style_proto = JsObject::with_object_proto(context.intrinsics());
 
@@ -755,7 +780,9 @@ pub fn init_dom_globals(arena: Rc<RefCell<DomArena>>, context: &mut Context) -> 
         "content",
         arena.clone(),
         |this, arena, ctx| {
-            let Some(id) = get_node_id(this) else { return Ok(JsValue::null()); };
+            let Some(id) = get_node_id(this) else {
+                return Ok(JsValue::null());
+            };
             let fid = {
                 let mut a = arena.borrow_mut();
                 if let Some(&existing) = a.template_contents.get(&id) {
@@ -975,7 +1002,11 @@ pub fn wrap_node(arena: &Rc<RefCell<DomArena>>, id: usize, _context: &mut Contex
     obj.into()
 }
 
-fn wrap_node_opt(arena: &Rc<RefCell<DomArena>>, id: Option<usize>, context: &mut Context) -> JsValue {
+fn wrap_node_opt(
+    arena: &Rc<RefCell<DomArena>>,
+    id: Option<usize>,
+    context: &mut Context,
+) -> JsValue {
     match id {
         Some(nid) => wrap_node(arena, nid, context),
         None => JsValue::null(),
@@ -994,7 +1025,11 @@ fn wrap_node_list(arena: &Rc<RefCell<DomArena>>, ids: &[usize], context: &mut Co
         FunctionObjectBuilder::new(
             context.realm(),
             NativeFunction::from_fn_ptr(|this, args, ctx| {
-                let idx = args.first().map(|v| v.to_number(ctx)).transpose()?.unwrap_or(0.0) as i64;
+                let idx = args
+                    .first()
+                    .map(|v| v.to_number(ctx))
+                    .transpose()?
+                    .unwrap_or(0.0) as i64;
                 if idx < 0 {
                     return Ok(JsValue::null());
                 }
@@ -1019,14 +1054,16 @@ fn def_method<F>(
     func: F,
     context: &mut Context,
 ) where
-    F: Fn(&JsValue, &[JsValue], &Rc<RefCell<DomArena>>, &mut Context) -> JsResult<JsValue> + 'static,
+    F: Fn(&JsValue, &[JsValue], &Rc<RefCell<DomArena>>, &mut Context) -> JsResult<JsValue>
+        + 'static,
 {
     let f = NativeFunction::from_copy_closure_with_captures(
         |_this, _args, _cap, _ctx| Err(JsNativeError::typ().into()),
         (),
     );
     let _ = f;
-    type DomMethodFn = Rc<dyn Fn(&JsValue, &[JsValue], &Rc<RefCell<DomArena>>, &mut Context) -> JsResult<JsValue>>;
+    type DomMethodFn =
+        Rc<dyn Fn(&JsValue, &[JsValue], &Rc<RefCell<DomArena>>, &mut Context) -> JsResult<JsValue>>;
     let rc_fn: DomMethodFn = Rc::new(func);
     #[derive(Clone, Trace, Finalize)]
     struct Cap {
@@ -1056,7 +1093,8 @@ fn def_getter_setter<G, S>(
     G: Fn(&JsValue, &Rc<RefCell<DomArena>>, &mut Context) -> JsResult<JsValue> + 'static,
     S: Fn(&JsValue, &JsValue, &Rc<RefCell<DomArena>>, &mut Context) -> JsResult<()> + 'static,
 {
-    type DomGetterFn = Rc<dyn Fn(&JsValue, &Rc<RefCell<DomArena>>, &mut Context) -> JsResult<JsValue>>;
+    type DomGetterFn =
+        Rc<dyn Fn(&JsValue, &Rc<RefCell<DomArena>>, &mut Context) -> JsResult<JsValue>>;
     #[derive(Clone, Trace, Finalize)]
     struct GCap {
         #[unsafe_ignore_trace]
@@ -1083,7 +1121,8 @@ fn def_getter_setter<G, S>(
         .configurable(true);
 
     if let Some(s_fn) = setter {
-        type DomSetterFn = Rc<dyn Fn(&JsValue, &JsValue, &Rc<RefCell<DomArena>>, &mut Context) -> JsResult<()>>;
+        type DomSetterFn =
+            Rc<dyn Fn(&JsValue, &JsValue, &Rc<RefCell<DomArena>>, &mut Context) -> JsResult<()>>;
         #[derive(Clone, Trace, Finalize)]
         struct SCap {
             #[unsafe_ignore_trace]
@@ -1163,7 +1202,11 @@ fn bind_et_methods(proto: &JsObject, arena: Rc<RefCell<DomArena>>, ctx: &mut Con
                         a.into()
                     }
                 };
-                if let Some(len) = arr.get(js_string!("length"), ctx).ok().and_then(|v| v.to_u32(ctx).ok()) {
+                if let Some(len) = arr
+                    .get(js_string!("length"), ctx)
+                    .ok()
+                    .and_then(|v| v.to_u32(ctx).ok())
+                {
                     let _ = arr.set(len, cb.clone(), false, ctx);
                 }
             }
@@ -1194,16 +1237,24 @@ fn bind_et_methods(proto: &JsObject, arena: Rc<RefCell<DomArena>>, ctx: &mut Con
                     if let Some(map) = map_val.as_object() {
                         if let Ok(arr_val) = map.get(js_string!(ev_name.as_str()), ctx) {
                             if let Some(arr) = arr_val.as_object() {
-                                let len = arr.get(js_string!("length"), ctx).ok().and_then(|v| v.to_u32(ctx).ok()).unwrap_or(0);
+                                let len = arr
+                                    .get(js_string!("length"), ctx)
+                                    .ok()
+                                    .and_then(|v| v.to_u32(ctx).ok())
+                                    .unwrap_or(0);
                                 if let Ok(new_arr) = JsArray::new(ctx) {
                                     for i in 0..len {
                                         if let Ok(item) = arr.get(i, ctx) {
-                                            if item.as_object().is_none_or(|o| !JsObject::equals(&o, &cb)) {
+                                            if item
+                                                .as_object()
+                                                .is_none_or(|o| !JsObject::equals(&o, &cb))
+                                            {
                                                 let _ = new_arr.push(item, ctx);
                                             }
                                         }
                                     }
-                                    let _ = map.set(js_string!(ev_name.as_str()), new_arr, false, ctx);
+                                    let _ =
+                                        map.set(js_string!(ev_name.as_str()), new_arr, false, ctx);
                                 }
                             }
                         }
@@ -1248,7 +1299,11 @@ fn bind_et_methods(proto: &JsObject, arena: Rc<RefCell<DomArena>>, ctx: &mut Con
                     if let Some(map) = map_val.as_object() {
                         if let Ok(arr_val) = map.get(js_string!(ev_type.as_str()), ctx) {
                             if let Some(arr) = arr_val.as_object() {
-                                let len = arr.get(js_string!("length"), ctx).ok().and_then(|v| v.to_u32(ctx).ok()).unwrap_or(0);
+                                let len = arr
+                                    .get(js_string!("length"), ctx)
+                                    .ok()
+                                    .and_then(|v| v.to_u32(ctx).ok())
+                                    .unwrap_or(0);
                                 let mut snapshot = Vec::with_capacity(len as usize);
                                 for i in 0..len {
                                     if let Ok(item) = arr.get(i, ctx) {
@@ -1332,21 +1387,25 @@ fn bind_node_proto(proto: &JsObject, arena: Rc<RefCell<DomArena>>, ctx: &mut Con
             let a = arena.borrow();
             let n = &a.nodes[id];
             match n.kind {
-                LiveNodeKind::Text | LiveNodeKind::Comment => Ok(JsValue::from(js_string!(n.text.as_str()))),
+                LiveNodeKind::Text | LiveNodeKind::Comment => {
+                    Ok(JsValue::from(js_string!(n.text.as_str())))
+                }
                 _ => Ok(JsValue::null()),
             }
         },
-        Some(|this: &JsValue, val: &JsValue, arena: &Rc<RefCell<DomArena>>, ctx: &mut Context| {
-            if let Some(id) = get_node_id(this) {
-                let s = val.to_string(ctx)?.to_std_string_escaped();
-                let mut a = arena.borrow_mut();
-                if matches!(a.nodes[id].kind, LiveNodeKind::Text | LiveNodeKind::Comment) {
-                    a.nodes[id].text = s;
-                    a.dom_mutations += 1;
+        Some(
+            |this: &JsValue, val: &JsValue, arena: &Rc<RefCell<DomArena>>, ctx: &mut Context| {
+                if let Some(id) = get_node_id(this) {
+                    let s = val.to_string(ctx)?.to_std_string_escaped();
+                    let mut a = arena.borrow_mut();
+                    if matches!(a.nodes[id].kind, LiveNodeKind::Text | LiveNodeKind::Comment) {
+                        a.nodes[id].text = s;
+                        a.dom_mutations += 1;
+                    }
                 }
-            }
-            Ok(())
-        }),
+                Ok(())
+            },
+        ),
         ctx,
     );
     def_getter_setter(
@@ -1354,21 +1413,25 @@ fn bind_node_proto(proto: &JsObject, arena: Rc<RefCell<DomArena>>, ctx: &mut Con
         "textContent",
         arena.clone(),
         |this, arena, _| {
-            let Some(id) = get_node_id(this) else { return Ok(JsValue::from(js_string!(""))); };
+            let Some(id) = get_node_id(this) else {
+                return Ok(JsValue::from(js_string!("")));
+            };
             let txt = arena.borrow().get_text_content(id);
             Ok(JsValue::from(js_string!(txt)))
         },
-        Some(|this: &JsValue, val: &JsValue, arena: &Rc<RefCell<DomArena>>, ctx: &mut Context| {
-            if let Some(id) = get_node_id(this) {
-                let txt = if val.is_null() || val.is_undefined() {
-                    String::new()
-                } else {
-                    val.to_string(ctx)?.to_std_string_escaped()
-                };
-                arena.borrow_mut().set_text_content(id, &txt);
-            }
-            Ok(())
-        }),
+        Some(
+            |this: &JsValue, val: &JsValue, arena: &Rc<RefCell<DomArena>>, ctx: &mut Context| {
+                if let Some(id) = get_node_id(this) {
+                    let txt = if val.is_null() || val.is_undefined() {
+                        String::new()
+                    } else {
+                        val.to_string(ctx)?.to_std_string_escaped()
+                    };
+                    arena.borrow_mut().set_text_content(id, &txt);
+                }
+                Ok(())
+            },
+        ),
         ctx,
     );
     def_getter_setter(
@@ -1417,7 +1480,12 @@ fn bind_node_proto(proto: &JsObject, arena: Rc<RefCell<DomArena>>, ctx: &mut Con
         proto,
         "baseURI",
         arena.clone(),
-        |_, arena, _| Ok(JsValue::from(js_string!(arena.borrow().document_url.as_str()))),
+        |_, arena, _| {
+            Ok(JsValue::from(js_string!(arena
+                .borrow()
+                .document_url
+                .as_str())))
+        },
         Some(no_setter),
         ctx,
     );
@@ -1466,7 +1534,8 @@ fn bind_node_proto(proto: &JsObject, arena: Rc<RefCell<DomArena>>, ctx: &mut Con
         "firstChild",
         arena.clone(),
         |this, arena, ctx| {
-            let f = get_node_id(this).and_then(|id| arena.borrow().nodes[id].children.first().copied());
+            let f =
+                get_node_id(this).and_then(|id| arena.borrow().nodes[id].children.first().copied());
             Ok(wrap_node_opt(arena, f, ctx))
         },
         Some(no_setter),
@@ -1477,7 +1546,8 @@ fn bind_node_proto(proto: &JsObject, arena: Rc<RefCell<DomArena>>, ctx: &mut Con
         "lastChild",
         arena.clone(),
         |this, arena, ctx| {
-            let l = get_node_id(this).and_then(|id| arena.borrow().nodes[id].children.last().copied());
+            let l =
+                get_node_id(this).and_then(|id| arena.borrow().nodes[id].children.last().copied());
             Ok(wrap_node_opt(arena, l, ctx))
         },
         Some(no_setter),
@@ -1510,7 +1580,11 @@ fn bind_node_proto(proto: &JsObject, arena: Rc<RefCell<DomArena>>, ctx: &mut Con
                 let pid = a.nodes[id].parent?;
                 let ch = &a.nodes[pid].children;
                 let pos = ch.iter().position(|&c| c == id)?;
-                if pos > 0 { ch.get(pos - 1).copied() } else { None }
+                if pos > 0 {
+                    ch.get(pos - 1).copied()
+                } else {
+                    None
+                }
             });
             Ok(wrap_node_opt(arena, prev, ctx))
         },
@@ -1523,7 +1597,9 @@ fn bind_node_proto(proto: &JsObject, arena: Rc<RefCell<DomArena>>, ctx: &mut Con
         "appendChild",
         arena.clone(),
         |this, args, arena, _| {
-            let Some(pid) = get_node_id(this) else { return Ok(JsValue::null()); };
+            let Some(pid) = get_node_id(this) else {
+                return Ok(JsValue::null());
+            };
             let child_val = args.first().cloned().unwrap_or_else(JsValue::null);
             if let Some(cid) = get_node_id(&child_val) {
                 arena.borrow_mut().insert_before(pid, cid, None);
@@ -1537,7 +1613,9 @@ fn bind_node_proto(proto: &JsObject, arena: Rc<RefCell<DomArena>>, ctx: &mut Con
         "insertBefore",
         arena.clone(),
         |this, args, arena, _| {
-            let Some(pid) = get_node_id(this) else { return Ok(JsValue::null()); };
+            let Some(pid) = get_node_id(this) else {
+                return Ok(JsValue::null());
+            };
             let child_val = args.first().cloned().unwrap_or_else(JsValue::null);
             let ref_id = args.get(1).and_then(get_node_id);
             if let Some(cid) = get_node_id(&child_val) {
@@ -1552,7 +1630,9 @@ fn bind_node_proto(proto: &JsObject, arena: Rc<RefCell<DomArena>>, ctx: &mut Con
         "removeChild",
         arena.clone(),
         |this, args, arena, _| {
-            let Some(pid) = get_node_id(this) else { return Ok(JsValue::null()); };
+            let Some(pid) = get_node_id(this) else {
+                return Ok(JsValue::null());
+            };
             let child_val = args.first().cloned().unwrap_or_else(JsValue::null);
             if let Some(cid) = get_node_id(&child_val) {
                 arena.borrow_mut().remove_child(pid, cid);
@@ -1566,7 +1646,9 @@ fn bind_node_proto(proto: &JsObject, arena: Rc<RefCell<DomArena>>, ctx: &mut Con
         "replaceChild",
         arena.clone(),
         |this, args, arena, _| {
-            let Some(pid) = get_node_id(this) else { return Ok(JsValue::null()); };
+            let Some(pid) = get_node_id(this) else {
+                return Ok(JsValue::null());
+            };
             let new_val = args.first().cloned().unwrap_or_else(JsValue::null);
             let old_val = args.get(1).cloned().unwrap_or_else(JsValue::null);
             if let (Some(nid), Some(oid)) = (get_node_id(&new_val), get_node_id(&old_val)) {
@@ -1583,7 +1665,9 @@ fn bind_node_proto(proto: &JsObject, arena: Rc<RefCell<DomArena>>, ctx: &mut Con
         "cloneNode",
         arena.clone(),
         |this, args, arena, ctx| {
-            let Some(id) = get_node_id(this) else { return Ok(JsValue::null()); };
+            let Some(id) = get_node_id(this) else {
+                return Ok(JsValue::null());
+            };
             let deep = args.first().is_some_and(|v| v.to_boolean());
             let new_id = arena.borrow_mut().clone_node_subtree(id, deep);
             Ok(wrap_node(arena, new_id, ctx))
@@ -1595,7 +1679,9 @@ fn bind_node_proto(proto: &JsObject, arena: Rc<RefCell<DomArena>>, ctx: &mut Con
         "contains",
         arena.clone(),
         |this, args, arena, _| {
-            let Some(pid) = get_node_id(this) else { return Ok(JsValue::from(false)); };
+            let Some(pid) = get_node_id(this) else {
+                return Ok(JsValue::from(false));
+            };
             let Some(cid) = args.first().and_then(get_node_id) else {
                 return Ok(JsValue::from(false));
             };
@@ -1608,7 +1694,8 @@ fn bind_node_proto(proto: &JsObject, arena: Rc<RefCell<DomArena>>, ctx: &mut Con
         "hasChildNodes",
         arena.clone(),
         |this, _, arena, _| {
-            let has = get_node_id(this).is_some_and(|id| !arena.borrow().nodes[id].children.is_empty());
+            let has =
+                get_node_id(this).is_some_and(|id| !arena.borrow().nodes[id].children.is_empty());
             Ok(JsValue::from(has))
         },
         ctx,
@@ -1618,13 +1705,17 @@ fn bind_node_proto(proto: &JsObject, arena: Rc<RefCell<DomArena>>, ctx: &mut Con
         "append",
         arena.clone(),
         |this, args, arena, ctx| {
-            let Some(pid) = get_node_id(this) else { return Ok(JsValue::undefined()); };
+            let Some(pid) = get_node_id(this) else {
+                return Ok(JsValue::undefined());
+            };
             for a in args {
                 if let Some(cid) = get_node_id(a) {
                     arena.borrow_mut().insert_before(pid, cid, None);
                 } else {
                     let s = a.to_string(ctx)?.to_std_string_escaped();
-                    let tid = arena.borrow_mut().create_node(LiveNodeKind::Text, "#text", None, s);
+                    let tid = arena
+                        .borrow_mut()
+                        .create_node(LiveNodeKind::Text, "#text", None, s);
                     arena.borrow_mut().insert_before(pid, tid, None);
                 }
             }
@@ -1637,14 +1728,18 @@ fn bind_node_proto(proto: &JsObject, arena: Rc<RefCell<DomArena>>, ctx: &mut Con
         "prepend",
         arena.clone(),
         |this, args, arena, ctx| {
-            let Some(pid) = get_node_id(this) else { return Ok(JsValue::undefined()); };
+            let Some(pid) = get_node_id(this) else {
+                return Ok(JsValue::undefined());
+            };
             let first = arena.borrow().nodes[pid].children.first().copied();
             for a in args {
                 if let Some(cid) = get_node_id(a) {
                     arena.borrow_mut().insert_before(pid, cid, first);
                 } else {
                     let s = a.to_string(ctx)?.to_std_string_escaped();
-                    let tid = arena.borrow_mut().create_node(LiveNodeKind::Text, "#text", None, s);
+                    let tid = arena
+                        .borrow_mut()
+                        .create_node(LiveNodeKind::Text, "#text", None, s);
                     arena.borrow_mut().insert_before(pid, tid, first);
                 }
             }
@@ -1669,7 +1764,9 @@ fn bind_node_proto(proto: &JsObject, arena: Rc<RefCell<DomArena>>, ctx: &mut Con
         "after",
         arena.clone(),
         |this, args, arena, ctx| {
-            let Some(id) = get_node_id(this) else { return Ok(JsValue::undefined()); };
+            let Some(id) = get_node_id(this) else {
+                return Ok(JsValue::undefined());
+            };
             let (parent_opt, next_sib) = {
                 let a = arena.borrow();
                 if let Some(pid) = a.nodes[id].parent {
@@ -1686,7 +1783,10 @@ fn bind_node_proto(proto: &JsObject, arena: Rc<RefCell<DomArena>>, ctx: &mut Con
                         arena.borrow_mut().insert_before(pid, cid, next_sib);
                     } else {
                         let s = a_val.to_string(ctx)?.to_std_string_escaped();
-                        let tid = arena.borrow_mut().create_node(LiveNodeKind::Text, "#text", None, s);
+                        let tid =
+                            arena
+                                .borrow_mut()
+                                .create_node(LiveNodeKind::Text, "#text", None, s);
                         arena.borrow_mut().insert_before(pid, tid, next_sib);
                     }
                 }
@@ -1700,7 +1800,9 @@ fn bind_node_proto(proto: &JsObject, arena: Rc<RefCell<DomArena>>, ctx: &mut Con
         "before",
         arena.clone(),
         |this, args, arena, ctx| {
-            let Some(id) = get_node_id(this) else { return Ok(JsValue::undefined()); };
+            let Some(id) = get_node_id(this) else {
+                return Ok(JsValue::undefined());
+            };
             let parent_opt = arena.borrow().nodes[id].parent;
             if let Some(pid) = parent_opt {
                 for a_val in args {
@@ -1708,7 +1810,10 @@ fn bind_node_proto(proto: &JsObject, arena: Rc<RefCell<DomArena>>, ctx: &mut Con
                         arena.borrow_mut().insert_before(pid, cid, Some(id));
                     } else {
                         let s = a_val.to_string(ctx)?.to_std_string_escaped();
-                        let tid = arena.borrow_mut().create_node(LiveNodeKind::Text, "#text", None, s);
+                        let tid =
+                            arena
+                                .borrow_mut()
+                                .create_node(LiveNodeKind::Text, "#text", None, s);
                         arena.borrow_mut().insert_before(pid, tid, Some(id));
                     }
                 }
@@ -1722,7 +1827,9 @@ fn bind_node_proto(proto: &JsObject, arena: Rc<RefCell<DomArena>>, ctx: &mut Con
         "replaceWith",
         arena,
         |this, args, arena, ctx| {
-            let Some(id) = get_node_id(this) else { return Ok(JsValue::undefined()); };
+            let Some(id) = get_node_id(this) else {
+                return Ok(JsValue::undefined());
+            };
             let parent_opt = arena.borrow().nodes[id].parent;
             if let Some(pid) = parent_opt {
                 for a_val in args {
@@ -1730,7 +1837,10 @@ fn bind_node_proto(proto: &JsObject, arena: Rc<RefCell<DomArena>>, ctx: &mut Con
                         arena.borrow_mut().insert_before(pid, cid, Some(id));
                     } else {
                         let s = a_val.to_string(ctx)?.to_std_string_escaped();
-                        let tid = arena.borrow_mut().create_node(LiveNodeKind::Text, "#text", None, s);
+                        let tid =
+                            arena
+                                .borrow_mut()
+                                .create_node(LiveNodeKind::Text, "#text", None, s);
                         arena.borrow_mut().insert_before(pid, tid, Some(id));
                     }
                 }
@@ -1748,7 +1858,10 @@ fn bind_class_list_proto(proto: &JsObject, arena: Rc<RefCell<DomArena>>, ctx: &m
         "add",
         arena.clone(),
         |this, args, arena, ctx| {
-            let Some(id) = this.as_object().and_then(|o| o.downcast_ref::<ClassListData>().map(|d| d.id)) else {
+            let Some(id) = this
+                .as_object()
+                .and_then(|o| o.downcast_ref::<ClassListData>().map(|d| d.id))
+            else {
                 return Ok(JsValue::undefined());
             };
             let cur = arena.borrow().get_attr(id, "class").unwrap_or_default();
@@ -1769,7 +1882,10 @@ fn bind_class_list_proto(proto: &JsObject, arena: Rc<RefCell<DomArena>>, ctx: &m
         "remove",
         arena.clone(),
         |this, args, arena, ctx| {
-            let Some(id) = this.as_object().and_then(|o| o.downcast_ref::<ClassListData>().map(|d| d.id)) else {
+            let Some(id) = this
+                .as_object()
+                .and_then(|o| o.downcast_ref::<ClassListData>().map(|d| d.id))
+            else {
                 return Ok(JsValue::undefined());
             };
             let cur = arena.borrow().get_attr(id, "class").unwrap_or_default();
@@ -1788,7 +1904,10 @@ fn bind_class_list_proto(proto: &JsObject, arena: Rc<RefCell<DomArena>>, ctx: &m
         "contains",
         arena.clone(),
         |this, args, arena, ctx| {
-            let Some(id) = this.as_object().and_then(|o| o.downcast_ref::<ClassListData>().map(|d| d.id)) else {
+            let Some(id) = this
+                .as_object()
+                .and_then(|o| o.downcast_ref::<ClassListData>().map(|d| d.id))
+            else {
                 return Ok(JsValue::from(false));
             };
             let c = args
@@ -1807,7 +1926,10 @@ fn bind_class_list_proto(proto: &JsObject, arena: Rc<RefCell<DomArena>>, ctx: &m
         "toggle",
         arena,
         |this, args, arena, ctx| {
-            let Some(id) = this.as_object().and_then(|o| o.downcast_ref::<ClassListData>().map(|d| d.id)) else {
+            let Some(id) = this
+                .as_object()
+                .and_then(|o| o.downcast_ref::<ClassListData>().map(|d| d.id))
+            else {
                 return Ok(JsValue::from(false));
             };
             let c = args
@@ -1819,13 +1941,21 @@ fn bind_class_list_proto(proto: &JsObject, arena: Rc<RefCell<DomArena>>, ctx: &m
             if c.is_empty() {
                 return Ok(JsValue::from(false));
             }
-            let force = args.get(1).and_then(|v| if v.is_undefined() { None } else { Some(v.to_boolean()) });
+            let force = args.get(1).and_then(|v| {
+                if v.is_undefined() {
+                    None
+                } else {
+                    Some(v.to_boolean())
+                }
+            });
             let cur = arena.borrow().get_attr(id, "class").unwrap_or_default();
             let mut classes: Vec<String> = cur.split_whitespace().map(|s| s.to_owned()).collect();
             let exists = classes.iter().any(|x| x == &c);
             let now_present = match force {
                 Some(true) => {
-                    if !exists { classes.push(c); }
+                    if !exists {
+                        classes.push(c);
+                    }
                     true
                 }
                 Some(false) => {
@@ -1871,11 +2001,26 @@ fn bind_style_proto(proto: &JsObject, arena: Rc<RefCell<DomArena>>, ctx: &mut Co
         "setProperty",
         arena.clone(),
         |this, args, arena, ctx| {
-            let Some(id) = this.as_object().and_then(|o| o.downcast_ref::<StyleData>().map(|d| d.id)) else {
+            let Some(id) = this
+                .as_object()
+                .and_then(|o| o.downcast_ref::<StyleData>().map(|d| d.id))
+            else {
                 return Ok(JsValue::undefined());
             };
-            let prop = camel_to_kebab(&args.first().map(|v| v.to_string(ctx)).transpose()?.map(|s| s.to_std_string_escaped()).unwrap_or_default());
-            let val = args.get(1).map(|v| v.to_string(ctx)).transpose()?.map(|s| s.to_std_string_escaped()).unwrap_or_default();
+            let prop = camel_to_kebab(
+                &args
+                    .first()
+                    .map(|v| v.to_string(ctx))
+                    .transpose()?
+                    .map(|s| s.to_std_string_escaped())
+                    .unwrap_or_default(),
+            );
+            let val = args
+                .get(1)
+                .map(|v| v.to_string(ctx))
+                .transpose()?
+                .map(|s| s.to_std_string_escaped())
+                .unwrap_or_default();
             if prop.is_empty() {
                 return Ok(JsValue::undefined());
             }
@@ -1885,14 +2030,21 @@ fn bind_style_proto(proto: &JsObject, arena: Rc<RefCell<DomArena>>, ctx: &mut Co
                 .filter_map(|decl| {
                     let (k, v) = decl.split_once(':')?;
                     let kt = k.trim();
-                    if kt.is_empty() { None } else { Some((kt.to_owned(), v.trim().to_owned())) }
+                    if kt.is_empty() {
+                        None
+                    } else {
+                        Some((kt.to_owned(), v.trim().to_owned()))
+                    }
                 })
                 .collect();
             pairs.retain(|(k, _)| !k.eq_ignore_ascii_case(&prop));
             if !val.is_empty() {
                 pairs.push((prop, val));
             }
-            let joined: String = pairs.into_iter().map(|(k, v)| format!("{}:{};", k, v)).collect();
+            let joined: String = pairs
+                .into_iter()
+                .map(|(k, v)| format!("{}:{};", k, v))
+                .collect();
             arena.borrow_mut().set_attr(id, "style", &joined);
             Ok(JsValue::undefined())
         },
@@ -1903,10 +2055,20 @@ fn bind_style_proto(proto: &JsObject, arena: Rc<RefCell<DomArena>>, ctx: &mut Co
         "getPropertyValue",
         arena.clone(),
         |this, args, arena, ctx| {
-            let Some(id) = this.as_object().and_then(|o| o.downcast_ref::<StyleData>().map(|d| d.id)) else {
+            let Some(id) = this
+                .as_object()
+                .and_then(|o| o.downcast_ref::<StyleData>().map(|d| d.id))
+            else {
                 return Ok(JsValue::from(js_string!("")));
             };
-            let prop = camel_to_kebab(&args.first().map(|v| v.to_string(ctx)).transpose()?.map(|s| s.to_std_string_escaped()).unwrap_or_default());
+            let prop = camel_to_kebab(
+                &args
+                    .first()
+                    .map(|v| v.to_string(ctx))
+                    .transpose()?
+                    .map(|s| s.to_std_string_escaped())
+                    .unwrap_or_default(),
+            );
             let cur = arena.borrow().get_attr(id, "style").unwrap_or_default();
             for decl in cur.split(';') {
                 if let Some((k, v)) = decl.split_once(':') {
@@ -1924,10 +2086,20 @@ fn bind_style_proto(proto: &JsObject, arena: Rc<RefCell<DomArena>>, ctx: &mut Co
         "removeProperty",
         arena.clone(),
         |this, args, arena, ctx| {
-            let Some(id) = this.as_object().and_then(|o| o.downcast_ref::<StyleData>().map(|d| d.id)) else {
+            let Some(id) = this
+                .as_object()
+                .and_then(|o| o.downcast_ref::<StyleData>().map(|d| d.id))
+            else {
                 return Ok(JsValue::from(js_string!("")));
             };
-            let prop = camel_to_kebab(&args.first().map(|v| v.to_string(ctx)).transpose()?.map(|s| s.to_std_string_escaped()).unwrap_or_default());
+            let prop = camel_to_kebab(
+                &args
+                    .first()
+                    .map(|v| v.to_string(ctx))
+                    .transpose()?
+                    .map(|s| s.to_std_string_escaped())
+                    .unwrap_or_default(),
+            );
             let cur = arena.borrow().get_attr(id, "style").unwrap_or_default();
             let mut removed = String::new();
             let mut kept = Vec::new();
@@ -1950,17 +2122,26 @@ fn bind_style_proto(proto: &JsObject, arena: Rc<RefCell<DomArena>>, ctx: &mut Co
         "cssText",
         arena,
         |this, arena, _| {
-            let id = this.as_object().and_then(|o| o.downcast_ref::<StyleData>().map(|d| d.id));
-            let s = id.and_then(|i| arena.borrow().get_attr(i, "style")).unwrap_or_default();
+            let id = this
+                .as_object()
+                .and_then(|o| o.downcast_ref::<StyleData>().map(|d| d.id));
+            let s = id
+                .and_then(|i| arena.borrow().get_attr(i, "style"))
+                .unwrap_or_default();
             Ok(JsValue::from(js_string!(s)))
         },
-        Some(|this: &JsValue, val: &JsValue, arena: &Rc<RefCell<DomArena>>, ctx: &mut Context| {
-            if let Some(id) = this.as_object().and_then(|o| o.downcast_ref::<StyleData>().map(|d| d.id)) {
-                let s = val.to_string(ctx)?.to_std_string_escaped();
-                arena.borrow_mut().set_attr(id, "style", &s);
-            }
-            Ok(())
-        }),
+        Some(
+            |this: &JsValue, val: &JsValue, arena: &Rc<RefCell<DomArena>>, ctx: &mut Context| {
+                if let Some(id) = this
+                    .as_object()
+                    .and_then(|o| o.downcast_ref::<StyleData>().map(|d| d.id))
+                {
+                    let s = val.to_string(ctx)?.to_std_string_escaped();
+                    arena.borrow_mut().set_attr(id, "style", &s);
+                }
+                Ok(())
+            },
+        ),
         ctx,
     );
 }
@@ -1997,8 +2178,7 @@ fn bind_element_proto(proto: &JsObject, arena: Rc<RefCell<DomArena>>, ctx: &mut 
         "namespaceURI",
         arena.clone(),
         |this, arena, _| {
-            let s = get_node_id(this)
-                .and_then(|id| arena.borrow().nodes[id].namespace_uri.clone());
+            let s = get_node_id(this).and_then(|id| arena.borrow().nodes[id].namespace_uri.clone());
             Ok(match s {
                 Some(ns) => JsValue::from(js_string!(ns)),
                 None => JsValue::null(),
@@ -2012,16 +2192,20 @@ fn bind_element_proto(proto: &JsObject, arena: Rc<RefCell<DomArena>>, ctx: &mut 
         "id",
         arena.clone(),
         |this, arena, _| {
-            let s = get_node_id(this).and_then(|id| arena.borrow().get_attr(id, "id")).unwrap_or_default();
+            let s = get_node_id(this)
+                .and_then(|id| arena.borrow().get_attr(id, "id"))
+                .unwrap_or_default();
             Ok(JsValue::from(js_string!(s)))
         },
-        Some(|this: &JsValue, val: &JsValue, arena: &Rc<RefCell<DomArena>>, ctx: &mut Context| {
-            if let Some(id) = get_node_id(this) {
-                let s = val.to_string(ctx)?.to_std_string_escaped();
-                arena.borrow_mut().set_attr(id, "id", &s);
-            }
-            Ok(())
-        }),
+        Some(
+            |this: &JsValue, val: &JsValue, arena: &Rc<RefCell<DomArena>>, ctx: &mut Context| {
+                if let Some(id) = get_node_id(this) {
+                    let s = val.to_string(ctx)?.to_std_string_escaped();
+                    arena.borrow_mut().set_attr(id, "id", &s);
+                }
+                Ok(())
+            },
+        ),
         ctx,
     );
     def_getter_setter(
@@ -2029,16 +2213,20 @@ fn bind_element_proto(proto: &JsObject, arena: Rc<RefCell<DomArena>>, ctx: &mut 
         "className",
         arena.clone(),
         |this, arena, _| {
-            let s = get_node_id(this).and_then(|id| arena.borrow().get_attr(id, "class")).unwrap_or_default();
+            let s = get_node_id(this)
+                .and_then(|id| arena.borrow().get_attr(id, "class"))
+                .unwrap_or_default();
             Ok(JsValue::from(js_string!(s)))
         },
-        Some(|this: &JsValue, val: &JsValue, arena: &Rc<RefCell<DomArena>>, ctx: &mut Context| {
-            if let Some(id) = get_node_id(this) {
-                let s = val.to_string(ctx)?.to_std_string_escaped();
-                arena.borrow_mut().set_attr(id, "class", &s);
-            }
-            Ok(())
-        }),
+        Some(
+            |this: &JsValue, val: &JsValue, arena: &Rc<RefCell<DomArena>>, ctx: &mut Context| {
+                if let Some(id) = get_node_id(this) {
+                    let s = val.to_string(ctx)?.to_std_string_escaped();
+                    arena.borrow_mut().set_attr(id, "class", &s);
+                }
+                Ok(())
+            },
+        ),
         ctx,
     );
     def_getter_setter(
@@ -2046,8 +2234,16 @@ fn bind_element_proto(proto: &JsObject, arena: Rc<RefCell<DomArena>>, ctx: &mut 
         "classList",
         arena.clone(),
         |this, arena, _| {
-            let Some(id) = get_node_id(this) else { return Ok(JsValue::undefined()); };
-            let proto = arena.borrow().prototypes.as_ref().unwrap().class_list.clone();
+            let Some(id) = get_node_id(this) else {
+                return Ok(JsValue::undefined());
+            };
+            let proto = arena
+                .borrow()
+                .prototypes
+                .as_ref()
+                .unwrap()
+                .class_list
+                .clone();
             let obj: JsObject = JsObject::from_proto_and_data(proto, ClassListData { id }).upcast();
             Ok(obj.into())
         },
@@ -2059,25 +2255,32 @@ fn bind_element_proto(proto: &JsObject, arena: Rc<RefCell<DomArena>>, ctx: &mut 
         "style",
         arena.clone(),
         |this, arena, ctx| {
-            let Some(id) = get_node_id(this) else { return Ok(JsValue::undefined()); };
+            let Some(id) = get_node_id(this) else {
+                return Ok(JsValue::undefined());
+            };
             let proto = arena.borrow().prototypes.as_ref().unwrap().style.clone();
-            let raw_style: JsObject = JsObject::from_proto_and_data(proto, StyleData { id }).upcast();
+            let raw_style: JsObject =
+                JsObject::from_proto_and_data(proto, StyleData { id }).upcast();
             if let Ok(wrap_fn) = ctx.global_object().get(js_string!("__aeroWrapStyle"), ctx) {
                 if let Some(f) = wrap_fn.as_callable() {
-                    if let Ok(proxied) = f.call(&JsValue::undefined(), &[raw_style.clone().into()], ctx) {
+                    if let Ok(proxied) =
+                        f.call(&JsValue::undefined(), &[raw_style.clone().into()], ctx)
+                    {
                         return Ok(proxied);
                     }
                 }
             }
             Ok(raw_style.into())
         },
-        Some(|this: &JsValue, val: &JsValue, arena: &Rc<RefCell<DomArena>>, ctx: &mut Context| {
-            if let Some(id) = get_node_id(this) {
-                let s = val.to_string(ctx)?.to_std_string_escaped();
-                arena.borrow_mut().set_attr(id, "style", &s);
-            }
-            Ok(())
-        }),
+        Some(
+            |this: &JsValue, val: &JsValue, arena: &Rc<RefCell<DomArena>>, ctx: &mut Context| {
+                if let Some(id) = get_node_id(this) {
+                    let s = val.to_string(ctx)?.to_std_string_escaped();
+                    arena.borrow_mut().set_attr(id, "style", &s);
+                }
+                Ok(())
+            },
+        ),
         ctx,
     );
     def_getter_setter(
@@ -2085,9 +2288,14 @@ fn bind_element_proto(proto: &JsObject, arena: Rc<RefCell<DomArena>>, ctx: &mut 
         "dataset",
         arena.clone(),
         |this, _, ctx| {
-            if let Ok(wrap_fn) = ctx.global_object().get(js_string!("__aeroWrapDataset"), ctx) {
+            if let Ok(wrap_fn) = ctx
+                .global_object()
+                .get(js_string!("__aeroWrapDataset"), ctx)
+            {
                 if let Some(f) = wrap_fn.as_callable() {
-                    if let Ok(proxied) = f.call(&JsValue::undefined(), std::slice::from_ref(this), ctx) {
+                    if let Ok(proxied) =
+                        f.call(&JsValue::undefined(), std::slice::from_ref(this), ctx)
+                    {
                         return Ok(proxied);
                     }
                 }
@@ -2146,7 +2354,10 @@ fn bind_element_proto(proto: &JsObject, arena: Rc<RefCell<DomArena>>, ctx: &mut 
                 let pid = a.nodes[id].parent?;
                 let ch = &a.nodes[pid].children;
                 let pos = ch.iter().position(|&c| c == id)?;
-                ch[pos + 1..].iter().copied().find(|&c| a.nodes[c].kind == LiveNodeKind::Element)
+                ch[pos + 1..]
+                    .iter()
+                    .copied()
+                    .find(|&c| a.nodes[c].kind == LiveNodeKind::Element)
             });
             Ok(wrap_node_opt(arena, nxt, ctx))
         },
@@ -2158,20 +2369,24 @@ fn bind_element_proto(proto: &JsObject, arena: Rc<RefCell<DomArena>>, ctx: &mut 
         "innerHTML",
         arena.clone(),
         |this, arena, _| {
-            let s = get_node_id(this).map(|id| arena.borrow().export_node_inner_html(id)).unwrap_or_default();
+            let s = get_node_id(this)
+                .map(|id| arena.borrow().export_node_inner_html(id))
+                .unwrap_or_default();
             Ok(JsValue::from(js_string!(s)))
         },
-        Some(|this: &JsValue, val: &JsValue, arena: &Rc<RefCell<DomArena>>, ctx: &mut Context| {
-            if let Some(id) = get_node_id(this) {
-                let s = if val.is_null() || val.is_undefined() {
-                    String::new()
-                } else {
-                    val.to_string(ctx)?.to_std_string_escaped()
-                };
-                arena.borrow_mut().set_inner_html(id, &s);
-            }
-            Ok(())
-        }),
+        Some(
+            |this: &JsValue, val: &JsValue, arena: &Rc<RefCell<DomArena>>, ctx: &mut Context| {
+                if let Some(id) = get_node_id(this) {
+                    let s = if val.is_null() || val.is_undefined() {
+                        String::new()
+                    } else {
+                        val.to_string(ctx)?.to_std_string_escaped()
+                    };
+                    arena.borrow_mut().set_inner_html(id, &s);
+                }
+                Ok(())
+            },
+        ),
         ctx,
     );
     def_getter_setter(
@@ -2179,7 +2394,9 @@ fn bind_element_proto(proto: &JsObject, arena: Rc<RefCell<DomArena>>, ctx: &mut 
         "outerHTML",
         arena.clone(),
         |this, arena, _| {
-            let s = get_node_id(this).map(|id| arena.borrow().export_node_tree(id).outer_html()).unwrap_or_default();
+            let s = get_node_id(this)
+                .map(|id| arena.borrow().export_node_tree(id).outer_html())
+                .unwrap_or_default();
             Ok(JsValue::from(js_string!(s)))
         },
         Some(no_setter),
@@ -2207,7 +2424,24 @@ fn bind_element_proto(proto: &JsObject, arena: Rc<RefCell<DomArena>>, ctx: &mut 
     );
 
     // Common reflected element attributes & properties
-    for attr in ["src", "href", "type", "value", "rel", "alt", "title", "name", "placeholder", "media", "as", "crossOrigin", "integrity", "lang", "dir", "role"] {
+    for attr in [
+        "src",
+        "href",
+        "type",
+        "value",
+        "rel",
+        "alt",
+        "title",
+        "name",
+        "placeholder",
+        "media",
+        "as",
+        "crossOrigin",
+        "integrity",
+        "lang",
+        "dir",
+        "role",
+    ] {
         let attr_name = attr.to_owned();
         let attr_set = attr_name.clone();
         def_getter_setter(
@@ -2215,16 +2449,23 @@ fn bind_element_proto(proto: &JsObject, arena: Rc<RefCell<DomArena>>, ctx: &mut 
             attr,
             arena.clone(),
             move |this, arena, _| {
-                let s = get_node_id(this).and_then(|id| arena.borrow().get_attr(id, &attr_name)).unwrap_or_default();
+                let s = get_node_id(this)
+                    .and_then(|id| arena.borrow().get_attr(id, &attr_name))
+                    .unwrap_or_default();
                 Ok(JsValue::from(js_string!(s)))
             },
-            Some(move |this: &JsValue, val: &JsValue, arena: &Rc<RefCell<DomArena>>, ctx: &mut Context| {
-                if let Some(id) = get_node_id(this) {
-                    let s = val.to_string(ctx)?.to_std_string_escaped();
-                    arena.borrow_mut().set_attr(id, &attr_set, &s);
-                }
-                Ok(())
-            }),
+            Some(
+                move |this: &JsValue,
+                      val: &JsValue,
+                      arena: &Rc<RefCell<DomArena>>,
+                      ctx: &mut Context| {
+                    if let Some(id) = get_node_id(this) {
+                        let s = val.to_string(ctx)?.to_std_string_escaped();
+                        arena.borrow_mut().set_attr(id, &attr_set, &s);
+                    }
+                    Ok(())
+                },
+            ),
             ctx,
         );
     }
@@ -2265,8 +2506,15 @@ fn bind_element_proto(proto: &JsObject, arena: Rc<RefCell<DomArena>>, ctx: &mut 
         "getAttribute",
         arena.clone(),
         |this, args, arena, ctx| {
-            let Some(id) = get_node_id(this) else { return Ok(JsValue::null()); };
-            let name = args.first().map(|v| v.to_string(ctx)).transpose()?.map(|s| s.to_std_string_escaped()).unwrap_or_default();
+            let Some(id) = get_node_id(this) else {
+                return Ok(JsValue::null());
+            };
+            let name = args
+                .first()
+                .map(|v| v.to_string(ctx))
+                .transpose()?
+                .map(|s| s.to_std_string_escaped())
+                .unwrap_or_default();
             Ok(match arena.borrow().get_attr(id, &name) {
                 Some(v) => JsValue::from(js_string!(v)),
                 None => JsValue::null(),
@@ -2279,9 +2527,21 @@ fn bind_element_proto(proto: &JsObject, arena: Rc<RefCell<DomArena>>, ctx: &mut 
         "setAttribute",
         arena.clone(),
         |this, args, arena, ctx| {
-            let Some(id) = get_node_id(this) else { return Ok(JsValue::undefined()); };
-            let name = args.first().map(|v| v.to_string(ctx)).transpose()?.map(|s| s.to_std_string_escaped()).unwrap_or_default();
-            let val = args.get(1).map(|v| v.to_string(ctx)).transpose()?.map(|s| s.to_std_string_escaped()).unwrap_or_default();
+            let Some(id) = get_node_id(this) else {
+                return Ok(JsValue::undefined());
+            };
+            let name = args
+                .first()
+                .map(|v| v.to_string(ctx))
+                .transpose()?
+                .map(|s| s.to_std_string_escaped())
+                .unwrap_or_default();
+            let val = args
+                .get(1)
+                .map(|v| v.to_string(ctx))
+                .transpose()?
+                .map(|s| s.to_std_string_escaped())
+                .unwrap_or_default();
             if !name.is_empty() {
                 arena.borrow_mut().set_attr(id, &name, &val);
             }
@@ -2294,9 +2554,21 @@ fn bind_element_proto(proto: &JsObject, arena: Rc<RefCell<DomArena>>, ctx: &mut 
         "setAttributeNS",
         arena.clone(),
         |this, args, arena, ctx| {
-            let Some(id) = get_node_id(this) else { return Ok(JsValue::undefined()); };
-            let name = args.get(1).map(|v| v.to_string(ctx)).transpose()?.map(|s| s.to_std_string_escaped()).unwrap_or_default();
-            let val = args.get(2).map(|v| v.to_string(ctx)).transpose()?.map(|s| s.to_std_string_escaped()).unwrap_or_default();
+            let Some(id) = get_node_id(this) else {
+                return Ok(JsValue::undefined());
+            };
+            let name = args
+                .get(1)
+                .map(|v| v.to_string(ctx))
+                .transpose()?
+                .map(|s| s.to_std_string_escaped())
+                .unwrap_or_default();
+            let val = args
+                .get(2)
+                .map(|v| v.to_string(ctx))
+                .transpose()?
+                .map(|s| s.to_std_string_escaped())
+                .unwrap_or_default();
             if !name.is_empty() {
                 arena.borrow_mut().set_attr(id, &name, &val);
             }
@@ -2309,8 +2581,15 @@ fn bind_element_proto(proto: &JsObject, arena: Rc<RefCell<DomArena>>, ctx: &mut 
         "removeAttribute",
         arena.clone(),
         |this, args, arena, ctx| {
-            let Some(id) = get_node_id(this) else { return Ok(JsValue::undefined()); };
-            let name = args.first().map(|v| v.to_string(ctx)).transpose()?.map(|s| s.to_std_string_escaped()).unwrap_or_default();
+            let Some(id) = get_node_id(this) else {
+                return Ok(JsValue::undefined());
+            };
+            let name = args
+                .first()
+                .map(|v| v.to_string(ctx))
+                .transpose()?
+                .map(|s| s.to_std_string_escaped())
+                .unwrap_or_default();
             arena.borrow_mut().remove_attr(id, &name);
             Ok(JsValue::undefined())
         },
@@ -2321,8 +2600,15 @@ fn bind_element_proto(proto: &JsObject, arena: Rc<RefCell<DomArena>>, ctx: &mut 
         "hasAttribute",
         arena.clone(),
         |this, args, arena, ctx| {
-            let Some(id) = get_node_id(this) else { return Ok(JsValue::from(false)); };
-            let name = args.first().map(|v| v.to_string(ctx)).transpose()?.map(|s| s.to_std_string_escaped()).unwrap_or_default();
+            let Some(id) = get_node_id(this) else {
+                return Ok(JsValue::from(false));
+            };
+            let name = args
+                .first()
+                .map(|v| v.to_string(ctx))
+                .transpose()?
+                .map(|s| s.to_std_string_escaped())
+                .unwrap_or_default();
             Ok(JsValue::from(arena.borrow().get_attr(id, &name).is_some()))
         },
         ctx,
@@ -2350,13 +2636,31 @@ fn bind_element_proto(proto: &JsObject, arena: Rc<RefCell<DomArena>>, ctx: &mut 
         "insertAdjacentHTML",
         arena.clone(),
         |this, args, arena, ctx| {
-            let Some(id) = get_node_id(this) else { return Ok(JsValue::undefined()); };
-            let pos = args.first().map(|v| v.to_string(ctx)).transpose()?.map(|s| s.to_std_string_escaped()).unwrap_or_default().to_ascii_lowercase();
-            let html = args.get(1).map(|v| v.to_string(ctx)).transpose()?.map(|s| s.to_std_string_escaped()).unwrap_or_default();
+            let Some(id) = get_node_id(this) else {
+                return Ok(JsValue::undefined());
+            };
+            let pos = args
+                .first()
+                .map(|v| v.to_string(ctx))
+                .transpose()?
+                .map(|s| s.to_std_string_escaped())
+                .unwrap_or_default()
+                .to_ascii_lowercase();
+            let html = args
+                .get(1)
+                .map(|v| v.to_string(ctx))
+                .transpose()?
+                .map(|s| s.to_std_string_escaped())
+                .unwrap_or_default();
             let parsed = HtmlParser::parse(&html);
             let mut a = arena.borrow_mut();
             let kids = DomArena::extract_fragment_children(&parsed);
-            let temp_frag = a.create_node(LiveNodeKind::DocumentFragment, "#document-fragment", None, String::new());
+            let temp_frag = a.create_node(
+                LiveNodeKind::DocumentFragment,
+                "#document-fragment",
+                None,
+                String::new(),
+            );
             for ch in kids {
                 let cid = a.import_subtree(ch, Some(temp_frag));
                 a.nodes[temp_frag].children.push(cid);
@@ -2374,7 +2678,11 @@ fn bind_element_proto(proto: &JsObject, arena: Rc<RefCell<DomArena>>, ctx: &mut 
                 }
                 "afterend" => {
                     if let Some(pid) = a.nodes[id].parent {
-                        let next_sib = a.nodes[pid].children.iter().position(|&c| c == id).and_then(|p| a.nodes[pid].children.get(p + 1).copied());
+                        let next_sib = a.nodes[pid]
+                            .children
+                            .iter()
+                            .position(|&c| c == id)
+                            .and_then(|p| a.nodes[pid].children.get(p + 1).copied());
                         a.insert_before(pid, temp_frag, next_sib);
                     }
                 }
@@ -2390,9 +2698,20 @@ fn bind_element_proto(proto: &JsObject, arena: Rc<RefCell<DomArena>>, ctx: &mut 
         "querySelector",
         arena.clone(),
         |this, args, arena, ctx| {
-            let Some(id) = get_node_id(this) else { return Ok(JsValue::null()); };
-            let sel = args.first().map(|v| v.to_string(ctx)).transpose()?.map(|s| s.to_std_string_escaped()).unwrap_or_default();
-            let found = arena.borrow().query_selector_all(id, &sel, true).first().copied();
+            let Some(id) = get_node_id(this) else {
+                return Ok(JsValue::null());
+            };
+            let sel = args
+                .first()
+                .map(|v| v.to_string(ctx))
+                .transpose()?
+                .map(|s| s.to_std_string_escaped())
+                .unwrap_or_default();
+            let found = arena
+                .borrow()
+                .query_selector_all(id, &sel, true)
+                .first()
+                .copied();
             Ok(wrap_node_opt(arena, found, ctx))
         },
         ctx,
@@ -2402,8 +2721,15 @@ fn bind_element_proto(proto: &JsObject, arena: Rc<RefCell<DomArena>>, ctx: &mut 
         "querySelectorAll",
         arena.clone(),
         |this, args, arena, ctx| {
-            let Some(id) = get_node_id(this) else { return Ok(wrap_node_list(arena, &[], ctx)); };
-            let sel = args.first().map(|v| v.to_string(ctx)).transpose()?.map(|s| s.to_std_string_escaped()).unwrap_or_default();
+            let Some(id) = get_node_id(this) else {
+                return Ok(wrap_node_list(arena, &[], ctx));
+            };
+            let sel = args
+                .first()
+                .map(|v| v.to_string(ctx))
+                .transpose()?
+                .map(|s| s.to_std_string_escaped())
+                .unwrap_or_default();
             let found = arena.borrow().query_selector_all(id, &sel, false);
             Ok(wrap_node_list(arena, &found, ctx))
         },
@@ -2414,8 +2740,15 @@ fn bind_element_proto(proto: &JsObject, arena: Rc<RefCell<DomArena>>, ctx: &mut 
         "matches",
         arena.clone(),
         |this, args, arena, ctx| {
-            let Some(id) = get_node_id(this) else { return Ok(JsValue::from(false)); };
-            let sel = args.first().map(|v| v.to_string(ctx)).transpose()?.map(|s| s.to_std_string_escaped()).unwrap_or_default();
+            let Some(id) = get_node_id(this) else {
+                return Ok(JsValue::from(false));
+            };
+            let sel = args
+                .first()
+                .map(|v| v.to_string(ctx))
+                .transpose()?
+                .map(|s| s.to_std_string_escaped())
+                .unwrap_or_default();
             Ok(JsValue::from(arena.borrow().matches_selector_str(id, &sel)))
         },
         ctx,
@@ -2425,8 +2758,15 @@ fn bind_element_proto(proto: &JsObject, arena: Rc<RefCell<DomArena>>, ctx: &mut 
         "closest",
         arena.clone(),
         |this, args, arena, ctx| {
-            let Some(mut cur) = get_node_id(this) else { return Ok(JsValue::null()); };
-            let sel = args.first().map(|v| v.to_string(ctx)).transpose()?.map(|s| s.to_std_string_escaped()).unwrap_or_default();
+            let Some(mut cur) = get_node_id(this) else {
+                return Ok(JsValue::null());
+            };
+            let sel = args
+                .first()
+                .map(|v| v.to_string(ctx))
+                .transpose()?
+                .map(|s| s.to_std_string_escaped())
+                .unwrap_or_default();
             loop {
                 if arena.borrow().matches_selector_str(cur, &sel) {
                     return Ok(wrap_node(arena, cur, ctx));
@@ -2445,8 +2785,16 @@ fn bind_element_proto(proto: &JsObject, arena: Rc<RefCell<DomArena>>, ctx: &mut 
         "getElementsByTagName",
         arena.clone(),
         |this, args, arena, ctx| {
-            let Some(id) = get_node_id(this) else { return Ok(wrap_node_list(arena, &[], ctx)); };
-            let tag = args.first().map(|v| v.to_string(ctx)).transpose()?.map(|s| s.to_std_string_escaped()).unwrap_or_default().to_ascii_lowercase();
+            let Some(id) = get_node_id(this) else {
+                return Ok(wrap_node_list(arena, &[], ctx));
+            };
+            let tag = args
+                .first()
+                .map(|v| v.to_string(ctx))
+                .transpose()?
+                .map(|s| s.to_std_string_escaped())
+                .unwrap_or_default()
+                .to_ascii_lowercase();
             let found = arena.borrow().collect_by_tag(id, &tag);
             Ok(wrap_node_list(arena, &found, ctx))
         },
@@ -2457,8 +2805,16 @@ fn bind_element_proto(proto: &JsObject, arena: Rc<RefCell<DomArena>>, ctx: &mut 
         "getElementsByTagNameNS",
         arena.clone(),
         |this, args, arena, ctx| {
-            let Some(id) = get_node_id(this) else { return Ok(wrap_node_list(arena, &[], ctx)); };
-            let tag = args.get(1).map(|v| v.to_string(ctx)).transpose()?.map(|s| s.to_std_string_escaped()).unwrap_or_default().to_ascii_lowercase();
+            let Some(id) = get_node_id(this) else {
+                return Ok(wrap_node_list(arena, &[], ctx));
+            };
+            let tag = args
+                .get(1)
+                .map(|v| v.to_string(ctx))
+                .transpose()?
+                .map(|s| s.to_std_string_escaped())
+                .unwrap_or_default()
+                .to_ascii_lowercase();
             let found = arena.borrow().collect_by_tag(id, &tag);
             Ok(wrap_node_list(arena, &found, ctx))
         },
@@ -2469,8 +2825,15 @@ fn bind_element_proto(proto: &JsObject, arena: Rc<RefCell<DomArena>>, ctx: &mut 
         "getElementsByClassName",
         arena.clone(),
         |this, args, arena, ctx| {
-            let Some(id) = get_node_id(this) else { return Ok(wrap_node_list(arena, &[], ctx)); };
-            let raw = args.first().map(|v| v.to_string(ctx)).transpose()?.map(|s| s.to_std_string_escaped()).unwrap_or_default();
+            let Some(id) = get_node_id(this) else {
+                return Ok(wrap_node_list(arena, &[], ctx));
+            };
+            let raw = args
+                .first()
+                .map(|v| v.to_string(ctx))
+                .transpose()?
+                .map(|s| s.to_std_string_escaped())
+                .unwrap_or_default();
             let parts: Vec<&str> = raw.split_whitespace().collect();
             let found = arena.borrow().collect_by_class(id, &parts);
             Ok(wrap_node_list(arena, &found, ctx))
@@ -2483,15 +2846,38 @@ fn bind_element_proto(proto: &JsObject, arena: Rc<RefCell<DomArena>>, ctx: &mut 
         arena.clone(),
         |_, _, _, ctx| {
             let o = JsObject::with_object_proto(ctx.intrinsics());
-            for (k, v) in [("x", 0.0), ("y", 0.0), ("top", 0.0), ("left", 0.0), ("width", 120.0), ("height", 32.0), ("right", 120.0), ("bottom", 32.0)] {
+            for (k, v) in [
+                ("x", 0.0),
+                ("y", 0.0),
+                ("top", 0.0),
+                ("left", 0.0),
+                ("width", 120.0),
+                ("height", 32.0),
+                ("right", 120.0),
+                ("bottom", 32.0),
+            ] {
                 let _ = o.set(js_string!(k), v, false, ctx);
             }
             Ok(o.into())
         },
         ctx,
     );
-    for noop in ["focus", "blur", "click", "scrollIntoView", "scroll", "scrollTo", "animate"] {
-        def_method(proto, noop, arena.clone(), |_, _, _, _| Ok(JsValue::undefined()), ctx);
+    for noop in [
+        "focus",
+        "blur",
+        "click",
+        "scrollIntoView",
+        "scroll",
+        "scrollTo",
+        "animate",
+    ] {
+        def_method(
+            proto,
+            noop,
+            arena.clone(),
+            |_, _, _, _| Ok(JsValue::undefined()),
+            ctx,
+        );
     }
     def_method(
         proto,
@@ -2508,18 +2894,22 @@ fn bind_char_data_proto(proto: &JsObject, arena: Rc<RefCell<DomArena>>, ctx: &mu
         "data",
         arena.clone(),
         |this, arena, _| {
-            let s = get_node_id(this).map(|id| arena.borrow().nodes[id].text.clone()).unwrap_or_default();
+            let s = get_node_id(this)
+                .map(|id| arena.borrow().nodes[id].text.clone())
+                .unwrap_or_default();
             Ok(JsValue::from(js_string!(s)))
         },
-        Some(|this: &JsValue, val: &JsValue, arena: &Rc<RefCell<DomArena>>, ctx: &mut Context| {
-            if let Some(id) = get_node_id(this) {
-                let s = val.to_string(ctx)?.to_std_string_escaped();
-                let mut a = arena.borrow_mut();
-                a.nodes[id].text = s;
-                a.dom_mutations += 1;
-            }
-            Ok(())
-        }),
+        Some(
+            |this: &JsValue, val: &JsValue, arena: &Rc<RefCell<DomArena>>, ctx: &mut Context| {
+                if let Some(id) = get_node_id(this) {
+                    let s = val.to_string(ctx)?.to_std_string_escaped();
+                    let mut a = arena.borrow_mut();
+                    a.nodes[id].text = s;
+                    a.dom_mutations += 1;
+                }
+                Ok(())
+            },
+        ),
         ctx,
     );
     def_getter_setter(
@@ -2527,7 +2917,9 @@ fn bind_char_data_proto(proto: &JsObject, arena: Rc<RefCell<DomArena>>, ctx: &mu
         "length",
         arena,
         |this, arena, _| {
-            let len = get_node_id(this).map(|id| arena.borrow().nodes[id].text.encode_utf16().count()).unwrap_or(0);
+            let len = get_node_id(this)
+                .map(|id| arena.borrow().nodes[id].text.encode_utf16().count())
+                .unwrap_or(0);
             Ok(JsValue::from(len as u32))
         },
         Some(no_setter),
@@ -2541,9 +2933,20 @@ fn bind_fragment_proto(proto: &JsObject, arena: Rc<RefCell<DomArena>>, ctx: &mut
         "querySelector",
         arena.clone(),
         |this, args, arena, ctx| {
-            let Some(id) = get_node_id(this) else { return Ok(JsValue::null()); };
-            let sel = args.first().map(|v| v.to_string(ctx)).transpose()?.map(|s| s.to_std_string_escaped()).unwrap_or_default();
-            let found = arena.borrow().query_selector_all(id, &sel, true).first().copied();
+            let Some(id) = get_node_id(this) else {
+                return Ok(JsValue::null());
+            };
+            let sel = args
+                .first()
+                .map(|v| v.to_string(ctx))
+                .transpose()?
+                .map(|s| s.to_std_string_escaped())
+                .unwrap_or_default();
+            let found = arena
+                .borrow()
+                .query_selector_all(id, &sel, true)
+                .first()
+                .copied();
             Ok(wrap_node_opt(arena, found, ctx))
         },
         ctx,
@@ -2553,8 +2956,15 @@ fn bind_fragment_proto(proto: &JsObject, arena: Rc<RefCell<DomArena>>, ctx: &mut
         "querySelectorAll",
         arena.clone(),
         |this, args, arena, ctx| {
-            let Some(id) = get_node_id(this) else { return Ok(wrap_node_list(arena, &[], ctx)); };
-            let sel = args.first().map(|v| v.to_string(ctx)).transpose()?.map(|s| s.to_std_string_escaped()).unwrap_or_default();
+            let Some(id) = get_node_id(this) else {
+                return Ok(wrap_node_list(arena, &[], ctx));
+            };
+            let sel = args
+                .first()
+                .map(|v| v.to_string(ctx))
+                .transpose()?
+                .map(|s| s.to_std_string_escaped())
+                .unwrap_or_default();
             let found = arena.borrow().query_selector_all(id, &sel, false);
             Ok(wrap_node_list(arena, &found, ctx))
         },
@@ -2568,7 +2978,12 @@ fn bind_fragment_proto(proto: &JsObject, arena: Rc<RefCell<DomArena>>, ctx: &mut
             let kids = get_node_id(this)
                 .map(|id| {
                     let a = arena.borrow();
-                    a.nodes[id].children.iter().copied().filter(|&c| a.nodes[c].kind == LiveNodeKind::Element).collect::<Vec<_>>()
+                    a.nodes[id]
+                        .children
+                        .iter()
+                        .copied()
+                        .filter(|&c| a.nodes[c].kind == LiveNodeKind::Element)
+                        .collect::<Vec<_>>()
                 })
                 .unwrap_or_default();
             Ok(wrap_node_list(arena, &kids, ctx))
@@ -2644,21 +3059,28 @@ fn bind_document_proto(proto: &JsObject, arena: Rc<RefCell<DomArena>>, ctx: &mut
             };
             Ok(JsValue::from(js_string!(title)))
         },
-        Some(|_: &JsValue, val: &JsValue, arena: &Rc<RefCell<DomArena>>, ctx: &mut Context| {
-            let s = val.to_string(ctx)?.to_std_string_escaped();
-            let mut a = arena.borrow_mut();
-            if let Some(tid) = a.find_first_tag_in(0, "title") {
-                a.set_text_content(tid, &s);
-            }
-            Ok(())
-        }),
+        Some(
+            |_: &JsValue, val: &JsValue, arena: &Rc<RefCell<DomArena>>, ctx: &mut Context| {
+                let s = val.to_string(ctx)?.to_std_string_escaped();
+                let mut a = arena.borrow_mut();
+                if let Some(tid) = a.find_first_tag_in(0, "title") {
+                    a.set_text_content(tid, &s);
+                }
+                Ok(())
+            },
+        ),
         ctx,
     );
     def_getter_setter(
         proto,
         "readyState",
         arena.clone(),
-        |_, arena, _| Ok(JsValue::from(js_string!(arena.borrow().ready_state.as_str()))),
+        |_, arena, _| {
+            Ok(JsValue::from(js_string!(arena
+                .borrow()
+                .ready_state
+                .as_str())))
+        },
         Some(no_setter),
         ctx,
     );
@@ -2690,7 +3112,12 @@ fn bind_document_proto(proto: &JsObject, arena: Rc<RefCell<DomArena>>, ctx: &mut
         proto,
         "URL",
         arena.clone(),
-        |_, arena, _| Ok(JsValue::from(js_string!(arena.borrow().document_url.as_str()))),
+        |_, arena, _| {
+            Ok(JsValue::from(js_string!(arena
+                .borrow()
+                .document_url
+                .as_str())))
+        },
         Some(no_setter),
         ctx,
     );
@@ -2698,7 +3125,12 @@ fn bind_document_proto(proto: &JsObject, arena: Rc<RefCell<DomArena>>, ctx: &mut
         proto,
         "documentURI",
         arena.clone(),
-        |_, arena, _| Ok(JsValue::from(js_string!(arena.borrow().document_url.as_str()))),
+        |_, arena, _| {
+            Ok(JsValue::from(js_string!(arena
+                .borrow()
+                .document_url
+                .as_str())))
+        },
         Some(no_setter),
         ctx,
     );
@@ -2708,33 +3140,42 @@ fn bind_document_proto(proto: &JsObject, arena: Rc<RefCell<DomArena>>, ctx: &mut
         arena.clone(),
         |_, arena, _| {
             let a = arena.borrow();
-            if let (Some(ref jar_arc), Some(url)) = (&a.cookie_jar, crate::net::Url::parse(&a.document_url)) {
+            if let (Some(ref jar_arc), Some(url)) =
+                (&a.cookie_jar, crate::net::Url::parse(&a.document_url))
+            {
                 if let Ok(jar) = jar_arc.lock() {
-                    return Ok(JsValue::from(js_string!(jar.document_cookie_for_url(&url).as_str())));
+                    return Ok(JsValue::from(js_string!(jar
+                        .document_cookie_for_url(&url)
+                        .as_str())));
                 }
             }
             Ok(JsValue::from(js_string!(a.cookie.as_str())))
         },
-        Some(|_: &JsValue, val: &JsValue, arena: &Rc<RefCell<DomArena>>, ctx: &mut Context| {
-            let s = val.to_string(ctx)?.to_std_string_escaped();
-            // RFC 6265: non-HTTP APIs (document.cookie) must ignore Set-Cookie strings with HttpOnly
-            if s.to_ascii_lowercase().contains("httponly") {
-                return Ok(());
-            }
-            let mut a = arena.borrow_mut();
-            if let (Some(jar_arc), Some(url)) = (a.cookie_jar.clone(), crate::net::Url::parse(&a.document_url)) {
-                if let Ok(mut jar) = jar_arc.lock() {
-                    let now = crate::net::CookieJar::current_epoch_secs();
-                    jar.set_from_header_for_url(&s, &url, now, false, false);
+        Some(
+            |_: &JsValue, val: &JsValue, arena: &Rc<RefCell<DomArena>>, ctx: &mut Context| {
+                let s = val.to_string(ctx)?.to_std_string_escaped();
+                // RFC 6265: non-HTTP APIs (document.cookie) must ignore Set-Cookie strings with HttpOnly
+                if s.to_ascii_lowercase().contains("httponly") {
                     return Ok(());
                 }
-            }
-            if !a.cookie.is_empty() {
-                a.cookie.push_str("; ");
-            }
-            a.cookie.push_str(s.split(';').next().unwrap_or(&s).trim());
-            Ok(())
-        }),
+                let mut a = arena.borrow_mut();
+                if let (Some(jar_arc), Some(url)) = (
+                    a.cookie_jar.clone(),
+                    crate::net::Url::parse(&a.document_url),
+                ) {
+                    if let Ok(mut jar) = jar_arc.lock() {
+                        let now = crate::net::CookieJar::current_epoch_secs();
+                        jar.set_from_header_for_url(&s, &url, now, false, false);
+                        return Ok(());
+                    }
+                }
+                if !a.cookie.is_empty() {
+                    a.cookie.push_str("; ");
+                }
+                a.cookie.push_str(s.split(';').next().unwrap_or(&s).trim());
+                Ok(())
+            },
+        ),
         ctx,
     );
     def_getter_setter(
@@ -2781,7 +3222,11 @@ fn bind_document_proto(proto: &JsObject, arena: Rc<RefCell<DomArena>>, ctx: &mut
         arena.clone(),
         |_, arena, ctx| {
             let hid = arena.borrow().html_id;
-            let list = if let Some(h) = hid { vec![h] } else { Vec::new() };
+            let list = if let Some(h) = hid {
+                vec![h]
+            } else {
+                Vec::new()
+            };
             Ok(wrap_node_list(arena, &list, ctx))
         },
         Some(no_setter),
@@ -2793,7 +3238,13 @@ fn bind_document_proto(proto: &JsObject, arena: Rc<RefCell<DomArena>>, ctx: &mut
         "createElement",
         arena.clone(),
         |_, args, arena, ctx| {
-            let tag = args.first().map(|v| v.to_string(ctx)).transpose()?.map(|s| s.to_std_string_escaped()).unwrap_or_else(|| "div".to_owned()).to_ascii_lowercase();
+            let tag = args
+                .first()
+                .map(|v| v.to_string(ctx))
+                .transpose()?
+                .map(|s| s.to_std_string_escaped())
+                .unwrap_or_else(|| "div".to_owned())
+                .to_ascii_lowercase();
             let id = arena.borrow_mut().create_node(
                 LiveNodeKind::Element,
                 &tag,
@@ -2809,9 +3260,23 @@ fn bind_document_proto(proto: &JsObject, arena: Rc<RefCell<DomArena>>, ctx: &mut
         "createElementNS",
         arena.clone(),
         |_, args, arena, ctx| {
-            let ns = args.first().and_then(|v| if v.is_null() || v.is_undefined() { None } else { Some(v.to_string(ctx).ok()?.to_std_string_escaped()) });
-            let tag = args.get(1).map(|v| v.to_string(ctx)).transpose()?.map(|s| s.to_std_string_escaped()).unwrap_or_else(|| "div".to_owned()).to_ascii_lowercase();
-            let id = arena.borrow_mut().create_node(LiveNodeKind::Element, &tag, ns, String::new());
+            let ns = args.first().and_then(|v| {
+                if v.is_null() || v.is_undefined() {
+                    None
+                } else {
+                    Some(v.to_string(ctx).ok()?.to_std_string_escaped())
+                }
+            });
+            let tag = args
+                .get(1)
+                .map(|v| v.to_string(ctx))
+                .transpose()?
+                .map(|s| s.to_std_string_escaped())
+                .unwrap_or_else(|| "div".to_owned())
+                .to_ascii_lowercase();
+            let id = arena
+                .borrow_mut()
+                .create_node(LiveNodeKind::Element, &tag, ns, String::new());
             Ok(wrap_node(arena, id, ctx))
         },
         ctx,
@@ -2821,8 +3286,15 @@ fn bind_document_proto(proto: &JsObject, arena: Rc<RefCell<DomArena>>, ctx: &mut
         "createTextNode",
         arena.clone(),
         |_, args, arena, ctx| {
-            let txt = args.first().map(|v| v.to_string(ctx)).transpose()?.map(|s| s.to_std_string_escaped()).unwrap_or_default();
-            let id = arena.borrow_mut().create_node(LiveNodeKind::Text, "#text", None, txt);
+            let txt = args
+                .first()
+                .map(|v| v.to_string(ctx))
+                .transpose()?
+                .map(|s| s.to_std_string_escaped())
+                .unwrap_or_default();
+            let id = arena
+                .borrow_mut()
+                .create_node(LiveNodeKind::Text, "#text", None, txt);
             Ok(wrap_node(arena, id, ctx))
         },
         ctx,
@@ -2832,8 +3304,15 @@ fn bind_document_proto(proto: &JsObject, arena: Rc<RefCell<DomArena>>, ctx: &mut
         "createComment",
         arena.clone(),
         |_, args, arena, ctx| {
-            let txt = args.first().map(|v| v.to_string(ctx)).transpose()?.map(|s| s.to_std_string_escaped()).unwrap_or_default();
-            let id = arena.borrow_mut().create_node(LiveNodeKind::Comment, "#comment", None, txt);
+            let txt = args
+                .first()
+                .map(|v| v.to_string(ctx))
+                .transpose()?
+                .map(|s| s.to_std_string_escaped())
+                .unwrap_or_default();
+            let id = arena
+                .borrow_mut()
+                .create_node(LiveNodeKind::Comment, "#comment", None, txt);
             Ok(wrap_node(arena, id, ctx))
         },
         ctx,
@@ -2843,7 +3322,12 @@ fn bind_document_proto(proto: &JsObject, arena: Rc<RefCell<DomArena>>, ctx: &mut
         "createDocumentFragment",
         arena.clone(),
         |_, _, arena, ctx| {
-            let id = arena.borrow_mut().create_node(LiveNodeKind::DocumentFragment, "#document-fragment", None, String::new());
+            let id = arena.borrow_mut().create_node(
+                LiveNodeKind::DocumentFragment,
+                "#document-fragment",
+                None,
+                String::new(),
+            );
             Ok(wrap_node(arena, id, ctx))
         },
         ctx,
@@ -2880,7 +3364,12 @@ fn bind_document_proto(proto: &JsObject, arena: Rc<RefCell<DomArena>>, ctx: &mut
         "getElementById",
         arena.clone(),
         |_, args, arena, ctx| {
-            let id_str = args.first().map(|v| v.to_string(ctx)).transpose()?.map(|s| s.to_std_string_escaped()).unwrap_or_default();
+            let id_str = args
+                .first()
+                .map(|v| v.to_string(ctx))
+                .transpose()?
+                .map(|s| s.to_std_string_escaped())
+                .unwrap_or_default();
             let found = arena.borrow().get_element_by_id(0, &id_str);
             Ok(wrap_node_opt(arena, found, ctx))
         },
@@ -2891,8 +3380,17 @@ fn bind_document_proto(proto: &JsObject, arena: Rc<RefCell<DomArena>>, ctx: &mut
         "querySelector",
         arena.clone(),
         |_, args, arena, ctx| {
-            let sel = args.first().map(|v| v.to_string(ctx)).transpose()?.map(|s| s.to_std_string_escaped()).unwrap_or_default();
-            let found = arena.borrow().query_selector_all(0, &sel, true).first().copied();
+            let sel = args
+                .first()
+                .map(|v| v.to_string(ctx))
+                .transpose()?
+                .map(|s| s.to_std_string_escaped())
+                .unwrap_or_default();
+            let found = arena
+                .borrow()
+                .query_selector_all(0, &sel, true)
+                .first()
+                .copied();
             Ok(wrap_node_opt(arena, found, ctx))
         },
         ctx,
@@ -2902,7 +3400,12 @@ fn bind_document_proto(proto: &JsObject, arena: Rc<RefCell<DomArena>>, ctx: &mut
         "querySelectorAll",
         arena.clone(),
         |_, args, arena, ctx| {
-            let sel = args.first().map(|v| v.to_string(ctx)).transpose()?.map(|s| s.to_std_string_escaped()).unwrap_or_default();
+            let sel = args
+                .first()
+                .map(|v| v.to_string(ctx))
+                .transpose()?
+                .map(|s| s.to_std_string_escaped())
+                .unwrap_or_default();
             let found = arena.borrow().query_selector_all(0, &sel, false);
             Ok(wrap_node_list(arena, &found, ctx))
         },
@@ -2913,7 +3416,13 @@ fn bind_document_proto(proto: &JsObject, arena: Rc<RefCell<DomArena>>, ctx: &mut
         "getElementsByTagName",
         arena.clone(),
         |_, args, arena, ctx| {
-            let tag = args.first().map(|v| v.to_string(ctx)).transpose()?.map(|s| s.to_std_string_escaped()).unwrap_or_default().to_ascii_lowercase();
+            let tag = args
+                .first()
+                .map(|v| v.to_string(ctx))
+                .transpose()?
+                .map(|s| s.to_std_string_escaped())
+                .unwrap_or_default()
+                .to_ascii_lowercase();
             let found = arena.borrow().collect_by_tag(0, &tag);
             Ok(wrap_node_list(arena, &found, ctx))
         },
@@ -2924,7 +3433,13 @@ fn bind_document_proto(proto: &JsObject, arena: Rc<RefCell<DomArena>>, ctx: &mut
         "getElementsByTagNameNS",
         arena.clone(),
         |_, args, arena, ctx| {
-            let tag = args.get(1).map(|v| v.to_string(ctx)).transpose()?.map(|s| s.to_std_string_escaped()).unwrap_or_default().to_ascii_lowercase();
+            let tag = args
+                .get(1)
+                .map(|v| v.to_string(ctx))
+                .transpose()?
+                .map(|s| s.to_std_string_escaped())
+                .unwrap_or_default()
+                .to_ascii_lowercase();
             let found = arena.borrow().collect_by_tag(0, &tag);
             Ok(wrap_node_list(arena, &found, ctx))
         },
@@ -2935,7 +3450,12 @@ fn bind_document_proto(proto: &JsObject, arena: Rc<RefCell<DomArena>>, ctx: &mut
         "getElementsByClassName",
         arena.clone(),
         |_, args, arena, ctx| {
-            let raw = args.first().map(|v| v.to_string(ctx)).transpose()?.map(|s| s.to_std_string_escaped()).unwrap_or_default();
+            let raw = args
+                .first()
+                .map(|v| v.to_string(ctx))
+                .transpose()?
+                .map(|s| s.to_std_string_escaped())
+                .unwrap_or_default();
             let parts: Vec<&str> = raw.split_whitespace().collect();
             let found = arena.borrow().collect_by_class(0, &parts);
             Ok(wrap_node_list(arena, &found, ctx))
@@ -2960,7 +3480,11 @@ fn bind_document_proto(proto: &JsObject, arena: Rc<RefCell<DomArena>>, ctx: &mut
                 }),
             )
             .build();
-            let noop = FunctionObjectBuilder::new(ctx.realm(), NativeFunction::from_fn_ptr(|_, _, _| Ok(JsValue::undefined()))).build();
+            let noop = FunctionObjectBuilder::new(
+                ctx.realm(),
+                NativeFunction::from_fn_ptr(|_, _, _| Ok(JsValue::undefined())),
+            )
+            .build();
             let _ = ev.set(js_string!("initEvent"), init_ev.clone(), false, ctx);
             let _ = ev.set(js_string!("initCustomEvent"), init_ev, false, ctx);
             let _ = ev.set(js_string!("preventDefault"), noop.clone(), false, ctx);

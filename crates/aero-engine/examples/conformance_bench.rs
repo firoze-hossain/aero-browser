@@ -53,11 +53,20 @@ fn main() {
 
     // 1. HTML5 Parser Conformance Subset
     let html_cases = [
-        ("basic_tree", "<!doctype html><html><head><title>T</title></head><body><p>Hi</p></body></html>"),
+        (
+            "basic_tree",
+            "<!doctype html><html><head><title>T</title></head><body><p>Hi</p></body></html>",
+        ),
         ("unclosed_p", "<div><p>One<p>Two</div>"),
         ("void_tags", "<img src=a.png><br><hr><input type=text>"),
-        ("nested_flex", "<section style='display:flex'><div>A</div><div>B</div></section>"),
-        ("svg_inline", "<svg viewBox='0 0 10 10'><rect width='10' height='10'/></svg>"),
+        (
+            "nested_flex",
+            "<section style='display:flex'><div>A</div><div>B</div></section>",
+        ),
+        (
+            "svg_inline",
+            "<svg viewBox='0 0 10 10'><rect width='10' height='10'/></svg>",
+        ),
     ];
     let t_html = Instant::now();
     let mut html_pass = 0usize;
@@ -129,7 +138,12 @@ fn main() {
     </script></body></html>"#;
     let mock_http: SharedHttpFn = std::sync::Arc::new(|_, _, _, _| None);
     let t_js = Instant::now();
-    let (out, logs) = hydrate_html_with_js("https://bench.aero.local/", js_html, 1280, 720, mock_http);
+    let (out, logs) =
+        hydrate_html_with_js("https://bench.aero.local/", js_html, 1280, 720, mock_http);
     let js_ok = out.contains("ALL_OK") && logs.is_empty();
-    println!("JS/WebIDL check: {} ({:.2?})", if js_ok { "PASS" } else { "FAIL" }, t_js.elapsed());
+    println!(
+        "JS/WebIDL check: {} ({:.2?})",
+        if js_ok { "PASS" } else { "FAIL" },
+        t_js.elapsed()
+    );
 }

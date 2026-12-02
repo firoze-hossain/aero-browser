@@ -30,7 +30,12 @@ pub fn decode_audio_to_pcm_s16le(data: &[u8], hint_ext: Option<&str>) -> Option<
     }
 
     let probed = symphonia::default::get_probe()
-        .format(&hint, mss, &FormatOptions::default(), &MetadataOptions::default())
+        .format(
+            &hint,
+            mss,
+            &FormatOptions::default(),
+            &MetadataOptions::default(),
+        )
         .ok()?;
     let mut format = probed.format;
     let track = format.default_track()?;

@@ -5,7 +5,6 @@
 //! Uses native `winit` + `softbuffer` for Wayland, X11, macOS, and Windows
 //! (full maximize, minimize, close, native window dragging, and manual resizing).
 
-
 use aero_ui::{AeroBrowser, AeroCursor, WindowAction};
 use std::env;
 use std::num::NonZeroU32;
@@ -91,7 +90,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 let browser = AeroBrowser::new();
                 println!("Aero Shields Privacy Telemetry:");
                 println!("  Status:           ACTIVE [Brave-grade Protection]");
-                println!("  Trackers Blocked: {}", browser.shields.stats.trackers_blocked);
+                println!(
+                    "  Trackers Blocked: {}",
+                    browser.shields.stats.trackers_blocked
+                );
                 println!("  HTTPS Upgrade:    ENABLED");
                 return Ok(());
             }
@@ -177,7 +179,12 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         }
     }
     if let Some(ref bm_name) = open_bookmark_name {
-        if let Some(idx) = browser.bookmarks.items.iter().position(|b| b.title().contains(bm_name)) {
+        if let Some(idx) = browser
+            .bookmarks
+            .items
+            .iter()
+            .position(|b| b.title().contains(bm_name))
+        {
             browser.open_bookmark_folder = Some(idx);
         }
     }
@@ -221,7 +228,10 @@ fn run_headless(browser: &mut AeroBrowser, width: usize, height: usize) {
     let mut surface = vec![0u32; width * height];
     browser.render(&mut surface, width, height);
     let non_zero = surface.iter().filter(|&&p| p != 0).count();
-    println!("[Aero] Headless test passed. Rendered {} pixels at {}x{}.", non_zero, width, height);
+    println!(
+        "[Aero] Headless test passed. Rendered {} pixels at {}x{}.",
+        non_zero, width, height
+    );
 }
 
 struct AeroDesktopApp {
@@ -248,7 +258,10 @@ impl ApplicationHandler for AeroDesktopApp {
         }
         let attrs = WindowAttributes::default()
             .with_title("Aero Browser - Fast & Private Web (Pure Rust Engine)")
-            .with_inner_size(LogicalSize::new(DEFAULT_WIDTH as f64, DEFAULT_HEIGHT as f64))
+            .with_inner_size(LogicalSize::new(
+                DEFAULT_WIDTH as f64,
+                DEFAULT_HEIGHT as f64,
+            ))
             .with_min_inner_size(LogicalSize::new(480.0, 320.0))
             .with_decorations(false)
             .with_resizable(true);
@@ -296,7 +309,11 @@ impl ApplicationHandler for AeroDesktopApp {
                 if let Some(ref win) = self.window {
                     self.browser.is_maximized = win.is_maximized();
                 }
-                if pw != self.phys_width || ph != self.phys_height || nw != self.width || nh != self.height {
+                if pw != self.phys_width
+                    || ph != self.phys_height
+                    || nw != self.width
+                    || nh != self.height
+                {
                     self.phys_width = pw;
                     self.phys_height = ph;
                     self.width = nw;
@@ -317,7 +334,8 @@ impl ApplicationHandler for AeroDesktopApp {
                 let px = lx as i32;
                 let py = ly as i32;
                 if let Some(ref win) = self.window {
-                    let cursor = match self.browser.cursor_icon_at(px, py, self.width, self.height) {
+                    let cursor = match self.browser.cursor_icon_at(px, py, self.width, self.height)
+                    {
                         AeroCursor::Default => winit::window::CursorIcon::Default,
                         AeroCursor::Pointer => winit::window::CursorIcon::Pointer,
                         AeroCursor::Text => winit::window::CursorIcon::Text,
@@ -330,7 +348,8 @@ impl ApplicationHandler for AeroDesktopApp {
                 }
                 let hover_changed = self.browser.handle_hover(px, py, self.width, self.height);
                 let drag_changed = if self.left_down {
-                    self.browser.handle_mouse_move(px, py, self.width, self.height)
+                    self.browser
+                        .handle_mouse_move(px, py, self.width, self.height)
                 } else {
                     false
                 };
@@ -340,7 +359,11 @@ impl ApplicationHandler for AeroDesktopApp {
                     }
                 }
             }
-            WindowEvent::MouseInput { state, button: MouseButton::Left, .. } => {
+            WindowEvent::MouseInput {
+                state,
+                button: MouseButton::Left,
+                ..
+            } => {
                 let px = self.cursor_pos.0 as i32;
                 let py = self.cursor_pos.1 as i32;
                 let w = self.width as i32;
@@ -357,7 +380,9 @@ impl ApplicationHandler for AeroDesktopApp {
                         return;
                     }
 
-                    let handled = self.browser.handle_mouse_down(px, py, self.width, self.height)
+                    let handled = self
+                        .browser
+                        .handle_mouse_down(px, py, self.width, self.height)
                         || self.browser.handle_click(px, py, self.width, self.height);
 
                     if let Some(action) = self.browser.pending_window_action.take() {
@@ -385,9 +410,9 @@ impl ApplicationHandler for AeroDesktopApp {
                                 }
                                 WindowAction::DragStart => {
                                     let now = Instant::now();
-                                    let is_double = self
-                                        .last_tabstrip_click
-                                        .is_some_and(|prev| now.duration_since(prev) <= Duration::from_millis(400));
+                                    let is_double = self.last_tabstrip_click.is_some_and(|prev| {
+                                        now.duration_since(prev) <= Duration::from_millis(400)
+                                    });
                                     if is_double {
                                         self.last_tabstrip_click = None;
                                         let max = !win.is_maximized();
@@ -411,7 +436,10 @@ impl ApplicationHandler for AeroDesktopApp {
                     }
                 } else {
                     self.left_down = false;
-                    if self.browser.handle_mouse_up(px, py, self.width, self.height) {
+                    if self
+                        .browser
+                        .handle_mouse_up(px, py, self.width, self.height)
+                    {
                         if let Some(ref win) = self.window {
                             win.request_redraw();
                         }
@@ -425,7 +453,10 @@ impl ApplicationHandler for AeroDesktopApp {
             } => {
                 let px = self.cursor_pos.0 as i32;
                 let py = self.cursor_pos.1 as i32;
-                if self.browser.handle_right_click(px, py, self.width, self.height) {
+                if self
+                    .browser
+                    .handle_right_click(px, py, self.width, self.height)
+                {
                     if let Some(ref win) = self.window {
                         win.request_redraw();
                     }
@@ -492,25 +523,52 @@ impl ApplicationHandler for AeroDesktopApp {
                     }
                 } else {
                     match event.logical_key {
-                        Key::Named(NamedKey::Enter) => changed = self.browser.handle_key_with_mods(10, '\n', false),
-                        Key::Named(NamedKey::Backspace) => changed = self.browser.handle_key_with_mods(8, '\x08', false),
-                        Key::Named(NamedKey::Delete) => changed = self.browser.handle_key_with_mods(46, '\0', false),
-                        Key::Named(NamedKey::ArrowLeft) => changed = self.browser.handle_key_with_mods(37, '\0', false),
-                        Key::Named(NamedKey::ArrowRight) => changed = self.browser.handle_key_with_mods(39, '\0', false),
-                        Key::Named(NamedKey::ArrowUp) => changed = self.browser.handle_key_with_mods(38, 'k', false),
-                        Key::Named(NamedKey::ArrowDown) => changed = self.browser.handle_key_with_mods(40, 'j', false),
-                        Key::Named(NamedKey::Home) => changed = self.browser.handle_key_with_mods(36, '\0', false),
-                        Key::Named(NamedKey::End) => changed = self.browser.handle_key_with_mods(35, '\0', false),
-                        Key::Named(NamedKey::PageUp) => changed = self.browser.handle_key_with_mods(33, ' ', false),
-                        Key::Named(NamedKey::PageDown) => changed = self.browser.handle_key_with_mods(34, ' ', false),
-                        Key::Named(NamedKey::Escape) => changed = self.browser.handle_key_with_mods(27, '\x1b', false),
-                        Key::Named(NamedKey::Space) => changed = self.browser.handle_key_with_mods(b' ', ' ', false),
+                        Key::Named(NamedKey::Enter) => {
+                            changed = self.browser.handle_key_with_mods(10, '\n', false)
+                        }
+                        Key::Named(NamedKey::Backspace) => {
+                            changed = self.browser.handle_key_with_mods(8, '\x08', false)
+                        }
+                        Key::Named(NamedKey::Delete) => {
+                            changed = self.browser.handle_key_with_mods(46, '\0', false)
+                        }
+                        Key::Named(NamedKey::ArrowLeft) => {
+                            changed = self.browser.handle_key_with_mods(37, '\0', false)
+                        }
+                        Key::Named(NamedKey::ArrowRight) => {
+                            changed = self.browser.handle_key_with_mods(39, '\0', false)
+                        }
+                        Key::Named(NamedKey::ArrowUp) => {
+                            changed = self.browser.handle_key_with_mods(38, 'k', false)
+                        }
+                        Key::Named(NamedKey::ArrowDown) => {
+                            changed = self.browser.handle_key_with_mods(40, 'j', false)
+                        }
+                        Key::Named(NamedKey::Home) => {
+                            changed = self.browser.handle_key_with_mods(36, '\0', false)
+                        }
+                        Key::Named(NamedKey::End) => {
+                            changed = self.browser.handle_key_with_mods(35, '\0', false)
+                        }
+                        Key::Named(NamedKey::PageUp) => {
+                            changed = self.browser.handle_key_with_mods(33, ' ', false)
+                        }
+                        Key::Named(NamedKey::PageDown) => {
+                            changed = self.browser.handle_key_with_mods(34, ' ', false)
+                        }
+                        Key::Named(NamedKey::Escape) => {
+                            changed = self.browser.handle_key_with_mods(27, '\x1b', false)
+                        }
+                        Key::Named(NamedKey::Space) => {
+                            changed = self.browser.handle_key_with_mods(b' ', ' ', false)
+                        }
                         Key::Character(ref s) => {
                             for ch in s.chars() {
                                 if !ch.is_control()
-                                    && self.browser.handle_key_with_mods(0, ch, false) {
-                                        changed = true;
-                                    }
+                                    && self.browser.handle_key_with_mods(0, ch, false)
+                                {
+                                    changed = true;
+                                }
                             }
                         }
                         _ => {}
@@ -529,7 +587,8 @@ impl ApplicationHandler for AeroDesktopApp {
                     let h = NonZeroU32::new(self.phys_height as u32);
                     if let (Some(nw), Some(nh)) = (w, h) {
                         let _ = surf.resize(nw, nh);
-                        self.browser.render(&mut self.pixel_buf, self.width, self.height);
+                        self.browser
+                            .render(&mut self.pixel_buf, self.width, self.height);
                         if let Ok(mut buffer) = surf.buffer_mut() {
                             if self.phys_width == self.width && self.phys_height == self.height {
                                 let len = buffer.len().min(self.pixel_buf.len());
@@ -576,7 +635,8 @@ impl ApplicationHandler for AeroDesktopApp {
                     win.request_redraw();
                 }
             }
-            let interval = if self.browser.video_playing && self.browser.live_stream_frame.is_some() {
+            let interval = if self.browser.video_playing && self.browser.live_stream_frame.is_some()
+            {
                 Duration::from_millis(33)
             } else {
                 Duration::from_millis(100)
@@ -608,7 +668,8 @@ fn detect_resize_edge(px: i32, py: i32, w: i32, h: i32) -> Option<ResizeDirectio
 }
 
 fn system_clipboard() -> &'static std::sync::Mutex<Option<arboard::Clipboard>> {
-    static CLIP: std::sync::OnceLock<std::sync::Mutex<Option<arboard::Clipboard>>> = std::sync::OnceLock::new();
+    static CLIP: std::sync::OnceLock<std::sync::Mutex<Option<arboard::Clipboard>>> =
+        std::sync::OnceLock::new();
     CLIP.get_or_init(|| std::sync::Mutex::new(arboard::Clipboard::new().ok()))
 }
 

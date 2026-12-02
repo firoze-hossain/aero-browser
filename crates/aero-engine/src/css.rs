@@ -5,7 +5,6 @@
 //! CSS custom properties (`--var` / `var()`), `calc()`/`min()`/`max()`/`clamp()`,
 //! `!important`, and shorthand property expansion.
 
-
 #[cfg(not(feature = "std"))]
 extern crate alloc;
 #[cfg(not(feature = "std"))]
@@ -43,10 +42,7 @@ impl Color {
     }
 
     pub const fn to_argb(&self) -> u32 {
-        ((self.a as u32) << 24)
-            | ((self.r as u32) << 16)
-            | ((self.g as u32) << 8)
-            | (self.b as u32)
+        ((self.a as u32) << 24) | ((self.r as u32) << 16) | ((self.g as u32) << 8) | (self.b as u32)
     }
 
     pub const WHITE: Color = Color::rgb(255, 255, 255);
@@ -105,7 +101,11 @@ impl Color {
                 (inner, None)
             };
             let parts: Vec<&str> = if rgb_part.contains(',') {
-                rgb_part.split(',').map(|p| p.trim()).filter(|p| !p.is_empty()).collect()
+                rgb_part
+                    .split(',')
+                    .map(|p| p.trim())
+                    .filter(|p| !p.is_empty())
+                    .collect()
             } else {
                 rgb_part.split_whitespace().collect()
             };
@@ -133,7 +133,11 @@ impl Color {
                 (inner, None)
             };
             let parts: Vec<&str> = if hsl_part.contains(',') {
-                hsl_part.split(',').map(|p| p.trim()).filter(|p| !p.is_empty()).collect()
+                hsl_part
+                    .split(',')
+                    .map(|p| p.trim())
+                    .filter(|p| !p.is_empty())
+                    .collect()
             } else {
                 hsl_part.split_whitespace().collect()
             };
@@ -187,7 +191,11 @@ impl Color {
                     let s3 = s_ * s_ * s_;
                     let lin_to_srgb = |v: f32| -> u8 {
                         let c = v.clamp(0.0, 1.0);
-                        let srgb = if c <= 0.0031308 { 12.92 * c } else { 1.055 * c.powf(1.0 / 2.4) - 0.055 };
+                        let srgb = if c <= 0.0031308 {
+                            12.92 * c
+                        } else {
+                            1.055 * c.powf(1.0 / 2.4) - 0.055
+                        };
                         (srgb * 255.0).round().clamp(0.0, 255.0) as u8
                     };
                     let r = lin_to_srgb(4.0767417 * l3 - 3.3077116 * m3 + 0.23096994 * s3);
@@ -355,7 +363,11 @@ impl Value {
             Value::Number(val) => *val,
             Value::Keyword(kw) => {
                 let kl = kw.trim().to_ascii_lowercase();
-                if kl.starts_with("calc(") || kl.starts_with("min(") || kl.starts_with("max(") || kl.starts_with("clamp(") {
+                if kl.starts_with("calc(")
+                    || kl.starts_with("min(")
+                    || kl.starts_with("max(")
+                    || kl.starts_with("clamp(")
+                {
                     eval_math_func_ctx(&kl, em_px, vw_px, vh_px, percent_basis).unwrap_or(0.0)
                 } else {
                     0.0
@@ -401,10 +413,16 @@ impl AttributeSelector {
                 val == v || (val.starts_with(v.as_str()) && val[v.len()..].starts_with('-'))
             }),
             AttributeSelector::Prefix(k, v) => {
-                !v.is_empty() && elem.get_attr(k).is_some_and(|val| val.starts_with(v.as_str()))
+                !v.is_empty()
+                    && elem
+                        .get_attr(k)
+                        .is_some_and(|val| val.starts_with(v.as_str()))
             }
             AttributeSelector::Suffix(k, v) => {
-                !v.is_empty() && elem.get_attr(k).is_some_and(|val| val.ends_with(v.as_str()))
+                !v.is_empty()
+                    && elem
+                        .get_attr(k)
+                        .is_some_and(|val| val.ends_with(v.as_str()))
             }
             AttributeSelector::Substring(k, v) => {
                 !v.is_empty() && elem.get_attr(k).is_some_and(|val| val.contains(v.as_str()))
@@ -519,7 +537,13 @@ impl SimpleSelector {
         true
     }
 
-    pub fn matches_node(&self, node: &Node, siblings: &[Node], elem_idx: usize, is_root_elem: bool) -> bool {
+    pub fn matches_node(
+        &self,
+        node: &Node,
+        siblings: &[Node],
+        elem_idx: usize,
+        is_root_elem: bool,
+    ) -> bool {
         self.matches_node_with_ancestors(node, &[], siblings, elem_idx, is_root_elem)
     }
 
@@ -592,15 +616,19 @@ impl SimpleSelector {
                     eval_nth(*a, *b, (total_elem_siblings + 1 - pos_1_based) as i32)
                 }
                 PseudoClass::NthOfType(a, b) => eval_nth(*a, *b, type_pos_1_based as i32),
-                PseudoClass::Not(inner) => {
-                    !inner.matches_node_with_ancestors(node, ancestors, siblings, elem_idx, is_root_elem)
-                }
-                PseudoClass::NotList(list) => {
-                    !list.iter().any(|cs| cs.matches_in_tree(node, ancestors, siblings, elem_idx))
-                }
-                PseudoClass::Is(list) | PseudoClass::Where(list) => {
-                    list.iter().any(|cs| cs.matches_in_tree(node, ancestors, siblings, elem_idx))
-                }
+                PseudoClass::Not(inner) => !inner.matches_node_with_ancestors(
+                    node,
+                    ancestors,
+                    siblings,
+                    elem_idx,
+                    is_root_elem,
+                ),
+                PseudoClass::NotList(list) => !list
+                    .iter()
+                    .any(|cs| cs.matches_in_tree(node, ancestors, siblings, elem_idx)),
+                PseudoClass::Is(list) | PseudoClass::Where(list) => list
+                    .iter()
+                    .any(|cs| cs.matches_in_tree(node, ancestors, siblings, elem_idx)),
                 PseudoClass::Link | PseudoClass::AnyLink => {
                     (elem.tag_name == "a" || elem.tag_name == "area") && elem.href().is_some()
                 }
@@ -608,7 +636,8 @@ impl SimpleSelector {
                 PseudoClass::Enabled => !elem.has_attr("disabled"),
                 PseudoClass::Checked => elem.has_attr("checked"),
                 PseudoClass::PlaceholderShown => {
-                    elem.has_attr("placeholder") && elem.get_attr("value").is_none_or(|v| v.is_empty())
+                    elem.has_attr("placeholder")
+                        && elem.get_attr("value").is_none_or(|v| v.is_empty())
                 }
                 // Interactive/unsupported states default to false in static cascade
                 PseudoClass::Hover
@@ -705,12 +734,21 @@ impl ComplexSelector {
                         return false;
                     }
                     let gp_ancestors = &ancestors[..ancestors.len() - 1];
-                    let p_siblings = gp_ancestors.last().map(|p| p.children.as_slice()).unwrap_or(&[]);
+                    let p_siblings = gp_ancestors
+                        .last()
+                        .map(|p| p.children.as_slice())
+                        .unwrap_or(&[]);
                     let p_idx = p_siblings
                         .iter()
                         .position(|c| core::ptr::eq(c, parent))
                         .unwrap_or(0);
-                    if target_sel.matches_node_with_ancestors(parent, gp_ancestors, p_siblings, p_idx, gp_ancestors.len() <= 1) {
+                    if target_sel.matches_node_with_ancestors(
+                        parent,
+                        gp_ancestors,
+                        p_siblings,
+                        p_idx,
+                        gp_ancestors.len() <= 1,
+                    ) {
                         return self.match_remaining(prev_idx, gp_ancestors, p_siblings, p_idx);
                     }
                 }
@@ -723,13 +761,21 @@ impl ComplexSelector {
                         continue;
                     }
                     let gp_ancestors = &ancestors[..depth];
-                    let p_siblings = gp_ancestors.last().map(|p| p.children.as_slice()).unwrap_or(&[]);
+                    let p_siblings = gp_ancestors
+                        .last()
+                        .map(|p| p.children.as_slice())
+                        .unwrap_or(&[]);
                     let p_idx = p_siblings
                         .iter()
                         .position(|c| core::ptr::eq(c, anc))
                         .unwrap_or(0);
-                    if target_sel.matches_node_with_ancestors(anc, gp_ancestors, p_siblings, p_idx, gp_ancestors.len() <= 1)
-                        && self.match_remaining(prev_idx, gp_ancestors, p_siblings, p_idx)
+                    if target_sel.matches_node_with_ancestors(
+                        anc,
+                        gp_ancestors,
+                        p_siblings,
+                        p_idx,
+                        gp_ancestors.len() <= 1,
+                    ) && self.match_remaining(prev_idx, gp_ancestors, p_siblings, p_idx)
                     {
                         return true;
                     }
@@ -739,7 +785,13 @@ impl ComplexSelector {
             Combinator::AdjacentSibling => {
                 for i in (0..elem_idx).rev() {
                     if siblings[i].is_element() {
-                        if target_sel.matches_node_with_ancestors(&siblings[i], ancestors, siblings, i, ancestors.len() <= 1) {
+                        if target_sel.matches_node_with_ancestors(
+                            &siblings[i],
+                            ancestors,
+                            siblings,
+                            i,
+                            ancestors.len() <= 1,
+                        ) {
                             return self.match_remaining(prev_idx, ancestors, siblings, i);
                         }
                         return false;
@@ -750,7 +802,13 @@ impl ComplexSelector {
             Combinator::GeneralSibling => {
                 for i in (0..elem_idx).rev() {
                     if siblings[i].is_element()
-                        && target_sel.matches_node_with_ancestors(&siblings[i], ancestors, siblings, i, ancestors.len() <= 1)
+                        && target_sel.matches_node_with_ancestors(
+                            &siblings[i],
+                            ancestors,
+                            siblings,
+                            i,
+                            ancestors.len() <= 1,
+                        )
                         && self.match_remaining(prev_idx, ancestors, siblings, i)
                     {
                         return true;
@@ -911,10 +969,11 @@ impl CssParser {
             self.next();
             let block = self.consume_balanced_braces();
             if (name == "media" || name == "supports" || name == "layer")
-                && (name != "media" || self.eval_media_query(&prelude)) {
-                    let inner = Self::parse_with_viewport(&block, self.viewport_w, self.viewport_h);
-                    sheet.extend(inner);
-                }
+                && (name != "media" || self.eval_media_query(&prelude))
+            {
+                let inner = Self::parse_with_viewport(&block, self.viewport_w, self.viewport_h);
+                sheet.extend(inner);
+            }
         }
     }
 
@@ -971,7 +1030,11 @@ impl CssParser {
             (false, q_raw)
         };
         let matched = self.eval_media_conditions(&q);
-        if negated { !matched } else { matched }
+        if negated {
+            !matched
+        } else {
+            matched
+        }
     }
 
     fn eval_media_conditions(&self, q: &str) -> bool {
@@ -979,12 +1042,15 @@ impl CssParser {
             return false;
         }
         if q.contains("prefers-color-scheme") {
-            let wants_dark = q.contains("prefers-color-scheme: dark") || q.contains("prefers-color-scheme:dark");
+            let wants_dark =
+                q.contains("prefers-color-scheme: dark") || q.contains("prefers-color-scheme:dark");
             if wants_dark && !q.contains("light") {
                 return false;
             }
         }
-        if q.contains("prefers-reduced-motion: reduce") || q.contains("prefers-reduced-motion:reduce") {
+        if q.contains("prefers-reduced-motion: reduce")
+            || q.contains("prefers-reduced-motion:reduce")
+        {
             return false;
         }
         // Check all min-width / max-width constraints in this branch
@@ -1056,7 +1122,11 @@ impl CssParser {
         true
     }
 
-    fn parse_rule_into(&mut self, sheet: &mut StyleSheet, parent_selectors: &[ComplexSelector]) -> bool {
+    fn parse_rule_into(
+        &mut self,
+        sheet: &mut StyleSheet,
+        parent_selectors: &[ComplexSelector],
+    ) -> bool {
         let mut complex_selectors = self.parse_complex_selectors();
         if complex_selectors.is_empty() {
             return false;
@@ -1114,10 +1184,17 @@ impl CssParser {
                         || at_name == "supports"
                         || at_name == "layer"
                     {
-                        let mut sub_p = CssParser::new_with_viewport(&sub_block, inner_parser.viewport_w, inner_parser.viewport_h);
+                        let mut sub_p = CssParser::new_with_viewport(
+                            &sub_block,
+                            inner_parser.viewport_w,
+                            inner_parser.viewport_h,
+                        );
                         let sub_decls = sub_p.parse_declarations();
                         if !sub_decls.is_empty() {
-                            let sels = complex_selectors.iter().filter_map(|cs| cs.parts.last().map(|(s, _)| s.clone())).collect();
+                            let sels = complex_selectors
+                                .iter()
+                                .filter_map(|cs| cs.parts.last().map(|(s, _)| s.clone()))
+                                .collect();
                             sheet.add_rule(Rule {
                                 selectors: sels,
                                 complex_selectors: complex_selectors.clone(),
@@ -1316,7 +1393,10 @@ impl CssParser {
                         // Single-colon legacy pseudo-elements (`:before`, `:after`, `:first-line`, `:first-letter`)
                         let save_pos = self.pos;
                         let pe_name = self.parse_identifier().to_lowercase();
-                        if matches!(pe_name.as_str(), "before" | "after" | "first-line" | "first-letter") {
+                        if matches!(
+                            pe_name.as_str(),
+                            "before" | "after" | "first-line" | "first-letter"
+                        ) {
                             selector.pseudo_element = Some(pe_name);
                             has_part = true;
                         } else {
@@ -1427,11 +1507,19 @@ impl CssParser {
                 },
                 "is" => {
                     let list = CssParser::parse_selector_list(inner_trim);
-                    if list.is_empty() { None } else { Some(PseudoClass::Is(list)) }
+                    if list.is_empty() {
+                        None
+                    } else {
+                        Some(PseudoClass::Is(list))
+                    }
                 }
                 "where" => {
                     let list = CssParser::parse_selector_list(inner_trim);
-                    if list.is_empty() { None } else { Some(PseudoClass::Where(list)) }
+                    if list.is_empty() {
+                        None
+                    } else {
+                        Some(PseudoClass::Where(list))
+                    }
                 }
                 "not" => {
                     let list = CssParser::parse_selector_list(inner_trim);
@@ -1439,7 +1527,8 @@ impl CssParser {
                         Some(PseudoClass::NotList(list))
                     } else {
                         let mut p = CssParser::new(inner_trim);
-                        p.parse_simple_selector().map(|s| PseudoClass::Not(Box::new(s)))
+                        p.parse_simple_selector()
+                            .map(|s| PseudoClass::Not(Box::new(s)))
                     }
                 }
                 _ => Some(PseudoClass::Unsupported),
@@ -1564,7 +1653,11 @@ impl CssParser {
 
     pub fn parse_value_from_str(s: &str) -> Value {
         let trimmed = s.trim();
-        if trimmed.starts_with("calc(") || trimmed.starts_with("min(") || trimmed.starts_with("max(") || trimmed.starts_with("clamp(") {
+        if trimmed.starts_with("calc(")
+            || trimmed.starts_with("min(")
+            || trimmed.starts_with("max(")
+            || trimmed.starts_with("clamp(")
+        {
             if let Some(val) = Self::eval_math_func(trimmed) {
                 return val;
             }
@@ -1668,13 +1761,38 @@ impl CssParser {
             }
             if !lengths.is_empty() {
                 let (top, right, bottom, left) = match lengths.len() {
-                    1 => (lengths[0].clone(), lengths[0].clone(), lengths[0].clone(), lengths[0].clone()),
-                    2 => (lengths[0].clone(), lengths[1].clone(), lengths[0].clone(), lengths[1].clone()),
-                    3 => (lengths[0].clone(), lengths[1].clone(), lengths[2].clone(), lengths[1].clone()),
-                    _ => (lengths[0].clone(), lengths[1].clone(), lengths[2].clone(), lengths[3].clone()),
+                    1 => (
+                        lengths[0].clone(),
+                        lengths[0].clone(),
+                        lengths[0].clone(),
+                        lengths[0].clone(),
+                    ),
+                    2 => (
+                        lengths[0].clone(),
+                        lengths[1].clone(),
+                        lengths[0].clone(),
+                        lengths[1].clone(),
+                    ),
+                    3 => (
+                        lengths[0].clone(),
+                        lengths[1].clone(),
+                        lengths[2].clone(),
+                        lengths[1].clone(),
+                    ),
+                    _ => (
+                        lengths[0].clone(),
+                        lengths[1].clone(),
+                        lengths[2].clone(),
+                        lengths[3].clone(),
+                    ),
                 };
                 let (k_top, k_right, k_bottom, k_left) = if name == "inset" {
-                    ("top".to_owned(), "right".to_owned(), "bottom".to_owned(), "left".to_owned())
+                    (
+                        "top".to_owned(),
+                        "right".to_owned(),
+                        "bottom".to_owned(),
+                        "left".to_owned(),
+                    )
                 } else {
                     (
                         format!("{}-top", name),
@@ -1683,10 +1801,26 @@ impl CssParser {
                         format!("{}-left", name),
                     )
                 };
-                declarations.push(Declaration { name: k_top, value: top, important });
-                declarations.push(Declaration { name: k_right, value: right, important });
-                declarations.push(Declaration { name: k_bottom, value: bottom, important });
-                declarations.push(Declaration { name: k_left, value: left, important });
+                declarations.push(Declaration {
+                    name: k_top,
+                    value: top,
+                    important,
+                });
+                declarations.push(Declaration {
+                    name: k_right,
+                    value: right,
+                    important,
+                });
+                declarations.push(Declaration {
+                    name: k_bottom,
+                    value: bottom,
+                    important,
+                });
+                declarations.push(Declaration {
+                    name: k_left,
+                    value: left,
+                    important,
+                });
             }
         } else if name == "border-start-start-radius"
             || name == "border-start-end-radius"
@@ -1772,8 +1906,16 @@ impl CssParser {
                     "inset-block" => ("top", "bottom"),
                     _ => ("", ""),
                 };
-                declarations.push(Declaration { name: k1.to_owned(), value: first, important });
-                declarations.push(Declaration { name: k2.to_owned(), value: second, important });
+                declarations.push(Declaration {
+                    name: k1.to_owned(),
+                    value: first,
+                    important,
+                });
+                declarations.push(Declaration {
+                    name: k2.to_owned(),
+                    value: second,
+                    important,
+                });
             }
         } else if name == "border-radius" {
             let mut lengths = Vec::new();
@@ -1784,70 +1926,200 @@ impl CssParser {
             }
             if !lengths.is_empty() {
                 let (tl, tr, br, bl) = match lengths.len() {
-                    1 => (lengths[0].clone(), lengths[0].clone(), lengths[0].clone(), lengths[0].clone()),
-                    2 => (lengths[0].clone(), lengths[1].clone(), lengths[0].clone(), lengths[1].clone()),
-                    3 => (lengths[0].clone(), lengths[1].clone(), lengths[2].clone(), lengths[1].clone()),
-                    _ => (lengths[0].clone(), lengths[1].clone(), lengths[2].clone(), lengths[3].clone()),
+                    1 => (
+                        lengths[0].clone(),
+                        lengths[0].clone(),
+                        lengths[0].clone(),
+                        lengths[0].clone(),
+                    ),
+                    2 => (
+                        lengths[0].clone(),
+                        lengths[1].clone(),
+                        lengths[0].clone(),
+                        lengths[1].clone(),
+                    ),
+                    3 => (
+                        lengths[0].clone(),
+                        lengths[1].clone(),
+                        lengths[2].clone(),
+                        lengths[1].clone(),
+                    ),
+                    _ => (
+                        lengths[0].clone(),
+                        lengths[1].clone(),
+                        lengths[2].clone(),
+                        lengths[3].clone(),
+                    ),
                 };
-                declarations.push(Declaration { name: "border-top-left-radius".to_owned(), value: tl, important });
-                declarations.push(Declaration { name: "border-top-right-radius".to_owned(), value: tr, important });
-                declarations.push(Declaration { name: "border-bottom-right-radius".to_owned(), value: br, important });
-                declarations.push(Declaration { name: "border-bottom-left-radius".to_owned(), value: bl, important });
+                declarations.push(Declaration {
+                    name: "border-top-left-radius".to_owned(),
+                    value: tl,
+                    important,
+                });
+                declarations.push(Declaration {
+                    name: "border-top-right-radius".to_owned(),
+                    value: tr,
+                    important,
+                });
+                declarations.push(Declaration {
+                    name: "border-bottom-right-radius".to_owned(),
+                    value: br,
+                    important,
+                });
+                declarations.push(Declaration {
+                    name: "border-bottom-left-radius".to_owned(),
+                    value: bl,
+                    important,
+                });
             }
         } else if name == "flex" {
             // flex: <grow> [<shrink>] [<basis>] | none | auto
             if parts[0] == "none" {
-                declarations.push(Declaration { name: "flex-grow".to_owned(), value: Value::Number(0.0), important });
-                declarations.push(Declaration { name: "flex-shrink".to_owned(), value: Value::Number(0.0), important });
-                declarations.push(Declaration { name: "flex-basis".to_owned(), value: Value::Keyword("auto".to_owned()), important });
+                declarations.push(Declaration {
+                    name: "flex-grow".to_owned(),
+                    value: Value::Number(0.0),
+                    important,
+                });
+                declarations.push(Declaration {
+                    name: "flex-shrink".to_owned(),
+                    value: Value::Number(0.0),
+                    important,
+                });
+                declarations.push(Declaration {
+                    name: "flex-basis".to_owned(),
+                    value: Value::Keyword("auto".to_owned()),
+                    important,
+                });
             } else if parts[0] == "auto" {
-                declarations.push(Declaration { name: "flex-grow".to_owned(), value: Value::Number(1.0), important });
-                declarations.push(Declaration { name: "flex-shrink".to_owned(), value: Value::Number(1.0), important });
-                declarations.push(Declaration { name: "flex-basis".to_owned(), value: Value::Keyword("auto".to_owned()), important });
+                declarations.push(Declaration {
+                    name: "flex-grow".to_owned(),
+                    value: Value::Number(1.0),
+                    important,
+                });
+                declarations.push(Declaration {
+                    name: "flex-shrink".to_owned(),
+                    value: Value::Number(1.0),
+                    important,
+                });
+                declarations.push(Declaration {
+                    name: "flex-basis".to_owned(),
+                    value: Value::Keyword("auto".to_owned()),
+                    important,
+                });
             } else if let Ok(grow) = parts[0].parse::<f32>() {
-                declarations.push(Declaration { name: "flex-grow".to_owned(), value: Value::Number(grow), important });
+                declarations.push(Declaration {
+                    name: "flex-grow".to_owned(),
+                    value: Value::Number(grow),
+                    important,
+                });
                 if let Some(p1) = parts.get(1) {
                     if let Ok(shrink) = p1.parse::<f32>() {
-                        declarations.push(Declaration { name: "flex-shrink".to_owned(), value: Value::Number(shrink), important });
+                        declarations.push(Declaration {
+                            name: "flex-shrink".to_owned(),
+                            value: Value::Number(shrink),
+                            important,
+                        });
                     } else {
-                        declarations.push(Declaration { name: "flex-basis".to_owned(), value: Self::parse_value_from_str(p1), important });
+                        declarations.push(Declaration {
+                            name: "flex-basis".to_owned(),
+                            value: Self::parse_value_from_str(p1),
+                            important,
+                        });
                     }
                 } else if grow > 0.0 {
                     // CSS shorthand `flex: 1` sets `flex-basis: 0%` and `flex-shrink: 1`
-                    declarations.push(Declaration { name: "flex-shrink".to_owned(), value: Value::Number(1.0), important });
-                    declarations.push(Declaration { name: "flex-basis".to_owned(), value: Value::Length(0.0, Unit::Percent), important });
+                    declarations.push(Declaration {
+                        name: "flex-shrink".to_owned(),
+                        value: Value::Number(1.0),
+                        important,
+                    });
+                    declarations.push(Declaration {
+                        name: "flex-basis".to_owned(),
+                        value: Value::Length(0.0, Unit::Percent),
+                        important,
+                    });
                 }
                 if let Some(p2) = parts.get(2) {
-                    declarations.push(Declaration { name: "flex-basis".to_owned(), value: Self::parse_value_from_str(p2), important });
+                    declarations.push(Declaration {
+                        name: "flex-basis".to_owned(),
+                        value: Self::parse_value_from_str(p2),
+                        important,
+                    });
                 }
             }
         } else if name == "flex-flow" {
             for part in &parts {
                 let p = part.to_ascii_lowercase();
-                if matches!(p.as_str(), "row" | "row-reverse" | "column" | "column-reverse") {
-                    declarations.push(Declaration { name: "flex-direction".to_owned(), value: Value::Keyword(p), important });
+                if matches!(
+                    p.as_str(),
+                    "row" | "row-reverse" | "column" | "column-reverse"
+                ) {
+                    declarations.push(Declaration {
+                        name: "flex-direction".to_owned(),
+                        value: Value::Keyword(p),
+                        important,
+                    });
                 } else if matches!(p.as_str(), "wrap" | "nowrap" | "wrap-reverse") {
-                    declarations.push(Declaration { name: "flex-wrap".to_owned(), value: Value::Keyword(p), important });
+                    declarations.push(Declaration {
+                        name: "flex-wrap".to_owned(),
+                        value: Value::Keyword(p),
+                        important,
+                    });
                 }
             }
         } else if name == "place-items" {
-            declarations.push(Declaration { name: "align-items".to_owned(), value: Value::Keyword(parts[0].to_lowercase()), important });
+            declarations.push(Declaration {
+                name: "align-items".to_owned(),
+                value: Value::Keyword(parts[0].to_lowercase()),
+                important,
+            });
             let j = parts.get(1).copied().unwrap_or(parts[0]).to_lowercase();
-            declarations.push(Declaration { name: "justify-items".to_owned(), value: Value::Keyword(j), important });
+            declarations.push(Declaration {
+                name: "justify-items".to_owned(),
+                value: Value::Keyword(j),
+                important,
+            });
         } else if name == "place-content" {
-            declarations.push(Declaration { name: "align-content".to_owned(), value: Value::Keyword(parts[0].to_lowercase()), important });
+            declarations.push(Declaration {
+                name: "align-content".to_owned(),
+                value: Value::Keyword(parts[0].to_lowercase()),
+                important,
+            });
             let j = parts.get(1).copied().unwrap_or(parts[0]).to_lowercase();
-            declarations.push(Declaration { name: "justify-content".to_owned(), value: Value::Keyword(j), important });
+            declarations.push(Declaration {
+                name: "justify-content".to_owned(),
+                value: Value::Keyword(j),
+                important,
+            });
         } else if name == "gap" || name == "grid-gap" {
             if let Some(row_g) = Self::try_parse_length(parts[0]) {
-                let col_g = parts.get(1).and_then(|p| Self::try_parse_length(p)).unwrap_or_else(|| row_g.clone());
-                declarations.push(Declaration { name: "row-gap".to_owned(), value: row_g, important });
-                declarations.push(Declaration { name: "column-gap".to_owned(), value: col_g, important });
+                let col_g = parts
+                    .get(1)
+                    .and_then(|p| Self::try_parse_length(p))
+                    .unwrap_or_else(|| row_g.clone());
+                declarations.push(Declaration {
+                    name: "row-gap".to_owned(),
+                    value: row_g,
+                    important,
+                });
+                declarations.push(Declaration {
+                    name: "column-gap".to_owned(),
+                    value: col_g,
+                    important,
+                });
             }
         } else if name == "overflow" {
             let v = Value::Keyword(parts[0].to_lowercase());
-            declarations.push(Declaration { name: "overflow-x".to_owned(), value: v.clone(), important });
-            declarations.push(Declaration { name: "overflow-y".to_owned(), value: v, important });
+            declarations.push(Declaration {
+                name: "overflow-x".to_owned(),
+                value: v.clone(),
+                important,
+            });
+            declarations.push(Declaration {
+                name: "overflow-y".to_owned(),
+                value: v,
+                important,
+            });
         } else if name == "background" {
             let raw_l = raw_val.trim().to_ascii_lowercase();
             if raw_l.contains("linear-gradient(") || raw_l.contains("url(") {
@@ -1860,7 +2132,11 @@ impl CssParser {
             let mut found_color = false;
             for part in &parts {
                 if let Some(col) = Color::parse(part) {
-                    declarations.push(Declaration { name: "background-color".to_owned(), value: Value::ColorValue(col), important });
+                    declarations.push(Declaration {
+                        name: "background-color".to_owned(),
+                        value: Value::ColorValue(col),
+                        important,
+                    });
                     found_color = true;
                     break;
                 }
@@ -1993,7 +2269,13 @@ fn split_top_level_commas(s: &str) -> Vec<&str> {
     parts
 }
 
-fn eval_math_func_ctx(s: &str, em_px: f32, vw_px: f32, vh_px: f32, percent_basis: f32) -> Option<f32> {
+fn eval_math_func_ctx(
+    s: &str,
+    em_px: f32,
+    vw_px: f32,
+    vh_px: f32,
+    percent_basis: f32,
+) -> Option<f32> {
     let lower = s.trim();
     if lower.starts_with("calc(") && lower.ends_with(')') {
         let expr = &lower[5..lower.len() - 1];
@@ -2004,10 +2286,18 @@ fn eval_math_func_ctx(s: &str, em_px: f32, vw_px: f32, vh_px: f32, percent_basis
         let inner = &lower[4..lower.len() - 1];
         let mut best: Option<f32> = None;
         for arg in split_top_level_commas(inner) {
-            let px = eval_calc_expr_ctx(arg, em_px, vw_px, vh_px, percent_basis)
-                .or_else(|| CssParser::try_parse_length(arg).map(|v| v.to_px_with_context(em_px, vw_px, vh_px, percent_basis)))?;
+            let px = eval_calc_expr_ctx(arg, em_px, vw_px, vh_px, percent_basis).or_else(|| {
+                CssParser::try_parse_length(arg)
+                    .map(|v| v.to_px_with_context(em_px, vw_px, vh_px, percent_basis))
+            })?;
             best = Some(match best {
-                Some(b) => if is_min { b.min(px) } else { b.max(px) },
+                Some(b) => {
+                    if is_min {
+                        b.min(px)
+                    } else {
+                        b.max(px)
+                    }
+                }
                 None => px,
             });
         }
@@ -2018,8 +2308,10 @@ fn eval_math_func_ctx(s: &str, em_px: f32, vw_px: f32, vh_px: f32, percent_basis
         let args = split_top_level_commas(inner);
         if args.len() == 3 {
             let eval_arg = |a: &str| {
-                eval_calc_expr_ctx(a, em_px, vw_px, vh_px, percent_basis)
-                    .or_else(|| CssParser::try_parse_length(a).map(|v| v.to_px_with_context(em_px, vw_px, vh_px, percent_basis)))
+                eval_calc_expr_ctx(a, em_px, vw_px, vh_px, percent_basis).or_else(|| {
+                    CssParser::try_parse_length(a)
+                        .map(|v| v.to_px_with_context(em_px, vw_px, vh_px, percent_basis))
+                })
             };
             let min_v = eval_arg(args[0])?;
             let pref_v = eval_arg(args[1])?;
@@ -2047,7 +2339,9 @@ fn split_calc_top_level(expr: &str, ops: (char, char)) -> Vec<(char, &str)> {
             // Require whitespace around + / - so hyphenated units or signs aren't split
             let is_add_sub = ops.0 == '+' || ops.0 == '-';
             let spaced = if is_add_sub {
-                (bytes[i - 1] as char).is_whitespace() && i + 1 < bytes.len() && (bytes[i + 1] as char).is_whitespace()
+                (bytes[i - 1] as char).is_whitespace()
+                    && i + 1 < bytes.len()
+                    && (bytes[i + 1] as char).is_whitespace()
             } else {
                 true
             };
@@ -2066,7 +2360,13 @@ fn split_calc_top_level(expr: &str, ops: (char, char)) -> Vec<(char, &str)> {
     parts
 }
 
-fn eval_calc_expr_ctx(expr: &str, em_px: f32, vw_px: f32, vh_px: f32, percent_basis: f32) -> Option<f32> {
+fn eval_calc_expr_ctx(
+    expr: &str,
+    em_px: f32,
+    vw_px: f32,
+    vh_px: f32,
+    percent_basis: f32,
+) -> Option<f32> {
     let trimmed = expr.trim();
     if trimmed.is_empty() {
         return None;
@@ -2090,7 +2390,11 @@ fn eval_calc_expr_ctx(expr: &str, em_px: f32, vw_px: f32, vh_px: f32, percent_ba
             return eval_calc_expr_ctx(inner, em_px, vw_px, vh_px, percent_basis);
         }
     }
-    if trimmed.starts_with("calc(") || trimmed.starts_with("min(") || trimmed.starts_with("max(") || trimmed.starts_with("clamp(") {
+    if trimmed.starts_with("calc(")
+        || trimmed.starts_with("min(")
+        || trimmed.starts_with("max(")
+        || trimmed.starts_with("clamp(")
+    {
         if let Some(v) = eval_math_func_ctx(trimmed, em_px, vw_px, vh_px, percent_basis) {
             return Some(v);
         }
@@ -2117,14 +2421,24 @@ fn eval_calc_expr_ctx(expr: &str, em_px: f32, vw_px: f32, vh_px: f32, percent_ba
             let v = eval_calc_expr_ctx(factor, em_px, vw_px, vh_px, percent_basis)?;
             acc = Some(match acc {
                 None => v,
-                Some(prev) => if op == '*' { prev * v } else if v != 0.0 { prev / v } else { prev },
+                Some(prev) => {
+                    if op == '*' {
+                        prev * v
+                    } else if v != 0.0 {
+                        prev / v
+                    } else {
+                        prev
+                    }
+                }
             });
         }
         return acc;
     }
 
-    eval_math_func_ctx(trimmed, em_px, vw_px, vh_px, percent_basis)
-        .or_else(|| CssParser::try_parse_length(trimmed).map(|v| v.to_px_with_context(em_px, vw_px, vh_px, percent_basis)))
+    eval_math_func_ctx(trimmed, em_px, vw_px, vh_px, percent_basis).or_else(|| {
+        CssParser::try_parse_length(trimmed)
+            .map(|v| v.to_px_with_context(em_px, vw_px, vh_px, percent_basis))
+    })
 }
 
 /// Default built-in user agent stylesheet following W3C HTML/CSS standard defaults.

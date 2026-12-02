@@ -3,15 +3,10 @@
 //! Pure-Rust, `no_std + alloc` ISOBMFF/MP4 (including fragmented MP4 `moof`/`tfdt`/`trun`/`sidx`)
 //! and Matroska/WebM EBML parser + MIME/codec support matcher.
 
-
 #[cfg(not(feature = "std"))]
 extern crate alloc;
 #[cfg(not(feature = "std"))]
-use alloc::{
-    borrow::ToOwned,
-    string::String,
-    vec::Vec,
-};
+use alloc::{borrow::ToOwned, string::String, vec::Vec};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ContainerFormat {
@@ -152,7 +147,12 @@ pub fn is_type_supported(mime: &str) -> bool {
                 || c.starts_with("mp4a")
                 || c == "opus"
         } else if is_webm {
-            c == "vp8" || c == "vp9" || c.starts_with("vp09") || c.starts_with("av01") || c == "opus" || c == "vorbis"
+            c == "vp8"
+                || c == "vp9"
+                || c.starts_with("vp09")
+                || c.starts_with("av01")
+                || c == "opus"
+                || c == "vorbis"
         } else {
             false
         };
@@ -196,12 +196,19 @@ pub fn parse_mp4_metadata(data: &[u8]) -> MediaContainerInfo {
 fn parse_mp4_boxes(data: &[u8], start: usize, end: usize, info: &mut MediaContainerInfo) {
     let mut pos = start;
     while pos + 8 <= end {
-        let size32 = u32::from_be_bytes([data[pos], data[pos + 1], data[pos + 2], data[pos + 3]]) as u64;
+        let size32 =
+            u32::from_be_bytes([data[pos], data[pos + 1], data[pos + 2], data[pos + 3]]) as u64;
         let kind = [data[pos + 4], data[pos + 5], data[pos + 6], data[pos + 7]];
         let (box_size, header_len) = if size32 == 1 && pos + 16 <= end {
             let ext = u64::from_be_bytes([
-                data[pos + 8], data[pos + 9], data[pos + 10], data[pos + 11],
-                data[pos + 12], data[pos + 13], data[pos + 14], data[pos + 15],
+                data[pos + 8],
+                data[pos + 9],
+                data[pos + 10],
+                data[pos + 11],
+                data[pos + 12],
+                data[pos + 13],
+                data[pos + 14],
+                data[pos + 15],
             ]);
             (ext, 16usize)
         } else if size32 == 0 {
@@ -250,8 +257,18 @@ fn parse_mp4_boxes(data: &[u8], start: usize, end: usize, info: &mut MediaContai
             b"mvhd" | b"mdhd" if payload + 20 <= box_end => {
                 let version = data[payload];
                 if version == 0 && payload + 20 <= box_end {
-                    let ts = u32::from_be_bytes([data[payload + 12], data[payload + 13], data[payload + 14], data[payload + 15]]);
-                    let dur = u32::from_be_bytes([data[payload + 16], data[payload + 17], data[payload + 18], data[payload + 19]]) as u64;
+                    let ts = u32::from_be_bytes([
+                        data[payload + 12],
+                        data[payload + 13],
+                        data[payload + 14],
+                        data[payload + 15],
+                    ]);
+                    let dur = u32::from_be_bytes([
+                        data[payload + 16],
+                        data[payload + 17],
+                        data[payload + 18],
+                        data[payload + 19],
+                    ]) as u64;
                     if ts > 0 && (info.timescale == 0 || &kind == b"mdhd") {
                         info.timescale = ts;
                         if dur > 0 {
@@ -259,10 +276,21 @@ fn parse_mp4_boxes(data: &[u8], start: usize, end: usize, info: &mut MediaContai
                         }
                     }
                 } else if version == 1 && payload + 32 <= box_end {
-                    let ts = u32::from_be_bytes([data[payload + 20], data[payload + 21], data[payload + 22], data[payload + 23]]);
+                    let ts = u32::from_be_bytes([
+                        data[payload + 20],
+                        data[payload + 21],
+                        data[payload + 22],
+                        data[payload + 23],
+                    ]);
                     let dur = u64::from_be_bytes([
-                        data[payload + 24], data[payload + 25], data[payload + 26], data[payload + 27],
-                        data[payload + 28], data[payload + 29], data[payload + 30], data[payload + 31],
+                        data[payload + 24],
+                        data[payload + 25],
+                        data[payload + 26],
+                        data[payload + 27],
+                        data[payload + 28],
+                        data[payload + 29],
+                        data[payload + 30],
+                        data[payload + 31],
                     ]);
                     if ts > 0 && (info.timescale == 0 || &kind == b"mdhd") {
                         info.timescale = ts;
@@ -274,30 +302,54 @@ fn parse_mp4_boxes(data: &[u8], start: usize, end: usize, info: &mut MediaContai
             }
             b"mfhd" if payload + 8 <= box_end => {
                 info.fragment_sequence = u32::from_be_bytes([
-                    data[payload + 4], data[payload + 5], data[payload + 6], data[payload + 7],
+                    data[payload + 4],
+                    data[payload + 5],
+                    data[payload + 6],
+                    data[payload + 7],
                 ]);
             }
             b"tfdt" if payload + 8 <= box_end => {
                 let version = data[payload];
                 if version == 0 {
                     info.fragment_base_decode_time = u32::from_be_bytes([
-                        data[payload + 4], data[payload + 5], data[payload + 6], data[payload + 7],
+                        data[payload + 4],
+                        data[payload + 5],
+                        data[payload + 6],
+                        data[payload + 7],
                     ]) as u64;
                 } else if version == 1 && payload + 12 <= box_end {
                     info.fragment_base_decode_time = u64::from_be_bytes([
-                        data[payload + 4], data[payload + 5], data[payload + 6], data[payload + 7],
-                        data[payload + 8], data[payload + 9], data[payload + 10], data[payload + 11],
+                        data[payload + 4],
+                        data[payload + 5],
+                        data[payload + 6],
+                        data[payload + 7],
+                        data[payload + 8],
+                        data[payload + 9],
+                        data[payload + 10],
+                        data[payload + 11],
                     ]);
                 }
             }
             b"trun" if payload + 8 <= box_end => {
-                let flags = u32::from_be_bytes([0, data[payload + 1], data[payload + 2], data[payload + 3]]);
+                let flags = u32::from_be_bytes([
+                    0,
+                    data[payload + 1],
+                    data[payload + 2],
+                    data[payload + 3],
+                ]);
                 let sample_count = u32::from_be_bytes([
-                    data[payload + 4], data[payload + 5], data[payload + 6], data[payload + 7],
+                    data[payload + 4],
+                    data[payload + 5],
+                    data[payload + 6],
+                    data[payload + 7],
                 ]) as usize;
                 let mut cur = payload + 8;
-                if flags & 0x000001 != 0 { cur += 4; } // data_offset
-                if flags & 0x000004 != 0 { cur += 4; } // first_sample_flags
+                if flags & 0x000001 != 0 {
+                    cur += 4;
+                } // data_offset
+                if flags & 0x000004 != 0 {
+                    cur += 4;
+                } // first_sample_flags
                 let has_dur = flags & 0x000100 != 0;
                 let has_size = flags & 0x000200 != 0;
                 let has_sflags = flags & 0x000400 != 0;
@@ -311,15 +363,24 @@ fn parse_mp4_boxes(data: &[u8], start: usize, end: usize, info: &mut MediaContai
                         if cur + entry_sz > box_end {
                             break;
                         }
-                        let sdur = u32::from_be_bytes([data[cur], data[cur + 1], data[cur + 2], data[cur + 3]]) as u64;
-                        info.fragment_duration_units = info.fragment_duration_units.saturating_add(sdur);
+                        let sdur = u32::from_be_bytes([
+                            data[cur],
+                            data[cur + 1],
+                            data[cur + 2],
+                            data[cur + 3],
+                        ]) as u64;
+                        info.fragment_duration_units =
+                            info.fragment_duration_units.saturating_add(sdur);
                         cur += entry_sz;
                     }
                 }
             }
             b"sidx" if payload + 12 <= box_end => {
                 let ts = u32::from_be_bytes([
-                    data[payload + 8], data[payload + 9], data[payload + 10], data[payload + 11],
+                    data[payload + 8],
+                    data[payload + 9],
+                    data[payload + 10],
+                    data[payload + 11],
                 ]);
                 if ts > 0 && info.timescale == 0 {
                     info.timescale = ts;
@@ -384,7 +445,13 @@ fn read_ebml_uint(data: &[u8]) -> u64 {
     v
 }
 
-fn parse_ebml_elements(data: &[u8], start: usize, end: usize, info: &mut MediaContainerInfo, depth: usize) {
+fn parse_ebml_elements(
+    data: &[u8],
+    start: usize,
+    end: usize,
+    info: &mut MediaContainerInfo,
+    depth: usize,
+) {
     if depth > 6 {
         return;
     }
@@ -398,7 +465,11 @@ fn parse_ebml_elements(data: &[u8], start: usize, end: usize, info: &mut MediaCo
         };
         let payload = pos + id_len + sz_len;
         let is_unknown_sz = sz == u64::MAX || payload.saturating_add(sz as usize) > end;
-        let elem_end = if is_unknown_sz { end } else { payload + sz as usize };
+        let elem_end = if is_unknown_sz {
+            end
+        } else {
+            payload + sz as usize
+        };
 
         match id {
             // Segment (0x18538067), Info (0x1549A966), Tracks (0x1654AE6B), TrackEntry (0xAE), Cluster (0x1F43B675)
@@ -426,7 +497,8 @@ fn parse_ebml_elements(data: &[u8], start: usize, end: usize, info: &mut MediaCo
             }
             // Cluster Timecode (0xE7)
             0xE7 if payload < elem_end => {
-                info.webm_cluster_timecodes.push(read_ebml_uint(&data[payload..elem_end]));
+                info.webm_cluster_timecodes
+                    .push(read_ebml_uint(&data[payload..elem_end]));
             }
             _ => {}
         }

@@ -107,14 +107,9 @@ impl BiquadFilterState {
                 -2.0 * cos_w0,
                 1.0 - alpha,
             ),
-            BiquadFilterType::Bandpass => (
-                alpha,
-                0.0,
-                -alpha,
-                1.0 + alpha,
-                -2.0 * cos_w0,
-                1.0 - alpha,
-            ),
+            BiquadFilterType::Bandpass => {
+                (alpha, 0.0, -alpha, 1.0 + alpha, -2.0 * cos_w0, 1.0 - alpha)
+            }
             BiquadFilterType::Notch => (
                 1.0,
                 -2.0 * cos_w0,
@@ -236,7 +231,11 @@ impl AnalyserState {
                 im -= s * w * angle.sin();
             }
             let mag = (re * re + im * im).sqrt() / (n as f32).max(1.0);
-            let db = if mag > 1e-7 { 20.0 * mag.log10() } else { -140.0 };
+            let db = if mag > 1e-7 {
+                20.0 * mag.log10()
+            } else {
+                -140.0
+            };
             out.push(db);
         }
         out

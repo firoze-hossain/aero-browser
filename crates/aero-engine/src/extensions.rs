@@ -7,18 +7,11 @@
 //! - Isolated `chrome` / `browser` WebExtension APIs (`chrome.storage.local`, `chrome.runtime`)
 //! - `webRequest` network interception hooks (`Allow`, `Block`, `Redirect`)
 
-
 #[cfg(not(feature = "std"))]
 extern crate alloc;
 #[cfg(not(feature = "std"))]
 use alloc::{
-    borrow::ToOwned,
-    collections::BTreeMap,
-    format,
-    rc::Rc,
-    string::String,
-    vec,
-    vec::Vec,
+    borrow::ToOwned, collections::BTreeMap, format, rc::Rc, string::String, vec, vec::Vec,
 };
 #[cfg(feature = "std")]
 use std::{collections::BTreeMap, rc::Rc};
@@ -326,19 +319,16 @@ impl ExtensionManager {
 
     /// Runs matching content scripts for `run_at` in an isolated `JsRuntime` per extension
     /// sharing the live `dom` tree and exposing `chrome.runtime` + `chrome.storage.local`.
-    pub fn run_content_scripts(
-        &mut self,
-        page_url: &Url,
-        run_at: RunAt,
-        dom: &Rc<RefCell<Node>>,
-    ) {
+    pub fn run_content_scripts(&mut self, page_url: &Url, run_at: RunAt, dom: &Rc<RefCell<Node>>) {
         for ext in &mut self.extensions {
             if !ext.enabled {
                 continue;
             }
             let mut scripts_to_run = Vec::new();
             for cs in &ext.manifest.content_scripts {
-                if cs.run_at == run_at && cs.matches.iter().any(|m| url_matches_pattern(m, page_url)) {
+                if cs.run_at == run_at
+                    && cs.matches.iter().any(|m| url_matches_pattern(m, page_url))
+                {
                     for js_path in &cs.js {
                         if let Some(js_src) = ext.files.get(js_path) {
                             scripts_to_run.push(js_src.clone());

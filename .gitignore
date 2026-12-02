@@ -1,4 +1,5 @@
 target/
+tools/.cache/
 **/*.rs.bk
 *.elf
 *.o

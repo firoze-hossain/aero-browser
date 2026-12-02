@@ -386,11 +386,42 @@ pub fn render_vortex_overlay(
 
     let (px, py, pw, ph) = VortexOverlayState::pill_rect(geo);
     // Dark glass IDM pill docked outside the video player canvas
-    fill_rounded_rect(surface, width, height, px, py, pw, ph, 7, Color::rgb(13, 21, 35));
-    draw_border(surface, width, height, px, py, pw, ph, 1, 7, Color::rgb(56, 189, 248));
+    fill_rounded_rect(
+        surface,
+        width,
+        height,
+        px,
+        py,
+        pw,
+        ph,
+        7,
+        Color::rgb(13, 21, 35),
+    );
+    draw_border(
+        surface,
+        width,
+        height,
+        px,
+        py,
+        pw,
+        ph,
+        1,
+        7,
+        Color::rgb(56, 189, 248),
+    );
 
     // Left emerald download arrow icon box (pure pixel geometry, crisp at any DPI)
-    fill_rounded_rect(surface, width, height, px + 5, py + 4, 18, 18, 4, Color::rgb(16, 185, 129));
+    fill_rounded_rect(
+        surface,
+        width,
+        height,
+        px + 5,
+        py + 4,
+        18,
+        18,
+        4,
+        Color::rgb(16, 185, 129),
+    );
     fill_rect(surface, width, height, px + 13, py + 7, 2, 7, Color::WHITE);
     fill_rect(surface, width, height, px + 11, py + 12, 6, 2, Color::WHITE);
     fill_rect(surface, width, height, px + 10, py + 16, 8, 2, Color::WHITE);
@@ -406,17 +437,74 @@ pub fn render_vortex_overlay(
         11.5,
         true,
     );
-    fill_rect(surface, width, height, px + pw - 22, py + 5, 1, ph - 10, Color::rgb(71, 85, 105));
+    fill_rect(
+        surface,
+        width,
+        height,
+        px + pw - 22,
+        py + 5,
+        1,
+        ph - 10,
+        Color::rgb(71, 85, 105),
+    );
     // Crisp downward chevron for quality dropdown
-    fill_rect(surface, width, height, px + pw - 15, py + 10, 7, 2, Color::rgb(125, 211, 252));
-    fill_rect(surface, width, height, px + pw - 14, py + 12, 5, 2, Color::rgb(125, 211, 252));
-    fill_rect(surface, width, height, px + pw - 13, py + 14, 3, 2, Color::rgb(125, 211, 252));
+    fill_rect(
+        surface,
+        width,
+        height,
+        px + pw - 15,
+        py + 10,
+        7,
+        2,
+        Color::rgb(125, 211, 252),
+    );
+    fill_rect(
+        surface,
+        width,
+        height,
+        px + pw - 14,
+        py + 12,
+        5,
+        2,
+        Color::rgb(125, 211, 252),
+    );
+    fill_rect(
+        surface,
+        width,
+        height,
+        px + pw - 13,
+        py + 14,
+        3,
+        2,
+        Color::rgb(125, 211, 252),
+    );
 
     let opts = state.effective_options(page_url);
     if state.dropdown_open {
         let (dx, dy, dw, dh) = VortexOverlayState::dropdown_rect(geo, opts.len());
-        fill_rounded_rect(surface, width, height, dx, dy, dw, dh, 8, Color::rgb(12, 18, 30));
-        draw_border(surface, width, height, dx, dy, dw, dh, 1, 8, Color::rgb(56, 189, 248));
+        fill_rounded_rect(
+            surface,
+            width,
+            height,
+            dx,
+            dy,
+            dw,
+            dh,
+            8,
+            Color::rgb(12, 18, 30),
+        );
+        draw_border(
+            surface,
+            width,
+            height,
+            dx,
+            dy,
+            dw,
+            dh,
+            1,
+            8,
+            Color::rgb(56, 189, 248),
+        );
 
         render_text(
             surface,
@@ -424,16 +512,39 @@ pub fn render_vortex_overlay(
             height,
             dx + 10,
             dy + 8,
-            if state.is_fetching { "Scanning streams..." } else { "Vortex Stream Formats" },
+            if state.is_fetching {
+                "Scanning streams..."
+            } else {
+                "Vortex Stream Formats"
+            },
             Color::rgb(148, 163, 184),
             11.0,
             true,
         );
-        fill_rect(surface, width, height, dx + 8, dy + 25, dw - 16, 1, Color::rgb(30, 41, 59));
+        fill_rect(
+            surface,
+            width,
+            height,
+            dx + 8,
+            dy + 25,
+            dw - 16,
+            1,
+            Color::rgb(30, 41, 59),
+        );
 
         for (i, opt) in opts.iter().take(6).enumerate() {
             let ry = dy + 28 + (i as i32) * 28;
-            fill_rounded_rect(surface, width, height, dx + 6, ry + 2, dw - 12, 24, 5, Color::rgb(19, 28, 49));
+            fill_rounded_rect(
+                surface,
+                width,
+                height,
+                dx + 6,
+                ry + 2,
+                dw - 12,
+                24,
+                5,
+                Color::rgb(19, 28, 49),
+            );
             render_text(
                 surface,
                 width,
@@ -610,8 +721,12 @@ mod tests {
 
     #[test]
     fn test_vortex_badge_visibility_and_click_flow() {
-        assert!(VortexOverlayState::should_show_on_url("https://www.youtube.com/watch?v=bY1cozLiK14"));
-        assert!(!VortexOverlayState::should_show_on_url("https://www.youtube.com?feed=true"));
+        assert!(VortexOverlayState::should_show_on_url(
+            "https://www.youtube.com/watch?v=bY1cozLiK14"
+        ));
+        assert!(!VortexOverlayState::should_show_on_url(
+            "https://www.youtube.com?feed=true"
+        ));
 
         let geo = sample_geo();
         let (px, py, pw, ph) = VortexOverlayState::pill_rect(&geo);

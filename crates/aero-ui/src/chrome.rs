@@ -9,7 +9,6 @@
 //! - Main hamburger toggle menu [≡] with full browser options (Image 3)
 //! - Secondary "More tools >" flyout popover with Developer Tools (Image 5)
 
-
 #[cfg(not(feature = "std"))]
 extern crate alloc;
 #[cfg(not(feature = "std"))]
@@ -20,10 +19,10 @@ use alloc::{
     vec::Vec,
 };
 
-use aero_engine::css::Color;
-use aero_engine::font::render_text;
 use crate::bookmarks::{BookmarkItem, BookmarkManager};
 use crate::tab::TabManager;
+use aero_engine::css::Color;
+use aero_engine::font::render_text;
 
 pub const TAB_STRIP_HEIGHT: i32 = 34;
 pub const NAVBAR_HEIGHT: i32 = 40;
@@ -201,7 +200,16 @@ pub fn render_chrome_with_opts(
     let w = surface_w as i32;
 
     // 1. Tab Strip (y: 0..34)
-    fill_rect(surface, surface_w, surface_h, 0, 0, w, TAB_STRIP_HEIGHT, Color::rgb(15, 23, 42));
+    fill_rect(
+        surface,
+        surface_w,
+        surface_h,
+        0,
+        0,
+        w,
+        TAB_STRIP_HEIGHT,
+        Color::rgb(15, 23, 42),
+    );
 
     let win_controls_w = 114;
     let available_tab_w = (w - 80 - win_controls_w).max(120);
@@ -211,21 +219,58 @@ pub fn render_chrome_with_opts(
 
     for (idx, tab) in tab_mgr.tabs.iter().enumerate() {
         let is_active = idx == tab_mgr.active_index;
-        let tab_bg = if is_active { Color::rgb(30, 41, 59) } else { Color::rgb(20, 27, 45) };
+        let tab_bg = if is_active {
+            Color::rgb(30, 41, 59)
+        } else {
+            Color::rgb(20, 27, 45)
+        };
 
-        fill_rounded_rect(surface, surface_w, surface_h, tab_x, 4, tab_w - 6, TAB_STRIP_HEIGHT - 4, 6, tab_bg);
+        fill_rounded_rect(
+            surface,
+            surface_w,
+            surface_h,
+            tab_x,
+            4,
+            tab_w - 6,
+            TAB_STRIP_HEIGHT - 4,
+            6,
+            tab_bg,
+        );
 
         if is_active {
             // Brave Orange active tab indicator line
-            fill_rect(surface, surface_w, surface_h, tab_x + 2, 4, tab_w - 10, 2, Color::BRAVE_ORANGE);
+            fill_rect(
+                surface,
+                surface_w,
+                surface_h,
+                tab_x + 2,
+                4,
+                tab_w - 10,
+                2,
+                Color::BRAVE_ORANGE,
+            );
         }
 
         // Tab Title truncated
         let audio_reserve = if tab.has_playing_audio { 16 } else { 0 };
         let max_title_chars = ((tab_w - 40 - audio_reserve) / 8).max(4) as usize;
         let title_chars: String = tab.title.chars().take(max_title_chars).collect();
-        let text_col = if is_active { Color::WHITE } else { Color::TEXT_MUTED };
-        render_text(surface, surface_w, surface_h, tab_x + 12, 13, &title_chars, text_col, 13.0, is_active);
+        let text_col = if is_active {
+            Color::WHITE
+        } else {
+            Color::TEXT_MUTED
+        };
+        render_text(
+            surface,
+            surface_w,
+            surface_h,
+            tab_x + 12,
+            13,
+            &title_chars,
+            text_col,
+            13.0,
+            is_active,
+        );
 
         // Background/active playing audio indicator (Chrome/Brave/Firefox speaker bars)
         if tab.has_playing_audio {
@@ -239,7 +284,11 @@ pub fn render_chrome_with_opts(
         // Close Button (x)
         let close_cx = tab_x + tab_w - 18;
         let close_cy = 17;
-        let close_col = if is_active { Color::rgb(148, 163, 184) } else { Color::rgb(100, 116, 139) };
+        let close_col = if is_active {
+            Color::rgb(148, 163, 184)
+        } else {
+            Color::rgb(100, 116, 139)
+        };
         draw_close_x(surface, surface_w, surface_h, close_cx, close_cy, close_col);
 
         tab_x += tab_w;
@@ -247,8 +296,28 @@ pub fn render_chrome_with_opts(
 
     // New Tab (+) Button
     let new_tab_x = tab_x + 4;
-    fill_rounded_rect(surface, surface_w, surface_h, new_tab_x, 6, 26, 24, 4, Color::rgb(30, 41, 59));
-    render_text(surface, surface_w, surface_h, new_tab_x + 9, 10, "+", Color::WHITE, 14.0, true);
+    fill_rounded_rect(
+        surface,
+        surface_w,
+        surface_h,
+        new_tab_x,
+        6,
+        26,
+        24,
+        4,
+        Color::rgb(30, 41, 59),
+    );
+    render_text(
+        surface,
+        surface_w,
+        surface_h,
+        new_tab_x + 9,
+        10,
+        "+",
+        Color::WHITE,
+        14.0,
+        true,
+    );
 
     // Window Controls (Minimize _, Maximize/Restore □/❐, Close ×) at top-right of Tab Strip
     let min_x = w - 110;
@@ -272,16 +341,58 @@ pub fn render_chrome_with_opts(
 
     // Minimize (_)
     fill_rounded_rect(surface, surface_w, surface_h, min_x, 5, 32, 24, 4, min_bg);
-    fill_rect(surface, surface_w, surface_h, min_x + 10, 19, 12, 2, Color::rgb(203, 213, 225));
+    fill_rect(
+        surface,
+        surface_w,
+        surface_h,
+        min_x + 10,
+        19,
+        12,
+        2,
+        Color::rgb(203, 213, 225),
+    );
     // Maximize (□) or Restore (❐) dynamically based on `is_maximized`
     fill_rounded_rect(surface, surface_w, surface_h, max_x, 5, 32, 24, 4, max_bg);
     if is_maximized {
         // Overlapping restore squares (❐)
-        draw_border(surface, surface_w, surface_h, max_x + 13, 9, 10, 9, 1, 0, Color::rgb(203, 213, 225));
+        draw_border(
+            surface,
+            surface_w,
+            surface_h,
+            max_x + 13,
+            9,
+            10,
+            9,
+            1,
+            0,
+            Color::rgb(203, 213, 225),
+        );
         fill_rect(surface, surface_w, surface_h, max_x + 9, 13, 10, 9, max_bg);
-        draw_border(surface, surface_w, surface_h, max_x + 9, 13, 10, 9, 1, 0, Color::rgb(248, 250, 252));
+        draw_border(
+            surface,
+            surface_w,
+            surface_h,
+            max_x + 9,
+            13,
+            10,
+            9,
+            1,
+            0,
+            Color::rgb(248, 250, 252),
+        );
     } else {
-        draw_border(surface, surface_w, surface_h, max_x + 10, 11, 12, 11, 1, 0, Color::rgb(203, 213, 225));
+        draw_border(
+            surface,
+            surface_w,
+            surface_h,
+            max_x + 10,
+            11,
+            12,
+            11,
+            1,
+            0,
+            Color::rgb(203, 213, 225),
+        );
     }
     // Close (×)
     fill_rounded_rect(surface, surface_w, surface_h, cls_x, 5, 32, 24, 4, cls_bg);
@@ -289,13 +400,39 @@ pub fn render_chrome_with_opts(
 
     // 2. Navigation Bar (y: 34..74)
     let nav_y = TAB_STRIP_HEIGHT;
-    fill_rect(surface, surface_w, surface_h, 0, nav_y, w, NAVBAR_HEIGHT, Color::rgb(30, 41, 59));
-    fill_rect(surface, surface_w, surface_h, 0, nav_y + NAVBAR_HEIGHT - 1, w, 1, Color::rgb(51, 65, 85));
+    fill_rect(
+        surface,
+        surface_w,
+        surface_h,
+        0,
+        nav_y,
+        w,
+        NAVBAR_HEIGHT,
+        Color::rgb(30, 41, 59),
+    );
+    fill_rect(
+        surface,
+        surface_w,
+        surface_h,
+        0,
+        nav_y + NAVBAR_HEIGHT - 1,
+        w,
+        1,
+        Color::rgb(51, 65, 85),
+    );
 
     // Nav Buttons: Back, Forward, Reload, Home
     let active_tab = tab_mgr.active_tab();
-    let back_col = if active_tab.can_go_back() { Color::WHITE } else { Color::rgb(71, 85, 105) };
-    let fwd_col = if active_tab.can_go_forward() { Color::WHITE } else { Color::rgb(71, 85, 105) };
+    let back_col = if active_tab.can_go_back() {
+        Color::WHITE
+    } else {
+        Color::rgb(71, 85, 105)
+    };
+    let fwd_col = if active_tab.can_go_forward() {
+        Color::WHITE
+    } else {
+        Color::rgb(71, 85, 105)
+    };
 
     draw_back_arrow(surface, surface_w, surface_h, 16, nav_y + 20, back_col);
     draw_forward_arrow(surface, surface_w, surface_h, 40, nav_y + 20, fwd_col);
@@ -309,16 +446,48 @@ pub fn render_chrome_with_opts(
     let omni_h = 30;
     let omni_y = nav_y + 5;
 
-    let omni_bg = if omnibox_focused { Color::rgb(12, 16, 28) } else { Color::rgb(20, 27, 45) };
-    let omni_border = if omnibox_focused { Color::BRAVE_ORANGE } else { Color::rgb(51, 65, 85) };
+    let omni_bg = if omnibox_focused {
+        Color::rgb(12, 16, 28)
+    } else {
+        Color::rgb(20, 27, 45)
+    };
+    let omni_border = if omnibox_focused {
+        Color::BRAVE_ORANGE
+    } else {
+        Color::rgb(51, 65, 85)
+    };
 
-    fill_rounded_rect(surface, surface_w, surface_h, omni_x, omni_y, omni_w, omni_h, 14, omni_bg);
-    draw_border(surface, surface_w, surface_h, omni_x, omni_y, omni_w, omni_h, 1, 14, omni_border);
+    fill_rounded_rect(
+        surface, surface_w, surface_h, omni_x, omni_y, omni_w, omni_h, 14, omni_bg,
+    );
+    draw_border(
+        surface,
+        surface_w,
+        surface_h,
+        omni_x,
+        omni_y,
+        omni_w,
+        omni_h,
+        1,
+        14,
+        omni_border,
+    );
 
     // Security Badge inside Omnibox: Green Lock or Shield
     let is_secure = active_tab.url.starts_with("https://") || active_tab.url.starts_with("about:");
-    let lock_col = if is_secure { Color::rgb(74, 222, 128) } else { Color::rgb(251, 146, 60) };
-    draw_lock_icon(surface, surface_w, surface_h, omni_x + 10, omni_y + 8, lock_col);
+    let lock_col = if is_secure {
+        Color::rgb(74, 222, 128)
+    } else {
+        Color::rgb(251, 146, 60)
+    };
+    draw_lock_icon(
+        surface,
+        surface_w,
+        surface_h,
+        omni_x + 10,
+        omni_y + 8,
+        lock_col,
+    );
 
     // Omnibox Display Text + Selection Highlight + Cursor (measured via proportional TTF widths)
     let url_display = if omnibox_focused {
@@ -350,24 +519,68 @@ pub fn render_chrome_with_opts(
     let visible_text: String = chars[scroll_chars..end_chars].iter().collect();
 
     if omnibox_focused && omnibox_select_all && !visible_text.is_empty() {
-        let sel_w = (aero_engine::font::measure_text(&visible_text, 13.0).0.round() as i32).clamp(2, omni_w - 60);
-        fill_rect(surface, surface_w, surface_h, omni_x + 29, omni_y + 6, sel_w + 2, 18, Color::rgb(51, 90, 150));
+        let sel_w = (aero_engine::font::measure_text(&visible_text, 13.0)
+            .0
+            .round() as i32)
+            .clamp(2, omni_w - 60);
+        fill_rect(
+            surface,
+            surface_w,
+            surface_h,
+            omni_x + 29,
+            omni_y + 6,
+            sel_w + 2,
+            18,
+            Color::rgb(51, 90, 150),
+        );
     }
 
-    render_text(surface, surface_w, surface_h, omni_x + 30, omni_y + 8, &visible_text, Color::TEXT_MAIN, 13.0, false);
+    render_text(
+        surface,
+        surface_w,
+        surface_h,
+        omni_x + 30,
+        omni_y + 8,
+        &visible_text,
+        Color::TEXT_MAIN,
+        13.0,
+        false,
+    );
 
     if omnibox_focused {
         let vis_end = clamped_cursor.min(end_chars).max(scroll_chars);
         let before_cursor: String = chars[scroll_chars..vis_end].iter().collect();
-        let caret_offset = aero_engine::font::measure_text(&before_cursor, 13.0).0.round() as i32;
+        let caret_offset = aero_engine::font::measure_text(&before_cursor, 13.0)
+            .0
+            .round() as i32;
         let cursor_x = omni_x + 30 + caret_offset.clamp(0, (omni_w - 58).max(4));
-        fill_rect(surface, surface_w, surface_h, cursor_x, omni_y + 7, 2, 16, Color::BRAVE_ORANGE);
+        fill_rect(
+            surface,
+            surface_w,
+            surface_h,
+            cursor_x,
+            omni_y + 7,
+            2,
+            16,
+            Color::BRAVE_ORANGE,
+        );
     }
 
     // Bookmark star icon inside Omnibox right edge
     let is_starred = bookmarks.is_bookmarked(&active_tab.url);
-    let star_col = if is_starred { Color::rgb(234, 179, 8) } else { Color::rgb(148, 163, 184) };
-    draw_star_icon(surface, surface_w, surface_h, omni_x + omni_w - 20, omni_y + 15, star_col);
+    let star_col = if is_starred {
+        Color::rgb(234, 179, 8)
+    } else {
+        Color::rgb(148, 163, 184)
+    };
+    draw_star_icon(
+        surface,
+        surface_w,
+        surface_h,
+        omni_x + omni_w - 20,
+        omni_y + 15,
+        star_col,
+    );
 
     // Optional Private / Tor / Guest / Profile pill in right side of Omnibox
     if let Some(badge) = profile_badge {
@@ -382,8 +595,28 @@ pub fn render_chrome_with_opts(
                 } else {
                     Color::rgb(30, 58, 138)
                 };
-                fill_rounded_rect(surface, surface_w, surface_h, bx, omni_y + 4, bw, 22, 11, bg);
-                render_text(surface, surface_w, surface_h, bx + 8, omni_y + 8, badge, Color::WHITE, 10.5, true);
+                fill_rounded_rect(
+                    surface,
+                    surface_w,
+                    surface_h,
+                    bx,
+                    omni_y + 4,
+                    bw,
+                    22,
+                    11,
+                    bg,
+                );
+                render_text(
+                    surface,
+                    surface_w,
+                    surface_h,
+                    bx + 8,
+                    omni_y + 8,
+                    badge,
+                    Color::WHITE,
+                    10.5,
+                    true,
+                );
             }
         }
     }
@@ -392,40 +625,176 @@ pub fn render_chrome_with_opts(
     let mut action_x = omni_x + omni_w + 12;
 
     // 1. Brave Shields Badge Button `[Shield X]`
-    let shield_bg = if shields_open { Color::BRAVE_ORANGE } else { Color::rgb(40, 25, 20) };
-    fill_rounded_rect(surface, surface_w, surface_h, action_x, omni_y, 64, omni_h, 14, shield_bg);
-    draw_border(surface, surface_w, surface_h, action_x, omni_y, 64, omni_h, 1, 14, Color::BRAVE_ORANGE);
-    draw_shield_icon(surface, surface_w, surface_h, action_x + 8, omni_y + 8, Color::WHITE);
+    let shield_bg = if shields_open {
+        Color::BRAVE_ORANGE
+    } else {
+        Color::rgb(40, 25, 20)
+    };
+    fill_rounded_rect(
+        surface, surface_w, surface_h, action_x, omni_y, 64, omni_h, 14, shield_bg,
+    );
+    draw_border(
+        surface,
+        surface_w,
+        surface_h,
+        action_x,
+        omni_y,
+        64,
+        omni_h,
+        1,
+        14,
+        Color::BRAVE_ORANGE,
+    );
+    draw_shield_icon(
+        surface,
+        surface_w,
+        surface_h,
+        action_x + 8,
+        omni_y + 8,
+        Color::WHITE,
+    );
     let shield_badge = format!("{}", trackers_blocked.min(99));
-    render_text(surface, surface_w, surface_h, action_x + 28, omni_y + 9, &shield_badge, Color::WHITE, 12.0, true);
+    render_text(
+        surface,
+        surface_w,
+        surface_h,
+        action_x + 28,
+        omni_y + 9,
+        &shield_badge,
+        Color::WHITE,
+        12.0,
+        true,
+    );
     action_x += 74;
 
     // 2. Firefox Reader View Button
-    let reader_bg = if active_tab.reader_mode { Color::FIREFOX_ACCENT } else { Color::rgb(20, 27, 45) };
-    fill_rounded_rect(surface, surface_w, surface_h, action_x, omni_y, 36, omni_h, 6, reader_bg);
-    draw_border(surface, surface_w, surface_h, action_x, omni_y, 36, omni_h, 1, 6, Color::rgb(51, 65, 85));
-    draw_reader_icon(surface, surface_w, surface_h, action_x + 11, omni_y + 9, Color::WHITE);
+    let reader_bg = if active_tab.reader_mode {
+        Color::FIREFOX_ACCENT
+    } else {
+        Color::rgb(20, 27, 45)
+    };
+    fill_rounded_rect(
+        surface, surface_w, surface_h, action_x, omni_y, 36, omni_h, 6, reader_bg,
+    );
+    draw_border(
+        surface,
+        surface_w,
+        surface_h,
+        action_x,
+        omni_y,
+        36,
+        omni_h,
+        1,
+        6,
+        Color::rgb(51, 65, 85),
+    );
+    draw_reader_icon(
+        surface,
+        surface_w,
+        surface_h,
+        action_x + 11,
+        omni_y + 9,
+        Color::WHITE,
+    );
     action_x += 44;
 
     // 3. Chrome DevTools Toggle Button `</>`
-    fill_rounded_rect(surface, surface_w, surface_h, action_x, omni_y, 36, omni_h, 6, Color::rgb(20, 27, 45));
-    draw_border(surface, surface_w, surface_h, action_x, omni_y, 36, omni_h, 1, 6, Color::rgb(51, 65, 85));
-    draw_devtools_icon(surface, surface_w, surface_h, action_x + 10, omni_y + 10, Color::rgb(56, 189, 248));
+    fill_rounded_rect(
+        surface,
+        surface_w,
+        surface_h,
+        action_x,
+        omni_y,
+        36,
+        omni_h,
+        6,
+        Color::rgb(20, 27, 45),
+    );
+    draw_border(
+        surface,
+        surface_w,
+        surface_h,
+        action_x,
+        omni_y,
+        36,
+        omni_h,
+        1,
+        6,
+        Color::rgb(51, 65, 85),
+    );
+    draw_devtools_icon(
+        surface,
+        surface_w,
+        surface_h,
+        action_x + 10,
+        omni_y + 10,
+        Color::rgb(56, 189, 248),
+    );
 
     // 4. Hamburger Main Menu Toggle Button `[≡]` (Image 3 trigger)
     let menu_btn_x = w - 38;
-    let menu_btn_bg = if main_menu_open { Color::rgb(51, 65, 85) } else { Color::rgb(20, 27, 45) };
-    fill_rounded_rect(surface, surface_w, surface_h, menu_btn_x, omni_y, 30, omni_h, 6, menu_btn_bg);
-    draw_border(surface, surface_w, surface_h, menu_btn_x, omni_y, 30, omni_h, 1, 6, Color::rgb(51, 65, 85));
-    draw_hamburger_icon(surface, surface_w, surface_h, menu_btn_x + 8, omni_y + 8, Color::WHITE);
+    let menu_btn_bg = if main_menu_open {
+        Color::rgb(51, 65, 85)
+    } else {
+        Color::rgb(20, 27, 45)
+    };
+    fill_rounded_rect(
+        surface,
+        surface_w,
+        surface_h,
+        menu_btn_x,
+        omni_y,
+        30,
+        omni_h,
+        6,
+        menu_btn_bg,
+    );
+    draw_border(
+        surface,
+        surface_w,
+        surface_h,
+        menu_btn_x,
+        omni_y,
+        30,
+        omni_h,
+        1,
+        6,
+        Color::rgb(51, 65, 85),
+    );
+    draw_hamburger_icon(
+        surface,
+        surface_w,
+        surface_h,
+        menu_btn_x + 8,
+        omni_y + 8,
+        Color::WHITE,
+    );
 
     // 3. Bookmarks Bar (y: 74..104) - hidden when Ctrl+Shift+B / menu toggles it off
     if !show_bookmarks_bar {
         return;
     }
     let bm_y = TAB_STRIP_HEIGHT + NAVBAR_HEIGHT;
-    fill_rect(surface, surface_w, surface_h, 0, bm_y, w, BOOKMARKS_HEIGHT, Color::rgb(20, 27, 45));
-    fill_rect(surface, surface_w, surface_h, 0, bm_y + BOOKMARKS_HEIGHT - 1, w, 1, Color::rgb(30, 41, 59));
+    fill_rect(
+        surface,
+        surface_w,
+        surface_h,
+        0,
+        bm_y,
+        w,
+        BOOKMARKS_HEIGHT,
+        Color::rgb(20, 27, 45),
+    );
+    fill_rect(
+        surface,
+        surface_w,
+        surface_h,
+        0,
+        bm_y + BOOKMARKS_HEIGHT - 1,
+        w,
+        1,
+        Color::rgb(30, 41, 59),
+    );
 
     let all_bm_w = 110;
     let all_bm_x = w - all_bm_w - 8;
@@ -447,17 +816,55 @@ pub fn render_chrome_with_opts(
         }
 
         if is_open {
-            fill_rounded_rect(surface, surface_w, surface_h, bm_x, bm_y + 3, item_w - 4, BOOKMARKS_HEIGHT - 6, 4, Color::rgb(51, 65, 85));
+            fill_rounded_rect(
+                surface,
+                surface_w,
+                surface_h,
+                bm_x,
+                bm_y + 3,
+                item_w - 4,
+                BOOKMARKS_HEIGHT - 6,
+                4,
+                Color::rgb(51, 65, 85),
+            );
         }
 
         if is_folder {
-            draw_folder_icon(surface, surface_w, surface_h, bm_x + 5, bm_y + 9, Color::rgb(203, 213, 225));
+            draw_folder_icon(
+                surface,
+                surface_w,
+                surface_h,
+                bm_x + 5,
+                bm_y + 9,
+                Color::rgb(203, 213, 225),
+            );
         } else {
-            draw_star_icon(surface, surface_w, surface_h, bm_x + 5, bm_y + 14, Color::rgb(234, 179, 8));
+            draw_star_icon(
+                surface,
+                surface_w,
+                surface_h,
+                bm_x + 5,
+                bm_y + 14,
+                Color::rgb(234, 179, 8),
+            );
         }
 
-        let text_col = if is_open { Color::WHITE } else { Color::rgb(226, 232, 240) };
-        render_text(surface, surface_w, surface_h, bm_x + 20, bm_y + 7, item_title, text_col, 12.0, is_open);
+        let text_col = if is_open {
+            Color::WHITE
+        } else {
+            Color::rgb(226, 232, 240)
+        };
+        render_text(
+            surface,
+            surface_w,
+            surface_h,
+            bm_x + 20,
+            bm_y + 7,
+            item_title,
+            text_col,
+            12.0,
+            is_open,
+        );
 
         bm_x += item_w;
     }
@@ -465,10 +872,37 @@ pub fn render_chrome_with_opts(
     // Render "All Bookmarks" on far right of bookmarks bar
     let is_all_open = open_bookmark_folder == Some(bookmarks.items.len() - 1);
     if is_all_open {
-        fill_rounded_rect(surface, surface_w, surface_h, all_bm_x, bm_y + 3, all_bm_w, BOOKMARKS_HEIGHT - 6, 4, Color::rgb(51, 65, 85));
+        fill_rounded_rect(
+            surface,
+            surface_w,
+            surface_h,
+            all_bm_x,
+            bm_y + 3,
+            all_bm_w,
+            BOOKMARKS_HEIGHT - 6,
+            4,
+            Color::rgb(51, 65, 85),
+        );
     }
-    draw_folder_icon(surface, surface_w, surface_h, all_bm_x + 6, bm_y + 9, Color::rgb(203, 213, 225));
-    render_text(surface, surface_w, surface_h, all_bm_x + 24, bm_y + 7, "All Bookmarks", Color::rgb(226, 232, 240), 12.0, is_all_open);
+    draw_folder_icon(
+        surface,
+        surface_w,
+        surface_h,
+        all_bm_x + 6,
+        bm_y + 9,
+        Color::rgb(203, 213, 225),
+    );
+    render_text(
+        surface,
+        surface_w,
+        surface_h,
+        all_bm_x + 24,
+        bm_y + 7,
+        "All Bookmarks",
+        Color::rgb(226, 232, 240),
+        12.0,
+        is_all_open,
+    );
 }
 
 /// Renders a clean left-click bookmark folder dropdown popover matching Brave/Chrome (Image 2).
@@ -510,14 +944,54 @@ pub fn render_bookmark_folder_dropdown_at(
     let dd_x = folder_x.min(w - dd_w - 8).max(8);
 
     // Drop shadow
-    fill_rect(surface, surface_w, surface_h, dd_x + 3, dd_y + 3, dd_w, dd_h, Color::rgb(0, 0, 0));
+    fill_rect(
+        surface,
+        surface_w,
+        surface_h,
+        dd_x + 3,
+        dd_y + 3,
+        dd_w,
+        dd_h,
+        Color::rgb(0, 0, 0),
+    );
     // Popover container
-    fill_rounded_rect(surface, surface_w, surface_h, dd_x, dd_y, dd_w, dd_h, 6, Color::rgb(24, 32, 47));
-    draw_border(surface, surface_w, surface_h, dd_x, dd_y, dd_w, dd_h, 1, 6, Color::rgb(51, 65, 85));
+    fill_rounded_rect(
+        surface,
+        surface_w,
+        surface_h,
+        dd_x,
+        dd_y,
+        dd_w,
+        dd_h,
+        6,
+        Color::rgb(24, 32, 47),
+    );
+    draw_border(
+        surface,
+        surface_w,
+        surface_h,
+        dd_x,
+        dd_y,
+        dd_w,
+        dd_h,
+        1,
+        6,
+        Color::rgb(51, 65, 85),
+    );
 
     let mut item_y = dd_y + 6;
     if children.is_empty() {
-        render_text(surface, surface_w, surface_h, dd_x + 16, item_y + 8, "(Empty)", Color::rgb(148, 163, 184), 12.0, false);
+        render_text(
+            surface,
+            surface_w,
+            surface_h,
+            dd_x + 16,
+            item_y + 8,
+            "(Empty)",
+            Color::rgb(148, 163, 184),
+            12.0,
+            false,
+        );
         return;
     }
     for child in children {
@@ -525,19 +999,57 @@ pub fn render_bookmark_folder_dropdown_at(
         let title = child.title();
 
         if is_folder {
-            draw_folder_icon(surface, surface_w, surface_h, dd_x + 12, item_y + 9, Color::rgb(203, 213, 225));
-            draw_chevron_right(surface, surface_w, surface_h, dd_x + dd_w - 18, item_y + 11, Color::rgb(148, 163, 184));
+            draw_folder_icon(
+                surface,
+                surface_w,
+                surface_h,
+                dd_x + 12,
+                item_y + 9,
+                Color::rgb(203, 213, 225),
+            );
+            draw_chevron_right(
+                surface,
+                surface_w,
+                surface_h,
+                dd_x + dd_w - 18,
+                item_y + 11,
+                Color::rgb(148, 163, 184),
+            );
         } else if title.contains("Google Sheets") || title.contains("xlsx") {
             draw_sheets_icon(surface, surface_w, surface_h, dd_x + 12, item_y + 9);
         } else if title.contains("drive.google.com") {
-            draw_folder_icon(surface, surface_w, surface_h, dd_x + 12, item_y + 9, Color::rgb(56, 189, 248));
+            draw_folder_icon(
+                surface,
+                surface_w,
+                surface_h,
+                dd_x + 12,
+                item_y + 9,
+                Color::rgb(56, 189, 248),
+            );
         } else {
-            draw_star_icon(surface, surface_w, surface_h, dd_x + 18, item_y + 15, Color::rgb(234, 179, 8));
+            draw_star_icon(
+                surface,
+                surface_w,
+                surface_h,
+                dd_x + 18,
+                item_y + 15,
+                Color::rgb(234, 179, 8),
+            );
         }
 
         let max_chars = ((dd_w - 55) / 8).max(4) as usize;
         let display_title: String = title.chars().take(max_chars).collect();
-        render_text(surface, surface_w, surface_h, dd_x + 32, item_y + 8, &display_title, Color::rgb(241, 245, 249), 12.0, false);
+        render_text(
+            surface,
+            surface_w,
+            surface_h,
+            dd_x + 32,
+            item_y + 8,
+            &display_title,
+            Color::rgb(241, 245, 249),
+            12.0,
+            false,
+        );
 
         item_y += item_h;
     }
@@ -564,70 +1076,249 @@ pub fn render_bookmark_context_menu(
     let item_h = 24;
     let menu_h = if is_empty_bar { 176 } else { 418 };
     let mx = x.clamp(8, (w - menu_w - 8).max(8));
-    let my = y.clamp(TAB_STRIP_HEIGHT + 4, (h - menu_h - 8).max(TAB_STRIP_HEIGHT + 4));
+    let my = y.clamp(
+        TAB_STRIP_HEIGHT + 4,
+        (h - menu_h - 8).max(TAB_STRIP_HEIGHT + 4),
+    );
 
-    fill_rect(surface, surface_w, surface_h, mx + 4, my + 4, menu_w, menu_h, Color::rgb(0, 0, 0));
-    fill_rounded_rect(surface, surface_w, surface_h, mx, my, menu_w, menu_h, 8, Color::rgb(24, 32, 47));
-    draw_border(surface, surface_w, surface_h, mx, my, menu_w, menu_h, 1, 8, Color::rgb(51, 65, 85));
+    fill_rect(
+        surface,
+        surface_w,
+        surface_h,
+        mx + 4,
+        my + 4,
+        menu_w,
+        menu_h,
+        Color::rgb(0, 0, 0),
+    );
+    fill_rounded_rect(
+        surface,
+        surface_w,
+        surface_h,
+        mx,
+        my,
+        menu_w,
+        menu_h,
+        8,
+        Color::rgb(24, 32, 47),
+    );
+    draw_border(
+        surface,
+        surface_w,
+        surface_h,
+        mx,
+        my,
+        menu_w,
+        menu_h,
+        1,
+        8,
+        Color::rgb(51, 65, 85),
+    );
 
     let mut cy = my + 8;
     if !is_empty_bar {
         if is_folder {
-            draw_menu_row(surface, surface_w, surface_h, mx, cy, menu_w, &format!("Open all ({})", folder_link_count), "", false, false);
+            draw_menu_row(
+                surface,
+                surface_w,
+                surface_h,
+                mx,
+                cy,
+                menu_w,
+                &format!("Open all ({})", folder_link_count),
+                "",
+                false,
+                false,
+            );
             cy += item_h;
-            draw_menu_row(surface, surface_w, surface_h, mx, cy, menu_w, &format!("Open all ({}) in new window", folder_link_count), "", false, false);
+            draw_menu_row(
+                surface,
+                surface_w,
+                surface_h,
+                mx,
+                cy,
+                menu_w,
+                &format!("Open all ({}) in new window", folder_link_count),
+                "",
+                false,
+                false,
+            );
             cy += item_h;
-            draw_menu_row(surface, surface_w, surface_h, mx, cy, menu_w, &format!("Open all ({}) in Private window", folder_link_count), "", false, false);
+            draw_menu_row(
+                surface,
+                surface_w,
+                surface_h,
+                mx,
+                cy,
+                menu_w,
+                &format!("Open all ({}) in Private window", folder_link_count),
+                "",
+                false,
+                false,
+            );
             cy += item_h;
             draw_menu_divider(surface, surface_w, surface_h, mx, cy, menu_w);
             cy += 7;
-            draw_menu_row(surface, surface_w, surface_h, mx, cy, menu_w, "Rename...", "", false, false);
+            draw_menu_row(
+                surface,
+                surface_w,
+                surface_h,
+                mx,
+                cy,
+                menu_w,
+                "Rename...",
+                "",
+                false,
+                false,
+            );
             cy += item_h;
         } else {
-            draw_menu_row(surface, surface_w, surface_h, mx, cy, menu_w, "Open in new tab", "", false, false);
+            draw_menu_row(
+                surface,
+                surface_w,
+                surface_h,
+                mx,
+                cy,
+                menu_w,
+                "Open in new tab",
+                "",
+                false,
+                false,
+            );
             cy += item_h;
-            draw_menu_row(surface, surface_w, surface_h, mx, cy, menu_w, "Open in new window", "", false, false);
+            draw_menu_row(
+                surface,
+                surface_w,
+                surface_h,
+                mx,
+                cy,
+                menu_w,
+                "Open in new window",
+                "",
+                false,
+                false,
+            );
             cy += item_h;
-            draw_menu_row(surface, surface_w, surface_h, mx, cy, menu_w, "Open in Private window", "", false, false);
+            draw_menu_row(
+                surface,
+                surface_w,
+                surface_h,
+                mx,
+                cy,
+                menu_w,
+                "Open in Private window",
+                "",
+                false,
+                false,
+            );
             cy += item_h;
             draw_menu_divider(surface, surface_w, surface_h, mx, cy, menu_w);
             cy += 7;
-            draw_menu_row(surface, surface_w, surface_h, mx, cy, menu_w, "Edit...", "", false, false);
+            draw_menu_row(
+                surface, surface_w, surface_h, mx, cy, menu_w, "Edit...", "", false, false,
+            );
             cy += item_h;
         }
         draw_menu_divider(surface, surface_w, surface_h, mx, cy, menu_w);
         cy += 7;
-        draw_menu_row(surface, surface_w, surface_h, mx, cy, menu_w, "Cut", "", false, false);
+        draw_menu_row(
+            surface, surface_w, surface_h, mx, cy, menu_w, "Cut", "", false, false,
+        );
         cy += item_h;
-        draw_menu_row(surface, surface_w, surface_h, mx, cy, menu_w, "Copy", "", false, false);
+        draw_menu_row(
+            surface, surface_w, surface_h, mx, cy, menu_w, "Copy", "", false, false,
+        );
         cy += item_h;
-        let paste_col = if can_paste { Color::WHITE } else { Color::rgb(100, 116, 139) };
-        render_text(surface, surface_w, surface_h, mx + 16, cy + 4, "Paste", paste_col, 12.0, false);
+        let paste_col = if can_paste {
+            Color::WHITE
+        } else {
+            Color::rgb(100, 116, 139)
+        };
+        render_text(
+            surface,
+            surface_w,
+            surface_h,
+            mx + 16,
+            cy + 4,
+            "Paste",
+            paste_col,
+            12.0,
+            false,
+        );
         cy += item_h;
         draw_menu_divider(surface, surface_w, surface_h, mx, cy, menu_w);
         cy += 7;
-        draw_menu_row(surface, surface_w, surface_h, mx, cy, menu_w, "Delete", "", false, false);
+        draw_menu_row(
+            surface, surface_w, surface_h, mx, cy, menu_w, "Delete", "", false, false,
+        );
         cy += item_h;
         draw_menu_divider(surface, surface_w, surface_h, mx, cy, menu_w);
         cy += 7;
     } else if can_paste {
-        draw_menu_row(surface, surface_w, surface_h, mx, cy, menu_w, "Paste", "", false, false);
+        draw_menu_row(
+            surface, surface_w, surface_h, mx, cy, menu_w, "Paste", "", false, false,
+        );
         cy += item_h;
     }
 
-    draw_menu_row(surface, surface_w, surface_h, mx, cy, menu_w, "Add page...", "", false, false);
+    draw_menu_row(
+        surface,
+        surface_w,
+        surface_h,
+        mx,
+        cy,
+        menu_w,
+        "Add page...",
+        "",
+        false,
+        false,
+    );
     cy += item_h;
-    draw_menu_row(surface, surface_w, surface_h, mx, cy, menu_w, "Add folder...", "", false, false);
+    draw_menu_row(
+        surface,
+        surface_w,
+        surface_h,
+        mx,
+        cy,
+        menu_w,
+        "Add folder...",
+        "",
+        false,
+        false,
+    );
     cy += item_h;
     draw_menu_divider(surface, surface_w, surface_h, mx, cy, menu_w);
     cy += 7;
-    draw_menu_row(surface, surface_w, surface_h, mx, cy, menu_w, "Open bookmarks manager", "", false, false);
+    draw_menu_row(
+        surface,
+        surface_w,
+        surface_h,
+        mx,
+        cy,
+        menu_w,
+        "Open bookmarks manager",
+        "",
+        false,
+        false,
+    );
     cy += item_h;
-    let bar_lbl = if show_bookmarks_bar { "[x] Show bookmark bar" } else { "[ ] Show bookmark bar" };
-    draw_menu_row(surface, surface_w, surface_h, mx, cy, menu_w, bar_lbl, "", false, false);
+    let bar_lbl = if show_bookmarks_bar {
+        "[x] Show bookmark bar"
+    } else {
+        "[ ] Show bookmark bar"
+    };
+    draw_menu_row(
+        surface, surface_w, surface_h, mx, cy, menu_w, bar_lbl, "", false, false,
+    );
     cy += item_h;
-    let all_lbl = if show_all_bookmarks_btn { "[x] Show all bookmarks button" } else { "[ ] Show all bookmarks button" };
-    draw_menu_row(surface, surface_w, surface_h, mx, cy, menu_w, all_lbl, "", false, false);
+    let all_lbl = if show_all_bookmarks_btn {
+        "[x] Show all bookmarks button"
+    } else {
+        "[ ] Show all bookmarks button"
+    };
+    draw_menu_row(
+        surface, surface_w, surface_h, mx, cy, menu_w, all_lbl, "", false, false,
+    );
 }
 
 /// Renders the Brave/Chrome interactive "Bookmark added / Edit bookmark" dialog anchored under the Omnibox Star.
@@ -650,39 +1341,239 @@ pub fn render_bookmark_dialog(
     let dlg_x = (star_x - dlg_w + 30).clamp(12, w - dlg_w - 12);
     let dlg_y = TAB_STRIP_HEIGHT + NAVBAR_HEIGHT + 2;
 
-    fill_rect(surface, surface_w, surface_h, dlg_x + 4, dlg_y + 4, dlg_w, dlg_h, Color::rgb(0, 0, 0));
-    fill_rounded_rect(surface, surface_w, surface_h, dlg_x, dlg_y, dlg_w, dlg_h, 10, Color::rgb(24, 32, 47));
-    draw_border(surface, surface_w, surface_h, dlg_x, dlg_y, dlg_w, dlg_h, 1, 10, Color::rgb(59, 130, 246));
+    fill_rect(
+        surface,
+        surface_w,
+        surface_h,
+        dlg_x + 4,
+        dlg_y + 4,
+        dlg_w,
+        dlg_h,
+        Color::rgb(0, 0, 0),
+    );
+    fill_rounded_rect(
+        surface,
+        surface_w,
+        surface_h,
+        dlg_x,
+        dlg_y,
+        dlg_w,
+        dlg_h,
+        10,
+        Color::rgb(24, 32, 47),
+    );
+    draw_border(
+        surface,
+        surface_w,
+        surface_h,
+        dlg_x,
+        dlg_y,
+        dlg_w,
+        dlg_h,
+        1,
+        10,
+        Color::rgb(59, 130, 246),
+    );
 
-    let heading = if already_saved { "Edit bookmark" } else { "Bookmark added" };
-    render_text(surface, surface_w, surface_h, dlg_x + 16, dlg_y + 14, heading, Color::WHITE, 14.0, true);
+    let heading = if already_saved {
+        "Edit bookmark"
+    } else {
+        "Bookmark added"
+    };
+    render_text(
+        surface,
+        surface_w,
+        surface_h,
+        dlg_x + 16,
+        dlg_y + 14,
+        heading,
+        Color::WHITE,
+        14.0,
+        true,
+    );
 
     // Name input row
-    render_text(surface, surface_w, surface_h, dlg_x + 16, dlg_y + 50, "Name", Color::rgb(148, 163, 184), 12.0, false);
-    fill_rounded_rect(surface, surface_w, surface_h, dlg_x + 76, dlg_y + 42, dlg_w - 92, 28, 6, Color::rgb(15, 23, 42));
-    let border_c = if input_focused { Color::rgb(59, 130, 246) } else { Color::rgb(51, 65, 85) };
-    draw_border(surface, surface_w, surface_h, dlg_x + 76, dlg_y + 42, dlg_w - 92, 28, 1, 6, border_c);
+    render_text(
+        surface,
+        surface_w,
+        surface_h,
+        dlg_x + 16,
+        dlg_y + 50,
+        "Name",
+        Color::rgb(148, 163, 184),
+        12.0,
+        false,
+    );
+    fill_rounded_rect(
+        surface,
+        surface_w,
+        surface_h,
+        dlg_x + 76,
+        dlg_y + 42,
+        dlg_w - 92,
+        28,
+        6,
+        Color::rgb(15, 23, 42),
+    );
+    let border_c = if input_focused {
+        Color::rgb(59, 130, 246)
+    } else {
+        Color::rgb(51, 65, 85)
+    };
+    draw_border(
+        surface,
+        surface_w,
+        surface_h,
+        dlg_x + 76,
+        dlg_y + 42,
+        dlg_w - 92,
+        28,
+        1,
+        6,
+        border_c,
+    );
     let disp_title: String = title_input.chars().take(28).collect();
     let caret = if input_focused { "|" } else { "" };
-    render_text(surface, surface_w, surface_h, dlg_x + 84, dlg_y + 50, &format!("{}{}", disp_title, caret), Color::WHITE, 12.0, false);
+    render_text(
+        surface,
+        surface_w,
+        surface_h,
+        dlg_x + 84,
+        dlg_y + 50,
+        &format!("{}{}", disp_title, caret),
+        Color::WHITE,
+        12.0,
+        false,
+    );
 
     // Folder selector row (click to cycle folder)
-    render_text(surface, surface_w, surface_h, dlg_x + 16, dlg_y + 92, "Folder", Color::rgb(148, 163, 184), 12.0, false);
-    fill_rounded_rect(surface, surface_w, surface_h, dlg_x + 76, dlg_y + 84, dlg_w - 92, 28, 6, Color::rgb(15, 23, 42));
-    draw_border(surface, surface_w, surface_h, dlg_x + 76, dlg_y + 84, dlg_w - 92, 28, 1, 6, Color::rgb(51, 65, 85));
+    render_text(
+        surface,
+        surface_w,
+        surface_h,
+        dlg_x + 16,
+        dlg_y + 92,
+        "Folder",
+        Color::rgb(148, 163, 184),
+        12.0,
+        false,
+    );
+    fill_rounded_rect(
+        surface,
+        surface_w,
+        surface_h,
+        dlg_x + 76,
+        dlg_y + 84,
+        dlg_w - 92,
+        28,
+        6,
+        Color::rgb(15, 23, 42),
+    );
+    draw_border(
+        surface,
+        surface_w,
+        surface_h,
+        dlg_x + 76,
+        dlg_y + 84,
+        dlg_w - 92,
+        28,
+        1,
+        6,
+        Color::rgb(51, 65, 85),
+    );
     let disp_folder: String = folder_label.chars().take(24).collect();
-    render_text(surface, surface_w, surface_h, dlg_x + 84, dlg_y + 92, &disp_folder, Color::rgb(226, 232, 240), 12.0, false);
-    render_text(surface, surface_w, surface_h, dlg_x + dlg_w - 30, dlg_y + 92, "v", Color::rgb(148, 163, 184), 11.0, false);
+    render_text(
+        surface,
+        surface_w,
+        surface_h,
+        dlg_x + 84,
+        dlg_y + 92,
+        &disp_folder,
+        Color::rgb(226, 232, 240),
+        12.0,
+        false,
+    );
+    render_text(
+        surface,
+        surface_w,
+        surface_h,
+        dlg_x + dlg_w - 30,
+        dlg_y + 92,
+        "v",
+        Color::rgb(148, 163, 184),
+        11.0,
+        false,
+    );
 
     // Bottom buttons: More... | Remove | Done
-    fill_rounded_rect(surface, surface_w, surface_h, dlg_x + 16, dlg_y + 144, 78, 30, 15, Color::rgb(30, 41, 59));
-    render_text(surface, surface_w, surface_h, dlg_x + 30, dlg_y + 153, "More...", Color::rgb(203, 213, 225), 11.5, false);
+    fill_rounded_rect(
+        surface,
+        surface_w,
+        surface_h,
+        dlg_x + 16,
+        dlg_y + 144,
+        78,
+        30,
+        15,
+        Color::rgb(30, 41, 59),
+    );
+    render_text(
+        surface,
+        surface_w,
+        surface_h,
+        dlg_x + 30,
+        dlg_y + 153,
+        "More...",
+        Color::rgb(203, 213, 225),
+        11.5,
+        false,
+    );
 
-    fill_rounded_rect(surface, surface_w, surface_h, dlg_x + 166, dlg_y + 144, 78, 30, 15, Color::rgb(51, 65, 85));
-    render_text(surface, surface_w, surface_h, dlg_x + 182, dlg_y + 153, "Remove", Color::WHITE, 11.5, false);
+    fill_rounded_rect(
+        surface,
+        surface_w,
+        surface_h,
+        dlg_x + 166,
+        dlg_y + 144,
+        78,
+        30,
+        15,
+        Color::rgb(51, 65, 85),
+    );
+    render_text(
+        surface,
+        surface_w,
+        surface_h,
+        dlg_x + 182,
+        dlg_y + 153,
+        "Remove",
+        Color::WHITE,
+        11.5,
+        false,
+    );
 
-    fill_rounded_rect(surface, surface_w, surface_h, dlg_x + 252, dlg_y + 144, 72, 30, 15, Color::rgb(59, 130, 246));
-    render_text(surface, surface_w, surface_h, dlg_x + 271, dlg_y + 153, "Done", Color::WHITE, 12.0, true);
+    fill_rounded_rect(
+        surface,
+        surface_w,
+        surface_h,
+        dlg_x + 252,
+        dlg_y + 144,
+        72,
+        30,
+        15,
+        Color::rgb(59, 130, 246),
+    );
+    render_text(
+        surface,
+        surface_w,
+        surface_h,
+        dlg_x + 271,
+        dlg_y + 153,
+        "Done",
+        Color::WHITE,
+        12.0,
+        true,
+    );
 }
 
 /// Renders the complete Brave Main Toggle Menu (Image 3).
@@ -696,7 +1587,11 @@ pub fn render_main_toggle_menu(
         surface,
         surface_w,
         surface_h,
-        if show_more_tools { MenuSubmenuKind::MoreTools } else { MenuSubmenuKind::None },
+        if show_more_tools {
+            MenuSubmenuKind::MoreTools
+        } else {
+            MenuSubmenuKind::None
+        },
         SidebarMode::Off,
         100,
     );
@@ -717,98 +1612,437 @@ pub fn render_main_toggle_menu_with_state(
     let menu_y = TOTAL_CHROME_HEIGHT - 4;
 
     // Drop shadow
-    fill_rect(surface, surface_w, surface_h, menu_x + 4, menu_y + 4, menu_w, menu_h, Color::rgb(0, 0, 0));
+    fill_rect(
+        surface,
+        surface_w,
+        surface_h,
+        menu_x + 4,
+        menu_y + 4,
+        menu_w,
+        menu_h,
+        Color::rgb(0, 0, 0),
+    );
     // Background & border
-    fill_rounded_rect(surface, surface_w, surface_h, menu_x, menu_y, menu_w, menu_h, 8, Color::rgb(24, 32, 47));
-    draw_border(surface, surface_w, surface_h, menu_x, menu_y, menu_w, menu_h, 1, 8, Color::rgb(51, 65, 85));
+    fill_rounded_rect(
+        surface,
+        surface_w,
+        surface_h,
+        menu_x,
+        menu_y,
+        menu_w,
+        menu_h,
+        8,
+        Color::rgb(24, 32, 47),
+    );
+    draw_border(
+        surface,
+        surface_w,
+        surface_h,
+        menu_x,
+        menu_y,
+        menu_w,
+        menu_h,
+        1,
+        8,
+        Color::rgb(51, 65, 85),
+    );
 
     let mut cur_y = menu_y + 8;
     let item_h = 24;
 
-    draw_menu_row(surface, surface_w, surface_h, menu_x, cur_y, menu_w, "New tab", "Ctrl+T", false, false);
+    draw_menu_row(
+        surface, surface_w, surface_h, menu_x, cur_y, menu_w, "New tab", "Ctrl+T", false, false,
+    );
     cur_y += item_h;
-    draw_menu_row(surface, surface_w, surface_h, menu_x, cur_y, menu_w, "New window", "Ctrl+N", false, false);
+    draw_menu_row(
+        surface,
+        surface_w,
+        surface_h,
+        menu_x,
+        cur_y,
+        menu_w,
+        "New window",
+        "Ctrl+N",
+        false,
+        false,
+    );
     cur_y += item_h;
-    draw_menu_row(surface, surface_w, surface_h, menu_x, cur_y, menu_w, "New private window", "Ctrl+Shift+N", false, false);
+    draw_menu_row(
+        surface,
+        surface_w,
+        surface_h,
+        menu_x,
+        cur_y,
+        menu_w,
+        "New private window",
+        "Ctrl+Shift+N",
+        false,
+        false,
+    );
     cur_y += item_h;
-    draw_menu_row(surface, surface_w, surface_h, menu_x, cur_y, menu_w, "New private window with Tor", "Shift+Alt+N", false, false);
+    draw_menu_row(
+        surface,
+        surface_w,
+        surface_h,
+        menu_x,
+        cur_y,
+        menu_w,
+        "New private window with Tor",
+        "Shift+Alt+N",
+        false,
+        false,
+    );
     cur_y += item_h;
     draw_menu_divider(surface, surface_w, surface_h, menu_x, cur_y, menu_w);
     cur_y += 7;
 
-    draw_menu_row(surface, surface_w, surface_h, menu_x, cur_y, menu_w, "Leo AI", "", false, false);
+    draw_menu_row(
+        surface, surface_w, surface_h, menu_x, cur_y, menu_w, "Leo AI", "", false, false,
+    );
     cur_y += item_h;
-    draw_menu_row(surface, surface_w, surface_h, menu_x, cur_y, menu_w, "Wallet", "", false, false);
+    draw_menu_row(
+        surface, surface_w, surface_h, menu_x, cur_y, menu_w, "Wallet", "", false, false,
+    );
     cur_y += item_h;
     draw_menu_divider(surface, surface_w, surface_h, menu_x, cur_y, menu_w);
     cur_y += 7;
 
     // Dynamic Sidebar selector: On | Autohide | Off
-    render_text(surface, surface_w, surface_h, menu_x + 16, cur_y + 4, "Sidebar", Color::WHITE, 12.0, false);
+    render_text(
+        surface,
+        surface_w,
+        surface_h,
+        menu_x + 16,
+        cur_y + 4,
+        "Sidebar",
+        Color::WHITE,
+        12.0,
+        false,
+    );
     let pill_x = menu_x + menu_w - 128;
-    fill_rounded_rect(surface, surface_w, surface_h, pill_x, cur_y - 1, 114, 20, 4, Color::rgb(15, 23, 42));
+    fill_rounded_rect(
+        surface,
+        surface_w,
+        surface_h,
+        pill_x,
+        cur_y - 1,
+        114,
+        20,
+        4,
+        Color::rgb(15, 23, 42),
+    );
     if sidebar_mode == SidebarMode::On {
-        fill_rounded_rect(surface, surface_w, surface_h, pill_x + 2, cur_y, 26, 18, 3, Color::rgb(59, 130, 246));
+        fill_rounded_rect(
+            surface,
+            surface_w,
+            surface_h,
+            pill_x + 2,
+            cur_y,
+            26,
+            18,
+            3,
+            Color::rgb(59, 130, 246),
+        );
     } else if sidebar_mode == SidebarMode::Autohide {
-        fill_rounded_rect(surface, surface_w, surface_h, pill_x + 28, cur_y, 52, 18, 3, Color::rgb(59, 130, 246));
+        fill_rounded_rect(
+            surface,
+            surface_w,
+            surface_h,
+            pill_x + 28,
+            cur_y,
+            52,
+            18,
+            3,
+            Color::rgb(59, 130, 246),
+        );
     } else {
-        fill_rounded_rect(surface, surface_w, surface_h, pill_x + 82, cur_y, 30, 18, 3, Color::rgb(59, 130, 246));
+        fill_rounded_rect(
+            surface,
+            surface_w,
+            surface_h,
+            pill_x + 82,
+            cur_y,
+            30,
+            18,
+            3,
+            Color::rgb(59, 130, 246),
+        );
     }
-    let on_c = if sidebar_mode == SidebarMode::On { Color::WHITE } else { Color::rgb(148, 163, 184) };
-    let auto_c = if sidebar_mode == SidebarMode::Autohide { Color::WHITE } else { Color::rgb(148, 163, 184) };
-    let off_c = if sidebar_mode == SidebarMode::Off { Color::WHITE } else { Color::rgb(148, 163, 184) };
-    render_text(surface, surface_w, surface_h, pill_x + 6, cur_y + 3, "On", on_c, 10.0, sidebar_mode == SidebarMode::On);
-    render_text(surface, surface_w, surface_h, pill_x + 30, cur_y + 3, "Autohide", auto_c, 10.0, sidebar_mode == SidebarMode::Autohide);
-    render_text(surface, surface_w, surface_h, pill_x + 88, cur_y + 3, "Off", off_c, 10.0, sidebar_mode == SidebarMode::Off);
+    let on_c = if sidebar_mode == SidebarMode::On {
+        Color::WHITE
+    } else {
+        Color::rgb(148, 163, 184)
+    };
+    let auto_c = if sidebar_mode == SidebarMode::Autohide {
+        Color::WHITE
+    } else {
+        Color::rgb(148, 163, 184)
+    };
+    let off_c = if sidebar_mode == SidebarMode::Off {
+        Color::WHITE
+    } else {
+        Color::rgb(148, 163, 184)
+    };
+    render_text(
+        surface,
+        surface_w,
+        surface_h,
+        pill_x + 6,
+        cur_y + 3,
+        "On",
+        on_c,
+        10.0,
+        sidebar_mode == SidebarMode::On,
+    );
+    render_text(
+        surface,
+        surface_w,
+        surface_h,
+        pill_x + 30,
+        cur_y + 3,
+        "Autohide",
+        auto_c,
+        10.0,
+        sidebar_mode == SidebarMode::Autohide,
+    );
+    render_text(
+        surface,
+        surface_w,
+        surface_h,
+        pill_x + 88,
+        cur_y + 3,
+        "Off",
+        off_c,
+        10.0,
+        sidebar_mode == SidebarMode::Off,
+    );
     cur_y += item_h;
     draw_menu_divider(surface, surface_w, surface_h, menu_x, cur_y, menu_w);
     cur_y += 7;
 
-    draw_menu_row(surface, surface_w, surface_h, menu_x, cur_y, menu_w, "Passwords and autofill", "", true, false);
+    draw_menu_row(
+        surface,
+        surface_w,
+        surface_h,
+        menu_x,
+        cur_y,
+        menu_w,
+        "Passwords and autofill",
+        "",
+        true,
+        false,
+    );
     cur_y += item_h;
-    draw_menu_row(surface, surface_w, surface_h, menu_x, cur_y, menu_w, "History", "", true, false);
+    draw_menu_row(
+        surface, surface_w, surface_h, menu_x, cur_y, menu_w, "History", "", true, false,
+    );
     cur_y += item_h;
-    draw_menu_row(surface, surface_w, surface_h, menu_x, cur_y, menu_w, "Bookmarks and lists", "", true, active_submenu == MenuSubmenuKind::Bookmarks);
+    draw_menu_row(
+        surface,
+        surface_w,
+        surface_h,
+        menu_x,
+        cur_y,
+        menu_w,
+        "Bookmarks and lists",
+        "",
+        true,
+        active_submenu == MenuSubmenuKind::Bookmarks,
+    );
     cur_y += item_h;
-    draw_menu_row(surface, surface_w, surface_h, menu_x, cur_y, menu_w, "Downloads", "Ctrl+J", false, false);
+    draw_menu_row(
+        surface,
+        surface_w,
+        surface_h,
+        menu_x,
+        cur_y,
+        menu_w,
+        "Downloads",
+        "Ctrl+J",
+        false,
+        false,
+    );
     cur_y += item_h;
-    draw_menu_row(surface, surface_w, surface_h, menu_x, cur_y, menu_w, "Extensions", "", false, false);
+    draw_menu_row(
+        surface,
+        surface_w,
+        surface_h,
+        menu_x,
+        cur_y,
+        menu_w,
+        "Extensions",
+        "",
+        false,
+        false,
+    );
     cur_y += item_h;
-    draw_menu_row(surface, surface_w, surface_h, menu_x, cur_y, menu_w, "Delete browsing data...", "Ctrl+Shift+Del", false, false);
+    draw_menu_row(
+        surface,
+        surface_w,
+        surface_h,
+        menu_x,
+        cur_y,
+        menu_w,
+        "Delete browsing data...",
+        "Ctrl+Shift+Del",
+        false,
+        false,
+    );
     cur_y += item_h;
     draw_menu_divider(surface, surface_w, surface_h, menu_x, cur_y, menu_w);
     cur_y += 7;
 
     // Dynamic Zoom: - {zoom_pct}% + []
-    render_text(surface, surface_w, surface_h, menu_x + 16, cur_y + 4, "Zoom", Color::WHITE, 12.0, false);
+    render_text(
+        surface,
+        surface_w,
+        surface_h,
+        menu_x + 16,
+        cur_y + 4,
+        "Zoom",
+        Color::WHITE,
+        12.0,
+        false,
+    );
     let zoom_x = menu_x + menu_w - 104;
-    fill_rounded_rect(surface, surface_w, surface_h, zoom_x - 4, cur_y, 20, 20, 4, Color::rgb(30, 41, 59));
-    render_text(surface, surface_w, surface_h, zoom_x + 2, cur_y + 3, "-", Color::WHITE, 13.0, true);
-    render_text(surface, surface_w, surface_h, zoom_x + 20, cur_y + 4, &format!("{}%", zoom_pct), Color::rgb(226, 232, 240), 11.0, false);
-    fill_rounded_rect(surface, surface_w, surface_h, zoom_x + 56, cur_y, 20, 20, 4, Color::rgb(30, 41, 59));
-    render_text(surface, surface_w, surface_h, zoom_x + 61, cur_y + 3, "+", Color::WHITE, 13.0, true);
-    fill_rounded_rect(surface, surface_w, surface_h, zoom_x + 80, cur_y, 20, 20, 4, Color::rgb(30, 41, 59));
-    render_text(surface, surface_w, surface_h, zoom_x + 84, cur_y + 3, "[]", Color::rgb(203, 213, 225), 11.0, false);
+    fill_rounded_rect(
+        surface,
+        surface_w,
+        surface_h,
+        zoom_x - 4,
+        cur_y,
+        20,
+        20,
+        4,
+        Color::rgb(30, 41, 59),
+    );
+    render_text(
+        surface,
+        surface_w,
+        surface_h,
+        zoom_x + 2,
+        cur_y + 3,
+        "-",
+        Color::WHITE,
+        13.0,
+        true,
+    );
+    render_text(
+        surface,
+        surface_w,
+        surface_h,
+        zoom_x + 20,
+        cur_y + 4,
+        &format!("{}%", zoom_pct),
+        Color::rgb(226, 232, 240),
+        11.0,
+        false,
+    );
+    fill_rounded_rect(
+        surface,
+        surface_w,
+        surface_h,
+        zoom_x + 56,
+        cur_y,
+        20,
+        20,
+        4,
+        Color::rgb(30, 41, 59),
+    );
+    render_text(
+        surface,
+        surface_w,
+        surface_h,
+        zoom_x + 61,
+        cur_y + 3,
+        "+",
+        Color::WHITE,
+        13.0,
+        true,
+    );
+    fill_rounded_rect(
+        surface,
+        surface_w,
+        surface_h,
+        zoom_x + 80,
+        cur_y,
+        20,
+        20,
+        4,
+        Color::rgb(30, 41, 59),
+    );
+    render_text(
+        surface,
+        surface_w,
+        surface_h,
+        zoom_x + 84,
+        cur_y + 3,
+        "[]",
+        Color::rgb(203, 213, 225),
+        11.0,
+        false,
+    );
     cur_y += item_h;
     draw_menu_divider(surface, surface_w, surface_h, menu_x, cur_y, menu_w);
     cur_y += 7;
 
-    draw_menu_row(surface, surface_w, surface_h, menu_x, cur_y, menu_w, "Print...", "Ctrl+P", false, false);
+    draw_menu_row(
+        surface, surface_w, surface_h, menu_x, cur_y, menu_w, "Print...", "Ctrl+P", false, false,
+    );
     cur_y += item_h;
-    draw_menu_row(surface, surface_w, surface_h, menu_x, cur_y, menu_w, "Find and edit", "Ctrl+F", true, false);
+    draw_menu_row(
+        surface,
+        surface_w,
+        surface_h,
+        menu_x,
+        cur_y,
+        menu_w,
+        "Find and edit",
+        "Ctrl+F",
+        true,
+        false,
+    );
     cur_y += item_h;
-    draw_menu_row(surface, surface_w, surface_h, menu_x, cur_y, menu_w, "Save and share", "", true, active_submenu == MenuSubmenuKind::SaveShare);
+    draw_menu_row(
+        surface,
+        surface_w,
+        surface_h,
+        menu_x,
+        cur_y,
+        menu_w,
+        "Save and share",
+        "",
+        true,
+        active_submenu == MenuSubmenuKind::SaveShare,
+    );
     cur_y += item_h;
-    draw_menu_row(surface, surface_w, surface_h, menu_x, cur_y, menu_w, "More tools", "", true, active_submenu == MenuSubmenuKind::MoreTools);
+    draw_menu_row(
+        surface,
+        surface_w,
+        surface_h,
+        menu_x,
+        cur_y,
+        menu_w,
+        "More tools",
+        "",
+        true,
+        active_submenu == MenuSubmenuKind::MoreTools,
+    );
     cur_y += item_h;
     draw_menu_divider(surface, surface_w, surface_h, menu_x, cur_y, menu_w);
     cur_y += 7;
 
-    draw_menu_row(surface, surface_w, surface_h, menu_x, cur_y, menu_w, "Help", "", true, false);
+    draw_menu_row(
+        surface, surface_w, surface_h, menu_x, cur_y, menu_w, "Help", "", true, false,
+    );
     cur_y += item_h;
-    draw_menu_row(surface, surface_w, surface_h, menu_x, cur_y, menu_w, "Settings", "", false, false);
+    draw_menu_row(
+        surface, surface_w, surface_h, menu_x, cur_y, menu_w, "Settings", "", false, false,
+    );
     cur_y += item_h;
-    draw_menu_row(surface, surface_w, surface_h, menu_x, cur_y, menu_w, "Exit", "", false, false);
+    draw_menu_row(
+        surface, surface_w, surface_h, menu_x, cur_y, menu_w, "Exit", "", false, false,
+    );
 }
 
 /// Renders the "Bookmarks and lists >" submenu flyout matching Brave & Chrome.
@@ -825,28 +2059,98 @@ pub fn render_bookmarks_submenu(
     let sub_x = menu_x - sub_w - 4;
     let sub_y = TOTAL_CHROME_HEIGHT + 216;
 
-    fill_rect(surface, surface_w, surface_h, sub_x + 4, sub_y + 4, sub_w, sub_h, Color::rgb(0, 0, 0));
-    fill_rounded_rect(surface, surface_w, surface_h, sub_x, sub_y, sub_w, sub_h, 8, Color::rgb(24, 32, 47));
-    draw_border(surface, surface_w, surface_h, sub_x, sub_y, sub_w, sub_h, 1, 8, Color::rgb(51, 65, 85));
+    fill_rect(
+        surface,
+        surface_w,
+        surface_h,
+        sub_x + 4,
+        sub_y + 4,
+        sub_w,
+        sub_h,
+        Color::rgb(0, 0, 0),
+    );
+    fill_rounded_rect(
+        surface,
+        surface_w,
+        surface_h,
+        sub_x,
+        sub_y,
+        sub_w,
+        sub_h,
+        8,
+        Color::rgb(24, 32, 47),
+    );
+    draw_border(
+        surface,
+        surface_w,
+        surface_h,
+        sub_x,
+        sub_y,
+        sub_w,
+        sub_h,
+        1,
+        8,
+        Color::rgb(51, 65, 85),
+    );
 
     let mut cur_y = sub_y + 8;
     let item_h = 24;
-    draw_submenu_row(surface, surface_w, surface_h, sub_x, cur_y, sub_w, "Bookmark this tab...", "Ctrl+D", false);
+    draw_submenu_row(
+        surface,
+        surface_w,
+        surface_h,
+        sub_x,
+        cur_y,
+        sub_w,
+        "Bookmark this tab...",
+        "Ctrl+D",
+        false,
+    );
     cur_y += item_h;
-    draw_submenu_row(surface, surface_w, surface_h, sub_x, cur_y, sub_w, "Bookmark all tabs...", "", false);
+    draw_submenu_row(
+        surface,
+        surface_w,
+        surface_h,
+        sub_x,
+        cur_y,
+        sub_w,
+        "Bookmark all tabs...",
+        "",
+        false,
+    );
     cur_y += item_h;
-    let bar_lbl = if show_bookmarks_bar { "[x] Show bookmarks bar" } else { "[ ] Show bookmarks bar" };
-    draw_submenu_row(surface, surface_w, surface_h, sub_x, cur_y, sub_w, bar_lbl, "Ctrl+Shift+B", false);
+    let bar_lbl = if show_bookmarks_bar {
+        "[x] Show bookmarks bar"
+    } else {
+        "[ ] Show bookmarks bar"
+    };
+    draw_submenu_row(
+        surface,
+        surface_w,
+        surface_h,
+        sub_x,
+        cur_y,
+        sub_w,
+        bar_lbl,
+        "Ctrl+Shift+B",
+        false,
+    );
     cur_y += item_h;
-    draw_submenu_row(surface, surface_w, surface_h, sub_x, cur_y, sub_w, "Bookmark manager", "Ctrl+Shift+O", false);
+    draw_submenu_row(
+        surface,
+        surface_w,
+        surface_h,
+        sub_x,
+        cur_y,
+        sub_w,
+        "Bookmark manager",
+        "Ctrl+Shift+O",
+        false,
+    );
 }
 
 /// Renders the "Save and share >" submenu flyout matching Brave & Chrome.
-pub fn render_save_share_submenu(
-    surface: &mut [u32],
-    surface_w: usize,
-    surface_h: usize,
-) {
+pub fn render_save_share_submenu(surface: &mut [u32], surface_w: usize, surface_h: usize) {
     let w = surface_w as i32;
     let sub_w = 240;
     let sub_h = 90;
@@ -854,17 +2158,77 @@ pub fn render_save_share_submenu(
     let sub_x = menu_x - sub_w - 4;
     let sub_y = TOTAL_CHROME_HEIGHT + 408;
 
-    fill_rect(surface, surface_w, surface_h, sub_x + 4, sub_y + 4, sub_w, sub_h, Color::rgb(0, 0, 0));
-    fill_rounded_rect(surface, surface_w, surface_h, sub_x, sub_y, sub_w, sub_h, 8, Color::rgb(24, 32, 47));
-    draw_border(surface, surface_w, surface_h, sub_x, sub_y, sub_w, sub_h, 1, 8, Color::rgb(51, 65, 85));
+    fill_rect(
+        surface,
+        surface_w,
+        surface_h,
+        sub_x + 4,
+        sub_y + 4,
+        sub_w,
+        sub_h,
+        Color::rgb(0, 0, 0),
+    );
+    fill_rounded_rect(
+        surface,
+        surface_w,
+        surface_h,
+        sub_x,
+        sub_y,
+        sub_w,
+        sub_h,
+        8,
+        Color::rgb(24, 32, 47),
+    );
+    draw_border(
+        surface,
+        surface_w,
+        surface_h,
+        sub_x,
+        sub_y,
+        sub_w,
+        sub_h,
+        1,
+        8,
+        Color::rgb(51, 65, 85),
+    );
 
     let mut cur_y = sub_y + 8;
     let item_h = 24;
-    draw_submenu_row(surface, surface_w, surface_h, sub_x, cur_y, sub_w, "Save page as...", "Ctrl+S", false);
+    draw_submenu_row(
+        surface,
+        surface_w,
+        surface_h,
+        sub_x,
+        cur_y,
+        sub_w,
+        "Save page as...",
+        "Ctrl+S",
+        false,
+    );
     cur_y += item_h;
-    draw_submenu_row(surface, surface_w, surface_h, sub_x, cur_y, sub_w, "Copy link to page", "", false);
+    draw_submenu_row(
+        surface,
+        surface_w,
+        surface_h,
+        sub_x,
+        cur_y,
+        sub_w,
+        "Copy link to page",
+        "",
+        false,
+    );
     cur_y += item_h;
-    draw_submenu_row(surface, surface_w, surface_h, sub_x, cur_y, sub_w, "Create QR / Share", "", false);
+    draw_submenu_row(
+        surface,
+        surface_w,
+        surface_h,
+        sub_x,
+        cur_y,
+        sub_w,
+        "Create QR / Share",
+        "",
+        false,
+    );
 }
 
 /// Renders the 44px left quick-access Sidebar when SidebarMode is On (or Autohide hovered).
@@ -877,8 +2241,26 @@ pub fn render_left_quick_sidebar(
 ) {
     let sb_w = 44;
     let sb_h = (surface_h as i32 - top_y).max(100);
-    fill_rect(surface, surface_w, surface_h, 0, top_y, sb_w, sb_h, Color::rgb(15, 23, 42));
-    fill_rect(surface, surface_w, surface_h, sb_w - 1, top_y, 1, sb_h, Color::rgb(45, 55, 75));
+    fill_rect(
+        surface,
+        surface_w,
+        surface_h,
+        0,
+        top_y,
+        sb_w,
+        sb_h,
+        Color::rgb(15, 23, 42),
+    );
+    fill_rect(
+        surface,
+        surface_w,
+        surface_h,
+        sb_w - 1,
+        top_y,
+        1,
+        sb_h,
+        Color::rgb(45, 55, 75),
+    );
 
     let buttons: [(&str, &str); 6] = [
         ("BM", "about:bookmarks"),
@@ -891,9 +2273,23 @@ pub fn render_left_quick_sidebar(
     for (idx, (lbl, target)) in buttons.iter().enumerate() {
         let by = top_y + 12 + (idx as i32) * 44;
         let is_active = active_url.starts_with(target);
-        let bg = if is_active { Color::rgb(59, 130, 246) } else { Color::rgb(30, 41, 59) };
+        let bg = if is_active {
+            Color::rgb(59, 130, 246)
+        } else {
+            Color::rgb(30, 41, 59)
+        };
         fill_rounded_rect(surface, surface_w, surface_h, 6, by, 32, 32, 8, bg);
-        render_text(surface, surface_w, surface_h, 13, by + 10, lbl, Color::WHITE, 11.0, true);
+        render_text(
+            surface,
+            surface_w,
+            surface_h,
+            13,
+            by + 10,
+            lbl,
+            Color::WHITE,
+            11.0,
+            true,
+        );
     }
 }
 
@@ -913,27 +2309,147 @@ pub fn render_find_bar(
     let fb_x = w - fb_w - 20;
     let fb_y = top_y + 8;
 
-    fill_rect(surface, surface_w, surface_h, fb_x + 3, fb_y + 3, fb_w, fb_h, Color::rgb(0, 0, 0));
-    fill_rounded_rect(surface, surface_w, surface_h, fb_x, fb_y, fb_w, fb_h, 8, Color::rgb(24, 32, 47));
-    draw_border(surface, surface_w, surface_h, fb_x, fb_y, fb_w, fb_h, 1, 8, Color::rgb(59, 130, 246));
+    fill_rect(
+        surface,
+        surface_w,
+        surface_h,
+        fb_x + 3,
+        fb_y + 3,
+        fb_w,
+        fb_h,
+        Color::rgb(0, 0, 0),
+    );
+    fill_rounded_rect(
+        surface,
+        surface_w,
+        surface_h,
+        fb_x,
+        fb_y,
+        fb_w,
+        fb_h,
+        8,
+        Color::rgb(24, 32, 47),
+    );
+    draw_border(
+        surface,
+        surface_w,
+        surface_h,
+        fb_x,
+        fb_y,
+        fb_w,
+        fb_h,
+        1,
+        8,
+        Color::rgb(59, 130, 246),
+    );
 
-    fill_rounded_rect(surface, surface_w, surface_h, fb_x + 8, fb_y + 6, 166, 26, 5, Color::rgb(15, 23, 42));
+    fill_rounded_rect(
+        surface,
+        surface_w,
+        surface_h,
+        fb_x + 8,
+        fb_y + 6,
+        166,
+        26,
+        5,
+        Color::rgb(15, 23, 42),
+    );
     let disp_q: String = query.chars().take(18).collect();
-    render_text(surface, surface_w, surface_h, fb_x + 14, fb_y + 13, &format!("{}|", disp_q), Color::WHITE, 11.5, false);
+    render_text(
+        surface,
+        surface_w,
+        surface_h,
+        fb_x + 14,
+        fb_y + 13,
+        &format!("{}|", disp_q),
+        Color::WHITE,
+        11.5,
+        false,
+    );
 
     let count_lbl = if match_total == 0 {
         "0/0".to_owned()
     } else {
         format!("{}/{}", match_idx + 1, match_total)
     };
-    render_text(surface, surface_w, surface_h, fb_x + 182, fb_y + 13, &count_lbl, Color::rgb(148, 163, 184), 11.0, false);
+    render_text(
+        surface,
+        surface_w,
+        surface_h,
+        fb_x + 182,
+        fb_y + 13,
+        &count_lbl,
+        Color::rgb(148, 163, 184),
+        11.0,
+        false,
+    );
 
-    fill_rounded_rect(surface, surface_w, surface_h, fb_x + 236, fb_y + 7, 24, 24, 4, Color::rgb(30, 41, 59));
-    render_text(surface, surface_w, surface_h, fb_x + 244, fb_y + 12, "^", Color::WHITE, 12.0, true);
-    fill_rounded_rect(surface, surface_w, surface_h, fb_x + 264, fb_y + 7, 24, 24, 4, Color::rgb(30, 41, 59));
-    render_text(surface, surface_w, surface_h, fb_x + 272, fb_y + 12, "v", Color::WHITE, 11.5, true);
-    fill_rounded_rect(surface, surface_w, surface_h, fb_x + 296, fb_y + 7, 24, 24, 4, Color::rgb(51, 65, 85));
-    render_text(surface, surface_w, surface_h, fb_x + 304, fb_y + 12, "x", Color::WHITE, 11.5, true);
+    fill_rounded_rect(
+        surface,
+        surface_w,
+        surface_h,
+        fb_x + 236,
+        fb_y + 7,
+        24,
+        24,
+        4,
+        Color::rgb(30, 41, 59),
+    );
+    render_text(
+        surface,
+        surface_w,
+        surface_h,
+        fb_x + 244,
+        fb_y + 12,
+        "^",
+        Color::WHITE,
+        12.0,
+        true,
+    );
+    fill_rounded_rect(
+        surface,
+        surface_w,
+        surface_h,
+        fb_x + 264,
+        fb_y + 7,
+        24,
+        24,
+        4,
+        Color::rgb(30, 41, 59),
+    );
+    render_text(
+        surface,
+        surface_w,
+        surface_h,
+        fb_x + 272,
+        fb_y + 12,
+        "v",
+        Color::WHITE,
+        11.5,
+        true,
+    );
+    fill_rounded_rect(
+        surface,
+        surface_w,
+        surface_h,
+        fb_x + 296,
+        fb_y + 7,
+        24,
+        24,
+        4,
+        Color::rgb(51, 65, 85),
+    );
+    render_text(
+        surface,
+        surface_w,
+        surface_h,
+        fb_x + 304,
+        fb_y + 12,
+        "x",
+        Color::WHITE,
+        11.5,
+        true,
+    );
 }
 
 /// Renders the Quick Overlay modal for Tab Search (`Ctrl+Shift+A`), Quick Commands (`Ctrl+Space`), or Window Naming.
@@ -951,25 +2467,126 @@ pub fn render_quick_overlay(
     let ov_x = (w - ov_w) / 2;
     let ov_y = TOTAL_CHROME_HEIGHT + 24;
 
-    fill_rect(surface, surface_w, surface_h, ov_x + 4, ov_y + 4, ov_w, ov_h, Color::rgb(0, 0, 0));
-    fill_rounded_rect(surface, surface_w, surface_h, ov_x, ov_y, ov_w, ov_h, 10, Color::rgb(24, 32, 47));
-    draw_border(surface, surface_w, surface_h, ov_x, ov_y, ov_w, ov_h, 1, 10, Color::rgb(59, 130, 246));
+    fill_rect(
+        surface,
+        surface_w,
+        surface_h,
+        ov_x + 4,
+        ov_y + 4,
+        ov_w,
+        ov_h,
+        Color::rgb(0, 0, 0),
+    );
+    fill_rounded_rect(
+        surface,
+        surface_w,
+        surface_h,
+        ov_x,
+        ov_y,
+        ov_w,
+        ov_h,
+        10,
+        Color::rgb(24, 32, 47),
+    );
+    draw_border(
+        surface,
+        surface_w,
+        surface_h,
+        ov_x,
+        ov_y,
+        ov_w,
+        ov_h,
+        1,
+        10,
+        Color::rgb(59, 130, 246),
+    );
 
-    render_text(surface, surface_w, surface_h, ov_x + 16, ov_y + 12, title, Color::rgb(148, 163, 184), 11.5, true);
-    fill_rounded_rect(surface, surface_w, surface_h, ov_x + 14, ov_y + 34, ov_w - 28, 30, 6, Color::rgb(15, 23, 42));
-    draw_border(surface, surface_w, surface_h, ov_x + 14, ov_y + 34, ov_w - 28, 30, 1, 6, Color::rgb(59, 130, 246));
-    render_text(surface, surface_w, surface_h, ov_x + 22, ov_y + 43, &format!("{}|", query), Color::WHITE, 12.5, false);
+    render_text(
+        surface,
+        surface_w,
+        surface_h,
+        ov_x + 16,
+        ov_y + 12,
+        title,
+        Color::rgb(148, 163, 184),
+        11.5,
+        true,
+    );
+    fill_rounded_rect(
+        surface,
+        surface_w,
+        surface_h,
+        ov_x + 14,
+        ov_y + 34,
+        ov_w - 28,
+        30,
+        6,
+        Color::rgb(15, 23, 42),
+    );
+    draw_border(
+        surface,
+        surface_w,
+        surface_h,
+        ov_x + 14,
+        ov_y + 34,
+        ov_w - 28,
+        30,
+        1,
+        6,
+        Color::rgb(59, 130, 246),
+    );
+    render_text(
+        surface,
+        surface_w,
+        surface_h,
+        ov_x + 22,
+        ov_y + 43,
+        &format!("{}|", query),
+        Color::WHITE,
+        12.5,
+        false,
+    );
 
     let mut ry = ov_y + 74;
     for (idx, (label, badge)) in rows.iter().take(7).enumerate() {
         if idx == 0 {
-            fill_rounded_rect(surface, surface_w, surface_h, ov_x + 10, ry, ov_w - 20, 28, 6, Color::rgb(30, 58, 138));
+            fill_rounded_rect(
+                surface,
+                surface_w,
+                surface_h,
+                ov_x + 10,
+                ry,
+                ov_w - 20,
+                28,
+                6,
+                Color::rgb(30, 58, 138),
+            );
         }
         let disp: String = label.chars().take(40).collect();
-        render_text(surface, surface_w, surface_h, ov_x + 20, ry + 7, &disp, Color::WHITE, 12.0, idx == 0);
+        render_text(
+            surface,
+            surface_w,
+            surface_h,
+            ov_x + 20,
+            ry + 7,
+            &disp,
+            Color::WHITE,
+            12.0,
+            idx == 0,
+        );
         if !badge.is_empty() {
             let bx = ov_x + ov_w - (badge.len() * 7) as i32 - 22;
-            render_text(surface, surface_w, surface_h, bx, ry + 8, badge, Color::rgb(148, 163, 184), 10.5, false);
+            render_text(
+                surface,
+                surface_w,
+                surface_h,
+                bx,
+                ry + 8,
+                badge,
+                Color::rgb(148, 163, 184),
+                10.5,
+                false,
+            );
         }
         ry += 32;
     }
@@ -989,28 +2606,70 @@ fn draw_menu_row(
     is_active: bool,
 ) {
     if is_active {
-        fill_rounded_rect(surface, sw, sh, x + 4, y - 2, w - 8, 24, 4, Color::rgb(51, 65, 85));
+        fill_rounded_rect(
+            surface,
+            sw,
+            sh,
+            x + 4,
+            y - 2,
+            w - 8,
+            24,
+            4,
+            Color::rgb(51, 65, 85),
+        );
     }
-    render_text(surface, sw, sh, x + 16, y + 4, label, Color::WHITE, 12.0, is_active);
+    render_text(
+        surface,
+        sw,
+        sh,
+        x + 16,
+        y + 4,
+        label,
+        Color::WHITE,
+        12.0,
+        is_active,
+    );
     if !shortcut.is_empty() {
         let sc_x = x + w - (shortcut.len() * 8) as i32 - 16;
-        render_text(surface, sw, sh, sc_x, y + 4, shortcut, Color::rgb(148, 163, 184), 11.0, false);
+        render_text(
+            surface,
+            sw,
+            sh,
+            sc_x,
+            y + 4,
+            shortcut,
+            Color::rgb(148, 163, 184),
+            11.0,
+            false,
+        );
     }
     if chevron {
-        draw_chevron_right(surface, sw, sh, x + w - 18, y + 7, Color::rgb(148, 163, 184));
+        draw_chevron_right(
+            surface,
+            sw,
+            sh,
+            x + w - 18,
+            y + 7,
+            Color::rgb(148, 163, 184),
+        );
     }
 }
 
 fn draw_menu_divider(surface: &mut [u32], sw: usize, sh: usize, x: i32, y: i32, w: i32) {
-    fill_rect(surface, sw, sh, x + 8, y + 3, w - 16, 1, Color::rgb(45, 55, 75));
+    fill_rect(
+        surface,
+        sw,
+        sh,
+        x + 8,
+        y + 3,
+        w - 16,
+        1,
+        Color::rgb(45, 55, 75),
+    );
 }
 
 /// Renders the "More tools >" secondary flyout submenu (Image 5).
-pub fn render_more_tools_submenu(
-    surface: &mut [u32],
-    surface_w: usize,
-    surface_h: usize,
-) {
+pub fn render_more_tools_submenu(surface: &mut [u32], surface_w: usize, surface_h: usize) {
     let w = surface_w as i32;
     let sub_w = 260;
     let sub_h = 330;
@@ -1020,45 +2679,177 @@ pub fn render_more_tools_submenu(
     let sub_y = TOTAL_CHROME_HEIGHT + 236;
 
     // Drop shadow
-    fill_rect(surface, surface_w, surface_h, sub_x + 4, sub_y + 4, sub_w, sub_h, Color::rgb(0, 0, 0));
+    fill_rect(
+        surface,
+        surface_w,
+        surface_h,
+        sub_x + 4,
+        sub_y + 4,
+        sub_w,
+        sub_h,
+        Color::rgb(0, 0, 0),
+    );
     // Container
-    fill_rounded_rect(surface, surface_w, surface_h, sub_x, sub_y, sub_w, sub_h, 8, Color::rgb(24, 32, 47));
-    draw_border(surface, surface_w, surface_h, sub_x, sub_y, sub_w, sub_h, 1, 8, Color::rgb(51, 65, 85));
+    fill_rounded_rect(
+        surface,
+        surface_w,
+        surface_h,
+        sub_x,
+        sub_y,
+        sub_w,
+        sub_h,
+        8,
+        Color::rgb(24, 32, 47),
+    );
+    draw_border(
+        surface,
+        surface_w,
+        surface_h,
+        sub_x,
+        sub_y,
+        sub_w,
+        sub_h,
+        1,
+        8,
+        Color::rgb(51, 65, 85),
+    );
 
     let mut cur_y = sub_y + 8;
     let item_h = 24;
 
     // Items from Image 5:
-    draw_submenu_row(surface, surface_w, surface_h, sub_x, cur_y, sub_w, "Add new profile", "", false);
+    draw_submenu_row(
+        surface,
+        surface_w,
+        surface_h,
+        sub_x,
+        cur_y,
+        sub_w,
+        "Add new profile",
+        "",
+        false,
+    );
     cur_y += item_h;
-    draw_submenu_row(surface, surface_w, surface_h, sub_x, cur_y, sub_w, "Open Guest profile", "", false);
+    draw_submenu_row(
+        surface,
+        surface_w,
+        surface_h,
+        sub_x,
+        cur_y,
+        sub_w,
+        "Open Guest profile",
+        "",
+        false,
+    );
     cur_y += item_h;
     draw_menu_divider(surface, surface_w, surface_h, sub_x, cur_y, sub_w);
     cur_y += 7;
 
-    draw_submenu_row(surface, surface_w, surface_h, sub_x, cur_y, sub_w, "Sync", "", false);
+    draw_submenu_row(
+        surface, surface_w, surface_h, sub_x, cur_y, sub_w, "Sync", "", false,
+    );
     cur_y += item_h;
     draw_menu_divider(surface, surface_w, surface_h, sub_x, cur_y, sub_w);
     cur_y += 7;
 
-    draw_submenu_row(surface, surface_w, surface_h, sub_x, cur_y, sub_w, "Tab search", "Ctrl+Shift+A", false);
+    draw_submenu_row(
+        surface,
+        surface_w,
+        surface_h,
+        sub_x,
+        cur_y,
+        sub_w,
+        "Tab search",
+        "Ctrl+Shift+A",
+        false,
+    );
     cur_y += item_h;
-    draw_submenu_row(surface, surface_w, surface_h, sub_x, cur_y, sub_w, "Name window...", "", false);
+    draw_submenu_row(
+        surface,
+        surface_w,
+        surface_h,
+        sub_x,
+        cur_y,
+        sub_w,
+        "Name window...",
+        "",
+        false,
+    );
     cur_y += item_h;
-    draw_submenu_row(surface, surface_w, surface_h, sub_x, cur_y, sub_w, "Quick commands", "Ctrl+Space", false);
+    draw_submenu_row(
+        surface,
+        surface_w,
+        surface_h,
+        sub_x,
+        cur_y,
+        sub_w,
+        "Quick commands",
+        "Ctrl+Space",
+        false,
+    );
     cur_y += item_h;
-    draw_submenu_row(surface, surface_w, surface_h, sub_x, cur_y, sub_w, "Show apps", "", false);
+    draw_submenu_row(
+        surface,
+        surface_w,
+        surface_h,
+        sub_x,
+        cur_y,
+        sub_w,
+        "Show apps",
+        "",
+        false,
+    );
     cur_y += item_h;
-    draw_submenu_row(surface, surface_w, surface_h, sub_x, cur_y, sub_w, "Show tabs vertically", "", false);
+    draw_submenu_row(
+        surface,
+        surface_w,
+        surface_h,
+        sub_x,
+        cur_y,
+        sub_w,
+        "Show tabs vertically",
+        "",
+        false,
+    );
     cur_y += item_h;
     draw_menu_divider(surface, surface_w, surface_h, sub_x, cur_y, sub_w);
     cur_y += 7;
 
-    draw_submenu_row(surface, surface_w, surface_h, sub_x, cur_y, sub_w, "Performance", "", false);
+    draw_submenu_row(
+        surface,
+        surface_w,
+        surface_h,
+        sub_x,
+        cur_y,
+        sub_w,
+        "Performance",
+        "",
+        false,
+    );
     cur_y += item_h;
-    draw_submenu_row(surface, surface_w, surface_h, sub_x, cur_y, sub_w, "Developer tools", "Ctrl+Shift+I", true);
+    draw_submenu_row(
+        surface,
+        surface_w,
+        surface_h,
+        sub_x,
+        cur_y,
+        sub_w,
+        "Developer tools",
+        "Ctrl+Shift+I",
+        true,
+    );
     cur_y += item_h;
-    draw_submenu_row(surface, surface_w, surface_h, sub_x, cur_y, sub_w, "Task manager", "Shift+Esc", false);
+    draw_submenu_row(
+        surface,
+        surface_w,
+        surface_h,
+        sub_x,
+        cur_y,
+        sub_w,
+        "Task manager",
+        "Shift+Esc",
+        false,
+    );
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -1074,12 +2865,42 @@ fn draw_submenu_row(
     is_highlighted: bool,
 ) {
     if is_highlighted {
-        fill_rounded_rect(surface, sw, sh, x + 4, y - 2, w - 8, 24, 4, Color::rgb(51, 65, 85));
+        fill_rounded_rect(
+            surface,
+            sw,
+            sh,
+            x + 4,
+            y - 2,
+            w - 8,
+            24,
+            4,
+            Color::rgb(51, 65, 85),
+        );
     }
-    render_text(surface, sw, sh, x + 14, y + 4, label, Color::WHITE, 12.0, is_highlighted);
+    render_text(
+        surface,
+        sw,
+        sh,
+        x + 14,
+        y + 4,
+        label,
+        Color::WHITE,
+        12.0,
+        is_highlighted,
+    );
     if !shortcut.is_empty() {
         let sc_x = x + w - (shortcut.len() * 8) as i32 - 14;
-        render_text(surface, sw, sh, sc_x, y + 4, shortcut, Color::rgb(148, 163, 184), 11.0, false);
+        render_text(
+            surface,
+            sw,
+            sh,
+            sc_x,
+            y + 4,
+            shortcut,
+            Color::rgb(148, 163, 184),
+            11.0,
+            false,
+        );
     }
 }
 
@@ -1219,7 +3040,16 @@ pub fn hit_test_chrome_with_opts(
 }
 
 #[allow(clippy::too_many_arguments)]
-fn fill_rect(surface: &mut [u32], sw: usize, sh: usize, x: i32, y: i32, w: i32, h: i32, color: Color) {
+fn fill_rect(
+    surface: &mut [u32],
+    sw: usize,
+    sh: usize,
+    x: i32,
+    y: i32,
+    w: i32,
+    h: i32,
+    color: Color,
+) {
     let x0 = x.clamp(0, sw as i32) as usize;
     let y0 = y.clamp(0, sh as i32) as usize;
     let x1 = (x + w).clamp(0, sw as i32) as usize;
@@ -1235,12 +3065,33 @@ fn fill_rect(surface: &mut [u32], sw: usize, sh: usize, x: i32, y: i32, w: i32, 
 }
 
 #[allow(clippy::too_many_arguments)]
-fn fill_rounded_rect(surface: &mut [u32], sw: usize, sh: usize, x: i32, y: i32, w: i32, h: i32, _r: i32, color: Color) {
+fn fill_rounded_rect(
+    surface: &mut [u32],
+    sw: usize,
+    sh: usize,
+    x: i32,
+    y: i32,
+    w: i32,
+    h: i32,
+    _r: i32,
+    color: Color,
+) {
     fill_rect(surface, sw, sh, x, y, w, h, color);
 }
 
 #[allow(clippy::too_many_arguments)]
-fn draw_border(surface: &mut [u32], sw: usize, sh: usize, x: i32, y: i32, w: i32, h: i32, b: i32, _r: i32, color: Color) {
+fn draw_border(
+    surface: &mut [u32],
+    sw: usize,
+    sh: usize,
+    x: i32,
+    y: i32,
+    w: i32,
+    h: i32,
+    b: i32,
+    _r: i32,
+    color: Color,
+) {
     fill_rect(surface, sw, sh, x, y, w, b, color);
     fill_rect(surface, sw, sh, x, y + h - b, w, b, color);
     fill_rect(surface, sw, sh, x, y, b, h, color);
@@ -1282,7 +3133,16 @@ fn draw_home_icon(surface: &mut [u32], sw: usize, sh: usize, cx: i32, cy: i32, c
         fill_rect(surface, sw, sh, cx - hw, cy - 5 + dy, hw * 2 + 1, 1, color);
     }
     fill_rect(surface, sw, sh, cx - 4, cy, 9, 6, color);
-    fill_rect(surface, sw, sh, cx - 1, cy + 2, 3, 4, Color::rgb(30, 41, 59));
+    fill_rect(
+        surface,
+        sw,
+        sh,
+        cx - 1,
+        cy + 2,
+        3,
+        4,
+        Color::rgb(30, 41, 59),
+    );
 }
 
 fn draw_lock_icon(surface: &mut [u32], sw: usize, sh: usize, x: i32, y: i32, color: Color) {

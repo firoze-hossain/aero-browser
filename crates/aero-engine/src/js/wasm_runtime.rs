@@ -147,8 +147,7 @@ pub fn install_wasm_runtime(context: &mut Context) {
                                     .collect();
                                 let mut results = vec![Val::I32(0); fty.results().len()];
                                 c.func.call(&mut *st, &params, &mut results).map_err(|e| {
-                                    JsNativeError::typ()
-                                        .with_message(format!("Wasm trap: {}", e))
+                                    JsNativeError::typ().with_message(format!("Wasm trap: {}", e))
                                 })?;
                                 Ok(results
                                     .first()
@@ -180,7 +179,8 @@ pub fn install_wasm_runtime(context: &mut Context) {
                                 let delta = gargs
                                     .first()
                                     .and_then(|v| v.to_number(gctx).ok())
-                                    .unwrap_or(0.0) as u32;
+                                    .unwrap_or(0.0)
+                                    as u32;
                                 let prev = {
                                     let mut st = c.store.borrow_mut();
                                     c.mem.grow(&mut *st, delta).unwrap_or(u32::MAX)
@@ -194,7 +194,8 @@ pub fn install_wasm_runtime(context: &mut Context) {
                                 if let Some(this_obj) = this.as_object() {
                                     if let Ok(u8a) = JsUint8Array::from_iter(data_bytes, gctx) {
                                         if let Ok(ab) = u8a.buffer(gctx) {
-                                            let _ = this_obj.set(js_string!("buffer"), ab, false, gctx);
+                                            let _ =
+                                                this_obj.set(js_string!("buffer"), ab, false, gctx);
                                         }
                                     }
                                 }
@@ -209,7 +210,12 @@ pub fn install_wasm_runtime(context: &mut Context) {
                 }
                 Extern::Global(g) => {
                     let val = g.get(&*store_rc.borrow());
-                    let _ = exports_obj.set(js_string!(name.as_str()), wasm_to_js_val(&val), false, ctx);
+                    let _ = exports_obj.set(
+                        js_string!(name.as_str()),
+                        wasm_to_js_val(&val),
+                        false,
+                        ctx,
+                    );
                 }
                 _ => {}
             }

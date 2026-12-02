@@ -9,16 +9,10 @@
 //! 6. DisplayList generation & viewport-culled software rasterization (`DisplayList::paint`)
 //! 7. Media playback (`MediaPlayer` for `<video>` / `<audio>`)
 
-
 #[cfg(not(feature = "std"))]
 extern crate alloc;
 #[cfg(not(feature = "std"))]
-use alloc::{
-    borrow::ToOwned,
-    rc::Rc,
-    string::String,
-    vec::Vec,
-};
+use alloc::{borrow::ToOwned, rc::Rc, string::String, vec::Vec};
 #[cfg(feature = "std")]
 use std::rc::Rc;
 
@@ -33,8 +27,12 @@ use crate::layout::{build_layout_tree, Dimensions};
 use crate::media::MediaPlayer;
 use crate::net::{BlobStore, CookieJar, ResourceCache, ResourceFetcher, Url};
 use crate::reader::{ArticleContent, ReaderEngine};
-use crate::render::{build_display_list, build_display_list_with_images, DisplayList, ImageResolver};
-use crate::security::{allows_mixed_content, ContentSecurityPolicy, Origin, PermissionPolicy, ResourceKind};
+use crate::render::{
+    build_display_list, build_display_list_with_images, DisplayList, ImageResolver,
+};
+use crate::security::{
+    allows_mixed_content, ContentSecurityPolicy, Origin, PermissionPolicy, ResourceKind,
+};
 use crate::shields::{ShieldEngine, UrlAction};
 use crate::style::build_style_tree;
 

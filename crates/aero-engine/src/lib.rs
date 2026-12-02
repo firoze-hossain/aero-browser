@@ -34,8 +34,8 @@ pub use css::{Color, CssParser, StyleSheet, Value};
 pub use dom::{ElementData, Node, NodeType};
 pub use engine::{EngineMetrics, WebPage};
 pub use extensions::{
-    ContentScriptRule, ExtensionManifest, ExtensionManager, ExtensionNetAction,
-    InstalledExtension, RunAt,
+    ContentScriptRule, ExtensionManager, ExtensionManifest, ExtensionNetAction, InstalledExtension,
+    RunAt,
 };
 pub use html::HtmlParser;
 pub use js::{JsRuntime, JsValue};
@@ -43,8 +43,13 @@ pub use layout::{build_layout_tree, Dimensions, EdgeSizes, LayoutBox, Rect};
 pub use media::{DashManifest, ImageSurface, MediaPlayer, PlaybackState};
 pub use net::{BlobStore, CookieJar, DataUri, InternalPages, ResourceCache, ResourceFetcher, Url};
 pub use reader::{ArticleContent, ReaderEngine, ReaderTheme};
-pub use render::{build_display_list, build_display_list_with_images, DisplayItem, DisplayList, HitAction, HitRegion, ImageResolver};
-pub use security::{allows_mixed_content, check_cors, ContentSecurityPolicy, Origin, PermissionPolicy, ResourceKind};
+pub use render::{
+    build_display_list, build_display_list_with_images, DisplayItem, DisplayList, HitAction,
+    HitRegion, ImageResolver,
+};
+pub use security::{
+    allows_mixed_content, check_cors, ContentSecurityPolicy, Origin, PermissionPolicy, ResourceKind,
+};
 pub use shields::{ShieldConfig, ShieldEngine, ShieldStats, UrlAction};
 pub use style::{build_style_tree, Display, Overflow, Position, StyledNode};
 
@@ -79,12 +84,16 @@ fn extract_embedded_styles_scoped(
             let css_text = node.text_content();
             let mut parsed = CssParser::parse_with_viewport(&css_text, viewport_w, viewport_h);
             if let Some(ref sc) = next_scope {
-                let scope_sels = CssParser::parse_selector_list(&format!("[data-aero-shadow=\"{}\"]", sc));
+                let scope_sels =
+                    CssParser::parse_selector_list(&format!("[data-aero-shadow=\"{}\"]", sc));
                 if let Some(scope_cs) = scope_sels.first() {
                     if let Some((scope_simple, _)) = scope_cs.parts.first() {
                         for rule in &mut parsed.rules {
                             for cs in &mut rule.complex_selectors {
-                                cs.parts.insert(0, (scope_simple.clone(), Some(css::Combinator::Descendant)));
+                                cs.parts.insert(
+                                    0,
+                                    (scope_simple.clone(), Some(css::Combinator::Descendant)),
+                                );
                             }
                         }
                     }
@@ -94,7 +103,13 @@ fn extract_embedded_styles_scoped(
         }
     }
     for child in &node.children {
-        extract_embedded_styles_scoped(child, stylesheet, viewport_w, viewport_h, next_scope.as_deref());
+        extract_embedded_styles_scoped(
+            child,
+            stylesheet,
+            viewport_w,
+            viewport_h,
+            next_scope.as_deref(),
+        );
     }
 }
 
@@ -128,7 +143,12 @@ pub fn render_html_to_surface_with_images(
 
     // 2. Load default user-agent stylesheet + extract embedded <style> rules
     let mut stylesheet = css::default_user_agent_stylesheet();
-    extract_embedded_styles_with_viewport(&dom_root, &mut stylesheet, viewport_w as f32, viewport_h as f32);
+    extract_embedded_styles_with_viewport(
+        &dom_root,
+        &mut stylesheet,
+        viewport_w as f32,
+        viewport_h as f32,
+    );
 
     // 3. Resolve CSS styling cascade to build StyledNode tree
     let styled_root = build_style_tree(&dom_root, &stylesheet, None);
@@ -150,7 +170,8 @@ pub fn render_html_to_surface_with_images(
     };
 
     // 7. Clear surface with page background color (#0b0f19 dark mode or body bg)
-    let bg_color = styled_root.background_color()
+    let bg_color = styled_root
+        .background_color()
         .or_else(|| {
             for c in &styled_root.children {
                 if c.node.tag_name() == Some("body") {
@@ -208,7 +229,10 @@ mod tests {
         assert_eq!(headings[0].text_content(), "Welcome to Aero Browser");
 
         let link = doc.get_elements_by_tag_name("a")[0];
-        assert_eq!(link.element_data().unwrap().href(), Some("https://novaos.org"));
+        assert_eq!(
+            link.element_data().unwrap().href(),
+            Some("https://novaos.org")
+        );
     }
 
     #[test]
@@ -242,7 +266,9 @@ mod tests {
 
         // Block tracker
         match shields.evaluate_url("https://analytics.example.org/tracker.js", "example.com") {
-            UrlAction::Block { reason } => assert!(reason.contains("analytics.") || reason.contains("tracker.")),
+            UrlAction::Block { reason } => {
+                assert!(reason.contains("analytics.") || reason.contains("tracker."))
+            }
             _ => panic!("Tracker was not blocked!"),
         }
         assert_eq!(shields.stats.trackers_blocked, 1);
@@ -314,8 +340,18 @@ mod tests {
             </div>
         "#;
         let doc = HtmlParser::parse(html);
-        assert_eq!(doc.query_selector("header > h1.title").unwrap().text_content(), "Aero");
-        assert_eq!(doc.query_selector("ul.list li[data-kind^='sec']").unwrap().text_content(), "Two");
+        assert_eq!(
+            doc.query_selector("header > h1.title")
+                .unwrap()
+                .text_content(),
+            "Aero"
+        );
+        assert_eq!(
+            doc.query_selector("ul.list li[data-kind^='sec']")
+                .unwrap()
+                .text_content(),
+            "Two"
+        );
         assert_eq!(doc.query_selector_all("ul.list > li").len(), 2);
 
         let css = ":root { --bg: #1e293b; } .box { background-color: var(--bg); width: calc(100px + 50px); }";
@@ -371,7 +407,12 @@ mod tests {
         "#;
         let mut page = WebPage::new();
         page.load_html(Some("https://novaos.org"), html, None);
-        let msg = page.dom.borrow().get_element_by_id("msg").unwrap().text_content();
+        let msg = page
+            .dom
+            .borrow()
+            .get_element_by_id("msg")
+            .unwrap()
+            .text_content();
         assert_eq!(msg, "Sum=2,4,6");
 
         let mut surface = vec![0u32; 640 * 480];
@@ -405,14 +446,36 @@ mod tests {
     #[test]
     fn test_enterprise_security_csp_cors_and_mixed_content() {
         let origin = Origin::from_url(&Url::parse("https://novaos.org").unwrap());
-        let csp = ContentSecurityPolicy::parse("default-src 'self'; script-src 'self' https://cdn.novaos.org; img-src * data:");
-        assert!(csp.allows(ResourceKind::Script, &Url::parse("https://cdn.novaos.org/app.js").unwrap(), &origin));
-        assert!(!csp.allows(ResourceKind::Script, &Url::parse("https://evil.com/x.js").unwrap(), &origin));
-        assert!(csp.allows(ResourceKind::Image, &Url::parse("data:image/png;base64,AA==").unwrap(), &origin));
+        let csp = ContentSecurityPolicy::parse(
+            "default-src 'self'; script-src 'self' https://cdn.novaos.org; img-src * data:",
+        );
+        assert!(csp.allows(
+            ResourceKind::Script,
+            &Url::parse("https://cdn.novaos.org/app.js").unwrap(),
+            &origin
+        ));
+        assert!(!csp.allows(
+            ResourceKind::Script,
+            &Url::parse("https://evil.com/x.js").unwrap(),
+            &origin
+        ));
+        assert!(csp.allows(
+            ResourceKind::Image,
+            &Url::parse("data:image/png;base64,AA==").unwrap(),
+            &origin
+        ));
 
         // Active http:// script on https:// page is blocked by mixed content
-        assert!(!allows_mixed_content(&origin, &Url::parse("http://novaos.org/s.js").unwrap(), ResourceKind::Script));
-        assert!(check_cors(Some("https://novaos.org"), &origin, &Origin::from_url(&Url::parse("https://api.novaos.org").unwrap())));
+        assert!(!allows_mixed_content(
+            &origin,
+            &Url::parse("http://novaos.org/s.js").unwrap(),
+            ResourceKind::Script
+        ));
+        assert!(check_cors(
+            Some("https://novaos.org"),
+            &origin,
+            &Origin::from_url(&Url::parse("https://api.novaos.org").unwrap())
+        ));
     }
 
     #[test]
@@ -432,7 +495,14 @@ mod tests {
         "##;
         let mut page = WebPage::new();
         page.load_html(Some("https://novaos.org"), html, None);
-        assert_eq!(page.dom.borrow().get_element_by_id("out").unwrap().text_content(), "Aero v2");
+        assert_eq!(
+            page.dom
+                .borrow()
+                .get_element_by_id("out")
+                .unwrap()
+                .text_content(),
+            "Aero v2"
+        );
 
         let mut surface = vec![0u32; 400 * 300];
         page.render(&mut surface, 400, 300);
@@ -479,18 +549,26 @@ mod tests {
         let mut page = WebPage::new();
         page.extensions.install(ext);
         assert!(matches!(
-            page.extensions.evaluate_request("https://ad.doubleclick.net/pixel"),
+            page.extensions
+                .evaluate_request("https://ad.doubleclick.net/pixel"),
             ExtensionNetAction::Block { .. }
         ));
 
         let html = r#"<html><body><div id="banner">Default</div></body></html>"#;
         page.load_html(Some("https://www.youtube.com/watch?v=1"), html, None);
         assert_eq!(
-            page.dom.borrow().get_element_by_id("banner").unwrap().text_content(),
+            page.dom
+                .borrow()
+                .get_element_by_id("banner")
+                .unwrap()
+                .text_content(),
             "Aero Dark Enhancer v1.2.0"
         );
         assert_eq!(
-            page.extensions.extensions[0].storage.get("theme").map(String::as_str),
+            page.extensions.extensions[0]
+                .storage
+                .get("theme")
+                .map(String::as_str),
             Some("oled")
         );
     }
@@ -519,11 +597,17 @@ mod tests {
         "#;
         let mut surface = vec![0u32; 800 * 600];
         let (total_h, dl) = render_html_to_surface(html, &mut surface, 800, 600, 0.0);
-        assert!(total_h > 200.0, "height: 100% must not clip block height to 100px");
-        let has_opaque_black_bg = dl.items.iter().any(|item| {
-            matches!(item, render::DisplayItem::SolidColor { color, .. } if color.a == 0)
-        });
-        assert!(!has_opaque_black_bg, "transparent #0000 background must not emit SolidColor");
+        assert!(
+            total_h > 200.0,
+            "height: 100% must not clip block height to 100px"
+        );
+        let has_opaque_black_bg = dl.items.iter().any(
+            |item| matches!(item, render::DisplayItem::SolidColor { color, .. } if color.a == 0),
+        );
+        assert!(
+            !has_opaque_black_bg,
+            "transparent #0000 background must not emit SolidColor"
+        );
         let texts: Vec<String> = dl
             .items
             .iter()
@@ -580,19 +664,54 @@ mod tests {
             .collect();
 
         // Multi-line centered <br> must stack lines vertically rather than placing them side-by-side
-        let line1 = texts.iter().find(|(t, _, _)| t.contains("Software still starts")).expect("line1 missing");
-        let line2 = texts.iter().find(|(t, _, _)| t == "with you").expect("line2 missing");
-        assert!(line2.2 > line1.2 + 10.0, "<br> must advance Y coordinates: line1={:?}, line2={:?}", line1, line2);
-        assert!(line1.1 > 200.0 && line2.1 > 200.0, "span-12 + text-align:center should center headings cleanly");
+        let line1 = texts
+            .iter()
+            .find(|(t, _, _)| t.contains("Software still starts"))
+            .expect("line1 missing");
+        let line2 = texts
+            .iter()
+            .find(|(t, _, _)| t == "with you")
+            .expect("line2 missing");
+        assert!(
+            line2.2 > line1.2 + 10.0,
+            "<br> must advance Y coordinates: line1={:?}, line2={:?}",
+            line1,
+            line2
+        );
+        assert!(
+            line1.1 > 200.0 && line2.1 > 200.0,
+            "span-12 + text-align:center should center headings cleanly"
+        );
 
         // Inter-inline boundary spaces must not be stripped, and centered inline siblings must stay adjacent
-        let exp = texts.iter().find(|(t, _, _)| t == "Explore the ").expect("Explore the missing");
-        let thg = texts.iter().find(|(t, _, _)| t == "things ").expect("things missing");
-        let ylv = texts.iter().find(|(t, _, _)| t == "you love.").expect("you love missing");
+        let exp = texts
+            .iter()
+            .find(|(t, _, _)| t == "Explore the ")
+            .expect("Explore the missing");
+        let thg = texts
+            .iter()
+            .find(|(t, _, _)| t == "things ")
+            .expect("things missing");
+        let ylv = texts
+            .iter()
+            .find(|(t, _, _)| t == "you love.")
+            .expect("you love missing");
         assert!((exp.2 - thg.2).abs() < 2.0 && (thg.2 - ylv.2).abs() < 2.0);
-        assert!(thg.1 - exp.1 < 150.0 && ylv.1 - thg.1 < 100.0, "inline siblings should not double-center: {:?} {:?} {:?}", exp, thg, ylv);
+        assert!(
+            thg.1 - exp.1 < 150.0 && ylv.1 - thg.1 < 100.0,
+            "inline siblings should not double-center: {:?} {:?} {:?}",
+            exp,
+            thg,
+            ylv
+        );
         // Display::Contents children must remain visible; clip-path:inset(50%) must stay hidden
-        assert!(texts.iter().any(|(t, _, _)| t.contains("Flattened Content")), "texts={:?}", texts);
+        assert!(
+            texts
+                .iter()
+                .any(|(t, _, _)| t.contains("Flattened Content")),
+            "texts={:?}",
+            texts
+        );
         assert!(!texts.iter().any(|(t, _, _)| t.contains("Hidden Heading")));
     }
 
@@ -700,30 +819,65 @@ mod tests {
             } else if url == "https://example.test/h/greet.js" {
                 Some((200, vec![], "export const greet = 'Live DOM';".to_owned()))
             } else if url == "https://example.test/api/jobs.json" {
-                Some((200, vec![("content-type".to_owned(), "application/json".to_owned())], r#"{"title":"Senior Rust Engineer"}"#.to_owned()))
+                Some((
+                    200,
+                    vec![("content-type".to_owned(), "application/json".to_owned())],
+                    r#"{"title":"Senior Rust Engineer"}"#.to_owned(),
+                ))
             } else if url == "https://example.test/api/xhr.json" {
-                Some((200, vec![("content-type".to_owned(), "application/json".to_owned())], r#"{"badge":"XHR Ready"}"#.to_owned()))
+                Some((
+                    200,
+                    vec![("content-type".to_owned(), "application/json".to_owned())],
+                    r#"{"badge":"XHR Ready"}"#.to_owned(),
+                ))
             } else {
                 Some((404, vec![], String::new()))
             }
         });
 
-        let (hydrated, logs) = crate::js::hydrate_html_with_js(
-            "https://example.test/h/",
-            html,
-            1280,
-            720,
-            mock_http,
-        );
+        let (hydrated, logs) =
+            crate::js::hydrate_html_with_js("https://example.test/h/", html, 1280, 720, mock_http);
         assert!(logs.is_empty(), "Unexpected JS logs: {:?}", logs);
-        assert!(hydrated.contains("Hydrated SPA"), "Title did not update: {}", hydrated);
-        assert!(hydrated.contains("From Template"), "Template fragment failed: {}", hydrated);
-        assert!(hydrated.contains("Live DOM | meta=https://example.test/h/app.js"), "ES module / import.meta failed: {}", hydrated);
-        assert!(hydrated.contains("class=\"card hydrated\""), "classList failed: {}", hydrated);
-        assert!(hydrated.contains("color:green"), "style Proxy failed: {}", hydrated);
-        assert!(hydrated.contains("Senior Rust Engineer"), "fetch() JSON did not hydrate: {}", hydrated);
-        assert!(hydrated.contains("XHR Ready"), "XMLHttpRequest JSON did not hydrate: {}", hydrated);
-        assert!(!hydrated.contains("remove-me"), "ChildNode.remove failed: {}", hydrated);
+        assert!(
+            hydrated.contains("Hydrated SPA"),
+            "Title did not update: {}",
+            hydrated
+        );
+        assert!(
+            hydrated.contains("From Template"),
+            "Template fragment failed: {}",
+            hydrated
+        );
+        assert!(
+            hydrated.contains("Live DOM | meta=https://example.test/h/app.js"),
+            "ES module / import.meta failed: {}",
+            hydrated
+        );
+        assert!(
+            hydrated.contains("class=\"card hydrated\""),
+            "classList failed: {}",
+            hydrated
+        );
+        assert!(
+            hydrated.contains("color:green"),
+            "style Proxy failed: {}",
+            hydrated
+        );
+        assert!(
+            hydrated.contains("Senior Rust Engineer"),
+            "fetch() JSON did not hydrate: {}",
+            hydrated
+        );
+        assert!(
+            hydrated.contains("XHR Ready"),
+            "XMLHttpRequest JSON did not hydrate: {}",
+            hydrated
+        );
+        assert!(
+            !hydrated.contains("remove-me"),
+            "ChildNode.remove failed: {}",
+            hydrated
+        );
     }
 
     #[test]
@@ -734,10 +888,15 @@ mod tests {
         };
 
         // 1. MIME / codec validation
-        assert!(is_type_supported(r#"video/mp4; codecs="avc1.42E01E, mp4a.40.2""#));
+        assert!(is_type_supported(
+            r#"video/mp4; codecs="avc1.42E01E, mp4a.40.2""#
+        ));
         assert!(is_type_supported(r#"video/webm; codecs="vp9, opus""#));
         assert!(!is_type_supported("video/x-flv"));
-        assert_eq!(can_play_type(r#"video/webm; codecs="vp9, opus""#), "probably");
+        assert_eq!(
+            can_play_type(r#"video/webm; codecs="vp9, opus""#),
+            "probably"
+        );
         assert_eq!(can_play_type("video/mp4"), "maybe");
         assert_eq!(can_play_type("video/x-flv"), "");
 
@@ -783,7 +942,9 @@ mod tests {
         assert_eq!(tr.len(), 2);
 
         let mut ms = MediaSource::new();
-        let idx = ms.add_source_buffer(r#"video/mp4; codecs="avc1.42E01E""#).unwrap();
+        let idx = ms
+            .add_source_buffer(r#"video/mp4; codecs="avc1.42E01E""#)
+            .unwrap();
         ms.source_buffers[idx].append_buffer(seg.clone());
         assert_eq!(ms.buffered().start(0), Some(2.0));
         assert_eq!(ms.buffered().end(0), Some(5.0));
@@ -819,13 +980,8 @@ mod tests {
             </script></body></html>"#
         );
         let mock_http: crate::js::SharedHttpFn = std::sync::Arc::new(|_, _, _, _| None);
-        let (hydrated, logs) = crate::js::hydrate_html_with_js(
-            "https://example.test/",
-            &html,
-            1280,
-            720,
-            mock_http,
-        );
+        let (hydrated, logs) =
+            crate::js::hydrate_html_with_js("https://example.test/", &html, 1280, 720, mock_http);
         assert!(logs.is_empty(), "Unexpected JS logs: {:?}", logs);
         assert!(
             hydrated.contains("true|probably|1|2|5|4|open"),
@@ -853,7 +1009,8 @@ mod tests {
         for s in [1000i16, -1000i16, 2000i16, -2000i16] {
             wav.extend_from_slice(&s.to_le_bytes());
         }
-        let decoded = crate::media::decode_audio_to_pcm_s16le(&wav, Some("wav")).expect("symphonia wav decode");
+        let decoded = crate::media::decode_audio_to_pcm_s16le(&wav, Some("wav"))
+            .expect("symphonia wav decode");
         assert_eq!(decoded.sample_rate, 48000);
         assert_eq!(decoded.channels, 1);
         assert_eq!(decoded.samples, vec![1000, -1000, 2000, -2000]);
@@ -863,7 +1020,11 @@ mod tests {
         let b64_bin = crate::net::encode_base64(&raw_bin);
         let mock_http: crate::js::SharedHttpFn = std::sync::Arc::new(move |_, url, _, _| {
             if url.ends_with("/bin") {
-                Some((200, vec![("x-aero-b64".to_owned(), "1".to_owned())], b64_bin.clone()))
+                Some((
+                    200,
+                    vec![("x-aero-b64".to_owned(), "1".to_owned())],
+                    b64_bin.clone(),
+                ))
             } else {
                 None
             }
@@ -899,13 +1060,8 @@ mod tests {
             ].join('|');
         })();
         </script></body></html>"#;
-        let (hydrated, logs) = crate::js::hydrate_html_with_js(
-            "https://example.test/",
-            html,
-            1280,
-            720,
-            mock_http,
-        );
+        let (hydrated, logs) =
+            crate::js::hydrate_html_with_js("https://example.test/", html, 1280, 720, mock_http);
         assert!(logs.is_empty(), "Unexpected JS logs: {:?}", logs);
         assert!(
             hydrated.contains("5|0|255|128|255|0|255|true|Aero WebGL 2.0 (Rust 3D)|true|131072"),
@@ -923,9 +1079,14 @@ mod tests {
             0x07, 0x0d, 0x02, // export section: 2 exports
             0x03, b'a', b'd', b'd', 0x00, 0x00, // export "add" func 0
             0x03, b'm', b'e', b'm', 0x02, 0x00, // export "mem" memory 0
-            0x0a, 0x09, 0x01, 0x07, 0x00, 0x20, 0x00, 0x20, 0x01, 0x6a, 0x0b, // code: local.get 0, local.get 1, i32.add, end
+            0x0a, 0x09, 0x01, 0x07, 0x00, 0x20, 0x00, 0x20, 0x01, 0x6a,
+            0x0b, // code: local.get 0, local.get 1, i32.add, end
         ];
-        let wasm_js = wasm_add.iter().map(|b| b.to_string()).collect::<Vec<_>>().join(",");
+        let wasm_js = wasm_add
+            .iter()
+            .map(|b| b.to_string())
+            .collect::<Vec<_>>()
+            .join(",");
         let wasm_html = format!(
             r#"<html><body><div id="wout">pending</div><script>
             (async () => {{
@@ -938,16 +1099,31 @@ mod tests {
             </script></body></html>"#
         );
         let mock_http2: crate::js::SharedHttpFn = std::sync::Arc::new(|_, _, _, _| None);
-        let (whyd, wlogs) = crate::js::hydrate_html_with_js("https://example.test/", &wasm_html, 800, 600, mock_http2);
+        let (whyd, wlogs) = crate::js::hydrate_html_with_js(
+            "https://example.test/",
+            &wasm_html,
+            800,
+            600,
+            mock_http2,
+        );
         assert!(wlogs.is_empty(), "Unexpected Wasm JS logs: {:?}", wlogs);
-        assert!(whyd.contains("42|131072"), "Wasm execution mismatch: {}", whyd);
+        assert!(
+            whyd.contains("42|131072"),
+            "Wasm execution mismatch: {}",
+            whyd
+        );
     }
 
     #[test]
     fn test_webgl_3d_shader_rasterization_and_persistent_storage() {
         // 1. CookieJar TSV round-trip persistence
         let mut jar = crate::net::CookieJar::new();
-        jar.set_from_header("session=abc123; Path=/; Secure; HttpOnly", "example.test", false, true);
+        jar.set_from_header(
+            "session=abc123; Path=/; Secure; HttpOnly",
+            "example.test",
+            false,
+            true,
+        );
         let tsv = jar.serialize_tsv();
         let mut jar2 = crate::net::CookieJar::new();
         jar2.load_tsv(&tsv);
@@ -998,34 +1174,58 @@ mod tests {
         ].join('|');
         </script></body></html>"#;
         let mock_http: crate::js::SharedHttpFn = std::sync::Arc::new(|_, _, _, _| None);
-        let (hyd1, logs1) = crate::js::hydrate_html_with_js("https://webgl.example.test/", gl_html, 800, 600, mock_http.clone());
+        let (hyd1, logs1) = crate::js::hydrate_html_with_js(
+            "https://webgl.example.test/",
+            gl_html,
+            800,
+            600,
+            mock_http.clone(),
+        );
         assert!(logs1.is_empty(), "Unexpected WebGL JS logs: {:?}", logs1);
         // Center pixel (32,32) inside triangle is red (255,0,0,255); top-left corner is blue clearColor (0,0,255,255)
-        assert!(hyd1.contains("255|0|0|255|0|0|255|255|true"), "WebGL rasterization mismatch: {}", hyd1);
+        assert!(
+            hyd1.contains("255|0|0|255|0|0|255|255|true"),
+            "WebGL rasterization mismatch: {}",
+            hyd1
+        );
 
         // 3. Verify localStorage persisted across a brand-new JS runtime hydration on the same origin
         let ls_html = r#"<html><body><div id="lsout"></div><script>
         document.getElementById('lsout').textContent = localStorage.getItem('aero_persist_k') || 'missing';
         localStorage.removeItem('aero_persist_k');
         </script></body></html>"#;
-        let (hyd2, logs2) = crate::js::hydrate_html_with_js("https://webgl.example.test/next", ls_html, 800, 600, mock_http);
+        let (hyd2, logs2) = crate::js::hydrate_html_with_js(
+            "https://webgl.example.test/next",
+            ls_html,
+            800,
+            600,
+            mock_http,
+        );
         assert!(logs2.is_empty(), "Unexpected LS JS logs: {:?}", logs2);
-        assert!(hyd2.contains("persisted_val_42"), "localStorage did not persist across sessions: {}", hyd2);
+        assert!(
+            hyd2.contains("persisted_val_42"),
+            "localStorage did not persist across sessions: {}",
+            hyd2
+        );
     }
 
     #[cfg(feature = "std")]
     #[test]
     fn av1_h264_and_direct_audio_smoke() {
         // 1. Verify PureAv1Decoder (rav1d) initializes and rejects empty/truncated OBU gracefully
-        let mut av1 = crate::media::PureAv1Decoder::new().expect("rav1d PureAv1Decoder should initialize");
+        let mut av1 =
+            crate::media::PureAv1Decoder::new().expect("rav1d PureAv1Decoder should initialize");
         assert!(av1.decode_obu_to_argb(&[]).is_none());
         assert!(av1.decode_obu_to_argb(&[0x12, 0x00, 0x0a]).is_none());
 
         // 2. Verify H264Decoder (openh264) initializes and handles empty/non-frame NALs gracefully
-        let mut h264 = crate::media::H264Decoder::new().expect("openh264 H264Decoder should initialize");
+        let mut h264 =
+            crate::media::H264Decoder::new().expect("openh264 H264Decoder should initialize");
         assert!(h264.decode_annexb_to_argb(&[]).is_none());
         // Minimal Annex-B SPS NAL (should not panic, returns None until IDR frame arrives)
-        assert!(h264.decode_annexb_to_argb(&[0x00, 0x00, 0x00, 0x01, 0x67, 0x42, 0xc0, 0x1e]).is_none());
+        assert!(h264
+            .decode_annexb_to_argb(&[0x00, 0x00, 0x00, 0x01, 0x67, 0x42, 0xc0, 0x1e])
+            .is_none());
 
         // 3. Verify DirectAudioSink probe never panics (succeeds on Linux PulseAudio/PipeWire hosts, None if headless)
         if let Some(sink) = crate::media::DirectAudioSink::open_48khz_stereo_s16le("Aero Test") {
@@ -1051,11 +1251,29 @@ mod tests {
             false,
         );
         // 2. __Host- prefix rejected if Domain attribute is present, accepted without Domain
-        jar.set_from_header_for_url("__Host-bad=1; Domain=youtube.com; Path=/; Secure", &yt_url, now, false, false);
-        jar.set_from_header_for_url("__Host-ok=1; Path=/; Secure; SameSite=None", &yt_url, now, false, false);
+        jar.set_from_header_for_url(
+            "__Host-bad=1; Domain=youtube.com; Path=/; Secure",
+            &yt_url,
+            now,
+            false,
+            false,
+        );
+        jar.set_from_header_for_url(
+            "__Host-ok=1; Path=/; Secure; SameSite=None",
+            &yt_url,
+            now,
+            false,
+            false,
+        );
         // 3. Cross-domain / TLD injection rejected
         jar.set_from_header_for_url("TLD=x; Domain=com; Path=/", &yt_url, now, false, false);
-        jar.set_from_header_for_url("OTHER=x; Domain=google.com; Path=/", &yt_url, now, false, false);
+        jar.set_from_header_for_url(
+            "OTHER=x; Domain=google.com; Path=/",
+            &yt_url,
+            now,
+            false,
+            false,
+        );
 
         let hdr_same_site = jar.header_for_request(&yt_url, now, true, true).unwrap();
         assert!(hdr_same_site.contains("SID=secret123"));
@@ -1073,17 +1291,34 @@ mod tests {
         let js_cookie = jar.document_cookie_for_url(&yt_url);
         assert!(!js_cookie.contains("SID=secret123"));
         assert!(jar.header_for_request(&yt_http, now, true, true).is_none());
-        assert!(jar.header_for_request(&other_url, now, true, true).is_none());
+        assert!(jar
+            .header_for_request(&other_url, now, true, true)
+            .is_none());
 
         // Expiration + TSV round-trip + Max-Age=0 deletion + clear()
         let serialized = jar.serialize_tsv();
         let mut jar2 = crate::net::CookieJar::new();
         jar2.load_tsv(&serialized);
-        assert!(jar2.header_for_request(&yt_url, now + 3601, true, true).unwrap().contains("__Host-ok=1"));
-        assert!(!jar2.header_for_request(&yt_url, now + 3601, true, true).unwrap().contains("SID=secret123"));
+        assert!(jar2
+            .header_for_request(&yt_url, now + 3601, true, true)
+            .unwrap()
+            .contains("__Host-ok=1"));
+        assert!(!jar2
+            .header_for_request(&yt_url, now + 3601, true, true)
+            .unwrap()
+            .contains("SID=secret123"));
 
-        jar2.set_from_header_for_url("__Host-ok=; Path=/; Secure; Max-Age=0", &yt_url, now, false, false);
-        assert!(!jar2.header_for_request(&yt_url, now, true, true).unwrap_or_default().contains("__Host-ok"));
+        jar2.set_from_header_for_url(
+            "__Host-ok=; Path=/; Secure; Max-Age=0",
+            &yt_url,
+            now,
+            false,
+            false,
+        );
+        assert!(!jar2
+            .header_for_request(&yt_url, now, true, true)
+            .unwrap_or_default()
+            .contains("__Host-ok"));
         jar2.clear();
         assert!(jar2.cookies.is_empty());
     }
@@ -1146,13 +1381,28 @@ mod tests {
         }, 0);
         </script></body></html>"#;
         let mock_http: crate::js::SharedHttpFn = std::sync::Arc::new(|_, _, _, _| None);
-        let (hyd, logs) = crate::js::hydrate_html_with_js("https://www.youtube.com/watch?v=test", html, 800, 600, mock_http);
+        let (hyd, logs) = crate::js::hydrate_html_with_js(
+            "https://www.youtube.com/watch?v=test",
+            html,
+            800,
+            600,
+            mock_http,
+        );
         assert!(logs.is_empty(), "Unexpected JS logs: {:?}", logs);
-        assert!(hyd.contains("ended|42.5|12|true|1920|"), "MSE/WebAudio mismatch: {}", hyd);
-        assert!(hyd.contains("sourceopen") && hyd.contains("seeking,timeupdate,seeked"), "Missing media events: {}", hyd);
+        assert!(
+            hyd.contains("ended|42.5|12|true|1920|"),
+            "MSE/WebAudio mismatch: {}",
+            hyd
+        );
+        assert!(
+            hyd.contains("sourceopen") && hyd.contains("seeking,timeupdate,seeked"),
+            "Missing media events: {}",
+            hyd
+        );
 
         // Direct Rust MseMediaPipeline smoke test
-        let mut pipe = crate::media::MseMediaPipeline::new("video/webm; codecs=\"vp9, opus\"", false);
+        let mut pipe =
+            crate::media::MseMediaPipeline::new("video/webm; codecs=\"vp9, opus\"", false);
         pipe.change_type("video/mp4; codecs=\"avc1.42E01E, mp4a.40.2\"");
         pipe.remove_range_ms(0, 1000);
         assert_eq!(pipe.video_codec, crate::media::VideoCodecKind::H264);
@@ -1223,12 +1473,36 @@ mod tests {
         assert!(session.dispatch_event("btn", "click"));
         session.tick(50);
         let out_html = session.export_html();
-        assert!(session.logs().is_empty(), "Unexpected JS logs: {:?}", session.logs());
-        assert!(out_html.contains("tt:youtube"), "Missing TrustedTypes: {}", out_html);
-        assert!(out_html.contains("ce_conn:ready"), "Missing ShadowDOM/CE: {}", out_html);
-        assert!(out_html.contains("ce_attr:video-id=5Eqb_-j3FDA"), "Missing CE attr: {}", out_html);
-        assert!(out_html.contains("mo:childList,attributes"), "Missing MutationObserver: {}", out_html);
-        assert!(out_html.contains("clicks:1"), "Missing persistent click event: {}", out_html);
+        assert!(
+            session.logs().is_empty(),
+            "Unexpected JS logs: {:?}",
+            session.logs()
+        );
+        assert!(
+            out_html.contains("tt:youtube"),
+            "Missing TrustedTypes: {}",
+            out_html
+        );
+        assert!(
+            out_html.contains("ce_conn:ready"),
+            "Missing ShadowDOM/CE: {}",
+            out_html
+        );
+        assert!(
+            out_html.contains("ce_attr:video-id=5Eqb_-j3FDA"),
+            "Missing CE attr: {}",
+            out_html
+        );
+        assert!(
+            out_html.contains("mo:childList,attributes"),
+            "Missing MutationObserver: {}",
+            out_html
+        );
+        assert!(
+            out_html.contains("clicks:1"),
+            "Missing persistent click event: {}",
+            out_html
+        );
 
         // 5. Real fMP4 moof/traf/tfhd/tfdt/trun + mdat sample extraction
         fn mk_box(ty: &[u8; 4], payload: &[u8]) -> Vec<u8> {
@@ -1264,9 +1538,14 @@ mod tests {
         let mut fmp4 = Vec::new();
         fmp4.extend_from_slice(&moof);
         fmp4.extend_from_slice(&mdat);
-        let mut mp4_pipe = crate::media::MseMediaPipeline::new("video/mp4; codecs=\"avc1.42E01E\"", false);
+        let mut mp4_pipe =
+            crate::media::MseMediaPipeline::new("video/mp4; codecs=\"avc1.42E01E\"", false);
         let (_vf, _af) = mp4_pipe.append_segment(&fmp4);
-        assert!(mp4_pipe.last_error.is_none(), "fMP4 parse error: {:?}", mp4_pipe.last_error);
+        assert!(
+            mp4_pipe.last_error.is_none(),
+            "fMP4 parse error: {:?}",
+            mp4_pipe.last_error
+        );
     }
 
     #[cfg(feature = "std")]
@@ -1343,13 +1622,8 @@ mod tests {
         </body></html>"#;
 
         let mock_http: crate::js::SharedHttpFn = std::sync::Arc::new(|_, _, _, _| None);
-        let (hyd, logs) = crate::js::hydrate_html_with_js(
-            "https://www.youtube.com/",
-            html,
-            800,
-            600,
-            mock_http,
-        );
+        let (hyd, logs) =
+            crate::js::hydrate_html_with_js("https://www.youtube.com/", html, 800, 600, mock_http);
         assert!(logs.is_empty(), "Unexpected JS logs: {:?}", logs);
         assert!(
             hyd.contains("ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad|true|true|hello-bc|idb-ok|42"),
@@ -1364,7 +1638,13 @@ mod tests {
         // Outer #outer should NOT get red color from shadow <style>.title
         let styled = style::build_style_tree(&parsed, &sheet, None);
         let _ = styled;
-        assert!(hyd.contains("<slot name=\"hdr\"><span slot=\"hdr\" id=\"proj\">Projected</span></slot>"), "Slot projection missing: {}", hyd);
+        assert!(
+            hyd.contains(
+                "<slot name=\"hdr\"><span slot=\"hdr\" id=\"proj\">Projected</span></slot>"
+            ),
+            "Slot projection missing: {}",
+            hyd
+        );
     }
 
     #[cfg(feature = "std")]
@@ -1413,7 +1693,8 @@ mod tests {
         fmp4.extend_from_slice(&moof);
         fmp4.extend_from_slice(&mdat);
 
-        let mut pipe = crate::media::MseMediaPipeline::new("video/mp4; codecs=\"av01.0.04M.08\"", false);
+        let mut pipe =
+            crate::media::MseMediaPipeline::new("video/mp4; codecs=\"av01.0.04M.08\"", false);
         let samples = pipe.extract_mp4_samples(&fmp4, false);
         assert_eq!(samples.len(), 2);
         assert_eq!(samples[0].0, 66);
@@ -1447,12 +1728,18 @@ mod tests {
         });
         let pcm_blk = mixer.render_block_for_test(480);
         assert_eq!(pcm_blk.len(), 480 * 4);
-        assert!(pcm_blk.iter().any(|&b| b != 0), "Mixed WebAudio PCM should be non-silent");
+        assert!(
+            pcm_blk.iter().any(|&b| b != 0),
+            "Mixed WebAudio PCM should be non-silent"
+        );
         let td = mixer.analyser_byte_time_domain();
         assert_eq!(td.len(), 256);
         let fd = mixer.analyser_float_frequency();
         assert_eq!(fd.len(), 128);
-        assert!(fd.iter().any(|&db| db > -60.0), "Expected audible frequency bin in AnalyserNode");
+        assert!(
+            fd.iter().any(|&db| db > -60.0),
+            "Expected audible frequency bin in AnalyserNode"
+        );
 
         // 3. Verify JS AudioContext.createBiquadFilter() + createAnalyser() + loop/offset
         let html = r#"<html><body><div id="wa"></div><script>
@@ -1484,9 +1771,14 @@ mod tests {
             ].join('|');
         </script></body></html>"#;
         let mock_http: crate::js::SharedHttpFn = std::sync::Arc::new(|_, _, _, _| None);
-        let (hyd, logs) = crate::js::hydrate_html_with_js("https://www.youtube.com/", html, 800, 600, mock_http);
+        let (hyd, logs) =
+            crate::js::hydrate_html_with_js("https://www.youtube.com/", html, 800, 600, mock_http);
         assert!(logs.is_empty(), "Unexpected JS logs: {:?}", logs);
-        assert!(hyd.contains("lowpass|128|256|128|true"), "WebAudio DSP mismatch: {}", hyd);
+        assert!(
+            hyd.contains("lowpass|128|256|128|true"),
+            "WebAudio DSP mismatch: {}",
+            hyd
+        );
     }
 
     #[cfg(feature = "std")]
@@ -1535,7 +1827,8 @@ mod tests {
             }, 30);
         </script></body></html>"#;
         let mock_http: crate::js::SharedHttpFn = std::sync::Arc::new(|_, _, _, _| None);
-        let (hyd, logs) = crate::js::hydrate_html_with_js("https://www.youtube.com/", html, 800, 600, mock_http);
+        let (hyd, logs) =
+            crate::js::hydrate_html_with_js("https://www.youtube.com/", html, 800, 600, mock_http);
         assert!(logs.is_empty(), "Unexpected JS logs: {:?}", logs);
         assert!(
             hyd.contains("true|true|true|aero-custom-card|yes|true|true|true|true|true"),

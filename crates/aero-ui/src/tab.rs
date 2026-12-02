@@ -3,15 +3,14 @@
 //! Handles multi-tab session state, navigation history stack, scroll offsets,
 //! and page loading lifecycle for Aero Browser.
 
-
 #[cfg(not(feature = "std"))]
 extern crate alloc;
 #[cfg(not(feature = "std"))]
 use alloc::{
-    string::{String, ToString},
-    vec::Vec,
     borrow::ToOwned,
     format,
+    string::{String, ToString},
+    vec::Vec,
 };
 
 use aero_engine::net::{InternalPages, Url};
@@ -273,22 +272,29 @@ impl Tab {
     #[cfg(feature = "std")]
     #[cfg(feature = "std")]
     fn css_cache() -> &'static std::sync::Mutex<std::collections::HashMap<String, String>> {
-        static CACHE: std::sync::OnceLock<std::sync::Mutex<std::collections::HashMap<String, String>>> =
-            std::sync::OnceLock::new();
+        static CACHE: std::sync::OnceLock<
+            std::sync::Mutex<std::collections::HashMap<String, String>>,
+        > = std::sync::OnceLock::new();
         CACHE.get_or_init(|| std::sync::Mutex::new(std::collections::HashMap::new()))
     }
 
     #[cfg(feature = "std")]
     fn js_asset_cache() -> &'static std::sync::Mutex<std::collections::HashMap<String, String>> {
-        static CACHE: std::sync::OnceLock<std::sync::Mutex<std::collections::HashMap<String, String>>> =
-            std::sync::OnceLock::new();
+        static CACHE: std::sync::OnceLock<
+            std::sync::Mutex<std::collections::HashMap<String, String>>,
+        > = std::sync::OnceLock::new();
         CACHE.get_or_init(|| std::sync::Mutex::new(std::collections::HashMap::new()))
     }
 
     #[cfg(feature = "std")]
-    fn image_cache() -> &'static std::sync::Mutex<std::collections::HashMap<String, Option<aero_engine::media::ImageSurface>>> {
-        static CACHE: std::sync::OnceLock<std::sync::Mutex<std::collections::HashMap<String, Option<aero_engine::media::ImageSurface>>>> =
-            std::sync::OnceLock::new();
+    fn image_cache() -> &'static std::sync::Mutex<
+        std::collections::HashMap<String, Option<aero_engine::media::ImageSurface>>,
+    > {
+        static CACHE: std::sync::OnceLock<
+            std::sync::Mutex<
+                std::collections::HashMap<String, Option<aero_engine::media::ImageSurface>>,
+            >,
+        > = std::sync::OnceLock::new();
         CACHE.get_or_init(|| std::sync::Mutex::new(std::collections::HashMap::new()))
     }
 
@@ -308,11 +314,19 @@ impl Tab {
     }
 
     #[cfg(feature = "std")]
-    fn find_attr_value<'a>(tag_slice: &'a str, tag_lower: &str, attr_name: &str) -> Option<&'a str> {
+    fn find_attr_value<'a>(
+        tag_slice: &'a str,
+        tag_lower: &str,
+        attr_name: &str,
+    ) -> Option<&'a str> {
         let mut search = 0usize;
         while let Some(pos) = tag_lower[search..].find(attr_name) {
             let abs = search + pos;
-            let prev = if abs > 0 { tag_lower.as_bytes()[abs - 1] } else { b' ' };
+            let prev = if abs > 0 {
+                tag_lower.as_bytes()[abs - 1]
+            } else {
+                b' '
+            };
             if prev.is_ascii_whitespace() || prev == b'<' {
                 let after = &tag_slice[abs + attr_name.len()..];
                 let quote = after.chars().next().unwrap_or('"');
@@ -339,15 +353,24 @@ impl Tab {
             let after = &css[start + 4..];
             if let Some(end_rel) = after.find(')') {
                 let raw_inner = after[..end_rel].trim();
-                let quote = if raw_inner.starts_with('"') && raw_inner.ends_with('"') && raw_inner.len() >= 2 {
+                let quote = if raw_inner.starts_with('"')
+                    && raw_inner.ends_with('"')
+                    && raw_inner.len() >= 2
+                {
                     "\""
-                } else if raw_inner.starts_with('\'') && raw_inner.ends_with('\'') && raw_inner.len() >= 2 {
+                } else if raw_inner.starts_with('\'')
+                    && raw_inner.ends_with('\'')
+                    && raw_inner.len() >= 2
+                {
                     "'"
                 } else {
                     ""
                 };
                 let unquoted = raw_inner.trim_matches(|c| c == '"' || c == '\'').trim();
-                if !unquoted.is_empty() && !unquoted.starts_with("data:") && !unquoted.starts_with('#') {
+                if !unquoted.is_empty()
+                    && !unquoted.starts_with("data:")
+                    && !unquoted.starts_with('#')
+                {
                     let abs = Self::resolve_web_url(base_css_url, unquoted);
                     out.push_str(quote);
                     out.push_str(&abs);
@@ -376,15 +399,20 @@ impl Tab {
             return r.to_owned();
         }
         if r.starts_with("//") {
-            let scheme = if base.starts_with("http://") { "http:" } else { "https:" };
+            let scheme = if base.starts_with("http://") {
+                "http:"
+            } else {
+                "https:"
+            };
             return format!("{}{}", scheme, r);
         }
         if let Some(u) = Url::parse(base) {
-            let port_part = if (u.scheme == "https" && u.port == 443) || (u.scheme == "http" && u.port == 80) {
-                String::new()
-            } else {
-                format!(":{}", u.port)
-            };
+            let port_part =
+                if (u.scheme == "https" && u.port == 443) || (u.scheme == "http" && u.port == 80) {
+                    String::new()
+                } else {
+                    format!(":{}", u.port)
+                };
             let origin = format!("{}://{}{}", u.scheme, u.host, port_part);
             if r.starts_with('/') {
                 return format!("{}{}", origin, r);
@@ -412,7 +440,8 @@ impl Tab {
             let tag_end = tag_start + tag_end_rel + 1;
             let tag_slice = &html[tag_start..tag_end];
             let tag_lower = &lower[tag_start..tag_end];
-            let is_print_only = (tag_lower.contains("media=\"print\"") || tag_lower.contains("media='print'"))
+            let is_print_only = (tag_lower.contains("media=\"print\"")
+                || tag_lower.contains("media='print'"))
                 && !tag_lower.contains("onload");
             if tag_lower.contains("stylesheet")
                 && !is_print_only
@@ -507,7 +536,10 @@ impl Tab {
                     })
                 })
                 .collect();
-            handles.into_iter().filter_map(|h| h.join().ok().flatten()).collect()
+            handles
+                .into_iter()
+                .filter_map(|h| h.join().ok().flatten())
+                .collect()
         });
 
         let mut combined_css = inline_data_css;
@@ -522,11 +554,12 @@ impl Tab {
         // Rewrite protocol-relative and root-relative src/href so external images and links resolve
         let mut out = html.to_owned();
         if let Some(u) = Url::parse(base_url) {
-            let port_part = if (u.scheme == "https" && u.port == 443) || (u.scheme == "http" && u.port == 80) {
-                String::new()
-            } else {
-                format!(":{}", u.port)
-            };
+            let port_part =
+                if (u.scheme == "https" && u.port == 443) || (u.scheme == "http" && u.port == 80) {
+                    String::new()
+                } else {
+                    format!(":{}", u.port)
+                };
             let origin = format!("{}://{}{}", u.scheme, u.host, port_part);
             let proto = format!("{}:", u.scheme);
             out = out
@@ -560,17 +593,17 @@ impl Tab {
         let mut pos = 0usize;
         while let Some(rel) = lower[pos..].find("<img") {
             let start = pos + rel;
-            let Some(end_rel) = lower[start..].find('>') else { break; };
+            let Some(end_rel) = lower[start..].find('>') else {
+                break;
+            };
             let end = start + end_rel + 1;
             let slice = &html[start..end];
             let lslice = &lower[start..end];
-            if let Some(src) = Self::find_attr_value(slice, lslice, "src=")
-                .or_else(|| {
-                    Self::find_attr_value(slice, lslice, "srcset=")
-                        .and_then(|ss| ss.split(',').next())
-                        .and_then(|first| first.split_whitespace().next())
-                })
-            {
+            if let Some(src) = Self::find_attr_value(slice, lslice, "src=").or_else(|| {
+                Self::find_attr_value(slice, lslice, "srcset=")
+                    .and_then(|ss| ss.split(',').next())
+                    .and_then(|first| first.split_whitespace().next())
+            }) {
                 if !src.is_empty() && !src.starts_with("data:") {
                     let abs = Self::resolve_web_url(base_url, src);
                     if !urls.contains(&abs) {
@@ -587,9 +620,13 @@ impl Tab {
         // Also scan CSS url(...) image assets
         let mut cpos = 0usize;
         while urls.len() < 48 {
-            let Some(rel) = lower[cpos..].find("url(") else { break; };
+            let Some(rel) = lower[cpos..].find("url(") else {
+                break;
+            };
             let start = cpos + rel + 4;
-            let Some(end_rel) = html[start..].find(')') else { break; };
+            let Some(end_rel) = html[start..].find(')') else {
+                break;
+            };
             let raw = html[start..start + end_rel]
                 .trim()
                 .trim_matches(|c| c == '"' || c == '\'');
@@ -601,15 +638,20 @@ impl Tab {
                 && !rl.ends_with(".eot")
                 && !rl.ends_with(".css")
                 && !rl.ends_with(".js")
-                && !urls.iter().any(|u| u == raw) {
-                    urls.push(raw.to_owned());
-                }
+                && !urls.iter().any(|u| u == raw)
+            {
+                urls.push(raw.to_owned());
+            }
             cpos = start + end_rel + 1;
         }
 
         let missing: Vec<String> = {
-            let Ok(guard) = Self::image_cache().lock() else { return; };
-            urls.into_iter().filter(|u| !guard.contains_key(u)).collect()
+            let Ok(guard) = Self::image_cache().lock() else {
+                return;
+            };
+            urls.into_iter()
+                .filter(|u| !guard.contains_key(u))
+                .collect()
         };
         if missing.is_empty() {
             return;
@@ -717,13 +759,8 @@ impl Tab {
         body: Option<&str>,
         headers: &[(String, String)],
     ) -> Option<HttpTextResponse> {
-        let (status, hdrs, bytes) = crate::http3::request_h3(
-            method,
-            url,
-            body.map(|s| s.as_bytes()),
-            headers,
-            6,
-        )?;
+        let (status, hdrs, bytes) =
+            crate::http3::request_h3(method, url, body.map(|s| s.as_bytes()), headers, 6)?;
         Some((status, hdrs, String::from_utf8_lossy(&bytes).into_owned()))
     }
 
@@ -802,7 +839,10 @@ impl Tab {
                 if let Some(cached) = guard.get(url) {
                     return Some((
                         200,
-                        vec![("content-type".to_owned(), "application/javascript".to_owned())],
+                        vec![(
+                            "content-type".to_owned(),
+                            "application/javascript".to_owned(),
+                        )],
                         cached.clone(),
                     ));
                 }
@@ -833,7 +873,12 @@ impl Tab {
                 let hdrs: Vec<(String, String)> = resp
                     .headers()
                     .iter()
-                    .map(|(k, v)| (k.as_str().to_ascii_lowercase(), v.to_str().unwrap_or("").to_owned()))
+                    .map(|(k, v)| {
+                        (
+                            k.as_str().to_ascii_lowercase(),
+                            v.to_str().unwrap_or("").to_owned(),
+                        )
+                    })
                     .collect();
                 if let Ok(bytes) = resp.bytes() {
                     let text = String::from_utf8_lossy(&bytes).into_owned();
@@ -866,9 +911,9 @@ impl Tab {
         url: &str,
         cookie_jar: Option<&mut aero_engine::net::CookieJar>,
     ) -> Result<(String, String, Vec<String>), String> {
-        let shared = cookie_jar.as_ref().map(|j| {
-            std::sync::Arc::new(std::sync::Mutex::new((*j).clone()))
-        });
+        let shared = cookie_jar
+            .as_ref()
+            .map(|j| std::sync::Arc::new(std::sync::Mutex::new((*j).clone())));
         let res = Self::fetch_live_web_session(url, shared.clone(), None);
         if let (Some(dst), Some(src)) = (cookie_jar, shared) {
             if let Ok(g) = src.lock() {
@@ -966,37 +1011,48 @@ impl Tab {
         };
         let effective_url = Self::extract_base_url(&final_url, &raw_body);
 
-        let (hydrated_body, js_logs, js_session) = if raw_body.to_ascii_lowercase().contains("<script") {
-            let jar_for_http = cookie_jar.clone();
-            let path_for_http = cookies_path.clone();
-            let http_fn: aero_engine::js::SharedHttpFn = std::sync::Arc::new(move |m, u, b, h| {
-                Self::http_request_with_cookies(m, u, b, h, jar_for_http.as_ref(), path_for_http.as_deref())
-            });
-            let mut session = aero_engine::js::JsTabSession::new_with_cookies(
-                &effective_url,
-                &raw_body,
-                1280,
-                720,
-                http_fn,
-                cookie_jar,
-            );
-            session.tick(350);
-            let out_html = session.export_html();
-            let logs = session.logs();
-            let body = if out_html.trim().is_empty() {
-                raw_body.clone()
+        let (hydrated_body, js_logs, js_session) =
+            if raw_body.to_ascii_lowercase().contains("<script") {
+                let jar_for_http = cookie_jar.clone();
+                let path_for_http = cookies_path.clone();
+                let http_fn: aero_engine::js::SharedHttpFn =
+                    std::sync::Arc::new(move |m, u, b, h| {
+                        Self::http_request_with_cookies(
+                            m,
+                            u,
+                            b,
+                            h,
+                            jar_for_http.as_ref(),
+                            path_for_http.as_deref(),
+                        )
+                    });
+                let mut session = aero_engine::js::JsTabSession::new_with_cookies(
+                    &effective_url,
+                    &raw_body,
+                    1280,
+                    720,
+                    http_fn,
+                    cookie_jar,
+                );
+                session.tick(350);
+                let out_html = session.export_html();
+                let logs = session.logs();
+                let body = if out_html.trim().is_empty() {
+                    raw_body.clone()
+                } else {
+                    out_html
+                };
+                (body, logs, Some(SharedJsSession::new(session)))
             } else {
-                out_html
+                (raw_body.clone(), Vec::new(), None)
             };
-            (body, logs, Some(SharedJsSession::new(session)))
-        } else {
-            (raw_body.clone(), Vec::new(), None)
-        };
 
         let title = Self::extract_title_from_html(&hydrated_body)
             .or_else(|| Self::extract_title_from_html(&raw_body))
             .unwrap_or_else(|| {
-                Url::parse(&final_url).map(|u| u.host).unwrap_or_else(|| "Aero Web".to_owned())
+                Url::parse(&final_url)
+                    .map(|u| u.host)
+                    .unwrap_or_else(|| "Aero Web".to_owned())
             });
         let body = Self::inject_external_stylesheets_and_urls(&effective_url, &hydrated_body);
         Ok((title, body, js_logs, js_session))
@@ -1012,14 +1068,20 @@ impl Tab {
     pub fn fetch_youtube_feed_live(category: &str) -> Vec<YouTubeVideo> {
         let cat = category.trim();
         let cache_key = format!("feed:{}", if cat.is_empty() { "All" } else { cat });
-        if let Some(cached) = yt_feed_cache().lock().ok().and_then(|m| m.get(&cache_key).cloned()) {
+        if let Some(cached) = yt_feed_cache()
+            .lock()
+            .ok()
+            .and_then(|m| m.get(&cache_key).cloned())
+        {
             if !cached.is_empty() {
                 return cached;
             }
         }
         let mut videos = if cat.is_empty() || cat.eq_ignore_ascii_case("All") {
             let mut found = Vec::new();
-            if let Some((code, _, body)) = Self::http_request_raw("GET", "https://www.youtube.com/", None, &[]) {
+            if let Some((code, _, body)) =
+                Self::http_request_raw("GET", "https://www.youtube.com/", None, &[])
+            {
                 if (200..400).contains(&code) {
                     found = Self::parse_youtube_videos_from_html(&body);
                 }
@@ -1066,7 +1128,11 @@ impl Tab {
         let q = query.trim();
         let display_q = if q.is_empty() { "Trending" } else { q };
         let cache_key = format!("search:{}", display_q.to_lowercase());
-        if let Some(cached) = yt_feed_cache().lock().ok().and_then(|m| m.get(&cache_key).cloned()) {
+        if let Some(cached) = yt_feed_cache()
+            .lock()
+            .ok()
+            .and_then(|m| m.get(&cache_key).cloned())
+        {
             if !cached.is_empty() {
                 return cached;
             }
@@ -1080,7 +1146,10 @@ impl Tab {
                 return live;
             }
         }
-        let search_url = format!("https://www.youtube.com/results?search_query={}", display_q.replace(' ', "+"));
+        let search_url = format!(
+            "https://www.youtube.com/results?search_query={}",
+            display_q.replace(' ', "+")
+        );
         if let Some((code, _, body)) = Self::http_request_raw("GET", &search_url, None, &[]) {
             if (200..400).contains(&code) {
                 let parsed = Self::parse_youtube_videos_from_html(&body);
@@ -1167,7 +1236,8 @@ impl Tab {
                 None => break,
             };
             let video_id = body[vid_start..vid_end].to_owned();
-            if video_id.len() != 11 || videos.iter().any(|v: &YouTubeVideo| v.video_id == video_id) {
+            if video_id.len() != 11 || videos.iter().any(|v: &YouTubeVideo| v.video_id == video_id)
+            {
                 search_pos = vid_end + 1;
                 continue;
             }
@@ -1182,7 +1252,10 @@ impl Tab {
                 .map(|s| Self::unescape_yt_json_text(&s))
                 .filter(|t| {
                     let tl = t.trim().to_ascii_lowercase();
-                    !tl.is_empty() && tl != "add to queue" && tl != "watch later" && tl != "now playing"
+                    !tl.is_empty()
+                        && tl != "add to queue"
+                        && tl != "watch later"
+                        && tl != "now playing"
                 });
             let Some(title) = title.filter(|t| {
                 let tl = t.trim().to_ascii_lowercase();
@@ -1228,7 +1301,11 @@ impl Tab {
             videos.push(v);
             search_pos = vid_end + 1;
         }
-        if videos.is_empty() { None } else { Some(videos) }
+        if videos.is_empty() {
+            None
+        } else {
+            Some(videos)
+        }
     }
 
     /// Fetches a real YouTube video thumbnail (`mqdefault.jpg`) as a `data:image/jpeg;base64,...` URI (cached).
@@ -1268,7 +1345,9 @@ impl Tab {
             .replace("\\\"", "\"")
             .replace("\\/", "/")
             .replace("\\u0026", "&");
-        s.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;")
+        s.replace('&', "&amp;")
+            .replace('<', "&lt;")
+            .replace('>', "&gt;")
     }
 
     #[cfg(feature = "std")]
@@ -1303,33 +1382,72 @@ impl Tab {
             .post("https://www.youtube.com/youtubei/v1/player")
             .timeout(std::time::Duration::from_secs(4))
             .header("Content-Type", "application/json")
-            .header("User-Agent", "com.google.ios.youtube/20.10.4 (iPhone16,2; U; CPU iOS 18_3_2 like Mac OS X)")
+            .header(
+                "User-Agent",
+                "com.google.ios.youtube/20.10.4 (iPhone16,2; U; CPU iOS 18_3_2 like Mac OS X)",
+            )
             .body(payload)
             .send()
             .ok()?;
         let body_str = resp.text().ok()?;
         let body = body_str.as_str();
         let mut parsed_meta: Option<(String, String, String, u32, String, String)> = None;
-        if let Some(aero_engine::js::JsValue::Object(root)) = aero_engine::js::vm::parse_json_str(body) {
+        if let Some(aero_engine::js::JsValue::Object(root)) =
+            aero_engine::js::vm::parse_json_str(body)
+        {
             let root_ref = root.borrow();
             if let Some(aero_engine::js::JsValue::Object(vd)) = root_ref.props.get("videoDetails") {
                 let v = vd.borrow();
-                let title = v.props.get("title").map(|x| x.to_js_string()).unwrap_or_default();
+                let title = v
+                    .props
+                    .get("title")
+                    .map(|x| x.to_js_string())
+                    .unwrap_or_default();
                 if !title.is_empty() {
-                    let channel = v.props.get("author").map(|x| x.to_js_string()).unwrap_or_else(|| "YouTube".to_owned());
-                    let view_raw = v.props.get("viewCount").map(|x| x.to_js_string()).unwrap_or_else(|| "0".to_owned());
-                    let secs = v.props.get("lengthSeconds").map(|x| x.to_js_string()).and_then(|s| s.parse::<u32>().ok()).unwrap_or(240);
+                    let channel = v
+                        .props
+                        .get("author")
+                        .map(|x| x.to_js_string())
+                        .unwrap_or_else(|| "YouTube".to_owned());
+                    let view_raw = v
+                        .props
+                        .get("viewCount")
+                        .map(|x| x.to_js_string())
+                        .unwrap_or_else(|| "0".to_owned());
+                    let secs = v
+                        .props
+                        .get("lengthSeconds")
+                        .map(|x| x.to_js_string())
+                        .and_then(|s| s.parse::<u32>().ok())
+                        .unwrap_or(240);
                     let raw_desc = v
                         .props
                         .get("shortDescription")
                         .map(|x| x.to_js_string())
-                        .unwrap_or_else(|| format!("Watching {} by {} on YouTube.", title, channel));
+                        .unwrap_or_else(|| {
+                            format!("Watching {} by {} on YouTube.", title, channel)
+                        });
                     let pub_date = root_ref
                         .props
                         .get("microformat")
-                        .and_then(|m| if let aero_engine::js::JsValue::Object(mo) = m { Some(mo) } else { None })
+                        .and_then(|m| {
+                            if let aero_engine::js::JsValue::Object(mo) = m {
+                                Some(mo)
+                            } else {
+                                None
+                            }
+                        })
                         .and_then(|mo| mo.borrow().props.get("playerMicroformatRenderer").cloned())
-                        .and_then(|pm| if let aero_engine::js::JsValue::Object(po) = pm { po.borrow().props.get("publishDate").map(|d| d.to_js_string()) } else { None })
+                        .and_then(|pm| {
+                            if let aero_engine::js::JsValue::Object(po) = pm {
+                                po.borrow()
+                                    .props
+                                    .get("publishDate")
+                                    .map(|d| d.to_js_string())
+                            } else {
+                                None
+                            }
+                        })
                         .unwrap_or_else(|| "YouTube".to_owned());
                     parsed_meta = Some((title, channel, view_raw, secs, raw_desc, pub_date));
                 }
@@ -1361,7 +1479,10 @@ impl Tab {
             (title, channel, view_raw, secs, raw_desc, pub_date)
         };
         let duration = format!("{}:{:02}", secs / 60, secs % 60);
-        let desc = raw_desc.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;");
+        let desc = raw_desc
+            .replace('&', "&amp;")
+            .replace('<', "&lt;")
+            .replace('>', "&gt;");
         let existing_pub = yt_video_cache()
             .lock()
             .ok()
@@ -1370,8 +1491,14 @@ impl Tab {
             .unwrap_or(pub_date);
         let video = YouTubeVideo {
             video_id: vid.to_owned(),
-            title: title.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;"),
-            channel: channel.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;"),
+            title: title
+                .replace('&', "&amp;")
+                .replace('<', "&lt;")
+                .replace('>', "&gt;"),
+            channel: channel
+                .replace('&', "&amp;")
+                .replace('<', "&lt;")
+                .replace('>', "&gt;"),
             views: Self::format_view_count(&view_raw),
             duration,
             published: existing_pub,
@@ -1397,7 +1524,11 @@ impl Tab {
             ];
         }
         let key = q.to_lowercase();
-        if let Some(cached) = yt_suggest_cache().lock().ok().and_then(|m| m.get(&key).cloned()) {
+        if let Some(cached) = yt_suggest_cache()
+            .lock()
+            .ok()
+            .and_then(|m| m.get(&key).cloned())
+        {
             return cached;
         }
         // Spawn non-blocking background fetch so typing and cursor blinking stay 60fps smooth
@@ -1481,7 +1612,10 @@ impl Tab {
             .post("https://www.youtube.com/youtubei/v1/player")
             .timeout(std::time::Duration::from_secs(5))
             .header("Content-Type", "application/json")
-            .header("User-Agent", "com.google.ios.youtube/20.10.4 (iPhone16,2; U; CPU iOS 18_3_2 like Mac OS X)")
+            .header(
+                "User-Agent",
+                "com.google.ios.youtube/20.10.4 (iPhone16,2; U; CPU iOS 18_3_2 like Mac OS X)",
+            )
             .body(payload)
             .send()
             .ok()
@@ -1490,32 +1624,55 @@ impl Tab {
             let mut video_streams: Vec<(u32, String, String)> = Vec::new();
             let mut best_audio: Option<(u32, String)> = None;
 
-            if let Some(aero_engine::js::JsValue::Object(root)) = aero_engine::js::vm::parse_json_str(&body) {
+            if let Some(aero_engine::js::JsValue::Object(root)) =
+                aero_engine::js::vm::parse_json_str(&body)
+            {
                 let root_ref = root.borrow();
-                if let Some(aero_engine::js::JsValue::Object(sd)) = root_ref.props.get("streamingData") {
+                if let Some(aero_engine::js::JsValue::Object(sd)) =
+                    root_ref.props.get("streamingData")
+                {
                     let sd_ref = sd.borrow();
                     for list_key in ["adaptiveFormats", "formats"] {
-                        if let Some(aero_engine::js::JsValue::Array(arr)) = sd_ref.props.get(list_key) {
+                        if let Some(aero_engine::js::JsValue::Array(arr)) =
+                            sd_ref.props.get(list_key)
+                        {
                             for item in arr.borrow().iter() {
                                 if let aero_engine::js::JsValue::Object(obj) = item {
                                     let o = obj.borrow();
-                                    let mime = o.props.get("mimeType").map(|v| v.to_js_string()).unwrap_or_default();
-                                    let url = o.props.get("url").map(|v| v.to_js_string()).unwrap_or_default();
+                                    let mime = o
+                                        .props
+                                        .get("mimeType")
+                                        .map(|v| v.to_js_string())
+                                        .unwrap_or_default();
+                                    let url = o
+                                        .props
+                                        .get("url")
+                                        .map(|v| v.to_js_string())
+                                        .unwrap_or_default();
                                     if !url.starts_with("http") {
                                         continue;
                                     }
                                     if mime.contains("video/webm") {
-                                        let h = o.props.get("height").map(|v| v.to_number() as u32).unwrap_or(0);
+                                        let h = o
+                                            .props
+                                            .get("height")
+                                            .map(|v| v.to_number() as u32)
+                                            .unwrap_or(0);
                                         let label = o
                                             .props
                                             .get("qualityLabel")
                                             .map(|v| v.to_js_string())
                                             .unwrap_or_else(|| format!("{}p", h));
-                                        if h > 0 && !video_streams.iter().any(|(eh, _, _)| *eh == h) {
+                                        if h > 0 && !video_streams.iter().any(|(eh, _, _)| *eh == h)
+                                        {
                                             video_streams.push((h, label, url));
                                         }
                                     } else if mime.contains("audio/webm") && mime.contains("opus") {
-                                        let br = o.props.get("bitrate").map(|v| v.to_number() as u32).unwrap_or(0);
+                                        let br = o
+                                            .props
+                                            .get("bitrate")
+                                            .map(|v| v.to_number() as u32)
+                                            .unwrap_or(0);
                                         if best_audio.as_ref().is_none_or(|(b, _)| br > *b) {
                                             best_audio = Some((br, url));
                                         }
@@ -1529,13 +1686,19 @@ impl Tab {
 
             video_streams.sort_by_key(|b| std::cmp::Reverse(b.0));
             if !video_streams.is_empty() {
-                let avail_labels: Vec<String> = video_streams.iter().map(|(_, l, _)| l.clone()).collect();
+                let avail_labels: Vec<String> =
+                    video_streams.iter().map(|(_, l, _)| l.clone()).collect();
                 let chosen = video_streams
                     .iter()
                     .find(|(h, _, _)| *h == pref_h)
                     .or_else(|| video_streams.iter().find(|(h, _, _)| *h <= pref_h))
                     .unwrap_or(&video_streams[0]);
-                let res = (chosen.2.clone(), best_audio.map(|(_, u)| u), avail_labels, chosen.1.clone());
+                let res = (
+                    chosen.2.clone(),
+                    best_audio.map(|(_, u)| u),
+                    avail_labels,
+                    chosen.1.clone(),
+                );
                 if let Ok(mut m) = STREAMS_CACHE
                     .get_or_init(|| std::sync::Mutex::new(std::collections::HashMap::new()))
                     .lock()
@@ -1734,7 +1897,9 @@ impl Tab {
     }
 
     #[cfg(feature = "std")]
-    pub fn get_video_thumbnail_details(v: &YouTubeVideo) -> (
+    pub fn get_video_thumbnail_details(
+        v: &YouTubeVideo,
+    ) -> (
         &'static str, // bg_color
         &'static str, // border_color
         &'static str, // badge_bg
@@ -1745,7 +1910,8 @@ impl Tab {
         &'static str, // avatar_bg
         &'static str, // avatar_text
     ) {
-        if v.title.contains("Chupchap") || v.title.contains("চুপচাপ") || v.video_id == "yt_humble" {
+        if v.title.contains("Chupchap") || v.title.contains("চুপচাপ") || v.video_id == "yt_humble"
+        {
             (
                 "#18181b",
                 "#3f3f46",
@@ -1757,7 +1923,10 @@ impl Tab {
                 "#1c1917",
                 "MB",
             )
-        } else if v.title.contains("Mashrafe") || v.title.contains("মাশরাফি") || v.video_id == "yt_mashrafe" {
+        } else if v.title.contains("Mashrafe")
+            || v.title.contains("মাশরাফি")
+            || v.video_id == "yt_mashrafe"
+        {
             (
                 "#14532d",
                 "#16a34a",
@@ -1769,7 +1938,10 @@ impl Tab {
                 "#dc2626",
                 "CN",
             )
-        } else if v.title.contains("Asokti") || v.title.contains("আসক্তি") || v.video_id == "yt_noman2" {
+        } else if v.title.contains("Asokti")
+            || v.title.contains("আসক্তি")
+            || v.video_id == "yt_noman2"
+        {
             (
                 "#064e3b",
                 "#059669",
@@ -1880,7 +2052,9 @@ impl Tab {
         let mut comments = Vec::new();
         let mut pos = 0usize;
         while comments.len() < 15 {
-            let next_cep = body[pos..].find("\"commentEntityPayload\"").map(|i| (i, true));
+            let next_cep = body[pos..]
+                .find("\"commentEntityPayload\"")
+                .map(|i| (i, true));
             let next_cr = body[pos..].find("\"commentRenderer\"").map(|i| (i, false));
             let (rel, is_entity) = match (next_cep, next_cr) {
                 (Some((a, _)), Some((b, _))) if a <= b => (a, true),
@@ -1923,8 +2097,7 @@ impl Tab {
             } else {
                 let author = extract_json_text_after(win, "\"authorText\"")
                     .unwrap_or_else(|| "@Viewer".to_owned());
-                let text = extract_json_text_after(win, "\"contentText\"")
-                    .unwrap_or_default();
+                let text = extract_json_text_after(win, "\"contentText\"").unwrap_or_default();
                 if text.is_empty() {
                     continue;
                 }
@@ -1936,7 +2109,8 @@ impl Tab {
                     .or_else(|| {
                         let idx = win.find("\"replyCount\"")?;
                         let after = win[idx + 12..].trim_start_matches([':', ' ', '"']);
-                        let digits: String = after.chars().take_while(|c| c.is_ascii_digit()).collect();
+                        let digits: String =
+                            after.chars().take_while(|c| c.is_ascii_digit()).collect();
                         (!digits.is_empty()).then_some(digits)
                     })
                     .unwrap_or_default();
@@ -1957,7 +2131,11 @@ impl Tab {
         if vid.len() != 11 {
             return (String::new(), Vec::new());
         }
-        if let Some(cached) = yt_comments_cache().lock().ok().and_then(|m| m.get(vid).cloned()) {
+        if let Some(cached) = yt_comments_cache()
+            .lock()
+            .ok()
+            .and_then(|m| m.get(vid).cloned())
+        {
             return cached;
         }
 
@@ -2018,7 +2196,9 @@ impl Tab {
                             break;
                         };
                         let s = cursor + rel + 9;
-                        let Some(end) = html[s..].find('"') else { break; };
+                        let Some(end) = html[s..].find('"') else {
+                            break;
+                        };
                         let tok = html[s..s + end].to_owned();
                         if !tokens.contains(&tok) {
                             tokens.push(tok);
@@ -2061,7 +2241,9 @@ impl Tab {
         let mut out = Vec::new();
         let mut pos = 0usize;
         while out.len() < 5 {
-            let Some(rel) = html[pos..].find("\"lockupViewModel\":{") else { break; };
+            let Some(rel) = html[pos..].find("\"lockupViewModel\":{") else {
+                break;
+            };
             let start = pos + rel;
             let next_start = html[start + 19..]
                 .find("\"lockupViewModel\":{")
@@ -2076,19 +2258,28 @@ impl Tab {
                 .or_else(|| extract_json_field(win, "\"contentId\":\""))
                 .or_else(|| extract_json_field(win, "\"videoId\":\""));
             if let Some(vid) = vid {
-                if vid.len() == 11 && vid != current_vid && !out.iter().any(|v: &YouTubeVideo| v.video_id == vid) {
+                if vid.len() == 11
+                    && vid != current_vid
+                    && !out.iter().any(|v: &YouTubeVideo| v.video_id == vid)
+                {
                     let meta_slice = win
                         .find("\"lockupMetadataViewModel\"")
                         .map(|m| &win[m..])
                         .unwrap_or(win);
                     if let Some(title) = extract_json_text_after(meta_slice, "\"title\"") {
-                        let duration = extract_json_field(win, "\"thumbnailBadgeViewModel\":{\"text\":\"")
-                            .or_else(|| extract_json_simple_after(win, "\"lengthText\""))
-                            .unwrap_or_else(|| "Live".to_owned());
+                        let duration =
+                            extract_json_field(win, "\"thumbnailBadgeViewModel\":{\"text\":\"")
+                                .or_else(|| extract_json_simple_after(win, "\"lengthText\""))
+                                .unwrap_or_else(|| "Live".to_owned());
                         let channel = extract_json_text_after(meta_slice, "\"metadataParts\"")
                             .or_else(|| extract_json_text_after(meta_slice, "\"shortBylineText\""))
                             .unwrap_or_else(|| "YouTube".to_owned());
-                        let views = if win.contains("views") { "Trending" } else { "Up Next" }.to_owned();
+                        let views = if win.contains("views") {
+                            "Trending"
+                        } else {
+                            "Up Next"
+                        }
+                        .to_owned();
                         out.push(YouTubeVideo {
                             video_id: vid,
                             title: Self::unescape_yt_json_text(&title),
@@ -2109,7 +2300,11 @@ impl Tab {
 
     #[cfg(feature = "std")]
     pub fn get_related_videos_for(video_id: &str) -> Vec<YouTubeVideo> {
-        if let Some(cached) = yt_related_cache().lock().ok().and_then(|m| m.get(video_id).cloned()) {
+        if let Some(cached) = yt_related_cache()
+            .lock()
+            .ok()
+            .and_then(|m| m.get(video_id).cloned())
+        {
             return cached;
         }
         if video_id.len() == 11 {
@@ -2151,8 +2346,12 @@ impl Tab {
         let mut results = Vec::new();
         let mut cursor = 0usize;
         while results.len() < 12 {
-            let next_vr = html[cursor..].find("\"videoRenderer\":{").or_else(|| html[cursor..].find("\"videoRenderer\": {"));
-            let next_lk = html[cursor..].find("\"lockupViewModel\":{").or_else(|| html[cursor..].find("\"lockupViewModel\": {"));
+            let next_vr = html[cursor..]
+                .find("\"videoRenderer\":{")
+                .or_else(|| html[cursor..].find("\"videoRenderer\": {"));
+            let next_lk = html[cursor..]
+                .find("\"lockupViewModel\":{")
+                .or_else(|| html[cursor..].find("\"lockupViewModel\": {"));
             let (rel, skip_len, is_lockup) = match (next_vr, next_lk) {
                 (Some(a), Some(b)) if a <= b => (a, 17, false),
                 (Some(_), Some(b)) => (b, 19, true),
@@ -2180,7 +2379,11 @@ impl Tab {
             let Some(video_id) = video_id else {
                 continue;
             };
-            if video_id.len() != 11 || results.iter().any(|v: &YouTubeVideo| v.video_id == video_id) {
+            if video_id.len() != 11
+                || results
+                    .iter()
+                    .any(|v: &YouTubeVideo| v.video_id == video_id)
+            {
                 continue;
             }
 
@@ -2260,7 +2463,9 @@ impl Tab {
     }
 
     #[cfg(feature = "std")]
-    pub fn get_player_stage_details(v: &YouTubeVideo) -> (
+    pub fn get_player_stage_details(
+        v: &YouTubeVideo,
+    ) -> (
         &'static str, // stage_bg
         &'static str, // stage_border
         &'static str, // hud_tag
@@ -2281,13 +2486,18 @@ impl Tab {
                 "ATN NEWS 24 HD",
                 "🏛️ NATIONAL PARLIAMENT OF BANGLADESH",
                 "MUGDHO PURO SANGSAD • PARLIAMENTARY DEBATE".to_owned(),
-                "Historic National Assembly Session • Prime Minister & All Benches Present".to_owned(),
+                "Historic National Assembly Session • Prime Minister & All Benches Present"
+                    .to_owned(),
                 "⚡ ATN NEWS SPECIAL REPORT",
-                "Special national reform bill passed unanimously across all parliamentary benches".to_owned(),
+                "Special national reform bill passed unanimously across all parliamentary benches"
+                    .to_owned(),
                 "#dc2626",
                 "ATN",
             )
-        } else if v.video_id == "yt_mashrafe" || v.title.contains("মাশরাফি") || v.title.contains("Mashrafe") {
+        } else if v.video_id == "yt_mashrafe"
+            || v.title.contains("মাশরাফি")
+            || v.title.contains("Mashrafe")
+        {
             (
                 "#052e16",
                 "#15803d",
@@ -2297,11 +2507,15 @@ impl Tab {
                 "MASHRAFE BIN MORTAZA • PRESS INTERVIEW".to_owned(),
                 "\"Amar Boyos Hoyeche Amake Deshe Ashte Den\" • Live Press Conference".to_owned(),
                 "🔴 CRICKET EXCLUSIVE",
-                "Former captain Mashrafe shares heartfelt emotional message on national duty.".to_owned(),
+                "Former captain Mashrafe shares heartfelt emotional message on national duty."
+                    .to_owned(),
                 "#dc2626",
                 "CN",
             )
-        } else if v.video_id == "yt_humble" || v.title.contains("চুপচাপ") || v.title.contains("Chupchap") {
+        } else if v.video_id == "yt_humble"
+            || v.title.contains("চুপচাপ")
+            || v.title.contains("Chupchap")
+        {
             (
                 "#09090b",
                 "#d97706",
@@ -2311,7 +2525,8 @@ impl Tab {
                 "CHUPCHAP SORE JAN • POWERFUL SPEECH".to_owned(),
                 "Learn to quietly let go of negative surroundings and focus on growth".to_owned(),
                 "⚡ LIFE LESSONS",
-                "\"Never argue with ignorance. Step aside quietly and let your results speak.\"".to_owned(),
+                "\"Never argue with ignorance. Step aside quietly and let your results speak.\""
+                    .to_owned(),
                 "#1c1917",
                 "MB",
             )
@@ -2353,7 +2568,8 @@ impl Tab {
                 "WRITING AN OPERATING SYSTEM IN PURE RUST".to_owned(),
                 "Zero C, zero inline ASM crates, monolithic microkernel & nova_uring".to_owned(),
                 "🦀 SYSTEMS ENGINEERING",
-                "\"Every single line of NovaOS, window manager and Aero browser is pure Rust.\"".to_owned(),
+                "\"Every single line of NovaOS, window manager and Aero browser is pure Rust.\""
+                    .to_owned(),
                 "#ff5500",
                 "NOVA",
             )
@@ -2367,7 +2583,8 @@ impl Tab {
                 "BIYER PURBE KICHU PROYOJONIO PORAMOSHO".to_owned(),
                 "Dr. Nouman Ali Khan • Advice for Muslim Youth".to_owned(),
                 "💍 MATRIMONIAL GUIDANCE",
-                "\"Marriage requires immense patience, emotional maturity and mutual respect.\"".to_owned(),
+                "\"Marriage requires immense patience, emotional maturity and mutual respect.\""
+                    .to_owned(),
                 "#059669",
                 "NAK",
             )
@@ -2405,7 +2622,10 @@ impl Tab {
             if items.len() >= 6 {
                 break;
             }
-            if !items.iter().any(|(_, existing)| existing.eq_ignore_ascii_case(&s)) {
+            if !items
+                .iter()
+                .any(|(_, existing)| existing.eq_ignore_ascii_case(&s))
+            {
                 items.push((false, s));
             }
         }
@@ -2435,7 +2655,10 @@ impl Tab {
             ("1.5px solid #065fd4", text)
         } else if query_input.is_empty() {
             if fallback_text == "Search" {
-                ("1px solid #cccccc", "<span style=\"color:#888888;\">Search</span>".to_owned())
+                (
+                    "1px solid #cccccc",
+                    "<span style=\"color:#888888;\">Search</span>".to_owned(),
+                )
             } else {
                 ("1px solid #cccccc", fallback_text.to_owned())
             }
@@ -2490,8 +2713,15 @@ impl Tab {
     #[cfg(feature = "std")]
     fn youtube_sidebar_html(active: &str, show_signin_prompt: bool) -> String {
         let item = |href: &str, id: &str, label: &str, svg: &str| -> String {
-            let cls = if active == id { "side-item side-active" } else { "side-item" };
-            format!("<a href=\"{}\" class=\"{}\">{}<span>{}</span></a>\n", href, cls, svg, label)
+            let cls = if active == id {
+                "side-item side-active"
+            } else {
+                "side-item"
+            };
+            format!(
+                "<a href=\"{}\" class=\"{}\">{}<span>{}</span></a>\n",
+                href, cls, svg, label
+            )
         };
         let prompt = if show_signin_prompt {
             "<div class=\"side-divider\"></div>\n<div class=\"signin-prompt\">Sign in to like videos,<br>comment, and subscribe.<br><span style=\"color:#065fd4; font-weight:bold;\">Sign in</span></div>\n"
@@ -2542,7 +2772,11 @@ impl Tab {
         let (search_border, display_input) =
             Self::youtube_search_input_attrs(query_input, "Search", is_focused, cursor_visible);
 
-        let sugg_display = if suggestions_open || is_focused { "block" } else { "none" };
+        let sugg_display = if suggestions_open || is_focused {
+            "block"
+        } else {
+            "none"
+        };
         let items = Self::youtube_dropdown_items(query_input, history);
         let mut sugg_rows_html = String::new();
         for (is_hist, text) in &items {
@@ -2786,8 +3020,19 @@ impl Tab {
         volume_pct: u8,
         desc_expanded: bool,
     ) -> String {
-        let (stage_bg, stage_border, hud_tag, watermark, backdrop, _headline, _sub, _chyron_badge, _chyron_text, avatar_bg, _avatar_text) =
-            Self::get_player_stage_details(video);
+        let (
+            stage_bg,
+            stage_border,
+            hud_tag,
+            watermark,
+            backdrop,
+            _headline,
+            _sub,
+            _chyron_badge,
+            _chyron_text,
+            avatar_bg,
+            _avatar_text,
+        ) = Self::get_player_stage_details(video);
 
         let total_sec = Self::parse_duration_to_sec(&video.duration).max(1);
         let cur_sec = elapsed_sec.min(total_sec);
@@ -2813,12 +3058,20 @@ impl Tab {
         } else {
             "<svg viewBox=\"0 0 24 24\" width=\"16\" height=\"16\" fill=\"#ffffff\"><path d=\"M3 9v6h4l5 5V4L7 9H3zm13.5 3c0-1.77-1.02-3.29-2.5-4.03v8.05c1.48-.73 2.5-2.25 2.5-4.02z\"/></svg>"
         };
-        let vol_label = if is_muted { "Muted".to_owned() } else { format!("{}%", eff_vol) };
+        let vol_label = if is_muted {
+            "Muted".to_owned()
+        } else {
+            format!("{}%", eff_vol)
+        };
         let vol_btn = format!(
             "{}<span class=\"vol-step\">-</span><div class=\"vol-track\"><div class=\"vol-fill\" style=\"width:{}%;\"></div></div><span class=\"vol-step\">+</span><span>{}</span>",
             vol_icon, eff_vol, vol_label
         );
-        let sub_btn = if is_subscribed { "Subscribed" } else { "Subscribe" };
+        let sub_btn = if is_subscribed {
+            "Subscribed"
+        } else {
+            "Subscribe"
+        };
         let sub_bg = if is_subscribed { "#f2f2f2" } else { "#0f0f0f" };
         let sub_text_color = if is_subscribed { "#0f0f0f" } else { "#ffffff" };
 
@@ -2827,7 +3080,8 @@ impl Tab {
 
         let mut rel_cards = String::new();
         for r in related {
-            let thumb_html = if let Some(uri) = Self::fetch_youtube_thumbnail_data_uri(&r.video_id) {
+            let thumb_html = if let Some(uri) = Self::fetch_youtube_thumbnail_data_uri(&r.video_id)
+            {
                 format!(
                     "<div class=\"rel-thumb\" style=\"padding:0; border:1px solid #e5e5e5; overflow:hidden;\"><img src=\"{}\" width=\"152\" height=\"86\" /></div>",
                     uri
@@ -2856,7 +3110,9 @@ impl Tab {
             ));
         }
 
-        let video_stage_html = if let Some(thumb_uri) = Self::fetch_youtube_thumbnail_data_uri(&video.video_id) {
+        let video_stage_html = if let Some(thumb_uri) =
+            Self::fetch_youtube_thumbnail_data_uri(&video.video_id)
+        {
             format!(
                 "<div class=\"video-broadcast-frame\" style=\"background-color:#000000; padding:0; display:flex; align-items:center; justify-content:center; overflow:hidden;\">
                     <img src=\"{}\" style=\"max-width:100%; max-height:410px; object-fit:contain;\" />
@@ -2882,7 +3138,12 @@ impl Tab {
                 stage_bg, stage_border, hud_tag, watermark, backdrop, video.title, video.channel, spectrum_str
             )
         };
-        let dyn_avatar_text: String = video.channel.chars().take(2).collect::<String>().to_uppercase();
+        let dyn_avatar_text: String = video
+            .channel
+            .chars()
+            .take(2)
+            .collect::<String>()
+            .to_uppercase();
         let formatted_desc = if desc_expanded {
             format!(
                 "{}<br/><span class=\"desc-toggle\">Show less</span>",
@@ -2912,7 +3173,13 @@ impl Tab {
             comments_html.push_str("<div class=\"comment-card\"><div class=\"comment-body\"><div class=\"comment-time\" style=\"margin-left:0;\">Comments are loading or unavailable for this stream.</div></div></div>");
         } else {
             for c in comments.iter().take(12) {
-                let initials: String = c.author.trim_start_matches('@').chars().take(2).collect::<String>().to_uppercase();
+                let initials: String = c
+                    .author
+                    .trim_start_matches('@')
+                    .chars()
+                    .take(2)
+                    .collect::<String>()
+                    .to_uppercase();
                 let replies_html = if c.replies.is_empty() || c.replies == "0" {
                     String::new()
                 } else {
@@ -3246,7 +3513,11 @@ body {{
         let (search_border, display_input) =
             Self::youtube_search_input_attrs(query_input, "Search", is_focused, cursor_visible);
 
-        let row1_videos = if videos.len() >= 3 { &videos[0..3] } else { videos };
+        let row1_videos = if videos.len() >= 3 {
+            &videos[0..3]
+        } else {
+            videos
+        };
         let row2_videos = if videos.len() >= 6 {
             &videos[3..6]
         } else if videos.len() > 3 {
@@ -3294,8 +3565,14 @@ body {{
             ));
         }
 
-        let active_cat = if category.trim().is_empty() { "All" } else { category.trim() };
-        let cats = ["All", "Music", "Gaming", "News", "Podcasts", "Live", "Tech", "Coding", "Sports"];
+        let active_cat = if category.trim().is_empty() {
+            "All"
+        } else {
+            category.trim()
+        };
+        let cats = [
+            "All", "Music", "Gaming", "News", "Podcasts", "Live", "Tech", "Coding", "Sports",
+        ];
         let mut chips_html = String::new();
         for c in cats {
             let cls = if active_cat.eq_ignore_ascii_case(c) {
@@ -3306,9 +3583,15 @@ body {{
             let href = if c == "All" {
                 "https://www.youtube.com?feed=true".to_owned()
             } else {
-                format!("https://www.youtube.com?feed=true&category={}", c.replace(' ', "+"))
+                format!(
+                    "https://www.youtube.com?feed=true&category={}",
+                    c.replace(' ', "+")
+                )
             };
-            chips_html.push_str(&format!("<a href=\"{}\" class=\"{}\">{}</a>\n", href, cls, c));
+            chips_html.push_str(&format!(
+                "<a href=\"{}\" class=\"{}\">{}</a>\n",
+                href, cls, c
+            ));
         }
 
         let topbar = Self::youtube_topbar_html(search_border, &display_input);
@@ -3519,7 +3802,11 @@ body {{
             let html = Self::build_youtube_search_results_html(
                 &decoded_q,
                 &videos,
-                if query_input.is_empty() { &decoded_q } else { query_input },
+                if query_input.is_empty() {
+                    &decoded_q
+                } else {
+                    query_input
+                },
                 is_focused,
                 cursor_visible,
             );
@@ -3531,7 +3818,13 @@ body {{
             let q_input = if !query_input.is_empty() {
                 query_input
             } else if trimmed.contains("q=") {
-                trimmed.split("q=").nth(1).unwrap_or("").split('&').next().unwrap_or("")
+                trimmed
+                    .split("q=")
+                    .nth(1)
+                    .unwrap_or("")
+                    .split('&')
+                    .next()
+                    .unwrap_or("")
             } else {
                 ""
             };
@@ -3548,12 +3841,22 @@ body {{
 
         // 4. Dynamic YouTube Home Feed (default root youtube.com, ?feed=true, or ?category=...)
         let category = if let Some(cat_part) = trimmed.split("category=").nth(1) {
-            cat_part.split('&').next().unwrap_or("All").replace('+', " ")
+            cat_part
+                .split('&')
+                .next()
+                .unwrap_or("All")
+                .replace('+', " ")
         } else {
             "All".to_owned()
         };
         let videos = Self::fetch_youtube_feed_live(&category);
-        let html = Self::build_youtube_feed_html(&category, &videos, query_input, is_focused, cursor_visible);
+        let html = Self::build_youtube_feed_html(
+            &category,
+            &videos,
+            query_input,
+            is_focused,
+            cursor_visible,
+        );
         ("YouTube".to_owned(), html)
     }
 
@@ -3627,39 +3930,146 @@ body {{
             } else {
                 "get-started"
             };
-            ("Settings - Aero".to_owned(), InternalPages::settings_page(cat, stats))
+            (
+                "Settings - Aero".to_owned(),
+                InternalPages::settings_page(cat, stats),
+            )
         } else if trimmed == "about:bookmarks" {
-            ("Bookmarks - Aero".to_owned(), Self::build_aero_shell_page("Bookmarks Manager", "Organize bookmarks and folders dynamically", "<p>Loading live bookmarks...</p>"))
+            (
+                "Bookmarks - Aero".to_owned(),
+                Self::build_aero_shell_page(
+                    "Bookmarks Manager",
+                    "Organize bookmarks and folders dynamically",
+                    "<p>Loading live bookmarks...</p>",
+                ),
+            )
         } else if trimmed == "about:history" {
-            ("History - Aero".to_owned(), Self::build_aero_shell_page("Browsing History", "Live session history", "<p>Loading live history...</p>"))
+            (
+                "History - Aero".to_owned(),
+                Self::build_aero_shell_page(
+                    "Browsing History",
+                    "Live session history",
+                    "<p>Loading live history...</p>",
+                ),
+            )
         } else if trimmed == "about:downloads" {
-            ("Downloads - Aero".to_owned(), Self::build_aero_shell_page("Downloads", "Active and completed downloads", "<p>Loading downloads...</p>"))
+            (
+                "Downloads - Aero".to_owned(),
+                Self::build_aero_shell_page(
+                    "Downloads",
+                    "Active and completed downloads",
+                    "<p>Loading downloads...</p>",
+                ),
+            )
         } else if trimmed == "about:passwords" {
-            ("Passwords & Autofill - Aero".to_owned(), Self::build_aero_shell_page("Passwords and Autofill", "Saved credentials & autofill profiles", "<p>Loading vault...</p>"))
+            (
+                "Passwords & Autofill - Aero".to_owned(),
+                Self::build_aero_shell_page(
+                    "Passwords and Autofill",
+                    "Saved credentials & autofill profiles",
+                    "<p>Loading vault...</p>",
+                ),
+            )
         } else if trimmed == "about:extensions" {
-            ("Extensions - Aero".to_owned(), Self::build_aero_shell_page("Extensions", "Installed browser extensions and scripts", "<p>Loading extensions...</p>"))
+            (
+                "Extensions - Aero".to_owned(),
+                Self::build_aero_shell_page(
+                    "Extensions",
+                    "Installed browser extensions and scripts",
+                    "<p>Loading extensions...</p>",
+                ),
+            )
         } else if trimmed == "about:wallet" {
-            ("Aero Wallet".to_owned(), Self::build_aero_shell_page("Aero Web3 Wallet", "Local non-custodial multi-chain status", "<p>Loading wallet...</p>"))
+            (
+                "Aero Wallet".to_owned(),
+                Self::build_aero_shell_page(
+                    "Aero Web3 Wallet",
+                    "Local non-custodial multi-chain status",
+                    "<p>Loading wallet...</p>",
+                ),
+            )
         } else if trimmed.starts_with("about:ai") {
-            ("Leo AI - Aero".to_owned(), Self::build_aero_shell_page("Leo AI Assistant", "Private AI answer & web summary", "<p>Ask a question in the Omnibox or click a quick prompt.</p>"))
+            (
+                "Leo AI - Aero".to_owned(),
+                Self::build_aero_shell_page(
+                    "Leo AI Assistant",
+                    "Private AI answer & web summary",
+                    "<p>Ask a question in the Omnibox or click a quick prompt.</p>",
+                ),
+            )
         } else if trimmed == "about:clear-data" {
-            ("Delete Browsing Data - Aero".to_owned(), Self::build_aero_shell_page("Delete Browsing Data", "Clear history, downloads, and cached data", "<p>Loading...</p>"))
+            (
+                "Delete Browsing Data - Aero".to_owned(),
+                Self::build_aero_shell_page(
+                    "Delete Browsing Data",
+                    "Clear history, downloads, and cached data",
+                    "<p>Loading...</p>",
+                ),
+            )
         } else if trimmed == "about:print" {
-            ("Print Preview - Aero".to_owned(), Self::build_aero_shell_page("Print Preview", "Printable snapshot & HTML export", "<p>Preparing preview...</p>"))
+            (
+                "Print Preview - Aero".to_owned(),
+                Self::build_aero_shell_page(
+                    "Print Preview",
+                    "Printable snapshot & HTML export",
+                    "<p>Preparing preview...</p>",
+                ),
+            )
         } else if trimmed == "about:apps" {
-            ("Web Apps - Aero".to_owned(), Self::build_aero_shell_page("Installed Web Apps", "Launch installed progressive web apps", "<p>Loading apps...</p>"))
+            (
+                "Web Apps - Aero".to_owned(),
+                Self::build_aero_shell_page(
+                    "Installed Web Apps",
+                    "Launch installed progressive web apps",
+                    "<p>Loading apps...</p>",
+                ),
+            )
         } else if trimmed == "about:performance" {
-            ("Performance - Aero".to_owned(), Self::build_aero_shell_page("Browser Performance", "Real-time tab memory and playback diagnostics", "<p>Loading metrics...</p>"))
+            (
+                "Performance - Aero".to_owned(),
+                Self::build_aero_shell_page(
+                    "Browser Performance",
+                    "Real-time tab memory and playback diagnostics",
+                    "<p>Loading metrics...</p>",
+                ),
+            )
         } else if trimmed == "about:task-manager" {
-            ("Task Manager - Aero".to_owned(), Self::build_aero_shell_page("Aero Task Manager", "Live open tabs and background media tasks", "<p>Loading tasks...</p>"))
+            (
+                "Task Manager - Aero".to_owned(),
+                Self::build_aero_shell_page(
+                    "Aero Task Manager",
+                    "Live open tabs and background media tasks",
+                    "<p>Loading tasks...</p>",
+                ),
+            )
         } else if trimmed == "about:sync" {
-            ("Aero Sync".to_owned(), Self::build_aero_shell_page("Aero Sync", "Live local sync status across tabs & bookmarks", "<p>Loading sync status...</p>"))
+            (
+                "Aero Sync".to_owned(),
+                Self::build_aero_shell_page(
+                    "Aero Sync",
+                    "Live local sync status across tabs & bookmarks",
+                    "<p>Loading sync status...</p>",
+                ),
+            )
         } else if trimmed == "about:help" {
-            ("Help & Shortcuts - Aero".to_owned(), Self::build_aero_shell_page("Aero Browser Help", "Keyboard shortcuts and runtime guide", "<p>Loading help...</p>"))
+            (
+                "Help & Shortcuts - Aero".to_owned(),
+                Self::build_aero_shell_page(
+                    "Aero Browser Help",
+                    "Keyboard shortcuts and runtime guide",
+                    "<p>Loading help...</p>",
+                ),
+            )
         } else if trimmed == "about:shields" {
-            ("Aero Shields".to_owned(), InternalPages::shields_page(stats))
+            (
+                "Aero Shields".to_owned(),
+                InternalPages::shields_page(stats),
+            )
         } else if trimmed == "about:version" {
-            ("About Aero".to_owned(), InternalPages::settings_page("about", stats))
+            (
+                "About Aero".to_owned(),
+                InternalPages::settings_page("about", stats),
+            )
         } else if trimmed.contains("google.com/search?q=")
             || trimmed.contains("search.brave.com/search?q=")
             || trimmed.contains("duckduckgo.com/?q=")
@@ -3706,9 +4116,10 @@ body {{
             {
                 match Self::fetch_live_web_with_cookies(trimmed, None) {
                     Ok((live_title, live_html, _logs)) => (live_title, live_html),
-                    Err(err_msg) => {
-                        ("YouTube Playback Error - Aero".to_owned(), InternalPages::error_page(trimmed, &err_msg))
-                    }
+                    Err(err_msg) => (
+                        "YouTube Playback Error - Aero".to_owned(),
+                        InternalPages::error_page(trimmed, &err_msg),
+                    ),
                 }
             }
             #[cfg(not(feature = "std"))]
@@ -3749,7 +4160,13 @@ body {{
                 } else {
                     "Unable to Connect - Aero".to_owned()
                 };
-                (title, InternalPages::error_page(trimmed, "Could not establish a connection to this server."))
+                (
+                    title,
+                    InternalPages::error_page(
+                        trimmed,
+                        "Could not establish a connection to this server.",
+                    ),
+                )
             }
         }
     }
@@ -3826,15 +4243,17 @@ impl TabManager {
 
 #[cfg(feature = "std")]
 fn yt_suggest_cache() -> &'static std::sync::Mutex<std::collections::HashMap<String, Vec<String>>> {
-    static CACHE: std::sync::OnceLock<std::sync::Mutex<std::collections::HashMap<String, Vec<String>>>> =
-        std::sync::OnceLock::new();
+    static CACHE: std::sync::OnceLock<
+        std::sync::Mutex<std::collections::HashMap<String, Vec<String>>>,
+    > = std::sync::OnceLock::new();
     CACHE.get_or_init(|| std::sync::Mutex::new(std::collections::HashMap::new()))
 }
 
 #[cfg(feature = "std")]
 fn yt_video_cache() -> &'static std::sync::Mutex<std::collections::HashMap<String, YouTubeVideo>> {
-    static CACHE: std::sync::OnceLock<std::sync::Mutex<std::collections::HashMap<String, YouTubeVideo>>> =
-        std::sync::OnceLock::new();
+    static CACHE: std::sync::OnceLock<
+        std::sync::Mutex<std::collections::HashMap<String, YouTubeVideo>>,
+    > = std::sync::OnceLock::new();
     CACHE.get_or_init(|| std::sync::Mutex::new(std::collections::HashMap::new()))
 }
 
@@ -3846,16 +4265,20 @@ fn yt_thumb_cache() -> &'static std::sync::Mutex<std::collections::HashMap<Strin
 }
 
 #[cfg(feature = "std")]
-fn yt_related_cache() -> &'static std::sync::Mutex<std::collections::HashMap<String, Vec<YouTubeVideo>>> {
-    static CACHE: std::sync::OnceLock<std::sync::Mutex<std::collections::HashMap<String, Vec<YouTubeVideo>>>> =
-        std::sync::OnceLock::new();
+fn yt_related_cache(
+) -> &'static std::sync::Mutex<std::collections::HashMap<String, Vec<YouTubeVideo>>> {
+    static CACHE: std::sync::OnceLock<
+        std::sync::Mutex<std::collections::HashMap<String, Vec<YouTubeVideo>>>,
+    > = std::sync::OnceLock::new();
     CACHE.get_or_init(|| std::sync::Mutex::new(std::collections::HashMap::new()))
 }
 
 #[cfg(feature = "std")]
-fn yt_feed_cache() -> &'static std::sync::Mutex<std::collections::HashMap<String, Vec<YouTubeVideo>>> {
-    static CACHE: std::sync::OnceLock<std::sync::Mutex<std::collections::HashMap<String, Vec<YouTubeVideo>>>> =
-        std::sync::OnceLock::new();
+fn yt_feed_cache() -> &'static std::sync::Mutex<std::collections::HashMap<String, Vec<YouTubeVideo>>>
+{
+    static CACHE: std::sync::OnceLock<
+        std::sync::Mutex<std::collections::HashMap<String, Vec<YouTubeVideo>>>,
+    > = std::sync::OnceLock::new();
     CACHE.get_or_init(|| std::sync::Mutex::new(std::collections::HashMap::new()))
 }
 
@@ -3887,7 +4310,14 @@ fn safe_slice_window(slice: &str, start: usize, max_bytes: usize) -> &str {
 fn extract_json_text_after(slice: &str, key: &str) -> Option<String> {
     let pos = slice.find(key)?;
     let sub = safe_slice_window(slice, pos, 600);
-    let patterns = ["\"text\": \"", "\"text\":\"", "\"content\": \"", "\"content\":\"", "\"simpleText\": \"", "\"simpleText\":\""];
+    let patterns = [
+        "\"text\": \"",
+        "\"text\":\"",
+        "\"content\": \"",
+        "\"content\":\"",
+        "\"simpleText\": \"",
+        "\"simpleText\":\"",
+    ];
     let mut best: Option<(usize, &str)> = None;
     for pat in patterns {
         if let Some(i) = sub.find(pat) {
@@ -3939,13 +4369,48 @@ impl Tab {
         // Resolve top direct official website match (handles partial typos like "youtub", "githu")
         let mut results: Vec<(&str, String, String)> = Vec::new();
         let known_sites: &[(&[&str], &str, &str, &str)] = &[
-            (&["youtub", "yt"], "YouTube", "https://www.youtube.com", "Watch, stream, and share videos on YouTube with Aero Shields ad-blocking."),
-            (&["github", "githu"], "GitHub", "https://github.com", "Build and ship software on GitHub — repositories, code search, and actions."),
-            (&["google", "googl"], "Google", "https://www.google.com", "Search the world's information, webpages, images, and videos."),
-            (&["wikip", "wiki"], "Wikipedia", "https://en.wikipedia.org", "The free encyclopedia that anyone can edit."),
-            (&["reddit", "reddi"], "Reddit", "https://www.reddit.com", "Dive into anything — communities, discussions, and news."),
-            (&["duckduck", "ddg"], "DuckDuckGo", "https://duckduckgo.com", "Privacy-first web search without tracking."),
-            (&["novaos", "nova"], "NovaOS", "https://novaos.org", "Pure-Rust operating system powered by Aero Browser."),
+            (
+                &["youtub", "yt"],
+                "YouTube",
+                "https://www.youtube.com",
+                "Watch, stream, and share videos on YouTube with Aero Shields ad-blocking.",
+            ),
+            (
+                &["github", "githu"],
+                "GitHub",
+                "https://github.com",
+                "Build and ship software on GitHub — repositories, code search, and actions.",
+            ),
+            (
+                &["google", "googl"],
+                "Google",
+                "https://www.google.com",
+                "Search the world's information, webpages, images, and videos.",
+            ),
+            (
+                &["wikip", "wiki"],
+                "Wikipedia",
+                "https://en.wikipedia.org",
+                "The free encyclopedia that anyone can edit.",
+            ),
+            (
+                &["reddit", "reddi"],
+                "Reddit",
+                "https://www.reddit.com",
+                "Dive into anything — communities, discussions, and news.",
+            ),
+            (
+                &["duckduck", "ddg"],
+                "DuckDuckGo",
+                "https://duckduckgo.com",
+                "Privacy-first web search without tracking.",
+            ),
+            (
+                &["novaos", "nova"],
+                "NovaOS",
+                "https://novaos.org",
+                "Pure-Rust operating system powered by Aero Browser.",
+            ),
         ];
         for (keys, title, url, desc) in known_sites {
             if keys.iter().any(|k| ql.contains(k)) {
@@ -3962,20 +4427,31 @@ impl Tab {
         }
 
         // Live DuckDuckGo Instant Answer API lookup (1.5s timeout)
-        let api_url = format!("https://api.duckduckgo.com/?q={}&format=json&no_html=1", q.replace(' ', "+"));
+        let api_url = format!(
+            "https://api.duckduckgo.com/?q={}&format=json&no_html=1",
+            q.replace(' ', "+")
+        );
         if let Ok(resp) = Self::http2_client()
             .get(&api_url)
             .timeout(std::time::Duration::from_secs(2))
             .send()
         {
             if let Ok(body_str) = resp.text() {
-                if let Some(aero_engine::js::JsValue::Object(obj)) = aero_engine::js::vm::parse_json_str(&body_str) {
+                if let Some(aero_engine::js::JsValue::Object(obj)) =
+                    aero_engine::js::vm::parse_json_str(&body_str)
+                {
                     let b = obj.borrow();
-                    if let (Some(aero_engine::js::JsValue::String(abs_url)), Some(aero_engine::js::JsValue::String(abs_txt))) =
-                        (b.props.get("AbstractURL"), b.props.get("AbstractText"))
+                    if let (
+                        Some(aero_engine::js::JsValue::String(abs_url)),
+                        Some(aero_engine::js::JsValue::String(abs_txt)),
+                    ) = (b.props.get("AbstractURL"), b.props.get("AbstractText"))
                     {
                         if !abs_url.is_empty() && !abs_txt.is_empty() {
-                            results.push(("Encyclopedia / Summary", abs_url.clone(), abs_txt.clone()));
+                            results.push((
+                                "Encyclopedia / Summary",
+                                abs_url.clone(),
+                                abs_txt.clone(),
+                            ));
                         }
                     }
                 }
@@ -3985,12 +4461,18 @@ impl Tab {
         // Additional helpful web links for the query
         results.push((
             "Wikipedia Search",
-            format!("https://en.wikipedia.org/wiki/Special:Search?search={}", q.replace(' ', "+")),
+            format!(
+                "https://en.wikipedia.org/wiki/Special:Search?search={}",
+                q.replace(' ', "+")
+            ),
             format!("Search Wikipedia articles for \"{}\".", q),
         ));
         results.push((
             "YouTube Video Search",
-            format!("https://www.youtube.com/results?search_query={}", q.replace(' ', "+")),
+            format!(
+                "https://www.youtube.com/results?search_query={}",
+                q.replace(' ', "+")
+            ),
             format!("Watch videos related to \"{}\" on YouTube.", q),
         ));
 

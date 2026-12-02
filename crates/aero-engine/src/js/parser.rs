@@ -2,7 +2,6 @@
 //!
 //! Pure-Rust recursive-descent + Pratt expression parser for ECMAScript.
 
-
 #[cfg(not(feature = "std"))]
 extern crate alloc;
 #[cfg(not(feature = "std"))]
@@ -119,7 +118,10 @@ impl Parser {
             }
             TokenKind::Return => {
                 self.advance();
-                if matches!(self.peek(), TokenKind::Semi | TokenKind::RBrace | TokenKind::Eof) {
+                if matches!(
+                    self.peek(),
+                    TokenKind::Semi | TokenKind::RBrace | TokenKind::Eof
+                ) {
                     self.eat_semi();
                     Ok(Stmt::Return(None))
                 } else {

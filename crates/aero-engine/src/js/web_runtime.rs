@@ -23,7 +23,12 @@ use crate::html::HtmlParser;
 use crate::net::Url;
 
 pub type SharedHttpFn = Arc<
-    dyn Fn(&str, &str, Option<&str>, &[(String, String)]) -> Option<(u16, Vec<(String, String)>, String)>
+    dyn Fn(
+            &str,
+            &str,
+            Option<&str>,
+            &[(String, String)],
+        ) -> Option<(u16, Vec<(String, String)>, String)>
         + Send
         + Sync,
 >;
@@ -45,23 +50,26 @@ fn scan_relative_module_imports(code: &str) -> Vec<String> {
     let bytes = code.as_bytes();
     let mut i = 0;
     while i + 4 < bytes.len() {
-        if bytes[i] == b'.' && (bytes[i + 1] == b'/' || (bytes[i + 1] == b'.' && bytes[i + 2] == b'/'))
-            && i > 0 && (bytes[i - 1] == b'"' || bytes[i - 1] == b'\'') {
-                let q = bytes[i - 1];
-                let mut end = i + 2;
-                while end < bytes.len() && end - i < 160 && bytes[end] != q && bytes[end] != b'\n' {
-                    end += 1;
-                }
-                if end < bytes.len() && bytes[end] == q {
-                    if let Ok(s) = std::str::from_utf8(&bytes[i..end]) {
-                        if s.ends_with(".js") || s.ends_with(".mjs") {
-                            out.push(s.to_owned());
-                        }
+        if bytes[i] == b'.'
+            && (bytes[i + 1] == b'/' || (bytes[i + 1] == b'.' && bytes[i + 2] == b'/'))
+            && i > 0
+            && (bytes[i - 1] == b'"' || bytes[i - 1] == b'\'')
+        {
+            let q = bytes[i - 1];
+            let mut end = i + 2;
+            while end < bytes.len() && end - i < 160 && bytes[end] != q && bytes[end] != b'\n' {
+                end += 1;
+            }
+            if end < bytes.len() && bytes[end] == q {
+                if let Ok(s) = std::str::from_utf8(&bytes[i..end]) {
+                    if s.ends_with(".js") || s.ends_with(".mjs") {
+                        out.push(s.to_owned());
                     }
                 }
-                i = end;
-                continue;
             }
+            i = end;
+            continue;
+        }
         i += 1;
     }
     out
@@ -75,9 +83,16 @@ fn format_js_val_with_stack(val: &JsValue, ctx: &mut Context) -> String {
     if let Some(obj) = val.as_object() {
         if let Ok(st) = obj.get(js_string!("stack"), ctx) {
             if !st.is_undefined() && !st.is_null() {
-                let st_s = st.to_string(ctx).map(|s| s.to_std_string_escaped()).unwrap_or_default();
+                let st_s = st
+                    .to_string(ctx)
+                    .map(|s| s.to_std_string_escaped())
+                    .unwrap_or_default();
                 if !st_s.is_empty() && st_s != "undefined" {
-                    return format!("{} | stack: {}", base, st_s.lines().take(5).collect::<Vec<_>>().join(" <- "));
+                    return format!(
+                        "{} | stack: {}",
+                        base,
+                        st_s.lines().take(5).collect::<Vec<_>>().join(" <- ")
+                    );
                 }
             }
         }
@@ -127,7 +142,9 @@ impl AeroModuleLoader {
         for _attempt in 0..2 {
             if let Some((code, _, body)) = (self.http)("GET", abs_url, None, &headers) {
                 if (200..400).contains(&code) {
-                    self.source_cache.borrow_mut().insert(abs_url.to_owned(), body.clone());
+                    self.source_cache
+                        .borrow_mut()
+                        .insert(abs_url.to_owned(), body.clone());
                     return Some(body);
                 }
             }
@@ -157,16 +174,21 @@ impl AeroModuleLoader {
                             let url = url.clone();
                             let http = self.http.clone();
                             s.spawn(move || {
-                                let headers = vec![("Accept".to_owned(), "application/javascript,*/*".to_owned())];
+                                let headers = vec![(
+                                    "Accept".to_owned(),
+                                    "application/javascript,*/*".to_owned(),
+                                )];
                                 let mut res = None;
                                 for _attempt in 0..2 {
-                                    res = (http)("GET", &url, None, &headers).and_then(|(c, _, b)| {
-                                        if (200..400).contains(&c) {
-                                            Some(b)
-                                        } else {
-                                            None
-                                        }
-                                    });
+                                    res = (http)("GET", &url, None, &headers).and_then(
+                                        |(c, _, b)| {
+                                            if (200..400).contains(&c) {
+                                                Some(b)
+                                            } else {
+                                                None
+                                            }
+                                        },
+                                    );
                                     if res.is_some() {
                                         break;
                                     }
@@ -179,7 +201,9 @@ impl AeroModuleLoader {
                         if let Ok((url, Some(code))) = h.join() {
                             for spec in scan_relative_module_imports(&code) {
                                 let resolved = resolve_web_url(&url, &spec);
-                                if !self.source_cache.borrow().contains_key(&resolved) && !is_noise_script_url(&resolved) {
+                                if !self.source_cache.borrow().contains_key(&resolved)
+                                    && !is_noise_script_url(&resolved)
+                                {
                                     next_wave.push(resolved);
                                 }
                             }
@@ -193,7 +217,9 @@ impl AeroModuleLoader {
     }
 
     fn insert_module(&self, url: &str, module: Module) {
-        self.modules_by_url.borrow_mut().insert(url.to_owned(), module);
+        self.modules_by_url
+            .borrow_mut()
+            .insert(url.to_owned(), module);
     }
 
     fn resolve_specifier(&self, referrer: &Referrer, spec: &str) -> String {
@@ -232,7 +258,9 @@ impl ModuleLoader for AeroModuleLoader {
                 None,
                 &mut context.borrow_mut(),
             )?;
-            self.modules_by_url.borrow_mut().insert(abs_url, empty_mod.clone());
+            self.modules_by_url
+                .borrow_mut()
+                .insert(abs_url, empty_mod.clone());
             return Ok(empty_mod);
         }
 
@@ -253,7 +281,9 @@ impl ModuleLoader for AeroModuleLoader {
             None,
             &mut context.borrow_mut(),
         )?;
-        self.modules_by_url.borrow_mut().insert(abs_url, module.clone());
+        self.modules_by_url
+            .borrow_mut()
+            .insert(abs_url, module.clone());
         Ok(module)
     }
 
@@ -268,7 +298,12 @@ impl ModuleLoader for AeroModuleLoader {
             .and_then(|p| p.to_str())
             .unwrap_or(&self.page_url)
             .to_owned();
-        let _ = import_meta.set(js_string!("url"), js_string!(url_str.as_str()), false, context);
+        let _ = import_meta.set(
+            js_string!("url"),
+            js_string!(url_str.as_str()),
+            false,
+            context,
+        );
         let resolve_fn = FunctionObjectBuilder::new(
             context.realm(),
             NativeFunction::from_copy_closure_with_captures(
@@ -607,7 +642,11 @@ fn collect_script_entries(node: &crate::dom::Node) -> Vec<(String, Option<String
     while let Some(n) = stack.pop() {
         if let Some(elem) = n.element_data() {
             if elem.tag_name == "script" {
-                let stype = elem.get_attr("type").unwrap_or("").trim().to_ascii_lowercase();
+                let stype = elem
+                    .get_attr("type")
+                    .unwrap_or("")
+                    .trim()
+                    .to_ascii_lowercase();
                 let src = elem.get_attr("src").map(|s| s.to_owned());
                 let body = n.text_content();
                 out.push((stype, src, body));
@@ -631,7 +670,11 @@ fn execute_script_node(
 ) {
     let (stype, src_opt, inline_text) = {
         let a = arena.borrow();
-        let stype = a.get_attr(sid, "type").unwrap_or_default().trim().to_ascii_lowercase();
+        let stype = a
+            .get_attr(sid, "type")
+            .unwrap_or_default()
+            .trim()
+            .to_ascii_lowercase();
         let src = a.get_attr(sid, "src");
         let txt = a.get_text_content(sid);
         (stype, src, txt)
@@ -676,12 +719,17 @@ fn execute_script_node(
     if is_module {
         arena.borrow_mut().current_script = None;
         let path = PathBuf::from(&script_url);
-        match Module::parse(Source::from_bytes(code.as_bytes()).with_path(&path), None, context) {
+        match Module::parse(
+            Source::from_bytes(code.as_bytes()).with_path(&path),
+            None,
+            context,
+        ) {
             Ok(module) => {
                 loader.insert_module(&script_url, module.clone());
                 let promise = module.load_link_evaluate(context);
                 let _ = context.run_jobs();
-                if let boa_engine::builtins::promise::PromiseState::Rejected(err) = promise.state() {
+                if let boa_engine::builtins::promise::PromiseState::Rejected(err) = promise.state()
+                {
                     let msg = format_js_val_with_stack(&err, context);
                     loop_state
                         .borrow_mut()
@@ -747,7 +795,9 @@ fn pump_event_loop(
         // 1. Drain queued microtasks
         loop {
             let next_mt = loop_state.borrow_mut().microtasks.pop_front();
-            let Some((cb, args)) = next_mt else { break; };
+            let Some((cb, args)) = next_mt else {
+                break;
+            };
             let _ = cb.call(&JsValue::undefined(), &args, context);
             did_work = true;
         }
@@ -768,7 +818,9 @@ fn pump_event_loop(
         // 3. Deliver completed async HTTP fetch() / XMLHttpRequest responses
         loop {
             let recv = loop_state.borrow().net_rx.try_recv().ok();
-            let Some(res) = recv else { break; };
+            let Some(res) = recv else {
+                break;
+            };
             let target = loop_state.borrow_mut().inflight_net.remove(&res.id);
             if let Some(t) = target {
                 deliver_net_result(res, t, context);
@@ -784,7 +836,11 @@ fn pump_event_loop(
             let has_inflight = !st.inflight_net.is_empty();
             let mut next_short = None;
             for t in &st.timers {
-                if !t.cancelled && t.fire_at <= now + Duration::from_millis(if !has_inflight && !did_work { 45 } else { 0 }) {
+                if !t.cancelled
+                    && t.fire_at
+                        <= now
+                            + Duration::from_millis(if !has_inflight && !did_work { 45 } else { 0 })
+                {
                     next_short = Some(t.fire_at);
                     break;
                 }
@@ -874,7 +930,11 @@ fn deliver_net_result(res: NetResult, target: NetCallbackTarget, context: &mut C
         .and_then(|o| boa_engine::object::builtins::JsArrayBuffer::from_object(o).ok());
 
     match target {
-        NetCallbackTarget::Fetch { resolve, reject, url } => {
+        NetCallbackTarget::Fetch {
+            resolve,
+            reject,
+            url,
+        } => {
             if !res.ok {
                 let err = JsNativeError::typ()
                     .with_message(format!("NetworkError fetching {}", url))
@@ -892,9 +952,7 @@ fn deliver_net_result(res: NetResult, target: NetCallbackTarget, context: &mut C
                         .iter()
                         .map(|(k, v)| format!("{}: {}\n", k, v))
                         .collect();
-                    let ab_val = js_ab
-                        .map(|ab| ab.into())
-                        .unwrap_or_else(JsValue::undefined);
+                    let ab_val = js_ab.map(|ab| ab.into()).unwrap_or_else(JsValue::undefined);
                     if let Ok(resp_obj) = f.call(
                         &JsValue::undefined(),
                         &[
@@ -923,10 +981,30 @@ fn deliver_net_result(res: NetResult, target: NetCallbackTarget, context: &mut C
                 .join("\r\n");
             let _ = xhr_obj.set(js_string!("readyState"), 4, false, context);
             let _ = xhr_obj.set(js_string!("status"), status_code, false, context);
-            let _ = xhr_obj.set(js_string!("statusText"), js_string!(if res.ok { "OK" } else { "" }), false, context);
-            let _ = xhr_obj.set(js_string!("responseText"), js_string!(res.body.as_str()), false, context);
-            let _ = xhr_obj.set(js_string!("response"), js_string!(res.body.as_str()), false, context);
-            let _ = xhr_obj.set(js_string!("__rawHeaders"), js_string!(hdrs.as_str()), false, context);
+            let _ = xhr_obj.set(
+                js_string!("statusText"),
+                js_string!(if res.ok { "OK" } else { "" }),
+                false,
+                context,
+            );
+            let _ = xhr_obj.set(
+                js_string!("responseText"),
+                js_string!(res.body.as_str()),
+                false,
+                context,
+            );
+            let _ = xhr_obj.set(
+                js_string!("response"),
+                js_string!(res.body.as_str()),
+                false,
+                context,
+            );
+            let _ = xhr_obj.set(
+                js_string!("__rawHeaders"),
+                js_string!(hdrs.as_str()),
+                false,
+                context,
+            );
             if let Some(ab) = js_ab {
                 let _ = xhr_obj.set(js_string!("__rawBuffer"), ab, false, context);
             }
@@ -1022,7 +1100,11 @@ fn install_browser_globals(
                     .and_then(|v| v.to_number(ctx).ok())
                     .filter(|n| n.is_finite() && *n >= 0.0)
                     .unwrap_or(0.0) as u64;
-                let extra = if args.len() > 2 { args[2..].to_vec() } else { Vec::new() };
+                let extra = if args.len() > 2 {
+                    args[2..].to_vec()
+                } else {
+                    Vec::new()
+                };
                 let mut st = cap.state.borrow_mut();
                 let id = st.next_timer_id;
                 st.next_timer_id += 1;
@@ -1052,7 +1134,11 @@ fn install_browser_globals(
                     .and_then(|v| v.to_number(ctx).ok())
                     .filter(|n| n.is_finite() && *n >= 0.0)
                     .unwrap_or(16.0) as u64;
-                let extra = if args.len() > 2 { args[2..].to_vec() } else { Vec::new() };
+                let extra = if args.len() > 2 {
+                    args[2..].to_vec()
+                } else {
+                    Vec::new()
+                };
                 let mut st = cap.state.borrow_mut();
                 let id = st.next_timer_id;
                 st.next_timer_id += 1;
@@ -1122,7 +1208,10 @@ fn install_browser_globals(
             |_, args, cap, _| {
                 if let Some(cb) = args.first().and_then(|v| v.as_object()) {
                     if cb.is_callable() {
-                        cap.state.borrow_mut().microtasks.push_back((cb.clone(), Vec::new()));
+                        cap.state
+                            .borrow_mut()
+                            .microtasks
+                            .push_back((cb.clone(), Vec::new()));
                     }
                 }
                 Ok(JsValue::undefined())
@@ -1135,11 +1224,26 @@ fn install_browser_globals(
     .build();
 
     let _ = global.set(js_string!("setTimeout"), set_timeout_fn, false, context);
-    let _ = global.set(js_string!("clearTimeout"), clear_timer_fn.clone(), false, context);
+    let _ = global.set(
+        js_string!("clearTimeout"),
+        clear_timer_fn.clone(),
+        false,
+        context,
+    );
     let _ = global.set(js_string!("setInterval"), set_interval_fn, false, context);
-    let _ = global.set(js_string!("clearInterval"), clear_timer_fn.clone(), false, context);
+    let _ = global.set(
+        js_string!("clearInterval"),
+        clear_timer_fn.clone(),
+        false,
+        context,
+    );
     let _ = global.set(js_string!("requestAnimationFrame"), raf_fn, false, context);
-    let _ = global.set(js_string!("cancelAnimationFrame"), clear_timer_fn, false, context);
+    let _ = global.set(
+        js_string!("cancelAnimationFrame"),
+        clear_timer_fn,
+        false,
+        context,
+    );
     let _ = global.set(js_string!("queueMicrotask"), queue_mt_fn, false, context);
 
     // Base64 atob / btoa
@@ -1186,11 +1290,33 @@ fn install_browser_globals(
         context.realm(),
         NativeFunction::from_copy_closure_with_captures(
             |_, args, cap, ctx| {
-                let raw_url = args.first().map(|v| v.to_string(ctx)).transpose()?.map(|s| s.to_std_string_escaped()).unwrap_or_default();
+                let raw_url = args
+                    .first()
+                    .map(|v| v.to_string(ctx))
+                    .transpose()?
+                    .map(|s| s.to_std_string_escaped())
+                    .unwrap_or_default();
                 let abs_url = resolve_web_url(&cap.base_url, &raw_url);
-                let method = args.get(1).map(|v| v.to_string(ctx)).transpose()?.map(|s| s.to_std_string_escaped()).unwrap_or_else(|| "GET".to_owned()).to_ascii_uppercase();
-                let body = args.get(2).and_then(|v| if v.is_null() || v.is_undefined() { None } else { Some(v.to_string(ctx).ok()?.to_std_string_escaped()) });
-                let hdrs_raw = args.get(3).map(|v| v.to_string(ctx)).transpose()?.map(|s| s.to_std_string_escaped()).unwrap_or_default();
+                let method = args
+                    .get(1)
+                    .map(|v| v.to_string(ctx))
+                    .transpose()?
+                    .map(|s| s.to_std_string_escaped())
+                    .unwrap_or_else(|| "GET".to_owned())
+                    .to_ascii_uppercase();
+                let body = args.get(2).and_then(|v| {
+                    if v.is_null() || v.is_undefined() {
+                        None
+                    } else {
+                        Some(v.to_string(ctx).ok()?.to_std_string_escaped())
+                    }
+                });
+                let hdrs_raw = args
+                    .get(3)
+                    .map(|v| v.to_string(ctx))
+                    .transpose()?
+                    .map(|s| s.to_std_string_escaped())
+                    .unwrap_or_default();
                 let headers: Vec<(String, String)> = hdrs_raw
                     .lines()
                     .filter_map(|l| l.split_once(": "))
@@ -1256,11 +1382,33 @@ fn install_browser_globals(
                 let Some(xhr_obj) = args.first().and_then(|v| v.as_object()) else {
                     return Ok(JsValue::undefined());
                 };
-                let raw_url = args.get(1).map(|v| v.to_string(ctx)).transpose()?.map(|s| s.to_std_string_escaped()).unwrap_or_default();
+                let raw_url = args
+                    .get(1)
+                    .map(|v| v.to_string(ctx))
+                    .transpose()?
+                    .map(|s| s.to_std_string_escaped())
+                    .unwrap_or_default();
                 let abs_url = resolve_web_url(&cap.base_url, &raw_url);
-                let method = args.get(2).map(|v| v.to_string(ctx)).transpose()?.map(|s| s.to_std_string_escaped()).unwrap_or_else(|| "GET".to_owned()).to_ascii_uppercase();
-                let body = args.get(3).and_then(|v| if v.is_null() || v.is_undefined() { None } else { Some(v.to_string(ctx).ok()?.to_std_string_escaped()) });
-                let hdrs_raw = args.get(4).map(|v| v.to_string(ctx)).transpose()?.map(|s| s.to_std_string_escaped()).unwrap_or_default();
+                let method = args
+                    .get(2)
+                    .map(|v| v.to_string(ctx))
+                    .transpose()?
+                    .map(|s| s.to_std_string_escaped())
+                    .unwrap_or_else(|| "GET".to_owned())
+                    .to_ascii_uppercase();
+                let body = args.get(3).and_then(|v| {
+                    if v.is_null() || v.is_undefined() {
+                        None
+                    } else {
+                        Some(v.to_string(ctx).ok()?.to_std_string_escaped())
+                    }
+                });
+                let hdrs_raw = args
+                    .get(4)
+                    .map(|v| v.to_string(ctx))
+                    .transpose()?
+                    .map(|s| s.to_std_string_escaped())
+                    .unwrap_or_default();
                 let headers: Vec<(String, String)> = hdrs_raw
                     .lines()
                     .filter_map(|l| l.split_once(": "))
@@ -1306,7 +1454,12 @@ fn install_browser_globals(
         ),
     )
     .build();
-    let _ = global.set(js_string!("__aeroFetchStart"), fetch_start_fn, false, context);
+    let _ = global.set(
+        js_string!("__aeroFetchStart"),
+        fetch_start_fn,
+        false,
+        context,
+    );
     let _ = global.set(js_string!("__aeroXhrSend"), xhr_send_fn, false, context);
 
     // Native Rust Media & MSE Codec/Demuxer bridges
@@ -1317,9 +1470,16 @@ fn install_browser_globals(
             .transpose()?
             .map(|s| s.to_std_string_escaped())
             .unwrap_or_default();
-        Ok(JsValue::from(js_string!(crate::media::can_play_type(&mime))))
+        Ok(JsValue::from(js_string!(crate::media::can_play_type(
+            &mime
+        ))))
     });
-    let _ = global.set(js_string!("__aeroCanPlayType"), can_play_fn.to_js_function(context.realm()), false, context);
+    let _ = global.set(
+        js_string!("__aeroCanPlayType"),
+        can_play_fn.to_js_function(context.realm()),
+        false,
+        context,
+    );
 
     let mse_supported_fn = NativeFunction::from_fn_ptr(|_, args, ctx| {
         let mime = args
@@ -1330,7 +1490,12 @@ fn install_browser_globals(
             .unwrap_or_default();
         Ok(JsValue::from(crate::media::is_type_supported(&mime)))
     });
-    let _ = global.set(js_string!("__aeroMseIsTypeSupported"), mse_supported_fn.to_js_function(context.realm()), false, context);
+    let _ = global.set(
+        js_string!("__aeroMseIsTypeSupported"),
+        mse_supported_fn.to_js_function(context.realm()),
+        false,
+        context,
+    );
 
     let mse_parse_fn = NativeFunction::from_fn_ptr(|_, args, ctx| {
         let mut bytes: Vec<u8> = Vec::new();
@@ -1400,7 +1565,12 @@ fn install_browser_globals(
             .build();
         Ok(obj.into())
     });
-    let _ = global.set(js_string!("__aeroMseParseSegment"), mse_parse_fn.to_js_function(context.realm()), false, context);
+    let _ = global.set(
+        js_string!("__aeroMseParseSegment"),
+        mse_parse_fn.to_js_function(context.realm()),
+        false,
+        context,
+    );
 
     // Native MSE-to-Decoder Pipeline bridge (WebM/MP4 -> VP9/AV1/H.264 + Opus/AAC -> DirectAudioSink)
     let mse_pipe_create = NativeFunction::from_fn_ptr(|_, args, ctx| {
@@ -1411,7 +1581,8 @@ fn install_browser_globals(
             .unwrap_or_default();
         let id = MSE_NEXT_ID.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         let pipe = crate::media::MseMediaPipeline::new(&mime, true);
-        let map = MSE_PIPELINES.get_or_init(|| std::sync::Mutex::new(std::collections::HashMap::new()));
+        let map =
+            MSE_PIPELINES.get_or_init(|| std::sync::Mutex::new(std::collections::HashMap::new()));
         if let Ok(mut g) = map.lock() {
             if g.len() > 64 {
                 g.clear();
@@ -1420,10 +1591,18 @@ fn install_browser_globals(
         }
         Ok(JsValue::from(id as f64))
     });
-    let _ = global.set(js_string!("__aeroMsePipelineCreate"), mse_pipe_create.to_js_function(context.realm()), false, context);
+    let _ = global.set(
+        js_string!("__aeroMsePipelineCreate"),
+        mse_pipe_create.to_js_function(context.realm()),
+        false,
+        context,
+    );
 
     let mse_pipe_append = NativeFunction::from_fn_ptr(|_, args, ctx| {
-        let id = args.first().and_then(|v| v.to_number(ctx).ok()).unwrap_or(0.0) as u64;
+        let id = args
+            .first()
+            .and_then(|v| v.to_number(ctx).ok())
+            .unwrap_or(0.0) as u64;
         let mut bytes = Vec::new();
         if let Some(arg) = args.get(1) {
             if let Some(obj) = arg.as_object() {
@@ -1455,17 +1634,43 @@ fn install_browser_globals(
             }
         }
         let out = boa_engine::object::ObjectInitializer::new(ctx)
-            .property(js_string!("videoFrames"), v_frames as f64, boa_engine::property::Attribute::all())
-            .property(js_string!("audioChunks"), a_chunks as f64, boa_engine::property::Attribute::all())
+            .property(
+                js_string!("videoFrames"),
+                v_frames as f64,
+                boa_engine::property::Attribute::all(),
+            )
+            .property(
+                js_string!("audioChunks"),
+                a_chunks as f64,
+                boa_engine::property::Attribute::all(),
+            )
             .build();
         Ok(out.into())
     });
-    let _ = global.set(js_string!("__aeroMsePipelineAppend"), mse_pipe_append.to_js_function(context.realm()), false, context);
+    let _ = global.set(
+        js_string!("__aeroMsePipelineAppend"),
+        mse_pipe_append.to_js_function(context.realm()),
+        false,
+        context,
+    );
 
     let mse_pipe_remove = NativeFunction::from_fn_ptr(|_, args, ctx| {
-        let id = args.first().and_then(|v| v.to_number(ctx).ok()).unwrap_or(0.0) as u64;
-        let start_ms = (args.get(1).and_then(|v| v.to_number(ctx).ok()).unwrap_or(0.0).max(0.0) * 1000.0) as u64;
-        let end_ms = (args.get(2).and_then(|v| v.to_number(ctx).ok()).unwrap_or(0.0).max(0.0) * 1000.0) as u64;
+        let id = args
+            .first()
+            .and_then(|v| v.to_number(ctx).ok())
+            .unwrap_or(0.0) as u64;
+        let start_ms = (args
+            .get(1)
+            .and_then(|v| v.to_number(ctx).ok())
+            .unwrap_or(0.0)
+            .max(0.0)
+            * 1000.0) as u64;
+        let end_ms = (args
+            .get(2)
+            .and_then(|v| v.to_number(ctx).ok())
+            .unwrap_or(0.0)
+            .max(0.0)
+            * 1000.0) as u64;
         if let Some(map) = MSE_PIPELINES.get() {
             if let Ok(mut g) = map.lock() {
                 if let Some(pipe) = g.get_mut(&id) {
@@ -1475,10 +1680,18 @@ fn install_browser_globals(
         }
         Ok(JsValue::undefined())
     });
-    let _ = global.set(js_string!("__aeroMsePipelineRemove"), mse_pipe_remove.to_js_function(context.realm()), false, context);
+    let _ = global.set(
+        js_string!("__aeroMsePipelineRemove"),
+        mse_pipe_remove.to_js_function(context.realm()),
+        false,
+        context,
+    );
 
     let mse_pipe_change = NativeFunction::from_fn_ptr(|_, args, ctx| {
-        let id = args.first().and_then(|v| v.to_number(ctx).ok()).unwrap_or(0.0) as u64;
+        let id = args
+            .first()
+            .and_then(|v| v.to_number(ctx).ok())
+            .unwrap_or(0.0) as u64;
         let mime = args
             .get(1)
             .and_then(|v| v.to_string(ctx).ok())
@@ -1493,11 +1706,19 @@ fn install_browser_globals(
         }
         Ok(JsValue::undefined())
     });
-    let _ = global.set(js_string!("__aeroMsePipelineChangeType"), mse_pipe_change.to_js_function(context.realm()), false, context);
+    let _ = global.set(
+        js_string!("__aeroMsePipelineChangeType"),
+        mse_pipe_change.to_js_function(context.realm()),
+        false,
+        context,
+    );
 
     // Native Web Audio mixer (AudioBufferSourceNode -> GainNode -> S16LE PCM)
     let webaudio_mix_fn = NativeFunction::from_fn_ptr(|_, args, ctx| {
-        let gain = args.get(2).and_then(|v| v.to_number(ctx).ok()).unwrap_or(1.0) as f32;
+        let gain = args
+            .get(2)
+            .and_then(|v| v.to_number(ctx).ok())
+            .unwrap_or(1.0) as f32;
         let read_f32_arr = |arg: Option<&JsValue>, c: &mut Context| -> Vec<f32> {
             let Some(obj) = arg.and_then(|v| v.as_object()) else {
                 return Vec::new();
@@ -1522,11 +1743,20 @@ fn install_browser_globals(
         };
         let ch0 = read_f32_arr(args.first(), ctx);
         let ch1 = read_f32_arr(args.get(1), ctx);
-        let channels = if ch1.is_empty() { vec![ch0] } else { vec![ch0, ch1] };
+        let channels = if ch1.is_empty() {
+            vec![ch0]
+        } else {
+            vec![ch0, ch1]
+        };
         let pcm = crate::media::mix_webaudio_to_s16le(&channels, gain);
         Ok(JsValue::from(pcm.len() as f64))
     });
-    let _ = global.set(js_string!("__aeroWebAudioMixAndPlay"), webaudio_mix_fn.to_js_function(context.realm()), false, context);
+    let _ = global.set(
+        js_string!("__aeroWebAudioMixAndPlay"),
+        webaudio_mix_fn.to_js_function(context.realm()),
+        false,
+        context,
+    );
 
     // Continuous Web Audio Mixer Thread registry (AudioContext -> WebAudioMixer)
     static WEBAUDIO_MIXERS: std::sync::OnceLock<
@@ -1537,7 +1767,8 @@ fn install_browser_globals(
     let wa_create_fn = NativeFunction::from_fn_ptr(|_, _, _| {
         let id = WEBAUDIO_NEXT_ID.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         let mixer = crate::media::WebAudioMixer::start(true);
-        let map = WEBAUDIO_MIXERS.get_or_init(|| std::sync::Mutex::new(std::collections::HashMap::new()));
+        let map =
+            WEBAUDIO_MIXERS.get_or_init(|| std::sync::Mutex::new(std::collections::HashMap::new()));
         if let Ok(mut g) = map.lock() {
             if g.len() > 16 {
                 g.clear();
@@ -1546,7 +1777,12 @@ fn install_browser_globals(
         }
         Ok(JsValue::from(id as f64))
     });
-    let _ = global.set(js_string!("__aeroWebAudioCreateContext"), wa_create_fn.to_js_function(context.realm()), false, context);
+    let _ = global.set(
+        js_string!("__aeroWebAudioCreateContext"),
+        wa_create_fn.to_js_function(context.realm()),
+        false,
+        context,
+    );
 
     fn read_f32_js(arg: Option<&JsValue>, c: &mut Context) -> Vec<f32> {
         let Some(obj) = arg.and_then(|v| v.as_object()) else {
@@ -1572,7 +1808,10 @@ fn install_browser_globals(
     }
 
     let wa_sched_fn = NativeFunction::from_fn_ptr(|_, args, ctx| {
-        let ctx_id = args.first().and_then(|v| v.to_number(ctx).ok()).unwrap_or(0.0) as u64;
+        let ctx_id = args
+            .first()
+            .and_then(|v| v.to_number(ctx).ok())
+            .unwrap_or(0.0) as u64;
         let ch0 = read_f32_js(args.get(1), ctx);
         let mut ch1 = read_f32_js(args.get(2), ctx);
         if ch1.is_empty() {
@@ -1590,19 +1829,29 @@ fn install_browser_globals(
 
         if let Some(opts) = args.get(3).and_then(|v| v.as_object()) {
             let get_num = |k: &str, c: &mut Context| -> Option<f64> {
-                opts.get(js_string!(k), c).ok().and_then(|v| v.to_number(c).ok()).filter(|n| n.is_finite())
+                opts.get(js_string!(k), c)
+                    .ok()
+                    .and_then(|v| v.to_number(c).ok())
+                    .filter(|n| n.is_finite())
             };
             when_sec = get_num("when", ctx).unwrap_or(0.0).max(0.0);
             offset_sec = get_num("offset", ctx).unwrap_or(0.0).max(0.0);
             duration_sec = get_num("duration", ctx).filter(|&d| d > 0.0);
             rate = get_num("rate", ctx).unwrap_or(1.0).clamp(0.05, 8.0);
-            loop_enabled = opts.get(js_string!("loop"), ctx).ok().map(|v| v.to_boolean()).unwrap_or(false);
+            loop_enabled = opts
+                .get(js_string!("loop"), ctx)
+                .ok()
+                .map(|v| v.to_boolean())
+                .unwrap_or(false);
             loop_start_sec = get_num("loopStart", ctx).unwrap_or(0.0).max(0.0);
             loop_end_sec = get_num("loopEnd", ctx).unwrap_or(0.0).max(0.0);
             gain = get_num("gain", ctx).unwrap_or(1.0) as f32;
             if let Ok(ft_val) = opts.get(js_string!("filterType"), ctx) {
                 if !ft_val.is_undefined() && !ft_val.is_null() {
-                    let ft_str = ft_val.to_string(ctx).map(|s| s.to_std_string_escaped()).unwrap_or_default();
+                    let ft_str = ft_val
+                        .to_string(ctx)
+                        .map(|s| s.to_std_string_escaped())
+                        .unwrap_or_default();
                     let ff = get_num("filterFreq", ctx).unwrap_or(1000.0) as f32;
                     let fq = get_num("filterQ", ctx).unwrap_or(1.0) as f32;
                     let fg = get_num("filterGain", ctx).unwrap_or(0.0) as f32;
@@ -1645,11 +1894,22 @@ fn install_browser_globals(
         }
         Ok(JsValue::from(voice_id as f64))
     });
-    let _ = global.set(js_string!("__aeroWebAudioScheduleSource"), wa_sched_fn.to_js_function(context.realm()), false, context);
+    let _ = global.set(
+        js_string!("__aeroWebAudioScheduleSource"),
+        wa_sched_fn.to_js_function(context.realm()),
+        false,
+        context,
+    );
 
     let wa_stop_fn = NativeFunction::from_fn_ptr(|_, args, ctx| {
-        let ctx_id = args.first().and_then(|v| v.to_number(ctx).ok()).unwrap_or(0.0) as u64;
-        let voice_id = args.get(1).and_then(|v| v.to_number(ctx).ok()).unwrap_or(0.0) as u64;
+        let ctx_id = args
+            .first()
+            .and_then(|v| v.to_number(ctx).ok())
+            .unwrap_or(0.0) as u64;
+        let voice_id = args
+            .get(1)
+            .and_then(|v| v.to_number(ctx).ok())
+            .unwrap_or(0.0) as u64;
         if let Some(map) = WEBAUDIO_MIXERS.get() {
             if let Ok(g) = map.lock() {
                 if let Some(mixer) = g.get(&ctx_id) {
@@ -1659,10 +1919,18 @@ fn install_browser_globals(
         }
         Ok(JsValue::undefined())
     });
-    let _ = global.set(js_string!("__aeroWebAudioStopSource"), wa_stop_fn.to_js_function(context.realm()), false, context);
+    let _ = global.set(
+        js_string!("__aeroWebAudioStopSource"),
+        wa_stop_fn.to_js_function(context.realm()),
+        false,
+        context,
+    );
 
     let wa_pause_fn = NativeFunction::from_fn_ptr(|_, args, ctx| {
-        let ctx_id = args.first().and_then(|v| v.to_number(ctx).ok()).unwrap_or(0.0) as u64;
+        let ctx_id = args
+            .first()
+            .and_then(|v| v.to_number(ctx).ok())
+            .unwrap_or(0.0) as u64;
         let paused = args.get(1).map(|v| v.to_boolean()).unwrap_or(false);
         if let Some(map) = WEBAUDIO_MIXERS.get() {
             if let Ok(g) = map.lock() {
@@ -1673,10 +1941,18 @@ fn install_browser_globals(
         }
         Ok(JsValue::undefined())
     });
-    let _ = global.set(js_string!("__aeroWebAudioSetPaused"), wa_pause_fn.to_js_function(context.realm()), false, context);
+    let _ = global.set(
+        js_string!("__aeroWebAudioSetPaused"),
+        wa_pause_fn.to_js_function(context.realm()),
+        false,
+        context,
+    );
 
     let wa_close_fn = NativeFunction::from_fn_ptr(|_, args, ctx| {
-        let ctx_id = args.first().and_then(|v| v.to_number(ctx).ok()).unwrap_or(0.0) as u64;
+        let ctx_id = args
+            .first()
+            .and_then(|v| v.to_number(ctx).ok())
+            .unwrap_or(0.0) as u64;
         if let Some(map) = WEBAUDIO_MIXERS.get() {
             if let Ok(mut g) = map.lock() {
                 g.remove(&ctx_id);
@@ -1684,10 +1960,18 @@ fn install_browser_globals(
         }
         Ok(JsValue::undefined())
     });
-    let _ = global.set(js_string!("__aeroWebAudioCloseContext"), wa_close_fn.to_js_function(context.realm()), false, context);
+    let _ = global.set(
+        js_string!("__aeroWebAudioCloseContext"),
+        wa_close_fn.to_js_function(context.realm()),
+        false,
+        context,
+    );
 
     let wa_analyser_time_fn = NativeFunction::from_fn_ptr(|_, args, ctx| {
-        let ctx_id = args.first().and_then(|v| v.to_number(ctx).ok()).unwrap_or(0.0) as u64;
+        let ctx_id = args
+            .first()
+            .and_then(|v| v.to_number(ctx).ok())
+            .unwrap_or(0.0) as u64;
         let arr = boa_engine::object::builtins::JsArray::new(ctx)?;
         if let Some(map) = WEBAUDIO_MIXERS.get() {
             if let Ok(g) = map.lock() {
@@ -1700,10 +1984,18 @@ fn install_browser_globals(
         }
         Ok(arr.into())
     });
-    let _ = global.set(js_string!("__aeroWebAudioAnalyserTime"), wa_analyser_time_fn.to_js_function(context.realm()), false, context);
+    let _ = global.set(
+        js_string!("__aeroWebAudioAnalyserTime"),
+        wa_analyser_time_fn.to_js_function(context.realm()),
+        false,
+        context,
+    );
 
     let wa_analyser_freq_fn = NativeFunction::from_fn_ptr(|_, args, ctx| {
-        let ctx_id = args.first().and_then(|v| v.to_number(ctx).ok()).unwrap_or(0.0) as u64;
+        let ctx_id = args
+            .first()
+            .and_then(|v| v.to_number(ctx).ok())
+            .unwrap_or(0.0) as u64;
         let arr = boa_engine::object::builtins::JsArray::new(ctx)?;
         if let Some(map) = WEBAUDIO_MIXERS.get() {
             if let Ok(g) = map.lock() {
@@ -1716,7 +2008,12 @@ fn install_browser_globals(
         }
         Ok(arr.into())
     });
-    let _ = global.set(js_string!("__aeroWebAudioAnalyserFreq"), wa_analyser_freq_fn.to_js_function(context.realm()), false, context);
+    let _ = global.set(
+        js_string!("__aeroWebAudioAnalyserFreq"),
+        wa_analyser_freq_fn.to_js_function(context.realm()),
+        false,
+        context,
+    );
 
     // Native WebCrypto bindings (SHA-1 / SHA-256 / SHA-384 / SHA-512 / HMAC-SHA256)
     fn read_u8_vec(arg: Option<&JsValue>, c: &mut Context) -> Vec<u8> {
@@ -1760,7 +2057,12 @@ fn install_browser_globals(
         }
         Ok(arr.into())
     });
-    let _ = global.set(js_string!("__aeroCryptoDigest"), crypto_digest_fn.to_js_function(context.realm()), false, context);
+    let _ = global.set(
+        js_string!("__aeroCryptoDigest"),
+        crypto_digest_fn.to_js_function(context.realm()),
+        false,
+        context,
+    );
 
     let crypto_hmac_fn = NativeFunction::from_fn_ptr(|_, args, ctx| {
         let key = read_u8_vec(args.first(), ctx);
@@ -1772,7 +2074,12 @@ fn install_browser_globals(
         }
         Ok(arr.into())
     });
-    let _ = global.set(js_string!("__aeroCryptoHmacSha256"), crypto_hmac_fn.to_js_function(context.realm()), false, context);
+    let _ = global.set(
+        js_string!("__aeroCryptoHmacSha256"),
+        crypto_hmac_fn.to_js_function(context.realm()),
+        false,
+        context,
+    );
 
     // ShadowRoot registration helper so DomArena::export_html projects <slot> & scoped <style>
     let arena_shadow = arena.clone();
@@ -1786,7 +2093,12 @@ fn install_browser_globals(
             Ok(JsValue::undefined())
         })
     };
-    let _ = global.set(js_string!("__aeroAttachShadowRoot"), attach_shadow_fn.to_js_function(context.realm()), false, context);
+    let _ = global.set(
+        js_string!("__aeroAttachShadowRoot"),
+        attach_shadow_fn.to_js_function(context.realm()),
+        false,
+        context,
+    );
 
     // Real background Web Worker threads (each running its own boa_engine::Context)
     struct WorkerHandle {
@@ -1794,8 +2106,9 @@ fn install_browser_globals(
         rx: std::sync::mpsc::Receiver<String>,
         stop: std::sync::Arc<std::sync::atomic::AtomicBool>,
     }
-    static WORKERS: std::sync::OnceLock<std::sync::Mutex<std::collections::HashMap<u64, WorkerHandle>>> =
-        std::sync::OnceLock::new();
+    static WORKERS: std::sync::OnceLock<
+        std::sync::Mutex<std::collections::HashMap<u64, WorkerHandle>>,
+    > = std::sync::OnceLock::new();
     static WORKER_NEXT_ID: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
 
     let http_for_worker = http_fn.clone();
@@ -1808,7 +2121,9 @@ fn install_browser_globals(
                 .map(|s| s.to_std_string_escaped())
                 .unwrap_or_default();
             let script_code = if let Some(rest) = raw_url.strip_prefix("data:") {
-                rest.split_once(',').map(|(_, d)| d.to_owned()).unwrap_or_default()
+                rest.split_once(',')
+                    .map(|(_, d)| d.to_owned())
+                    .unwrap_or_default()
             } else {
                 let resolved = resolve_web_url(&page_for_worker, &raw_url);
                 http_for_worker("GET", &resolved, None, &[])
@@ -1835,7 +2150,12 @@ fn install_browser_globals(
                 });
                 let g = wctx.global_object();
                 let _ = g.set(js_string!("self"), g.clone(), false, &mut wctx);
-                let _ = g.set(js_string!("__aeroWorkerReply"), post_fn.to_js_function(wctx.realm()), false, &mut wctx);
+                let _ = g.set(
+                    js_string!("__aeroWorkerReply"),
+                    post_fn.to_js_function(wctx.realm()),
+                    false,
+                    &mut wctx,
+                );
                 let _ = wctx.eval(Source::from_bytes(
                     br#"self.postMessage = function(d) { __aeroWorkerReply(JSON.stringify(d === undefined ? null : d)); };"#,
                 ));
@@ -1858,17 +2178,33 @@ fn install_browser_globals(
                 }
             });
 
-            let map = WORKERS.get_or_init(|| std::sync::Mutex::new(std::collections::HashMap::new()));
+            let map =
+                WORKERS.get_or_init(|| std::sync::Mutex::new(std::collections::HashMap::new()));
             if let Ok(mut g) = map.lock() {
-                g.insert(id, WorkerHandle { tx: to_w_tx, rx: from_w_rx, stop });
+                g.insert(
+                    id,
+                    WorkerHandle {
+                        tx: to_w_tx,
+                        rx: from_w_rx,
+                        stop,
+                    },
+                );
             }
             Ok(JsValue::from(id as f64))
         })
     };
-    let _ = global.set(js_string!("__aeroWorkerSpawn"), worker_spawn_fn.to_js_function(context.realm()), false, context);
+    let _ = global.set(
+        js_string!("__aeroWorkerSpawn"),
+        worker_spawn_fn.to_js_function(context.realm()),
+        false,
+        context,
+    );
 
     let worker_post_fn = NativeFunction::from_fn_ptr(|_, args, ctx| {
-        let id = args.first().and_then(|v| v.to_number(ctx).ok()).unwrap_or(0.0) as u64;
+        let id = args
+            .first()
+            .and_then(|v| v.to_number(ctx).ok())
+            .unwrap_or(0.0) as u64;
         let msg = args
             .get(1)
             .and_then(|v| v.to_string(ctx).ok())
@@ -1883,10 +2219,18 @@ fn install_browser_globals(
         }
         Ok(JsValue::undefined())
     });
-    let _ = global.set(js_string!("__aeroWorkerPost"), worker_post_fn.to_js_function(context.realm()), false, context);
+    let _ = global.set(
+        js_string!("__aeroWorkerPost"),
+        worker_post_fn.to_js_function(context.realm()),
+        false,
+        context,
+    );
 
     let worker_poll_fn = NativeFunction::from_fn_ptr(|_, args, ctx| {
-        let id = args.first().and_then(|v| v.to_number(ctx).ok()).unwrap_or(0.0) as u64;
+        let id = args
+            .first()
+            .and_then(|v| v.to_number(ctx).ok())
+            .unwrap_or(0.0) as u64;
         let arr = boa_engine::object::builtins::JsArray::new(ctx)?;
         if let Some(map) = WORKERS.get() {
             if let Ok(g) = map.lock() {
@@ -1902,10 +2246,18 @@ fn install_browser_globals(
         }
         Ok(arr.into())
     });
-    let _ = global.set(js_string!("__aeroWorkerPoll"), worker_poll_fn.to_js_function(context.realm()), false, context);
+    let _ = global.set(
+        js_string!("__aeroWorkerPoll"),
+        worker_poll_fn.to_js_function(context.realm()),
+        false,
+        context,
+    );
 
     let worker_term_fn = NativeFunction::from_fn_ptr(|_, args, ctx| {
-        let id = args.first().and_then(|v| v.to_number(ctx).ok()).unwrap_or(0.0) as u64;
+        let id = args
+            .first()
+            .and_then(|v| v.to_number(ctx).ok())
+            .unwrap_or(0.0) as u64;
         if let Some(map) = WORKERS.get() {
             if let Ok(mut g) = map.lock() {
                 if let Some(h) = g.remove(&id) {
@@ -1915,7 +2267,12 @@ fn install_browser_globals(
         }
         Ok(JsValue::undefined())
     });
-    let _ = global.set(js_string!("__aeroWorkerTerminate"), worker_term_fn.to_js_function(context.realm()), false, context);
+    let _ = global.set(
+        js_string!("__aeroWorkerTerminate"),
+        worker_term_fn.to_js_function(context.realm()),
+        false,
+        context,
+    );
 
     // Persistent IndexedDB backing store per origin+dbName
     let idb_load_fn = NativeFunction::from_fn_ptr(|_, args, ctx| {
@@ -1935,7 +2292,12 @@ fn install_browser_globals(
         let txt = std::fs::read_to_string(path).unwrap_or_default();
         Ok(JsValue::from(js_string!(txt.as_str())))
     });
-    let _ = global.set(js_string!("__aeroIdbLoad"), idb_load_fn.to_js_function(context.realm()), false, context);
+    let _ = global.set(
+        js_string!("__aeroIdbLoad"),
+        idb_load_fn.to_js_function(context.realm()),
+        false,
+        context,
+    );
 
     let idb_save_fn = NativeFunction::from_fn_ptr(|_, args, ctx| {
         let key = args
@@ -1962,12 +2324,23 @@ fn install_browser_globals(
         let _ = std::fs::write(path, json);
         Ok(JsValue::undefined())
     });
-    let _ = global.set(js_string!("__aeroIdbSave"), idb_save_fn.to_js_function(context.realm()), false, context);
+    let _ = global.set(
+        js_string!("__aeroIdbSave"),
+        idb_save_fn.to_js_function(context.realm()),
+        false,
+        context,
+    );
 
     // Native Canvas PNG encoder backed by `image` crate for canvas.toDataURL()
     let canvas_png_fn = NativeFunction::from_fn_ptr(|_, args, ctx| {
-        let w = args.get(1).and_then(|v| v.to_number(ctx).ok()).unwrap_or(300.0) as u32;
-        let h = args.get(2).and_then(|v| v.to_number(ctx).ok()).unwrap_or(150.0) as u32;
+        let w = args
+            .get(1)
+            .and_then(|v| v.to_number(ctx).ok())
+            .unwrap_or(300.0) as u32;
+        let h = args
+            .get(2)
+            .and_then(|v| v.to_number(ctx).ok())
+            .unwrap_or(150.0) as u32;
         let w = w.clamp(1, 2048);
         let h = h.clamp(1, 2048);
         let expected = (w as usize) * (h as usize) * 4;
@@ -1997,16 +2370,25 @@ fn install_browser_globals(
             let enc = image::codecs::png::PngEncoder::new(&mut png_bytes);
             let _ = enc.write_image(&rgba, w, h, image::ExtendedColorType::Rgba8);
         }
-        let data_url = format!("data:image/png;base64,{}", crate::net::encode_base64(&png_bytes));
+        let data_url = format!(
+            "data:image/png;base64,{}",
+            crate::net::encode_base64(&png_bytes)
+        );
         Ok(JsValue::from(js_string!(data_url.as_str())))
     });
-    let _ = global.set(js_string!("__aeroEncodeCanvasPng"), canvas_png_fn.to_js_function(context.realm()), false, context);
+    let _ = global.set(
+        js_string!("__aeroEncodeCanvasPng"),
+        canvas_png_fn.to_js_function(context.realm()),
+        false,
+        context,
+    );
     super::wasm_runtime::install_wasm_runtime(context);
     super::webgl::install_webgl_runtime(context);
 
     // Persistent per-origin disk localStorage (~/.local/share/aero-browser/local_storage.tsv)
-    static LS_STORE: std::sync::OnceLock<std::sync::Mutex<BTreeMap<String, BTreeMap<String, String>>>> =
-        std::sync::OnceLock::new();
+    static LS_STORE: std::sync::OnceLock<
+        std::sync::Mutex<BTreeMap<String, BTreeMap<String, String>>>,
+    > = std::sync::OnceLock::new();
     let ls_path = || -> std::path::PathBuf {
         let home = std::env::var("HOME").unwrap_or_else(|_| ".".to_owned());
         std::path::PathBuf::from(home)
@@ -2059,14 +2441,35 @@ fn install_browser_globals(
         }
         Ok(arr.into())
     });
-    let _ = global.set(js_string!("__aeroStorageLoad"), ls_load.to_js_function(context.realm()), false, context);
+    let _ = global.set(
+        js_string!("__aeroStorageLoad"),
+        ls_load.to_js_function(context.realm()),
+        false,
+        context,
+    );
 
     let _ = ls_map;
     let ls_mut = NativeFunction::from_fn_ptr(|_, args, ctx| {
-        let origin = args.first().and_then(|v| v.to_string(ctx).ok()).map(|s| s.to_std_string_escaped()).unwrap_or_default();
-        let op = args.get(1).and_then(|v| v.to_string(ctx).ok()).map(|s| s.to_std_string_escaped()).unwrap_or_default();
-        let k = args.get(2).and_then(|v| v.to_string(ctx).ok()).map(|s| s.to_std_string_escaped()).unwrap_or_default();
-        let v = args.get(3).and_then(|v| v.to_string(ctx).ok()).map(|s| s.to_std_string_escaped()).unwrap_or_default();
+        let origin = args
+            .first()
+            .and_then(|v| v.to_string(ctx).ok())
+            .map(|s| s.to_std_string_escaped())
+            .unwrap_or_default();
+        let op = args
+            .get(1)
+            .and_then(|v| v.to_string(ctx).ok())
+            .map(|s| s.to_std_string_escaped())
+            .unwrap_or_default();
+        let k = args
+            .get(2)
+            .and_then(|v| v.to_string(ctx).ok())
+            .map(|s| s.to_std_string_escaped())
+            .unwrap_or_default();
+        let v = args
+            .get(3)
+            .and_then(|v| v.to_string(ctx).ok())
+            .map(|s| s.to_std_string_escaped())
+            .unwrap_or_default();
         if let Some(lock) = LS_STORE.get() {
             if let Ok(mut guard) = lock.lock() {
                 match op.as_str() {
@@ -2108,7 +2511,12 @@ fn install_browser_globals(
         }
         Ok(JsValue::undefined())
     });
-    let _ = global.set(js_string!("__aeroStorageMut"), ls_mut.to_js_function(context.realm()), false, context);
+    let _ = global.set(
+        js_string!("__aeroStorageMut"),
+        ls_mut.to_js_function(context.realm()),
+        false,
+        context,
+    );
 
     // matchMedia evaluated via Aero's CSS media query evaluator
     let match_media_fn = FunctionObjectBuilder::new(
@@ -2123,7 +2531,11 @@ fn install_browser_globals(
                     .unwrap_or_default();
                 let matches = CssParser::eval_media_query_standalone(&q, cap.vw, cap.vh);
                 let mql = JsObject::with_object_proto(ctx.intrinsics());
-                let noop = FunctionObjectBuilder::new(ctx.realm(), NativeFunction::from_fn_ptr(|_, _, _| Ok(JsValue::undefined()))).build();
+                let noop = FunctionObjectBuilder::new(
+                    ctx.realm(),
+                    NativeFunction::from_fn_ptr(|_, _, _| Ok(JsValue::undefined())),
+                )
+                .build();
                 let _ = mql.set(js_string!("matches"), matches, false, ctx);
                 let _ = mql.set(js_string!("media"), js_string!(q.as_str()), false, ctx);
                 let _ = mql.set(js_string!("addEventListener"), noop.clone(), false, ctx);
@@ -2158,13 +2570,38 @@ fn install_browser_globals(
     .build();
     let perf_obj = JsObject::with_object_proto(context.intrinsics());
     let _ = perf_obj.set(js_string!("now"), perf_now_fn, false, context);
-    let _ = perf_obj.set(js_string!("timeOrigin"), 1_764_374_400_000.0_f64, false, context);
-    let noop_perf = FunctionObjectBuilder::new(context.realm(), NativeFunction::from_fn_ptr(|_, _, _| Ok(JsValue::undefined()))).build();
-    let empty_arr_perf = FunctionObjectBuilder::new(context.realm(), NativeFunction::from_fn_ptr(|_, _, ctx| Ok(boa_engine::object::builtins::JsArray::new(ctx)?.into()))).build();
+    let _ = perf_obj.set(
+        js_string!("timeOrigin"),
+        1_764_374_400_000.0_f64,
+        false,
+        context,
+    );
+    let noop_perf = FunctionObjectBuilder::new(
+        context.realm(),
+        NativeFunction::from_fn_ptr(|_, _, _| Ok(JsValue::undefined())),
+    )
+    .build();
+    let empty_arr_perf = FunctionObjectBuilder::new(
+        context.realm(),
+        NativeFunction::from_fn_ptr(|_, _, ctx| {
+            Ok(boa_engine::object::builtins::JsArray::new(ctx)?.into())
+        }),
+    )
+    .build();
     let _ = perf_obj.set(js_string!("mark"), noop_perf.clone(), false, context);
     let _ = perf_obj.set(js_string!("measure"), noop_perf, false, context);
-    let _ = perf_obj.set(js_string!("getEntriesByName"), empty_arr_perf.clone(), false, context);
-    let _ = perf_obj.set(js_string!("getEntriesByType"), empty_arr_perf, false, context);
+    let _ = perf_obj.set(
+        js_string!("getEntriesByName"),
+        empty_arr_perf.clone(),
+        false,
+        context,
+    );
+    let _ = perf_obj.set(
+        js_string!("getEntriesByType"),
+        empty_arr_perf,
+        false,
+        context,
+    );
     let _ = global.set(js_string!("performance"), perf_obj, false, context);
 
     // Bootstrap rich WebIDL JS classes + Proxies (`Event`, `URL`, `Location`, `History`, `Navigator`, `Storage`, `Fetch`, `XHR`, `MessageChannel`, `Observers`, `Intl`, `CSSStyleSheet`)

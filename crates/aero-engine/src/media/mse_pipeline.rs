@@ -202,80 +202,73 @@ impl Mp4FragmentDemuxer {
                                     };
                                 }
                             }
-                            b"trun"
-                                if tbody.len() >= 8 => {
-                                    let ver = tbody[0];
-                                    let flags =
-                                        u32::from_be_bytes([0, tbody[1], tbody[2], tbody[3]]);
-                                    let count = u32::from_be_bytes([
-                                        tbody[4], tbody[5], tbody[6], tbody[7],
-                                    ]) as usize;
-                                    let mut p = 8usize;
-                                    let data_offset = if flags & 0x0001 != 0 && p + 4 <= tbody.len()
-                                    {
-                                        let d = i32::from_be_bytes([
+                            b"trun" if tbody.len() >= 8 => {
+                                let ver = tbody[0];
+                                let flags = u32::from_be_bytes([0, tbody[1], tbody[2], tbody[3]]);
+                                let count =
+                                    u32::from_be_bytes([tbody[4], tbody[5], tbody[6], tbody[7]])
+                                        as usize;
+                                let mut p = 8usize;
+                                let data_offset = if flags & 0x0001 != 0 && p + 4 <= tbody.len() {
+                                    let d = i32::from_be_bytes([
+                                        tbody[p],
+                                        tbody[p + 1],
+                                        tbody[p + 2],
+                                        tbody[p + 3],
+                                    ]);
+                                    p += 4;
+                                    Some(d)
+                                } else {
+                                    None
+                                };
+                                if flags & 0x0004 != 0 {
+                                    p += 4;
+                                }
+                                let mut samples = Vec::with_capacity(count.min(4096));
+                                for _ in 0..count.min(4096) {
+                                    let dur = if flags & 0x0100 != 0 && p + 4 <= tbody.len() {
+                                        let v = u32::from_be_bytes([
                                             tbody[p],
                                             tbody[p + 1],
                                             tbody[p + 2],
                                             tbody[p + 3],
                                         ]);
                                         p += 4;
-                                        Some(d)
+                                        v
                                     } else {
-                                        None
+                                        def_dur
                                     };
-                                    if flags & 0x0004 != 0 {
+                                    let sz = if flags & 0x0200 != 0 && p + 4 <= tbody.len() {
+                                        let v = u32::from_be_bytes([
+                                            tbody[p],
+                                            tbody[p + 1],
+                                            tbody[p + 2],
+                                            tbody[p + 3],
+                                        ]);
+                                        p += 4;
+                                        v
+                                    } else {
+                                        def_size
+                                    };
+                                    if flags & 0x0400 != 0 {
                                         p += 4;
                                     }
-                                    let mut samples = Vec::with_capacity(count.min(4096));
-                                    for _ in 0..count.min(4096) {
-                                        let dur = if flags & 0x0100 != 0 && p + 4 <= tbody.len() {
-                                            let v = u32::from_be_bytes([
-                                                tbody[p],
-                                                tbody[p + 1],
-                                                tbody[p + 2],
-                                                tbody[p + 3],
-                                            ]);
-                                            p += 4;
-                                            v
+                                    let cts = if flags & 0x0800 != 0 && p + 4 <= tbody.len() {
+                                        let raw_bytes =
+                                            [tbody[p], tbody[p + 1], tbody[p + 2], tbody[p + 3]];
+                                        p += 4;
+                                        if ver == 1 {
+                                            i32::from_be_bytes(raw_bytes)
                                         } else {
-                                            def_dur
-                                        };
-                                        let sz = if flags & 0x0200 != 0 && p + 4 <= tbody.len() {
-                                            let v = u32::from_be_bytes([
-                                                tbody[p],
-                                                tbody[p + 1],
-                                                tbody[p + 2],
-                                                tbody[p + 3],
-                                            ]);
-                                            p += 4;
-                                            v
-                                        } else {
-                                            def_size
-                                        };
-                                        if flags & 0x0400 != 0 {
-                                            p += 4;
+                                            u32::from_be_bytes(raw_bytes) as i32
                                         }
-                                        let cts = if flags & 0x0800 != 0 && p + 4 <= tbody.len() {
-                                            let raw_bytes = [
-                                                tbody[p],
-                                                tbody[p + 1],
-                                                tbody[p + 2],
-                                                tbody[p + 3],
-                                            ];
-                                            p += 4;
-                                            if ver == 1 {
-                                                i32::from_be_bytes(raw_bytes)
-                                            } else {
-                                                u32::from_be_bytes(raw_bytes) as i32
-                                            }
-                                        } else {
-                                            0
-                                        };
-                                        samples.push((dur, sz, cts));
-                                    }
-                                    pending_runs.push((base_decode, samples, data_offset));
+                                    } else {
+                                        0
+                                    };
+                                    samples.push((dur, sz, cts));
                                 }
+                                pending_runs.push((base_decode, samples, data_offset));
+                            }
                             _ => {}
                         });
                     }
@@ -615,7 +608,8 @@ impl MseMediaPipeline {
         segment: &[u8],
         convert_avcc_to_annexb: bool,
     ) -> Vec<(u64, Vec<u8>)> {
-        self.mp4_demux.extract_samples(segment, convert_avcc_to_annexb)
+        self.mp4_demux
+            .extract_samples(segment, convert_avcc_to_annexb)
     }
 
     fn push_video_frame(&mut self, pts_ms: u64, frame: DecodedVideoFrame) {

@@ -4,7 +4,6 @@
 //! `!important`, CSS custom properties `--var`/`var()`, and property inheritance)
 //! to produce a fully resolved `StyledNode` tree.
 
-
 #[cfg(not(feature = "std"))]
 extern crate alloc;
 #[cfg(not(feature = "std"))]
@@ -78,15 +77,18 @@ impl<'a> StyledNode<'a> {
     }
 
     pub fn display(&self) -> Display {
-        if self.node.tag_name().is_some_and(|t| t.eq_ignore_ascii_case("input"))
+        if self
+            .node
+            .tag_name()
+            .is_some_and(|t| t.eq_ignore_ascii_case("input"))
             && self
                 .node
                 .element_data()
                 .and_then(|e| e.get_attr("type"))
                 .is_some_and(|t| t.eq_ignore_ascii_case("hidden"))
-            {
-                return Display::None;
-            }
+        {
+            return Display::None;
+        }
         match self.value("display") {
             Some(Value::Keyword(k)) => match k.to_lowercase().as_str() {
                 "block" => Display::Block,
@@ -109,15 +111,15 @@ impl<'a> StyledNode<'a> {
                             Display::None
                         }
                         "div" | "p" | "h1" | "h2" | "h3" | "h4" | "h5" | "h6" | "header"
-                        | "footer" | "section" | "article" | "nav" | "main" | "aside"
-                        | "ul" | "ol" | "li" | "dl" | "dt" | "dd" | "form" | "fieldset"
-                        | "figure" | "figcaption" | "pre" | "blockquote" | "hr" | "html"
-                        | "body" | "address" | "details" | "summary" => Display::Block,
+                        | "footer" | "section" | "article" | "nav" | "main" | "aside" | "ul"
+                        | "ol" | "li" | "dl" | "dt" | "dd" | "form" | "fieldset" | "figure"
+                        | "figcaption" | "pre" | "blockquote" | "hr" | "html" | "body"
+                        | "address" | "details" | "summary" => Display::Block,
                         "table" => Display::Table,
                         "tr" => Display::TableRow,
                         "td" | "th" => Display::TableCell,
-                        "button" | "input" | "select" | "textarea" | "img" | "video"
-                        | "canvas" | "svg" => Display::InlineBlock,
+                        "button" | "input" | "select" | "textarea" | "img" | "video" | "canvas"
+                        | "svg" => Display::InlineBlock,
                         _ => Display::Inline,
                     }
                 } else if matches!(self.node.node_type, NodeType::Document) {
@@ -486,7 +488,11 @@ fn resolve_variables_and_keywords(
     }
 }
 
-fn resolve_var_expr_recursive(expr: &str, vars: &BTreeMap<String, String>, depth: u8) -> Option<String> {
+fn resolve_var_expr_recursive(
+    expr: &str,
+    vars: &BTreeMap<String, String>,
+    depth: u8,
+) -> Option<String> {
     if depth > 8 {
         return None;
     }
@@ -628,7 +634,11 @@ fn match_rules_in_tree<'a>(
     }
 
     // Sort by CSS specificity (a, b, c) then source order
-    matched_rules.sort_by(|a, b| a.specificity.cmp(&b.specificity).then(a.order.cmp(&b.order)));
+    matched_rules.sort_by(|a, b| {
+        a.specificity
+            .cmp(&b.specificity)
+            .then(a.order.cmp(&b.order))
+    });
 
     let mut normal_values: Vec<(String, Value)> = Vec::new();
     let mut important_values: Vec<(String, Value)> = Vec::new();

@@ -4,15 +4,14 @@
 //! strips navigation boilerplate, advertisements, and clutter, and generates a
 //! clean, beautifully typeset article view with customizable typography and themes.
 
-
 #[cfg(not(feature = "std"))]
 extern crate alloc;
 #[cfg(not(feature = "std"))]
 use alloc::{
-    string::{String, ToString},
-    vec::Vec,
     borrow::ToOwned,
     format,
+    string::{String, ToString},
+    vec::Vec,
 };
 
 use crate::dom::Node;
@@ -75,8 +74,18 @@ impl ArticleContent {
         let byline_html = self
             .byline
             .as_ref()
-            .map(|b| format!("<div class=\"byline\">{} • {} min read</div>", b, self.reading_time_minutes))
-            .unwrap_or_else(|| format!("<div class=\"byline\">{} min read</div>", self.reading_time_minutes));
+            .map(|b| {
+                format!(
+                    "<div class=\"byline\">{} • {} min read</div>",
+                    b, self.reading_time_minutes
+                )
+            })
+            .unwrap_or_else(|| {
+                format!(
+                    "<div class=\"byline\">{} min read</div>",
+                    self.reading_time_minutes
+                )
+            });
 
         format!(
             "<!DOCTYPE html>

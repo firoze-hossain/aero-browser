@@ -7,16 +7,10 @@
 //! - CORS (`Access-Control-Allow-Origin`) validation
 //! - Site Permission Policy (camera, microphone, geolocation, autoplay, storage)
 
-
 #[cfg(not(feature = "std"))]
 extern crate alloc;
 #[cfg(not(feature = "std"))]
-use alloc::{
-    borrow::ToOwned,
-    format,
-    string::String,
-    vec::Vec,
-};
+use alloc::{borrow::ToOwned, format, string::String, vec::Vec};
 
 use crate::net::Url;
 
@@ -128,9 +122,13 @@ impl ContentSecurityPolicy {
                     }
                 }
                 pattern => {
-                    let clean = pattern.trim_start_matches("https://").trim_start_matches("http://");
+                    let clean = pattern
+                        .trim_start_matches("https://")
+                        .trim_start_matches("http://");
                     if let Some(suffix) = clean.strip_prefix("*.") {
-                        if target_url.host == suffix || target_url.host.ends_with(&format!(".{}", suffix)) {
+                        if target_url.host == suffix
+                            || target_url.host.ends_with(&format!(".{}", suffix))
+                        {
                             return true;
                         }
                     } else if target_url.host == clean {
@@ -148,7 +146,10 @@ pub fn allows_mixed_content(page_origin: &Origin, resource_url: &Url, kind: Reso
     if page_origin.scheme != "https" {
         return true;
     }
-    if matches!(resource_url.scheme.as_str(), "https" | "data" | "blob" | "about") {
+    if matches!(
+        resource_url.scheme.as_str(),
+        "https" | "data" | "blob" | "about"
+    ) {
         return true;
     }
     // Block active content (scripts, styles, frames, XHR/fetch) over insecure HTTP
@@ -159,7 +160,11 @@ pub fn allows_mixed_content(page_origin: &Origin, resource_url: &Url, kind: Reso
 }
 
 /// Validates a CORS `Access-Control-Allow-Origin` header against `page_origin`.
-pub fn check_cors(allow_origin_header: Option<&str>, page_origin: &Origin, target_origin: &Origin) -> bool {
+pub fn check_cors(
+    allow_origin_header: Option<&str>,
+    page_origin: &Origin,
+    target_origin: &Origin,
+) -> bool {
     if page_origin.is_same_origin(target_origin) {
         return true;
     }

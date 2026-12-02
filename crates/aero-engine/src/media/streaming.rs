@@ -3,15 +3,10 @@
 //! Pure-Rust, `no_std + alloc` HLS (`.m3u8`), DASH (`.mpd`), MediaSource Extensions (MSE),
 //! Adaptive Bitrate (ABR) selector, and WebVTT (`.vtt`) caption parser.
 
-
 #[cfg(not(feature = "std"))]
 extern crate alloc;
 #[cfg(not(feature = "std"))]
-use alloc::{
-    borrow::ToOwned,
-    string::String,
-    vec::Vec,
-};
+use alloc::{borrow::ToOwned, string::String, vec::Vec};
 
 /// A bitrate variant in an HLS/DASH adaptive stream.
 #[derive(Debug, Clone, PartialEq)]
@@ -294,7 +289,12 @@ impl MediaSourceBuffer {
         if frag_dur > 0.0 {
             let mut seg_start = self.timestamp_offset + info.fragment_start_seconds();
             if self.mode == "sequence" {
-                seg_start = self.buffered.ranges.last().map(|r| r.1).unwrap_or(self.timestamp_offset);
+                seg_start = self
+                    .buffered
+                    .ranges
+                    .last()
+                    .map(|r| r.1)
+                    .unwrap_or(self.timestamp_offset);
             }
             let seg_end = seg_start + frag_dur;
             let clipped_s = seg_start.max(self.append_window_start);
@@ -394,7 +394,10 @@ impl DashManifest {
         let mut manifest = DashManifest::default();
         let doc = crate::html::HtmlParser::parse(xml);
         if let Some(mpd) = doc.get_elements_by_tag_name("mpd").first() {
-            if let Some(dur) = mpd.element_data().and_then(|e| e.get_attr("mediapresentationduration")) {
+            if let Some(dur) = mpd
+                .element_data()
+                .and_then(|e| e.get_attr("mediapresentationduration"))
+            {
                 manifest.media_presentation_duration_sec = parse_iso8601_duration(dur);
             }
         }
