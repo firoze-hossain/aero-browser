@@ -39,7 +39,7 @@ pub struct LiveNode {
     pub text: String,
     pub parent: Option<usize>,
     pub children: Vec<usize>,
-    pub listeners: BTreeMap<String, Vec<(JsObject, bool)>>,
+    pub listeners: BTreeMap<String, Vec<(JsObject, u8)>>,
     pub js_wrapper: Option<JsObject>,
 }
 
@@ -1175,16 +1175,38 @@ fn bind_et_methods(proto: &JsObject, arena: Rc<RefCell<DomArena>>, ctx: &mut Con
                 return Ok(JsValue::undefined());
             }
             if let Some(id) = get_node_id(this) {
-                let once = args
-                    .get(2)
-                    .and_then(|v| v.as_object())
-                    .and_then(|o| o.get(js_string!("once"), ctx).ok())
-                    .is_some_and(|v| v.to_boolean());
+                let mut flags = 0u8;
+                if let Some(opt_val) = args.get(2) {
+                    if let Some(b) = opt_val.as_boolean() {
+                        if b {
+                            flags |= 2; // capture
+                        }
+                    } else if let Some(o) = opt_val.as_object() {
+                        if o.get(js_string!("once"), ctx)
+                            .ok()
+                            .is_some_and(|v| v.to_boolean())
+                        {
+                            flags |= 1;
+                        }
+                        if o.get(js_string!("capture"), ctx)
+                            .ok()
+                            .is_some_and(|v| v.to_boolean())
+                        {
+                            flags |= 2;
+                        }
+                        if o.get(js_string!("passive"), ctx)
+                            .ok()
+                            .is_some_and(|v| v.to_boolean())
+                        {
+                            flags |= 4;
+                        }
+                    }
+                }
                 arena.borrow_mut().nodes[id]
                     .listeners
                     .entry(ev_name)
                     .or_default()
-                    .push((cb.clone(), once));
+                    .push((cb.clone(), flags));
             } else if let Some(obj) = this.as_object() {
                 let map = match obj.get(js_string!("__aeroEvMap"), ctx) {
                     Ok(v) if v.is_object() => v.as_object().unwrap(),
@@ -1280,20 +1302,94 @@ fn bind_et_methods(proto: &JsObject, arena: Rc<RefCell<DomArena>>, ctx: &mut Con
             let _ = ev_obj.set(js_string!("target"), this.clone(), false, ctx);
             let _ = ev_obj.set(js_string!("currentTarget"), this.clone(), false, ctx);
             if let Some(id) = get_node_id(this) {
-                let cbs = arena
-                    .borrow()
-                    .nodes
-                    .get(id)
-                    .and_then(|n| n.listeners.get(&ev_type).cloned())
-                    .unwrap_or_default();
-                if cbs.iter().any(|(_, once)| *once) {
-                    if let Some(vec) = arena.borrow_mut().nodes[id].listeners.get_mut(&ev_type) {
-                        vec.retain(|(_, once)| !*once);
+                let bubbles = ev_obj
+                    .get(js_string!("bubbles"), ctx)
+                    .ok()
+                    .is_some_and(|v| v.to_boolean());
+                // Collect ancestor chain [root, ..., parent]
+                let mut ancestors = Vec::new();
+                {
+                    let a = arena.borrow();
+                    let mut cur = a.nodes.get(id).and_then(|n| n.parent);
+                    while let Some(pid) = cur {
+                        ancestors.push(pid);
+                        cur = a.nodes.get(pid).and_then(|n| n.parent);
                     }
                 }
-                for (cb, _) in cbs {
-                    let _ = cb.call(this, &[ev_obj.clone().into()], ctx);
+                ancestors.reverse();
+
+                let fire_on_node = |nid: usize,
+                                    want_capture: Option<bool>,
+                                    ctx: &mut Context|
+                 -> bool {
+                    let cbs = arena
+                        .borrow()
+                        .nodes
+                        .get(nid)
+                        .and_then(|n| n.listeners.get(&ev_type).cloned())
+                        .unwrap_or_default();
+                    if cbs.iter().any(|(_, f)| (f & 1) != 0) {
+                        if let Some(vec) = arena.borrow_mut().nodes[nid].listeners.get_mut(&ev_type)
+                        {
+                            vec.retain(|(_, f)| {
+                                let is_once = (f & 1) != 0;
+                                let is_cap = (f & 2) != 0;
+                                !(is_once && want_capture.is_none_or(|wc| wc == is_cap))
+                            });
+                        }
+                    }
+                    let cur_target = wrap_node(arena, nid, ctx);
+                    let _ = ev_obj.set(js_string!("currentTarget"), cur_target.clone(), false, ctx);
+                    for (cb, flags) in cbs {
+                        let is_cap = (flags & 2) != 0;
+                        if let Some(wc) = want_capture {
+                            if is_cap != wc {
+                                continue;
+                            }
+                        }
+                        let is_passive = (flags & 4) != 0;
+                        let _ = ev_obj.set(js_string!("_passive"), is_passive, false, ctx);
+                        let _ = cb.call(&cur_target, &[ev_obj.clone().into()], ctx);
+                        let _ = ev_obj.set(js_string!("_passive"), false, false, ctx);
+                        if ev_obj
+                            .get(js_string!("_immediateStopped"), ctx)
+                            .ok()
+                            .is_some_and(|v| v.to_boolean())
+                        {
+                            return true;
+                        }
+                    }
+                    ev_obj
+                        .get(js_string!("_stopped"), ctx)
+                        .ok()
+                        .is_some_and(|v| v.to_boolean())
+                };
+
+                // 1. Capture phase (root -> parent)
+                let mut stopped = false;
+                for &aid in &ancestors {
+                    if fire_on_node(aid, Some(true), ctx) {
+                        stopped = true;
+                        break;
+                    }
                 }
+                // 2. Target phase (all listeners on target)
+                if !stopped {
+                    stopped = fire_on_node(id, None, ctx);
+                }
+                // 3. Bubble phase (parent -> root)
+                if !stopped && bubbles {
+                    for &aid in ancestors.iter().rev() {
+                        if fire_on_node(aid, Some(false), ctx) {
+                            break;
+                        }
+                    }
+                }
+                let prevented = ev_obj
+                    .get(js_string!("defaultPrevented"), ctx)
+                    .ok()
+                    .is_some_and(|v| v.to_boolean());
+                return Ok(JsValue::from(!prevented));
             } else if let Some(obj) = this.as_object() {
                 if let Ok(map_val) = obj.get(js_string!("__aeroEvMap"), ctx) {
                     if let Some(map) = map_val.as_object() {

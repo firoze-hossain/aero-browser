@@ -2999,6 +2999,17 @@ fn install_browser_globals(
                     this.headers = init.headers instanceof Headers ? init.headers : new Headers(init.headers);
                     this.bodyUsed = false;
                 }}
+                get body() {{
+                    const raw = this._rawBuffer instanceof ArrayBuffer
+                        ? new Uint8Array(this._rawBuffer)
+                        : new TextEncoder().encode(this._body);
+                    return new ReadableStream({{
+                        start(c) {{
+                            if (raw.byteLength > 0) c.enqueue(raw);
+                            c.close();
+                        }}
+                    }});
+                }}
                 text() {{ this.bodyUsed = true; return Promise.resolve(this._body); }}
                 json() {{ this.bodyUsed = true; return Promise.resolve().then(() => JSON.parse(this._body)); }}
                 arrayBuffer() {{
@@ -4793,6 +4804,21 @@ fn install_browser_globals(
             }};
 
             g.navigator.sendBeacon = () => true;
+            g.navigator.gpu = {{
+                getPreferredCanvasFormat: () => 'bgra8unorm',
+                requestAdapter: () => Promise.resolve({{
+                    features: new Set(),
+                    limits: {{ maxTextureDimension2D: 8192 }},
+                    requestDevice: () => Promise.resolve({{
+                        label: 'aero-gfx-wgpu',
+                        queue: {{ submit() {{}}, writeTexture() {{}}, writeBuffer() {{}} }},
+                        createShaderModule: () => ({{}}),
+                        createBuffer: () => ({{ getMappedRange: () => new ArrayBuffer(0), unmap() {{}} }}),
+                        createTexture: () => ({{ createView: () => ({{}}) }}),
+                        destroy() {{}}
+                    }})
+                }})
+            }};
             g.navigator.locks = {{ request: (_, fn) => Promise.resolve(typeof fn === 'function' ? fn({{}}) : null) }};
             g.navigator.permissions = {{ query: () => Promise.resolve({{ state: 'prompt', addEventListener(){{}} }}) }};
             g.navigator.mediaDevices = {{ getUserMedia: () => Promise.reject(new DOMException('NotAllowedError')), enumerateDevices: () => Promise.resolve([]) }};
@@ -4998,6 +5024,84 @@ fn install_browser_globals(
                     if (next) this.showPopover(); else this.hidePopover();
                     return next;
                 }};
+                // contentEditable / isContentEditable
+                Object.defineProperty(ep, 'contentEditable', {{
+                    get() {{ return this.getAttribute('contenteditable') || 'inherit'; }},
+                    set(v) {{ this.setAttribute('contenteditable', String(v)); }},
+                    configurable: true
+                }});
+                Object.defineProperty(ep, 'isContentEditable', {{
+                    get() {{
+                        const v = (this.getAttribute('contenteditable') || '').toLowerCase();
+                        return v === '' && this.hasAttribute('contenteditable') || v === 'true' || v === 'plaintext-only';
+                    }},
+                    configurable: true
+                }});
+                // <iframe> srcdoc, sandbox, contentWindow (with postMessage), contentDocument
+                Object.defineProperty(ep, 'srcdoc', {{
+                    get() {{ return this.getAttribute('srcdoc') || ''; }},
+                    set(v) {{ this.setAttribute('srcdoc', String(v)); }},
+                    configurable: true
+                }});
+                Object.defineProperty(ep, 'sandbox', {{
+                    get() {{
+                        const el = this;
+                        const toks = () => (el.getAttribute('sandbox') || '').trim().split(/\s+/).filter(Boolean);
+                        return {{
+                            contains(t) {{ return toks().includes(String(t)); }},
+                            add(...xs) {{ const s = new Set(toks()); xs.forEach(x => s.add(String(x))); el.setAttribute('sandbox', Array.from(s).join(' ')); }},
+                            remove(...xs) {{ const s = new Set(toks()); xs.forEach(x => s.delete(String(x))); el.setAttribute('sandbox', Array.from(s).join(' ')); }},
+                            get value() {{ return el.getAttribute('sandbox') || ''; }},
+                            set value(v) {{ el.setAttribute('sandbox', String(v)); }},
+                            toString() {{ return el.getAttribute('sandbox') || ''; }}
+                        }};
+                    }},
+                    configurable: true
+                }});
+                Object.defineProperty(ep, 'contentWindow', {{
+                    get() {{
+                        if (String(this.tagName || '').toLowerCase() !== 'iframe') return null;
+                        if (!this.__aeroContentWin) {{
+                            const iframeEl = this;
+                            this.__aeroContentWin = {{
+                                parent: g,
+                                top: g.top || g,
+                                postMessage(msg, targetOrigin) {{
+                                    g.queueMicrotask(() => {{
+                                        g.dispatchEvent(new MessageEvent('message', {{ data: msg, origin: targetOrigin || '*' }}));
+                                        iframeEl.dispatchEvent(new MessageEvent('message', {{ data: msg }}));
+                                    }});
+                                }}
+                            }};
+                        }}
+                        return this.__aeroContentWin;
+                    }},
+                    configurable: true
+                }});
+                Object.defineProperty(ep, 'contentDocument', {{
+                    get() {{
+                        if (String(this.tagName || '').toLowerCase() !== 'iframe') return null;
+                        if (!this.__aeroContentDoc) {{
+                            if (g.document.implementation && typeof g.document.implementation.createHTMLDocument === 'function') {{
+                                this.__aeroContentDoc = g.document.implementation.createHTMLDocument('');
+                            }} else {{
+                                const body = g.document.createElement('body');
+                                body.innerHTML = this.getAttribute('srcdoc') || '';
+                                this.__aeroContentDoc = {{
+                                    nodeType: 9,
+                                    title: '',
+                                    body,
+                                    documentElement: g.document.createElement('html'),
+                                    createElement: (t) => g.document.createElement(t),
+                                    querySelector: (s) => body.querySelector(s),
+                                    querySelectorAll: (s) => body.querySelectorAll(s)
+                                }};
+                            }}
+                        }}
+                        return this.__aeroContentDoc;
+                    }},
+                    configurable: true
+                }});
                 ep.getClientRects = ep.getClientRects || (() => [ep.getBoundingClientRect ? ep.getBoundingClientRect() : {{ top: 0, left: 0, width: 100, height: 20, right: 100, bottom: 20 }}]);
                 ep.animate = function(keyframes, options) {{
                     const eff = new KeyframeEffect(this, keyframes, options);

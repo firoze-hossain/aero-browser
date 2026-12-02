@@ -2091,6 +2091,9 @@ mod tests {
             <dialog id="dlg">Modal</dialog>
             <details id="det"><summary>More</summary>Body</details>
             <div id="pop" popover>Popover</div>
+            <div id="parent"><button id="child">Tap</button></div>
+            <div id="ce" contenteditable="true">Edit</div>
+            <iframe id="frm" sandbox="allow-scripts" srcdoc="<p>hi</p>"></iframe>
             <ul id="todos"></ul>
             <button id="add">Add</button>
             <div id="status">init</div>
@@ -2103,6 +2106,25 @@ mod tests {
                 window.addEventListener('x', () => { calls++; });
                 window.dispatchEvent(ev1);
                 results.passiveAndImm = (calls === 1 && ev1.defaultPrevented === false);
+
+                // 1b. DOM capture -> target -> bubble + stopPropagation
+                const order = [];
+                const par = document.getElementById('parent');
+                const ch = document.getElementById('child');
+                par.addEventListener('tap', () => order.push('cap'), true);
+                ch.addEventListener('tap', () => order.push('tgt'));
+                par.addEventListener('tap', () => order.push('bub'));
+                ch.dispatchEvent(new Event('tap', { bubbles: true }));
+                results.capBub = (order.join(',') === 'cap,tgt,bub');
+
+                // 1c. contentEditable + iframe srcdoc/sandbox/contentWindow/contentDocument + Response.body + navigator.gpu
+                const ce = document.getElementById('ce');
+                const frm = document.getElementById('frm');
+                results.domExtra = ce.isContentEditable && frm.srcdoc.includes('hi') && frm.sandbox.contains('allow-scripts') && !!frm.contentDocument && typeof frm.contentWindow.postMessage === 'function';
+                const resp = new Response('stream-ok');
+                const rdr2 = resp.body.getReader();
+                rdr2.read().then(c => { results.respStream = (new TextDecoder().decode(c.value) === 'stream-ok'); });
+                navigator.gpu.requestAdapter().then(a => a.requestDevice()).then(d => { results.webgpu = (d.label === 'aero-gfx-wgpu'); });
 
                 // 2. Dialog, Details, Popover, DragEvent/DataTransfer
                 const dlg = document.getElementById('dlg');
@@ -2153,6 +2175,7 @@ mod tests {
         let mock_http: js::SharedHttpFn = std::sync::Arc::new(|_, _, _, _| None);
         let mut sess = js::JsTabSession::new("https://spa.aero.local/", html, 1280, 720, mock_http);
         sess.tick(50);
+        assert!(sess.logs().is_empty(), "JS logs: {:?}", sess.logs());
         assert!(sess.dispatch_dom_event("add", "click"));
         sess.tick(50);
         let out = sess.export_dom_tree().text_content();
@@ -2160,6 +2183,22 @@ mod tests {
         assert!(
             out.contains("\"passiveAndImm\":true"),
             "expected passive + stopImmediatePropagation: {out}"
+        );
+        assert!(
+            out.contains("\"capBub\":true"),
+            "expected DOM capture->target->bubble order: {out}"
+        );
+        assert!(
+            out.contains("\"domExtra\":true"),
+            "expected contentEditable + iframe srcdoc/sandbox/postMessage: {out}"
+        );
+        assert!(
+            out.contains("\"respStream\":true"),
+            "expected Response.body ReadableStream: {out}"
+        );
+        assert!(
+            out.contains("\"webgpu\":true"),
+            "expected navigator.gpu adapter/device: {out}"
         );
         assert!(
             out.contains("\"ui\":true"),
