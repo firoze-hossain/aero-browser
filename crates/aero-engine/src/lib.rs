@@ -2092,7 +2092,7 @@ mod tests {
             <details id="det"><summary>More</summary>Body</details>
             <div id="pop" popover>Popover</div>
             <div id="parent"><button id="child">Tap</button></div>
-            <div id="ce" contenteditable="true">Edit</div>
+            <div id="ce" contenteditable="true" style="left:10px;top:20px;width:150px;height:40px;">Edit</div>
             <iframe id="frm" sandbox="allow-scripts" srcdoc="<p>hi</p>"></iframe>
             <ul id="todos"></ul>
             <button id="add">Add</button>
@@ -2120,7 +2120,9 @@ mod tests {
                 // 1c. contentEditable + iframe srcdoc/sandbox/contentWindow/contentDocument + Response.body + navigator.gpu
                 const ce = document.getElementById('ce');
                 const frm = document.getElementById('frm');
-                results.domExtra = ce.isContentEditable && frm.srcdoc.includes('hi') && frm.sandbox.contains('allow-scripts') && !!frm.contentDocument && typeof frm.contentWindow.postMessage === 'function';
+                const rect = ce.getBoundingClientRect();
+                const hitEl = document.elementFromPoint(140, 50);
+                results.domExtra = ce.isContentEditable && rect.width === 150 && rect.height === 40 && hitEl === ce && frm.srcdoc.includes('hi') && frm.sandbox.contains('allow-scripts') && !!frm.contentDocument && typeof frm.contentWindow.postMessage === 'function';
                 const resp = new Response('stream-ok');
                 const rdr2 = resp.body.getReader();
                 rdr2.read().then(c => { results.respStream = (new TextDecoder().decode(c.value) === 'stream-ok'); });

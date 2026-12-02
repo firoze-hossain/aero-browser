@@ -2940,17 +2940,47 @@ fn bind_element_proto(proto: &JsObject, arena: Rc<RefCell<DomArena>>, ctx: &mut 
         proto,
         "getBoundingClientRect",
         arena.clone(),
-        |_, _, _, ctx| {
+        |this, _, arena, ctx| {
+            let mut x = 0.0f64;
+            let mut y = 0.0f64;
+            let mut w = 120.0f64;
+            let mut h = 32.0f64;
+            if let Some(id) = get_node_id(this) {
+                let a = arena.borrow();
+                if let Some(n) = a.nodes.get(id) {
+                    if let Some(style_str) = n
+                        .attributes
+                        .iter()
+                        .find(|(k, _)| k.eq_ignore_ascii_case("style"))
+                        .map(|(_, v)| v.as_str())
+                    {
+                        for decl in style_str.split(';') {
+                            if let Some((k, v)) = decl.split_once(':') {
+                                let key = k.trim().to_ascii_lowercase();
+                                if let Ok(px) = v.trim().trim_end_matches("px").parse::<f64>() {
+                                    match key.as_str() {
+                                        "left" => x = px,
+                                        "top" => y = px,
+                                        "width" => w = px,
+                                        "height" => h = px,
+                                        _ => {}
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
             let o = JsObject::with_object_proto(ctx.intrinsics());
             for (k, v) in [
-                ("x", 0.0),
-                ("y", 0.0),
-                ("top", 0.0),
-                ("left", 0.0),
-                ("width", 120.0),
-                ("height", 32.0),
-                ("right", 120.0),
-                ("bottom", 32.0),
+                ("x", x),
+                ("y", y),
+                ("top", y),
+                ("left", x),
+                ("width", w),
+                ("height", h),
+                ("right", x + w),
+                ("bottom", y + h),
             ] {
                 let _ = o.set(js_string!(k), v, false, ctx);
             }

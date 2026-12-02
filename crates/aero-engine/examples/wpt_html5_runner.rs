@@ -183,15 +183,36 @@ fn run_test262(cache_dir: &Path) {
         );
         return;
     }
+    let mut total = 0usize;
     let mut passed = 0usize;
+    const TEST262_HARNESS: &str = r#"
+        function Test262Error(msg) { this.message = msg || ''; }
+        Test262Error.prototype = new Error();
+        function $ERROR(msg) { throw new Test262Error(msg); }
+        function assert(mustBeTrue, msg) { if (mustBeTrue !== true) throw new Test262Error(msg || 'assert failed'); }
+        assert.sameValue = function(a, b, msg) {
+            if (!Object.is(a, b)) throw new Test262Error(msg || ('Expected ' + String(a) + ' === ' + String(b)));
+        };
+        assert.notSameValue = function(a, b, msg) {
+            if (Object.is(a, b)) throw new Test262Error(msg || 'Expected values not to be sameValue');
+        };
+        assert.throws = function(ctor, fn, msg) {
+            let threw = false;
+            try { fn(); } catch (e) { threw = true; if (ctor && !(e instanceof ctor)) throw new Test262Error(msg || 'Wrong error type'); }
+            if (!threw) throw new Test262Error(msg || 'Expected function to throw');
+        };
+        const $262 = { global: globalThis, createRealm: () => ({ global: globalThis }) };
+    "#;
     for file in &files {
         if let Ok(js) = fs::read_to_string(file) {
             // Skip negative/module/async tests in this quick subset runner.
             if js.contains("negative:") || js.contains("flags: [module]") {
                 continue;
             }
-            let wrapped =
-                format!("<html><body><div id='ok'>1</div><script>{js}</script></body></html>");
+            total += 1;
+            let wrapped = format!(
+                "<html><body><div id='ok'>1</div><script>{TEST262_HARNESS}\n{js}</script></body></html>"
+            );
             let mock_http: SharedHttpFn = std::sync::Arc::new(|_, _, _, _| None);
             let (_out, logs) =
                 hydrate_html_with_js("https://test262.local/", &wrapped, 1280, 720, mock_http);
@@ -200,10 +221,7 @@ fn run_test262(cache_dir: &Path) {
             }
         }
     }
-    println!(
-        "test262 subset: {passed}/{} executed without JS errors",
-        files.len()
-    );
+    println!("test262 subset: {passed}/{total} executed without JS errors");
 }
 
 fn run_builtin_smoke() {

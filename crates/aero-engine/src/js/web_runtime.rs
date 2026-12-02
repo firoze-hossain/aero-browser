@@ -3064,7 +3064,7 @@ fn install_browser_globals(
                 this.readyState = 1;
             }};
             XMLHttpRequest.prototype.setRequestHeader = function(k, v) {{ this._hdrs.push(String(k) + ': ' + String(v)); }};
-            XMLHttpRequest.prototype.overrideMimeType = function() {{}};
+            XMLHttpRequest.prototype.overrideMimeType = function(m) {{ this._overrideMimeType = String(m || ''); }};
             XMLHttpRequest.prototype.getResponseHeader = function(name) {{
                 const want = String(name).toLowerCase();
                 for (const line of this.__rawHeaders.split('\r\n')) {{
@@ -3118,8 +3118,8 @@ fn install_browser_globals(
             }};
             MessagePort.prototype.addEventListener = function(t, f) {{ if (t === 'message' && typeof f === 'function') this._ls.push(f); }};
             MessagePort.prototype.removeEventListener = function(t, f) {{ this._ls = this._ls.filter(x => x !== f); }};
-            MessagePort.prototype.start = function() {{}};
-            MessagePort.prototype.close = function() {{}};
+            MessagePort.prototype.start = function() {{ this._started = true; }};
+            MessagePort.prototype.close = function() {{ this._closed = true; this._ls = []; }};
             function MessageChannel() {{
                 this.port1 = new MessagePort();
                 this.port2 = new MessagePort();
@@ -4896,10 +4896,28 @@ fn install_browser_globals(
             }};
             g.requestSubmit = () => {{}};
             document.hasFocus = document.hasFocus || (() => true);
-            document.elementFromPoint = document.elementFromPoint || (() => document.body);
-            document.elementsFromPoint = document.elementsFromPoint || (() => document.body ? [document.body] : []);
-            document.write = document.write || (() => {{}});
-            document.writeln = document.writeln || (() => {{}});
+            document.elementFromPoint = function(x, y) {{
+                const hits = document.elementsFromPoint(x, y);
+                return hits.length ? hits[0] : (document.body || null);
+            }};
+            document.elementsFromPoint = function(x, y) {{
+                const out = [];
+                const all = document.querySelectorAll('*');
+                for (let i = all.length - 1; i >= 0; i--) {{
+                    const el = all[i];
+                    const r = el.getBoundingClientRect ? el.getBoundingClientRect() : null;
+                    if (r && x >= r.left && x <= r.right && y >= r.top && y <= r.bottom) out.push(el);
+                }}
+                return out;
+            }};
+            document.write = function(...args) {{
+                if (document.body) {{
+                    const div = document.createElement('div');
+                    div.innerHTML = args.map(a => String(a == null ? '' : a)).join('');
+                    while (div.firstChild) document.body.appendChild(div.firstChild);
+                }}
+            }};
+            document.writeln = function(...args) {{ document.write(...args, '\n'); }};
             document.open = document.open || (() => document);
             document.close = document.close || (() => {{}});
             // Real Web Animations API (KeyframeEffect, Animation, document.timeline, Element.prototype.animate)
