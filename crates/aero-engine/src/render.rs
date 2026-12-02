@@ -77,6 +77,16 @@ pub enum DisplayItem {
         radius: f32,
         color: Color,
     },
+    /// Radial or Conic gradient fill (`aero-gfx`).
+    GradientRect {
+        rect: Rect,
+        kind: aero_gfx::GradientKind,
+    },
+    /// Post-process CSS `filter` region (`aero-gfx`).
+    ApplyFilter {
+        rect: Rect,
+        ops: Vec<aero_gfx::FilterOp>,
+    },
     /// Image / Video / Canvas surface blit.
     Image {
         rect: Rect,
@@ -150,6 +160,8 @@ impl DisplayList {
                 | DisplayItem::Border { rect, .. }
                 | DisplayItem::LinearGradient { rect, .. }
                 | DisplayItem::BoxShadow { rect, .. }
+                | DisplayItem::GradientRect { rect, .. }
+                | DisplayItem::ApplyFilter { rect, .. }
                 | DisplayItem::Image { rect, .. } => {
                     let sy = rect.y - scroll_y;
                     sy + rect.height >= 0.0 && sy <= sh_f
@@ -191,6 +203,56 @@ impl DisplayList {
                         }
                     } else {
                         img.blit_scaled(surface, surface_w, surface_h, rx, ry, rw, rh);
+                    }
+                }
+                DisplayItem::GradientRect { rect, kind } => {
+                    let rx = round_i32(rect.x).max(0) as usize;
+                    let ry = round_i32(rect.y - scroll_y).max(0) as usize;
+                    let rw = round_i32(rect.width).max(0) as usize;
+                    let rh = round_i32(rect.height).max(0) as usize;
+                    let x1 = (rx + rw).min(surface_w);
+                    let y1 = (ry + rh).min(surface_h);
+                    for py in ry..y1 {
+                        let row = py * surface_w;
+                        for px in rx..x1 {
+                            let c = aero_gfx::sample_gradient(
+                                kind,
+                                (px - rx) as f32 + 0.5,
+                                (py - ry) as f32 + 0.5,
+                                rect.width,
+                                rect.height,
+                            );
+                            surface[row + px] = aero_gfx::blend_pixel_mode(
+                                surface[row + px],
+                                c,
+                                1.0,
+                                aero_gfx::BlendMode::Normal,
+                            );
+                        }
+                    }
+                }
+                DisplayItem::ApplyFilter { rect, ops } => {
+                    let rx = round_i32(rect.x).max(0) as usize;
+                    let ry = round_i32(rect.y - scroll_y).max(0) as usize;
+                    let rw = round_i32(rect.width).max(0) as usize;
+                    let rh = round_i32(rect.height).max(0) as usize;
+                    let x1 = (rx + rw).min(surface_w);
+                    let y1 = (ry + rh).min(surface_h);
+                    let cw = x1.saturating_sub(rx);
+                    let ch = y1.saturating_sub(ry);
+                    if cw > 0 && ch > 0 {
+                        let mut region = vec![0u32; cw * ch];
+                        for row in 0..ch {
+                            let s_off = (ry + row) * surface_w + rx;
+                            region[row * cw..(row + 1) * cw]
+                                .copy_from_slice(&surface[s_off..s_off + cw]);
+                        }
+                        aero_gfx::apply_filters_rgba(&mut region, cw, ch, ops);
+                        for row in 0..ch {
+                            let s_off = (ry + row) * surface_w + rx;
+                            surface[s_off..s_off + cw]
+                                .copy_from_slice(&region[row * cw..(row + 1) * cw]);
+                        }
                     }
                 }
                 DisplayItem::BoxShadow {
@@ -554,6 +616,18 @@ fn render_layout_box(
         }
         list.push(DisplayItem::PopClip);
     }
+
+    if let Some(s) = styled {
+        if let Some(Value::Keyword(flt)) = s.value("filter") {
+            let ops = parse_css_filter(flt);
+            if !ops.is_empty() {
+                list.push(DisplayItem::ApplyFilter {
+                    rect: layout_box.dimensions.border_box(),
+                    ops,
+                });
+            }
+        }
+    }
 }
 
 fn render_background(
@@ -656,7 +730,7 @@ fn render_background(
             }
         }
 
-        // Background image: linear-gradient(...) or url(...)
+        // Background image: linear-gradient(...), radial-gradient(...), conic-gradient(...), or url(...)
         if let Some(Value::Keyword(bg_img)) = styled.value("background-image") {
             let lower = bg_img.to_ascii_lowercase();
             if let Some((top_c, bot_c)) = parse_linear_gradient(&lower) {
@@ -664,6 +738,11 @@ fn render_background(
                     rect: border_box,
                     top_color: top_c,
                     bottom_color: bot_c,
+                });
+            } else if let Some(kind) = parse_radial_or_conic_gradient(&lower, border_box) {
+                list.push(DisplayItem::GradientRect {
+                    rect: border_box,
+                    kind,
                 });
             } else if let Some(url_str) = extract_css_url(bg_img) {
                 if let Some(img) = resolve_image_source(url_str, image_resolver) {
@@ -683,6 +762,113 @@ fn extract_css_url(val: &str) -> Option<&str> {
     let end = rest.find(')')?;
     let inner = rest[..end].trim();
     Some(inner.trim_matches(|c| c == '"' || c == '\''))
+}
+
+fn parse_radial_or_conic_gradient(val: &str, rect: Rect) -> Option<aero_gfx::GradientKind> {
+    let is_radial = val.contains("radial-gradient(");
+    let is_conic = val.contains("conic-gradient(");
+    if !is_radial && !is_conic {
+        return None;
+    }
+    let needle = if is_radial {
+        "radial-gradient("
+    } else {
+        "conic-gradient("
+    };
+    let start = val.find(needle)? + needle.len();
+    let rest = &val[start..];
+    let end = rest.rfind(')')?;
+    let inner = &rest[..end];
+    let mut colors = Vec::new();
+    for part in inner.split(',') {
+        let tok = part.trim();
+        if let Some(c) = Color::parse(tok) {
+            colors.push(aero_gfx::Rgba8::new(c.r, c.g, c.b, c.a));
+        }
+    }
+    if colors.len() < 2 {
+        return None;
+    }
+    let n = (colors.len() - 1) as f32;
+    let stops: Vec<aero_gfx::ColorStop> = colors
+        .into_iter()
+        .enumerate()
+        .map(|(i, color)| aero_gfx::ColorStop {
+            offset: i as f32 / n,
+            color,
+        })
+        .collect();
+    let cx = rect.width * 0.5;
+    let cy = rect.height * 0.5;
+    if is_radial {
+        Some(aero_gfx::GradientKind::Radial {
+            cx,
+            cy,
+            radius: cx.max(cy).max(1.0),
+            stops,
+        })
+    } else {
+        Some(aero_gfx::GradientKind::Conic {
+            cx,
+            cy,
+            start_deg: 0.0,
+            stops,
+        })
+    }
+}
+
+fn parse_css_filter(val: &str) -> Vec<aero_gfx::FilterOp> {
+    let mut ops = Vec::new();
+    let lower = val.trim().to_ascii_lowercase();
+    let mut rest = lower.as_str();
+    while let Some(open) = rest.find('(') {
+        let name = rest[..open].split_whitespace().last().unwrap_or("");
+        let after = &rest[open + 1..];
+        let Some(close) = after.find(')') else {
+            break;
+        };
+        let arg = after[..close].trim();
+        match name {
+            "blur" => {
+                if let Ok(px) = arg.trim_end_matches("px").parse::<f32>() {
+                    ops.push(aero_gfx::FilterOp::Blur(px));
+                }
+            }
+            "brightness" => {
+                let v = if let Some(p) = arg.strip_suffix('%') {
+                    p.parse::<f32>().ok().map(|x| x / 100.0)
+                } else {
+                    arg.parse::<f32>().ok()
+                };
+                if let Some(f) = v {
+                    ops.push(aero_gfx::FilterOp::Brightness(f));
+                }
+            }
+            "contrast" => {
+                let v = if let Some(p) = arg.strip_suffix('%') {
+                    p.parse::<f32>().ok().map(|x| x / 100.0)
+                } else {
+                    arg.parse::<f32>().ok()
+                };
+                if let Some(f) = v {
+                    ops.push(aero_gfx::FilterOp::Contrast(f));
+                }
+            }
+            "grayscale" => {
+                let v = if let Some(p) = arg.strip_suffix('%') {
+                    p.parse::<f32>().ok().map(|x| x / 100.0)
+                } else {
+                    arg.parse::<f32>().ok()
+                };
+                if let Some(f) = v {
+                    ops.push(aero_gfx::FilterOp::Grayscale(f));
+                }
+            }
+            _ => {}
+        }
+        rest = &after[close + 1..];
+    }
+    ops
 }
 
 fn parse_linear_gradient(val: &str) -> Option<(Color, Color)> {
@@ -886,6 +1072,32 @@ fn render_content(
                     layout_box.dimensions.content.x
                 };
                 let text_y = layout_box.dimensions.content.y + (line_idx as f32 * line_h);
+
+                if let Some(Value::Keyword(ts)) = styled.value("text-shadow") {
+                    let ts_trim = ts.trim();
+                    if !ts_trim.is_empty() && !ts_trim.eq_ignore_ascii_case("none") {
+                        let mut nums = Vec::new();
+                        for tok in ts_trim.split_whitespace() {
+                            if let Some(px_s) = tok.strip_suffix("px") {
+                                if let Ok(v) = px_s.parse::<f32>() {
+                                    nums.push(v);
+                                }
+                            } else if tok == "0" {
+                                nums.push(0.0);
+                            }
+                        }
+                        let dx = nums.first().copied().unwrap_or(1.0);
+                        let dy = nums.get(1).copied().unwrap_or(1.0);
+                        list.push(DisplayItem::TextRun {
+                            text: line.clone(),
+                            x: text_x + dx,
+                            y: text_y + dy,
+                            color: Color::rgba(0, 0, 0, 110),
+                            font_size,
+                            bold,
+                        });
+                    }
+                }
 
                 list.push(DisplayItem::TextRun {
                     text: line.clone(),

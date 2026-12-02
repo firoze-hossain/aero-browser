@@ -135,6 +135,55 @@ impl Matrix4x4 {
         }
         Self { m }
     }
+
+    /// Parses CSS `transform` functions (`translate`, `translateX`, `translateY`, `translate3d`,
+    /// `scale`, `scaleX`, `scaleY`, `rotate`, `rotateZ`).
+    pub fn parse_css_transform(s: &str) -> Self {
+        let mut mat = Self::identity();
+        let lower = s.trim().to_ascii_lowercase();
+        let mut rest = lower.as_str();
+        while let Some(open) = rest.find('(') {
+            let fn_name = rest[..open].split_whitespace().last().unwrap_or("");
+            let after = &rest[open + 1..];
+            let Some(close) = after.find(')') else {
+                break;
+            };
+            let args_str = &after[..close];
+            let nums: Vec<f32> = args_str
+                .split(',')
+                .filter_map(|a| {
+                    let t = a.trim().trim_end_matches("px").trim_end_matches("deg");
+                    t.parse::<f32>().ok()
+                })
+                .collect();
+            let step = match fn_name {
+                "translate" => Self::translate(
+                    nums.first().copied().unwrap_or(0.0),
+                    nums.get(1).copied().unwrap_or(0.0),
+                    0.0,
+                ),
+                "translatex" => Self::translate(nums.first().copied().unwrap_or(0.0), 0.0, 0.0),
+                "translatey" => Self::translate(0.0, nums.first().copied().unwrap_or(0.0), 0.0),
+                "translate3d" => Self::translate(
+                    nums.first().copied().unwrap_or(0.0),
+                    nums.get(1).copied().unwrap_or(0.0),
+                    nums.get(2).copied().unwrap_or(0.0),
+                ),
+                "scale" => {
+                    let sx = nums.first().copied().unwrap_or(1.0);
+                    let sy = nums.get(1).copied().unwrap_or(sx);
+                    Self::scale(sx, sy, 1.0)
+                }
+                "scalex" => Self::scale(nums.first().copied().unwrap_or(1.0), 1.0, 1.0),
+                "scaley" => Self::scale(1.0, nums.first().copied().unwrap_or(1.0), 1.0),
+                "rotate" | "rotatez" => Self::rotate_z(nums.first().copied().unwrap_or(0.0)),
+                _ => Self::identity(),
+            };
+            mat = mat.mul(&step);
+            rest = &after[close + 1..];
+        }
+        mat
+    }
 }
 
 /// Animation timing easing function.

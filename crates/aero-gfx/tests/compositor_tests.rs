@@ -5,8 +5,8 @@ use aero_gfx::compositor::{
 };
 use aero_gfx::effects::{
     aa_coverage_rounded_rect, apply_filters_rgba, blend_pixel_mode, blend_subpixel_rgb,
-    fill_aa_rounded_rect, gaussian_blur_rgba, render_box_shadow, sample_gradient, BlendMode,
-    ColorStop, FilterOp, GradientKind, Rgba8,
+    fill_aa_rounded_rect, gaussian_blur_rgba, parse_css_blend_mode, render_box_shadow,
+    sample_gradient, BlendMode, ClipMask, ColorStop, FilterOp, GradientKind, Rgba8,
 };
 
 #[test]
@@ -162,4 +162,13 @@ fn test_phase4_retained_tiled_compositor_animations_and_4k_scroll() {
     assert!(comp_4k.scroll_layer(7, 0.0, 120.0));
     cpu.composite_to_xrgb(&comp_4k, &mut out_4k);
     assert_eq!(out_4k[120 * 3840 + 100], 0xFF_1E_29_3B);
+
+    // ClipMask, CSS transform parser, and blend-mode parser
+    let mask = ClipMask::rounded_rect(10, 10, 40, 40, 8.0);
+    assert!(mask.coverage_at(30, 30) > 0.99);
+    assert_eq!(mask.coverage_at(0, 0), 0.0);
+    let m = Matrix4x4::parse_css_transform("translate(24px, 12px) scale(2)");
+    let (px, py) = m.transform_point(5.0, 5.0);
+    assert!((px - 34.0).abs() < 0.01 && (py - 22.0).abs() < 0.01);
+    assert_eq!(parse_css_blend_mode("multiply"), BlendMode::Multiply);
 }

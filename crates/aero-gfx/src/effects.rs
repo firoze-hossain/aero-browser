@@ -327,6 +327,65 @@ pub fn render_box_shadow(
     }
 }
 
+/// Alpha clip mask (`0..=255` coverage per pixel) for rounded/path clipping (`no_std + alloc`).
+#[derive(Debug, Clone)]
+pub struct ClipMask {
+    pub x: usize,
+    pub y: usize,
+    pub width: usize,
+    pub height: usize,
+    pub alpha: Vec<u8>,
+}
+
+impl ClipMask {
+    /// Builds a rounded-rectangle analytic AA clip mask.
+    pub fn rounded_rect(x: usize, y: usize, width: usize, height: usize, radius: f32) -> Self {
+        let mut alpha = vec![0u8; width.saturating_mul(height)];
+        for py in 0..height {
+            for px in 0..width {
+                let cov = aa_coverage_rounded_rect(
+                    px as f32 + 0.5,
+                    py as f32 + 0.5,
+                    width as f32,
+                    height as f32,
+                    radius,
+                );
+                alpha[py * width + px] = (cov * 255.0 + 0.5).clamp(0.0, 255.0) as u8;
+            }
+        }
+        Self {
+            x,
+            y,
+            width,
+            height,
+            alpha,
+        }
+    }
+
+    /// Returns mask coverage `0.0..=1.0` at surface pixel `(px, py)`.
+    pub fn coverage_at(&self, px: usize, py: usize) -> f32 {
+        if px < self.x || py < self.y {
+            return 0.0;
+        }
+        let lx = px - self.x;
+        let ly = py - self.y;
+        if lx >= self.width || ly >= self.height {
+            return 0.0;
+        }
+        self.alpha[ly * self.width + lx] as f32 / 255.0
+    }
+}
+
+/// Alpha clip mask (`0..=255` coverage) helper.
+pub fn parse_css_blend_mode(s: &str) -> BlendMode {
+    match s.trim().to_ascii_lowercase().as_str() {
+        "multiply" => BlendMode::Multiply,
+        "screen" => BlendMode::Screen,
+        "overlay" => BlendMode::Overlay,
+        _ => BlendMode::Normal,
+    }
+}
+
 /// CSS `filter` operation.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum FilterOp {
