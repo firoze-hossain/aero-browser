@@ -56,6 +56,6 @@ jobs:
       - uses: taiki-e/install-action@cargo-deny
       - name: Check licenses and sources
         run: cargo deny check licenses sources
-      - uses: rustsec/audit-check@v2
-        with:
-          token: ${{ secrets.GITHUB_TOKEN }}
+      - uses: taiki-e/install-action@cargo-audit
+      - name: Security advisory audit
+        run: cargo audit
