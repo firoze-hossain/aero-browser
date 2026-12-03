@@ -48,6 +48,13 @@ jobs:
       - name: Test
         run: cargo test --workspace
 
+      - name: Conformance & Benchmark Gate
+        if: matrix.os == 'ubuntu-latest'
+        run: |
+          bash tools/fetch_conformance_suites.sh
+          cargo run -p aero-engine --example conformance_bench
+          cargo run -p aero-engine --example wpt_html5_runner -- --enforce-thresholds
+
   security:
     name: Security & License Audit
     runs-on: ubuntu-latest

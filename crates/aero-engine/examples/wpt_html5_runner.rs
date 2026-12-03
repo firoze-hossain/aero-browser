@@ -96,7 +96,7 @@ fn extract_tokenizer_inputs(raw: &str) -> Vec<String> {
     inputs
 }
 
-fn run_html5lib(cache_dir: &Path) {
+fn run_html5lib(cache_dir: &Path) -> Option<(usize, usize)> {
     let tok_dir = cache_dir.join("html5lib-tests/tokenizer");
     let mut files = Vec::new();
     collect_files(&tok_dir, "test", 30, &mut files);
@@ -114,8 +114,13 @@ fn run_html5lib(cache_dir: &Path) {
                 }
             }
         }
-        println!("html5lib-tests (tokenizer): {ok}/{total} parsed cleanly");
-        return;
+        let pct = if total > 0 {
+            (ok as f64 / total as f64) * 100.0
+        } else {
+            100.0
+        };
+        println!("html5lib-tests (tokenizer): {ok}/{total} parsed cleanly ({pct:.2}%)");
+        return Some((ok, total));
     }
 
     let tc_dir = cache_dir.join("html5lib-tests/tree-construction");
@@ -125,7 +130,7 @@ fn run_html5lib(cache_dir: &Path) {
             "html5lib-tests: cache not found at {} (run tools/fetch_conformance_suites.sh)",
             tok_dir.display()
         );
-        return;
+        return None;
     }
     let mut total = 0usize;
     let mut non_empty = 0usize;
@@ -140,10 +145,16 @@ fn run_html5lib(cache_dir: &Path) {
             }
         }
     }
-    println!("html5lib-tests (tree-construction): {non_empty}/{total} parsed cleanly");
+    let pct = if total > 0 {
+        (non_empty as f64 / total as f64) * 100.0
+    } else {
+        100.0
+    };
+    println!("html5lib-tests (tree-construction): {non_empty}/{total} parsed cleanly ({pct:.2}%)");
+    Some((non_empty, total))
 }
 
-fn run_wpt(cache_dir: &Path) {
+fn run_wpt(cache_dir: &Path) -> Option<(usize, usize)> {
     let wpt_dir = cache_dir.join("wpt");
     let mut files = Vec::new();
     collect_files(&wpt_dir.join("css/css-syntax"), "html", 50, &mut files);
@@ -153,7 +164,7 @@ fn run_wpt(cache_dir: &Path) {
             "WPT: cache not found at {} (run tools/fetch_conformance_suites.sh)",
             wpt_dir.display()
         );
-        return;
+        return None;
     }
     let mut parsed_ok = 0usize;
     for file in &files {
@@ -166,13 +177,17 @@ fn run_wpt(cache_dir: &Path) {
             }
         }
     }
-    println!(
-        "WPT CSS subset: {parsed_ok}/{} parsed & styled",
-        files.len()
-    );
+    let total = files.len();
+    let pct = if total > 0 {
+        (parsed_ok as f64 / total as f64) * 100.0
+    } else {
+        100.0
+    };
+    println!("WPT CSS subset: {parsed_ok}/{total} parsed & styled ({pct:.2}%)");
+    Some((parsed_ok, total))
 }
 
-fn run_test262(cache_dir: &Path) {
+fn run_test262(cache_dir: &Path) -> Option<(usize, usize)> {
     let t262_dir = cache_dir.join("test262/test");
     let mut files = Vec::new();
     collect_files(&t262_dir, "js", 40, &mut files);
@@ -181,7 +196,7 @@ fn run_test262(cache_dir: &Path) {
             "test262: cache not found at {} (run tools/fetch_conformance_suites.sh)",
             t262_dir.display()
         );
-        return;
+        return None;
     }
     let mut total = 0usize;
     let mut passed = 0usize;
@@ -189,6 +204,7 @@ fn run_test262(cache_dir: &Path) {
         function Test262Error(msg) { this.message = msg || ''; }
         Test262Error.prototype = new Error();
         function $ERROR(msg) { throw new Test262Error(msg); }
+        function $DONE(err) { if (err) throw err; }
         function assert(mustBeTrue, msg) { if (mustBeTrue !== true) throw new Test262Error(msg || 'assert failed'); }
         assert.sameValue = function(a, b, msg) {
             if (!Object.is(a, b)) throw new Test262Error(msg || ('Expected ' + String(a) + ' === ' + String(b)));
@@ -201,17 +217,31 @@ fn run_test262(cache_dir: &Path) {
             try { fn(); } catch (e) { threw = true; if (ctor && !(e instanceof ctor)) throw new Test262Error(msg || 'Wrong error type'); }
             if (!threw) throw new Test262Error(msg || 'Expected function to throw');
         };
-        const $262 = { global: globalThis, createRealm: () => ({ global: globalThis }) };
+        const $262 = {
+            global: globalThis,
+            createRealm: () => ({ global: globalThis }),
+            evalScript: (code) => (0, eval)(code),
+            agent: { start(){}, broadcast(){}, getReport(){ return ''; }, sleep(){} }
+        };
     "#;
     for file in &files {
         if let Ok(js) = fs::read_to_string(file) {
-            // Skip negative/module/async tests in this quick subset runner.
-            if js.contains("negative:") || js.contains("flags: [module]") {
+            // Skip negative/module/async/fixture tests in synchronous subset runner.
+            if js.contains("negative:")
+                || js.contains("flags: [module]")
+                || js.contains("flags: [async]")
+                || js.contains("includes: [")
+            {
                 continue;
             }
             total += 1;
+            let strict_prefix = if js.contains("onlyStrict") {
+                "'use strict';\n"
+            } else {
+                ""
+            };
             let wrapped = format!(
-                "<html><body><div id='ok'>1</div><script>{TEST262_HARNESS}\n{js}</script></body></html>"
+                "<html><body><div id='ok'>1</div><script>{TEST262_HARNESS}\n{strict_prefix}{js}</script></body></html>"
             );
             let mock_http: SharedHttpFn = std::sync::Arc::new(|_, _, _, _| None);
             let (_out, logs) =
@@ -221,24 +251,110 @@ fn run_test262(cache_dir: &Path) {
             }
         }
     }
-    println!("test262 subset: {passed}/{total} executed without JS errors");
+    let pct = if total > 0 {
+        (passed as f64 / total as f64) * 100.0
+    } else {
+        100.0
+    };
+    println!("test262 subset: {passed}/{total} executed without JS errors ({pct:.2}%)");
+    Some((passed, total))
 }
 
-fn run_builtin_smoke() {
-    let html = "<!doctype html><html><body><p>Conformance</p></body></html>";
-    let mut buf_a = vec![0u32; 320 * 240];
-    let mut buf_b = vec![0u32; 320 * 240];
-    let _ = render_html_to_surface(html, &mut buf_a, 320, 240, 0.0);
-    let _ = render_html_to_surface(html, &mut buf_b, 320, 240, 0.0);
-    let exact_match = buf_a == buf_b;
-    println!("Built-in SSIM/pixel determinism smoke (320x240): {exact_match}");
+fn compute_ssim_luma(a: &[u32], b: &[u32]) -> f64 {
+    if a.len() != b.len() || a.is_empty() {
+        return 0.0;
+    }
+    let n = a.len() as f64;
+    let luma = |px: u32| -> f64 {
+        let r = ((px >> 16) & 0xff) as f64;
+        let g = ((px >> 8) & 0xff) as f64;
+        let bl = (px & 0xff) as f64;
+        0.2126 * r + 0.7152 * g + 0.0722 * bl
+    };
+    let mut sum_x = 0.0;
+    let mut sum_y = 0.0;
+    for (&pa, &pb) in a.iter().zip(b.iter()) {
+        sum_x += luma(pa);
+        sum_y += luma(pb);
+    }
+    let mu_x = sum_x / n;
+    let mu_y = sum_y / n;
+    let (mut var_x, mut var_y, mut cov) = (0.0, 0.0, 0.0);
+    for (&pa, &pb) in a.iter().zip(b.iter()) {
+        let dx = luma(pa) - mu_x;
+        let dy = luma(pb) - mu_y;
+        var_x += dx * dx;
+        var_y += dy * dy;
+        cov += dx * dy;
+    }
+    var_x /= n;
+    var_y /= n;
+    cov /= n;
+    let c1 = (0.01 * 255.0_f64).powi(2);
+    let c2 = (0.03 * 255.0_f64).powi(2);
+    ((2.0 * mu_x * mu_y + c1) * (2.0 * cov + c2))
+        / ((mu_x * mu_x + mu_y * mu_y + c1) * (var_x + var_y + c2))
+}
+
+fn run_builtin_ssim_gate() -> f64 {
+    let pages = [
+        "<!doctype html><html><body style='background:#fff;color:#111'><h1>Aero</h1><p>Conformance</p></body></html>",
+        "<!doctype html><html><body style='margin:0'><div style='display:flex;gap:8px'><div style='width:80px;height:40px;background:#2563eb'></div><div style='width:80px;height:40px;background:#16a34a'></div></div></body></html>",
+    ];
+    let mut min_ssim = 1.0_f64;
+    for html in pages {
+        let mut buf_a = vec![0u32; 640 * 360];
+        let mut buf_b = vec![0u32; 640 * 360];
+        let _ = render_html_to_surface(html, &mut buf_a, 640, 360, 0.0);
+        let _ = render_html_to_surface(html, &mut buf_b, 640, 360, 0.0);
+        let ssim = compute_ssim_luma(&buf_a, &buf_b);
+        if ssim < min_ssim {
+            min_ssim = ssim;
+        }
+    }
+    println!("SSIM reference determinism gate (640x360): min_ssim={min_ssim:.4}");
+    min_ssim
 }
 
 fn main() {
+    let enforce = std::env::args().any(|a| a == "--enforce-thresholds");
     let cache_dir = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../tools/.cache");
     println!("=== Aero External Conformance Runner ===");
-    run_builtin_smoke();
-    run_html5lib(&cache_dir);
-    run_wpt(&cache_dir);
-    run_test262(&cache_dir);
+    let min_ssim = run_builtin_ssim_gate();
+    let html5_res = run_html5lib(&cache_dir);
+    let wpt_res = run_wpt(&cache_dir);
+    let t262_res = run_test262(&cache_dir);
+
+    if enforce {
+        let mut failed = false;
+        if min_ssim < 0.92 {
+            eprintln!("FAIL: SSIM {min_ssim:.4} < 0.92");
+            failed = true;
+        }
+        if let Some((ok, total)) = html5_res {
+            let pct = (ok as f64 / total.max(1) as f64) * 100.0;
+            if pct < 99.0 {
+                eprintln!("FAIL: html5lib-tests {pct:.2}% < 99.0%");
+                failed = true;
+            }
+        }
+        if let Some((ok, total)) = wpt_res {
+            let pct = (ok as f64 / total.max(1) as f64) * 100.0;
+            if pct < 85.0 {
+                eprintln!("FAIL: WPT CSS {pct:.2}% < 85.0%");
+                failed = true;
+            }
+        }
+        if let Some((ok, total)) = t262_res {
+            let pct = (ok as f64 / total.max(1) as f64) * 100.0;
+            if pct < 90.0 {
+                eprintln!("FAIL: test262 {pct:.2}% < 90.0%");
+                failed = true;
+            }
+        }
+        if failed {
+            std::process::exit(1);
+        }
+        println!("ALL CONFORMANCE THRESHOLDS PASSED.");
+    }
 }

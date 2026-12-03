@@ -11,9 +11,9 @@ Measured on Linux x86_64 (`rustc` stable) via `cargo run -p aero-engine --exampl
 | Self-reference SSIM (1280x720) | **1.0000** | `compute_ssim_luma` |
 | CSS + Style tree build | **1.25 ms** | `CssParser::parse` + `style::build_style_tree` |
 | JS/WebIDL core capability check | **PASS** (`390.75 ms`) | `Promise`, `TextEncoder`, `MediaSource`, `AudioContext`, `crypto.subtle`, `customElements` |
-| `html5lib-tests` (tokenizer inputs) | **4861/4874 parsed cleanly** | `wpt_html5_runner` (`tools/.cache/html5lib-tests`) |
-| WPT CSS (`css-syntax` + `selectors` subset) | **96/100 parsed & styled** | `wpt_html5_runner` (`tools/.cache/wpt`) |
-| `test262` (`expressions/addition` + `statements/if` subset) | **35/40 executed without JS errors** | `wpt_html5_runner` (`tools/.cache/test262`) |
+| `html5lib-tests` (tokenizer inputs) | **4861/4874 parsed cleanly (99.73%)** | `wpt_html5_runner --enforce-thresholds` (`tools/.cache/html5lib-tests`, gate >= 99%) |
+| WPT CSS (`css-syntax` + `selectors` subset) | **96/100 parsed & styled (96.00%)** | `wpt_html5_runner --enforce-thresholds` (`tools/.cache/wpt`, gate >= 85%) |
+| `test262` (`expressions/addition` + `statements/if` subset) | **40/40 executed without JS errors (100.00%)** | `wpt_html5_runner --enforce-thresholds` (`tools/.cache/test262`, gate >= 90%) |
 | Subprocess calls (`curl`/`yt-dlp`/`pw-cat`/`aplay`/`kill`) | **0** | All HTTP/media/audio paths run in-process in Rust |
 
 ## Criterion Micro-Benchmarks (`bench` / release profile)

@@ -14,4 +14,4 @@ echo "[4/5] Running Aero conformance & benchmark harness..."
 cargo run -p aero-engine --example conformance_bench
 
 echo "[5/5] Running Aero external conformance runner (uses tools/.cache if fetched)..."
-cargo run -p aero-engine --example wpt_html5_runner
+cargo run -p aero-engine --example wpt_html5_runner -- --enforce-thresholds
