@@ -9,10 +9,12 @@ repository = "https://github.com/firoze-hossain/aero-browser"
 
 [features]
 default = ["std"]
-std = ["aero-engine/std", "dep:reqwest", "dep:quinn", "dep:h3", "dep:h3-quinn", "dep:tokio", "dep:http", "dep:bytes", "dep:rustls", "dep:webpki-roots"]
+std = ["aero-engine/std", "aero-gfx/std", "dep:reqwest", "dep:quinn", "dep:h3", "dep:h3-quinn", "dep:tokio", "dep:http", "dep:bytes", "dep:rustls", "dep:webpki-roots"]
+gpu = ["std", "aero-gfx/gpu"]
 
 [dependencies]
 aero-engine = { path = "../aero-engine", default-features = false }
+aero-gfx = { path = "../aero-gfx", default-features = false }
 reqwest = { version = "0.12", default-features = false, features = ["blocking", "rustls-tls", "http2", "gzip", "deflate"], optional = true }
 quinn = { version = "0.11", default-features = false, features = ["runtime-tokio", "rustls-ring"], optional = true }
 h3 = { version = "0.0.8", optional = true }

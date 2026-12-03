@@ -68,6 +68,7 @@ name = "aero-ui"
 version = "0.1.0"
 dependencies = [
  "aero-engine",
+ "aero-gfx",
  "bytes",
  "h3",
  "h3-quinn",

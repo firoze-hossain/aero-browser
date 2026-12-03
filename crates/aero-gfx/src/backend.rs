@@ -242,3 +242,15 @@ fn pollster_block_on<F: core::future::Future>(fut: F) -> F::Output {
         std::thread::yield_now();
     }
 }
+
+/// Instantiates the hardware `wgpu` compositor when `gpu` is enabled and an adapter is available,
+/// falling back cleanly to `SoftwareCompositor` on headless/software targets.
+#[cfg(feature = "std")]
+pub fn create_compositor(width: u32, height: u32) -> alloc::boxed::Box<dyn GfxCompositor> {
+    #[cfg(feature = "gpu")]
+    if let Some(gpu) = WgpuCompositor::new_headless(width, height, wgpu::TextureFormat::Bgra8Unorm)
+    {
+        return alloc::boxed::Box::new(gpu);
+    }
+    alloc::boxed::Box::new(SoftwareCompositor::new(width, height))
+}

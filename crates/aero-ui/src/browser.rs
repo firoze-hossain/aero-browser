@@ -211,6 +211,8 @@ pub struct AeroBrowser {
     pub cached_dom: Option<Node>,
     pub cached_display_list: Option<DisplayList>,
     pub cached_vp_pixels: Option<CachedViewportPixels>,
+    pub compositor_backend: aero_gfx::backend::BackendKind,
+    pub retained_compositor: aero_gfx::compositor::RetainedCompositor,
     // In-page interactive YouTube search and streaming playback state
     pub page_input_focused: bool,
     pub page_search_query: String,
@@ -368,6 +370,12 @@ impl AeroBrowser {
         #[cfg(not(feature = "std"))]
         let history_entries = Vec::new();
 
+        #[cfg(feature = "std")]
+        let compositor_backend = aero_gfx::backend::create_compositor(1280, 720).kind();
+        #[cfg(not(feature = "std"))]
+        let compositor_backend = aero_gfx::backend::BackendKind::SoftwareCpu;
+        let retained_compositor = aero_gfx::compositor::RetainedCompositor::new();
+
         AeroBrowser {
             tab_mgr,
             bookmarks,
@@ -438,6 +446,8 @@ impl AeroBrowser {
             cached_dom: None,
             cached_display_list: None,
             cached_vp_pixels: None,
+            compositor_backend,
+            retained_compositor,
             page_input_focused: false,
             page_search_query: String::new(),
             search_cursor_visible: true,

@@ -54,6 +54,7 @@ jobs:
           bash tools/fetch_conformance_suites.sh
           cargo run -p aero-engine --example conformance_bench
           cargo run -p aero-engine --example wpt_html5_runner -- --enforce-thresholds
+          cargo run --release -p aero-gfx --example compositor_4k_gate
 
   security:
     name: Security & License Audit
