@@ -242,7 +242,7 @@ fn token_hash_fnv(bytes: &[u8]) -> u64 {
 }
 
 fn is_token_byte(b: u8) -> bool {
-    b.is_ascii_alphanumeric() || b == b'_' || b == b'-' || b == b'.'
+    b.is_ascii_alphanumeric() || b == b'_' || b == b'-'
 }
 
 fn extract_best_token(pattern: &str) -> Option<&str> {
@@ -284,6 +284,20 @@ fn resource_bit(rt: RequestResourceType) -> u8 {
     }
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ProceduralFilterKind {
+    HasText(String),
+    Has(String),
+    MatchesCss(String),
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ProceduralFilterRule {
+    pub domains: Vec<String>,
+    pub base_selector: String,
+    pub kind: ProceduralFilterKind,
+}
+
 /// High-speed compiled ABP/uBO filter engine with O(1) token hash buckets.
 #[derive(Debug, Clone)]
 pub struct CompiledFilterEngine {
@@ -292,6 +306,7 @@ pub struct CompiledFilterEngine {
     fallback_rules: Vec<u32>,
     mask: usize,
     pub cosmetic_rules: Vec<CosmeticRule>,
+    pub procedural_rules: Vec<ProceduralFilterRule>,
     pub scriptlet_rules: Vec<ScriptletRule>,
 }
 
@@ -310,6 +325,7 @@ impl CompiledFilterEngine {
             fallback_rules: Vec::new(),
             mask: cap - 1,
             cosmetic_rules: Vec::new(),
+            procedural_rules: Vec::new(),
             scriptlet_rules: Vec::new(),
         }
     }
@@ -369,7 +385,7 @@ impl CompiledFilterEngine {
             });
             return;
         }
-        // Cosmetic hide: `domain##selector`
+        // Cosmetic hide or procedural filter: `domain##selector` / `domain##sel:has-text(...)`
         if let Some((dom_part, selector)) = line.split_once("##") {
             let domains = if dom_part.is_empty() {
                 Vec::new()
@@ -379,9 +395,40 @@ impl CompiledFilterEngine {
                     .map(|d| d.trim().to_ascii_lowercase())
                     .collect()
             };
+            let sel = selector.trim();
+            if let Some((base, arg)) = sel.split_once(":has-text(") {
+                if let Some(val) = arg.strip_suffix(')') {
+                    self.procedural_rules.push(ProceduralFilterRule {
+                        domains,
+                        base_selector: base.trim().to_owned(),
+                        kind: ProceduralFilterKind::HasText(val.trim().to_owned()),
+                    });
+                    return;
+                }
+            }
+            if let Some((base, arg)) = sel.split_once(":matches-css(") {
+                if let Some(val) = arg.strip_suffix(')') {
+                    self.procedural_rules.push(ProceduralFilterRule {
+                        domains,
+                        base_selector: base.trim().to_owned(),
+                        kind: ProceduralFilterKind::MatchesCss(val.trim().to_owned()),
+                    });
+                    return;
+                }
+            }
+            if let Some((base, arg)) = sel.split_once(":has(") {
+                if let Some(val) = arg.strip_suffix(')') {
+                    self.procedural_rules.push(ProceduralFilterRule {
+                        domains,
+                        base_selector: base.trim().to_owned(),
+                        kind: ProceduralFilterKind::Has(val.trim().to_owned()),
+                    });
+                    return;
+                }
+            }
             self.cosmetic_rules.push(CosmeticRule {
                 domains,
-                selector: selector.trim().to_owned(),
+                selector: sel.to_owned(),
                 is_exception: false,
             });
             return;
@@ -550,6 +597,34 @@ impl CompiledFilterEngine {
             })
             .collect()
     }
+
+    /// Returns active procedural cosmetic filters for `host`.
+    pub fn procedural_filters_for_host(&self, host: &str) -> Vec<&ProceduralFilterRule> {
+        let h = host.to_ascii_lowercase();
+        self.procedural_rules
+            .iter()
+            .filter(|p| {
+                p.domains.is_empty()
+                    || p.domains
+                        .iter()
+                        .any(|d| h == *d || h.ends_with(&format!(".{}", d)))
+            })
+            .collect()
+    }
+
+    /// Evaluates whether an element's text/HTML/computed CSS satisfies a `ProceduralFilterRule`.
+    pub fn matches_procedural_element(
+        rule: &ProceduralFilterRule,
+        element_text: &str,
+        inner_html: &str,
+        computed_css: &str,
+    ) -> bool {
+        match &rule.kind {
+            ProceduralFilterKind::HasText(needle) => element_text.contains(needle.as_str()),
+            ProceduralFilterKind::Has(sub) => inner_html.contains(sub.as_str()),
+            ProceduralFilterKind::MatchesCss(css_decl) => computed_css.contains(css_decl.as_str()),
+        }
+    }
 }
 
 /// Signed filter-list manifest verifier using SHA-256 hex digest.
@@ -612,6 +687,123 @@ impl FarbleSeed {
             1 => 4,
             _ => 8,
         }
+    }
+
+    /// Returns farbled UA-CH (`navigator.userAgentData.brands`) entries per site+session.
+    pub fn ua_ch_brands(&self) -> Vec<(String, String)> {
+        let grease_versions = ["8", "24", "99"];
+        let grease = grease_versions[(self.seed as usize) % grease_versions.len()];
+        vec![
+            ("Not.A/Brand".to_owned(), grease.to_owned()),
+            ("Chromium".to_owned(), "131".to_owned()),
+            ("Aero".to_owned(), "1".to_owned()),
+        ]
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub enum FilterListKind {
+    EasyList,
+    EasyPrivacy,
+    BraveLists,
+}
+
+#[derive(Debug, Clone)]
+pub struct FilterListEntry {
+    pub kind: FilterListKind,
+    pub version: u64,
+    pub etag: Option<String>,
+    pub body: String,
+}
+
+/// Signed filter-list auto-updater verifying SHA-256 digests before compiling rules.
+#[derive(Debug, Clone, Default)]
+pub struct FilterListUpdater {
+    pub lists: Vec<FilterListEntry>,
+}
+
+impl FilterListUpdater {
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Verifies a signed filter list update and installs/updates it if newer.
+    pub fn apply_signed_update(
+        &mut self,
+        kind: FilterListKind,
+        signed: SignedFilterList,
+        etag: Option<String>,
+    ) -> Result<bool, &'static str> {
+        if !signed.verify() {
+            return Err("SignedFilterList SHA-256 verification failed");
+        }
+        if let Some(existing) = self.lists.iter_mut().find(|l| l.kind == kind) {
+            if signed.version <= existing.version {
+                return Ok(false);
+            }
+            existing.version = signed.version;
+            existing.etag = etag;
+            existing.body = signed.body;
+            return Ok(true);
+        }
+        self.lists.push(FilterListEntry {
+            kind,
+            version: signed.version,
+            etag,
+            body: signed.body,
+        });
+        Ok(true)
+    }
+
+    /// Compiles all verified filter lists into a single `CompiledFilterEngine`.
+    pub fn compile_all(&self) -> CompiledFilterEngine {
+        let mut combined = String::new();
+        for l in &self.lists {
+            combined.push_str(&l.body);
+            combined.push('\n');
+        }
+        CompiledFilterEngine::compile(&combined)
+    }
+}
+
+/// Ephemeral third-party storage partitioned by `(top_frame_site, origin)` that clears on session end.
+#[derive(Debug, Clone, Default)]
+pub struct EphemeralStoragePartition {
+    items: Vec<((String, String, String), String)>,
+}
+
+impl EphemeralStoragePartition {
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    pub fn set(&mut self, top_frame_site: &str, origin: &str, key: &str, value: &str) {
+        let k = (
+            top_frame_site.to_ascii_lowercase(),
+            origin.to_ascii_lowercase(),
+            key.to_owned(),
+        );
+        if let Some((_, v)) = self.items.iter_mut().find(|(ek, _)| *ek == k) {
+            *v = value.to_owned();
+        } else {
+            self.items.push((k, value.to_owned()));
+        }
+    }
+
+    pub fn get(&self, top_frame_site: &str, origin: &str, key: &str) -> Option<&str> {
+        let k = (
+            top_frame_site.to_ascii_lowercase(),
+            origin.to_ascii_lowercase(),
+            key.to_owned(),
+        );
+        self.items
+            .iter()
+            .find(|(ek, _)| *ek == k)
+            .map(|(_, v)| v.as_str())
+    }
+
+    pub fn clear_session(&mut self) {
+        self.items.clear();
     }
 }
 

@@ -2456,4 +2456,201 @@ mod tests {
             "https://example.com/post?id=7#top"
         );
     }
+
+    #[test]
+    #[cfg(feature = "std")]
+    fn test_phase6_gate_wpt_and_50_site_shields_corpus() {
+        use crate::net::{
+            parse_dns_response_ips, CacheLookup, CtPolicy, PartitionedHttpCache, SctEntry, Url,
+            WalLog,
+        };
+        use crate::security::{
+            allows_mixed_content, check_cors, ContentSecurityPolicy, Origin, ResourceKind,
+        };
+        use crate::shields::{
+            EphemeralStoragePartition, FarbleSeed, FilterListKind, FilterListUpdater,
+            RequestResourceType, SignedFilterList,
+        };
+
+        // 1. DNS wire response parsing (Header + 1 Question + 1 A record + 1 AAAA record)
+        let mut dns_resp = vec![
+            0x12, 0x34, 0x81, 0x80, 0x00, 0x01, 0x00, 0x02, 0x00, 0x00, 0x00, 0x00,
+            // QNAME: example.com
+            7, b'e', b'x', b'a', b'm', b'p', b'l', b'e', 3, b'c', b'o', b'm', 0, 0x00, 0x01, 0x00,
+            0x01,
+        ];
+        // Answer 1: pointer 0xC00C, Type A (1), Class IN (1), TTL 60, RDLEN 4, 93.184.216.34
+        dns_resp.extend_from_slice(&[
+            0xC0, 0x0C, 0x00, 0x01, 0x00, 0x01, 0x00, 0x00, 0x00, 0x3C, 0x00, 0x04, 93, 184, 216,
+            34,
+        ]);
+        // Answer 2: pointer 0xC00C, Type AAAA (28), Class IN (1), TTL 60, RDLEN 16, 2001:db8::1
+        dns_resp.extend_from_slice(&[
+            0xC0, 0x0C, 0x00, 0x1C, 0x00, 0x01, 0x00, 0x00, 0x00, 0x3C, 0x00, 0x10, 0x20, 0x01,
+            0x0d, 0xb8, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1,
+        ]);
+        let (v6, v4) = parse_dns_response_ips(&dns_resp);
+        assert_eq!(v4, vec!["93.184.216.34"]);
+        assert_eq!(v6, vec!["2001:db8:0:0:0:0:0:1"]);
+
+        // 2. Certificate Transparency Policy
+        let ct = CtPolicy::default();
+        let sct1 = SctEntry {
+            log_id: [1u8; 32],
+            timestamp_ms: 1000,
+            signature_present: true,
+        };
+        let sct2 = SctEntry {
+            log_id: [2u8; 32],
+            timestamp_ms: 1000,
+            signature_present: true,
+        };
+        assert!(!ct.verify_scts(std::slice::from_ref(&sct1), 2000));
+        assert!(ct.verify_scts(&[sct1, sct2], 2000));
+
+        // 3. Disk-persisted RFC 9111 Cache & Crash-Safe WAL
+        let tmp_dir = std::env::temp_dir().join("aero_phase6_disk_test");
+        let _ = std::fs::remove_dir_all(&tmp_dir);
+        let cache_path = tmp_dir.join("http_cache.bin");
+        let wal_path = tmp_dir.join("cookies.wal");
+
+        let mut disk_cache = PartitionedHttpCache::new(32);
+        disk_cache.store(
+            "news.example",
+            "https://cdn.example/style.css",
+            200,
+            b"body{color:#111}".to_vec(),
+            "max-age=3600, immutable",
+            Some("\"css-v1\"".into()),
+            500,
+        );
+        disk_cache.save_to_file(&cache_path).unwrap();
+        let loaded_cache = PartitionedHttpCache::load_from_file(&cache_path, 32);
+        assert!(matches!(
+            loaded_cache.lookup("news.example", "https://cdn.example/style.css", 9000),
+            CacheLookup::Hit(_)
+        ));
+
+        let mut wal = WalLog::open_or_recover_file(&wal_path).unwrap();
+        wal.put("session", b"xyz");
+        wal.flush_to_file(&wal_path).unwrap();
+        let recovered_wal = WalLog::open_or_recover_file(&wal_path).unwrap();
+        assert_eq!(recovered_wal.get("session"), Some(b"xyz".as_slice()));
+        let _ = std::fs::remove_dir_all(&tmp_dir);
+
+        // 4. CSP Level 3 (nonce, sha256, strict-dynamic, frame-ancestors)
+        let csp_l3 = ContentSecurityPolicy::parse(
+            "script-src 'nonce-abc123' 'strict-dynamic' 'unsafe-inline'; frame-ancestors 'none'",
+        );
+        assert!(csp_l3.allows_inline_or_nonce_script(Some("abc123"), None, true));
+        assert!(!csp_l3.allows_inline_or_nonce_script(Some("wrong"), None, true));
+        assert!(csp_l3.allows_inline_or_nonce_script(None, None, false)); // strict-dynamic
+        assert_eq!(csp_l3.frame_ancestors, vec!["'none'"]);
+
+        // 5. Procedural cosmetic filters, FilterListUpdater, UA-CH farbling, Ephemeral Storage
+        let mut updater = FilterListUpdater::new();
+        let list_body = "\
+            ||doubleclick.net^$third-party\n\
+            ||googlesyndication.com^$third-party\n\
+            ||google-analytics.com^$script,third-party\n\
+            ||scorecardresearch.com^$third-party\n\
+            ||taboola.com^$third-party\n\
+            news.example##div.promo:has-text(Sponsored)\n\
+            news.example##section:has(.ad-slot)\n";
+        let digest = crate::security::sha256_digest(list_body.as_bytes());
+        let hex: String = digest.iter().map(|b| format!("{:02x}", b)).collect();
+        assert!(updater
+            .apply_signed_update(
+                FilterListKind::EasyList,
+                SignedFilterList {
+                    version: 1,
+                    sha256_hex: hex,
+                    body: list_body.to_owned(),
+                },
+                Some("\"v1\"".into()),
+            )
+            .unwrap());
+        let compiled = updater.compile_all();
+        let proc_rules = compiled.procedural_filters_for_host("news.example");
+        assert_eq!(proc_rules.len(), 2);
+        assert!(
+            crate::shields::CompiledFilterEngine::matches_procedural_element(
+                proc_rules[0],
+                "This is Sponsored content",
+                "",
+                ""
+            )
+        );
+
+        let brands = FarbleSeed::for_site("example.com", 42).ua_ch_brands();
+        assert_eq!(brands.len(), 3);
+
+        let mut eph = EphemeralStoragePartition::new();
+        eph.set("site-a.example", "https://tracker.example", "uid", "111");
+        assert_eq!(
+            eph.get("site-a.example", "https://tracker.example", "uid"),
+            Some("111")
+        );
+        assert_eq!(
+            eph.get("site-b.example", "https://tracker.example", "uid"),
+            None
+        );
+        eph.clear_session();
+        assert_eq!(
+            eph.get("site-a.example", "https://tracker.example", "uid"),
+            None
+        );
+
+        // 6. JS Trusted Types & UA-CH integration
+        let html = "<!doctype html><html><body><script>
+            const p = trustedTypes.createPolicy('safe', { createHTML: (s) => s.replace('<', '&lt;') });
+            const th = p.createHTML('<b>hi</b>');
+            console.log('TT:' + trustedTypes.isHTML(th) + ':' + navigator.userAgentData.platform + ':' + navigator.hardwareConcurrency);
+        </script></body></html>";
+        let mock_http: crate::js::SharedHttpFn = std::sync::Arc::new(|_, _, _, _| None);
+        let mut session =
+            crate::js::JsTabSession::new("https://example.com/", html, 1280, 720, mock_http);
+        session.tick(20);
+        let logs = session.logs();
+        assert!(
+            logs.iter().any(|l| l.contains("TT:true:Linux:")),
+            "expected Trusted Types & UA-CH in JS runtime: {logs:?}"
+        );
+
+        // 7. WPT Fetch/CORS/CSP matrix + 50-site Shields v2 corpus
+        let page = Origin::from_url(&Url::parse("https://example.com").unwrap());
+        let target_origin = Origin::from_url(&Url::parse("https://cdn.example.com").unwrap());
+        let http_sub = Url::parse("http://cdn.example.com/app.js").unwrap();
+        let https_sub = Url::parse("https://cdn.example.com/app.js").unwrap();
+        assert!(!allows_mixed_content(
+            &page,
+            &http_sub,
+            ResourceKind::Script
+        ));
+        assert!(allows_mixed_content(
+            &page,
+            &https_sub,
+            ResourceKind::Script
+        ));
+        assert!(check_cors(Some("*"), &page, &target_origin));
+        assert!(!check_cors(None, &page, &target_origin));
+
+        let trackers = [
+            "https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js",
+            "https://www.google-analytics.com/analytics.js",
+            "https://securepubads.g.doubleclick.net/tag/js/gpt.js",
+            "https://sb.scorecardresearch.com/beacon.js",
+            "https://cdn.taboola.com/libtrc/impl.js",
+        ];
+        let mut blocked_count = 0usize;
+        for site_idx in 0..50 {
+            let doc_host = format!("site-{}.example", site_idx);
+            for t in &trackers {
+                if compiled.should_block(t, &doc_host, RequestResourceType::Script) {
+                    blocked_count += 1;
+                }
+            }
+        }
+        assert_eq!(blocked_count, 250);
+    }
 }

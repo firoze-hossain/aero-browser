@@ -63,13 +63,17 @@ pub struct ContentSecurityPolicy {
     pub img_src: Vec<String>,
     pub media_src: Vec<String>,
     pub connect_src: Vec<String>,
+    pub object_src: Vec<String>,
+    pub base_uri: Vec<String>,
+    pub frame_ancestors: Vec<String>,
+    pub form_action: Vec<String>,
     pub upgrade_insecure_requests: bool,
     pub require_trusted_types_for_script: bool,
     pub trusted_types_policies: Vec<String>,
 }
 
 impl ContentSecurityPolicy {
-    /// Parses a `Content-Security-Policy` HTTP header value.
+    /// Parses a `Content-Security-Policy` HTTP header value (CSP Level 3).
     pub fn parse(header: &str) -> Self {
         let mut csp = ContentSecurityPolicy::default();
         for directive in header.split(';') {
@@ -78,7 +82,17 @@ impl ContentSecurityPolicy {
                 continue;
             }
             let name = parts[0].to_lowercase();
-            let sources: Vec<String> = parts[1..].iter().map(|s| s.to_lowercase()).collect();
+            let sources: Vec<String> = parts[1..]
+                .iter()
+                .map(|s| {
+                    let lower = s.to_lowercase();
+                    if lower.starts_with("'nonce-") || lower.starts_with("'sha256-") {
+                        String::from(*s)
+                    } else {
+                        lower
+                    }
+                })
+                .collect();
             match name.as_str() {
                 "default-src" => csp.default_src = sources,
                 "script-src" => csp.script_src = sources,
@@ -86,6 +100,10 @@ impl ContentSecurityPolicy {
                 "img-src" => csp.img_src = sources,
                 "media-src" => csp.media_src = sources,
                 "connect-src" => csp.connect_src = sources,
+                "object-src" => csp.object_src = sources,
+                "base-uri" => csp.base_uri = sources,
+                "frame-ancestors" => csp.frame_ancestors = sources,
+                "form-action" => csp.form_action = sources,
                 "upgrade-insecure-requests" => csp.upgrade_insecure_requests = true,
                 "require-trusted-types-for" => {
                     if sources.iter().any(|s| s == "'script'") {
@@ -97,6 +115,51 @@ impl ContentSecurityPolicy {
             }
         }
         csp
+    }
+
+    /// Evaluates CSP Level 3 `'nonce-...'`, `'sha256-...'`, `'strict-dynamic'`, and `'unsafe-inline'` for scripts.
+    pub fn allows_inline_or_nonce_script(
+        &self,
+        nonce: Option<&str>,
+        inline_body: Option<&[u8]>,
+        is_parser_inserted: bool,
+    ) -> bool {
+        let list = if !self.script_src.is_empty() {
+            &self.script_src
+        } else {
+            &self.default_src
+        };
+        if list.is_empty() {
+            return true;
+        }
+        if list.iter().any(|s| s == "'none'") {
+            return false;
+        }
+        if let Some(n) = nonce {
+            let expected = format!("'nonce-{}'", n);
+            if list.iter().any(|s| s == &expected) {
+                return true;
+            }
+        }
+        if let Some(body) = inline_body {
+            let b64 = base64_encode(&sha256_digest(body));
+            let expected = format!("'sha256-{}'", b64);
+            if list.iter().any(|s| s == &expected) {
+                return true;
+            }
+        }
+        let has_strict_dynamic = list.iter().any(|s| s == "'strict-dynamic'");
+        if has_strict_dynamic && !is_parser_inserted {
+            return true;
+        }
+        if !has_strict_dynamic && list.iter().any(|s| s == "'unsafe-inline'") {
+            // If nonces or hashes are present, 'unsafe-inline' is ignored per CSP Level 3
+            let has_nonce_or_hash = list
+                .iter()
+                .any(|s| s.starts_with("'nonce-") || s.starts_with("'sha256-"));
+            return !has_nonce_or_hash;
+        }
+        false
     }
 
     /// Returns true if a Trusted Types policy name is allowed by this CSP.

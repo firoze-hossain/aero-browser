@@ -953,7 +953,14 @@ impl Tab {
             target = format!("https://{}", target);
         }
         target = aero_engine::shields::strip_tracking_params(&target);
-        target = aero_engine::net::HstsStore::default().upgrade_url(&target, 0);
+        static HSTS_STORE: std::sync::OnceLock<std::sync::Mutex<aero_engine::net::HstsStore>> =
+            std::sync::OnceLock::new();
+        let hsts_arc =
+            HSTS_STORE.get_or_init(|| std::sync::Mutex::new(aero_engine::net::HstsStore::new()));
+        let now_secs = aero_engine::net::CookieJar::current_epoch_secs();
+        if let Ok(hsts) = hsts_arc.lock() {
+            target = hsts.upgrade_url(&target, now_secs);
+        }
 
         let mut req = Self::http2_client()
             .get(&target)
@@ -980,6 +987,19 @@ impl Tab {
             Ok(resp) => {
                 let st = resp.status().as_u16();
                 let final_url = resp.url().as_str().to_owned();
+                if let Some(sts_hdr) = resp
+                    .headers()
+                    .get("strict-transport-security")
+                    .and_then(|v| v.to_str().ok())
+                {
+                    if let Some(parsed_final) = Url::parse(&final_url) {
+                        if parsed_final.scheme.eq_ignore_ascii_case("https") {
+                            if let Ok(mut hsts) = hsts_arc.lock() {
+                                hsts.record_header(&parsed_final.host, sts_hdr, now_secs);
+                            }
+                        }
+                    }
+                }
                 if let (Some(ref jar_arc), Some(parsed)) = (&cookie_jar, Url::parse(&final_url)) {
                     if let Ok(mut jar) = jar_arc.lock() {
                         let now = aero_engine::net::CookieJar::current_epoch_secs();

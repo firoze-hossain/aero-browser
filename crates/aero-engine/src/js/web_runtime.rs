@@ -2617,6 +2617,14 @@ fn install_browser_globals(
 
     // Bootstrap rich WebIDL JS classes + Proxies (`Event`, `URL`, `Location`, `History`, `Navigator`, `Storage`, `Fetch`, `XHR`, `MessageChannel`, `Observers`, `Intl`, `CSSStyleSheet`)
     let _ = arena;
+    let farble_seed = crate::shields::FarbleSeed::for_site(page_url, 0x5A17_A320_u64);
+    let farbled_hw = farble_seed.hardware_concurrency();
+    let farbled_grease = farble_seed
+        .ua_ch_brands()
+        .into_iter()
+        .next()
+        .map(|(_, v)| v)
+        .unwrap_or_else(|| "24".to_owned());
     let init_script = format!(
         r#"
         (function() {{
@@ -2860,12 +2868,61 @@ fn install_browser_globals(
                 languages: ['en-US', 'en'],
                 onLine: true,
                 cookieEnabled: true,
-                hardwareConcurrency: 4,
+                hardwareConcurrency: {farbled_hw},
                 maxTouchPoints: 0,
                 vendor: 'Google Inc.',
+                userAgentData: {{
+                    brands: [
+                        {{ brand: 'Not.A/Brand', version: '{farbled_grease}' }},
+                        {{ brand: 'Chromium', version: '131' }},
+                        {{ brand: 'Aero', version: '1' }}
+                    ],
+                    mobile: false,
+                    platform: 'Linux',
+                    getHighEntropyValues: async (hints) => ({{
+                        brands: [
+                            {{ brand: 'Not.A/Brand', version: '{farbled_grease}' }},
+                            {{ brand: 'Chromium', version: '131' }},
+                            {{ brand: 'Aero', version: '1' }}
+                        ],
+                        mobile: false,
+                        platform: 'Linux',
+                        architecture: 'x86',
+                        bitness: '64',
+                        model: '',
+                        platformVersion: '6.0.0',
+                        uaFullVersion: '131.0.0.0'
+                    }})
+                }},
                 clipboard: {{ writeText: () => Promise.resolve(), readText: () => Promise.resolve('') }}
             }};
             g.screen = {{ width: {vw}, height: {vh}, availWidth: {vw}, availHeight: {vh}, colorDepth: 24, pixelDepth: 24 }};
+            g.crossOriginIsolated = Boolean(g.__aeroCrossOriginIsolated);
+            g.trustedTypes = {{
+                emptyHTML: {{ __tt_html: true, toString() {{ return ''; }} }},
+                emptyScript: {{ __tt_script: true, toString() {{ return ''; }} }},
+                createPolicy(name, rules) {{
+                    const pName = String(name);
+                    return {{
+                        name: pName,
+                        createHTML(s) {{
+                            const val = (rules && typeof rules.createHTML === 'function') ? String(rules.createHTML(s)) : String(s);
+                            return {{ __tt_html: true, toString() {{ return val; }} }};
+                        }},
+                        createScript(s) {{
+                            const val = (rules && typeof rules.createScript === 'function') ? String(rules.createScript(s)) : String(s);
+                            return {{ __tt_script: true, toString() {{ return val; }} }};
+                        }},
+                        createScriptURL(s) {{
+                            const val = (rules && typeof rules.createScriptURL === 'function') ? String(rules.createScriptURL(s)) : String(s);
+                            return {{ __tt_url: true, toString() {{ return val; }} }};
+                        }}
+                    }};
+                }},
+                isHTML(v) {{ return Boolean(v && typeof v === 'object' && v.__tt_html === true); }},
+                isScript(v) {{ return Boolean(v && typeof v === 'object' && v.__tt_script === true); }},
+                isScriptURL(v) {{ return Boolean(v && typeof v === 'object' && v.__tt_url === true); }}
+            }};
 
             function makeStorage(persistent = false) {{
                 const origin = (g.location && g.location.origin) ? String(g.location.origin) : 'null';
@@ -5153,6 +5210,8 @@ fn install_browser_globals(
         page_url = page_url,
         vw = viewport_w,
         vh = viewport_h,
+        farbled_hw = farbled_hw,
+        farbled_grease = farbled_grease,
     );
     if let Err(e) = context.eval(Source::from_bytes(init_script.as_bytes())) {
         loop_state

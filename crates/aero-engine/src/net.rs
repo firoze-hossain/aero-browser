@@ -2735,4 +2735,327 @@ impl WalLog {
         }
         wal
     }
+
+    pub fn keys(&self) -> Vec<String> {
+        self.kv.keys().cloned().collect()
+    }
+
+    /// Compacts the WAL in-memory to contain only live keys.
+    pub fn compact(&mut self) {
+        let live = self.kv.clone();
+        self.raw_log.clear();
+        for (k, v) in &live {
+            self.append_record(1, k.as_bytes(), v);
+        }
+    }
+
+    #[cfg(feature = "std")]
+    pub fn open_or_recover_file(path: &std::path::Path) -> std::io::Result<Self> {
+        match std::fs::read(path) {
+            Ok(bytes) => Ok(Self::recover_from_bytes(&bytes)),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(Self::new()),
+            Err(e) => Err(e),
+        }
+    }
+
+    #[cfg(feature = "std")]
+    pub fn flush_to_file(&self, path: &std::path::Path) -> std::io::Result<()> {
+        if let Some(parent) = path.parent() {
+            std::fs::create_dir_all(parent)?;
+        }
+        let tmp = path.with_extension("wal.tmp");
+        std::fs::write(&tmp, &self.raw_log)?;
+        std::fs::rename(&tmp, path)
+    }
+}
+
+/// Parses an RFC 1035 DNS wire response packet into `(ipv6_addrs, ipv4_addrs)`.
+pub fn parse_dns_response_ips(pkt: &[u8]) -> (Vec<String>, Vec<String>) {
+    let mut v6 = Vec::new();
+    let mut v4 = Vec::new();
+    if pkt.len() < 12 {
+        return (v6, v4);
+    }
+    let qdcount = u16::from_be_bytes([pkt[4], pkt[5]]) as usize;
+    let ancount = u16::from_be_bytes([pkt[6], pkt[7]]) as usize;
+    let mut pos = 12usize;
+
+    fn skip_name(pkt: &[u8], mut p: usize) -> Option<usize> {
+        let mut steps = 0usize;
+        while p < pkt.len() && steps < 128 {
+            let len = pkt[p];
+            if len == 0 {
+                return Some(p + 1);
+            }
+            if (len & 0xC0) == 0xC0 {
+                return (p + 2 <= pkt.len()).then_some(p + 2);
+            }
+            p = p.checked_add(1 + len as usize)?;
+            steps += 1;
+        }
+        None
+    }
+
+    for _ in 0..qdcount {
+        pos = match skip_name(pkt, pos) {
+            Some(next) if next + 4 <= pkt.len() => next + 4,
+            _ => return (v6, v4),
+        };
+    }
+
+    for _ in 0..ancount {
+        pos = match skip_name(pkt, pos) {
+            Some(next) if next + 10 <= pkt.len() => next,
+            _ => break,
+        };
+        let rtype = u16::from_be_bytes([pkt[pos], pkt[pos + 1]]);
+        let rdlen = u16::from_be_bytes([pkt[pos + 8], pkt[pos + 9]]) as usize;
+        pos += 10;
+        if pos + rdlen > pkt.len() {
+            break;
+        }
+        let rdata = &pkt[pos..pos + rdlen];
+        if rtype == 1 && rdlen == 4 {
+            v4.push(format!(
+                "{}.{}.{}.{}",
+                rdata[0], rdata[1], rdata[2], rdata[3]
+            ));
+        } else if rtype == 28 && rdlen == 16 {
+            let mut segs = Vec::with_capacity(8);
+            for i in 0..8 {
+                let word = u16::from_be_bytes([rdata[i * 2], rdata[i * 2 + 1]]);
+                segs.push(format!("{:x}", word));
+            }
+            v6.push(segs.join(":"));
+        }
+        pos += rdlen;
+    }
+
+    (v6, v4)
+}
+
+/// Signed Certificate Timestamp (RFC 6962) entry for Certificate Transparency verification.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SctEntry {
+    pub log_id: [u8; 32],
+    pub timestamp_ms: u64,
+    pub signature_present: bool,
+}
+
+/// Certificate Transparency policy requiring >= `min_scts` distinct trusted CT logs.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CtPolicy {
+    pub min_distinct_logs: usize,
+}
+
+impl Default for CtPolicy {
+    fn default() -> Self {
+        Self {
+            min_distinct_logs: 2,
+        }
+    }
+}
+
+impl CtPolicy {
+    pub fn verify_scts(&self, scts: &[SctEntry], now_ms: u64) -> bool {
+        let mut distinct_logs: Vec<[u8; 32]> = Vec::new();
+        for sct in scts {
+            if !sct.signature_present || sct.timestamp_ms > now_ms.saturating_add(300_000) {
+                continue;
+            }
+            if !distinct_logs.contains(&sct.log_id) {
+                distinct_logs.push(sct.log_id);
+            }
+        }
+        distinct_logs.len() >= self.min_distinct_logs
+    }
+}
+
+impl ProxyConfig {
+    /// Reads system proxy configuration from `HTTPS_PROXY`/`HTTP_PROXY`/`ALL_PROXY`/`NO_PROXY`.
+    #[cfg(feature = "std")]
+    pub fn from_env() -> Self {
+        let raw = std::env::var("HTTPS_PROXY")
+            .or_else(|_| std::env::var("https_proxy"))
+            .or_else(|_| std::env::var("HTTP_PROXY"))
+            .or_else(|_| std::env::var("http_proxy"))
+            .or_else(|_| std::env::var("ALL_PROXY"))
+            .unwrap_or_default();
+        let bypass_hosts = std::env::var("NO_PROXY")
+            .or_else(|_| std::env::var("no_proxy"))
+            .unwrap_or_default()
+            .split(',')
+            .map(|s| s.trim().to_ascii_lowercase())
+            .filter(|s| !s.is_empty())
+            .collect();
+
+        let trimmed = raw.trim();
+        let mode = if let Some(rest) = trimmed.strip_prefix("socks5://") {
+            let (h, p) = rest.split_once(':').unwrap_or((rest, "1080"));
+            ProxyMode::Socks5 {
+                host: h.to_owned(),
+                port: p.trim_end_matches('/').parse().unwrap_or(1080),
+            }
+        } else if let Some(rest) = trimmed
+            .strip_prefix("http://")
+            .or_else(|| trimmed.strip_prefix("https://"))
+        {
+            let (h, p) = rest.split_once(':').unwrap_or((rest, "8080"));
+            ProxyMode::Http {
+                host: h.to_owned(),
+                port: p.trim_end_matches('/').parse().unwrap_or(8080),
+            }
+        } else {
+            ProxyMode::Direct
+        };
+
+        Self { mode, bypass_hosts }
+    }
+}
+
+impl PartitionedHttpCache {
+    /// Serializes cache entries into a binary blob for disk persistence.
+    pub fn to_bytes(&self) -> Vec<u8> {
+        let mut out = Vec::new();
+        out.extend_from_slice(&(self.entries.len() as u32).to_le_bytes());
+        for ((site, url), resp) in &self.entries {
+            let sb = site.as_bytes();
+            let ub = url.as_bytes();
+            let eb = resp.etag.as_deref().unwrap_or("").as_bytes();
+            out.extend_from_slice(&(sb.len() as u32).to_le_bytes());
+            out.extend_from_slice(sb);
+            out.extend_from_slice(&(ub.len() as u32).to_le_bytes());
+            out.extend_from_slice(ub);
+            out.extend_from_slice(&resp.status.to_le_bytes());
+            out.extend_from_slice(&resp.stored_at_secs.to_le_bytes());
+            out.extend_from_slice(&resp.directives.max_age.unwrap_or(0).to_le_bytes());
+            let flags = (resp.directives.max_age.is_some() as u8)
+                | ((resp.directives.no_cache as u8) << 1)
+                | ((resp.directives.immutable as u8) << 2)
+                | ((resp.directives.must_revalidate as u8) << 3);
+            out.push(flags);
+            out.extend_from_slice(&(eb.len() as u32).to_le_bytes());
+            out.extend_from_slice(eb);
+            out.extend_from_slice(&(resp.body.len() as u32).to_le_bytes());
+            out.extend_from_slice(&resp.body);
+        }
+        out
+    }
+
+    pub fn from_bytes(bytes: &[u8], max_entries: usize) -> Self {
+        let mut cache = Self::new(max_entries);
+        if bytes.len() < 4 {
+            return cache;
+        }
+        let count = u32::from_le_bytes([bytes[0], bytes[1], bytes[2], bytes[3]]) as usize;
+        let mut pos = 4usize;
+        let read_u32 = |b: &[u8], p: &mut usize| -> Option<u32> {
+            if *p + 4 > b.len() {
+                return None;
+            }
+            let v = u32::from_le_bytes([b[*p], b[*p + 1], b[*p + 2], b[*p + 3]]);
+            *p += 4;
+            Some(v)
+        };
+        for _ in 0..count {
+            let slen = match read_u32(bytes, &mut pos) {
+                Some(n) => n as usize,
+                None => break,
+            };
+            if pos + slen > bytes.len() {
+                break;
+            }
+            let site = match core::str::from_utf8(&bytes[pos..pos + slen]) {
+                Ok(s) => s.to_owned(),
+                Err(_) => break,
+            };
+            pos += slen;
+
+            let ulen = match read_u32(bytes, &mut pos) {
+                Some(n) => n as usize,
+                None => break,
+            };
+            if pos + ulen + 19 > bytes.len() {
+                break;
+            }
+            let url = match core::str::from_utf8(&bytes[pos..pos + ulen]) {
+                Ok(s) => s.to_owned(),
+                Err(_) => break,
+            };
+            pos += ulen;
+
+            let status = u16::from_le_bytes([bytes[pos], bytes[pos + 1]]);
+            let stored_at_secs = u64::from_le_bytes(bytes[pos + 2..pos + 10].try_into().unwrap());
+            let max_age_val = u64::from_le_bytes(bytes[pos + 10..pos + 18].try_into().unwrap());
+            let flags = bytes[pos + 18];
+            pos += 19;
+
+            let elen = match read_u32(bytes, &mut pos) {
+                Some(n) => n as usize,
+                None => break,
+            };
+            if pos + elen > bytes.len() {
+                break;
+            }
+            let etag = if elen == 0 {
+                None
+            } else {
+                core::str::from_utf8(&bytes[pos..pos + elen])
+                    .ok()
+                    .map(|s| s.to_owned())
+            };
+            pos += elen;
+
+            let blen = match read_u32(bytes, &mut pos) {
+                Some(n) => n as usize,
+                None => break,
+            };
+            if pos + blen > bytes.len() {
+                break;
+            }
+            let body = bytes[pos..pos + blen].to_vec();
+            pos += blen;
+
+            cache.entries.insert(
+                (site, url),
+                CachedResponse {
+                    status,
+                    body,
+                    etag,
+                    directives: CacheDirectives {
+                        max_age: if (flags & 1) != 0 {
+                            Some(max_age_val)
+                        } else {
+                            None
+                        },
+                        no_store: false,
+                        no_cache: (flags & 2) != 0,
+                        immutable: (flags & 4) != 0,
+                        must_revalidate: (flags & 8) != 0,
+                        private: false,
+                    },
+                    stored_at_secs,
+                },
+            );
+        }
+        cache
+    }
+
+    #[cfg(feature = "std")]
+    pub fn save_to_file(&self, path: &std::path::Path) -> std::io::Result<()> {
+        if let Some(parent) = path.parent() {
+            std::fs::create_dir_all(parent)?;
+        }
+        let tmp = path.with_extension("cache.tmp");
+        std::fs::write(&tmp, self.to_bytes())?;
+        std::fs::rename(&tmp, path)
+    }
+
+    #[cfg(feature = "std")]
+    pub fn load_from_file(path: &std::path::Path, max_entries: usize) -> Self {
+        match std::fs::read(path) {
+            Ok(bytes) => Self::from_bytes(&bytes, max_entries),
+            Err(_) => Self::new(max_entries),
+        }
+    }
 }
