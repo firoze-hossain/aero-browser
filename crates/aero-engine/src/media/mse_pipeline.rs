@@ -40,6 +40,10 @@ pub struct MseMediaPipeline {
     audio_sink: Option<DirectAudioSink>,
     pub buffered_video_frames: Vec<(u64, DecodedVideoFrame)>,
     pub buffered_audio_pcm_s16le: Vec<(u64, Vec<u8>)>,
+    pub master_clock: super::audio::MasterAudioClock,
+    pub hw_decoder: super::video_codecs::HardwareVideoDecoder,
+    pub dropped_frames: u64,
+    pub presented_frames: u64,
     pub last_error: Option<String>,
 }
 
@@ -440,7 +444,19 @@ impl MseMediaPipeline {
             audio_sink,
             buffered_video_frames: Vec::new(),
             buffered_audio_pcm_s16le: Vec::new(),
+            master_clock: super::audio::MasterAudioClock::default(),
+            hw_decoder: super::video_codecs::HardwareVideoDecoder::probe(),
+            dropped_frames: 0,
+            presented_frames: 0,
             last_error: None,
+        }
+    }
+
+    /// Enforces a bounded MSE frame buffer quota by evicting oldest frames when exceeding `max_frames`.
+    pub fn evict_if_over_quota(&mut self, max_frames: usize) {
+        if self.buffered_video_frames.len() > max_frames {
+            let excess = self.buffered_video_frames.len() - max_frames;
+            self.buffered_video_frames.drain(0..excess);
         }
     }
 

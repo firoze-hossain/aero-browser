@@ -18,6 +18,9 @@ pub trait GfxCompositor {
     fn resize(&mut self, width: u32, height: u32);
     fn viewport_size(&self) -> (u32, u32);
     fn composite_to_xrgb(&mut self, scene: &RetainedCompositor, out: &mut [u32]);
+    fn present_yuv420(&mut self, frame: &crate::video::Yuv420Frame, out: &mut [u32]) {
+        crate::video::yuv420_to_xrgb_cpu(frame, out);
+    }
 }
 
 /// `no_std + alloc` software CPU compositor fallback for headless & NovaOS targets.
@@ -109,6 +112,7 @@ pub struct WgpuCompositor {
     pub device: wgpu::Device,
     pub queue: wgpu::Queue,
     pub pipeline: wgpu::RenderPipeline,
+    pub yuv_pipeline: crate::video::WgpuYuvVideoPipeline,
     bgl: wgpu::BindGroupLayout,
     sampler: wgpu::Sampler,
     format: wgpu::TextureFormat,
@@ -210,10 +214,12 @@ impl WgpuCompositor {
             ..Default::default()
         });
 
+        let yuv_pipeline = crate::video::WgpuYuvVideoPipeline::new(&device);
         Some(Self {
             device,
             queue,
             pipeline,
+            yuv_pipeline,
             bgl,
             sampler,
             format,

@@ -1215,6 +1215,23 @@ impl Tab {
     }
 
     #[cfg(feature = "std")]
+    pub fn select_abr_height(
+        viewport_w: f32,
+        viewport_h: f32,
+        dpr: f32,
+        estimated_bps: u64,
+        available: &[u32],
+    ) -> u32 {
+        aero_engine::media::mse_pipeline::choose_abr_height_for_viewport(
+            viewport_w,
+            viewport_h,
+            dpr,
+            estimated_bps,
+            available,
+        )
+    }
+
+    #[cfg(feature = "std")]
     pub fn shields_v2_engine() -> &'static aero_engine::shields::CompiledFilterEngine {
         static ENGINE: std::sync::OnceLock<aero_engine::shields::CompiledFilterEngine> =
             std::sync::OnceLock::new();
