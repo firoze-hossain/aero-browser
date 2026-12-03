@@ -2718,4 +2718,113 @@ mod tests {
             let _ = render_html_to_surface(&html, &mut buf, 640, 360, 0.0);
         }
     }
+
+    #[test]
+    #[cfg(feature = "std")]
+    fn test_phase5_github_and_gmail_compose_e2e() {
+        // 1. GitHub-style logged-out SPA E2E (tab switching, fetch file preview, history.pushState, MutationObserver)
+        let gh_html = r#"<!doctype html><html><body>
+            <nav><button id="tab-issues">Issues</button></nav>
+            <main id="repo-view">README.md</main>
+            <div id="mut-count">0</div>
+            <script>
+                let muts = 0;
+                const view = document.getElementById('repo-view');
+                const mo = new MutationObserver(() => {
+                    muts++;
+                    document.getElementById('mut-count').textContent = String(muts);
+                });
+                mo.observe(view, { childList: true, characterData: true, subtree: true });
+                document.getElementById('tab-issues').addEventListener('click', async () => {
+                    history.pushState({ tab: 'issues' }, '', '/firoze-hossain/aero-browser/issues');
+                    const r = await fetch('https://api.github.local/issues');
+                    const txt = await r.text();
+                    const sp = document.createElement('span');
+                    sp.textContent = 'Issues:' + txt;
+                    view.appendChild(sp);
+                });
+            </script>
+        </body></html>"#;
+        let gh_http: crate::js::SharedHttpFn = std::sync::Arc::new(|_, url, _, _| {
+            if url.ends_with("/issues") {
+                Some((200, vec![], "[#1 Phase 5 Gate]".to_owned()))
+            } else {
+                None
+            }
+        });
+        let mut gh = crate::js::JsTabSession::new(
+            "https://github.local/firoze-hossain/aero-browser",
+            gh_html,
+            1280,
+            720,
+            gh_http,
+        );
+        assert!(gh.dispatch_event("tab-issues", "click"));
+        gh.tick(20);
+        gh.tick(20);
+        let gh_out = gh.export_html();
+        assert!(
+            gh_out.contains("Issues:[#1 Phase 5 Gate]"),
+            "expected GitHub SPA issue fetch update: {gh_out}"
+        );
+        assert!(
+            gh_out.contains("<div id=\"mut-count\">1</div>"),
+            "expected MutationObserver count=1: {gh_out}"
+        );
+
+        // 2. Gmail-style Compose E2E (open compose, fill recipient + contentEditable body, send via fetch, clear draft)
+        let gmail_html = r#"<!doctype html><html><body>
+            <button id="compose-btn">Compose</button>
+            <div id="compose-box" style="display:none">
+                <input id="to-input" value="" />
+                <div id="msg-body" contenteditable="true"></div>
+                <button id="send-btn">Send</button>
+            </div>
+            <div id="status">idle</div>
+            <script>
+                localStorage.setItem('draft', 'unsent');
+                document.getElementById('compose-btn').addEventListener('click', () => {
+                    document.getElementById('compose-box').style.display = 'block';
+                    document.getElementById('to-input').value = 'team@aero.local';
+                    document.getElementById('msg-body').textContent = 'Phase 5 E2E ready.';
+                });
+                document.getElementById('send-btn').addEventListener('click', async () => {
+                    const to = document.getElementById('to-input').value;
+                    const body = document.getElementById('msg-body').textContent;
+                    const r = await fetch('https://mail.aero.local/send', {
+                        method: 'POST',
+                        body: to + '|' + body
+                    });
+                    if (r.ok) {
+                        localStorage.removeItem('draft');
+                        document.getElementById('status').textContent = 'sent:' + to;
+                    }
+                });
+            </script>
+        </body></html>"#;
+        let mail_http: crate::js::SharedHttpFn = std::sync::Arc::new(|method, url, body, _| {
+            if method == "POST" && url.ends_with("/send") && body.unwrap_or("").contains("Phase 5")
+            {
+                Some((200, vec![], "OK".to_owned()))
+            } else {
+                None
+            }
+        });
+        let mut gmail = crate::js::JsTabSession::new(
+            "https://mail.aero.local/",
+            gmail_html,
+            1280,
+            720,
+            mail_http,
+        );
+        assert!(gmail.dispatch_event("compose-btn", "click"));
+        gmail.tick(10);
+        assert!(gmail.dispatch_event("send-btn", "click"));
+        gmail.tick(20);
+        let gmail_out = gmail.export_html();
+        assert!(
+            gmail_out.contains("sent:team@aero.local"),
+            "expected Gmail compose send completion: {gmail_out}"
+        );
+    }
 }
