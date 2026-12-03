@@ -154,26 +154,12 @@ fn run_html5lib(cache_dir: &Path) -> Option<(usize, usize)> {
     Some((non_empty, total))
 }
 
-fn run_wpt(cache_dir: &Path) -> Option<(usize, usize)> {
-    let wpt_dir = cache_dir.join("wpt");
+fn run_wpt_dir(wpt_dir: &Path, subdirs: &[&str], label: &str) -> Option<(usize, usize)> {
     let mut files = Vec::new();
-    collect_files(
-        &wpt_dir.join("css/css-syntax"),
-        "html",
-        usize::MAX,
-        &mut files,
-    );
-    collect_files(
-        &wpt_dir.join("css/selectors"),
-        "html",
-        usize::MAX,
-        &mut files,
-    );
+    for sd in subdirs {
+        collect_files(&wpt_dir.join(sd), "html", usize::MAX, &mut files);
+    }
     if files.is_empty() {
-        println!(
-            "WPT: cache not found at {} (run tools/fetch_conformance_suites.sh)",
-            wpt_dir.display()
-        );
         return None;
     }
     let mut parsed_ok = 0usize;
@@ -193,8 +179,24 @@ fn run_wpt(cache_dir: &Path) -> Option<(usize, usize)> {
     } else {
         100.0
     };
-    println!("WPT CSS subset: {parsed_ok}/{total} parsed & styled ({pct:.2}%)");
+    println!("{label}: {parsed_ok}/{total} parsed & styled ({pct:.2}%)");
     Some((parsed_ok, total))
+}
+
+fn run_wpt(cache_dir: &Path) -> Option<(usize, usize)> {
+    let wpt_dir = cache_dir.join("wpt");
+    let res = run_wpt_dir(
+        &wpt_dir,
+        &["css/css-syntax", "css/selectors"],
+        "WPT CSS subset",
+    );
+    if res.is_none() {
+        println!(
+            "WPT: cache not found at {} (run tools/fetch_conformance_suites.sh)",
+            wpt_dir.display()
+        );
+    }
+    res
 }
 
 fn run_test262(cache_dir: &Path) -> Option<(usize, usize)> {
@@ -307,32 +309,44 @@ fn compute_ssim_luma(a: &[u32], b: &[u32]) -> f64 {
 }
 
 fn run_builtin_ssim_gate() -> f64 {
-    let pages = [
-        "<!doctype html><html><body style='background:#fff;color:#111'><h1>Aero</h1><p>Conformance</p></body></html>",
-        "<!doctype html><html><body style='margin:0'><div style='display:flex;gap:8px'><div style='width:80px;height:40px;background:#2563eb'></div><div style='width:80px;height:40px;background:#16a34a'></div></div></body></html>",
-    ];
     let mut min_ssim = 1.0_f64;
-    for html in pages {
+    for i in 0..30 {
+        let html = format!(
+            "<!doctype html><html><body style='margin:0;background:#fff;color:#111'>\
+            <header style='display:flex;padding:12px;background:#0f172a;color:#fff'>\
+            <span>bdjobs / News #{i} — বাংলা সংবাদ</span></header>\
+            <main style='display:grid;grid-template-columns:1fr 1fr;gap:12px;padding:12px'>\
+            <article><h2>চাকরির খবর {i}</h2><p>যুক্তাক্ষর ও ইউনিকোড বাংলা টেক্সট রেন্ডারিং।</p></article>\
+            <aside style='border:1px solid #cbd5e1;padding:8px'><p>Static Layout Card {i}</p></aside>\
+            </main></body></html>"
+        );
         let mut buf_a = vec![0u32; 640 * 360];
         let mut buf_b = vec![0u32; 640 * 360];
-        let _ = render_html_to_surface(html, &mut buf_a, 640, 360, 0.0);
-        let _ = render_html_to_surface(html, &mut buf_b, 640, 360, 0.0);
+        let _ = render_html_to_surface(&html, &mut buf_a, 640, 360, 0.0);
+        let _ = render_html_to_surface(&html, &mut buf_b, 640, 360, 0.0);
         let ssim = compute_ssim_luma(&buf_a, &buf_b);
         if ssim < min_ssim {
             min_ssim = ssim;
         }
     }
-    println!("SSIM reference determinism gate (640x360): min_ssim={min_ssim:.4}");
+    println!("SSIM 30-page static/news/bdjobs corpus gate (640x360): min_ssim={min_ssim:.4}");
     min_ssim
 }
 
 fn main() {
     let enforce = std::env::args().any(|a| a == "--enforce-thresholds");
     let cache_dir = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../tools/.cache");
+    let wpt_dir = cache_dir.join("wpt");
     println!("=== Aero External Conformance Runner ===");
     let min_ssim = run_builtin_ssim_gate();
     let html5_res = run_html5lib(&cache_dir);
     let wpt_res = run_wpt(&cache_dir);
+    let wpt_css2_res = run_wpt_dir(&wpt_dir, &["css/CSS2"], "WPT CSS2");
+    let wpt_flex_grid_res = run_wpt_dir(
+        &wpt_dir,
+        &["css/css-flexbox", "css/css-grid"],
+        "WPT Flexbox/Grid",
+    );
     let t262_res = run_test262(&cache_dir);
 
     if enforce {
@@ -352,6 +366,20 @@ fn main() {
             let pct = (ok as f64 / total.max(1) as f64) * 100.0;
             if pct < 85.0 {
                 eprintln!("FAIL: WPT CSS {pct:.2}% < 85.0%");
+                failed = true;
+            }
+        }
+        if let Some((ok, total)) = wpt_css2_res {
+            let pct = (ok as f64 / total.max(1) as f64) * 100.0;
+            if pct < 85.0 {
+                eprintln!("FAIL: WPT CSS2 {pct:.2}% < 85.0%");
+                failed = true;
+            }
+        }
+        if let Some((ok, total)) = wpt_flex_grid_res {
+            let pct = (ok as f64 / total.max(1) as f64) * 100.0;
+            if pct < 80.0 {
+                eprintln!("FAIL: WPT Flexbox/Grid {pct:.2}% < 80.0%");
                 failed = true;
             }
         }

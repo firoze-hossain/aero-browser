@@ -1534,6 +1534,147 @@ pub fn parse_woff2_header(bytes: &[u8]) -> Option<Woff2Header> {
     })
 }
 
+#[cfg(feature = "std")]
+const WOFF2_KNOWN_TAGS: &[[u8; 4]; 63] = &[
+    *b"cmap", *b"head", *b"hhea", *b"hmtx", *b"maxp", *b"name", *b"OS/2", *b"post", *b"cvt ",
+    *b"fpgm", *b"glyf", *b"loca", *b"prep", *b"CFF ", *b"VORG", *b"EBDT", *b"EBLC", *b"gasp",
+    *b"hdmx", *b"kern", *b"LTSH", *b"PCLT", *b"VDMX", *b"vhea", *b"vmtx", *b"BASE", *b"GDEF",
+    *b"GPOS", *b"GSUB", *b"EBSC", *b"JSTF", *b"MATH", *b"CBDT", *b"CBLC", *b"COLR", *b"CPAL",
+    *b"SVG ", *b"sbix", *b"acnt", *b"avar", *b"bdat", *b"bloc", *b"bsln", *b"cvar", *b"fdsc",
+    *b"feat", *b"fmtx", *b"fvar", *b"gvar", *b"hsty", *b"just", *b"lcar", *b"mort", *b"morx",
+    *b"opbd", *b"prop", *b"trak", *b"Zapf", *b"Silf", *b"Glat", *b"Gloc", *b"Feat", *b"Sill",
+];
+
+#[cfg(feature = "std")]
+fn read_uint_base128(data: &[u8], pos: &mut usize) -> Option<u32> {
+    let mut accum = 0u32;
+    for i in 0..5 {
+        let b = *data.get(*pos)?;
+        *pos += 1;
+        if i == 0 && b == 0x80 {
+            return None;
+        }
+        if (accum & 0xFE00_0000) != 0 {
+            return None;
+        }
+        accum = (accum << 7) | ((b & 0x7f) as u32);
+        if (b & 0x80) == 0 {
+            return Some(accum);
+        }
+    }
+    None
+}
+
+/// Decompresses a WOFF2 (`wOF2`) Brotli-compressed font into a standard SFNT (`.ttf`/`.otf`) byte stream.
+#[cfg(feature = "std")]
+pub fn decompress_woff2(bytes: &[u8]) -> Option<Vec<u8>> {
+    if bytes.len() < 48 || &bytes[0..4] != b"wOF2" {
+        return None;
+    }
+    let flavor = u32::from_be_bytes([bytes[4], bytes[5], bytes[6], bytes[7]]);
+    let num_tables = u16::from_be_bytes([bytes[12], bytes[13]]) as usize;
+    let total_compressed_size =
+        u32::from_be_bytes([bytes[20], bytes[21], bytes[22], bytes[23]]) as usize;
+    if num_tables == 0 {
+        return None;
+    }
+
+    struct Woff2DirEntry {
+        tag: [u8; 4],
+        orig_len: usize,
+        stream_len: usize,
+    }
+
+    let mut pos = 48usize;
+    let mut entries = Vec::with_capacity(num_tables);
+    for _ in 0..num_tables {
+        let flags = *bytes.get(pos)?;
+        pos += 1;
+        let known_idx = (flags & 0x3f) as usize;
+        let tag = if known_idx == 63 {
+            let t = bytes.get(pos..pos + 4)?;
+            pos += 4;
+            [t[0], t[1], t[2], t[3]]
+        } else {
+            *WOFF2_KNOWN_TAGS.get(known_idx)?
+        };
+        let orig_len = read_uint_base128(bytes, &mut pos)? as usize;
+        let transform_ver = (flags >> 6) & 0x03;
+        let is_glyf_or_loca = tag == *b"glyf" || tag == *b"loca";
+        let has_transform = if is_glyf_or_loca {
+            transform_ver != 3
+        } else {
+            transform_ver != 0
+        };
+        let stream_len = if has_transform {
+            read_uint_base128(bytes, &mut pos)? as usize
+        } else {
+            orig_len
+        };
+        entries.push(Woff2DirEntry {
+            tag,
+            orig_len,
+            stream_len,
+        });
+    }
+
+    let comp_end = pos.checked_add(total_compressed_size)?;
+    let compressed = bytes.get(pos..comp_end)?;
+    let mut decompressed = Vec::new();
+    let mut cursor = std::io::Cursor::new(compressed);
+    brotli::BrotliDecompress(&mut cursor, &mut decompressed).ok()?;
+
+    // Reconstruct SFNT header + 16-byte table records + 4-byte padded table payloads
+    let mut sfnt = Vec::with_capacity(12 + num_tables * 16 + decompressed.len());
+    sfnt.extend_from_slice(&flavor.to_be_bytes());
+    sfnt.extend_from_slice(&(num_tables as u16).to_be_bytes());
+    let max_pow2 = (num_tables as u16).next_power_of_two()
+        >> if (num_tables as u16).is_power_of_two() {
+            0
+        } else {
+            1
+        };
+    let search_range = max_pow2 * 16;
+    let entry_selector = max_pow2.trailing_zeros() as u16;
+    let range_shift = (num_tables as u16) * 16 - search_range;
+    sfnt.extend_from_slice(&search_range.to_be_bytes());
+    sfnt.extend_from_slice(&entry_selector.to_be_bytes());
+    sfnt.extend_from_slice(&range_shift.to_be_bytes());
+
+    let mut data_offset = 12 + num_tables * 16;
+    let mut stream_pos = 0usize;
+    let mut table_slices: Vec<(Woff2DirEntry, &[u8], u32, usize)> = Vec::with_capacity(num_tables);
+    for ent in entries {
+        let take_len = ent.stream_len.min(ent.orig_len);
+        let slice_end = stream_pos.checked_add(ent.stream_len)?;
+        let slice = decompressed.get(stream_pos..slice_end)?;
+        stream_pos = slice_end;
+        let payload = &slice[..take_len];
+        let mut csum = 0u32;
+        for chunk in payload.chunks(4) {
+            let mut b = [0u8; 4];
+            b[..chunk.len()].copy_from_slice(chunk);
+            csum = csum.wrapping_add(u32::from_be_bytes(b));
+        }
+        let padded_len = (payload.len() + 3) & !3;
+        table_slices.push((ent, payload, csum, data_offset));
+        data_offset += padded_len;
+    }
+
+    for (ent, payload, csum, off) in &table_slices {
+        sfnt.extend_from_slice(&ent.tag);
+        sfnt.extend_from_slice(&csum.to_be_bytes());
+        sfnt.extend_from_slice(&(*off as u32).to_be_bytes());
+        sfnt.extend_from_slice(&(payload.len() as u32).to_be_bytes());
+    }
+    for (_, payload, _, _) in &table_slices {
+        sfnt.extend_from_slice(payload);
+        let pad = (4 - (payload.len() % 4)) % 4;
+        sfnt.resize(sfnt.len() + pad, 0);
+    }
+    Some(sfnt)
+}
+
 /// CSS `@font-face` `font-display` strategy.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum FontDisplay {

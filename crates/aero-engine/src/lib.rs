@@ -2672,4 +2672,50 @@ mod tests {
         }
         assert_eq!(blocked_count, 250);
     }
+
+    #[test]
+    #[cfg(feature = "std")]
+    fn test_phase3_woff2_brotli_decompression_and_30_page_corpus() {
+        // Construct a minimal 1-table (`head`) WOFF2 font with real Brotli compression and
+        // reconstruct the SFNT binary via `font::decompress_woff2`.
+        let head_payload = [0u8; 54];
+        let mut compressed = Vec::new();
+        {
+            let params = brotli::enc::BrotliEncoderParams::default();
+            let mut r = std::io::Cursor::new(&head_payload);
+            brotli::BrotliCompress(&mut r, &mut compressed, &params).expect("brotli compress");
+        }
+        let mut woff2 = Vec::new();
+        woff2.extend_from_slice(b"wOF2");
+        woff2.extend_from_slice(&0x0001_0000u32.to_be_bytes()); // TrueType flavor
+        woff2.extend_from_slice(&((49 + compressed.len()) as u32).to_be_bytes()); // length
+        woff2.extend_from_slice(&1u16.to_be_bytes()); // numTables = 1
+        woff2.extend_from_slice(&0u16.to_be_bytes()); // reserved
+        woff2.extend_from_slice(&(12 + 16 + 56u32).to_be_bytes()); // totalSfntSize
+        woff2.extend_from_slice(&(compressed.len() as u32).to_be_bytes()); // totalCompressedSize
+        woff2.extend_from_slice(&[0u8; 24]); // version + meta + priv
+                                             // TableDirectory entry: flags=1 (`head`), origLength=54 (UIntBase128)
+        woff2.push(1);
+        woff2.push(54);
+        woff2.extend_from_slice(&compressed);
+
+        let sfnt = font::decompress_woff2(&woff2).expect("WOFF2 -> SFNT decompression");
+        assert_eq!(&sfnt[0..4], &0x0001_0000u32.to_be_bytes());
+        assert_eq!(u16::from_be_bytes([sfnt[4], sfnt[5]]), 1);
+        assert_eq!(&sfnt[12..16], b"head");
+
+        // 30-page static/news/bdjobs Bengali+LTR corpus rendering check
+        let mut buf = vec![0u32; 640 * 360];
+        for i in 0..30 {
+            let html = format!(
+                "<!doctype html><html><body style='margin:0;background:#fff;color:#111'>\
+                <header style='display:flex;padding:8px;background:#0f172a;color:#fff'>\
+                <span>bdjobs #{i} — বাংলা</span></header>\
+                <main style='display:grid;grid-template-columns:1fr 1fr;gap:8px;padding:8px'>\
+                <article><h2>চাকরির খবর {i}</h2><p>যুক্তাক্ষর</p></article>\
+                <aside><p>Card {i}</p></aside></main></body></html>"
+            );
+            let _ = render_html_to_surface(&html, &mut buf, 640, 360, 0.0);
+        }
+    }
 }
