@@ -51,6 +51,7 @@ pub struct ExtensionManifest {
     pub host_permissions: Vec<String>,
     pub content_scripts: Vec<ContentScriptRule>,
     pub background_script: Option<String>,
+    pub dnr_rule_resources: Vec<String>,
 }
 
 impl ExtensionManifest {
@@ -121,6 +122,24 @@ impl ExtensionManifest {
                     .map(ToOwned::to_owned)
             });
 
+        let mut dnr_rule_resources = Vec::new();
+        if let Some(res_arr) = obj
+            .get("declarative_net_request")
+            .and_then(|v| v.as_object())
+            .and_then(|d| d.get("rule_resources"))
+            .and_then(|v| v.as_array())
+        {
+            for item in res_arr {
+                if let Some(path) = item
+                    .as_object()
+                    .and_then(|r| r.get("path"))
+                    .and_then(|p| p.as_str())
+                {
+                    dnr_rule_resources.push(path.to_owned());
+                }
+            }
+        }
+
         Some(ExtensionManifest {
             id: id.to_owned(),
             manifest_version,
@@ -131,6 +150,7 @@ impl ExtensionManifest {
             host_permissions,
             content_scripts,
             background_script,
+            dnr_rule_resources,
         })
     }
 }
@@ -303,6 +323,9 @@ impl InstalledExtension {
     }
 
     pub fn add_file(&mut self, path: &str, content: &str) {
+        if self.manifest.dnr_rule_resources.iter().any(|p| p == path) {
+            self.load_dnr_ruleset(content);
+        }
         self.files.insert(path.to_owned(), content.to_owned());
     }
 

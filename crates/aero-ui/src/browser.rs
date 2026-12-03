@@ -1858,13 +1858,24 @@ impl AeroBrowser {
             return;
         }
         let action = self.shields.evaluate_url(url, &domain);
-        let target_url = match action {
+        let mut target_url = match action {
             aero_engine::shields::UrlAction::Allow(u) => u,
             aero_engine::shields::UrlAction::UpgradeHttps(u) => u,
             aero_engine::shields::UrlAction::Block { reason } => {
                 format!("about:shields?blocked={}", reason)
             }
         };
+        match self.extension_mgr.evaluate_request(&target_url) {
+            aero_engine::extensions::ExtensionNetAction::Allow => {}
+            aero_engine::extensions::ExtensionNetAction::Block { extension_id } => {
+                target_url = format!("about:shields?blocked=Extension:{extension_id}");
+            }
+            aero_engine::extensions::ExtensionNetAction::Redirect { to_url } => {
+                if !to_url.is_empty() {
+                    target_url = to_url;
+                }
+            }
+        }
 
         let active_id = self.tab_mgr.active_tab().id;
         let (renderer_id, _site_key) = self
@@ -1924,6 +1935,11 @@ impl AeroBrowser {
         #[cfg(not(feature = "std"))]
         self.tab_mgr
             .navigate_active(&target_url, &self.shields.stats);
+        if crate::pdf::is_pdf_bytes(self.tab_mgr.active_tab().html_source.as_bytes()) {
+            let raw_pdf = self.tab_mgr.active_tab().html_source.as_bytes().to_vec();
+            let title_hint = self.tab_mgr.active_tab().title.clone();
+            self.open_pdf_bytes(&title_hint, &raw_pdf);
+        }
         let new_title = self.tab_mgr.active_tab().title.clone();
         self.omnibox_text = self.tab_mgr.active_tab().url.clone();
         if !target_url.starts_with("about:") {
@@ -2252,6 +2268,25 @@ impl AeroBrowser {
         self.omnibox_text = self.tab_mgr.active_tab().url.clone();
         self.refresh_current_page();
         true
+    }
+
+    #[cfg(feature = "std")]
+    pub fn save_session_wal(&self) {
+        if let Some(home) = std::env::var_os("HOME") {
+            let path = std::path::PathBuf::from(home).join(".aero_session.json");
+            let _ = std::fs::write(path, self.export_session_json());
+        }
+    }
+
+    #[cfg(feature = "std")]
+    pub fn load_session_wal(&mut self) -> bool {
+        if let Some(home) = std::env::var_os("HOME") {
+            let path = std::path::PathBuf::from(home).join(".aero_session.json");
+            if let Ok(json) = std::fs::read_to_string(path) {
+                return self.restore_session_json(&json);
+            }
+        }
+        false
     }
 
     pub fn open_pdf_bytes(&mut self, title: &str, data: &[u8]) {

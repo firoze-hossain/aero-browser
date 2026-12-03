@@ -227,7 +227,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     if let Ok(exe) = std::env::current_exe() {
         browser.enable_multiprocess_spawning(exe);
     }
-    let _cdp_server = remote_debugging_port.and_then(|port| {
+    let cdp_server = remote_debugging_port.and_then(|port| {
         let addr = format!("127.0.0.1:{port}");
         match aero_ui::cdp::CdpServer::bind(&addr) {
             Ok(srv) => {
@@ -320,6 +320,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         modifiers: ModifiersState::empty(),
         last_anim_tick: Instant::now(),
         last_tabstrip_click: None,
+        cdp_server,
     };
     event_loop.run_app(&mut app)?;
     Ok(())
@@ -351,6 +352,7 @@ struct AeroDesktopApp {
     modifiers: ModifiersState,
     last_anim_tick: Instant,
     last_tabstrip_click: Option<Instant>,
+    cdp_server: Option<aero_ui::cdp::CdpServer>,
 }
 
 impl ApplicationHandler for AeroDesktopApp {
@@ -727,6 +729,17 @@ impl ApplicationHandler for AeroDesktopApp {
     }
 
     fn about_to_wait(&mut self, event_loop: &ActiveEventLoop) {
+        if let Some(ref srv) = self.cdp_server {
+            let mut handled = false;
+            while matches!(srv.accept_and_handle_once(&mut self.browser), Ok(true)) {
+                handled = true;
+            }
+            if handled {
+                if let Some(ref win) = self.window {
+                    win.request_redraw();
+                }
+            }
+        }
         if self.browser.is_animating() {
             let now = Instant::now();
             if now.duration_since(self.last_anim_tick) >= Duration::from_millis(33) {
