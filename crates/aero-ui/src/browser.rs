@@ -279,6 +279,48 @@ impl AeroBrowser {
             .join("cookies.tsv")
     }
 
+    #[cfg(feature = "std")]
+    fn history_wal_path() -> std::path::PathBuf {
+        Self::cookies_path().with_file_name("history.wal")
+    }
+
+    #[cfg(feature = "std")]
+    fn load_history_wal() -> Vec<(String, String)> {
+        let path = Self::history_wal_path();
+        if let Ok(wal) = aero_engine::net::WalLog::open_or_recover_file(&path) {
+            if let Some(bytes) = wal.get("history_tsv") {
+                if let Ok(txt) = core::str::from_utf8(bytes) {
+                    return txt
+                        .lines()
+                        .filter_map(|line| line.split_once('\t'))
+                        .map(|(t, u)| (t.to_owned(), u.to_owned()))
+                        .collect();
+                }
+            }
+        }
+        Vec::new()
+    }
+
+    fn save_history_wal(&self) {
+        #[cfg(feature = "std")]
+        {
+            let path = Self::history_wal_path();
+            if let Ok(mut wal) = aero_engine::net::WalLog::open_or_recover_file(&path) {
+                let mut tsv = String::new();
+                for (t, u) in &self.history_entries {
+                    let clean_t = t.replace(['\t', '\n', '\r'], " ");
+                    let clean_u = u.replace(['\t', '\n', '\r'], "");
+                    tsv.push_str(&clean_t);
+                    tsv.push('\t');
+                    tsv.push_str(&clean_u);
+                    tsv.push('\n');
+                }
+                wal.put("history_tsv", tsv.as_bytes());
+                let _ = wal.flush_to_file(&path);
+            }
+        }
+    }
+
     /// Syncs `self.cookie_jar` from the thread-safe `shared_jar`.
     pub fn sync_cookie_jar(&mut self) {
         #[cfg(feature = "std")]
@@ -321,6 +363,11 @@ impl AeroBrowser {
         #[cfg(feature = "std")]
         let shared_jar = std::sync::Arc::new(std::sync::Mutex::new(cookie_jar.clone()));
 
+        #[cfg(feature = "std")]
+        let history_entries = Self::load_history_wal();
+        #[cfg(not(feature = "std"))]
+        let history_entries = Vec::new();
+
         AeroBrowser {
             tab_mgr,
             bookmarks,
@@ -344,7 +391,7 @@ impl AeroBrowser {
             bookmark_context_menu: None,
             bookmark_clipboard: None,
             show_all_bookmarks_btn: true,
-            history_entries: Vec::new(),
+            history_entries,
             saved_passwords: vec![
                 (
                     "github.com".to_owned(),
@@ -1692,6 +1739,7 @@ impl AeroBrowser {
                     self.history_entries.remove(idx);
                 }
             }
+            self.save_history_wal();
             self.tab_mgr.active_tab_mut().url = "about:history".to_owned();
             self.omnibox_text = "about:history".to_owned();
             self.refresh_current_page();
@@ -1748,6 +1796,7 @@ impl AeroBrowser {
         }
         if url == "about:clear-data?confirm=1" {
             self.history_entries.clear();
+            self.save_history_wal();
             self.yt_search_history.clear();
             self.saved_files.clear();
             self.logout_clear_cookies();
@@ -1813,6 +1862,7 @@ impl AeroBrowser {
                 self.history_entries
                     .insert(0, (new_title, target_url.clone()));
                 self.history_entries.truncate(50);
+                self.save_history_wal();
             }
         }
         self.cached_dom = None;

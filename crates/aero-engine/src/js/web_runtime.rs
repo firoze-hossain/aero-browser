@@ -2373,6 +2373,43 @@ fn install_browser_globals(
         context,
     );
 
+    let compute_ref_fn = NativeFunction::from_fn_ptr(|_, args, ctx| {
+        let policy = args
+            .first()
+            .and_then(|v| v.to_string(ctx).ok())
+            .map(|s| s.to_std_string_escaped())
+            .unwrap_or_default();
+        let src_s = args
+            .get(1)
+            .and_then(|v| v.to_string(ctx).ok())
+            .map(|s| s.to_std_string_escaped())
+            .unwrap_or_default();
+        let dst_s = args
+            .get(2)
+            .and_then(|v| v.to_string(ctx).ok())
+            .map(|s| s.to_std_string_escaped())
+            .unwrap_or_default();
+        if let (Some(src), Some(dst)) = (
+            crate::net::Url::parse(&src_s),
+            crate::net::Url::parse(&dst_s),
+        ) {
+            if let Some(r) = crate::security::compute_referrer(
+                crate::security::ReferrerPolicy::parse(&policy),
+                &src,
+                &dst,
+            ) {
+                return Ok(JsValue::from(js_string!(r.as_str())));
+            }
+        }
+        Ok(JsValue::from(js_string!("")))
+    });
+    let _ = global.set(
+        js_string!("__aeroComputeReferrer"),
+        compute_ref_fn.to_js_function(context.realm()),
+        false,
+        context,
+    );
+
     // Native Canvas PNG encoder backed by `image` crate for canvas.toDataURL()
     let canvas_png_fn = NativeFunction::from_fn_ptr(|_, args, ctx| {
         let w = args
@@ -3122,7 +3159,12 @@ fn install_browser_globals(
             }};
             g.fetch = function(input, init = {{}}) {{
                 const req = input instanceof Request ? input : new Request(input, init);
-                const hdrLines = Array.from(req.headers.entries()).map(([k, v]) => k + ': ' + v).join('\n');
+                const hdrs = Array.from(req.headers.entries()).map(([k, v]) => k + ': ' + v);
+                if (init && init.referrerPolicy && typeof g.__aeroComputeReferrer === 'function') {{
+                    const ref = g.__aeroComputeReferrer(String(init.referrerPolicy), __locUrl.href, req.url);
+                    if (ref) hdrs.push('Referer: ' + ref);
+                }}
+                const hdrLines = hdrs.join('\n');
                 const integrity = (init && init.integrity) ? String(init.integrity) : '';
                 return new Promise((resolve, reject) => {{
                     g.__aeroFetchStart(req.url, req.method, req.body == null ? null : String(req.body), hdrLines, (resp) => {{
