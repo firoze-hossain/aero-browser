@@ -250,6 +250,10 @@ pub struct AeroBrowser {
     pub site_isolation: aero_ipc::SiteIsolationManager,
     pub oopif_router: aero_ipc::OopifRouter,
     pub renderer_watchdog: aero_ipc::RendererWatchdog,
+    #[cfg(feature = "std")]
+    pub supervisor: aero_ipc::supervisor::ProcessSupervisor,
+    #[cfg(feature = "std")]
+    pub subprocess_exe: Option<std::path::PathBuf>,
 }
 
 impl Default for AeroBrowser {
@@ -496,6 +500,10 @@ impl AeroBrowser {
             site_isolation: aero_ipc::SiteIsolationManager::new(),
             oopif_router: aero_ipc::OopifRouter::new(),
             renderer_watchdog: aero_ipc::RendererWatchdog::new(5000),
+            #[cfg(feature = "std")]
+            supervisor: aero_ipc::supervisor::ProcessSupervisor::new(5000),
+            #[cfg(feature = "std")]
+            subprocess_exe: None,
         }
     }
 
@@ -1137,9 +1145,13 @@ impl AeroBrowser {
 
     /// Advances JS event loops, CSS/script timers, background decoded images, and active media frames.
     pub fn tick_animation(&mut self) -> bool {
+        #[cfg(feature = "std")]
+        let crash_dirty = self.poll_subprocesses();
+        #[cfg(not(feature = "std"))]
+        let crash_dirty = false;
         let vortex_dirty = self.vortex.poll();
         let active_id = self.tab_mgr.active_tab().id;
-        let mut changed = vortex_dirty;
+        let mut changed = vortex_dirty || crash_dirty;
         if !self.retained_compositor.animations.is_empty() {
             self.retained_compositor.tick_animations(16.0);
             changed = true;
@@ -1779,6 +1791,22 @@ impl AeroBrowser {
             .site_isolation
             .assign_tab(active_id as u64, &target_url);
         self.renderer_watchdog.record_heartbeat(renderer_id, 0);
+        #[cfg(feature = "std")]
+        if let Some(ref exe) = self.subprocess_exe {
+            if let Ok((rid, _pid)) =
+                self.supervisor
+                    .ensure_renderer_for_site(exe, active_id as u64, &target_url)
+            {
+                let _ = self.supervisor.send_to_child(
+                    rid,
+                    &aero_ipc::IpcMessage::Navigate {
+                        tab_id: active_id as u64,
+                        url: target_url.clone(),
+                    },
+                );
+                let _ = self.supervisor.recv_from_child(rid);
+            }
+        }
         let is_priv = self.tab_mgr.active_tab().is_private || self.tab_mgr.active_tab().is_tor;
         let geo = self.layout_geometry(self.viewport_w, self.viewport_h);
         let vp_w = geo.vp_w.max(320);
@@ -1841,7 +1869,96 @@ impl AeroBrowser {
         if VortexOverlayState::should_show_on_url(&target_url) {
             self.vortex.request_preview(&target_url);
         }
+        self.sync_oopifs_for_active_tab();
         self.refresh_current_page();
+    }
+
+    /// Enables real OS subprocess spawning (Renderer, Network, GPU, Utility) using `exe`.
+    #[cfg(feature = "std")]
+    pub fn enable_multiprocess_spawning(&mut self, exe: std::path::PathBuf) {
+        let _ =
+            self.supervisor
+                .ensure_service_process(&exe, aero_ipc::ProcessRole::Network, 10_001);
+        let _ = self
+            .supervisor
+            .ensure_service_process(&exe, aero_ipc::ProcessRole::Gpu, 10_002);
+        let _ = self.supervisor.ensure_service_process(
+            &exe,
+            aero_ipc::ProcessRole::Utility {
+                kind: "decoder".to_owned(),
+            },
+            10_003,
+        );
+        self.subprocess_exe = Some(exe);
+    }
+
+    /// Polls isolated child processes for crashes (`SIGKILL`/exit) and updates affected tabs
+    /// to the graceful "Tab Crashed" recovery page without affecting other tabs or browser UI.
+    #[cfg(feature = "std")]
+    pub fn poll_subprocesses(&mut self) -> bool {
+        let crashes = self.supervisor.poll_crashes();
+        if crashes.is_empty() {
+            return false;
+        }
+        let mut updated = false;
+        for (rid, affected_tabs, _default_html) in crashes {
+            self.site_isolation.mark_renderer_crashed(rid);
+            self.renderer_watchdog.remove_renderer(rid);
+            for tid in affected_tabs {
+                for tab in &mut self.tab_mgr.tabs {
+                    if tab.id as u64 == tid {
+                        let orig_url = tab.url.clone();
+                        let orig_title = tab.title.clone();
+                        tab.title = "Tab Crashed".to_owned();
+                        tab.url = "about:crashed".to_owned();
+                        tab.html_source = aero_ipc::tab_crashed_html(
+                            &orig_title,
+                            &orig_url,
+                            "Renderer process terminated unexpectedly",
+                        );
+                        updated = true;
+                    }
+                }
+            }
+        }
+        if updated {
+            self.cached_dom = None;
+            self.cached_vp_pixels = None;
+            self.cached_display_list = None;
+            self.cached_dl_meta = None;
+        }
+        updated
+    }
+
+    /// Routes cross-site `<iframe>` elements in the active tab to out-of-process renderers (OOPIF).
+    pub fn sync_oopifs_for_active_tab(&mut self) {
+        let tab = self.tab_mgr.active_tab();
+        let tab_id = tab.id as u64;
+        let top_url = tab.url.clone();
+        let html = tab.html_source.clone();
+        let mut search_from = 0usize;
+        while let Some(rel) = html[search_from..].find("<iframe") {
+            let tag_start = search_from + rel;
+            let Some(tag_end_rel) = html[tag_start..].find('>') else {
+                break;
+            };
+            let tag = &html[tag_start..tag_start + tag_end_rel + 1];
+            if let Some(src_pos) = tag.find("src=\"") {
+                let rest = &tag[src_pos + 5..];
+                if let Some(end_q) = rest.find('"') {
+                    let iframe_url = &rest[..end_q];
+                    if !iframe_url.is_empty() {
+                        self.oopif_router.route_iframe(
+                            &mut self.site_isolation,
+                            tab_id,
+                            &top_url,
+                            iframe_url,
+                        );
+                    }
+                }
+            }
+            search_from = tag_start + tag_end_rel + 1;
+        }
     }
 
     /// Navigates back in history for the active tab.

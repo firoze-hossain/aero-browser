@@ -171,6 +171,42 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                         &aero_ipc::IpcMessage::Pong(seq),
                     );
                 }
+                aero_ipc::IpcMessage::Navigate { tab_id, url } => {
+                    let _ = aero_ipc::supervisor::write_ipc_frame(
+                        &mut writer,
+                        &aero_ipc::IpcMessage::NavigationReady {
+                            tab_id,
+                            title: format!("Renderer: {url}"),
+                            html_len: url.len() as u32,
+                        },
+                    );
+                }
+                aero_ipc::IpcMessage::RenderFrame {
+                    tab_id,
+                    width,
+                    height,
+                    frame_seq,
+                } => {
+                    let _ = aero_ipc::supervisor::write_ipc_frame(
+                        &mut writer,
+                        &aero_ipc::IpcMessage::RenderFrame {
+                            tab_id,
+                            width,
+                            height,
+                            frame_seq,
+                        },
+                    );
+                }
+                aero_ipc::IpcMessage::NetworkFetch { req_id, .. } => {
+                    let _ = aero_ipc::supervisor::write_ipc_frame(
+                        &mut writer,
+                        &aero_ipc::IpcMessage::NetworkResponse {
+                            req_id,
+                            status: 200,
+                            body: Vec::new(),
+                        },
+                    );
+                }
                 aero_ipc::IpcMessage::Shutdown => break,
                 _ => {}
             }
@@ -181,6 +217,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     print_banner();
 
     let mut browser = AeroBrowser::new();
+    if let Ok(exe) = std::env::current_exe() {
+        browser.enable_multiprocess_spawning(exe);
+    }
     if initial_url != "about:newtab" {
         println!("[Aero] Navigating initial tab to: {}", initial_url);
         browser.navigate(initial_url);

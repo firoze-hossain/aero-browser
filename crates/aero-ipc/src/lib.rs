@@ -16,6 +16,8 @@ pub mod site_isolation;
 pub mod supervisor;
 
 pub use protocol::{IpcMessage, ProcessRole};
+#[cfg(all(feature = "std", unix))]
+pub use ring::OsSharedMemoryRing;
 pub use ring::SharedMemoryRing;
 pub use site_isolation::{
     site_key_for_url, tab_crashed_html, OopifAssignment, OopifRouter, RendererWatchdog,

@@ -1049,4 +1049,97 @@ mod tests {
         let header_sample_px = surf[(geo.vp_y + 10) * 800 + 400] & 0x00FF_FFFF;
         assert_eq!(header_sample_px, 0x0011_2233);
     }
+
+    #[cfg(feature = "std")]
+    #[test]
+    fn test_phase8_multiprocess_crash_recovery_and_oopif() {
+        let mut browser = AeroBrowser::new();
+        let tab1_id = browser.tab_mgr.active_tab().id as u64;
+        browser.new_tab("about:blank");
+        let tab2_id = browser.tab_mgr.active_tab().id as u64;
+
+        let (r1, _) = browser
+            .supervisor
+            .isolation
+            .assign_tab(tab1_id, "https://alpha.example.com/page");
+        let (r2, _) = browser
+            .supervisor
+            .isolation
+            .assign_tab(tab2_id, "https://beta.example.org/app");
+        assert_ne!(r1, r2);
+
+        // Spawn two real OS child processes (one per site-locked renderer)
+        let child1 = std::process::Command::new("sleep")
+            .arg("10")
+            .stdin(std::process::Stdio::null())
+            .stdout(std::process::Stdio::null())
+            .spawn()
+            .expect("spawn renderer 1");
+        let child2 = std::process::Command::new("sleep")
+            .arg("10")
+            .stdin(std::process::Stdio::null())
+            .stdout(std::process::Stdio::null())
+            .spawn()
+            .expect("spawn renderer 2");
+
+        browser
+            .supervisor
+            .children
+            .push(aero_ipc::supervisor::ChildProcessHandle {
+                renderer_id: r1,
+                role: aero_ipc::ProcessRole::Renderer {
+                    site_key: "https://alpha.example.com".to_owned(),
+                },
+                child: child1,
+            });
+        browser
+            .supervisor
+            .children
+            .push(aero_ipc::supervisor::ChildProcessHandle {
+                renderer_id: r2,
+                role: aero_ipc::ProcessRole::Renderer {
+                    site_key: "https://beta.example.org".to_owned(),
+                },
+                child: child2,
+            });
+
+        // Kill renderer 1 (`SIGKILL`) while renderer 2 stays alive
+        browser.supervisor.children[0]
+            .kill_process()
+            .expect("SIGKILL renderer 1");
+        let _ = browser.supervisor.children[0].child.wait();
+
+        assert!(browser.poll_subprocesses());
+        let tab1 = browser
+            .tab_mgr
+            .tabs
+            .iter()
+            .find(|t| t.id as u64 == tab1_id)
+            .unwrap();
+        let tab2 = browser
+            .tab_mgr
+            .tabs
+            .iter()
+            .find(|t| t.id as u64 == tab2_id)
+            .unwrap();
+        assert_eq!(tab1.url, "about:crashed");
+        assert!(tab1.html_source.contains("Aw, Snap! This tab crashed"));
+        assert_ne!(tab2.url, "about:crashed");
+        assert_eq!(browser.supervisor.children.len(), 1);
+        assert!(browser.supervisor.children[0].is_alive());
+
+        // Cleanup renderer 2
+        let _ = browser.supervisor.children[0].kill_process();
+        let _ = browser.supervisor.children[0].child.wait();
+
+        // OOPIF routing for cross-site iframe
+        browser.tab_mgr.active_tab_mut().url = "https://news.example.com/article".to_owned();
+        browser.tab_mgr.active_tab_mut().html_source =
+            r#"<html><body><iframe src="https://ads.doubleclick.net/frame"></iframe></body></html>"#
+                .to_owned();
+        browser.sync_oopifs_for_active_tab();
+        let assigns = browser.oopif_router.assignments_for_tab(tab2_id);
+        assert_eq!(assigns.len(), 1);
+        assert!(assigns[0].is_out_of_process);
+    }
 }

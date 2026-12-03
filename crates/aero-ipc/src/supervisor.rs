@@ -103,6 +103,82 @@ impl ProcessSupervisor {
         Ok(pid)
     }
 
+    /// Sends an `IpcMessage` over the child's stdin pipe.
+    pub fn send_to_child(&mut self, renderer_id: u64, msg: &IpcMessage) -> std::io::Result<()> {
+        let handle = self
+            .children
+            .iter_mut()
+            .find(|c| c.renderer_id == renderer_id)
+            .ok_or_else(|| {
+                std::io::Error::new(std::io::ErrorKind::NotFound, "child process not found")
+            })?;
+        let stdin = handle.child.stdin.as_mut().ok_or_else(|| {
+            std::io::Error::new(std::io::ErrorKind::BrokenPipe, "child stdin unavailable")
+        })?;
+        write_ipc_frame(stdin, msg)
+    }
+
+    /// Reads an `IpcMessage` from the child's stdout pipe.
+    pub fn recv_from_child(&mut self, renderer_id: u64) -> std::io::Result<Option<IpcMessage>> {
+        let handle = self
+            .children
+            .iter_mut()
+            .find(|c| c.renderer_id == renderer_id)
+            .ok_or_else(|| {
+                std::io::Error::new(std::io::ErrorKind::NotFound, "child process not found")
+            })?;
+        let stdout = handle.child.stdout.as_mut().ok_or_else(|| {
+            std::io::Error::new(std::io::ErrorKind::BrokenPipe, "child stdout unavailable")
+        })?;
+        read_ipc_frame(stdout)
+    }
+
+    /// Sends `Ping(seq)` and verifies `Pong(seq)` over real OS pipes.
+    pub fn ping_child(&mut self, renderer_id: u64, seq: u64) -> bool {
+        if self
+            .send_to_child(renderer_id, &IpcMessage::Ping(seq))
+            .is_err()
+        {
+            return false;
+        }
+        matches!(
+            self.recv_from_child(renderer_id),
+            Ok(Some(IpcMessage::Pong(got))) if got == seq
+        )
+    }
+
+    /// Ensures a site-locked Renderer child process is running for `(tab_id, url)`.
+    pub fn ensure_renderer_for_site(
+        &mut self,
+        exe: &std::path::Path,
+        tab_id: u64,
+        url: &str,
+    ) -> std::io::Result<(u64, u32)> {
+        let (rid, site_key) = self.isolation.assign_tab(tab_id, url);
+        if let Some(existing) = self.children.iter_mut().find(|c| c.renderer_id == rid) {
+            if existing.is_alive() {
+                return Ok((rid, existing.pid()));
+            }
+        }
+        let pid = self.spawn_child(exe, ProcessRole::Renderer { site_key }, rid)?;
+        Ok((rid, pid))
+    }
+
+    /// Ensures a service process (`Network`, `Gpu`, `Utility`) is running under `slot_id`.
+    pub fn ensure_service_process(
+        &mut self,
+        exe: &std::path::Path,
+        role: ProcessRole,
+        slot_id: u64,
+    ) -> std::io::Result<u32> {
+        if let Some(existing) = self.children.iter_mut().find(|c| c.renderer_id == slot_id) {
+            if existing.is_alive() {
+                return Ok(existing.pid());
+            }
+        }
+        self.spawn_child(exe, role, slot_id)
+    }
+
     /// Checks all child processes; returns `(renderer_id, affected_tab_ids, crash_html)` for any exited/killed child.
     pub fn poll_crashes(&mut self) -> Vec<(u64, Vec<u64>, String)> {
         let mut crashes = Vec::new();

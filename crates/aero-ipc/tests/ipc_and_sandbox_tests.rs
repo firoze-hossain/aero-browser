@@ -157,7 +157,43 @@ fn test_real_os_child_kill_crash_isolation() {
 
 #[cfg(target_os = "linux")]
 #[test]
-fn test_linux_sandbox_seccomp_denies_network_socket() {
+fn test_os_shared_memory_ring_across_processes() {
+    use aero_ipc::OsSharedMemoryRing;
+    let shm_name = format!("/aero_shm_test_{}", std::process::id());
+    let ring = OsSharedMemoryRing::create(&shm_name, 4096).expect("create POSIX shm ring");
+    let expected = IpcMessage::NavigationReady {
+        tab_id: 12,
+        title: "Cross-Process SHM".to_owned(),
+        html_len: 4096,
+    };
+
+    unsafe {
+        let pid = libc::fork();
+        assert!(pid >= 0, "fork failed");
+        if pid == 0 {
+            let child_ring = match OsSharedMemoryRing::open(&shm_name) {
+                Ok(r) => r,
+                Err(_) => libc::_exit(2),
+            };
+            if !child_ring.try_push_frame(&expected.encode()) {
+                libc::_exit(3);
+            }
+            libc::_exit(0);
+        } else {
+            let mut status: libc::c_int = 0;
+            let waited = libc::waitpid(pid, &mut status, 0);
+            assert_eq!(waited, pid);
+            assert!(libc::WIFEXITED(status) && libc::WEXITSTATUS(status) == 0);
+            let raw = ring.try_pop_frame().expect("frame pushed by child process");
+            let decoded = IpcMessage::decode(&raw).expect("valid IPC message");
+            assert_eq!(decoded, expected);
+        }
+    }
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn test_linux_sandbox_seccomp_and_landlock_enforcement() {
     unsafe {
         let pid = libc::fork();
         assert!(pid >= 0, "fork failed");
@@ -172,15 +208,31 @@ fn test_linux_sandbox_seccomp_denies_network_socket() {
             if !status.enforced {
                 libc::_exit(3);
             }
-            // Seccomp-BPF must deny AF_INET socket creation with EPERM
+            // 1. Seccomp-BPF must deny AF_INET socket creation with EPERM
             let fd = libc::socket(libc::AF_INET, libc::SOCK_STREAM, 0);
             if fd != -1 {
                 libc::close(fd);
                 libc::_exit(4);
             }
-            let errno = *libc::__errno_location();
-            if errno != libc::EPERM {
+            if *libc::__errno_location() != libc::EPERM {
                 libc::_exit(5);
+            }
+            // 2. Seccomp-BPF must deny ptrace with EPERM
+            let pt = libc::ptrace(libc::PTRACE_TRACEME, 0, 0, 0);
+            if pt != -1 || *libc::__errno_location() != libc::EPERM {
+                libc::_exit(6);
+            }
+            // 3. When Landlock is enforced by the kernel, filesystem writes must be denied with EACCES
+            if status.detail.contains("landlock_enforced=true") {
+                let path = c"/tmp/aero_landlock_denied_write";
+                let wfd = libc::open(path.as_ptr(), libc::O_WRONLY | libc::O_CREAT, 0o600);
+                if wfd != -1 {
+                    libc::close(wfd);
+                    libc::_exit(7);
+                }
+                if *libc::__errno_location() != libc::EACCES {
+                    libc::_exit(8);
+                }
             }
             libc::_exit(0);
         } else {
@@ -189,7 +241,7 @@ fn test_linux_sandbox_seccomp_denies_network_socket() {
             assert_eq!(waited, pid);
             assert!(
                 libc::WIFEXITED(status) && libc::WEXITSTATUS(status) == 0,
-                "sandboxed child did not enforce seccomp EPERM (status={status})"
+                "sandboxed child failed enforcement check (status={status})"
             );
         }
     }

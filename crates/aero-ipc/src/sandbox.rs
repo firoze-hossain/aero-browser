@@ -184,20 +184,59 @@ pub fn apply_os_sandbox(role: &ProcessRole) -> Result<SandboxStatus, String> {
             return Err("prctl(PR_SET_SECCOMP) failed".to_owned());
         }
 
-        // 3. Probe Landlock ABI availability (Linux >= 5.13)
+        // 3. Enforce Landlock filesystem write restriction (Linux >= 5.13)
+        //    Handles all write/create/remove FS operations (0x1FF2) with zero allowed write paths.
         const SYS_LANDLOCK_CREATE_RULESET: libc::c_long = 444;
+        const SYS_LANDLOCK_RESTRICT_SELF: libc::c_long = 446;
+        #[repr(C)]
+        struct LandlockRulesetAttr {
+            handled_access_fs: u64,
+        }
         let landlock_abi =
             unsafe { libc::syscall(SYS_LANDLOCK_CREATE_RULESET, 0usize, 0usize, 1u32) };
+        let mut landlock_enforced = false;
+        if landlock_abi >= 1 {
+            let attr = LandlockRulesetAttr {
+                handled_access_fs: 0x1FF2,
+            };
+            let ruleset_fd = unsafe {
+                libc::syscall(
+                    SYS_LANDLOCK_CREATE_RULESET,
+                    &attr as *const LandlockRulesetAttr,
+                    std::mem::size_of::<LandlockRulesetAttr>(),
+                    0u32,
+                )
+            };
+            if ruleset_fd >= 0 {
+                let rc_ll = unsafe { libc::syscall(SYS_LANDLOCK_RESTRICT_SELF, ruleset_fd, 0u32) };
+                unsafe {
+                    libc::close(ruleset_fd as libc::c_int);
+                }
+                if rc_ll == 0 {
+                    landlock_enforced = true;
+                }
+            }
+        }
+
+        // 4. Attempt unprivileged User/Network namespace isolation when kernel permits
+        let ns_flags = if deny_net {
+            libc::CLONE_NEWUSER | libc::CLONE_NEWNET
+        } else {
+            libc::CLONE_NEWUSER
+        };
+        let ns_enforced = unsafe { libc::unshare(ns_flags) == 0 };
 
         Ok(SandboxStatus {
             os: "linux",
-            mechanism: "no_new_privs + seccomp-bpf + Landlock probe",
+            mechanism: "no_new_privs + seccomp-bpf + Landlock + namespaces",
             enforced: true,
             detail: format!(
-                "role={}, deny_net={}, landlock_abi={}",
+                "role={}, deny_net={}, landlock_abi={}, landlock_enforced={}, ns_enforced={}",
                 role.as_str(),
                 deny_net,
-                landlock_abi
+                landlock_abi,
+                landlock_enforced,
+                ns_enforced
             ),
         })
     }
