@@ -952,6 +952,8 @@ impl Tab {
         if !target.starts_with("http://") && !target.starts_with("https://") {
             target = format!("https://{}", target);
         }
+        target = aero_engine::shields::strip_tracking_params(&target);
+        target = aero_engine::net::HstsStore::default().upgrade_url(&target, 0);
 
         let mut req = Self::http2_client()
             .get(&target)

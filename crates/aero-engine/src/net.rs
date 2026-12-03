@@ -8,10 +8,13 @@ extern crate alloc;
 #[cfg(not(feature = "std"))]
 use alloc::{
     borrow::ToOwned,
+    collections::BTreeMap,
     format,
     string::{String, ToString},
     vec::Vec,
 };
+#[cfg(feature = "std")]
+use std::collections::BTreeMap;
 
 use crate::shields::ShieldStats;
 
@@ -1607,6 +1610,8 @@ pub struct Cookie {
     pub same_site: SameSite,
     pub host_only: bool,
     pub expires_epoch_secs: Option<u64>,
+    /// CHIPS (`Partitioned`) top-level site key (`None` = unpartitioned).
+    pub partition_key: Option<String>,
 }
 
 /// Pure-Rust Cookie Jar with RFC 6265 domain/path isolation, `HttpOnly`, `SameSite`,
@@ -1710,6 +1715,7 @@ impl CookieJar {
         let mut same_site = SameSite::Lax;
         let mut expires_epoch_secs: Option<u64> = None;
         let mut delete_now = false;
+        let mut partitioned = false;
 
         for attr in parts {
             let a = attr.trim();
@@ -1717,6 +1723,8 @@ impl CookieJar {
                 secure = true;
             } else if a.eq_ignore_ascii_case("httponly") {
                 http_only = true;
+            } else if a.eq_ignore_ascii_case("partitioned") {
+                partitioned = true;
             } else if let Some((ak, av)) = a.split_once('=') {
                 let ak_t = ak.trim();
                 let av_t = av.trim();
@@ -1775,24 +1783,39 @@ impl CookieJar {
         if same_site == SameSite::None && !secure {
             return;
         }
+        // CHIPS Partitioned cookies require Secure
+        if partitioned && !secure {
+            return;
+        }
+        let partition_key = if partitioned {
+            Some(req_host.clone())
+        } else {
+            None
+        };
 
         if delete_now {
-            self.cookies
-                .retain(|c| !(c.name == name && c.domain == domain && c.path == path));
+            self.cookies.retain(|c| {
+                !(c.name == name
+                    && c.domain == domain
+                    && c.path == path
+                    && c.partition_key == partition_key)
+            });
             return;
         }
 
-        if let Some(existing) = self
-            .cookies
-            .iter_mut()
-            .find(|c| c.name == name && c.domain == domain && c.path == path)
-        {
+        if let Some(existing) = self.cookies.iter_mut().find(|c| {
+            c.name == name
+                && c.domain == domain
+                && c.path == path
+                && c.partition_key == partition_key
+        }) {
             existing.value = value;
             existing.secure = secure;
             existing.http_only = http_only;
             existing.same_site = same_site;
             existing.host_only = host_only;
             existing.expires_epoch_secs = expires_epoch_secs;
+            existing.partition_key = partition_key;
         } else {
             self.cookies.push(Cookie {
                 name,
@@ -1804,7 +1827,50 @@ impl CookieJar {
                 same_site,
                 host_only,
                 expires_epoch_secs,
+                partition_key,
             });
+        }
+    }
+
+    /// Parses and stores a CHIPS-aware `Set-Cookie` header scoped to `top_frame_site`.
+    pub fn set_from_header_partitioned(
+        &mut self,
+        request_url: &Url,
+        set_cookie_header: &str,
+        now_epoch_secs: u64,
+        top_frame_site: Option<&str>,
+    ) {
+        let before = self.cookies.len();
+        self.set_from_header_for_url(
+            set_cookie_header,
+            request_url,
+            now_epoch_secs,
+            top_frame_site.is_some(),
+            false,
+        );
+        if let Some(site) = top_frame_site {
+            let lower_site = site.to_lowercase();
+            // Update newly pushed or matching partitioned cookie's partition_key to `top_frame_site`
+            if self.cookies.len() > before {
+                if let Some(last) = self.cookies.last_mut() {
+                    if last.partition_key.is_some() {
+                        last.partition_key = Some(lower_site);
+                    }
+                }
+            } else {
+                let name = set_cookie_header
+                    .split(';')
+                    .next()
+                    .and_then(|kv| kv.split_once('='))
+                    .map(|(k, _)| k.trim())
+                    .unwrap_or("");
+                for c in self.cookies.iter_mut().rev() {
+                    if c.name == name && c.partition_key.is_some() {
+                        c.partition_key = Some(lower_site);
+                        break;
+                    }
+                }
+            }
         }
     }
 
@@ -1828,10 +1894,36 @@ impl CookieJar {
         is_same_site: bool,
         include_http_only: bool,
     ) -> Option<String> {
+        self.header_for_partitioned_request(
+            url,
+            now_epoch_secs,
+            is_same_site,
+            include_http_only,
+            None,
+        )
+    }
+
+    /// Builds the `Cookie:` header value enforcing CHIPS `Partitioned` isolation against `top_frame_site`.
+    pub fn header_for_partitioned_request(
+        &self,
+        url: &Url,
+        now_epoch_secs: u64,
+        is_same_site: bool,
+        include_http_only: bool,
+        top_frame_site: Option<&str>,
+    ) -> Option<String> {
         let host = url.host.to_lowercase();
         let is_https = url.scheme.eq_ignore_ascii_case("https");
         let mut pairs = Vec::new();
         for c in &self.cookies {
+            if let Some(ref pk) = c.partition_key {
+                let matches_partition = top_frame_site
+                    .map(|s| s.eq_ignore_ascii_case(pk))
+                    .unwrap_or(false);
+                if !matches_partition {
+                    continue;
+                }
+            }
             if let Some(exp) = c.expires_epoch_secs {
                 if exp <= now_epoch_secs {
                     continue;
@@ -1930,6 +2022,11 @@ impl CookieJar {
                     s.parse::<u64>().ok()
                 }
             });
+            let partition_key = if cols.len() >= 10 && !cols[9].is_empty() {
+                Some(dec(cols[9]))
+            } else {
+                None
+            };
             self.cookies.push(Cookie {
                 name,
                 value: dec(cols[1]),
@@ -1940,6 +2037,7 @@ impl CookieJar {
                 same_site,
                 host_only,
                 expires_epoch_secs,
+                partition_key,
             });
         }
     }
@@ -2147,5 +2245,494 @@ impl BlobStore {
             .iter()
             .find(|(u, _, _)| u == url)
             .map(|(_, m, d)| (m.as_str(), d.as_slice()))
+    }
+}
+
+// ============================================================================
+// Phase 6.1: HSTS Preload + Dynamic Store, DoH Wire Format + Happy Eyeballs v2,
+//            Proxy / SOCKS5 / PAC Evaluation
+// ============================================================================
+
+/// Static HSTS preload list (high-value domains always upgraded to HTTPS).
+pub const HSTS_PRELOAD_DOMAINS: &[&str] = &[
+    "google.com",
+    "youtube.com",
+    "github.com",
+    "githubusercontent.com",
+    "cloudflare.com",
+    "mozilla.org",
+    "wikipedia.org",
+    "brave.com",
+    "duckduckgo.com",
+    "proton.me",
+];
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct HstsEntry {
+    pub expires_epoch_secs: u64,
+    pub include_subdomains: bool,
+}
+
+/// HTTP Strict Transport Security (RFC 6797) preload + dynamic policy store.
+#[derive(Debug, Clone, Default)]
+pub struct HstsStore {
+    entries: BTreeMap<String, HstsEntry>,
+}
+
+impl HstsStore {
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Parses and records a `Strict-Transport-Security` response header.
+    pub fn record_header(&mut self, host: &str, header_value: &str, now_epoch_secs: u64) {
+        let host_lower = host.trim().to_ascii_lowercase();
+        if host_lower.is_empty() {
+            return;
+        }
+        let mut max_age: Option<u64> = None;
+        let mut include_subdomains = false;
+        for part in header_value.split(';') {
+            let trimmed = part.trim();
+            if trimmed.eq_ignore_ascii_case("includesubdomains") {
+                include_subdomains = true;
+            } else if let Some((k, v)) = trimmed.split_once('=') {
+                if k.trim().eq_ignore_ascii_case("max-age") {
+                    let clean = v.trim().trim_matches('"');
+                    if let Ok(secs) = clean.parse::<u64>() {
+                        max_age = Some(secs);
+                    }
+                }
+            }
+        }
+        if let Some(secs) = max_age {
+            if secs == 0 {
+                self.entries.remove(&host_lower);
+            } else {
+                self.entries.insert(
+                    host_lower,
+                    HstsEntry {
+                        expires_epoch_secs: now_epoch_secs.saturating_add(secs),
+                        include_subdomains,
+                    },
+                );
+            }
+        }
+    }
+
+    /// Returns true if `host` is covered by HSTS preload or a non-expired dynamic entry.
+    pub fn is_hsts_host(&self, host: &str, now_epoch_secs: u64) -> bool {
+        let host_lower = host.trim().to_ascii_lowercase();
+        if host_lower.is_empty() {
+            return false;
+        }
+        for preload in HSTS_PRELOAD_DOMAINS {
+            if host_lower == *preload || host_lower.ends_with(&format!(".{}", preload)) {
+                return true;
+            }
+        }
+        if let Some(entry) = self.entries.get(&host_lower) {
+            if entry.expires_epoch_secs > now_epoch_secs {
+                return true;
+            }
+        }
+        // Check parent domains for includeSubDomains
+        let mut rem = host_lower.as_str();
+        while let Some(dot) = rem.find('.') {
+            rem = &rem[dot + 1..];
+            if let Some(entry) = self.entries.get(rem) {
+                if entry.include_subdomains && entry.expires_epoch_secs > now_epoch_secs {
+                    return true;
+                }
+            }
+        }
+        false
+    }
+
+    /// Upgrades `http://` URLs to `https://` when covered by HSTS.
+    pub fn upgrade_url(&self, url: &str, now_epoch_secs: u64) -> String {
+        if let Some(rest) = url.strip_prefix("http://") {
+            let host_port = rest.split('/').next().unwrap_or("");
+            let host = host_port.split(':').next().unwrap_or("");
+            if self.is_hsts_host(host, now_epoch_secs) {
+                return format!("https://{}", rest);
+            }
+        }
+        url.to_owned()
+    }
+}
+
+/// DNS Record Type for DoH wire-format queries (RFC 1035 / RFC 8484).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DnsRecordType {
+    A = 1,
+    Aaaa = 28,
+}
+
+/// Builds a standard DNS wire-format query packet (RFC 1035) suitable for DoH (`application/dns-message`).
+pub fn build_dns_query_packet(domain: &str, qtype: DnsRecordType, query_id: u16) -> Vec<u8> {
+    let mut pkt = Vec::with_capacity(64);
+    pkt.extend_from_slice(&query_id.to_be_bytes());
+    pkt.extend_from_slice(&[0x01, 0x00]); // Standard query, Recursion Desired (RD=1)
+    pkt.extend_from_slice(&1u16.to_be_bytes()); // QDCOUNT = 1
+    pkt.extend_from_slice(&0u16.to_be_bytes()); // ANCOUNT = 0
+    pkt.extend_from_slice(&0u16.to_be_bytes()); // NSCOUNT = 0
+    pkt.extend_from_slice(&0u16.to_be_bytes()); // ARCOUNT = 0
+
+    for label in domain.trim_end_matches('.').split('.') {
+        let bytes = label.as_bytes();
+        let len = bytes.len().min(63);
+        pkt.push(len as u8);
+        pkt.extend_from_slice(&bytes[..len]);
+    }
+    pkt.push(0); // root label
+    pkt.extend_from_slice(&(qtype as u16).to_be_bytes());
+    pkt.extend_from_slice(&1u16.to_be_bytes()); // QCLASS = IN (1)
+    pkt
+}
+
+/// Happy Eyeballs v2 (RFC 8305) address ordering: interleaves IPv6 and IPv4 addresses
+/// starting with IPv6 (with `first_address_family_count` preference).
+pub fn happy_eyeballs_order(v6: &[String], v4: &[String]) -> Vec<String> {
+    let mut out = Vec::with_capacity(v6.len() + v4.len());
+    let max_len = v6.len().max(v4.len());
+    for i in 0..max_len {
+        if let Some(addr) = v6.get(i) {
+            out.push(addr.clone());
+        }
+        if let Some(addr) = v4.get(i) {
+            out.push(addr.clone());
+        }
+    }
+    out
+}
+
+/// Proxy configuration supporting Direct, HTTP CONNECT, SOCKS5, and PAC-style host rules.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ProxyMode {
+    Direct,
+    Http {
+        host: String,
+        port: u16,
+    },
+    Socks5 {
+        host: String,
+        port: u16,
+    },
+    PacRules {
+        rules: Vec<(String, String)>,
+        fallback: String,
+    },
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ProxyConfig {
+    pub mode: ProxyMode,
+    pub bypass_hosts: Vec<String>,
+}
+
+impl Default for ProxyConfig {
+    fn default() -> Self {
+        Self {
+            mode: ProxyMode::Direct,
+            bypass_hosts: Vec::new(),
+        }
+    }
+}
+
+impl ProxyConfig {
+    /// Resolves the proxy route string (`"DIRECT"`, `"PROXY host:port"`, `"SOCKS5 host:port"`) for `host`.
+    pub fn resolve_for_host(&self, host: &str) -> String {
+        let h = host.trim().to_ascii_lowercase();
+        if self
+            .bypass_hosts
+            .iter()
+            .any(|b| h == *b || h.ends_with(&format!(".{}", b)))
+        {
+            return "DIRECT".to_owned();
+        }
+        match &self.mode {
+            ProxyMode::Direct => "DIRECT".to_owned(),
+            ProxyMode::Http { host, port } => format!("PROXY {}:{}", host, port),
+            ProxyMode::Socks5 { host, port } => format!("SOCKS5 {}:{}", host, port),
+            ProxyMode::PacRules { rules, fallback } => {
+                for (pattern, target) in rules {
+                    if h == *pattern || h.ends_with(pattern.trim_start_matches('*')) {
+                        return target.clone();
+                    }
+                }
+                fallback.clone()
+            }
+        }
+    }
+}
+
+// ============================================================================
+// Phase 6.3: Partitioned RFC 9111 HTTP Cache & Crash-Safe WAL Storage
+// ============================================================================
+
+/// Parsed `Cache-Control` directives per RFC 9111.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct CacheDirectives {
+    pub max_age: Option<u64>,
+    pub no_store: bool,
+    pub no_cache: bool,
+    pub must_revalidate: bool,
+    pub immutable: bool,
+    pub private: bool,
+}
+
+impl CacheDirectives {
+    pub fn parse(header: &str) -> Self {
+        let mut d = Self::default();
+        for part in header.split(',') {
+            let p = part.trim();
+            if p.eq_ignore_ascii_case("no-store") {
+                d.no_store = true;
+            } else if p.eq_ignore_ascii_case("no-cache") {
+                d.no_cache = true;
+            } else if p.eq_ignore_ascii_case("must-revalidate") {
+                d.must_revalidate = true;
+            } else if p.eq_ignore_ascii_case("immutable") {
+                d.immutable = true;
+            } else if p.eq_ignore_ascii_case("private") {
+                d.private = true;
+            } else if let Some((k, v)) = p.split_once('=') {
+                if k.trim().eq_ignore_ascii_case("max-age") {
+                    if let Ok(secs) = v.trim().trim_matches('"').parse::<u64>() {
+                        d.max_age = Some(secs);
+                    }
+                }
+            }
+        }
+        d
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CachedResponse {
+    pub status: u16,
+    pub body: Vec<u8>,
+    pub etag: Option<String>,
+    pub directives: CacheDirectives,
+    pub stored_at_secs: u64,
+}
+
+impl CachedResponse {
+    pub fn is_fresh(&self, now_secs: u64) -> bool {
+        if self.directives.no_cache || self.directives.no_store {
+            return false;
+        }
+        if self.directives.immutable {
+            return true;
+        }
+        match self.directives.max_age {
+            Some(max_age) => now_secs.saturating_sub(self.stored_at_secs) < max_age,
+            None => false,
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum CacheLookup {
+    Hit(CachedResponse),
+    Revalidate {
+        etag: Option<String>,
+        stale: CachedResponse,
+    },
+    Miss,
+}
+
+/// RFC 9111 HTTP cache partitioned by `(top_frame_site, url)` to prevent cross-site cache timing leaks.
+#[derive(Debug, Clone)]
+pub struct PartitionedHttpCache {
+    max_entries: usize,
+    entries: BTreeMap<(String, String), CachedResponse>,
+}
+
+impl Default for PartitionedHttpCache {
+    fn default() -> Self {
+        Self::new(512)
+    }
+}
+
+impl PartitionedHttpCache {
+    pub fn new(max_entries: usize) -> Self {
+        Self {
+            max_entries: max_entries.max(1),
+            entries: BTreeMap::new(),
+        }
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub fn store(
+        &mut self,
+        top_frame_site: &str,
+        url: &str,
+        status: u16,
+        body: Vec<u8>,
+        cache_control: &str,
+        etag: Option<String>,
+        now_secs: u64,
+    ) {
+        let directives = CacheDirectives::parse(cache_control);
+        if directives.no_store {
+            return;
+        }
+        if self.entries.len() >= self.max_entries {
+            if let Some(first_key) = self.entries.keys().next().cloned() {
+                self.entries.remove(&first_key);
+            }
+        }
+        self.entries.insert(
+            (top_frame_site.to_ascii_lowercase(), url.to_owned()),
+            CachedResponse {
+                status,
+                body,
+                etag,
+                directives,
+                stored_at_secs: now_secs,
+            },
+        );
+    }
+
+    pub fn lookup(&self, top_frame_site: &str, url: &str, now_secs: u64) -> CacheLookup {
+        let key = (top_frame_site.to_ascii_lowercase(), url.to_owned());
+        match self.entries.get(&key) {
+            None => CacheLookup::Miss,
+            Some(resp) => {
+                if resp.is_fresh(now_secs) {
+                    CacheLookup::Hit(resp.clone())
+                } else {
+                    CacheLookup::Revalidate {
+                        etag: resp.etag.clone(),
+                        stale: resp.clone(),
+                    }
+                }
+            }
+        }
+    }
+
+    pub fn len(&self) -> usize {
+        self.entries.len()
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.entries.is_empty()
+    }
+}
+
+/// FNV-1a 64-bit checksum for WAL integrity verification.
+fn fnv1a_64(bytes: &[u8]) -> u64 {
+    let mut hash: u64 = 0xcbf29ce484222325;
+    for &b in bytes {
+        hash ^= b as u64;
+        hash = hash.wrapping_mul(0x100000001b3);
+    }
+    hash
+}
+
+/// Crash-safe Write-Ahead Log (WAL) with per-record FNV-1a checksums and atomic recovery.
+#[derive(Debug, Clone, Default)]
+pub struct WalLog {
+    kv: BTreeMap<String, Vec<u8>>,
+    raw_log: Vec<u8>,
+}
+
+impl WalLog {
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Appends a `PUT` record `[op=1][klen:u32][vlen:u32][key][val][fnv1a:u64]` to the WAL.
+    pub fn put(&mut self, key: &str, value: &[u8]) {
+        self.append_record(1, key.as_bytes(), value);
+        self.kv.insert(key.to_owned(), value.to_vec());
+    }
+
+    /// Appends a `DELETE` record `[op=2][klen:u32][0:u32][key][fnv1a:u64]` to the WAL.
+    pub fn delete(&mut self, key: &str) {
+        self.append_record(2, key.as_bytes(), &[]);
+        self.kv.remove(key);
+    }
+
+    fn append_record(&mut self, op: u8, key: &[u8], val: &[u8]) {
+        let start = self.raw_log.len();
+        self.raw_log.push(op);
+        self.raw_log
+            .extend_from_slice(&(key.len() as u32).to_le_bytes());
+        self.raw_log
+            .extend_from_slice(&(val.len() as u32).to_le_bytes());
+        self.raw_log.extend_from_slice(key);
+        self.raw_log.extend_from_slice(val);
+        let csum = fnv1a_64(&self.raw_log[start..]);
+        self.raw_log.extend_from_slice(&csum.to_le_bytes());
+    }
+
+    pub fn get(&self, key: &str) -> Option<&[u8]> {
+        self.kv.get(key).map(|v| v.as_slice())
+    }
+
+    pub fn raw_bytes(&self) -> &[u8] {
+        &self.raw_log
+    }
+
+    /// Recovers state from a potentially torn/corrupted WAL buffer, stopping cleanly at
+    /// the first truncated or checksum-mismatched record.
+    pub fn recover_from_bytes(bytes: &[u8]) -> Self {
+        let mut wal = Self::new();
+        let mut pos = 0usize;
+        while pos + 9 <= bytes.len() {
+            let op = bytes[pos];
+            let klen = u32::from_le_bytes([
+                bytes[pos + 1],
+                bytes[pos + 2],
+                bytes[pos + 3],
+                bytes[pos + 4],
+            ]) as usize;
+            let vlen = u32::from_le_bytes([
+                bytes[pos + 5],
+                bytes[pos + 6],
+                bytes[pos + 7],
+                bytes[pos + 8],
+            ]) as usize;
+            let payload_end = match pos
+                .checked_add(9)
+                .and_then(|p| p.checked_add(klen))
+                .and_then(|p| p.checked_add(vlen))
+            {
+                Some(e) => e,
+                None => break,
+            };
+            let record_end = match payload_end.checked_add(8) {
+                Some(e) if e <= bytes.len() => e,
+                _ => break,
+            };
+            let expected_csum = u64::from_le_bytes([
+                bytes[payload_end],
+                bytes[payload_end + 1],
+                bytes[payload_end + 2],
+                bytes[payload_end + 3],
+                bytes[payload_end + 4],
+                bytes[payload_end + 5],
+                bytes[payload_end + 6],
+                bytes[payload_end + 7],
+            ]);
+            if fnv1a_64(&bytes[pos..payload_end]) != expected_csum {
+                break;
+            }
+            let key_bytes = &bytes[pos + 9..pos + 9 + klen];
+            let val_bytes = &bytes[pos + 9 + klen..payload_end];
+            if let Ok(key) = core::str::from_utf8(key_bytes) {
+                if op == 1 {
+                    wal.kv.insert(key.to_owned(), val_bytes.to_vec());
+                } else if op == 2 {
+                    wal.kv.remove(key);
+                }
+            }
+            wal.raw_log.extend_from_slice(&bytes[pos..record_end]);
+            pos = record_end;
+        }
+        wal
     }
 }

@@ -7,7 +7,7 @@
 #[cfg(not(feature = "std"))]
 extern crate alloc;
 #[cfg(not(feature = "std"))]
-use alloc::{borrow::ToOwned, format, string::String, vec::Vec};
+use alloc::{borrow::ToOwned, format, string::String, vec, vec::Vec};
 
 /// High-performance pattern matchers for tracking and advertising endpoints.
 pub const TRACKER_BLOCKLIST: &[&str] = &[
@@ -192,4 +192,464 @@ pub enum UrlAction {
     UpgradeHttps(String),
     /// Malicious, tracking, or advertising URL dropped.
     Block { reason: String },
+}
+
+// ============================================================================
+// Phase 6.4: Shields v2 — Compiled ABP/uBO Filter Engine, Signed Lists,
+//            Fingerprint Farbling, Tracking Parameter Stripping
+// ============================================================================
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RequestResourceType {
+    Document,
+    Script,
+    Image,
+    Stylesheet,
+    Xhr,
+    Other,
+}
+
+#[derive(Debug, Clone)]
+struct NetworkRule {
+    pattern: String,
+    is_exception: bool,
+    domain_anchored: bool,
+    third_party_only: Option<bool>,
+    resource_mask: u8,
+}
+
+#[derive(Debug, Clone)]
+pub struct CosmeticRule {
+    pub domains: Vec<String>,
+    pub selector: String,
+    pub is_exception: bool,
+}
+
+#[derive(Debug, Clone)]
+pub struct ScriptletRule {
+    pub domains: Vec<String>,
+    pub name: String,
+    pub args: Vec<String>,
+}
+
+fn token_hash_fnv(bytes: &[u8]) -> u64 {
+    let mut h: u64 = 0xcbf29ce484222325;
+    for &b in bytes {
+        h ^= b.to_ascii_lowercase() as u64;
+        h = h.wrapping_mul(0x100000001b3);
+    }
+    h
+}
+
+fn is_token_byte(b: u8) -> bool {
+    b.is_ascii_alphanumeric() || b == b'_' || b == b'-' || b == b'.'
+}
+
+fn extract_best_token(pattern: &str) -> Option<&str> {
+    let mut best: Option<&str> = None;
+    let bytes = pattern.as_bytes();
+    let mut i = 0;
+    while i < bytes.len() {
+        while i < bytes.len() && !is_token_byte(bytes[i]) {
+            i += 1;
+        }
+        let start = i;
+        while i < bytes.len() && is_token_byte(bytes[i]) {
+            i += 1;
+        }
+        if i > start {
+            let tok = &pattern[start..i];
+            if tok.len() >= 3 && best.map(|b| tok.len() > b.len()).unwrap_or(true) {
+                best = Some(tok);
+            }
+        }
+    }
+    best
+}
+
+fn url_host_from_str(url: &str) -> &str {
+    let after_scheme = url.split_once("://").map(|(_, rest)| rest).unwrap_or(url);
+    let host_port = after_scheme.split('/').next().unwrap_or("");
+    host_port.split(':').next().unwrap_or("")
+}
+
+fn resource_bit(rt: RequestResourceType) -> u8 {
+    match rt {
+        RequestResourceType::Document => 1 << 0,
+        RequestResourceType::Script => 1 << 1,
+        RequestResourceType::Image => 1 << 2,
+        RequestResourceType::Stylesheet => 1 << 3,
+        RequestResourceType::Xhr => 1 << 4,
+        RequestResourceType::Other => 1 << 5,
+    }
+}
+
+/// High-speed compiled ABP/uBO filter engine with O(1) token hash buckets.
+#[derive(Debug, Clone)]
+pub struct CompiledFilterEngine {
+    rules: Vec<NetworkRule>,
+    buckets: Vec<Vec<u32>>,
+    fallback_rules: Vec<u32>,
+    mask: usize,
+    pub cosmetic_rules: Vec<CosmeticRule>,
+    pub scriptlet_rules: Vec<ScriptletRule>,
+}
+
+impl Default for CompiledFilterEngine {
+    fn default() -> Self {
+        Self::new(1024)
+    }
+}
+
+impl CompiledFilterEngine {
+    pub fn new(bucket_count_pow2: usize) -> Self {
+        let cap = bucket_count_pow2.next_power_of_two().max(64);
+        Self {
+            rules: Vec::new(),
+            buckets: vec![Vec::new(); cap],
+            fallback_rules: Vec::new(),
+            mask: cap - 1,
+            cosmetic_rules: Vec::new(),
+            scriptlet_rules: Vec::new(),
+        }
+    }
+
+    /// Parses and compiles an EasyList/uBO filter list (100k+ rules supported).
+    pub fn compile(filter_list: &str) -> Self {
+        let line_count = filter_list.lines().count();
+        let bucket_cap = (line_count * 2).next_power_of_two().max(256);
+        let mut engine = Self::new(bucket_cap);
+        for line in filter_list.lines() {
+            engine.add_rule_line(line);
+        }
+        engine
+    }
+
+    pub fn add_rule_line(&mut self, raw: &str) {
+        let line = raw.trim();
+        if line.is_empty() || line.starts_with('!') || line.starts_with('[') {
+            return;
+        }
+        // Scriptlet rule: `domain##+js(name, arg1, ...)` or `##+js(...)`
+        if let Some((dom_part, rest)) = line.split_once("##+js(") {
+            if let Some(inner) = rest.strip_suffix(')') {
+                let mut parts = inner.split(',').map(|s| s.trim().to_owned());
+                if let Some(name) = parts.next() {
+                    let domains = if dom_part.is_empty() {
+                        Vec::new()
+                    } else {
+                        dom_part
+                            .split(',')
+                            .map(|d| d.trim().to_ascii_lowercase())
+                            .collect()
+                    };
+                    self.scriptlet_rules.push(ScriptletRule {
+                        domains,
+                        name,
+                        args: parts.collect(),
+                    });
+                }
+            }
+            return;
+        }
+        // Cosmetic exception: `domain#@#selector`
+        if let Some((dom_part, selector)) = line.split_once("#@#") {
+            let domains = if dom_part.is_empty() {
+                Vec::new()
+            } else {
+                dom_part
+                    .split(',')
+                    .map(|d| d.trim().to_ascii_lowercase())
+                    .collect()
+            };
+            self.cosmetic_rules.push(CosmeticRule {
+                domains,
+                selector: selector.trim().to_owned(),
+                is_exception: true,
+            });
+            return;
+        }
+        // Cosmetic hide: `domain##selector`
+        if let Some((dom_part, selector)) = line.split_once("##") {
+            let domains = if dom_part.is_empty() {
+                Vec::new()
+            } else {
+                dom_part
+                    .split(',')
+                    .map(|d| d.trim().to_ascii_lowercase())
+                    .collect()
+            };
+            self.cosmetic_rules.push(CosmeticRule {
+                domains,
+                selector: selector.trim().to_owned(),
+                is_exception: false,
+            });
+            return;
+        }
+
+        // Network rule
+        let (is_exception, body) = if let Some(rest) = line.strip_prefix("@@") {
+            (true, rest)
+        } else {
+            (false, line)
+        };
+        let (pat_raw, opts_raw) = body
+            .split_once('$')
+            .map(|(p, o)| (p, Some(o)))
+            .unwrap_or((body, None));
+
+        let mut third_party_only: Option<bool> = None;
+        let mut resource_mask: u8 = 0;
+        if let Some(opts) = opts_raw {
+            for opt in opts.split(',') {
+                match opt.trim().to_ascii_lowercase().as_str() {
+                    "third-party" | "3p" => third_party_only = Some(true),
+                    "~third-party" | "1p" => third_party_only = Some(false),
+                    "script" => resource_mask |= resource_bit(RequestResourceType::Script),
+                    "image" => resource_mask |= resource_bit(RequestResourceType::Image),
+                    "stylesheet" => resource_mask |= resource_bit(RequestResourceType::Stylesheet),
+                    "xmlhttprequest" | "xhr" => {
+                        resource_mask |= resource_bit(RequestResourceType::Xhr)
+                    }
+                    "document" => resource_mask |= resource_bit(RequestResourceType::Document),
+                    _ => {}
+                }
+            }
+        }
+
+        let (domain_anchored, clean_pat) = if let Some(rest) = pat_raw.strip_prefix("||") {
+            (true, rest.trim_end_matches('^').to_ascii_lowercase())
+        } else {
+            (false, pat_raw.trim_end_matches('^').to_ascii_lowercase())
+        };
+        if clean_pat.is_empty() {
+            return;
+        }
+
+        let idx = self.rules.len() as u32;
+        if let Some(tok) = extract_best_token(&clean_pat) {
+            let b = (token_hash_fnv(tok.as_bytes()) as usize) & self.mask;
+            self.buckets[b].push(idx);
+        } else {
+            self.fallback_rules.push(idx);
+        }
+
+        self.rules.push(NetworkRule {
+            pattern: clean_pat,
+            is_exception,
+            domain_anchored,
+            third_party_only,
+            resource_mask,
+        });
+    }
+
+    pub fn rule_count(&self) -> usize {
+        self.rules.len() + self.cosmetic_rules.len() + self.scriptlet_rules.len()
+    }
+
+    fn rule_matches(
+        rule: &NetworkRule,
+        url_lower: &str,
+        req_host: &str,
+        is_third_party: bool,
+        rt: RequestResourceType,
+    ) -> bool {
+        if let Some(tp) = rule.third_party_only {
+            if tp != is_third_party {
+                return false;
+            }
+        }
+        if rule.resource_mask != 0 && (rule.resource_mask & resource_bit(rt)) == 0 {
+            return false;
+        }
+        if rule.domain_anchored {
+            req_host == rule.pattern || req_host.ends_with(&format!(".{}", rule.pattern))
+        } else {
+            url_lower.contains(&rule.pattern)
+        }
+    }
+
+    /// Evaluates whether `url` should be blocked (`true`) or allowed (`false`).
+    pub fn should_block(&self, url: &str, document_host: &str, rt: RequestResourceType) -> bool {
+        let url_lower = url.to_ascii_lowercase();
+        let req_host = url_host_from_str(&url_lower);
+        let doc_lower = document_host.to_ascii_lowercase();
+        let is_third_party = !doc_lower.is_empty()
+            && req_host != doc_lower
+            && !req_host.ends_with(&format!(".{}", doc_lower));
+
+        let mut blocked = false;
+        let bytes = url_lower.as_bytes();
+        let mut i = 0;
+        while i < bytes.len() {
+            while i < bytes.len() && !is_token_byte(bytes[i]) {
+                i += 1;
+            }
+            let start = i;
+            while i < bytes.len() && is_token_byte(bytes[i]) {
+                i += 1;
+            }
+            if i - start >= 3 {
+                let h = (token_hash_fnv(&bytes[start..i]) as usize) & self.mask;
+                for &ridx in &self.buckets[h] {
+                    let rule = &self.rules[ridx as usize];
+                    if Self::rule_matches(rule, &url_lower, req_host, is_third_party, rt) {
+                        if rule.is_exception {
+                            return false;
+                        }
+                        blocked = true;
+                    }
+                }
+            }
+        }
+        for &ridx in &self.fallback_rules {
+            let rule = &self.rules[ridx as usize];
+            if Self::rule_matches(rule, &url_lower, req_host, is_third_party, rt) {
+                if rule.is_exception {
+                    return false;
+                }
+                blocked = true;
+            }
+        }
+        blocked
+    }
+
+    /// Returns active cosmetic CSS selectors for `host`.
+    pub fn cosmetic_selectors_for_host(&self, host: &str) -> Vec<String> {
+        let h = host.to_ascii_lowercase();
+        let mut hidden = Vec::new();
+        let mut exceptions = Vec::new();
+        for c in &self.cosmetic_rules {
+            let applies = c.domains.is_empty()
+                || c.domains
+                    .iter()
+                    .any(|d| h == *d || h.ends_with(&format!(".{}", d)));
+            if !applies {
+                continue;
+            }
+            if c.is_exception {
+                exceptions.push(c.selector.as_str());
+            } else {
+                hidden.push(c.selector.clone());
+            }
+        }
+        hidden.retain(|sel| !exceptions.contains(&sel.as_str()));
+        hidden
+    }
+
+    /// Returns active scriptlet injections for `host`.
+    pub fn scriptlets_for_host(&self, host: &str) -> Vec<&ScriptletRule> {
+        let h = host.to_ascii_lowercase();
+        self.scriptlet_rules
+            .iter()
+            .filter(|s| {
+                s.domains.is_empty()
+                    || s.domains
+                        .iter()
+                        .any(|d| h == *d || h.ends_with(&format!(".{}", d)))
+            })
+            .collect()
+    }
+}
+
+/// Signed filter-list manifest verifier using SHA-256 hex digest.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SignedFilterList {
+    pub version: u64,
+    pub sha256_hex: String,
+    pub body: String,
+}
+
+impl SignedFilterList {
+    pub fn verify(&self) -> bool {
+        let digest = crate::security::sha256_digest(self.body.as_bytes());
+        let mut hex = String::with_capacity(64);
+        for b in digest {
+            let _ = core::fmt::Write::write_fmt(&mut hex, format_args!("{:02x}", b));
+        }
+        hex.eq_ignore_ascii_case(self.sha256_hex.trim())
+    }
+}
+
+/// Deterministic per-`(site, session_secret)` fingerprint farbling seed.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct FarbleSeed {
+    pub seed: u64,
+}
+
+impl FarbleSeed {
+    pub fn for_site(site: &str, session_secret: u64) -> Self {
+        let mut h = 0xcbf29ce484222325u64 ^ session_secret;
+        for b in site.to_ascii_lowercase().as_bytes() {
+            h ^= *b as u64;
+            h = h.wrapping_mul(0x100000001b3);
+        }
+        Self { seed: h }
+    }
+
+    /// Returns deterministic 1-bit RGB channel perturbation (`-1`, `0`, or `+1`) for Canvas/WebGL pixels.
+    pub fn canvas_channel_delta(&self, pixel_index: usize) -> i8 {
+        let mixed = self
+            .seed
+            .wrapping_add((pixel_index as u64).wrapping_mul(0x9e3779b97f4a7c15));
+        match mixed % 3 {
+            0 => -1,
+            1 => 0,
+            _ => 1,
+        }
+    }
+
+    /// Returns deterministic tiny audio noise in `[-1e-5, +1e-5]` for AudioContext farbling.
+    pub fn audio_sample_delta(&self, sample_index: usize) -> f32 {
+        let mixed = (self.seed ^ (sample_index as u64).wrapping_mul(0x517cc1b727220a95)) & 0xffff;
+        ((mixed as f32 / 65535.0) - 0.5) * 2.0e-5
+    }
+
+    /// Quantizes `navigator.hardwareConcurrency` to `2`, `4`, or `8` deterministically per site.
+    pub fn hardware_concurrency(&self) -> u32 {
+        match self.seed % 3 {
+            0 => 2,
+            1 => 4,
+            _ => 8,
+        }
+    }
+}
+
+const TRACKING_QUERY_PARAMS: &[&str] = &[
+    "fbclid", "gclid", "dclid", "msclkid", "mc_cid", "mc_eid", "yclid", "igshid", "_hsenc", "_hsmi",
+];
+
+/// Strips known tracking query parameters (`utm_*`, `fbclid`, `gclid`, etc.) while keeping
+/// functional query parameters and `#fragment` intact.
+pub fn strip_tracking_params(url: &str) -> String {
+    let (base_and_q, fragment) = match url.split_once('#') {
+        Some((b, f)) => (b, Some(f)),
+        None => (url, None),
+    };
+    let (base, query) = match base_and_q.split_once('?') {
+        Some((b, q)) => (b, q),
+        None => return url.to_owned(),
+    };
+    let kept: Vec<&str> = query
+        .split('&')
+        .filter(|pair| {
+            if pair.is_empty() {
+                return false;
+            }
+            let key = pair.split_once('=').map(|(k, _)| k).unwrap_or(pair);
+            let kl = key.to_ascii_lowercase();
+            !(kl.starts_with("utm_") || TRACKING_QUERY_PARAMS.contains(&kl.as_str()))
+        })
+        .collect();
+
+    let mut out = base.to_owned();
+    if !kept.is_empty() {
+        out.push('?');
+        out.push_str(&kept.join("&"));
+    }
+    if let Some(frag) = fragment {
+        out.push('#');
+        out.push_str(frag);
+    }
+    out
 }

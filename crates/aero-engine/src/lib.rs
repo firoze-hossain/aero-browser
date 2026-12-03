@@ -2212,4 +2212,248 @@ mod tests {
         );
         assert!(out.contains("\"obsOk\":2"), "expected Observers: {out}");
     }
+
+    #[test]
+    #[cfg(feature = "std")]
+    fn test_phase6_networking_security_cache_wal_and_shields_v2() {
+        use crate::net::{
+            build_dns_query_packet, happy_eyeballs_order, CacheLookup, CookieJar, DnsRecordType,
+            HstsStore, PartitionedHttpCache, ProxyConfig, ProxyMode, Url, WalLog,
+        };
+        use crate::security::{
+            allows_corp, compute_referrer, is_cross_origin_isolated, sec_fetch_headers, verify_sri,
+            ContentSecurityPolicy, CorsPreflightCache, CrossOriginEmbedderPolicy,
+            CrossOriginOpenerPolicy, CrossOriginResourcePolicy, Origin, ReferrerPolicy,
+        };
+        use crate::shields::{
+            strip_tracking_params, CompiledFilterEngine, FarbleSeed, RequestResourceType,
+            SignedFilterList,
+        };
+
+        // 6.1 HSTS preload + dynamic + DoH wire + Happy Eyeballs + Proxy/PAC/SOCKS5
+        let mut hsts = HstsStore::new();
+        assert_eq!(
+            hsts.upgrade_url("http://github.com/firoze/aero-browser", 100),
+            "https://github.com/firoze/aero-browser"
+        );
+        hsts.record_header("example.org", "max-age=3600; includeSubDomains", 100);
+        assert_eq!(
+            hsts.upgrade_url("http://sub.example.org/app", 200),
+            "https://sub.example.org/app"
+        );
+        assert_eq!(
+            hsts.upgrade_url("http://sub.example.org/app", 4000),
+            "http://sub.example.org/app"
+        );
+        let dns_pkt = build_dns_query_packet("example.com", DnsRecordType::A, 0x1234);
+        assert_eq!(&dns_pkt[0..2], &[0x12, 0x34]);
+        assert!(dns_pkt.len() > 17);
+        let ordered = happy_eyeballs_order(
+            &["2001:db8::1".into(), "2001:db8::2".into()],
+            &["93.184.216.34".into()],
+        );
+        assert_eq!(ordered, vec!["2001:db8::1", "93.184.216.34", "2001:db8::2"]);
+        let proxy = ProxyConfig {
+            mode: ProxyMode::PacRules {
+                rules: vec![("*.internal".into(), "SOCKS5 127.0.0.1:1080".into())],
+                fallback: "PROXY proxy.corp:8080".into(),
+            },
+            bypass_hosts: vec!["localhost".into()],
+        };
+        assert_eq!(proxy.resolve_for_host("localhost"), "DIRECT");
+        assert_eq!(
+            proxy.resolve_for_host("git.internal"),
+            "SOCKS5 127.0.0.1:1080"
+        );
+        assert_eq!(
+            proxy.resolve_for_host("example.com"),
+            "PROXY proxy.corp:8080"
+        );
+
+        // 6.2 CORS preflight cache, SRI, COOP/COEP/CORP, Sec-Fetch, Referrer-Policy, Trusted Types
+        let mut preflight = CorsPreflightCache::new();
+        preflight.record(
+            "https://app.example",
+            "https://api.example/v1",
+            "GET, POST",
+            "Content-Type, Authorization",
+            true,
+            600,
+            1000,
+        );
+        assert!(preflight.is_cached(
+            "https://app.example",
+            "POST",
+            "https://api.example/v1",
+            &["Authorization"],
+            true,
+            1200
+        ));
+        assert!(!preflight.is_cached(
+            "https://app.example",
+            "DELETE",
+            "https://api.example/v1",
+            &[],
+            false,
+            1200
+        ));
+        assert!(verify_sri(
+            "sha256-uU0nuZNNPgilLlLX2n2r+sSE7+N6U4DukIj3rOLvzek=",
+            b"hello world"
+        ));
+        assert!(!verify_sri(
+            "sha256-AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=",
+            b"hello world"
+        ));
+        assert!(is_cross_origin_isolated(
+            CrossOriginOpenerPolicy::SameOrigin,
+            CrossOriginEmbedderPolicy::RequireCorp
+        ));
+        let o_a = Origin::from_url(&Url::parse("https://a.example").unwrap());
+        let o_b = Origin::from_url(&Url::parse("https://b.example").unwrap());
+        assert!(!allows_corp(
+            CrossOriginResourcePolicy::SameOrigin,
+            CrossOriginEmbedderPolicy::RequireCorp,
+            &o_b,
+            &o_a,
+            true
+        ));
+        let sf = sec_fetch_headers("script", "cors", &o_b, Some(&o_a), false);
+        assert!(sf
+            .iter()
+            .any(|(k, v)| *k == "Sec-Fetch-Site" && v == "cross-site"));
+        let u_src = Url::parse("https://a.example/secret?token=1").unwrap();
+        let u_dst = Url::parse("https://b.example/page").unwrap();
+        assert_eq!(
+            compute_referrer(ReferrerPolicy::StrictOriginWhenCrossOrigin, &u_src, &u_dst)
+                .as_deref(),
+            Some("https://a.example/")
+        );
+        let csp = ContentSecurityPolicy::parse(
+            "require-trusted-types-for 'script'; trusted-types app-policy",
+        );
+        assert!(csp.require_trusted_types_for_script);
+        assert!(csp.is_trusted_type_policy_allowed("app-policy"));
+        assert!(!csp.is_trusted_type_policy_allowed("evil-policy"));
+
+        // 6.3 Partitioned RFC 9111 Cache & Crash-Safe WAL
+        let mut cache = PartitionedHttpCache::new(64);
+        cache.store(
+            "site-a.example",
+            "https://cdn.example/app.js",
+            200,
+            b"console.log(1)".to_vec(),
+            "max-age=60",
+            Some("\"v1\"".into()),
+            100,
+        );
+        assert!(matches!(
+            cache.lookup("site-a.example", "https://cdn.example/app.js", 120),
+            CacheLookup::Hit(_)
+        ));
+        assert!(matches!(
+            cache.lookup("site-b.example", "https://cdn.example/app.js", 120),
+            CacheLookup::Miss
+        ));
+        assert!(matches!(
+            cache.lookup("site-a.example", "https://cdn.example/app.js", 200),
+            CacheLookup::Revalidate { .. }
+        ));
+        let mut wal = WalLog::new();
+        wal.put("k1", b"val1");
+        wal.put("k2", b"val2");
+        wal.delete("k1");
+        let mut torn = wal.raw_bytes().to_vec();
+        torn.extend_from_slice(&[1, 5, 0, 0, 0, 3, 0, 0, 0, b'b', b'a', b'd']); // torn tail
+        let recovered = WalLog::recover_from_bytes(&torn);
+        assert_eq!(recovered.get("k1"), None);
+        assert_eq!(recovered.get("k2"), Some(b"val2".as_slice()));
+
+        // 6.4 Shields v2: 100k+ rule filter engine, signed list, farbling, CHIPS, tracking-param strip
+        let mut rules_txt = String::with_capacity(100_050 * 32);
+        for i in 0..100_000 {
+            use std::fmt::Write;
+            let _ = writeln!(rules_txt, "||tracker-{}.ads.example^$third-party", i);
+        }
+        rules_txt.push_str("@@||tracker-42.ads.example^\n");
+        rules_txt.push_str("##.global-ad-banner\n");
+        rules_txt.push_str("news.example#@#.global-ad-banner\n");
+        rules_txt.push_str("news.example##+js(abort-on-property-read, adBlock)\n");
+
+        let engine = CompiledFilterEngine::compile(&rules_txt);
+        assert!(engine.rule_count() >= 100_000);
+        assert!(engine.should_block(
+            "https://tracker-99999.ads.example/pixel.js",
+            "news.example",
+            RequestResourceType::Script
+        ));
+        assert!(!engine.should_block(
+            "https://tracker-42.ads.example/pixel.js",
+            "news.example",
+            RequestResourceType::Script
+        ));
+        let t0 = std::time::Instant::now();
+        for _ in 0..1000 {
+            let _ = engine.should_block(
+                "https://cdn.news.example/main.js",
+                "news.example",
+                RequestResourceType::Script,
+            );
+        }
+        assert!(t0.elapsed().as_millis() < 250);
+        assert!(engine
+            .cosmetic_selectors_for_host("other.example")
+            .contains(&".global-ad-banner".to_owned()));
+        assert!(!engine
+            .cosmetic_selectors_for_host("news.example")
+            .contains(&".global-ad-banner".to_owned()));
+        assert_eq!(engine.scriptlets_for_host("news.example").len(), 1);
+
+        let signed = SignedFilterList {
+            version: 1,
+            sha256_hex: "b94d27b9934d3e08a52e52d7da7dabfac484efe37a5380ee9088f7ace2efcde9".into(),
+            body: "hello world".into(),
+        };
+        assert!(signed.verify());
+
+        let f_a = FarbleSeed::for_site("a.example", 0xdeadbeef);
+        let f_b = FarbleSeed::for_site("b.example", 0xdeadbeef);
+        assert_ne!(f_a.seed, f_b.seed);
+        assert!([2, 4, 8].contains(&f_a.hardware_concurrency()));
+
+        let mut jar = CookieJar::new();
+        let embed_url = Url::parse("https://cdn.example/widget").unwrap();
+        jar.set_from_header_partitioned(
+            &embed_url,
+            "pid=abc; Secure; SameSite=None; Partitioned",
+            100,
+            Some("site-a.example"),
+        );
+        assert_eq!(
+            jar.header_for_partitioned_request(
+                &embed_url,
+                110,
+                false,
+                true,
+                Some("site-a.example")
+            )
+            .as_deref(),
+            Some("pid=abc")
+        );
+        assert_eq!(
+            jar.header_for_partitioned_request(
+                &embed_url,
+                110,
+                false,
+                true,
+                Some("site-b.example")
+            ),
+            None
+        );
+
+        assert_eq!(
+            strip_tracking_params("https://example.com/post?id=7&utm_source=x&fbclid=y#top"),
+            "https://example.com/post?id=7#top"
+        );
+    }
 }
