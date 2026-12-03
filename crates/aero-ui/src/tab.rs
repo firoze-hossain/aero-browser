@@ -665,8 +665,16 @@ impl Tab {
             let Ok(guard) = Self::image_cache().lock() else {
                 return;
             };
+            let shields = Self::shields_v2_engine();
             urls.into_iter()
-                .filter(|u| !guard.contains_key(u))
+                .filter(|u| {
+                    !guard.contains_key(u)
+                        && !shields.should_block(
+                            u,
+                            "",
+                            aero_engine::shields::RequestResourceType::Image,
+                        )
+                })
                 .collect()
         };
         if missing.is_empty() {
@@ -778,6 +786,93 @@ impl Tab {
         let (status, hdrs, bytes) =
             crate::http3::request_h3(method, url, body.map(|s| s.as_bytes()), headers, 6)?;
         Some((status, hdrs, String::from_utf8_lossy(&bytes).into_owned()))
+    }
+
+    #[cfg(feature = "std")]
+    pub fn shields_v2_engine() -> &'static aero_engine::shields::CompiledFilterEngine {
+        static ENGINE: std::sync::OnceLock<aero_engine::shields::CompiledFilterEngine> =
+            std::sync::OnceLock::new();
+        ENGINE.get_or_init(|| {
+            aero_engine::shields::CompiledFilterEngine::compile(
+                "||doubleclick.net^\n\
+                 ||googlesyndication.com^\n\
+                 ||google-analytics.com^$script\n\
+                 ||googletagmanager.com^$script\n\
+                 ||scorecardresearch.com^\n\
+                 ||taboola.com^\n\
+                 ||outbrain.com^\n\
+                 ||facebook.net/en_US/fbevents.js\n",
+            )
+        })
+    }
+
+    #[cfg(feature = "std")]
+    pub fn partitioned_http_cache(
+    ) -> &'static std::sync::Mutex<aero_engine::net::PartitionedHttpCache> {
+        static CACHE: std::sync::OnceLock<
+            std::sync::Mutex<aero_engine::net::PartitionedHttpCache>,
+        > = std::sync::OnceLock::new();
+        CACHE
+            .get_or_init(|| std::sync::Mutex::new(aero_engine::net::PartitionedHttpCache::new(512)))
+    }
+
+    #[cfg(feature = "std")]
+    pub fn resolve_dot(domain: &str) -> Result<Vec<String>, String> {
+        use std::io::{Read, Write};
+        use std::sync::Arc;
+
+        let mut root_store = rustls::RootCertStore::empty();
+        root_store.extend(webpki_roots::TLS_SERVER_ROOTS.iter().cloned());
+        let config = Arc::new(
+            rustls::ClientConfig::builder()
+                .with_root_certificates(root_store)
+                .with_no_client_auth(),
+        );
+        let server_name = rustls::pki_types::ServerName::try_from("cloudflare-dns.com")
+            .map_err(|e| format!("DoT SNI error: {e}"))?;
+        let conn = rustls::ClientConnection::new(config, server_name)
+            .map_err(|e| format!("DoT TLS error: {e}"))?;
+        let tcp = std::net::TcpStream::connect_timeout(
+            &"1.1.1.1:853".parse().unwrap(),
+            std::time::Duration::from_secs(4),
+        )
+        .map_err(|e| format!("DoT TCP connect failed: {e}"))?;
+        let _ = tcp.set_read_timeout(Some(std::time::Duration::from_secs(4)));
+        let _ = tcp.set_write_timeout(Some(std::time::Duration::from_secs(4)));
+        let mut tls = rustls::StreamOwned::new(conn, tcp);
+
+        let mut v4 = Vec::new();
+        let mut v6 = Vec::new();
+        for (qtype, is_v6) in [
+            (aero_engine::net::DnsRecordType::Aaaa, true),
+            (aero_engine::net::DnsRecordType::A, false),
+        ] {
+            let pkt = aero_engine::net::build_dns_query_packet(domain, qtype, 0x4454);
+            let len_prefix = (pkt.len() as u16).to_be_bytes();
+            tls.write_all(&len_prefix)
+                .and_then(|_| tls.write_all(&pkt))
+                .and_then(|_| tls.flush())
+                .map_err(|e| format!("DoT write failed: {e}"))?;
+            let mut rlen_buf = [0u8; 2];
+            if tls.read_exact(&mut rlen_buf).is_ok() {
+                let rlen = u16::from_be_bytes(rlen_buf) as usize;
+                let mut rbuf = vec![0u8; rlen.min(4096)];
+                if tls.read_exact(&mut rbuf).is_ok() {
+                    let (mut r6, mut r4) = aero_engine::net::parse_dns_response_ips(&rbuf);
+                    if is_v6 {
+                        v6.append(&mut r6);
+                    } else {
+                        v4.append(&mut r4);
+                    }
+                }
+            }
+        }
+        let ordered = aero_engine::net::happy_eyeballs_order(&v6, &v4);
+        if ordered.is_empty() {
+            Err(format!("DoT resolution returned no records for {}", domain))
+        } else {
+            Ok(ordered)
+        }
     }
 
     #[cfg(feature = "std")]
@@ -1008,78 +1103,132 @@ impl Tab {
             target = hsts.upgrade_url(&target, now_secs);
         }
 
-        let mut req = Self::http2_client()
-            .get(&target)
-            .timeout(std::time::Duration::from_secs(8))
-            .header("User-Agent", "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36")
-            .header("Accept", "text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,*/*;q=0.8")
-            .header("Accept-Language", "en-US,en;q=0.9")
-            .header("Sec-Fetch-Dest", "document")
-            .header("Sec-Fetch-Mode", "navigate")
-            .header("Sec-Fetch-Site", "none")
-            .header("Sec-Fetch-User", "?1")
-            .header("Upgrade-Insecure-Requests", "1");
-
-        if let (Some(ref jar_arc), Some(parsed)) = (&cookie_jar, Url::parse(&target)) {
-            if let Ok(jar) = jar_arc.lock() {
-                if let Some(hdr) = jar.header_for_url(&parsed) {
-                    req = req.header("Cookie", hdr);
+        let site_key = Url::parse(&target)
+            .map(|u| u.host)
+            .unwrap_or_else(|| target.clone());
+        let _proxy_route = Self::resolve_proxy_for_host(&site_key);
+        let mut cache_hit_body: Option<String> = None;
+        let mut revalidate_etag: Option<String> = None;
+        let mut stale_cached_body: Option<String> = None;
+        if let Ok(cache) = Self::partitioned_http_cache().lock() {
+            match cache.lookup(&site_key, &target, now_secs) {
+                aero_engine::net::CacheLookup::Hit(resp) => {
+                    cache_hit_body = String::from_utf8(resp.body).ok();
                 }
+                aero_engine::net::CacheLookup::Revalidate { etag, stale } => {
+                    revalidate_etag = etag;
+                    stale_cached_body = String::from_utf8(stale.body).ok();
+                }
+                aero_engine::net::CacheLookup::Miss => {}
             }
         }
 
         let mut http_err: Option<String> = None;
-        let h2_res = match req.send() {
-            Ok(resp) => {
-                let st = resp.status().as_u16();
-                let final_url = resp.url().as_str().to_owned();
-                if let Some(sts_hdr) = resp
-                    .headers()
-                    .get("strict-transport-security")
-                    .and_then(|v| v.to_str().ok())
-                {
-                    if let Some(parsed_final) = Url::parse(&final_url) {
-                        if parsed_final.scheme.eq_ignore_ascii_case("https") {
-                            if let Ok(mut hsts) = hsts_arc.lock() {
-                                hsts.record_header(&parsed_final.host, sts_hdr, now_secs);
-                            }
-                        }
+        let h2_res = if let Some(hit_body) = cache_hit_body {
+            Some((target.clone(), hit_body))
+        } else {
+            let mut req = Self::http2_client()
+                .get(&target)
+                .timeout(std::time::Duration::from_secs(8))
+                .header("User-Agent", "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36")
+                .header("Accept", "text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,*/*;q=0.8")
+                .header("Accept-Language", "en-US,en;q=0.9")
+                .header("Sec-Fetch-Dest", "document")
+                .header("Sec-Fetch-Mode", "navigate")
+                .header("Sec-Fetch-Site", "none")
+                .header("Sec-Fetch-User", "?1")
+                .header("Upgrade-Insecure-Requests", "1");
+            if let Some(ref et) = revalidate_etag {
+                req = req.header("If-None-Match", et.as_str());
+            }
+
+            if let (Some(ref jar_arc), Some(parsed)) = (&cookie_jar, Url::parse(&target)) {
+                if let Ok(jar) = jar_arc.lock() {
+                    if let Some(hdr) = jar.header_for_url(&parsed) {
+                        req = req.header("Cookie", hdr);
                     }
-                }
-                if let (Some(ref jar_arc), Some(parsed)) = (&cookie_jar, Url::parse(&final_url)) {
-                    if let Ok(mut jar) = jar_arc.lock() {
-                        let now = aero_engine::net::CookieJar::current_epoch_secs();
-                        jar.prune_expired(now);
-                        let mut updated = false;
-                        for val in resp.headers().get_all("set-cookie") {
-                            if let Ok(sc_str) = val.to_str() {
-                                jar.set_from_header_for_url(sc_str, &parsed, now, false, false);
-                                updated = true;
-                            }
-                        }
-                        if updated {
-                            if let Some(ref path) = cookies_path {
-                                jar.save_to_file(path);
-                            }
-                        }
-                    }
-                }
-                if (200..400).contains(&st) {
-                    resp.text().ok().map(|s| (final_url, s))
-                } else if st == 401 {
-                    http_err = Some("HTTP 401 Unauthorized: Authentication failed or session expired. Please sign in again.".to_owned());
-                    None
-                } else if st == 403 {
-                    http_err = Some("HTTP 403 Forbidden: Access denied or security verification required by the origin server.".to_owned());
-                    None
-                } else {
-                    http_err = Some(format!("HTTP {} error returned by {}", st, final_url));
-                    None
                 }
             }
-            Err(e) => {
-                http_err = Some(format!("Network/TLS request failed: {}", e));
-                None
+
+            match req.send() {
+                Ok(resp) => {
+                    let st = resp.status().as_u16();
+                    let final_url = resp.url().as_str().to_owned();
+                    if let Some(sts_hdr) = resp
+                        .headers()
+                        .get("strict-transport-security")
+                        .and_then(|v| v.to_str().ok())
+                    {
+                        if let Some(parsed_final) = Url::parse(&final_url) {
+                            if parsed_final.scheme.eq_ignore_ascii_case("https") {
+                                if let Ok(mut hsts) = hsts_arc.lock() {
+                                    hsts.record_header(&parsed_final.host, sts_hdr, now_secs);
+                                }
+                            }
+                        }
+                    }
+                    if let (Some(ref jar_arc), Some(parsed)) = (&cookie_jar, Url::parse(&final_url))
+                    {
+                        if let Ok(mut jar) = jar_arc.lock() {
+                            let now = aero_engine::net::CookieJar::current_epoch_secs();
+                            jar.prune_expired(now);
+                            let mut updated = false;
+                            for val in resp.headers().get_all("set-cookie") {
+                                if let Ok(sc_str) = val.to_str() {
+                                    jar.set_from_header_for_url(sc_str, &parsed, now, false, false);
+                                    updated = true;
+                                }
+                            }
+                            if updated {
+                                if let Some(ref path) = cookies_path {
+                                    jar.save_to_file(path);
+                                }
+                            }
+                        }
+                    }
+                    if st == 304 {
+                        stale_cached_body.map(|s| (final_url, s))
+                    } else if (200..400).contains(&st) {
+                        let cc_hdr = resp
+                            .headers()
+                            .get("cache-control")
+                            .and_then(|v| v.to_str().ok())
+                            .unwrap_or("")
+                            .to_owned();
+                        let etag_hdr = resp
+                            .headers()
+                            .get("etag")
+                            .and_then(|v| v.to_str().ok())
+                            .map(|s| s.to_owned());
+                        resp.text().ok().map(|s| {
+                            if let Ok(mut cache) = Self::partitioned_http_cache().lock() {
+                                cache.store(
+                                    &site_key,
+                                    &final_url,
+                                    st,
+                                    s.as_bytes().to_vec(),
+                                    &cc_hdr,
+                                    etag_hdr,
+                                    now_secs,
+                                );
+                            }
+                            (final_url, s)
+                        })
+                    } else if st == 401 {
+                        http_err = Some("HTTP 401 Unauthorized: Authentication failed or session expired. Please sign in again.".to_owned());
+                        None
+                    } else if st == 403 {
+                        http_err = Some("HTTP 403 Forbidden: Access denied or security verification required by the origin server.".to_owned());
+                        None
+                    } else {
+                        http_err = Some(format!("HTTP {} error returned by {}", st, final_url));
+                        None
+                    }
+                }
+                Err(e) => {
+                    http_err = Some(format!("Network/TLS request failed: {}", e));
+                    None
+                }
             }
         };
 

@@ -1357,4 +1357,39 @@ mod tests {
             .unwrap();
         handle.join().unwrap();
     }
+
+    #[test]
+    #[cfg(feature = "std")]
+    fn test_phase6_tab_cache_shields_v2_and_proxy_wiring() {
+        let shields = Tab::shields_v2_engine();
+        assert!(shields.should_block(
+            "https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js",
+            "news.example",
+            aero_engine::shields::RequestResourceType::Script
+        ));
+        assert!(!shields.should_block(
+            "https://news.example/app.js",
+            "news.example",
+            aero_engine::shields::RequestResourceType::Script
+        ));
+
+        {
+            let mut cache = Tab::partitioned_http_cache().lock().unwrap();
+            cache.store(
+                "news.example",
+                "https://news.example/article",
+                200,
+                b"<html><title>Cached Article</title><body>OK</body></html>".to_vec(),
+                "max-age=600",
+                Some("\"art-1\"".to_owned()),
+                aero_engine::net::CookieJar::current_epoch_secs(),
+            );
+        }
+        let (title, body, _, _) =
+            Tab::fetch_live_web_session("https://news.example/article", None, None)
+                .expect("should serve from PartitionedHttpCache without network");
+        assert_eq!(title, "Cached Article");
+        assert!(body.contains("OK"));
+        assert_eq!(Tab::resolve_proxy_for_host("localhost"), "DIRECT");
+    }
 }

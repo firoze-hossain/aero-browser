@@ -2827,4 +2827,33 @@ mod tests {
             "expected Gmail compose send completion: {gmail_out}"
         );
     }
+
+    #[test]
+    #[cfg(feature = "std")]
+    fn test_phase6_ephemeral_storage_js_wiring() {
+        let html_a = r#"<!doctype html><html><body><script>
+            const st = __aeroMakeThirdPartyStorage('https://tracker.example');
+            st.setItem('uid', 'site-a-token');
+            console.log('EPH_A:' + st.getItem('uid'));
+        </script></body></html>"#;
+        let html_b = r#"<!doctype html><html><body><script>
+            const st = __aeroMakeThirdPartyStorage('https://tracker.example');
+            console.log('EPH_B:' + String(st.getItem('uid')));
+        </script></body></html>"#;
+        let mock_http: crate::js::SharedHttpFn = std::sync::Arc::new(|_, _, _, _| None);
+        let mut s_a = crate::js::JsTabSession::new(
+            "https://site-a.example/",
+            html_a,
+            1280,
+            720,
+            mock_http.clone(),
+        );
+        s_a.tick(10);
+        assert!(s_a.logs().iter().any(|l| l == "EPH_A:site-a-token"));
+
+        let mut s_b =
+            crate::js::JsTabSession::new("https://site-b.example/", html_b, 1280, 720, mock_http);
+        s_b.tick(10);
+        assert!(s_b.logs().iter().any(|l| l == "EPH_B:null"));
+    }
 }

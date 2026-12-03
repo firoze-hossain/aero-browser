@@ -2410,6 +2410,79 @@ fn install_browser_globals(
         context,
     );
 
+    static EPHEMERAL_STORAGE: std::sync::OnceLock<
+        std::sync::Mutex<crate::shields::EphemeralStoragePartition>,
+    > = std::sync::OnceLock::new();
+    let _ = EPHEMERAL_STORAGE
+        .get_or_init(|| std::sync::Mutex::new(crate::shields::EphemeralStoragePartition::new()));
+
+    let eph_set_fn = NativeFunction::from_fn_ptr(|_, args, ctx| {
+        let site = args
+            .first()
+            .and_then(|v| v.to_string(ctx).ok())
+            .map(|s| s.to_std_string_escaped())
+            .unwrap_or_default();
+        let origin = args
+            .get(1)
+            .and_then(|v| v.to_string(ctx).ok())
+            .map(|s| s.to_std_string_escaped())
+            .unwrap_or_default();
+        let key = args
+            .get(2)
+            .and_then(|v| v.to_string(ctx).ok())
+            .map(|s| s.to_std_string_escaped())
+            .unwrap_or_default();
+        let val = args
+            .get(3)
+            .and_then(|v| v.to_string(ctx).ok())
+            .map(|s| s.to_std_string_escaped())
+            .unwrap_or_default();
+        if let Some(lock) = EPHEMERAL_STORAGE.get() {
+            if let Ok(mut eph) = lock.lock() {
+                eph.set(&site, &origin, &key, &val);
+            }
+        }
+        Ok(JsValue::undefined())
+    });
+    let _ = global.set(
+        js_string!("__aeroEphemeralSet"),
+        eph_set_fn.to_js_function(context.realm()),
+        false,
+        context,
+    );
+
+    let eph_get_fn = NativeFunction::from_fn_ptr(|_, args, ctx| {
+        let site = args
+            .first()
+            .and_then(|v| v.to_string(ctx).ok())
+            .map(|s| s.to_std_string_escaped())
+            .unwrap_or_default();
+        let origin = args
+            .get(1)
+            .and_then(|v| v.to_string(ctx).ok())
+            .map(|s| s.to_std_string_escaped())
+            .unwrap_or_default();
+        let key = args
+            .get(2)
+            .and_then(|v| v.to_string(ctx).ok())
+            .map(|s| s.to_std_string_escaped())
+            .unwrap_or_default();
+        if let Some(lock) = EPHEMERAL_STORAGE.get() {
+            if let Ok(eph) = lock.lock() {
+                if let Some(v) = eph.get(&site, &origin, &key) {
+                    return Ok(JsValue::from(js_string!(v)));
+                }
+            }
+        }
+        Ok(JsValue::null())
+    });
+    let _ = global.set(
+        js_string!("__aeroEphemeralGet"),
+        eph_get_fn.to_js_function(context.realm()),
+        false,
+        context,
+    );
+
     // Native Canvas PNG encoder backed by `image` crate for canvas.toDataURL()
     let canvas_png_fn = NativeFunction::from_fn_ptr(|_, args, ctx| {
         let w = args
@@ -2993,19 +3066,26 @@ fn install_browser_globals(
                 isScriptURL(v) {{ return Boolean(v && typeof v === 'object' && v.__tt_url === true); }}
             }};
 
-            function makeStorage(persistent = false) {{
-                const origin = (g.location && g.location.origin) ? String(g.location.origin) : 'null';
+            function makeStorage(persistent = false, originOverride = null) {{
+                const topOrigin = (g.location && g.location.origin) ? String(g.location.origin) : 'null';
+                const origin = originOverride ? String(originOverride) : topOrigin;
+                const isThirdParty = origin !== topOrigin;
                 const store = new Map();
-                if (persistent && typeof g.__aeroStorageLoad === 'function') {{
+                if (persistent && !isThirdParty && typeof g.__aeroStorageLoad === 'function') {{
                     for (const [k, v] of g.__aeroStorageLoad(origin)) store.set(k, v);
                 }}
                 return {{
                     get length() {{ return store.size; }},
-                    getItem(k) {{ const v = store.get(String(k)); return v === undefined ? null : v; }},
+                    getItem(k) {{
+                        const ks = String(k);
+                        if (isThirdParty && typeof g.__aeroEphemeralGet === 'function') return g.__aeroEphemeralGet(topOrigin, origin, ks);
+                        const v = store.get(ks); return v === undefined ? null : v;
+                    }},
                     setItem(k, v) {{
                         const ks = String(k), vs = String(v);
                         store.set(ks, vs);
-                        if (persistent && typeof g.__aeroStorageMut === 'function') g.__aeroStorageMut(origin, 'set', ks, vs);
+                        if (isThirdParty && typeof g.__aeroEphemeralSet === 'function') g.__aeroEphemeralSet(topOrigin, origin, ks, vs);
+                        else if (persistent && typeof g.__aeroStorageMut === 'function') g.__aeroStorageMut(origin, 'set', ks, vs);
                     }},
                     removeItem(k) {{
                         const ks = String(k);
@@ -3021,6 +3101,7 @@ fn install_browser_globals(
             }}
             g.localStorage = makeStorage(true);
             g.sessionStorage = makeStorage(false);
+            g.__aeroMakeThirdPartyStorage = (origin) => makeStorage(true, origin);
 
             g.crypto = g.crypto || {{}};
             if (!g.crypto.getRandomValues) {{

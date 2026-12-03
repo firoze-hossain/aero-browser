@@ -348,6 +348,11 @@ fn main() {
         "WPT Flexbox/Grid",
     );
     let wpt_dom_ui_res = run_wpt_dir(&wpt_dir, &["dom/nodes", "uievents"], "WPT DOM/UIEvents");
+    let wpt_sec_res = run_wpt_dir(
+        &wpt_dir,
+        &["fetch/api/cors", "content-security-policy"],
+        "WPT Fetch/CORS/CSP",
+    );
     let t262_res = run_test262(&cache_dir);
 
     if enforce {
@@ -388,6 +393,13 @@ fn main() {
             let pct = (ok as f64 / total.max(1) as f64) * 100.0;
             if pct < 75.0 {
                 eprintln!("FAIL: WPT DOM/UIEvents {pct:.2}% < 75.0%");
+                failed = true;
+            }
+        }
+        if let Some((ok, total)) = wpt_sec_res {
+            let pct = (ok as f64 / total.max(1) as f64) * 100.0;
+            if pct < 75.0 {
+                eprintln!("FAIL: WPT Fetch/CORS/CSP {pct:.2}% < 75.0%");
                 failed = true;
             }
         }
