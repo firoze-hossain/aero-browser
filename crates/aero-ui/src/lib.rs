@@ -13,10 +13,13 @@ extern crate alloc;
 
 pub mod bookmarks;
 pub mod browser;
+#[cfg(feature = "std")]
+pub mod cdp;
 pub mod chrome;
 pub mod devtools;
 #[cfg(feature = "std")]
 pub mod http3;
+pub mod pdf;
 pub mod shields_panel;
 pub mod tab;
 pub mod vortex_bridge;
@@ -1141,5 +1144,93 @@ mod tests {
         let assigns = browser.oopif_router.assignments_for_tab(tab2_id);
         assert_eq!(assigns.len(), 1);
         assert!(assigns[0].is_out_of_process);
+    }
+
+    #[cfg(feature = "std")]
+    #[test]
+    fn test_phase9_ui_features_pdf_session_and_cdp_smoke() {
+        let mut browser = AeroBrowser::new();
+
+        // 9.1 Tab groups, containers, search, memory-saver discard/restore, find-in-page, omnibox, session restore
+        let gid = browser.create_tab_group("Research", 0xFF25_63EB);
+        let t2 = browser.new_tab_in_container("about:bookmarks", 1);
+        assert!(browser.assign_tab_to_group(t2, Some(gid)));
+        assert_eq!(browser.search_tabs("bookmarks").len(), 1);
+
+        assert!(browser.discard_inactive_tab(0));
+        assert!(browser.tab_mgr.tabs[0].discarded);
+        browser.switch_to_tab(0);
+        assert!(!browser.tab_mgr.tabs[0].discarded);
+
+        let hits = browser.find_in_page("Aero");
+        assert!(hits > 0);
+        assert_eq!(browser.find_next(), if hits > 1 { 2 } else { 1 });
+        assert!(!browser.omnibox_suggestions("Aero").is_empty());
+
+        let sess_json = browser.export_session_json();
+        let mut restored = AeroBrowser::new();
+        assert!(restored.restore_session_json(&sess_json));
+        assert_eq!(restored.tab_mgr.tabs.len(), 2);
+        assert_eq!(restored.tab_mgr.tabs[1].container_id, 1);
+
+        // Built-in PDF Viewer + Print-to-PDF
+        let pdf_bytes = browser.print_active_tab_pdf();
+        assert!(pdf::is_pdf_bytes(&pdf_bytes));
+        browser.open_pdf_bytes("TestDoc", &pdf_bytes);
+        assert!(browser.active_tab().html_source.contains("Aero PDF Viewer"));
+
+        // MV3 extensions UI (`about:extensions`)
+        let m = aero_engine::extensions::ExtensionManifest::parse(
+            "ubo",
+            r#"{"manifest_version":3,"name":"uBlock Origin Lite","version":"1.0","permissions":["declarativeNetRequest"]}"#,
+        )
+        .unwrap();
+        browser
+            .extension_mgr
+            .install(aero_engine::extensions::InstalledExtension::new(m));
+        browser.navigate("about:extensions");
+        assert!(browser
+            .active_tab()
+            .html_source
+            .contains("uBlock Origin Lite"));
+
+        // 9.2 CDP Smoke Suite across DOM, CSS, Network, Runtime, Debugger, Page, Performance, Input
+        let dom_res = cdp::dispatch_cdp_method(&mut browser, "DOM.getDocument", "{}");
+        assert!(dom_res.contains("about:extensions"));
+        let css_res = cdp::dispatch_cdp_method(&mut browser, "CSS.getComputedStyleForNode", "{}");
+        assert!(css_res.contains("computedStyle"));
+        let net_res = cdp::dispatch_cdp_method(&mut browser, "Network.getResponseBody", "{}");
+        assert!(net_res.contains("Aero Extensions"));
+        let rt_res = cdp::dispatch_cdp_method(
+            &mut browser,
+            "Runtime.evaluate",
+            r#"{"expression":"1 + 2"}"#,
+        );
+        assert!(rt_res.contains("3"));
+        let dbg_res = cdp::dispatch_cdp_method(&mut browser, "Debugger.setBreakpointByUrl", "{}");
+        assert!(dbg_res.contains("bp-1"));
+        let pdf_res = cdp::dispatch_cdp_method(&mut browser, "Page.printToPDF", "{}");
+        assert!(pdf_res.contains("data"));
+        let perf_res = cdp::dispatch_cdp_method(&mut browser, "Performance.getMetrics", "{}");
+        assert!(perf_res.contains("Documents"));
+        let _ = cdp::dispatch_cdp_method(&mut browser, "Input.dispatchKeyEvent", r#"{"text":"a"}"#);
+
+        // Real TCP HTTP /json/version endpoint smoke check
+        let srv = cdp::CdpServer::bind("127.0.0.1:0").expect("bind CDP server");
+        let port = srv.port;
+        let handle = std::thread::spawn(move || {
+            use std::io::{Read, Write};
+            let mut stream = std::net::TcpStream::connect(("127.0.0.1", port)).unwrap();
+            stream
+                .write_all(b"GET /json/version HTTP/1.1\r\nHost: localhost\r\n\r\n")
+                .unwrap();
+            let mut buf = [0u8; 512];
+            let n = stream.read(&mut buf).unwrap();
+            String::from_utf8_lossy(&buf[..n]).into_owned()
+        });
+        while !srv.accept_and_handle_once(&mut browser).unwrap() {}
+        let http_resp = handle.join().unwrap();
+        assert!(http_resp.contains("Aero/1.0"));
+        assert!(http_resp.contains("webSocketDebuggerUrl"));
     }
 }

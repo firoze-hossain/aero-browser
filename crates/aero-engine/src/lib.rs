@@ -14,6 +14,7 @@
 #[cfg(not(feature = "std"))]
 extern crate alloc;
 
+pub mod a11y;
 pub mod css;
 pub mod dom;
 pub mod engine;
@@ -22,6 +23,8 @@ pub mod font;
 pub mod html;
 pub mod html_entities;
 pub mod html_spec;
+pub mod i18n;
+pub mod identity;
 pub mod js;
 pub mod json;
 pub mod layout;
@@ -3303,5 +3306,131 @@ mod tests {
             "logs: {:?}",
             sess.logs()
         );
+    }
+
+    #[test]
+    fn test_phase9_mv3_extensions_identity_sync_hunspell_a11y_and_i18n() {
+        // 9.3 MV3 Extensions: uBlock Origin Lite (declarativeNetRequest) + Password Manager (service_worker + storage)
+        let ubo_manifest = r#"{
+            "manifest_version": 3,
+            "name": "uBlock Origin Lite",
+            "version": "1.0.0",
+            "permissions": ["declarativeNetRequest"],
+            "background": { "service_worker": "sw.js" }
+        }"#;
+        let ubo_m = extensions::ExtensionManifest::parse("ubo-lite", ubo_manifest).unwrap();
+        let mut ubo = extensions::InstalledExtension::new(ubo_m);
+        ubo.load_dnr_ruleset(
+            r#"[{"id":1,"priority":10,"action":{"type":"block"},"condition":{"urlFilter":"||doubleclick.net^"}}]"#,
+        );
+        ubo.add_file(
+            "sw.js",
+            "chrome.declarativeNetRequest.updateDynamicRules({addRules:[{id:2,priority:5,action:{type:'block'},condition:{urlFilter:'||analytics.example.com^'}}]});",
+        );
+
+        let pm_manifest = r#"{
+            "manifest_version": 3,
+            "name": "AeroPass MV3",
+            "version": "1.0.0",
+            "permissions": ["storage", "tabs", "scripting"],
+            "background": { "service_worker": "bg.js" }
+        }"#;
+        let pm_m = extensions::ExtensionManifest::parse("aeropass", pm_manifest).unwrap();
+        let mut pm = extensions::InstalledExtension::new(pm_m);
+        pm.add_file(
+            "bg.js",
+            "chrome.storage.local.set({vaultUnlocked:'true'}); var t = chrome.tabs.query(); chrome.storage.sync.set({tabCount:t.length});",
+        );
+
+        let mut ext_mgr = extensions::ExtensionManager::new();
+        ext_mgr.install(ubo);
+        ext_mgr.install(pm);
+        assert!(ext_mgr.run_background_service_worker("ubo-lite"));
+        assert!(ext_mgr.run_background_service_worker("aeropass"));
+        assert_eq!(
+            ext_mgr.evaluate_request("https://ad.doubleclick.net/pixel.js"),
+            extensions::ExtensionNetAction::Block {
+                extension_id: "ubo-lite".to_owned()
+            }
+        );
+        assert_eq!(
+            ext_mgr.evaluate_request("https://analytics.example.com/collect"),
+            extensions::ExtensionNetAction::Block {
+                extension_id: "ubo-lite".to_owned()
+            }
+        );
+        assert_eq!(
+            ext_mgr.extensions[1]
+                .storage
+                .get("vaultUnlocked")
+                .map(String::as_str),
+            Some("true")
+        );
+
+        // 9.4 Identity: Profiles, PasswordVault, Autofill, Passkeys, Zero-Knowledge E2E Sync, Hunspell
+        let mut profs = identity::ProfileManager::new();
+        let work_id = profs.create_profile("Work", 0xFF25_63EB);
+        assert!(profs.switch_profile(work_id));
+
+        let mut vault = identity::PasswordVault::new();
+        vault.save_credential("https://github.com", "firoze", "s3cr3t");
+        assert_eq!(vault.lookup_for_origin("https://github.com").len(), 1);
+        vault.autofill_profiles.push(identity::AutofillProfile {
+            full_name: "Md. Firoze Hossain".to_owned(),
+            email: "firoze@example.com".to_owned(),
+            phone: "+8801700000000".to_owned(),
+            street: "Dhaka".to_owned(),
+            city: "Dhaka".to_owned(),
+            postal_code: "1200".to_owned(),
+        });
+        assert_eq!(
+            vault.autofill_field_value("email"),
+            Some("firoze@example.com")
+        );
+
+        let mut passkeys = identity::PasskeyStore::new();
+        let pk = passkeys.create_passkey("github.com", "firoze");
+        let challenge = b"login-challenge-123";
+        let assertion = passkeys.get_assertion("github.com", challenge).unwrap();
+        assert!(identity::PasskeyStore::verify_assertion(
+            &pk, challenge, &assertion
+        ));
+
+        let sync_a = identity::SyncEngine::from_passphrase("master-pass", b"salt-1");
+        let sync_wrong = identity::SyncEngine::from_passphrase("wrong-pass", b"salt-1");
+        let blob = sync_a.encrypt_sync_blob(b"{\"bookmarks\":3}", [7u8; 16]);
+        assert_eq!(
+            sync_a.decrypt_sync_blob(&blob).as_deref(),
+            Some(&b"{\"bookmarks\":3}"[..])
+        );
+        assert!(sync_wrong.decrypt_sync_blob(&blob).is_none());
+
+        let spell = identity::SpellChecker::with_builtin_en();
+        assert!(spell.is_correct("rendering"));
+        assert!(!spell.is_correct("browsre"));
+        assert!(spell.suggest("browsre", 3).contains(&"browser".to_owned()));
+
+        // 9.5 Accessibility Tree, WCAG 2.2 AA Contrast & Audit, OS Bridge, Bengali/RTL/IME
+        let dom = html::HtmlParser::parse(
+            "<html><body><main><h1>Aero</h1><button>Go</button><img src=\"x.png\" alt=\"Logo\"><button></button></main></body></html>",
+        );
+        let a11y_tree = a11y::build_a11y_tree(&dom);
+        let issues = a11y::audit_a11y_tree(&a11y_tree);
+        assert_eq!(issues.len(), 1); // empty <button></button> flagged
+        assert!(a11y::wcag_aa_passes(0x0F172A, 0xFFFFFF, false));
+        assert!(!a11y::wcag_aa_passes(0xCBD5E1, 0xFFFFFF, false));
+        let os_status = a11y::dispatch_a11y_tree_to_os(&a11y_tree);
+        assert!(os_status.node_count >= 5);
+
+        assert_eq!(
+            i18n::tr(i18n::Locale::BnBd, i18n::UiStringKey::NewTab),
+            "নতুন ট্যাব"
+        );
+        assert!(i18n::Locale::ArSa.is_rtl());
+        let mut ime = i18n::ImeCompositionState::default();
+        ime.update_preedit("বাং", 3);
+        assert!(ime.active);
+        assert_eq!(ime.commit("বাংলা"), "বাংলা");
+        assert!(!ime.active);
     }
 }

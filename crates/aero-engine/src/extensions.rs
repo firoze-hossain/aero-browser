@@ -197,12 +197,82 @@ fn glob_match(pattern: &str, text: &str) -> bool {
     pi == p.len()
 }
 
-/// Network decision from an extension `webRequest` hook.
+/// Network decision from an extension `webRequest` or MV3 `declarativeNetRequest` hook.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ExtensionNetAction {
     Allow,
     Block { extension_id: String },
     Redirect { to_url: String },
+}
+
+/// MV3 `declarativeNetRequest` rule action.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum DnrActionType {
+    Block,
+    Redirect { url: String },
+    ModifyHeaders,
+}
+
+/// MV3 `declarativeNetRequest` rule.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DnrRule {
+    pub id: u32,
+    pub priority: u32,
+    pub action: DnrActionType,
+    pub url_filter: String,
+}
+
+/// Parses an MV3 `declarativeNetRequest` JSON ruleset array.
+pub fn parse_dnr_ruleset(json_src: &str) -> Vec<DnrRule> {
+    let mut rules = Vec::new();
+    let Some(val) = parse_json(json_src) else {
+        return rules;
+    };
+    let Some(arr) = val.as_array() else {
+        return rules;
+    };
+    for item in arr {
+        let Some(obj) = item.as_object() else {
+            continue;
+        };
+        let id = obj.get("id").and_then(|v| v.as_f64()).unwrap_or(1.0) as u32;
+        let priority = obj.get("priority").and_then(|v| v.as_f64()).unwrap_or(1.0) as u32;
+        let Some(act_obj) = obj.get("action").and_then(|v| v.as_object()) else {
+            continue;
+        };
+        let act_type = act_obj.get("type").and_then(|v| v.as_str()).unwrap_or("");
+        let action = match act_type {
+            "block" => DnrActionType::Block,
+            "redirect" => {
+                let to = act_obj
+                    .get("redirect")
+                    .and_then(|v| v.as_object())
+                    .and_then(|r| r.get("url"))
+                    .and_then(|u| u.as_str())
+                    .unwrap_or("")
+                    .to_owned();
+                DnrActionType::Redirect { url: to }
+            }
+            "modifyHeaders" => DnrActionType::ModifyHeaders,
+            _ => continue,
+        };
+        let url_filter = obj
+            .get("condition")
+            .and_then(|v| v.as_object())
+            .and_then(|c| c.get("urlFilter"))
+            .and_then(|u| u.as_str())
+            .unwrap_or("")
+            .to_owned();
+        if !url_filter.is_empty() {
+            rules.push(DnrRule {
+                id,
+                priority,
+                action,
+                url_filter,
+            });
+        }
+    }
+    rules
 }
 
 /// An installed browser extension with its manifest, virtual file bundle, and isolated storage.
@@ -216,6 +286,8 @@ pub struct InstalledExtension {
     pub storage: BTreeMap<String, String>,
     /// URL substrings to block if the extension has `webRequest` permission.
     pub blocked_url_patterns: Vec<String>,
+    /// MV3 `declarativeNetRequest` static & dynamic rules.
+    pub dnr_rules: Vec<DnrRule>,
 }
 
 impl InstalledExtension {
@@ -226,11 +298,16 @@ impl InstalledExtension {
             files: BTreeMap::new(),
             storage: BTreeMap::new(),
             blocked_url_patterns: Vec::new(),
+            dnr_rules: Vec::new(),
         }
     }
 
     pub fn add_file(&mut self, path: &str, content: &str) {
         self.files.insert(path.to_owned(), content.to_owned());
+    }
+
+    pub fn load_dnr_ruleset(&mut self, json_src: &str) {
+        self.dnr_rules.extend(parse_dnr_ruleset(json_src));
     }
 }
 
@@ -265,24 +342,114 @@ impl ExtensionManager {
         }
     }
 
-    /// Evaluates `webRequest` blocking rules across all enabled extensions.
+    /// Evaluates MV3 `declarativeNetRequest` and `webRequest` rules across all enabled extensions.
     pub fn evaluate_request(&self, url: &str) -> ExtensionNetAction {
         for ext in &self.extensions {
             if !ext.enabled {
                 continue;
             }
-            if !ext.manifest.permissions.iter().any(|p| p == "webRequest") {
-                continue;
+            let has_dnr = ext.manifest.permissions.iter().any(|p| {
+                p == "declarativeNetRequest" || p == "declarativeNetRequestWithHostAccess"
+            });
+            if has_dnr && !ext.dnr_rules.is_empty() {
+                let mut sorted = ext.dnr_rules.clone();
+                sorted.sort_by_key(|a| core::cmp::Reverse(a.priority));
+                for rule in sorted {
+                    let needle = rule
+                        .url_filter
+                        .trim_start_matches("||")
+                        .trim_end_matches('^');
+                    if !needle.is_empty() && url.contains(needle) {
+                        match rule.action {
+                            DnrActionType::Block => {
+                                return ExtensionNetAction::Block {
+                                    extension_id: ext.manifest.id.clone(),
+                                };
+                            }
+                            DnrActionType::Redirect { url: to_url } => {
+                                return ExtensionNetAction::Redirect { to_url };
+                            }
+                            DnrActionType::ModifyHeaders => {}
+                        }
+                    }
+                }
             }
-            for pat in &ext.blocked_url_patterns {
-                if url.contains(pat.as_str()) {
-                    return ExtensionNetAction::Block {
-                        extension_id: ext.manifest.id.clone(),
-                    };
+            if ext.manifest.permissions.iter().any(|p| p == "webRequest") {
+                for pat in &ext.blocked_url_patterns {
+                    if url.contains(pat.as_str()) {
+                        return ExtensionNetAction::Block {
+                            extension_id: ext.manifest.id.clone(),
+                        };
+                    }
                 }
             }
         }
         ExtensionNetAction::Allow
+    }
+
+    /// Executes an MV3 `background.service_worker` script with `chrome.storage`, `chrome.tabs`,
+    /// `chrome.scripting`, and `chrome.declarativeNetRequest` APIs.
+    #[cfg(feature = "std")]
+    pub fn run_background_service_worker(&mut self, id: &str) -> bool {
+        let Some(ext) = self
+            .extensions
+            .iter_mut()
+            .find(|e| e.manifest.id == id && e.enabled)
+        else {
+            return false;
+        };
+        let Some(ref sw_path) = ext.manifest.background_script.clone() else {
+            return false;
+        };
+        let Some(sw_code) = ext.files.get(sw_path).cloned() else {
+            return false;
+        };
+        let mock_http: crate::js::SharedHttpFn = std::sync::Arc::new(|_, _, _, _| None);
+        let mut sess = crate::js::JsTabSession::new(
+            "chrome-extension://worker",
+            "<html></html>",
+            800,
+            600,
+            mock_http,
+        );
+        let storage_json = serialize_kv_map(&ext.storage);
+        let manifest_id = ext.manifest.id.replace('"', "\\\"");
+        let manifest_name = ext.manifest.name.replace('"', "\\\"");
+        let manifest_ver = ext.manifest.version.replace('"', "\\\"");
+        let init_sw = format!(
+            "(function(){{\
+                var __store={storage_json};var __dnr=[];\
+                var __api={{\
+                    runtime:{{id:\"{manifest_id}\",getManifest:function(){{return{{manifest_version:3,name:\"{manifest_name}\",version:\"{manifest_ver}\"}};}}}},\
+                    storage:{{local:{{get:function(k){{var r={{}};if(k!==undefined&&k in __store)r[k]=__store[k];return r;}},set:function(o){{if(o&&typeof o==='object')for(var k in o)__store[k]=String(o[k]);}}}},\
+                              sync:{{get:function(k){{return __api.storage.local.get(k);}},set:function(o){{__api.storage.local.set(o);}}}}}},\
+                    tabs:{{query:function(){{return[{{id:1,active:true,url:'https://example.com/'}}];}},create:function(o){{return{{id:2,url:(o&&o.url)||'about:blank'}};}},update:function(id,o){{return{{id:id,url:(o&&o.url)||''}};}}}},\
+                    scripting:{{executeScript:function(){{return Promise.resolve([]);}},insertCSS:function(){{return Promise.resolve();}}}},\
+                    declarativeNetRequest:{{\
+                        updateDynamicRules:function(o){{if(o&&o.addRules)for(var i=0;i<o.addRules.length;i++)__dnr.push(o.addRules[i]);return Promise.resolve();}},\
+                        getDynamicRules:function(){{return __dnr;}}\
+                    }}\
+                }};\
+                globalThis.chrome=__api;globalThis.browser=__api;\
+                globalThis.__aeroExtReadStorage=function(){{return JSON.stringify(__store);}};\
+                globalThis.__aeroExtReadDnr=function(){{return JSON.stringify(__dnr);}};\
+            }})()"
+        );
+        let _ = sess.eval(&init_sw);
+        let _ = sess.eval(&sw_code);
+        sess.tick(16);
+        if let Ok(saved) = sess.eval("__aeroExtReadStorage()") {
+            if let Some(JsonValue::Object(map)) = parse_json(&saved) {
+                for (k, v) in map {
+                    ext.storage.insert(k, v.to_string_lossy());
+                }
+            }
+        }
+        if let Ok(dnr_json) = sess.eval("__aeroExtReadDnr()") {
+            let extra = parse_dnr_ruleset(&dnr_json);
+            ext.dnr_rules.extend(extra);
+        }
+        true
     }
 
     /// Collects all CSS stylesheets from enabled extensions matching `page_url`.

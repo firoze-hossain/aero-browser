@@ -99,6 +99,9 @@ pub struct Tab {
     #[cfg(feature = "std")]
     pub pending_nav: Option<std::sync::Arc<std::sync::Mutex<NavPendingState>>>,
     pub nav_request_id: u64,
+    pub group_id: Option<u32>,
+    pub container_id: u32,
+    pub discarded: bool,
 }
 
 impl Tab {
@@ -133,6 +136,29 @@ impl Tab {
             #[cfg(feature = "std")]
             pending_nav: None,
             nav_request_id: 0,
+            group_id: None,
+            container_id: 0,
+            discarded: false,
+        }
+    }
+
+    /// Memory-saver: discards heavy DOM/HTML buffers while preserving tab metadata.
+    pub fn discard(&mut self) {
+        self.html_source.clear();
+        self.live_dom = None;
+        #[cfg(feature = "std")]
+        {
+            self.js_session = None;
+        }
+        self.discarded = true;
+    }
+
+    /// Restores a discarded tab by reloading its stored URL.
+    pub fn restore_if_discarded(&mut self, stats: &ShieldStats) {
+        if self.discarded {
+            self.discarded = false;
+            let url = self.url.clone();
+            self.navigate(&url, stats);
         }
     }
 

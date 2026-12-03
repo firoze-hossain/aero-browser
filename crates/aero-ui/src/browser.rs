@@ -254,6 +254,40 @@ pub struct AeroBrowser {
     pub supervisor: aero_ipc::supervisor::ProcessSupervisor,
     #[cfg(feature = "std")]
     pub subprocess_exe: Option<std::path::PathBuf>,
+    /// Phase 9: Tab groups, Firefox-style containers, Find-in-page, MV3 extensions, Identity/Sync, A11y & i18n/IME.
+    pub tab_groups: Vec<TabGroup>,
+    pub containers: Vec<ContainerContext>,
+    pub find_state: FindInPageState,
+    pub extension_mgr: aero_engine::extensions::ExtensionManager,
+    pub profile_mgr: aero_engine::identity::ProfileManager,
+    pub password_vault: aero_engine::identity::PasswordVault,
+    pub passkeys: aero_engine::identity::PasskeyStore,
+    pub spellchecker: aero_engine::identity::SpellChecker,
+    pub locale: aero_engine::i18n::Locale,
+    pub ime_state: aero_engine::i18n::ImeCompositionState,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TabGroup {
+    pub id: u32,
+    pub name: String,
+    pub color_rgb: u32,
+    pub collapsed: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ContainerContext {
+    pub id: u32,
+    pub name: String,
+    pub color_rgb: u32,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct FindInPageState {
+    pub active: bool,
+    pub query: String,
+    pub match_count: usize,
+    pub current_match: usize,
 }
 
 impl Default for AeroBrowser {
@@ -504,6 +538,37 @@ impl AeroBrowser {
             supervisor: aero_ipc::supervisor::ProcessSupervisor::new(5000),
             #[cfg(feature = "std")]
             subprocess_exe: None,
+            tab_groups: Vec::new(),
+            containers: vec![
+                ContainerContext {
+                    id: 0,
+                    name: "Default".to_owned(),
+                    color_rgb: 0xFF64_748B,
+                },
+                ContainerContext {
+                    id: 1,
+                    name: "Work".to_owned(),
+                    color_rgb: 0xFF25_63EB,
+                },
+                ContainerContext {
+                    id: 2,
+                    name: "Personal".to_owned(),
+                    color_rgb: 0xFF16_A34A,
+                },
+                ContainerContext {
+                    id: 3,
+                    name: "Banking".to_owned(),
+                    color_rgb: 0xFFD9_7706,
+                },
+            ],
+            find_state: FindInPageState::default(),
+            extension_mgr: aero_engine::extensions::ExtensionManager::new(),
+            profile_mgr: aero_engine::identity::ProfileManager::new(),
+            password_vault: aero_engine::identity::PasswordVault::new(),
+            passkeys: aero_engine::identity::PasskeyStore::new(),
+            spellchecker: aero_engine::identity::SpellChecker::with_builtin_en(),
+            locale: aero_engine::i18n::Locale::EnUs,
+            ime_state: aero_engine::i18n::ImeCompositionState::default(),
         }
     }
 
@@ -1068,6 +1133,8 @@ impl AeroBrowser {
         }
         self.save_active_media_session();
         self.tab_mgr.switch_tab(idx);
+        let stats = self.shields.stats;
+        self.tab_mgr.active_tab_mut().restore_if_discarded(&stats);
         self.restore_active_media_session();
         self.sync_tab_audio_indicators();
         self.omnibox_text = self.tab_mgr.active_tab().url.clone();
@@ -1756,6 +1823,19 @@ impl AeroBrowser {
         }
 
         let domain = Url::parse(url).map(|u| u.host).unwrap_or_default();
+        if url == "about:extensions" {
+            let ext_html = self.render_extensions_page_html();
+            let tab = self.tab_mgr.active_tab_mut();
+            tab.title = "Extensions".to_owned();
+            tab.url = "about:extensions".to_owned();
+            tab.html_source = ext_html;
+            self.omnibox_text = "about:extensions".to_owned();
+            self.cached_dom = None;
+            self.cached_vp_pixels = None;
+            self.cached_display_list = None;
+            self.cached_dl_meta = None;
+            return;
+        }
         if url.starts_with("about:crashed") {
             let crashed_url = self.last_non_internal_url.clone();
             let crashed_title = self.last_non_internal_title.clone();
@@ -1958,6 +2038,293 @@ impl AeroBrowser {
                 }
             }
             search_from = tag_start + tag_end_rel + 1;
+        }
+    }
+
+    // =========================================================================
+    // Phase 9: Tab Groups, Containers, Memory-Saver, Find-in-Page, PDF, Session,
+    //          Omnibox Autocomplete, Extensions UI, A11y, Localization & IME
+    // =========================================================================
+
+    pub fn create_tab_group(&mut self, name: &str, color_rgb: u32) -> u32 {
+        let id = self.tab_groups.iter().map(|g| g.id).max().unwrap_or(0) + 1;
+        self.tab_groups.push(TabGroup {
+            id,
+            name: name.to_owned(),
+            color_rgb,
+            collapsed: false,
+        });
+        id
+    }
+
+    pub fn assign_tab_to_group(&mut self, tab_idx: usize, group_id: Option<u32>) -> bool {
+        if let Some(tab) = self.tab_mgr.tabs.get_mut(tab_idx) {
+            tab.group_id = group_id;
+            true
+        } else {
+            false
+        }
+    }
+
+    pub fn toggle_tab_group_collapse(&mut self, group_id: u32) {
+        if let Some(g) = self.tab_groups.iter_mut().find(|g| g.id == group_id) {
+            g.collapsed = !g.collapsed;
+        }
+    }
+
+    pub fn search_tabs(&self, query: &str) -> Vec<(usize, String, String)> {
+        let q = query.trim().to_ascii_lowercase();
+        self.tab_mgr
+            .tabs
+            .iter()
+            .enumerate()
+            .filter(|(_, t)| {
+                q.is_empty()
+                    || t.title.to_ascii_lowercase().contains(&q)
+                    || t.url.to_ascii_lowercase().contains(&q)
+            })
+            .map(|(i, t)| (i, t.title.clone(), t.url.clone()))
+            .collect()
+    }
+
+    pub fn discard_inactive_tab(&mut self, idx: usize) -> bool {
+        if idx == self.tab_mgr.active_index || idx >= self.tab_mgr.tabs.len() {
+            return false;
+        }
+        self.tab_mgr.tabs[idx].discard();
+        true
+    }
+
+    pub fn new_tab_in_container(&mut self, url: &str, container_id: u32) -> usize {
+        self.new_tab(url);
+        let idx = self.tab_mgr.active_index;
+        if let Some(tab) = self.tab_mgr.tabs.get_mut(idx) {
+            tab.container_id = container_id;
+        }
+        idx
+    }
+
+    pub fn find_in_page(&mut self, query: &str) -> usize {
+        let q = query.to_owned();
+        if q.is_empty() {
+            self.find_state = FindInPageState::default();
+            return 0;
+        }
+        let hay = self.tab_mgr.active_tab().html_source.to_ascii_lowercase();
+        let needle = q.to_ascii_lowercase();
+        let count = hay.matches(&needle).count();
+        self.find_state = FindInPageState {
+            active: true,
+            query: q,
+            match_count: count,
+            current_match: usize::from(count > 0),
+        };
+        count
+    }
+
+    pub fn find_next(&mut self) -> usize {
+        if self.find_state.match_count > 0 {
+            self.find_state.current_match =
+                (self.find_state.current_match % self.find_state.match_count) + 1;
+        }
+        self.find_state.current_match
+    }
+
+    pub fn find_prev(&mut self) -> usize {
+        if self.find_state.match_count > 0 {
+            self.find_state.current_match = if self.find_state.current_match <= 1 {
+                self.find_state.match_count
+            } else {
+                self.find_state.current_match - 1
+            };
+        }
+        self.find_state.current_match
+    }
+
+    pub fn omnibox_suggestions(&self, query: &str) -> Vec<(String, String)> {
+        let q = query.trim().to_ascii_lowercase();
+        let mut out = Vec::new();
+        for b in &self.bookmarks.items {
+            let b_title = b.title();
+            let b_url = b.url().unwrap_or("");
+            if !b_url.is_empty()
+                && (q.is_empty()
+                    || b_title.to_ascii_lowercase().contains(&q)
+                    || b_url.to_ascii_lowercase().contains(&q))
+            {
+                out.push((b_title.to_owned(), b_url.to_owned()));
+            }
+        }
+        for (title, url) in &self.history_entries {
+            if (q.is_empty()
+                || title.to_ascii_lowercase().contains(&q)
+                || url.to_ascii_lowercase().contains(&q))
+                && !out.iter().any(|(_, u)| u == url)
+            {
+                out.push((title.clone(), url.clone()));
+            }
+        }
+        for tab in &self.tab_mgr.tabs {
+            if (q.is_empty()
+                || tab.title.to_ascii_lowercase().contains(&q)
+                || tab.url.to_ascii_lowercase().contains(&q))
+                && !out.iter().any(|(_, u)| u == &tab.url)
+            {
+                out.push((format!("Tab: {}", tab.title), tab.url.clone()));
+            }
+        }
+        if !q.is_empty() {
+            out.push((
+                format!("Search: {}", query.trim()),
+                self.search_engine.search_url(query.trim()),
+            ));
+        }
+        out.truncate(8);
+        out
+    }
+
+    pub fn export_session_json(&self) -> String {
+        let mut tabs_json = String::from("[");
+        for (i, t) in self.tab_mgr.tabs.iter().enumerate() {
+            if i > 0 {
+                tabs_json.push(',');
+            }
+            let u = t.url.replace('"', "\\\"");
+            let gid = t
+                .group_id
+                .map(|g| g.to_string())
+                .unwrap_or_else(|| "null".to_owned());
+            tabs_json.push_str(&format!(
+                "{{\"url\":\"{u}\",\"container_id\":{},\"group_id\":{gid}}}",
+                t.container_id
+            ));
+        }
+        tabs_json.push(']');
+        format!(
+            "{{\"active_idx\":{},\"tabs\":{tabs_json}}}",
+            self.tab_mgr.active_index
+        )
+    }
+
+    pub fn restore_session_json(&mut self, json: &str) -> bool {
+        let Some(val) = aero_engine::json::parse_json(json) else {
+            return false;
+        };
+        let Some(obj) = val.as_object() else {
+            return false;
+        };
+        let Some(tabs_arr) = obj.get("tabs").and_then(|v| v.as_array()) else {
+            return false;
+        };
+        if tabs_arr.is_empty() {
+            return false;
+        }
+        let active_idx = obj
+            .get("active_idx")
+            .and_then(|v| v.as_f64())
+            .unwrap_or(0.0) as usize;
+        self.tab_mgr.tabs.clear();
+        for (idx, item) in tabs_arr.iter().enumerate() {
+            let Some(tobj) = item.as_object() else {
+                continue;
+            };
+            let url = tobj
+                .get("url")
+                .and_then(|v| v.as_str())
+                .unwrap_or("about:newtab");
+            let container_id = tobj
+                .get("container_id")
+                .and_then(|v| v.as_f64())
+                .unwrap_or(0.0) as u32;
+            let group_id = tobj
+                .get("group_id")
+                .and_then(|v| v.as_f64())
+                .map(|n| n as u32);
+            let mut tab = Tab::new(idx + 1, url, &self.shields.stats);
+            tab.container_id = container_id;
+            tab.group_id = group_id;
+            self.tab_mgr.tabs.push(tab);
+        }
+        if self.tab_mgr.tabs.is_empty() {
+            return false;
+        }
+        self.tab_mgr.active_index = active_idx.min(self.tab_mgr.tabs.len() - 1);
+        self.omnibox_text = self.tab_mgr.active_tab().url.clone();
+        self.refresh_current_page();
+        true
+    }
+
+    pub fn open_pdf_bytes(&mut self, title: &str, data: &[u8]) {
+        let html = crate::pdf::parse_pdf_to_html(data, title);
+        let tab = self.tab_mgr.active_tab_mut();
+        tab.title = format!("{title} (PDF)");
+        tab.html_source = html;
+        self.cached_dom = None;
+        self.cached_vp_pixels = None;
+        self.cached_display_list = None;
+        self.cached_dl_meta = None;
+    }
+
+    pub fn print_active_tab_pdf(&self) -> Vec<u8> {
+        let tab = self.tab_mgr.active_tab();
+        crate::pdf::generate_pdf_from_text(&tab.title, &[&tab.url, "Printed from Aero Browser"])
+    }
+
+    pub fn render_extensions_page_html(&self) -> String {
+        let mut cards = String::new();
+        for ext in &self.extension_mgr.extensions {
+            let perms = ext.manifest.permissions.join(", ");
+            let state = if ext.enabled { "Enabled" } else { "Disabled" };
+            cards.push_str(&format!(
+                "<div class=\"card\"><h3>{} v{} (MV{})</h3><p>{}</p><p>Permissions: {}</p><p>Status: {}</p></div>",
+                ext.manifest.name,
+                ext.manifest.version,
+                ext.manifest.manifest_version,
+                ext.manifest.description,
+                perms,
+                state
+            ));
+        }
+        if cards.is_empty() {
+            cards.push_str("<p>No MV3 extensions installed.</p>");
+        }
+        format!(
+            "<!doctype html><html><head><meta charset=\"utf-8\"><title>Extensions - Aero</title></head>\
+             <body style=\"font-family:sans-serif;background:#0f172a;color:#e2e8f0;padding:28px\">\
+             <h1>Aero Extensions (MV3)</h1>{cards}</body></html>"
+        )
+    }
+
+    pub fn active_a11y_tree(&self) -> aero_engine::a11y::A11yTree {
+        let dom = aero_engine::html::HtmlParser::parse(&self.tab_mgr.active_tab().html_source);
+        aero_engine::a11y::build_a11y_tree(&dom)
+    }
+
+    pub fn audit_active_a11y(&self) -> Vec<String> {
+        let tree = self.active_a11y_tree();
+        aero_engine::a11y::audit_a11y_tree(&tree)
+    }
+
+    pub fn set_locale(&mut self, locale: aero_engine::i18n::Locale) {
+        self.locale = locale;
+    }
+
+    pub fn ui_label(&self, key: aero_engine::i18n::UiStringKey) -> &'static str {
+        aero_engine::i18n::tr(self.locale, key)
+    }
+
+    pub fn is_rtl_ui(&self) -> bool {
+        self.locale.is_rtl()
+    }
+
+    pub fn handle_ime_preedit(&mut self, text: &str, cursor_chars: usize) {
+        self.ime_state.update_preedit(text, cursor_chars);
+    }
+
+    pub fn handle_ime_commit(&mut self, text: &str) {
+        let committed = self.ime_state.commit(text);
+        for ch in committed.chars() {
+            self.handle_key(0, ch);
         }
     }
 

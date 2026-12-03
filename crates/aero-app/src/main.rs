@@ -75,6 +75,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let mut open_bookmark_name: Option<String> = None;
     let mut subprocess_role: Option<String> = None;
     let mut subprocess_site_key: Option<String> = None;
+    let mut remote_debugging_port: Option<u16> = None;
 
     let mut i = 1;
     while i < args.len() {
@@ -137,6 +138,12 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             "--aero-site-key" => {
                 if i + 1 < args.len() {
                     subprocess_site_key = Some(args[i + 1].clone());
+                    i += 1;
+                }
+            }
+            "--remote-debugging-port" => {
+                if i + 1 < args.len() {
+                    remote_debugging_port = args[i + 1].parse::<u16>().ok();
                     i += 1;
                 }
             }
@@ -220,6 +227,16 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     if let Ok(exe) = std::env::current_exe() {
         browser.enable_multiprocess_spawning(exe);
     }
+    let _cdp_server = remote_debugging_port.and_then(|port| {
+        let addr = format!("127.0.0.1:{port}");
+        match aero_ui::cdp::CdpServer::bind(&addr) {
+            Ok(srv) => {
+                println!("[Aero CDP] DevTools listening on {}", srv.ws_url());
+                Some(srv)
+            }
+            Err(_) => None,
+        }
+    });
     if initial_url != "about:newtab" {
         println!("[Aero] Navigating initial tab to: {}", initial_url);
         browser.navigate(initial_url);
