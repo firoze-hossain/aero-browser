@@ -172,3 +172,23 @@ fn test_phase4_retained_tiled_compositor_animations_and_4k_scroll() {
     assert!((px - 34.0).abs() < 0.01 && (py - 22.0).abs() < 0.01);
     assert_eq!(parse_css_blend_mode("multiply"), BlendMode::Multiply);
 }
+
+#[test]
+fn test_phase7_zero_copy_yuv_to_rgb_shader_and_cpu_fallback() {
+    use aero_gfx::video::{yuv420_to_xrgb_cpu, Yuv420Frame, YuvColorSpace, YUV_TO_RGB_WGSL};
+
+    assert!(YUV_TO_RGB_WGSL.contains("fs_yuv_to_rgb"));
+    let frame = Yuv420Frame {
+        width: 4,
+        height: 4,
+        y_stride: 4,
+        uv_stride: 2,
+        y_plane: vec![235; 16], // studio white Y
+        u_plane: vec![128; 4],
+        v_plane: vec![128; 4],
+        color_space: YuvColorSpace::Bt709,
+    };
+    let mut out = vec![0u32; 16];
+    yuv420_to_xrgb_cpu(&frame, &mut out);
+    assert_eq!(out[0] & 0x00FF_FFFF, 0x00FF_FFFF);
+}

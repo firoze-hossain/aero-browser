@@ -10,6 +10,7 @@ extern crate alloc;
 pub mod backend;
 pub mod compositor;
 pub mod effects;
+pub mod video;
 
 #[cfg(feature = "gpu")]
 pub use backend::WgpuCompositor;

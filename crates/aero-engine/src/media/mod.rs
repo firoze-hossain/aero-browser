@@ -23,7 +23,8 @@ pub mod webm_decode;
 
 #[cfg(feature = "std")]
 pub use audio::{
-    decode_audio_to_pcm_s16le, resample_to_48khz_stereo_s16le, DecodedAudio, DirectAudioSink,
+    decode_audio_to_pcm_s16le, resample_to_48khz_stereo_s16le, AvSyncDecision, DecodedAudio,
+    DirectAudioSink, MasterAudioClock, PcmRingBuffer,
 };
 
 pub use container::{

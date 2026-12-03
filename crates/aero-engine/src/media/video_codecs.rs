@@ -222,3 +222,71 @@ impl H264Decoder {
         })
     }
 }
+
+/// OS hardware video decode backend capability.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum HardwareDecoderKind {
+    VideoToolbox,
+    VaApi,
+    MediaFoundation,
+    SoftwareFallback,
+}
+
+/// Cross-OS hardware video decoder probe & session wrapper (VideoToolbox / VA-API / MediaFoundation).
+#[derive(Debug, Clone, Copy)]
+pub struct HardwareVideoDecoder {
+    pub kind: HardwareDecoderKind,
+    pub zero_copy_gpu_texture: bool,
+}
+
+impl HardwareVideoDecoder {
+    /// Probes the host OS for hardware-accelerated video decoding libraries (`VideoToolbox` / `libva` / `mfplat`).
+    pub fn probe() -> Self {
+        #[cfg(target_os = "macos")]
+        unsafe {
+            let lib = libc::dlopen(
+                c"/System/Library/Frameworks/VideoToolbox.framework/VideoToolbox".as_ptr(),
+                libc::RTLD_LAZY,
+            );
+            if !lib.is_null() {
+                let has_vt = !libc::dlsym(lib, c"VTDecompressionSessionCreate".as_ptr()).is_null();
+                libc::dlclose(lib);
+                if has_vt {
+                    return Self {
+                        kind: HardwareDecoderKind::VideoToolbox,
+                        zero_copy_gpu_texture: true,
+                    };
+                }
+            }
+        }
+        #[cfg(target_os = "linux")]
+        unsafe {
+            let lib = libc::dlopen(c"libva.so.2".as_ptr(), libc::RTLD_LAZY);
+            if !lib.is_null() {
+                let has_va = !libc::dlsym(lib, c"vaInitialize".as_ptr()).is_null();
+                libc::dlclose(lib);
+                if has_va {
+                    return Self {
+                        kind: HardwareDecoderKind::VaApi,
+                        zero_copy_gpu_texture: true,
+                    };
+                }
+            }
+        }
+        #[cfg(target_os = "windows")]
+        unsafe {
+            let lib = libc::dlopen(c"mfplat.dll".as_ptr(), libc::RTLD_LAZY);
+            if !lib.is_null() {
+                libc::dlclose(lib);
+                return Self {
+                    kind: HardwareDecoderKind::MediaFoundation,
+                    zero_copy_gpu_texture: true,
+                };
+            }
+        }
+        Self {
+            kind: HardwareDecoderKind::SoftwareFallback,
+            zero_copy_gpu_texture: false,
+        }
+    }
+}

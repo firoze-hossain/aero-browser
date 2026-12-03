@@ -648,6 +648,64 @@ impl MseMediaPipeline {
             .or_else(|| self.buffered_video_frames.first())
             .map(|(_, f)| f)
     }
+
+    /// Selects the next video frame using the sample-accurate `MasterAudioClock`
+    /// and applies frame-drop (>40ms late) / frame-hold (>20ms early) A/V sync policy.
+    pub fn next_video_frame_synced(
+        &mut self,
+        clock: &super::audio::MasterAudioClock,
+    ) -> (super::audio::AvSyncDecision, Option<&DecodedVideoFrame>) {
+        let audio_ms = clock.audio_pts_ms();
+        while self.buffered_video_frames.len() > 1 {
+            let pts = self.buffered_video_frames[0].0;
+            if clock.sync_video_frame(pts) == super::audio::AvSyncDecision::Drop {
+                self.buffered_video_frames.remove(0);
+            } else {
+                break;
+            }
+        }
+        if let Some((pts, _)) = self.buffered_video_frames.first() {
+            let decision = clock.sync_video_frame(*pts);
+            let frame = self.frame_at_ms(audio_ms);
+            (decision, frame)
+        } else {
+            (super::audio::AvSyncDecision::Present, None)
+        }
+    }
+}
+
+/// Dynamic ABR variant selector based on player CSS box size, devicePixelRatio, and measured bandwidth.
+pub fn choose_abr_height_for_viewport(
+    css_width: f32,
+    css_height: f32,
+    dpr: f32,
+    estimated_bps: u64,
+    available_heights: &[u32],
+) -> u32 {
+    if available_heights.is_empty() {
+        return 720;
+    }
+    let target_px_h = (css_height.max(180.0) * dpr.max(1.0)).round() as u32;
+    let max_bw_height = if estimated_bps >= 8_000_000 {
+        2160
+    } else if estimated_bps >= 4_000_000 {
+        1080
+    } else if estimated_bps >= 2_000_000 {
+        720
+    } else if estimated_bps >= 900_000 {
+        480
+    } else {
+        360
+    };
+    let _ = css_width;
+    let cap = target_px_h.min(max_bw_height);
+    let mut best = *available_heights.iter().min().unwrap_or(&360);
+    for &h in available_heights {
+        if h <= cap && h > best {
+            best = h;
+        }
+    }
+    best
 }
 
 /// Mixes float32 `[-1.0, 1.0]` Web Audio channels with gain into interleaved 48 kHz stereo `S16LE` PCM.

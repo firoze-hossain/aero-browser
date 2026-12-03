@@ -3219,4 +3219,89 @@ mod tests {
             .unwrap_or_default();
         assert_eq!(out_txt.trim(), "PASS", "logs: {:?}", sess.logs());
     }
+
+    #[test]
+    #[cfg(feature = "std")]
+    fn test_phase7_media_platform_av_sync_hw_probe_abr_and_web_apis() {
+        use crate::media::mse_pipeline::choose_abr_height_for_viewport;
+        use crate::media::video_codecs::HardwareVideoDecoder;
+        use crate::media::{AvSyncDecision, MasterAudioClock, PcmRingBuffer};
+
+        // 1. Ring buffer & sample-accurate MasterAudioClock + frame drop/dup policy
+        let mut ring = PcmRingBuffer::new(8192);
+        let samples = vec![0x12u8; 4800 * 4]; // 100 ms @ 48 kHz stereo S16LE
+        assert_eq!(ring.push_bytes(&samples), 8192);
+        let mut out = vec![0u8; 4096];
+        assert_eq!(ring.pop_bytes(&mut out), 4096);
+        assert_eq!(ring.buffered_bytes(), 4096);
+
+        let mut clock = MasterAudioClock::default();
+        clock.advance_bytes(192_000); // 1000 ms
+        assert_eq!(clock.audio_pts_ms(), 1000);
+        assert_eq!(clock.sync_video_frame(1005), AvSyncDecision::Present);
+        assert_eq!(clock.sync_video_frame(950), AvSyncDecision::Drop);
+        assert_eq!(clock.sync_video_frame(1035), AvSyncDecision::Duplicate);
+
+        // 2. OS Hardware decoder probe (VideoToolbox / VA-API / MediaFoundation / SW fallback)
+        let _hw = HardwareVideoDecoder::probe();
+
+        // 3. Dynamic DPR + bandwidth ABR selector
+        let heights = [360, 480, 720, 1080, 1440];
+        assert_eq!(
+            choose_abr_height_for_viewport(1280.0, 720.0, 2.0, 10_000_000, &heights),
+            1440
+        );
+        assert_eq!(
+            choose_abr_height_for_viewport(640.0, 360.0, 1.0, 1_200_000, &heights),
+            360
+        );
+        assert_eq!(
+            choose_abr_height_for_viewport(1280.0, 720.0, 1.0, 5_000_000, &heights),
+            720
+        );
+
+        // 4. MediaSession, Picture-in-Picture, Fullscreen, and AudioWorklet JS APIs
+        let html = r#"<!doctype html><html><body><video id="v"></video><div id="out"></div><script>
+            (async () => {
+                navigator.mediaSession.metadata = new MediaMetadata({ title: 'Live 1080p60', artist: 'Aero' });
+                navigator.mediaSession.playbackState = 'playing';
+                let played = false;
+                navigator.mediaSession.setActionHandler('play', () => { played = true; });
+                navigator.mediaSession.__triggerAction('play');
+
+                const v = document.getElementById('v');
+                await v.requestFullscreen();
+                const fsActive = document.fullscreenElement === v;
+                await document.exitFullscreen();
+                const fsCleared = document.fullscreenElement === null;
+
+                const pipWin = await v.requestPictureInPicture();
+                const pipActive = document.pictureInPictureElement === v && pipWin.width === 480;
+                await document.exitPictureInPicture();
+                const pipCleared = document.pictureInPictureElement === null;
+
+                class GainProc extends AudioWorkletProcessor { process() { return true; } }
+                registerProcessor('gain-proc', GainProc);
+                const ctx = new AudioContext();
+                const node = new AudioWorkletNode(ctx, 'gain-proc');
+
+                document.getElementById('out').textContent =
+                    [played, fsActive, fsCleared, pipActive, pipCleared, node.processorName, navigator.mediaSession.metadata.title].join('|');
+            })();
+        </script></body></html>"#;
+        let mock_http: js::SharedHttpFn = std::sync::Arc::new(|_, _, _, _| None);
+        let mut sess = js::JsTabSession::new("https://youtube.local/", html, 1280, 720, mock_http);
+        sess.tick(30);
+        let dom = sess.export_dom_tree();
+        let out_txt = dom
+            .get_element_by_id("out")
+            .map(|id| dom.text_content(id))
+            .unwrap_or_default();
+        assert_eq!(
+            out_txt.trim(),
+            "true|true|true|true|true|gain-proc|Live 1080p60",
+            "logs: {:?}",
+            sess.logs()
+        );
+    }
 }

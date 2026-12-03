@@ -4731,6 +4731,103 @@ fn install_browser_globals(
             g.AudioBufferSourceNode = AudioBufferSourceNode;
             g.AudioContext = AudioContext;
             g.webkitAudioContext = AudioContext;
+
+            // Phase 7.3: AudioWorklet (`addModule`, `registerProcessor`, `AudioWorkletNode`)
+            const __workletProcessors = new Map();
+            class AudioWorkletProcessor {{
+                constructor() {{ this.port = new MessageChannel().port1; }}
+            }}
+            g.AudioWorkletProcessor = AudioWorkletProcessor;
+            g.registerProcessor = function(name, ctor) {{
+                __workletProcessors.set(String(name), ctor);
+            }};
+            class AudioWorkletNode extends AudioNode {{
+                constructor(ctx, name, opts = {{}}) {{
+                    super(ctx);
+                    this.processorName = String(name);
+                    this.parameters = new Map();
+                    this.port = new MessageChannel().port1;
+                    const Ctor = __workletProcessors.get(this.processorName);
+                    if (typeof Ctor === 'function') {{
+                        this._proc = new Ctor(opts);
+                    }}
+                }}
+            }}
+            g.AudioWorkletNode = AudioWorkletNode;
+            Object.defineProperty(AudioContext.prototype, 'audioWorklet', {{
+                configurable: true,
+                get() {{
+                    return {{
+                        addModule: async (url) => {{
+                            const r = await g.fetch(String(url));
+                            const code = await r.text();
+                            if (code) {{ (0, eval)(code); }}
+                        }}
+                    }};
+                }}
+            }});
+
+            // Phase 7.1: MediaSession, Picture-in-Picture, Fullscreen
+            class MediaMetadata {{
+                constructor(init = {{}}) {{
+                    this.title = String(init.title || '');
+                    this.artist = String(init.artist || '');
+                    this.album = String(init.album || '');
+                    this.artwork = Array.isArray(init.artwork) ? init.artwork : [];
+                }}
+            }}
+            g.MediaMetadata = MediaMetadata;
+            const __mediaActions = new Map();
+            g.navigator.mediaSession = {{
+                metadata: null,
+                playbackState: 'none',
+                setActionHandler(action, fn) {{
+                    if (typeof fn === 'function') __mediaActions.set(String(action), fn);
+                    else __mediaActions.delete(String(action));
+                }},
+                setPositionState(state = {{}}) {{
+                    this._positionState = state;
+                }},
+                __triggerAction(action, details = {{}}) {{
+                    const fn = __mediaActions.get(String(action));
+                    if (typeof fn === 'function') {{ fn(details); return true; }}
+                    return false;
+                }}
+            }};
+            let __fsEl = null;
+            let __pipEl = null;
+            if (typeof g.document !== 'undefined') {{
+                Object.defineProperty(g.document, 'fullscreenEnabled', {{ configurable: true, get: () => true }});
+                Object.defineProperty(g.document, 'fullscreenElement', {{ configurable: true, get: () => __fsEl }});
+                g.document.exitFullscreen = async () => {{
+                    if (__fsEl) {{
+                        const prev = __fsEl;
+                        __fsEl = null;
+                        prev.dispatchEvent(new Event('fullscreenchange', {{ bubbles: true }}));
+                    }}
+                }};
+                Object.defineProperty(g.document, 'pictureInPictureEnabled', {{ configurable: true, get: () => true }});
+                Object.defineProperty(g.document, 'pictureInPictureElement', {{ configurable: true, get: () => __pipEl }});
+                g.document.exitPictureInPicture = async () => {{
+                    if (__pipEl) {{
+                        const prev = __pipEl;
+                        __pipEl = null;
+                        prev.dispatchEvent(new Event('leavepictureinpicture', {{ bubbles: true }}));
+                    }}
+                }};
+            }}
+            if (typeof g.Element !== 'undefined') {{
+                g.Element.prototype.requestFullscreen = async function() {{
+                    __fsEl = this;
+                    this.dispatchEvent(new Event('fullscreenchange', {{ bubbles: true }}));
+                }};
+                g.Element.prototype.requestPictureInPicture = async function() {{
+                    __pipEl = this;
+                    const win = {{ width: 480, height: 270 }};
+                    this.dispatchEvent(new Event('enterpictureinpicture', {{ bubbles: true }}));
+                    return win;
+                }};
+            }}
             class ImageData {{
                 constructor(w, h, data) {{
                     if (w instanceof Uint8ClampedArray) {{
