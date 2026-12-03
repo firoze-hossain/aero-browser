@@ -73,6 +73,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let mut open_devtools_options = false;
     let mut dock_side_arg: Option<String> = None;
     let mut open_bookmark_name: Option<String> = None;
+    let mut subprocess_role: Option<String> = None;
+    let mut subprocess_site_key: Option<String> = None;
 
     let mut i = 1;
     while i < args.len() {
@@ -126,10 +128,54 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                     i += 1;
                 }
             }
+            "--aero-subprocess-role" => {
+                if i + 1 < args.len() {
+                    subprocess_role = Some(args[i + 1].clone());
+                    i += 1;
+                }
+            }
+            "--aero-site-key" => {
+                if i + 1 < args.len() {
+                    subprocess_site_key = Some(args[i + 1].clone());
+                    i += 1;
+                }
+            }
             url if !url.starts_with("--") => initial_url = url,
             _ => {}
         }
         i += 1;
+    }
+
+    if let Some(role_name) = subprocess_role {
+        let role = match role_name.as_str() {
+            "renderer" => aero_ipc::ProcessRole::Renderer {
+                site_key: subprocess_site_key.unwrap_or_else(|| "about://internal".to_owned()),
+            },
+            "network" => aero_ipc::ProcessRole::Network,
+            "gpu" => aero_ipc::ProcessRole::Gpu,
+            "utility" => aero_ipc::ProcessRole::Utility {
+                kind: "generic".to_owned(),
+            },
+            _ => aero_ipc::ProcessRole::Browser,
+        };
+        let _sandbox_status = aero_ipc::sandbox::apply_os_sandbox(&role);
+        let stdin = std::io::stdin();
+        let stdout = std::io::stdout();
+        let mut reader = stdin.lock();
+        let mut writer = stdout.lock();
+        while let Ok(Some(msg)) = aero_ipc::supervisor::read_ipc_frame(&mut reader) {
+            match msg {
+                aero_ipc::IpcMessage::Ping(seq) => {
+                    let _ = aero_ipc::supervisor::write_ipc_frame(
+                        &mut writer,
+                        &aero_ipc::IpcMessage::Pong(seq),
+                    );
+                }
+                aero_ipc::IpcMessage::Shutdown => break,
+                _ => {}
+            }
+        }
+        return Ok(());
     }
 
     print_banner();

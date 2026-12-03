@@ -246,6 +246,10 @@ pub struct AeroBrowser {
     pub cookie_jar: aero_engine::net::CookieJar,
     #[cfg(feature = "std")]
     pub shared_jar: aero_engine::js::SharedCookieJar,
+    /// Strict site isolation, OOPIF router, and renderer hang watchdog (Phase 8).
+    pub site_isolation: aero_ipc::SiteIsolationManager,
+    pub oopif_router: aero_ipc::OopifRouter,
+    pub renderer_watchdog: aero_ipc::RendererWatchdog,
 }
 
 impl Default for AeroBrowser {
@@ -489,6 +493,9 @@ impl AeroBrowser {
             cookie_jar,
             #[cfg(feature = "std")]
             shared_jar,
+            site_isolation: aero_ipc::SiteIsolationManager::new(),
+            oopif_router: aero_ipc::OopifRouter::new(),
+            renderer_watchdog: aero_ipc::RendererWatchdog::new(5000),
         }
     }
 
@@ -1737,6 +1744,27 @@ impl AeroBrowser {
         }
 
         let domain = Url::parse(url).map(|u| u.host).unwrap_or_default();
+        if url.starts_with("about:crashed") {
+            let crashed_url = self.last_non_internal_url.clone();
+            let crashed_title = self.last_non_internal_title.clone();
+            let active_tab_id = self.tab_mgr.active_tab().id as u64;
+            if let Some(rid) = self.site_isolation.renderer_for_tab(active_tab_id) {
+                self.site_isolation.mark_renderer_crashed(rid);
+                self.renderer_watchdog.remove_renderer(rid);
+            }
+            let crashed_html =
+                aero_ipc::tab_crashed_html(&crashed_title, &crashed_url, "Renderer SIGKILL");
+            let tab = self.tab_mgr.active_tab_mut();
+            tab.title = "Tab Crashed".to_owned();
+            tab.url = "about:crashed".to_owned();
+            tab.html_source = crashed_html;
+            self.omnibox_text = "about:crashed".to_owned();
+            self.cached_dom = None;
+            self.cached_vp_pixels = None;
+            self.cached_display_list = None;
+            self.cached_dl_meta = None;
+            return;
+        }
         let action = self.shields.evaluate_url(url, &domain);
         let target_url = match action {
             aero_engine::shields::UrlAction::Allow(u) => u,
@@ -1747,6 +1775,10 @@ impl AeroBrowser {
         };
 
         let active_id = self.tab_mgr.active_tab().id;
+        let (renderer_id, _site_key) = self
+            .site_isolation
+            .assign_tab(active_id as u64, &target_url);
+        self.renderer_watchdog.record_heartbeat(renderer_id, 0);
         let is_priv = self.tab_mgr.active_tab().is_private || self.tab_mgr.active_tab().is_tor;
         let geo = self.layout_geometry(self.viewport_w, self.viewport_h);
         let vp_w = geo.vp_w.max(320);

@@ -29,6 +29,7 @@ name = "aero-app"
 version = "0.1.0"
 dependencies = [
  "aero-engine",
+ "aero-ipc",
  "aero-ui",
  "arboard",
  "softbuffer",
@@ -64,11 +65,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "aero-ipc"
+version = "0.1.0"
+dependencies = [
+ "libc",
+]
+
+[[package]]
 name = "aero-ui"
 version = "0.1.0"
 dependencies = [
  "aero-engine",
  "aero-gfx",
+ "aero-ipc",
  "bytes",
  "h3",
  "h3-quinn",

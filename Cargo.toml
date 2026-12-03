@@ -2,6 +2,7 @@
 members = [
     "crates/aero-engine",
     "crates/aero-gfx",
+    "crates/aero-ipc",
     "crates/aero-ui",
     "crates/aero-app",
 ]
