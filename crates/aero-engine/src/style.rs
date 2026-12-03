@@ -12,7 +12,7 @@ use alloc::{borrow::ToOwned, collections::BTreeMap, format, rc::Rc, string::Stri
 use std::{collections::BTreeMap, rc::Rc};
 
 use crate::css::{Color, CssParser, Rule, Specificity, StyleSheet, Value};
-use crate::dom::{Node, NodeType};
+use crate::dom::{ArenaDom, ArenaNode, NodeId, NodeType};
 
 /// Computed display mode for layout generation.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -25,6 +25,7 @@ pub enum Display {
     Grid,
     InlineGrid,
     Table,
+    TableRowGroup,
     TableRow,
     TableCell,
     Contents,
@@ -53,7 +54,9 @@ pub enum Overflow {
 /// A node in the computed style tree.
 #[derive(Debug, Clone)]
 pub struct StyledNode<'a> {
-    pub node: &'a Node,
+    pub arena: &'a ArenaDom,
+    pub id: NodeId,
+    pub node: &'a ArenaNode,
     pub specified_values: Vec<(String, Value)>,
     pub custom_props: Rc<BTreeMap<String, String>>,
     pub children: Vec<StyledNode<'a>>,
@@ -84,13 +87,16 @@ impl<'a> StyledNode<'a> {
         }
         match self.value("display") {
             Some(Value::Keyword(k)) => match k.to_lowercase().as_str() {
-                "block" => Display::Block,
+                "block" | "list-item" => Display::Block,
                 "inline-block" => Display::InlineBlock,
                 "flex" => Display::Flex,
                 "inline-flex" => Display::InlineFlex,
                 "grid" => Display::Grid,
                 "inline-grid" => Display::InlineGrid,
                 "table" => Display::Table,
+                "table-row-group" | "table-header-group" | "table-footer-group" => {
+                    Display::TableRowGroup
+                }
                 "table-row" => Display::TableRow,
                 "table-cell" => Display::TableCell,
                 "contents" => Display::Contents,
@@ -109,6 +115,7 @@ impl<'a> StyledNode<'a> {
                         | "figcaption" | "pre" | "blockquote" | "hr" | "html" | "body"
                         | "address" | "details" | "summary" => Display::Block,
                         "table" => Display::Table,
+                        "tbody" | "thead" | "tfoot" => Display::TableRowGroup,
                         "tr" => Display::TableRow,
                         "td" | "th" => Display::TableCell,
                         "button" | "input" | "select" | "textarea" | "img" | "video" | "canvas"
@@ -262,32 +269,40 @@ impl<'a> RuleIndex<'a> {
     }
 }
 
-/// Builds a styled tree from a DOM tree and a stylesheet with full cascade & inheritance.
+/// Builds a styled tree from an `ArenaDom` and a stylesheet with full cascade & inheritance.
 pub fn build_style_tree<'a>(
-    root: &'a Node,
+    arena: &'a ArenaDom,
     stylesheet: &StyleSheet,
     parent_style: Option<&StyledNode<'a>>,
 ) -> StyledNode<'a> {
-    let mut ancestors: Vec<&'a Node> = Vec::new();
     let index = RuleIndex::new(stylesheet);
-    build_style_tree_inner(root, &index, parent_style, &mut ancestors, &[], 0)
+    build_style_tree_inner(arena, arena.doc_id, &index, parent_style)
 }
 
 fn build_style_tree_inner<'a>(
-    node: &'a Node,
+    arena: &'a ArenaDom,
+    node_id: NodeId,
     index: &RuleIndex<'_>,
     parent_style: Option<&StyledNode<'a>>,
-    ancestors: &mut Vec<&'a Node>,
-    siblings: &'a [Node],
-    elem_idx: usize,
 ) -> StyledNode<'a> {
+    let node = arena.node(node_id);
     let mut specified_values = match &node.node_type {
-        NodeType::Element(_) => match_rules_in_tree(node, ancestors, siblings, elem_idx, index),
+        NodeType::Element(_) => match_rules_in_tree(arena, node_id, index),
         _ => Vec::new(),
     };
 
-    // Parse inline style="..." attribute if present (beats normal author rules)
+    // Presentational hints + inline style="..." attribute (beats normal author rules)
     if let Some(elem) = node.element_data() {
+        if let Some(dir_attr) = elem.get_attr("dir") {
+            let d = dir_attr.trim().to_ascii_lowercase();
+            if d == "rtl" || d == "ltr" {
+                set_property(
+                    &mut specified_values,
+                    "direction".to_owned(),
+                    Value::Keyword(d),
+                );
+            }
+        }
         if let Some(inline_css) = elem.get_attr("style") {
             let inline_decls = CssParser::parse_inline_declarations(inline_css);
             for decl in inline_decls {
@@ -300,6 +315,7 @@ fn build_style_tree_inner<'a>(
     if let Some(parent) = parent_style {
         const INHERITED: &[&str] = &[
             "color",
+            "direction",
             "font-size",
             "font-weight",
             "font-family",
@@ -347,25 +363,23 @@ fn build_style_tree_inner<'a>(
     }
 
     let mut current_styled = StyledNode {
+        arena,
+        id: node_id,
         node,
         specified_values,
         custom_props,
         children: Vec::new(),
     };
 
-    ancestors.push(node);
     let mut children = Vec::with_capacity(node.children.len());
-    for (idx, child) in node.children.iter().enumerate() {
+    for &cid in &node.children {
         children.push(build_style_tree_inner(
-            child,
+            arena,
+            cid,
             index,
             Some(&current_styled),
-            ancestors,
-            &node.children,
-            idx,
         ));
     }
-    ancestors.pop();
 
     current_styled.children = children;
     current_styled
@@ -387,7 +401,7 @@ fn inherit_property(values: &mut Vec<(String, Value)>, parent: &StyledNode, name
     }
 }
 
-fn value_to_css_string(val: &Value) -> String {
+pub fn value_to_css_string(val: &Value) -> String {
     match val {
         Value::Keyword(s) | Value::Text(s) => s.clone(),
         Value::Number(n) => format!("{}", n),
@@ -400,9 +414,9 @@ fn value_to_css_string(val: &Value) -> String {
         },
         Value::ColorValue(c) => {
             if c.a == 255 {
-                format!("rgb({},{},{})", c.r, c.g, c.b)
+                format!("rgb({}, {}, {})", c.r, c.g, c.b)
             } else {
-                format!("rgba({},{},{},{})", c.r, c.g, c.b, c.a as f32 / 255.0)
+                format!("rgba({}, {}, {}, {})", c.r, c.g, c.b, c.a as f32 / 255.0)
             }
         }
     }
@@ -550,16 +564,13 @@ fn resolve_var_expr_recursive(
     Some(out)
 }
 
-fn match_rules_in_tree<'a>(
-    node: &'a Node,
-    ancestors: &[&'a Node],
-    siblings: &'a [Node],
-    elem_idx: usize,
-    index: &RuleIndex<'a>,
+fn match_rules_in_tree(
+    arena: &ArenaDom,
+    node_id: NodeId,
+    index: &RuleIndex<'_>,
 ) -> Vec<(String, Value)> {
-    let elem = match node.element_data() {
-        Some(e) => e,
-        None => return Vec::new(),
+    let Some(elem) = arena.element_data(node_id) else {
+        return Vec::new();
     };
 
     let mut cand_orders: Vec<usize> = Vec::with_capacity(64);
@@ -601,7 +612,7 @@ fn match_rules_in_tree<'a>(
                         }
                     }
                 }
-                if sel.matches_in_tree(node, ancestors, siblings, elem_idx) {
+                if sel.matches_in_dom(arena, node_id.0 as usize) {
                     let spec = sel.specificity();
                     if best_spec.is_none_or(|b| spec > b) {
                         best_spec = Some(spec);

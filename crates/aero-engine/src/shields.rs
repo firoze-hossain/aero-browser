@@ -172,11 +172,18 @@ impl ShieldEngine {
             };
         }
 
-        // 3. Automatic HTTPS Upgrading
+        // 3. Automatic HTTPS Upgrading (exempt loopback/local development hosts)
         if self.config.upgrade_https && url_lower.starts_with("http://") {
-            let upgraded = format!("https://{}", &url[7..]);
-            self.stats.https_upgrades += 1;
-            return UrlAction::UpgradeHttps(upgraded);
+            let after_scheme = &url_lower[7..];
+            let host_port = after_scheme.split('/').next().unwrap_or("");
+            let is_loopback = host_port.starts_with("localhost")
+                || host_port.starts_with("127.0.0.1")
+                || host_port.starts_with("[::1]");
+            if !is_loopback {
+                let upgraded = format!("https://{}", &url[7..]);
+                self.stats.https_upgrades += 1;
+                return UrlAction::UpgradeHttps(upgraded);
+            }
         }
 
         UrlAction::Allow(url.to_owned())
@@ -612,6 +619,118 @@ impl CompiledFilterEngine {
             .collect()
     }
 
+    /// Compiles the bundled real EasyList + EasyPrivacy ruleset via `FilterListUpdater`.
+    pub fn compile_default_easylist() -> Self {
+        let body = include_str!("../assets/easylist_combined.txt").to_owned();
+        let digest = crate::security::sha256_digest(body.as_bytes());
+        let mut hex = String::with_capacity(64);
+        for b in digest {
+            let _ = core::fmt::Write::write_fmt(&mut hex, format_args!("{:02x}", b));
+        }
+        let mut updater = FilterListUpdater::new();
+        let _ = updater.apply_signed_update(
+            FilterListKind::EasyList,
+            SignedFilterList {
+                version: 1,
+                sha256_hex: hex,
+                body,
+            },
+            None,
+        );
+        updater.compile_all()
+    }
+
+    /// Generates compact `<style>` CSS hiding rules matching `host` and optional `html_hint`.
+    pub fn cosmetic_css_for_host(&self, host: &str, html_hint: Option<&str>) -> String {
+        let h = host.to_ascii_lowercase();
+        let mut domain_sels = Vec::new();
+        let mut global_sels = Vec::new();
+        let mut exceptions = Vec::new();
+        for c in &self.cosmetic_rules {
+            let applies = c.domains.is_empty()
+                || c.domains
+                    .iter()
+                    .any(|d| h == *d || h.ends_with(&format!(".{}", d)));
+            if !applies {
+                continue;
+            }
+            if c.is_exception {
+                exceptions.push(c.selector.as_str());
+            } else if c.domains.is_empty() {
+                if let Some(html) = html_hint {
+                    let needle = c
+                        .selector
+                        .trim_start_matches(['.', '#'])
+                        .split([' ', '>', '.', '#', '[', ':'])
+                        .next()
+                        .unwrap_or("");
+                    if needle.len() >= 3 && html.contains(needle) {
+                        global_sels.push(c.selector.as_str());
+                    }
+                }
+            } else {
+                domain_sels.push(c.selector.as_str());
+            }
+        }
+        let mut active: Vec<&str> = domain_sels
+            .into_iter()
+            .chain(global_sels)
+            .filter(|s| !exceptions.contains(s))
+            .take(256)
+            .collect();
+        if active.is_empty() {
+            return String::new();
+        }
+        active.dedup();
+        let mut css = active.join(",");
+        css.push_str("{display:none !important;}");
+        css
+    }
+
+    /// Generates JavaScript code implementing active scriptlet injections for `host`.
+    pub fn scriptlet_js_for_host(&self, host: &str) -> String {
+        let mut js = String::new();
+        for s in self.scriptlets_for_host(host) {
+            match s.name.as_str() {
+                "set-constant" | "set" => {
+                    if let (Some(prop), Some(val)) = (s.args.first(), s.args.get(1)) {
+                        let js_val = match val.as_str() {
+                            "true" | "false" | "null" | "undefined" | "[]" | "{}" | "0" => {
+                                val.clone()
+                            }
+                            "emptyArr" => "[]".to_owned(),
+                            "emptyObj" => "{}".to_owned(),
+                            "noopFunc" => "function(){}".to_owned(),
+                            _ => format!("'{}'", val.replace('\'', "\\'")),
+                        };
+                        if !prop.is_empty()
+                            && prop
+                                .chars()
+                                .all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '$')
+                        {
+                            js.push_str(&format!(
+                                "try{{Object.defineProperty(globalThis,'{}',{{value:{},configurable:true,writable:true}});}}catch(_e){{}}\n",
+                                prop, js_val
+                            ));
+                        }
+                    }
+                }
+                "noop-fn" => {
+                    if let Some(prop) = s.args.first() {
+                        if prop
+                            .chars()
+                            .all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '$')
+                        {
+                            js.push_str(&format!("globalThis['{}']=function(){{}};\n", prop));
+                        }
+                    }
+                }
+                _ => {}
+            }
+        }
+        js
+    }
+
     /// Evaluates whether an element's text/HTML/computed CSS satisfies a `ProceduralFilterRule`.
     pub fn matches_procedural_element(
         rule: &ProceduralFilterRule,
@@ -800,6 +919,11 @@ impl EphemeralStoragePartition {
             .iter()
             .find(|(ek, _)| *ek == k)
             .map(|(_, v)| v.as_str())
+    }
+
+    pub fn clear_site(&mut self, top_frame_site: &str) {
+        let site = top_frame_site.to_ascii_lowercase();
+        self.items.retain(|((s, _, _), _)| s != &site);
     }
 
     pub fn clear_session(&mut self) {

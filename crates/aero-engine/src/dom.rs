@@ -1,13 +1,24 @@
-//! # Aero DOM (Document Object Model)
+//! # Aero Single-Arena DOM (Document Object Model)
 //!
-//! Pure-Rust, `no_std + alloc` compatible representation of HTML5 nodes, elements,
-//! attributes, and hierarchy trees with CSS selector querying (`querySelector`,
-//! `querySelectorAll`), DOM mutation, and HTML serialization.
+//! Pure-Rust, `no_std + alloc` unified arena DOM (`ArenaDom` indexed by `NodeId(u32)`),
+//! shared across HTML5 parsing, CSS selector matching, style resolution, layout,
+//! rendering, Reader Mode, and JavaScript live DOM snapshots.
 
 #[cfg(not(feature = "std"))]
 extern crate alloc;
 #[cfg(not(feature = "std"))]
-use alloc::{borrow::ToOwned, string::String, vec, vec::Vec};
+use alloc::{borrow::ToOwned, format, string::String, vec, vec::Vec};
+
+/// Read-only DOM traversal interface implemented by both [`ArenaDom`] and live JS `DomArena`
+/// so CSS selector matching runs directly against either without allocating temporary DOM copies.
+pub trait DomTreeView {
+    fn view_is_element(&self, id: usize) -> bool;
+    fn view_tag_name(&self, id: usize) -> Option<&str>;
+    fn view_attr(&self, id: usize, name: &str) -> Option<&str>;
+    fn view_parent_id(&self, id: usize) -> Option<usize>;
+    fn view_children_count(&self, id: usize) -> usize;
+    fn view_child_at(&self, id: usize, idx: usize) -> Option<usize>;
+}
 
 /// Type of DOM node in the document tree.
 #[derive(Debug, Clone, PartialEq)]
@@ -68,47 +79,43 @@ impl ElementData {
         self.attributes.push((name_lower, value.to_owned()));
     }
 
-    /// Removes an attribute by name (case-insensitive).
-    pub fn remove_attr(&mut self, name: &str) -> bool {
+    /// Removes an attribute by name (case-insensitive key).
+    pub fn remove_attr(&mut self, name: &str) {
         let name_lower = name.to_lowercase();
-        let before = self.attributes.len();
         self.attributes
             .retain(|(k, _)| k.to_lowercase() != name_lower);
-        self.attributes.len() != before
     }
 
-    /// Returns the element's `id` attribute if set.
+    /// Returns the `id` attribute if present.
     pub fn id(&self) -> Option<&str> {
         self.get_attr("id")
     }
 
-    /// Returns all CSS class names listed in the `class` attribute.
+    /// Returns all whitespace-separated CSS class tokens in the `class` attribute.
     pub fn classes(&self) -> Vec<&str> {
         match self.get_attr("class") {
-            Some(classes) => classes.split_whitespace().collect(),
+            Some(c) => c.split_whitespace().collect(),
             None => Vec::new(),
         }
     }
 
-    /// Checks if this element possesses the specified CSS class.
+    /// Checks whether this element carries a specific CSS class token.
     pub fn has_class(&self, class_name: &str) -> bool {
-        self.classes().contains(&class_name)
+        self.classes().into_iter().any(|c| c == class_name)
     }
 
-    /// Adds a CSS class if not already present.
+    /// Adds a CSS class token if not already present.
     pub fn add_class(&mut self, class_name: &str) {
-        if class_name.is_empty() || self.has_class(class_name) {
-            return;
+        if !self.has_class(class_name) {
+            let new_cls = match self.get_attr("class") {
+                Some(existing) if !existing.is_empty() => format!("{} {}", existing, class_name),
+                _ => class_name.to_owned(),
+            };
+            self.set_attr("class", &new_cls);
         }
-        let mut updated = self.get_attr("class").unwrap_or("").trim().to_owned();
-        if !updated.is_empty() {
-            updated.push(' ');
-        }
-        updated.push_str(class_name);
-        self.set_attr("class", &updated);
     }
 
-    /// Removes a CSS class if present.
+    /// Removes a CSS class token if present.
     pub fn remove_class(&mut self, class_name: &str) {
         if let Some(existing) = self.get_attr("class") {
             let filtered: Vec<&str> = existing
@@ -119,85 +126,93 @@ impl ElementData {
         }
     }
 
-    /// Toggles a CSS class and returns true if it is now present.
-    pub fn toggle_class(&mut self, class_name: &str) -> bool {
+    /// Toggles a CSS class token on or off.
+    pub fn toggle_class(&mut self, class_name: &str) {
         if self.has_class(class_name) {
             self.remove_class(class_name);
-            false
         } else {
             self.add_class(class_name);
-            true
         }
     }
 
-    /// Returns the hyperlink destination `href` if this element has one.
+    /// Returns inline style attribute if present.
+    pub fn inline_style(&self) -> Option<&str> {
+        self.get_attr("style")
+    }
+
+    /// Returns the `href` attribute (for links/stylesheets) if present.
     pub fn href(&self) -> Option<&str> {
         self.get_attr("href")
     }
 
-    /// Returns the image source `src` if this element has one.
+    /// Returns the `src` attribute (for images/scripts/iframes) if present.
     pub fn src(&self) -> Option<&str> {
         self.get_attr("src")
     }
 }
 
-/// A node in the Aero DOM tree.
-#[derive(Debug, Clone, PartialEq)]
-pub struct Node {
-    /// Node discriminator and specific payload.
-    pub node_type: NodeType,
-    /// Ordered child nodes nested under this node.
-    pub children: Vec<Node>,
+/// Returns true if `tag` is an HTML5 void element.
+pub fn is_void_tag(tag: &str) -> bool {
+    matches!(
+        tag,
+        "area"
+            | "base"
+            | "br"
+            | "col"
+            | "embed"
+            | "hr"
+            | "img"
+            | "input"
+            | "link"
+            | "meta"
+            | "param"
+            | "source"
+            | "track"
+            | "wbr"
+    )
 }
 
-impl Node {
-    /// Constructs a new element node with specified tag, attributes, and children.
-    pub fn new_element(tag: &str, attrs: Vec<(&str, &str)>, children: Vec<Node>) -> Self {
-        let attr_vec = attrs
-            .into_iter()
-            .map(|(k, v)| (k.to_owned(), v.to_owned()))
-            .collect();
-        Node {
-            node_type: NodeType::Element(ElementData::new(tag.to_owned(), attr_vec)),
-            children,
-        }
-    }
+/// Compact handle into [`ArenaDom`] (single-arena live DOM).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct NodeId(pub u32);
 
-    /// Constructs a text node.
-    pub fn new_text(text: &str) -> Self {
-        Node {
-            node_type: NodeType::Text(text.to_owned()),
-            children: Vec::new(),
-        }
-    }
+/// Document quirks mode determined from the DOCTYPE token.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum QuirksMode {
+    #[default]
+    NoQuirks,
+    Quirks,
+    LimitedQuirks,
+}
 
-    /// Constructs a document root node.
-    pub fn new_document(children: Vec<Node>) -> Self {
-        Node {
-            node_type: NodeType::Document,
-            children,
-        }
-    }
+/// DOM element namespace (HTML, SVG, or MathML).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Namespace {
+    #[default]
+    Html,
+    Svg,
+    MathMl,
+}
 
-    /// Constructs a comment node.
-    pub fn new_comment(comment: &str) -> Self {
-        Node {
-            node_type: NodeType::Comment(comment.to_owned()),
-            children: Vec::new(),
-        }
-    }
+/// A single slot in [`ArenaDom`].
+#[derive(Debug, Clone, PartialEq)]
+pub struct ArenaNode {
+    pub id: NodeId,
+    pub parent: Option<NodeId>,
+    pub children: Vec<NodeId>,
+    pub namespace: Namespace,
+    pub node_type: NodeType,
+}
 
-    /// Convenience check if node is an element.
+impl ArenaNode {
     pub fn is_element(&self) -> bool {
         matches!(self.node_type, NodeType::Element(_))
     }
 
-    /// Convenience check if node is text.
     pub fn is_text(&self) -> bool {
         matches!(self.node_type, NodeType::Text(_))
     }
 
-    /// Returns element data reference if this node is an element.
     pub fn element_data(&self) -> Option<&ElementData> {
         match &self.node_type {
             NodeType::Element(data) => Some(data),
@@ -205,7 +220,6 @@ impl Node {
         }
     }
 
-    /// Returns mutable element data reference if this node is an element.
     pub fn element_data_mut(&mut self) -> Option<&mut ElementData> {
         match &mut self.node_type {
             NodeType::Element(data) => Some(data),
@@ -213,43 +227,203 @@ impl Node {
         }
     }
 
-    /// Returns tag name if this is an element node.
     pub fn tag_name(&self) -> Option<&str> {
         self.element_data().map(|e| e.tag_name.as_str())
     }
+}
 
-    /// Appends a child node to this node's children list.
-    pub fn append_child(&mut self, child: Node) {
-        self.children.push(child);
+/// Single-arena DOM storage indexed by `NodeId(u32)` (`no_std + alloc`).
+#[derive(Debug, Clone, PartialEq)]
+pub struct ArenaDom {
+    pub nodes: Vec<ArenaNode>,
+    pub doc_id: NodeId,
+    pub quirks_mode: QuirksMode,
+    /// Optional DOCTYPE metadata `(name, public_id, system_id)` and child insertion position.
+    pub doctype: Option<(String, Option<String>, Option<String>)>,
+    pub doctype_pos: usize,
+}
+
+impl Default for ArenaDom {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl DomTreeView for ArenaDom {
+    fn view_is_element(&self, id: usize) -> bool {
+        self.nodes.get(id).is_some_and(|n| n.is_element())
     }
 
-    /// Inserts a child node at `index` (clamped to `children.len()`).
-    pub fn insert_at(&mut self, index: usize, child: Node) {
-        let idx = index.min(self.children.len());
-        self.children.insert(idx, child);
+    fn view_tag_name(&self, id: usize) -> Option<&str> {
+        self.nodes.get(id).and_then(|n| n.tag_name())
     }
 
-    /// Removes and returns the child node at `index`, if valid.
-    pub fn remove_child_at(&mut self, index: usize) -> Option<Node> {
-        if index < self.children.len() {
-            Some(self.children.remove(index))
-        } else {
-            None
+    fn view_attr(&self, id: usize, name: &str) -> Option<&str> {
+        self.nodes
+            .get(id)
+            .and_then(|n| n.element_data())
+            .and_then(|e| e.get_attr(name))
+    }
+
+    fn view_parent_id(&self, id: usize) -> Option<usize> {
+        self.nodes
+            .get(id)
+            .and_then(|n| n.parent.map(|p| p.0 as usize))
+    }
+
+    fn view_children_count(&self, id: usize) -> usize {
+        self.nodes.get(id).map_or(0, |n| n.children.len())
+    }
+
+    fn view_child_at(&self, id: usize, idx: usize) -> Option<usize> {
+        self.nodes
+            .get(id)
+            .and_then(|n| n.children.get(idx).map(|c| c.0 as usize))
+    }
+}
+
+impl ArenaDom {
+    /// Creates a new `ArenaDom` with a root `Document` node at `NodeId(0)`.
+    pub fn new() -> Self {
+        let root = ArenaNode {
+            id: NodeId(0),
+            parent: None,
+            children: Vec::new(),
+            namespace: Namespace::Html,
+            node_type: NodeType::Document,
+        };
+        Self {
+            nodes: vec![root],
+            doc_id: NodeId(0),
+            quirks_mode: QuirksMode::NoQuirks,
+            doctype: None,
+            doctype_pos: 0,
         }
     }
 
-    /// Replaces all children with a single text node (or updates text content directly).
-    pub fn set_text_content(&mut self, text: &str) {
-        match &mut self.node_type {
-            NodeType::Text(ref mut s) | NodeType::Comment(ref mut s) => {
-                *s = text.to_owned();
+    /// Allocates a new node in the arena and returns its `NodeId`.
+    pub fn alloc(&mut self, node_type: NodeType, namespace: Namespace) -> NodeId {
+        let id = NodeId(self.nodes.len() as u32);
+        self.nodes.push(ArenaNode {
+            id,
+            parent: None,
+            children: Vec::new(),
+            namespace,
+            node_type,
+        });
+        id
+    }
+
+    /// Allocates a new element node with tag and attributes.
+    pub fn new_element(&mut self, tag: &str, attrs: Vec<(&str, &str)>) -> NodeId {
+        let attr_vec = attrs
+            .into_iter()
+            .map(|(k, v)| (k.to_owned(), v.to_owned()))
+            .collect();
+        self.alloc(
+            NodeType::Element(ElementData::new(tag.to_owned(), attr_vec)),
+            Namespace::Html,
+        )
+    }
+
+    /// Allocates a new text node.
+    pub fn new_text(&mut self, text: &str) -> NodeId {
+        self.alloc(NodeType::Text(text.to_owned()), Namespace::Html)
+    }
+
+    /// Allocates a new comment node.
+    pub fn new_comment(&mut self, comment: &str) -> NodeId {
+        self.alloc(NodeType::Comment(comment.to_owned()), Namespace::Html)
+    }
+
+    /// Appends `child` to `parent`, detaching from any previous parent.
+    pub fn append_child(&mut self, parent: NodeId, child: NodeId) {
+        if let Some(old_parent) = self.nodes.get(child.0 as usize).and_then(|n| n.parent) {
+            if let Some(p_node) = self.nodes.get_mut(old_parent.0 as usize) {
+                p_node.children.retain(|&c| c != child);
             }
-            NodeType::Element(_) | NodeType::Document => {
-                self.children.clear();
-                if !text.is_empty() {
-                    self.children.push(Node::new_text(text));
+        }
+        if let Some(c_node) = self.nodes.get_mut(child.0 as usize) {
+            c_node.parent = Some(parent);
+        }
+        if let Some(p_node) = self.nodes.get_mut(parent.0 as usize) {
+            p_node.children.push(child);
+        }
+    }
+
+    /// Returns a reference to the node for `id`.
+    pub fn get(&self, id: NodeId) -> Option<&ArenaNode> {
+        self.nodes.get(id.0 as usize)
+    }
+
+    /// Returns a mutable reference to the node for `id`.
+    pub fn get_mut(&mut self, id: NodeId) -> Option<&mut ArenaNode> {
+        self.nodes.get_mut(id.0 as usize)
+    }
+
+    /// Returns the node for `id` (panics if out of bounds).
+    pub fn node(&self, id: NodeId) -> &ArenaNode {
+        &self.nodes[id.0 as usize]
+    }
+
+    /// Returns element data for `id` if it is an element node.
+    pub fn element_data(&self, id: NodeId) -> Option<&ElementData> {
+        self.get(id).and_then(|n| n.element_data())
+    }
+
+    /// Returns tag name for `id` if it is an element node.
+    pub fn tag_name(&self, id: NodeId) -> Option<&str> {
+        self.get(id).and_then(|n| n.tag_name())
+    }
+
+    /// Replaces all children of `id` with a single text node (or updates text content directly).
+    pub fn set_text_content(&mut self, id: NodeId, text: &str) {
+        let Some(kind_is_leaf) = self
+            .nodes
+            .get(id.0 as usize)
+            .map(|n| matches!(n.node_type, NodeType::Text(_) | NodeType::Comment(_)))
+        else {
+            return;
+        };
+        if kind_is_leaf {
+            if let Some(slot) = self.nodes.get_mut(id.0 as usize) {
+                match &mut slot.node_type {
+                    NodeType::Text(ref mut s) | NodeType::Comment(ref mut s) => {
+                        *s = text.to_owned();
+                    }
+                    _ => {}
                 }
             }
+        } else {
+            if let Some(slot) = self.nodes.get_mut(id.0 as usize) {
+                slot.children.clear();
+            }
+            if !text.is_empty() {
+                let tid = self.new_text(text);
+                self.append_child(id, tid);
+            }
+        }
+    }
+
+    /// Extracts concatenated text content under `id`.
+    pub fn text_content(&self, id: NodeId) -> String {
+        let mut out = String::new();
+        self.collect_text(id, &mut out);
+        out
+    }
+
+    fn collect_text(&self, id: NodeId, out: &mut String) {
+        let Some(node) = self.get(id) else {
+            return;
+        };
+        match &node.node_type {
+            NodeType::Text(s) => out.push_str(s),
+            NodeType::Element(_) | NodeType::Document => {
+                for &cid in &node.children {
+                    self.collect_text(cid, out);
+                }
+            }
+            NodeType::Comment(_) => {}
         }
     }
 
@@ -257,15 +431,15 @@ impl Node {
     pub fn title(&self) -> Option<String> {
         self.get_elements_by_tag_name("title")
             .first()
-            .map(|n| n.text_content().trim().to_owned())
+            .map(|&nid| self.text_content(nid).trim().to_owned())
             .filter(|s| !s.is_empty())
     }
 
     /// Collects external stylesheet URLs from `<link rel="stylesheet" href="...">`.
     pub fn collect_stylesheet_urls(&self) -> Vec<String> {
         let mut urls = Vec::new();
-        for link in self.get_elements_by_tag_name("link") {
-            if let Some(elem) = link.element_data() {
+        for lid in self.get_elements_by_tag_name("link") {
+            if let Some(elem) = self.element_data(lid) {
                 let is_css = elem.get_attr("rel").is_some_and(|r| {
                     r.split_whitespace()
                         .any(|w| w.eq_ignore_ascii_case("stylesheet"))
@@ -283,8 +457,8 @@ impl Node {
     /// Collects `<script>` sources in document order: `(Option<src>, inline_code)`.
     pub fn collect_scripts(&self) -> Vec<(Option<String>, String)> {
         let mut scripts = Vec::new();
-        for script in self.get_elements_by_tag_name("script") {
-            if let Some(elem) = script.element_data() {
+        for sid in self.get_elements_by_tag_name("script") {
+            if let Some(elem) = self.element_data(sid) {
                 if let Some(t) = elem.get_attr("type") {
                     let tl = t.trim().to_lowercase();
                     if !tl.is_empty()
@@ -296,162 +470,143 @@ impl Node {
                     }
                 }
                 let src = elem.src().map(|s| s.to_owned());
-                let code = script.text_content();
+                let code = self.text_content(sid);
                 scripts.push((src, code));
             }
         }
         scripts
     }
 
-    /// Recursive search for the first element matching `id`.
-    pub fn get_element_by_id(&self, id: &str) -> Option<&Node> {
-        if let Some(elem) = self.element_data() {
-            if elem.id() == Some(id) {
-                return Some(self);
+    /// Depth-first search for the first element matching `id`.
+    pub fn get_element_by_id(&self, target_id: &str) -> Option<NodeId> {
+        self.find_by_id_from(self.doc_id, target_id)
+    }
+
+    fn find_by_id_from(&self, nid: NodeId, target_id: &str) -> Option<NodeId> {
+        let node = self.get(nid)?;
+        if let Some(elem) = node.element_data() {
+            if elem.id() == Some(target_id) {
+                return Some(nid);
             }
         }
-        for child in &self.children {
-            if let Some(found) = child.get_element_by_id(id) {
+        for &cid in &node.children {
+            if let Some(found) = self.find_by_id_from(cid, target_id) {
                 return Some(found);
             }
         }
         None
     }
 
-    /// Mutable recursive search for the first element matching `id`.
-    pub fn get_element_by_id_mut(&mut self, id: &str) -> Option<&mut Node> {
-        if let Some(elem) = self.element_data() {
-            if elem.id() == Some(id) {
-                return Some(self);
-            }
-        }
-        for child in &mut self.children {
-            if let Some(found) = child.get_element_by_id_mut(id) {
-                return Some(found);
-            }
-        }
-        None
+    /// Depth-first collection of all elements matching the specified tag name (`"*"` matches all).
+    pub fn get_elements_by_tag_name(&self, tag: &str) -> Vec<NodeId> {
+        self.get_elements_by_tag_name_from(self.doc_id, tag)
     }
 
-    /// Recursive collection of all elements matching the specified tag name.
-    pub fn get_elements_by_tag_name<'a>(&'a self, tag: &str) -> Vec<&'a Node> {
+    /// Depth-first collection of elements under `start` matching the specified tag name.
+    pub fn get_elements_by_tag_name_from(&self, start: NodeId, tag: &str) -> Vec<NodeId> {
         let mut results = Vec::new();
         let target_tag = tag.to_lowercase();
-        self.collect_by_tag(&target_tag, &mut results);
+        self.collect_by_tag(start, &target_tag, &mut results);
         results
     }
 
-    fn collect_by_tag<'a>(&'a self, tag: &str, results: &mut Vec<&'a Node>) {
-        if let Some(elem) = self.element_data() {
+    fn collect_by_tag(&self, nid: NodeId, tag: &str, results: &mut Vec<NodeId>) {
+        let Some(node) = self.get(nid) else {
+            return;
+        };
+        if let Some(elem) = node.element_data() {
             if tag == "*" || elem.tag_name == tag {
-                results.push(self);
+                results.push(nid);
             }
         }
-        for child in &self.children {
-            child.collect_by_tag(tag, results);
+        for &cid in &node.children {
+            self.collect_by_tag(cid, tag, results);
         }
     }
 
-    /// Recursive collection of all elements containing the given CSS class.
-    pub fn get_elements_by_class_name<'a>(&'a self, class: &str) -> Vec<&'a Node> {
+    /// Depth-first collection of all elements containing the given CSS class.
+    pub fn get_elements_by_class_name(&self, class: &str) -> Vec<NodeId> {
         let mut results = Vec::new();
-        self.collect_by_class(class, &mut results);
+        self.collect_by_class(self.doc_id, class, &mut results);
         results
     }
 
-    fn collect_by_class<'a>(&'a self, class: &str, results: &mut Vec<&'a Node>) {
-        if let Some(elem) = self.element_data() {
+    fn collect_by_class(&self, nid: NodeId, class: &str, results: &mut Vec<NodeId>) {
+        let Some(node) = self.get(nid) else {
+            return;
+        };
+        if let Some(elem) = node.element_data() {
             if elem.has_class(class) {
-                results.push(self);
+                results.push(nid);
             }
         }
-        for child in &self.children {
-            child.collect_by_class(class, results);
+        for &cid in &node.children {
+            self.collect_by_class(cid, class, results);
         }
     }
 
     /// Returns the first descendant element matching a CSS selector string.
-    pub fn query_selector<'a>(&'a self, selector: &str) -> Option<&'a Node> {
+    pub fn query_selector(&self, selector: &str) -> Option<NodeId> {
         self.query_selector_all(selector).into_iter().next()
     }
 
     /// Returns all descendant elements matching a CSS selector string.
-    pub fn query_selector_all<'a>(&'a self, selector: &str) -> Vec<&'a Node> {
+    pub fn query_selector_all(&self, selector: &str) -> Vec<NodeId> {
         let parsed = crate::css::CssParser::parse_selector_list(selector);
         let mut results = Vec::new();
-        let mut ancestors: Vec<&'a Node> = Vec::new();
-        self.collect_matching_selectors(&parsed, &mut ancestors, &mut results, true);
+        self.collect_matching_selectors(self.doc_id, &parsed, &mut results, true);
         results
     }
 
-    fn collect_matching_selectors<'a>(
-        &'a self,
+    fn collect_matching_selectors(
+        &self,
+        nid: NodeId,
         selectors: &[crate::css::ComplexSelector],
-        ancestors: &mut Vec<&'a Node>,
-        results: &mut Vec<&'a Node>,
+        results: &mut Vec<NodeId>,
         is_root: bool,
     ) {
-        if !is_root && self.is_element() {
-            let parent = ancestors.last().copied();
-            let siblings = parent.map(|p| p.children.as_slice()).unwrap_or(&[]);
-            let elem_idx = siblings
+        let Some(node) = self.get(nid) else {
+            return;
+        };
+        if !is_root
+            && node.is_element()
+            && selectors
                 .iter()
-                .position(|c| core::ptr::eq(c, self))
-                .unwrap_or(0);
-            if selectors
-                .iter()
-                .any(|sel| sel.matches_in_tree(self, ancestors, siblings, elem_idx))
-            {
-                results.push(self);
-            }
+                .any(|sel| sel.matches_in_dom(self, nid.0 as usize))
+        {
+            results.push(nid);
         }
-        ancestors.push(self);
-        for child in &self.children {
-            child.collect_matching_selectors(selectors, ancestors, results, false);
-        }
-        ancestors.pop();
-    }
-
-    /// Extracts all concatenated plain text contained within this node and its descendants.
-    pub fn text_content(&self) -> String {
-        let mut text = String::new();
-        self.collect_text(&mut text);
-        text
-    }
-
-    fn collect_text(&self, out: &mut String) {
-        match &self.node_type {
-            NodeType::Text(s) => out.push_str(s),
-            NodeType::Element(_) | NodeType::Document => {
-                for child in &self.children {
-                    child.collect_text(out);
-                }
-            }
-            NodeType::Comment(_) => {}
+        for &cid in &node.children {
+            self.collect_matching_selectors(cid, selectors, results, false);
         }
     }
 
-    /// Serializes the children of this node back to an HTML string (`innerHTML`).
-    pub fn inner_html(&self) -> String {
+    /// Serializes the children of `id` back to an HTML string (`innerHTML`).
+    pub fn inner_html(&self, id: NodeId) -> String {
         let mut out = String::new();
-        for child in &self.children {
-            child.serialize_html(&mut out);
+        if let Some(node) = self.get(id) {
+            for &cid in &node.children {
+                self.serialize_html(cid, &mut out);
+            }
         }
         out
     }
 
-    /// Serializes this node and its subtree back to an HTML string (`outerHTML`).
-    pub fn outer_html(&self) -> String {
+    /// Serializes `id` and its subtree back to an HTML string (`outerHTML`).
+    pub fn outer_html(&self, id: NodeId) -> String {
         let mut out = String::new();
-        self.serialize_html(&mut out);
+        self.serialize_html(id, &mut out);
         out
     }
 
-    fn serialize_html(&self, out: &mut String) {
-        match &self.node_type {
+    fn serialize_html(&self, id: NodeId, out: &mut String) {
+        let Some(node) = self.get(id) else {
+            return;
+        };
+        match &node.node_type {
             NodeType::Document => {
-                for child in &self.children {
-                    child.serialize_html(out);
+                for &cid in &node.children {
+                    self.serialize_html(cid, out);
                 }
             }
             NodeType::Text(t) => out.push_str(t),
@@ -480,162 +635,14 @@ impl Node {
                 }
                 out.push('>');
                 if !is_void_tag(&elem.tag_name) {
-                    for child in &self.children {
-                        child.serialize_html(out);
+                    for &cid in &node.children {
+                        self.serialize_html(cid, out);
                     }
                     out.push_str("</");
                     out.push_str(&elem.tag_name);
                     out.push('>');
                 }
             }
-        }
-    }
-}
-
-/// Returns true if `tag` is an HTML5 void element.
-pub fn is_void_tag(tag: &str) -> bool {
-    matches!(
-        tag,
-        "area"
-            | "base"
-            | "br"
-            | "col"
-            | "embed"
-            | "hr"
-            | "img"
-            | "input"
-            | "link"
-            | "meta"
-            | "param"
-            | "source"
-            | "track"
-            | "wbr"
-    )
-}
-
-/// Compact handle into `ArenaDom` (Phase 2.1 single-arena live DOM).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub struct NodeId(pub u32);
-
-/// Document quirks mode determined from the DOCTYPE token.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-pub enum QuirksMode {
-    #[default]
-    NoQuirks,
-    Quirks,
-    LimitedQuirks,
-}
-
-/// DOM element namespace (HTML, SVG, or MathML).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-pub enum Namespace {
-    #[default]
-    Html,
-    Svg,
-    MathMl,
-}
-
-/// A single slot in `ArenaDom`.
-#[derive(Debug, Clone, PartialEq)]
-pub struct ArenaNode {
-    pub id: NodeId,
-    pub parent: Option<NodeId>,
-    pub children: Vec<NodeId>,
-    pub namespace: Namespace,
-    pub node_type: NodeType,
-}
-
-/// Single-arena DOM storage indexed by `NodeId(u32)` (`no_std + alloc`).
-#[derive(Debug, Clone)]
-pub struct ArenaDom {
-    pub nodes: Vec<ArenaNode>,
-    pub doc_id: NodeId,
-    pub quirks_mode: QuirksMode,
-}
-
-impl Default for ArenaDom {
-    fn default() -> Self {
-        Self::new()
-    }
-}
-
-impl ArenaDom {
-    /// Creates a new `ArenaDom` with a root `Document` node at `NodeId(0)`.
-    pub fn new() -> Self {
-        let root = ArenaNode {
-            id: NodeId(0),
-            parent: None,
-            children: Vec::new(),
-            namespace: Namespace::Html,
-            node_type: NodeType::Document,
-        };
-        Self {
-            nodes: vec![root],
-            doc_id: NodeId(0),
-            quirks_mode: QuirksMode::NoQuirks,
-        }
-    }
-
-    /// Allocates a new node in the arena and returns its `NodeId`.
-    pub fn alloc(&mut self, node_type: NodeType, namespace: Namespace) -> NodeId {
-        let id = NodeId(self.nodes.len() as u32);
-        self.nodes.push(ArenaNode {
-            id,
-            parent: None,
-            children: Vec::new(),
-            namespace,
-            node_type,
-        });
-        id
-    }
-
-    /// Appends `child` to `parent`, detaching from any previous parent.
-    pub fn append_child(&mut self, parent: NodeId, child: NodeId) {
-        if let Some(old_parent) = self.nodes.get(child.0 as usize).and_then(|n| n.parent) {
-            if let Some(p_node) = self.nodes.get_mut(old_parent.0 as usize) {
-                p_node.children.retain(|&c| c != child);
-            }
-        }
-        if let Some(c_node) = self.nodes.get_mut(child.0 as usize) {
-            c_node.parent = Some(parent);
-        }
-        if let Some(p_node) = self.nodes.get_mut(parent.0 as usize) {
-            p_node.children.push(child);
-        }
-    }
-
-    /// Returns a reference to the node for `id`.
-    pub fn get(&self, id: NodeId) -> Option<&ArenaNode> {
-        self.nodes.get(id.0 as usize)
-    }
-
-    /// Returns a mutable reference to the node for `id`.
-    pub fn get_mut(&mut self, id: NodeId) -> Option<&mut ArenaNode> {
-        self.nodes.get_mut(id.0 as usize)
-    }
-
-    /// Imports an existing `Node` tree into this arena under `parent`.
-    pub fn import_node_tree(&mut self, node: &Node, parent: NodeId) -> NodeId {
-        let id = self.alloc(node.node_type.clone(), Namespace::Html);
-        self.append_child(parent, id);
-        for child in &node.children {
-            self.import_node_tree(child, id);
-        }
-        id
-    }
-
-    /// Materializes a `Node` view from `id` without HTML string serialization.
-    pub fn to_node_tree(&self, id: NodeId) -> Node {
-        let Some(slot) = self.get(id) else {
-            return Node::new_text("");
-        };
-        let mut children = Vec::with_capacity(slot.children.len());
-        for &cid in &slot.children {
-            children.push(self.to_node_tree(cid));
-        }
-        Node {
-            node_type: slot.node_type.clone(),
-            children,
         }
     }
 }

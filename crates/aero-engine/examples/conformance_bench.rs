@@ -10,44 +10,6 @@ use aero_engine::html::HtmlParser;
 use aero_engine::js::{hydrate_html_with_js, SharedHttpFn};
 use aero_engine::{render_html_to_surface, style};
 
-fn compute_ssim_luma(a: &[u32], b: &[u32]) -> f64 {
-    if a.len() != b.len() || a.is_empty() {
-        return 0.0;
-    }
-    let n = a.len() as f64;
-    let luma = |px: u32| -> f64 {
-        let r = ((px >> 16) & 0xff) as f64;
-        let g = ((px >> 8) & 0xff) as f64;
-        let bl = (px & 0xff) as f64;
-        0.299 * r + 0.587 * g + 0.114 * bl
-    };
-    let mut sum_a = 0.0;
-    let mut sum_b = 0.0;
-    for (&pa, &pb) in a.iter().zip(b.iter()) {
-        sum_a += luma(pa);
-        sum_b += luma(pb);
-    }
-    let mu_a = sum_a / n;
-    let mu_b = sum_b / n;
-    let mut var_a = 0.0;
-    let mut var_b = 0.0;
-    let mut cov = 0.0;
-    for (&pa, &pb) in a.iter().zip(b.iter()) {
-        let da = luma(pa) - mu_a;
-        let db = luma(pb) - mu_b;
-        var_a += da * da;
-        var_b += db * db;
-        cov += da * db;
-    }
-    var_a /= n;
-    var_b /= n;
-    cov /= n;
-    let c1 = (0.01f64 * 255.0).powi(2);
-    let c2 = (0.03f64 * 255.0).powi(2);
-    ((2.0 * mu_a * mu_b + c1) * (2.0 * cov + c2))
-        / ((mu_a * mu_a + mu_b * mu_b + c1) * (var_a + var_b + c2))
-}
-
 fn main() {
     println!("=== Aero Engine Conformance & Benchmark Harness ===");
 
@@ -72,7 +34,7 @@ fn main() {
     let mut html_pass = 0usize;
     for (_, doc) in &html_cases {
         let parsed = HtmlParser::parse(doc);
-        if !parsed.children.is_empty() {
+        if !parsed.node(parsed.doc_id).children.is_empty() {
             html_pass += 1;
         }
     }
@@ -105,15 +67,11 @@ fn main() {
         let _ = render_html_to_surface(sample_html, &mut surface, 1280, 720, 0.0);
     }
     let render_elapsed = t_render.elapsed();
-    let mut surface_ref = vec![0u32; 1280 * 720];
-    let _ = render_html_to_surface(sample_html, &mut surface_ref, 1280, 720, 0.0);
-    let ssim = compute_ssim_luma(&surface, &surface_ref);
     println!(
-        "Render 1280x720 ({} iters): total={:.2?} avg={:.2?}/frame SSIM(self)={:.4}",
+        "Render 1280x720 ({} iters): total={:.2?} avg={:.2?}/frame",
         iters,
         render_elapsed,
-        render_elapsed / iters as u32,
-        ssim
+        render_elapsed / iters as u32
     );
 
     // 3. CSS & Style Tree microcheck
@@ -146,4 +104,31 @@ fn main() {
         if js_ok { "PASS" } else { "FAIL" },
         t_js.elapsed()
     );
+
+    // 5. Real Saved-Page Scroll Benchmark (actual WebPage + RetainedCompositor path)
+    let corpus_dir =
+        std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../tools/ssim_corpus");
+    for name in ["01_bdjobs_bengali.html", "02_github_repo.html"] {
+        let p = corpus_dir.join(name);
+        if let Ok(html) = std::fs::read_to_string(&p) {
+            let mut page = aero_engine::WebPage::new();
+            page.load_html(Some("https://local.test/"), &html, None);
+            let mut vp = vec![0u32; 1280 * 720];
+            // Initial paint (triggers layout + display list)
+            let (content_h, _) = page.render(&mut vp, 1280, 720);
+            let frames = 60u32;
+            let t_scroll = Instant::now();
+            for i in 0..frames {
+                let sy = ((i as f32) * 12.0).min((content_h - 720.0).max(0.0));
+                page.scroll_y = sy;
+                let _ = page.render(&mut vp, 1280, 720);
+            }
+            let elapsed = t_scroll.elapsed();
+            let avg_ms = elapsed.as_secs_f64() * 1000.0 / frames as f64;
+            println!(
+                "Real-page scroll ({name}, 1280x720, {frames} frames): avg={avg_ms:.2} ms/frame ({:.1} fps)",
+                1000.0 / avg_ms.max(0.001)
+            );
+        }
+    }
 }

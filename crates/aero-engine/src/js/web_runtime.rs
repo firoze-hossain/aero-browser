@@ -33,6 +33,29 @@ pub type SharedHttpFn = Arc<
         + Sync,
 >;
 
+fn ephemeral_storage_store() -> &'static std::sync::Mutex<crate::shields::EphemeralStoragePartition>
+{
+    static EPHEMERAL_STORAGE: std::sync::OnceLock<
+        std::sync::Mutex<crate::shields::EphemeralStoragePartition>,
+    > = std::sync::OnceLock::new();
+    EPHEMERAL_STORAGE
+        .get_or_init(|| std::sync::Mutex::new(crate::shields::EphemeralStoragePartition::new()))
+}
+
+/// Clears third-party ephemeral storage associated with `top_site` (e.g. on private tab close).
+pub fn clear_ephemeral_storage_for_site(top_site: &str) {
+    if let Ok(mut eph) = ephemeral_storage_store().lock() {
+        eph.clear_site(top_site);
+    }
+}
+
+/// Clears all third-party ephemeral storage partitions across sessions.
+pub fn clear_all_ephemeral_storage() {
+    if let Ok(mut eph) = ephemeral_storage_store().lock() {
+        eph.clear_session();
+    }
+}
+
 fn is_noise_script_url(url: &str) -> bool {
     let l = url.to_ascii_lowercase();
     l.contains("googletagmanager.com")
@@ -391,6 +414,8 @@ pub struct JsTabSession {
     http_fn: SharedHttpFn,
     loop_state: Rc<RefCell<EventLoopState>>,
     context: Context,
+    pending_scripts: VecDeque<usize>,
+    lifecycle_done: bool,
 }
 
 impl JsTabSession {
@@ -407,12 +432,14 @@ impl JsTabSession {
         Self::new_with_cookies(page_url, html, viewport_w, viewport_h, http_fn, None)
     }
 
-    /// Creates a new persistent JS tab session backed by a shared `CookieJar` for `document.cookie`.
-    pub fn new_with_cookies(
+    /// Creates a new persistent JS tab session without blocking on external scripts,
+    /// allowing immediate first paint while `step_scripts()` executes scripts incrementally.
+    pub fn new_deferred(
         page_url: &str,
         html: &str,
         viewport_w: usize,
         viewport_h: usize,
+        dpr: f64,
         http_fn: SharedHttpFn,
         cookie_jar: Option<SharedCookieJar>,
     ) -> Self {
@@ -420,21 +447,24 @@ impl JsTabSession {
         let scripts_to_run = collect_script_entries(&parsed);
 
         let arena = Rc::new(RefCell::new(DomArena::new(page_url)));
-        arena.borrow_mut().cookie_jar = cookie_jar;
-        arena.borrow_mut().import_from_parsed(&parsed);
+        {
+            let mut a = arena.borrow_mut();
+            a.viewport_w = viewport_w.max(1);
+            a.viewport_h = viewport_h.max(1);
+            a.cookie_jar = cookie_jar;
+            a.import_from_parsed(&parsed);
+        }
 
         let loader = Rc::new(AeroModuleLoader::new(page_url, http_fn.clone()));
         for (stype, _, inline_code) in &scripts_to_run {
             if stype == "importmap" {
-                if let Some(crate::js::JsValue::Object(root)) =
-                    crate::js::vm::parse_json_str(inline_code)
+                if let Some(crate::json::JsonValue::Object(root)) =
+                    crate::json::parse_json(inline_code)
                 {
-                    if let Some(crate::js::JsValue::Object(imports)) =
-                        root.borrow().props.get("imports")
-                    {
+                    if let Some(crate::json::JsonValue::Object(imports)) = root.get("imports") {
                         let mut imap = loader.import_map.borrow_mut();
-                        for (k, v) in &imports.borrow().props {
-                            imap.insert(k.clone(), v.to_js_string());
+                        for (k, v) in imports {
+                            imap.insert(k.clone(), v.to_string_lossy());
                         }
                     }
                 }
@@ -458,52 +488,100 @@ impl JsTabSession {
             &doc_obj,
             &mut context,
         );
+        let _ = context.global_object().set(
+            js_string!("devicePixelRatio"),
+            dpr.max(1.0),
+            false,
+            &mut context,
+        );
 
-        if !scripts_to_run.is_empty() {
-            let mut preload_list = Vec::new();
-            for (_stype, src, _body) in &scripts_to_run {
-                if let Some(s) = src {
-                    preload_list.push(resolve_web_url(page_url, s));
-                }
-            }
-            for lid in arena.borrow().collect_by_tag(0, "link") {
-                let rel = arena
-                    .borrow()
-                    .get_attr(lid, "rel")
-                    .unwrap_or_default()
-                    .to_ascii_lowercase();
-                if rel == "modulepreload" || rel == "preload" {
-                    if let Some(href) = arena.borrow().get_attr(lid, "href") {
-                        if href.contains(".js") || href.contains(".mjs") {
-                            preload_list.push(resolve_web_url(page_url, &href));
-                        }
+        let pending_scripts: VecDeque<usize> = arena.borrow().collect_by_tag(0, "script").into();
+        let mut sess = Self {
+            page_url: page_url.to_owned(),
+            arena,
+            loader,
+            http_fn,
+            loop_state,
+            context,
+            pending_scripts,
+            lifecycle_done: false,
+        };
+        if sess.pending_scripts.is_empty() {
+            sess.finish_document_lifecycle();
+        }
+        sess
+    }
+
+    fn finish_document_lifecycle(&mut self) {
+        if self.lifecycle_done {
+            return;
+        }
+        self.lifecycle_done = true;
+        // Dispatch load/error handlers on static <img> elements with CSP enforcement
+        let csps = collect_meta_csps(&self.arena.borrow());
+        let page_url_parsed = crate::net::Url::parse(&self.page_url);
+        let img_ids = self.arena.borrow().collect_by_tag(0, "img");
+        for iid in img_ids {
+            let (src_opt, onload_opt, onerror_opt) = {
+                let a = self.arena.borrow();
+                (
+                    a.get_attr(iid, "src"),
+                    a.get_attr(iid, "onload"),
+                    a.get_attr(iid, "onerror"),
+                )
+            };
+            let Some(raw_src) = src_opt else {
+                continue;
+            };
+            let abs = resolve_web_url(&self.page_url, &raw_src);
+            let mut csp_img_ok = true;
+            if let (Some(ref pu), Some(ref tu)) = (&page_url_parsed, crate::net::Url::parse(&abs)) {
+                let po = crate::security::Origin::from_url(pu);
+                for csp in &csps {
+                    if !csp.allows(crate::security::ResourceKind::Image, tu, &po) {
+                        csp_img_ok = false;
+                        dispatch_csp_violation(&mut self.context, &abs, "img-src");
+                        break;
                     }
                 }
             }
-            loader.preload_urls(preload_list);
-
-            let script_node_ids = arena.borrow().collect_by_tag(0, "script");
-            let script_budget = Duration::from_millis(12_000);
-            let script_start = Instant::now();
-
-            for sid in script_node_ids {
-                if script_start.elapsed() > script_budget {
-                    break;
+            let loaded_ok = if !csp_img_ok {
+                false
+            } else if abs.starts_with("data:") {
+                crate::net::DataUri::parse(&abs).is_some()
+            } else {
+                (self.http_fn)("GET", &abs, None, &[])
+                    .is_some_and(|(st, _, _)| (200..400).contains(&st))
+            };
+            let handler_opt = if loaded_ok { onload_opt } else { onerror_opt };
+            if let Some(code) = handler_opt {
+                let mut handler_ok = true;
+                for csp in &csps {
+                    if !csp.allows_event_handler(code.as_bytes()) {
+                        handler_ok = false;
+                        dispatch_csp_violation(&mut self.context, "inline", "script-src-attr");
+                        break;
+                    }
                 }
-                execute_script_node(
-                    sid,
-                    page_url,
-                    &arena,
-                    &loader,
-                    &http_fn,
-                    &loop_state,
-                    &mut context,
-                );
+                if handler_ok {
+                    let img_val = wrap_node(&self.arena, iid, &mut self.context);
+                    let _ = self.context.global_object().set(
+                        js_string!("__aeroTmpEl"),
+                        img_val,
+                        false,
+                        &mut self.context,
+                    );
+                    let js = format!("(function(){{ {} }}).call(window.__aeroTmpEl);", code);
+                    let _ = self.context.eval(Source::from_bytes(js.as_bytes()));
+                    let _ = self
+                        .context
+                        .global_object()
+                        .delete_property_or_throw(js_string!("__aeroTmpEl"), &mut self.context);
+                }
             }
         }
-
-        arena.borrow_mut().ready_state = "interactive".to_owned();
-        let _ = context.eval(Source::from_bytes(
+        self.arena.borrow_mut().ready_state = "interactive".to_owned();
+        let _ = self.context.eval(Source::from_bytes(
             br#"
             try {
                 var __dcl = new Event('DOMContentLoaded', { bubbles: true });
@@ -512,10 +590,9 @@ impl JsTabSession {
             } catch(e) {}
             "#,
         ));
-        let _ = context.run_jobs();
-
-        arena.borrow_mut().ready_state = "complete".to_owned();
-        let _ = context.eval(Source::from_bytes(
+        let _ = self.context.run_jobs();
+        self.arena.borrow_mut().ready_state = "complete".to_owned();
+        let _ = self.context.eval(Source::from_bytes(
             br#"
             try {
                 var __ld = new Event('load', { bubbles: false });
@@ -524,15 +601,91 @@ impl JsTabSession {
             } catch(e) {}
             "#,
         ));
+    }
 
-        Self {
-            page_url: page_url.to_owned(),
-            arena,
-            loader,
-            http_fn,
-            loop_state,
-            context,
+    /// Executes queued deferred `<script>` tags up to `budget_ms`, returning `true` if any work ran.
+    pub fn step_scripts(&mut self, budget_ms: u64) -> bool {
+        if self.pending_scripts.is_empty() {
+            if !self.lifecycle_done {
+                self.finish_document_lifecycle();
+                return true;
+            }
+            return false;
         }
+        let start = Instant::now();
+        let budget = Duration::from_millis(budget_ms);
+        let mut ran = false;
+        while let Some(sid) = self.pending_scripts.pop_front() {
+            execute_script_node(
+                sid,
+                &self.page_url,
+                &self.arena,
+                &self.loader,
+                &self.http_fn,
+                &self.loop_state,
+                &mut self.context,
+            );
+            ran = true;
+            if start.elapsed() >= budget {
+                break;
+            }
+        }
+        if self.pending_scripts.is_empty() && !self.lifecycle_done {
+            self.finish_document_lifecycle();
+        }
+        ran
+    }
+
+    /// Returns `true` if this session still has queued scripts, timers, microtasks, or inflight fetches.
+    pub fn has_pending_work(&self) -> bool {
+        if !self.pending_scripts.is_empty() || !self.lifecycle_done {
+            return true;
+        }
+        let st = self.loop_state.borrow();
+        !st.timers.is_empty() || !st.microtasks.is_empty() || !st.inflight_net.is_empty()
+    }
+
+    /// Creates a new persistent JS tab session backed by a shared `CookieJar` for `document.cookie`.
+    pub fn new_with_cookies(
+        page_url: &str,
+        html: &str,
+        viewport_w: usize,
+        viewport_h: usize,
+        http_fn: SharedHttpFn,
+        cookie_jar: Option<SharedCookieJar>,
+    ) -> Self {
+        let mut sess = Self::new_deferred(
+            page_url, html, viewport_w, viewport_h, 1.0, http_fn, cookie_jar,
+        );
+        if !sess.pending_scripts.is_empty() {
+            let mut preload_list = Vec::new();
+            for sid in &sess.pending_scripts {
+                if let Some(src) = sess.arena.borrow().get_attr(*sid, "src") {
+                    preload_list.push(resolve_web_url(page_url, &src));
+                }
+            }
+            for lid in sess.arena.borrow().collect_by_tag(0, "link") {
+                let rel = sess
+                    .arena
+                    .borrow()
+                    .get_attr(lid, "rel")
+                    .unwrap_or_default()
+                    .to_ascii_lowercase();
+                if rel == "modulepreload" || rel == "preload" {
+                    if let Some(href) = sess.arena.borrow().get_attr(lid, "href") {
+                        if href.contains(".js") || href.contains(".mjs") {
+                            preload_list.push(resolve_web_url(page_url, &href));
+                        }
+                    }
+                }
+            }
+            sess.loader.preload_urls(preload_list);
+            sess.step_scripts(12_000);
+            // Clear any remaining scripts if budget expired
+            sess.pending_scripts.clear();
+        }
+        sess.finish_document_lifecycle();
+        sess
     }
 
     /// Advances the event loop (timers, `requestAnimationFrame`, microtasks) for up to `budget_ms`.
@@ -546,6 +699,55 @@ impl JsTabSession {
             &mut self.context,
             Instant::now() + Duration::from_millis(budget_ms),
         );
+    }
+
+    /// Updates the live viewport size and devicePixelRatio, firing a `resize` event on `window`.
+    pub fn set_viewport(&mut self, viewport_w: usize, viewport_h: usize, dpr: f64) {
+        {
+            let mut a = self.arena.borrow_mut();
+            if a.viewport_w != viewport_w.max(1) || a.viewport_h != viewport_h.max(1) {
+                a.viewport_w = viewport_w.max(1);
+                a.viewport_h = viewport_h.max(1);
+                a.dom_mutations += 1;
+            }
+        }
+        let global = self.context.global_object();
+        let _ = global.set(
+            js_string!("innerWidth"),
+            viewport_w as f64,
+            false,
+            &mut self.context,
+        );
+        let _ = global.set(
+            js_string!("innerHeight"),
+            viewport_h as f64,
+            false,
+            &mut self.context,
+        );
+        let _ = global.set(
+            js_string!("outerWidth"),
+            viewport_w as f64,
+            false,
+            &mut self.context,
+        );
+        let _ = global.set(
+            js_string!("outerHeight"),
+            viewport_h as f64,
+            false,
+            &mut self.context,
+        );
+        let _ = global.set(
+            js_string!("devicePixelRatio"),
+            dpr.max(1.0),
+            false,
+            &mut self.context,
+        );
+        let js = format!(
+            "try {{ if (window.screen) {{ window.screen.width = {vw}; window.screen.height = {vh}; window.screen.availWidth = {vw}; window.screen.availHeight = {vh}; }} window.dispatchEvent(new Event('resize')); }} catch(e) {{}}",
+            vw = viewport_w,
+            vh = viewport_h,
+        );
+        let _ = self.context.eval(Source::from_bytes(js.as_bytes()));
     }
 
     /// Returns the number of DOM mutations recorded in this session so callers know when to re-render.
@@ -582,8 +784,8 @@ impl JsTabSession {
         crate::dom::NodeId(self.arena.borrow().doc_id as u32)
     }
 
-    /// Exports the current live DOM directly as a `dom::Node` tree without HTML string serialization.
-    pub fn export_dom_tree(&self) -> crate::dom::Node {
+    /// Exports the current live DOM directly as an [`crate::dom::ArenaDom`] without HTML string serialization.
+    pub fn export_dom_tree(&self) -> crate::dom::ArenaDom {
         let arena = self.arena.borrow();
         arena.export_node_tree(arena.doc_id)
     }
@@ -647,26 +849,67 @@ pub fn hydrate_html_with_js(
     (session.export_html(), session.logs())
 }
 
-fn collect_script_entries(node: &crate::dom::Node) -> Vec<(String, Option<String>, String)> {
+fn collect_script_entries(arena: &crate::dom::ArenaDom) -> Vec<(String, Option<String>, String)> {
     let mut out = Vec::new();
-    let mut stack = vec![node];
-    while let Some(n) = stack.pop() {
-        if let Some(elem) = n.element_data() {
-            if elem.tag_name == "script" {
-                let stype = elem
-                    .get_attr("type")
-                    .unwrap_or("")
-                    .trim()
-                    .to_ascii_lowercase();
-                let src = elem.get_attr("src").map(|s| s.to_owned());
-                let body = n.text_content();
-                out.push((stype, src, body));
+    let mut stack = vec![arena.doc_id];
+    while let Some(nid) = stack.pop() {
+        if let Some(node) = arena.get(nid) {
+            if let Some(elem) = node.element_data() {
+                if elem.tag_name == "script" {
+                    let stype = elem
+                        .get_attr("type")
+                        .unwrap_or("")
+                        .trim()
+                        .to_ascii_lowercase();
+                    let src = elem.get_attr("src").map(|s| s.to_owned());
+                    let body = arena.text_content(nid);
+                    out.push((stype, src, body));
+                }
+            }
+            for &ch in node.children.iter().rev() {
+                stack.push(ch);
             }
         }
-        for ch in n.children.iter().rev() {
-            stack.push(ch);
+    }
+    out
+}
+
+fn collect_meta_csps(arena: &DomArena) -> Vec<crate::security::ContentSecurityPolicy> {
+    let mut out = Vec::new();
+    for mid in arena.collect_by_tag(0, "meta") {
+        let eq = arena.get_attr(mid, "http-equiv").unwrap_or_default();
+        if eq.trim().eq_ignore_ascii_case("content-security-policy") {
+            if let Some(content) = arena.get_attr(mid, "content") {
+                out.push(crate::security::ContentSecurityPolicy::parse(&content));
+            }
         }
     }
+    out
+}
+
+fn dispatch_csp_violation(context: &mut Context, blocked_uri: &str, directive: &str) {
+    let js = format!(
+        "try {{ const ev = new SecurityPolicyViolationEvent('securitypolicyviolation', {{ bubbles: true, blockedURI: {}, violatedDirective: {}, effectiveDirective: {} }}); window.dispatchEvent(ev); document.dispatchEvent(ev); }} catch(e) {{}}",
+        serde_json_escape(blocked_uri),
+        serde_json_escape(directive),
+        serde_json_escape(directive),
+    );
+    let _ = context.eval(Source::from_bytes(js.as_bytes()));
+}
+
+fn serde_json_escape(s: &str) -> String {
+    let mut out = String::with_capacity(s.len() + 2);
+    out.push('"');
+    for ch in s.chars() {
+        match ch {
+            '"' => out.push_str("\\\""),
+            '\\' => out.push_str("\\\\"),
+            '\n' => out.push_str("\\n"),
+            '\r' => out.push_str("\\r"),
+            _ => out.push(ch),
+        }
+    }
+    out.push('"');
     out
 }
 
@@ -679,7 +922,7 @@ fn execute_script_node(
     loop_state: &Rc<RefCell<EventLoopState>>,
     context: &mut Context,
 ) {
-    let (stype, src_opt, inline_text) = {
+    let (stype, src_opt, nonce_opt, inline_text, csps) = {
         let a = arena.borrow();
         let stype = a
             .get_attr(sid, "type")
@@ -687,8 +930,10 @@ fn execute_script_node(
             .trim()
             .to_ascii_lowercase();
         let src = a.get_attr(sid, "src");
+        let nonce = a.get_attr(sid, "nonce");
         let txt = a.get_text_content(sid);
-        (stype, src, txt)
+        let csps = collect_meta_csps(&a);
+        (stype, src, nonce, txt, csps)
     };
 
     let is_module = stype == "module";
@@ -702,6 +947,40 @@ fn execute_script_node(
     }
     if arena.borrow().get_attr(sid, "nomodule").is_some() && !is_module {
         return;
+    }
+
+    if !csps.is_empty() {
+        if let Some(ref raw_src) = src_opt {
+            let abs = resolve_web_url(page_url, raw_src);
+            if let (Some(pu), Some(tu)) = (
+                crate::net::Url::parse(page_url),
+                crate::net::Url::parse(&abs),
+            ) {
+                let po = crate::security::Origin::from_url(&pu);
+                for csp in &csps {
+                    let allowed_by_url =
+                        csp.allows(crate::security::ResourceKind::Script, &tu, &po);
+                    let allowed_by_nonce = nonce_opt
+                        .as_deref()
+                        .is_some_and(|n| csp.allows_inline_or_nonce_script(Some(n), None, true));
+                    if !allowed_by_url && !allowed_by_nonce {
+                        dispatch_csp_violation(context, &abs, "script-src-elem");
+                        return;
+                    }
+                }
+            }
+        } else {
+            for csp in &csps {
+                if !csp.allows_inline_or_nonce_script(
+                    nonce_opt.as_deref(),
+                    Some(inline_text.as_bytes()),
+                    true,
+                ) {
+                    dispatch_csp_violation(context, "inline", "script-src-elem");
+                    return;
+                }
+            }
+        }
     }
 
     let (code, script_url) = if let Some(ref raw_src) = src_opt {
@@ -1356,20 +1635,59 @@ fn install_browser_globals(
                 };
 
                 let http = cap.http.clone();
+                let base_origin = crate::net::Url::parse(&cap.base_url)
+                    .map(|u| crate::security::Origin::from_url(&u));
                 std::thread::spawn(move || {
+                    if abs_url.starts_with("data:") {
+                        let msg = if let Some(d) = crate::net::DataUri::parse(&abs_url) {
+                            let body_str = String::from_utf8_lossy(&d.data).into_owned();
+                            NetResult {
+                                id,
+                                status: 200,
+                                headers: vec![("content-type".to_owned(), d.mime_type)],
+                                body: body_str,
+                                ok: true,
+                            }
+                        } else {
+                            NetResult {
+                                id,
+                                status: 0,
+                                headers: Vec::new(),
+                                body: String::new(),
+                                ok: false,
+                            }
+                        };
+                        let _ = tx.send(msg);
+                        return;
+                    }
                     let res = if is_noise_script_url(&abs_url) {
                         Some((200, Vec::new(), String::new()))
                     } else {
                         (http)(&method, &abs_url, body.as_deref(), &headers)
                     };
                     let msg = match res {
-                        Some((status, h, b)) => NetResult {
-                            id,
-                            status,
-                            headers: h,
-                            body: b,
-                            ok: (200..400).contains(&status),
-                        },
+                        Some((status, h, b)) => {
+                            let cors_ok = match (&base_origin, crate::net::Url::parse(&abs_url)) {
+                                (Some(po), Some(tu)) => {
+                                    let to = crate::security::Origin::from_url(&tu);
+                                    let acao = h
+                                        .iter()
+                                        .find(|(k, _)| {
+                                            k.eq_ignore_ascii_case("access-control-allow-origin")
+                                        })
+                                        .map(|(_, v)| v.trim());
+                                    crate::security::check_cors(acao, po, &to)
+                                }
+                                _ => true,
+                            };
+                            NetResult {
+                                id,
+                                status: if cors_ok { status } else { 0 },
+                                headers: h,
+                                body: if cors_ok { b } else { String::new() },
+                                ok: cors_ok && (200..400).contains(&status),
+                            }
+                        }
                         None => NetResult {
                             id,
                             status: 0,
@@ -2410,12 +2728,6 @@ fn install_browser_globals(
         context,
     );
 
-    static EPHEMERAL_STORAGE: std::sync::OnceLock<
-        std::sync::Mutex<crate::shields::EphemeralStoragePartition>,
-    > = std::sync::OnceLock::new();
-    let _ = EPHEMERAL_STORAGE
-        .get_or_init(|| std::sync::Mutex::new(crate::shields::EphemeralStoragePartition::new()));
-
     let eph_set_fn = NativeFunction::from_fn_ptr(|_, args, ctx| {
         let site = args
             .first()
@@ -2437,10 +2749,8 @@ fn install_browser_globals(
             .and_then(|v| v.to_string(ctx).ok())
             .map(|s| s.to_std_string_escaped())
             .unwrap_or_default();
-        if let Some(lock) = EPHEMERAL_STORAGE.get() {
-            if let Ok(mut eph) = lock.lock() {
-                eph.set(&site, &origin, &key, &val);
-            }
+        if let Ok(mut eph) = ephemeral_storage_store().lock() {
+            eph.set(&site, &origin, &key, &val);
         }
         Ok(JsValue::undefined())
     });
@@ -2467,11 +2777,9 @@ fn install_browser_globals(
             .and_then(|v| v.to_string(ctx).ok())
             .map(|s| s.to_std_string_escaped())
             .unwrap_or_default();
-        if let Some(lock) = EPHEMERAL_STORAGE.get() {
-            if let Ok(eph) = lock.lock() {
-                if let Some(v) = eph.get(&site, &origin, &key) {
-                    return Ok(JsValue::from(js_string!(v)));
-                }
+        if let Ok(eph) = ephemeral_storage_store().lock() {
+            if let Some(v) = eph.get(&site, &origin, &key) {
+                return Ok(JsValue::from(js_string!(v)));
             }
         }
         Ok(JsValue::null())
@@ -2803,34 +3111,169 @@ fn install_browser_globals(
 
             class Event {{
                 constructor(type, init = {{}}) {{
-                    this.type = String(type || '');
-                    this.bubbles = !!init.bubbles;
-                    this.cancelable = !!init.cancelable;
-                    this._composed = !!init.composed;
+                    if (arguments.length < 1) throw new TypeError("Failed to construct 'Event': 1 argument required");
+                    if (init !== undefined && init !== null && typeof init !== 'object') throw new TypeError("Failed to construct 'Event': parameter 2 is not an object");
+                    const o = init || {{}};
+                    this.type = String(type);
+                    this.bubbles = !!o.bubbles;
+                    this.cancelable = !!o.cancelable;
+                    this._composed = !!o.composed;
                     this.defaultPrevented = false;
                     this.cancelBubble = false;
                     this._stopped = false;
                     this._immediateStopped = false;
                     this._passive = false;
+                    this._dispatched = false;
+                    this.eventPhase = 0;
                     this.target = null;
                     this.currentTarget = null;
+                    this.isTrusted = false;
                     this.timeStamp = g.performance ? g.performance.now() : 0;
                 }}
-                preventDefault() {{ if (!this._passive) this.defaultPrevented = true; }}
+                get composed() {{ return this._composed; }}
+                get srcElement() {{ return this.target; }}
+                get returnValue() {{ return !this.defaultPrevented; }}
+                set returnValue(v) {{ if (!v) this.preventDefault(); }}
+                composedPath() {{
+                    if (Array.isArray(this._composedPath)) return this._composedPath;
+                    const path = [];
+                    let cur = this.target || null;
+                    while (cur) {{
+                        path.push(cur);
+                        cur = cur.parentNode || cur.host || null;
+                    }}
+                    if (path.length === 0) return path;
+                    if (g.document && !path.includes(g.document)) path.push(g.document);
+                    path.push(g);
+                    return path;
+                }}
+                initEvent(type, bubbles = false, cancelable = false) {{
+                    if (this._dispatched) return;
+                    this._stopped = false;
+                    this._immediateStopped = false;
+                    this.defaultPrevented = false;
+                    this.isTrusted = false;
+                    this.target = null;
+                    this.type = String(type);
+                    this.bubbles = !!bubbles;
+                    this.cancelable = !!cancelable;
+                }}
+                preventDefault() {{ if (this.cancelable && !this._passive) this.defaultPrevented = true; }}
                 stopPropagation() {{ this.cancelBubble = true; this._stopped = true; }}
                 stopImmediatePropagation() {{ this.cancelBubble = true; this._stopped = true; this._immediateStopped = true; }}
+                static NONE = 0;
+                static CAPTURING_PHASE = 1;
+                static AT_TARGET = 2;
+                static BUBBLING_PHASE = 3;
             }}
+            Event.prototype.NONE = 0;
+            Event.prototype.CAPTURING_PHASE = 1;
+            Event.prototype.AT_TARGET = 2;
+            Event.prototype.BUBBLING_PHASE = 3;
             class CustomEvent extends Event {{
-                constructor(type, init = {{}}) {{ super(type, init); this.detail = init.detail !== undefined ? init.detail : null; }}
+                constructor(type, init = {{}}) {{
+                    super(type, init);
+                    const o = init || {{}};
+                    this.detail = o.detail !== undefined ? o.detail : null;
+                }}
+                initCustomEvent(type, bubbles = false, cancelable = false, detail = null) {{
+                    if (this._dispatched) return;
+                    this.initEvent(type, bubbles, cancelable);
+                    this.detail = detail;
+                }}
             }}
-            class UIEvent extends Event {{}}
+            class UIEvent extends Event {{
+                constructor(type, init = {{}}) {{
+                    super(type, init);
+                    const o = init || {{}};
+                    if (o.view !== undefined && o.view !== null && typeof o.view !== 'object') throw new TypeError("UIEventInit.view must be object or null");
+                    this.view = o.view === undefined ? null : o.view;
+                    this.detail = o.detail ? (Number(o.detail) | 0) : 0;
+                    this.which = o.which ? (Number(o.which) >>> 0) : 0;
+                }}
+                initUIEvent(type, bubbles = false, cancelable = false, view = null, detail = 0) {{
+                    if (this._dispatched) return;
+                    this.initEvent(type, bubbles, cancelable);
+                    this.view = view === undefined ? null : view;
+                    this.detail = Number(detail) | 0;
+                }}
+            }}
             class MouseEvent extends UIEvent {{
-                constructor(type, init = {{}}) {{ super(type, init); this.clientX = init.clientX || 0; this.clientY = init.clientY || 0; this.button = init.button || 0; }}
+                constructor(type, init = {{}}) {{
+                    super(type, init);
+                    const o = init || {{}};
+                    this.screenX = Number(o.screenX) || 0;
+                    this.screenY = Number(o.screenY) || 0;
+                    this.clientX = Number(o.clientX) || 0;
+                    this.clientY = Number(o.clientY) || 0;
+                    this.pageX = this.clientX;
+                    this.pageY = this.clientY;
+                    this.x = this.clientX;
+                    this.y = this.clientY;
+                    this.offsetX = this.clientX;
+                    this.offsetY = this.clientY;
+                    this.movementX = Number(o.movementX) || 0;
+                    this.movementY = Number(o.movementY) || 0;
+                    this.ctrlKey = !!o.ctrlKey;
+                    this.shiftKey = !!o.shiftKey;
+                    this.altKey = !!o.altKey;
+                    this.metaKey = !!o.metaKey;
+                    this.button = o.button !== undefined ? (Number(o.button) | 0) : 0;
+                    this.buttons = o.buttons !== undefined ? (Number(o.buttons) >>> 0) : 0;
+                    this.relatedTarget = o.relatedTarget === undefined ? null : o.relatedTarget;
+                }}
+                getModifierState(key) {{
+                    return (key === 'Control' && this.ctrlKey) || (key === 'Shift' && this.shiftKey) || (key === 'Alt' && this.altKey) || (key === 'Meta' && this.metaKey);
+                }}
+                initMouseEvent(type, bubbles = false, cancelable = false, view = null, detail = 0, screenX = 0, screenY = 0, clientX = 0, clientY = 0, ctrlKey = false, altKey = false, shiftKey = false, metaKey = false, button = 0, relatedTarget = null) {{
+                    if (this._dispatched) return;
+                    this.initUIEvent(type, bubbles, cancelable, view, detail);
+                    this.screenX = Number(screenX) || 0; this.screenY = Number(screenY) || 0;
+                    this.clientX = Number(clientX) || 0; this.clientY = Number(clientY) || 0;
+                    this.ctrlKey = !!ctrlKey; this.altKey = !!altKey; this.shiftKey = !!shiftKey; this.metaKey = !!metaKey;
+                    this.button = Number(button) | 0;
+                    this.relatedTarget = relatedTarget === undefined ? null : relatedTarget;
+                }}
             }}
             class KeyboardEvent extends UIEvent {{
-                constructor(type, init = {{}}) {{ super(type, init); this.key = init.key || ''; this.code = init.code || ''; }}
+                constructor(type, init = {{}}) {{
+                    super(type, init);
+                    const o = init || {{}};
+                    this.key = o.key !== undefined ? String(o.key) : '';
+                    this.code = o.code !== undefined ? String(o.code) : '';
+                    this.location = o.location !== undefined ? (Number(o.location) >>> 0) : 0;
+                    this.ctrlKey = !!o.ctrlKey;
+                    this.shiftKey = !!o.shiftKey;
+                    this.altKey = !!o.altKey;
+                    this.metaKey = !!o.metaKey;
+                    this.repeat = !!o.repeat;
+                    this.isComposing = !!o.isComposing;
+                    this.charCode = Number(o.charCode) | 0;
+                    this.keyCode = Number(o.keyCode) | 0;
+                    this.which = Number(o.which || o.keyCode) | 0;
+                }}
+                getModifierState(key) {{
+                    return (key === 'Control' && this.ctrlKey) || (key === 'Shift' && this.shiftKey) || (key === 'Alt' && this.altKey) || (key === 'Meta' && this.metaKey);
+                }}
+                initKeyboardEvent(type, bubbles = false, cancelable = false, view = null, key = '', location = 0, ctrlKey = false, altKey = false, shiftKey = false, metaKey = false) {{
+                    if (this._dispatched) return;
+                    this.initUIEvent(type, bubbles, cancelable, view, 0);
+                    this.key = String(key);
+                    this.location = Number(location) >>> 0;
+                    this.ctrlKey = !!ctrlKey; this.altKey = !!altKey; this.shiftKey = !!shiftKey; this.metaKey = !!metaKey;
+                }}
+                static DOM_KEY_LOCATION_STANDARD = 0;
+                static DOM_KEY_LOCATION_LEFT = 1;
+                static DOM_KEY_LOCATION_RIGHT = 2;
+                static DOM_KEY_LOCATION_NUMPAD = 3;
             }}
-            class FocusEvent extends UIEvent {{}}
+            class FocusEvent extends UIEvent {{
+                constructor(type, init = {{}}) {{
+                    super(type, init);
+                    const o = init || {{}};
+                    this.relatedTarget = o.relatedTarget === undefined ? null : o.relatedTarget;
+                }}
+            }}
             class ProgressEvent extends Event {{
                 constructor(type, init = {{}}) {{ super(type, init); this.loaded = init.loaded || 0; this.total = init.total || 0; }}
             }}
@@ -2839,6 +3282,18 @@ fn install_browser_globals(
             }}
             class ErrorEvent extends Event {{}}
             class PromiseRejectionEvent extends Event {{}}
+            class SecurityPolicyViolationEvent extends Event {{
+                constructor(type, init = {{}}) {{
+                    super(type, init);
+                    const o = init || {{}};
+                    this.blockedURI = o.blockedURI || '';
+                    this.violatedDirective = o.violatedDirective || '';
+                    this.effectiveDirective = o.effectiveDirective || '';
+                    this.originalPolicy = o.originalPolicy || '';
+                    this.disposition = o.disposition || 'enforce';
+                }}
+            }}
+            g.SecurityPolicyViolationEvent = SecurityPolicyViolationEvent;
             class DataTransfer {{
                 constructor() {{ this._map = new Map(); this.dropEffect = 'none'; this.effectAllowed = 'all'; }}
                 setData(t, d) {{ this._map.set(String(t), String(d)); }}
@@ -3004,8 +3459,8 @@ fn install_browser_globals(
                 go() {{}}
             }};
             g.navigator = {{
-                userAgent: 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36',
-                platform: 'Linux x86_64',
+                userAgent: '{ua}',
+                platform: '{nav_platform}',
                 language: 'en-US',
                 languages: ['en-US', 'en'],
                 onLine: true,
@@ -3020,7 +3475,7 @@ fn install_browser_globals(
                         {{ brand: 'Aero', version: '1' }}
                     ],
                     mobile: false,
-                    platform: 'Linux',
+                    platform: '{uach_platform}',
                     getHighEntropyValues: async (hints) => ({{
                         brands: [
                             {{ brand: 'Not.A/Brand', version: '{farbled_grease}' }},
@@ -3028,11 +3483,11 @@ fn install_browser_globals(
                             {{ brand: 'Aero', version: '1' }}
                         ],
                         mobile: false,
-                        platform: 'Linux',
-                        architecture: 'x86',
+                        platform: '{uach_platform}',
+                        architecture: '{uach_arch}',
                         bitness: '64',
                         model: '',
-                        platformVersion: '6.0.0',
+                        platformVersion: '{uach_pver}',
                         uaFullVersion: '131.0.0.0'
                     }})
                 }},
@@ -3683,8 +4138,40 @@ fn install_browser_globals(
                 replace(txt) {{ this.replaceSync(txt); return Promise.resolve(this); }}
             }}
             g.CSSStyleSheet = CSSStyleSheet;
-            g.getComputedStyle = function(el) {{
-                return el && el.style ? el.style : g.__aeroWrapStyle({{ setProperty(){{}}, getPropertyValue(){{ return ''; }}, removeProperty(){{ return ''; }} }});
+            g.getComputedStyle = function(el, _pseudo) {{
+                const empty = {{
+                    getPropertyValue: () => '',
+                    setProperty() {{}},
+                    removeProperty: () => '',
+                    cssText: '',
+                    length: 0,
+                    item: () => '',
+                }};
+                if (!el || typeof el !== 'object') return empty;
+                const base = {{
+                    getPropertyValue(prop) {{
+                        const p = String(prop || '');
+                        if (typeof g.__aeroComputedProp === 'function') {{
+                            const v = g.__aeroComputedProp(el, p);
+                            if (v !== '' && v !== undefined) return String(v);
+                        }}
+                        return el.style && typeof el.style.getPropertyValue === 'function'
+                            ? el.style.getPropertyValue(p)
+                            : '';
+                    }},
+                    setProperty() {{ throw new DOMException('NoModificationAllowedError', 'NoModificationAllowedError'); }},
+                    removeProperty() {{ throw new DOMException('NoModificationAllowedError', 'NoModificationAllowedError'); }},
+                    item: () => '',
+                    length: 0,
+                    cssText: '',
+                }};
+                return new Proxy(base, {{
+                    get(target, prop) {{
+                        if (prop in target) return target[prop];
+                        if (typeof prop === 'string') return target.getPropertyValue(prop);
+                        return undefined;
+                    }},
+                }});
             }};
 
             // Native-backed W3C MediaError, TimeRanges, SourceBuffer, SourceBufferList, MediaSource, and HTMLMediaElement APIs
@@ -4828,7 +5315,10 @@ fn install_browser_globals(
             }}
             g.PerformanceObserver = PerformanceObserver;
             g.ReportingObserver = ReportingObserver;
-            g.CSS = g.CSS || {{ supports: () => true, escape: s => String(s) }};
+            g.CSS = {{
+                supports: (a, b) => (typeof g.__aeroCssSupports === 'function' ? !!g.__aeroCssSupports(a, b) : false),
+                escape: s => String(s),
+            }};
             g.Image = function Image(w, h) {{
                 const el = document.createElement('img');
                 if (w !== undefined) el.width = w;
@@ -5220,32 +5710,11 @@ fn install_browser_globals(
 
             if (typeof Element !== 'undefined' && Element.prototype) {{
                 const ep = Element.prototype;
-                ep.scrollIntoView = function() {{
-                    if (this.getBoundingClientRect) {{
-                        const r = this.getBoundingClientRect();
-                        if (r && typeof r.top === 'number') g.scrollTo(g.scrollX || 0, Math.max(0, (g.scrollY || 0) + r.top));
-                    }}
-                }};
-                ep.scroll = ep.scrollTo = function(x, y) {{
-                    if (x && typeof x === 'object') {{ this.scrollLeft = x.left || 0; this.scrollTop = x.top || 0; }}
-                    else {{ this.scrollLeft = x || 0; this.scrollTop = y || 0; }}
-                }};
-                ep.scrollBy = function(x, y) {{
+                ep.scrollBy = ep.scrollBy || function(x, y) {{
                     const dx = x && typeof x === 'object' ? (x.left || 0) : (x || 0);
                     const dy = x && typeof x === 'object' ? (x.top || 0) : (y || 0);
                     this.scrollLeft = (this.scrollLeft || 0) + dx;
                     this.scrollTop = (this.scrollTop || 0) + dy;
-                }};
-                ep.focus = function() {{
-                    g.document._activeElement = this;
-                    try {{ this.dispatchEvent(new FocusEvent('focus', {{ bubbles: false }})); }} catch(e) {{}}
-                }};
-                ep.blur = function() {{
-                    if (g.document._activeElement === this) g.document._activeElement = g.document.body || null;
-                    try {{ this.dispatchEvent(new FocusEvent('blur', {{ bubbles: false }})); }} catch(e) {{}}
-                }};
-                ep.click = ep.click || function() {{
-                    try {{ this.dispatchEvent(new MouseEvent('click', {{ bubbles: true, cancelable: true }})); }} catch(e) {{}}
                 }};
                 // <dialog>, <details>, and Popover API
                 ep.show = function() {{ this.setAttribute('open', ''); }};
@@ -5385,6 +5854,11 @@ fn install_browser_globals(
         farbled_hw = farbled_hw,
         farbled_grease = farbled_grease,
         farbled_canvas_delta = farbled_canvas_delta,
+        ua = crate::net::default_user_agent(),
+        nav_platform = crate::net::default_navigator_platform(),
+        uach_platform = crate::net::default_ua_ch_platform(),
+        uach_arch = crate::net::default_ua_ch_arch(),
+        uach_pver = crate::net::default_ua_ch_platform_version(),
     );
     if let Err(e) = context.eval(Source::from_bytes(init_script.as_bytes())) {
         loop_state
@@ -5392,4 +5866,98 @@ fn install_browser_globals(
             .console_logs
             .push(format!("Browser global bootstrap error: {}", e));
     }
+}
+
+/// Evaluates a single TC39 `test262` test file on Aero's `boa_engine` runtime.
+/// Returns `Ok(())` on pass or `Err(reason)` on failure.
+pub fn eval_test262_case(
+    harness_js: &str,
+    test_js: &str,
+    is_module: bool,
+    is_async: bool,
+    negative: Option<(&str, &str)>,
+) -> Result<(), String> {
+    let mut ctx = Context::default();
+    let preamble = format!(
+        "var __aero_t262_done_called = false;\n\
+         var __aero_t262_done_err = undefined;\n\
+         function $DONE(err) {{ __aero_t262_done_called = true; __aero_t262_done_err = err; }}\n\
+         {harness_js}\n\
+         const $262 = {{\n\
+           global: globalThis,\n\
+           createRealm: () => ({{ global: globalThis }}),\n\
+           evalScript: (code) => (0, eval)(code),\n\
+           detachArrayBuffer: () => {{}},\n\
+           gc: () => {{}},\n\
+           agent: {{ start(){{}}, broadcast(){{}}, getReport(){{ return ''; }}, sleep(){{}} }}\n\
+         }};\n"
+    );
+    if let Err(e) = ctx.eval(Source::from_bytes(preamble.as_bytes())) {
+        return Err(format!("Harness error: {e}"));
+    }
+
+    let check_negative = |phase_hit: &str, err_str: String| -> Result<(), String> {
+        if let Some((exp_phase, exp_type)) = negative {
+            let phase_ok = exp_phase == phase_hit
+                || (exp_phase == "early" && phase_hit == "parse")
+                || (exp_phase == "resolution" && phase_hit == "parse");
+            if phase_ok && (exp_type.is_empty() || err_str.contains(exp_type)) {
+                return Ok(());
+            }
+            return Err(format!(
+                "Negative mismatch: expected {exp_phase}:{exp_type}, got {phase_hit}:{err_str}"
+            ));
+        }
+        Err(format!("{phase_hit} error: {err_str}"))
+    };
+
+    if is_module {
+        let parsed = match Module::parse(Source::from_bytes(test_js.as_bytes()), None, &mut ctx) {
+            Ok(m) => m,
+            Err(e) => return check_negative("parse", e.to_string()),
+        };
+        let promise = parsed.load_link_evaluate(&mut ctx);
+        let _ = ctx.run_jobs();
+        if let boa_engine::builtins::promise::PromiseState::Rejected(err) = promise.state() {
+            let msg = format_js_val_with_stack(&err, &mut ctx);
+            return check_negative("runtime", msg);
+        }
+    } else {
+        let script =
+            match boa_engine::Script::parse(Source::from_bytes(test_js.as_bytes()), None, &mut ctx)
+            {
+                Ok(s) => s,
+                Err(e) => return check_negative("parse", e.to_string()),
+            };
+        if let Err(e) = script.evaluate(&mut ctx) {
+            return check_negative("runtime", e.to_string());
+        }
+        let _ = ctx.run_jobs();
+    }
+
+    if let Some((exp_phase, exp_type)) = negative {
+        return Err(format!(
+            "Expected negative {exp_phase}:{exp_type}, but script succeeded"
+        ));
+    }
+    if is_async {
+        let done_called = ctx
+            .eval(Source::from_bytes(b"Boolean(__aero_t262_done_called)"))
+            .ok()
+            .is_some_and(|v| v.to_boolean());
+        if !done_called {
+            return Err("Async test did not call $DONE".to_owned());
+        }
+        let err_val = ctx
+            .eval(Source::from_bytes(b"__aero_t262_done_err"))
+            .unwrap_or_else(|_| JsValue::undefined());
+        if !err_val.is_undefined() && !err_val.is_null() {
+            let msg = err_val
+                .to_string(&mut ctx)
+                .map(|s| s.to_std_string_escaped())
+                .unwrap_or_else(|_| "AsyncError".to_owned());
+            return Err(format!("$DONE error: {msg}"));
+        }
+    }
+    Ok(())
 }

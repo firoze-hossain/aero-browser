@@ -16,8 +16,10 @@ use std::{collections::BTreeMap, rc::Rc};
 
 use core::cell::RefCell;
 
-use crate::dom::Node;
-use crate::js::vm::{parse_json_str, JsObject, JsRuntime, JsValue};
+use crate::dom::ArenaDom;
+use crate::json::parse_json;
+#[cfg(feature = "std")]
+use crate::json::JsonValue;
 use crate::net::Url;
 
 /// Timing for content script injection per WebExtensions spec.
@@ -52,38 +54,29 @@ pub struct ExtensionManifest {
 }
 
 impl ExtensionManifest {
-    /// Parses a `manifest.json` string using AeroJS's pure-Rust JSON parser.
+    /// Parses a `manifest.json` string using Aero's pure-Rust JSON parser.
     pub fn parse(id: &str, json_src: &str) -> Option<Self> {
-        let val = parse_json_str(json_src)?;
-        let obj = match val {
-            JsValue::Object(o) => o,
-            _ => return None,
-        };
-        let b = obj.borrow();
+        let val = parse_json(json_src)?;
+        let obj = val.as_object()?;
         let get_str = |k: &str| -> Option<String> {
-            match b.props.get(k) {
-                Some(JsValue::String(s)) => Some(s.clone()),
-                _ => None,
-            }
+            obj.get(k).and_then(|v| v.as_str()).map(ToOwned::to_owned)
         };
         let get_str_vec = |k: &str| -> Vec<String> {
-            match b.props.get(k) {
-                Some(JsValue::Array(arr)) => arr
-                    .borrow()
-                    .iter()
-                    .filter_map(|v| match v {
-                        JsValue::String(s) => Some(s.clone()),
-                        _ => None,
-                    })
-                    .collect(),
-                _ => Vec::new(),
-            }
+            obj.get(k)
+                .and_then(|v| v.as_array())
+                .map(|arr| {
+                    arr.iter()
+                        .filter_map(|v| v.as_str().map(ToOwned::to_owned))
+                        .collect()
+                })
+                .unwrap_or_default()
         };
 
-        let manifest_version = match b.props.get("manifest_version") {
-            Some(JsValue::Number(n)) => *n as u8,
-            _ => 3,
-        };
+        let manifest_version = obj
+            .get("manifest_version")
+            .and_then(|v| v.as_f64())
+            .map(|n| n as u8)
+            .unwrap_or(3);
         let name = get_str("name").unwrap_or_else(|| id.to_owned());
         let version = get_str("version").unwrap_or_else(|| "1.0.0".to_owned());
         let description = get_str("description").unwrap_or_default();
@@ -91,26 +84,22 @@ impl ExtensionManifest {
         let host_permissions = get_str_vec("host_permissions");
 
         let mut content_scripts = Vec::new();
-        if let Some(JsValue::Array(cs_arr)) = b.props.get("content_scripts") {
-            for item in cs_arr.borrow().iter() {
-                if let JsValue::Object(cs_obj) = item {
-                    let cb = cs_obj.borrow();
+        if let Some(cs_arr) = obj.get("content_scripts").and_then(|v| v.as_array()) {
+            for item in cs_arr {
+                if let Some(cb) = item.as_object() {
                     let read_list = |key: &str| -> Vec<String> {
-                        match cb.props.get(key) {
-                            Some(JsValue::Array(a)) => a
-                                .borrow()
-                                .iter()
-                                .filter_map(|v| match v {
-                                    JsValue::String(s) => Some(s.clone()),
-                                    _ => None,
-                                })
-                                .collect(),
-                            _ => Vec::new(),
-                        }
+                        cb.get(key)
+                            .and_then(|v| v.as_array())
+                            .map(|a| {
+                                a.iter()
+                                    .filter_map(|v| v.as_str().map(ToOwned::to_owned))
+                                    .collect()
+                            })
+                            .unwrap_or_default()
                     };
-                    let run_at = match cb.props.get("run_at") {
-                        Some(JsValue::String(s)) if s == "document_start" => RunAt::DocumentStart,
-                        Some(JsValue::String(s)) if s == "document_end" => RunAt::DocumentEnd,
+                    let run_at = match cb.get("run_at").and_then(|v| v.as_str()) {
+                        Some("document_start") => RunAt::DocumentStart,
+                        Some("document_end") => RunAt::DocumentEnd,
                         _ => RunAt::DocumentIdle,
                     };
                     content_scripts.push(ContentScriptRule {
@@ -123,13 +112,14 @@ impl ExtensionManifest {
             }
         }
 
-        let background_script = match b.props.get("background") {
-            Some(JsValue::Object(bg)) => match bg.borrow().props.get("service_worker") {
-                Some(JsValue::String(s)) => Some(s.clone()),
-                _ => None,
-            },
-            _ => None,
-        };
+        let background_script = obj
+            .get("background")
+            .and_then(|v| v.as_object())
+            .and_then(|bg| {
+                bg.get("service_worker")
+                    .and_then(|s| s.as_str())
+                    .map(ToOwned::to_owned)
+            });
 
         Some(ExtensionManifest {
             id: id.to_owned(),
@@ -315,9 +305,19 @@ impl ExtensionManager {
         out
     }
 
-    /// Runs matching content scripts for `run_at` in an isolated `JsRuntime` per extension
+    /// Runs matching content scripts for `run_at` in an isolated `JsTabSession` per extension
     /// sharing the live `dom` tree and exposing `chrome.runtime` + `chrome.storage.local`.
-    pub fn run_content_scripts(&mut self, page_url: &Url, run_at: RunAt, dom: &Rc<RefCell<Node>>) {
+    pub fn run_content_scripts(
+        &mut self,
+        page_url: &Url,
+        run_at: RunAt,
+        dom: &Rc<RefCell<ArenaDom>>,
+    ) {
+        #[cfg(not(feature = "std"))]
+        {
+            let _ = (page_url, run_at, dom);
+        }
+        #[cfg(feature = "std")]
         for ext in &mut self.extensions {
             if !ext.enabled {
                 continue;
@@ -338,80 +338,66 @@ impl ExtensionManager {
                 continue;
             }
 
-            // Isolated World JsRuntime with live DOM + extension's own `chrome` API
-            let mut rt = JsRuntime::new(dom.clone());
-            rt.storage = ext.storage.clone();
-            install_webextension_api(&mut rt, &ext.manifest);
+            let html_snapshot = {
+                let b = dom.borrow();
+                b.outer_html(b.doc_id)
+            };
+            let mock_http: crate::js::SharedHttpFn = std::sync::Arc::new(|_, _, _, _| None);
+            let mut sess = crate::js::JsTabSession::new(
+                &page_url.display_string(),
+                &html_snapshot,
+                1024,
+                768,
+                mock_http,
+            );
+            let storage_json = serialize_kv_map(&ext.storage);
+            let manifest_name = ext.manifest.name.replace('"', "\\\"");
+            let manifest_ver = ext.manifest.version.replace('"', "\\\"");
+            let manifest_id = ext.manifest.id.replace('"', "\\\"");
+            let init_chrome = format!(
+                "(function(){{\
+                    var __store={storage_json};\
+                    var __extApi={{\
+                        runtime:{{id:\"{manifest_id}\",getManifest:function(){{return{{name:\"{manifest_name}\",version:\"{manifest_ver}\"}};}}}},\
+                        storage:{{local:{{\
+                            get:function(k){{var r={{}};if(k!==undefined&&k in __store)r[k]=__store[k];return r;}},\
+                            set:function(o){{if(o&&typeof o==='object')for(var k in o)__store[k]=String(o[k]);}}\
+                        }}}}\
+                    }};\
+                    globalThis.chrome=__extApi;globalThis.browser=__extApi;\
+                    globalThis.__aeroExtReadStorage=function(){{return JSON.stringify(__store);}};\
+                }})()"
+            );
+            let _ = sess.eval(&init_chrome);
             for code in scripts_to_run {
-                let _ = rt.eval(&code);
+                let _ = sess.eval(&code);
             }
-            rt.flush_timers();
-            ext.storage = rt.storage;
+            sess.tick(16);
+            if let Ok(saved) = sess.eval("__aeroExtReadStorage()") {
+                if let Some(JsonValue::Object(map)) = parse_json(&saved) {
+                    for (k, v) in map {
+                        ext.storage.insert(k, v.to_string_lossy());
+                    }
+                }
+            }
+            *dom.borrow_mut() = sess.export_dom_tree();
         }
     }
 }
 
-fn install_webextension_api(rt: &mut JsRuntime, manifest: &ExtensionManifest) {
-    let mut runtime_obj = JsObject::default();
-    runtime_obj
-        .props
-        .insert("id".to_owned(), JsValue::String(manifest.id.clone()));
-    let manifest_name = manifest.name.clone();
-    let manifest_ver = manifest.version.clone();
-    runtime_obj.props.insert(
-        "getManifest".to_owned(),
-        JsValue::NativeFunc(Rc::new(move |_, _, _| {
-            let mut m = JsObject::default();
-            m.props
-                .insert("name".to_owned(), JsValue::String(manifest_name.clone()));
-            m.props
-                .insert("version".to_owned(), JsValue::String(manifest_ver.clone()));
-            Ok(JsValue::Object(Rc::new(RefCell::new(m))))
-        })),
-    );
-
-    let mut storage_local = JsObject::default();
-    storage_local.props.insert(
-        "get".to_owned(),
-        JsValue::NativeFunc(Rc::new(|rt, _, args| {
-            let mut res = JsObject::default();
-            if let Some(JsValue::String(k)) = args.first() {
-                if let Some(v) = rt.storage.get(k) {
-                    res.props.insert(k.clone(), JsValue::String(v.clone()));
-                }
-            }
-            Ok(JsValue::Object(Rc::new(RefCell::new(res))))
-        })),
-    );
-    storage_local.props.insert(
-        "set".to_owned(),
-        JsValue::NativeFunc(Rc::new(|rt, _, args| {
-            if let Some(JsValue::Object(o)) = args.first() {
-                for (k, v) in &o.borrow().props {
-                    rt.storage.insert(k.clone(), v.to_js_string());
-                }
-            }
-            Ok(JsValue::Undefined)
-        })),
-    );
-
-    let mut storage_obj = JsObject::default();
-    storage_obj.props.insert(
-        "local".to_owned(),
-        JsValue::Object(Rc::new(RefCell::new(storage_local))),
-    );
-
-    let mut chrome_obj = JsObject::default();
-    chrome_obj.props.insert(
-        "runtime".to_owned(),
-        JsValue::Object(Rc::new(RefCell::new(runtime_obj))),
-    );
-    chrome_obj.props.insert(
-        "storage".to_owned(),
-        JsValue::Object(Rc::new(RefCell::new(storage_obj))),
-    );
-
-    let chrome_val = JsValue::Object(Rc::new(RefCell::new(chrome_obj)));
-    rt.global.borrow_mut().define("chrome", chrome_val.clone());
-    rt.global.borrow_mut().define("browser", chrome_val);
+#[cfg(feature = "std")]
+fn serialize_kv_map(map: &BTreeMap<String, String>) -> String {
+    let mut out = String::from("{");
+    for (i, (k, v)) in map.iter().enumerate() {
+        if i > 0 {
+            out.push(',');
+        }
+        out.push('"');
+        out.push_str(&k.replace('\\', "\\\\").replace('"', "\\\""));
+        out.push_str("\":\"");
+        out.push_str(&v.replace('\\', "\\\\").replace('"', "\\\""));
+        out.push('"');
+    }
+    out.push('}');
+    out
 }

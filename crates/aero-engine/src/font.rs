@@ -864,22 +864,123 @@ mod ttf {
         h: usize,
         left: i32,
         top: i32,
-        advance: f32,
         alpha: Vec<u8>,
     }
 
+    #[derive(Clone)]
+    struct LoadedFont {
+        arc: FontArc,
+        ot: Option<crate::opentype::OpenTypeTables>,
+    }
+
+    const WEB_FONT_BASE_IDX: usize = 2000;
+    const MAX_WEB_FONTS: usize = 64;
+
+    static WEB_FONTS: OnceLock<Mutex<Vec<(String, LoadedFont)>>> = OnceLock::new();
+
+    fn web_fonts_store() -> &'static Mutex<Vec<(String, LoadedFont)>> {
+        WEB_FONTS.get_or_init(|| Mutex::new(Vec::new()))
+    }
+
+    fn snapshot_web_fonts() -> Vec<LoadedFont> {
+        let Some(store) = WEB_FONTS.get() else {
+            return Vec::new();
+        };
+        let Ok(guard) = store.lock() else {
+            return Vec::new();
+        };
+        if guard.is_empty() {
+            Vec::new()
+        } else {
+            guard.iter().map(|(_, f)| f.clone()).collect()
+        }
+    }
+
+    /// Decodes a TTF/OTF/WOFF2 font buffer and registers it for fallback/web-font shaping.
+    pub fn register_web_font_bytes(family: &str, bytes: &[u8]) -> bool {
+        let sfnt = if bytes.starts_with(b"wOF2") {
+            match super::decompress_woff2(bytes) {
+                Some(v) => v,
+                None => return false,
+            }
+        } else if bytes.len() >= 12
+            && (bytes.starts_with(&[0x00, 0x01, 0x00, 0x00])
+                || bytes.starts_with(b"OTTO")
+                || bytes.starts_with(b"true")
+                || bytes.starts_with(b"ttcf"))
+        {
+            bytes.to_vec()
+        } else {
+            return false;
+        };
+
+        let ot = crate::opentype::OpenTypeTables::from_font_bytes(&sfnt);
+        let Ok(arc) = FontArc::try_from_vec(sfnt) else {
+            return false;
+        };
+        let key = family.trim().trim_matches(['"', '\'']).to_ascii_lowercase();
+        let Ok(mut guard) = web_fonts_store().lock() else {
+            return false;
+        };
+        let loaded = LoadedFont { arc, ot };
+        if !key.is_empty() {
+            if let Some((idx, slot)) = guard
+                .iter_mut()
+                .enumerate()
+                .find(|(_, (name, _))| name == &key)
+            {
+                *slot = (key, loaded);
+                if let Some(eng) = engine() {
+                    if let Ok(mut cache) = eng.cache.lock() {
+                        let fidx = WEB_FONT_BASE_IDX + idx;
+                        cache.retain(|k, _| k.0 != fidx);
+                    }
+                }
+                return true;
+            }
+        }
+        if guard.len() >= MAX_WEB_FONTS {
+            return false;
+        }
+        guard.push((key, loaded));
+        true
+    }
+
+    pub fn web_font_count() -> usize {
+        WEB_FONTS
+            .get()
+            .and_then(|m| m.lock().ok())
+            .map(|g| g.len())
+            .unwrap_or(0)
+    }
+
+    #[cfg(test)]
+    pub fn clear_web_fonts() {
+        if let Some(m) = WEB_FONTS.get() {
+            if let Ok(mut g) = m.lock() {
+                g.clear();
+            }
+        }
+        if let Some(eng) = engine() {
+            if let Ok(mut cache) = eng.cache.lock() {
+                cache.retain(|k, _| k.0 < WEB_FONT_BASE_IDX);
+            }
+        }
+    }
+
     struct FontEngine {
-        regular: Vec<FontArc>,
-        bold: Vec<FontArc>,
+        regular: Vec<LoadedFont>,
+        bold: Vec<LoadedFont>,
         cache: Mutex<HashMap<(usize, u16, u16), GlyphBitmap>>,
     }
 
-    fn load_first_available(paths: &[&str]) -> Vec<FontArc> {
+    fn load_first_available(paths: &[&str]) -> Vec<LoadedFont> {
         let mut out = Vec::new();
         for p in paths {
             if let Ok(bytes) = std::fs::read(p) {
-                if let Ok(font) = FontArc::try_from_vec(bytes) {
-                    out.push(font);
+                let ot = crate::opentype::OpenTypeTables::from_font_bytes(&bytes);
+                if let Ok(arc) = FontArc::try_from_vec(bytes) {
+                    out.push(LoadedFont { arc, ot });
                 }
             }
         }
@@ -903,8 +1004,12 @@ mod ttf {
                     "/usr/share/fonts/truetype/noto/NotoSansSymbols-Regular.ttf",
                     "/usr/share/fonts/truetype/noto/NotoSansMath-Regular.ttf",
                     "/usr/share/fonts/truetype/droid/DroidSansFallbackFull.ttf",
+                    "/System/Library/Fonts/SFNS.ttf",
                     "/System/Library/Fonts/Helvetica.ttc",
+                    "/System/Library/Fonts/KohinoorBangla.ttc",
+                    "/System/Library/Fonts/Supplemental/Bangla MN.ttc",
                     "/System/Library/Fonts/Supplemental/Bangla Sangam MN.ttc",
+                    "/System/Library/Fonts/SFArabic.ttf",
                     "/System/Library/Fonts/GeezaPro.ttc",
                     "/System/Library/Fonts/PingFang.ttc",
                     "/Library/Fonts/Arial.ttf",
@@ -926,7 +1031,22 @@ mod ttf {
                     "/usr/share/fonts/truetype/noto/NotoSansDevanagari-Bold.ttf",
                 ]);
                 if bold.is_empty() {
-                    bold = regular.clone();
+                    bold = load_first_available(&[
+                        "/System/Library/Fonts/Supplemental/Arial Bold.ttf",
+                        "/System/Library/Fonts/SFNS.ttf",
+                        "/System/Library/Fonts/Helvetica.ttc",
+                        "/System/Library/Fonts/KohinoorBangla.ttc",
+                        "/System/Library/Fonts/SFArabic.ttf",
+                    ]);
+                    if bold.is_empty() {
+                        bold = regular
+                            .iter()
+                            .map(|f| LoadedFont {
+                                arc: f.arc.clone(),
+                                ot: f.ot.clone(),
+                            })
+                            .collect();
+                    }
                 }
                 Some(FontEngine {
                     regular,
@@ -937,11 +1057,16 @@ mod ttf {
             .as_ref()
     }
 
-    fn pick_font(eng: &FontEngine, ch: char, bold: bool) -> (usize, &FontArc, ab_glyph::GlyphId) {
+    fn pick_font<'a>(
+        eng: &'a FontEngine,
+        web_fonts: &'a [LoadedFont],
+        ch: char,
+        bold: bool,
+    ) -> (usize, &'a LoadedFont, ab_glyph::GlyphId) {
         let list = if bold { &eng.bold } else { &eng.regular };
         let base_idx = if bold { 1000 } else { 0 };
         for (i, f) in list.iter().enumerate() {
-            let gid = f.glyph_id(ch);
+            let gid = f.arc.glyph_id(ch);
             if gid.0 != 0 {
                 return (base_idx + i, f, gid);
             }
@@ -949,14 +1074,181 @@ mod ttf {
         // Fallback into regular list if bold lacked script glyph (e.g. Symbols/CJK)
         if bold {
             for (i, f) in eng.regular.iter().enumerate() {
-                let gid = f.glyph_id(ch);
+                let gid = f.arc.glyph_id(ch);
                 if gid.0 != 0 {
                     return (i, f, gid);
                 }
             }
         }
+        // Fallback into registered @font-face web fonts for icon/PUA or missing script glyphs
+        for (i, wf) in web_fonts.iter().enumerate() {
+            let gid = wf.arc.glyph_id(ch);
+            if gid.0 != 0 {
+                return (WEB_FONT_BASE_IDX + i, wf, gid);
+            }
+        }
         let fallback_f = &eng.regular[0];
-        (0, fallback_f, fallback_f.glyph_id(ch))
+        (0, fallback_f, fallback_f.arc.glyph_id(ch))
+    }
+
+    fn font_by_idx<'a>(
+        eng: &'a FontEngine,
+        web_fonts: &'a [LoadedFont],
+        font_idx: usize,
+    ) -> &'a LoadedFont {
+        if font_idx >= WEB_FONT_BASE_IDX {
+            if let Some(wf) = web_fonts.get(font_idx - WEB_FONT_BASE_IDX) {
+                return wf;
+            }
+        }
+        if font_idx >= 1000 {
+            &eng.bold[(font_idx - 1000).min(eng.bold.len().saturating_sub(1))]
+        } else {
+            &eng.regular[font_idx.min(eng.regular.len().saturating_sub(1))]
+        }
+    }
+
+    #[derive(Clone, Copy)]
+    enum RunScript {
+        Bengali,
+        Arabic,
+        Other,
+    }
+
+    fn classify_script(ch: char) -> Option<RunScript> {
+        let u = ch as u32;
+        if (0x0980..=0x09FF).contains(&u) {
+            Some(RunScript::Bengali)
+        } else if (0x0600..=0x06FF).contains(&u)
+            || (0x0750..=0x077F).contains(&u)
+            || (0x08A0..=0x08FF).contains(&u)
+        {
+            Some(RunScript::Arabic)
+        } else if matches!(u, 0x200C | 0x200D) {
+            None
+        } else {
+            Some(RunScript::Other)
+        }
+    }
+
+    struct ShapedGlyph {
+        font_idx: usize,
+        gid: ab_glyph::GlyphId,
+        x_advance: f32,
+        x_offset: f32,
+        y_offset: f32,
+    }
+
+    fn shape_text_runs(
+        eng: &FontEngine,
+        web_fonts: &[LoadedFont],
+        text: &str,
+        scale: PxScale,
+        bold: bool,
+    ) -> Vec<ShapedGlyph> {
+        // Segment into (font_idx, script, slice) runs, using real OpenType GSUB/GPOS where available
+        let mut runs: Vec<(usize, RunScript, String)> = Vec::new();
+        for ch in text.chars() {
+            if ch == '\n' || ch == '\r' {
+                continue;
+            }
+            let (fidx, _, _) = pick_font(eng, web_fonts, ch, bold);
+            let sc = classify_script(ch)
+                .unwrap_or_else(|| runs.last().map(|r| r.1).unwrap_or(RunScript::Other));
+            if let Some(last) = runs.last_mut() {
+                if last.0 == fidx
+                    && core::mem::discriminant(&last.1) == core::mem::discriminant(&sc)
+                {
+                    last.2.push(ch);
+                    continue;
+                }
+            }
+            let mut s = String::new();
+            s.push(ch);
+            runs.push((fidx, sc, s));
+        }
+
+        let mut out = Vec::with_capacity(text.chars().count());
+        for (fidx, sc, run_text) in runs {
+            let lf = font_by_idx(eng, web_fonts, fidx);
+            let scaled = lf.arc.as_scaled(scale);
+            let ot_opt = lf.ot.as_ref().filter(|ot| ot.has_gsub() || ot.has_gpos());
+            let unit_to_px = ot_opt
+                .map(|ot| scale.y / (ot.units_per_em.max(1) as f32))
+                .unwrap_or(0.0);
+
+            let shaped_pos: Vec<crate::opentype::GlyphPos> = match (sc, ot_opt) {
+                (RunScript::Bengali, Some(ot)) if ot.has_gsub() => {
+                    crate::opentype::shape_bengali_opentype(ot, &run_text, |c| lf.arc.glyph_id(c).0)
+                }
+                (RunScript::Arabic, Some(ot)) if ot.has_gsub() => {
+                    crate::opentype::shape_arabic_opentype(ot, &run_text, |c| lf.arc.glyph_id(c).0)
+                }
+                (RunScript::Bengali, _) => super::shape_bengali_run(&run_text)
+                    .chars()
+                    .map(|c| {
+                        crate::opentype::GlyphPos::new(
+                            lf.arc.glyph_id(c).0,
+                            crate::opentype::MASK_GLOBAL,
+                        )
+                    })
+                    .collect(),
+                (RunScript::Arabic, _) => super::shape_text_for_visual(&run_text, false)
+                    .chars()
+                    .map(|c| {
+                        crate::opentype::GlyphPos::new(
+                            lf.arc.glyph_id(c).0,
+                            crate::opentype::MASK_GLOBAL,
+                        )
+                    })
+                    .collect(),
+                (RunScript::Other, ot_some) => {
+                    let mut buf: Vec<crate::opentype::GlyphPos> = run_text
+                        .chars()
+                        .map(|c| {
+                            crate::opentype::GlyphPos::new(
+                                lf.arc.glyph_id(c).0,
+                                crate::opentype::MASK_GLOBAL,
+                            )
+                        })
+                        .collect();
+                    if let Some(ot) = ot_some {
+                        ot.apply_gsub(
+                            &mut buf,
+                            &[*b"latn", *b"DFLT"],
+                            &[
+                                (*b"ccmp", crate::opentype::MASK_GLOBAL),
+                                (*b"liga", crate::opentype::MASK_GLOBAL),
+                                (*b"clig", crate::opentype::MASK_GLOBAL),
+                            ],
+                        );
+                        ot.apply_gpos(
+                            &mut buf,
+                            &[*b"latn", *b"DFLT"],
+                            &[
+                                (*b"kern", crate::opentype::MASK_GLOBAL),
+                                (*b"mark", crate::opentype::MASK_GLOBAL),
+                                (*b"mkmk", crate::opentype::MASK_GLOBAL),
+                            ],
+                        );
+                    }
+                    buf
+                }
+            };
+
+            for gp in shaped_pos {
+                let gid = ab_glyph::GlyphId(gp.gid);
+                let base_adv = scaled.h_advance(gid);
+                out.push(ShapedGlyph {
+                    font_idx: fidx,
+                    gid,
+                    x_advance: (base_adv + gp.x_advance_delta as f32 * unit_to_px).max(0.0),
+                    x_offset: gp.x_offset as f32 * unit_to_px,
+                    y_offset: gp.y_offset as f32 * unit_to_px,
+                });
+            }
+        }
+        out
     }
 
     fn effective_px(font_size: f32) -> f32 {
@@ -966,28 +1258,22 @@ mod ttf {
     pub fn cell_size_ttf(font_size: f32) -> Option<(f32, f32)> {
         let eng = engine()?;
         let px = effective_px(font_size);
-        let scaled = eng.regular[0].as_scaled(PxScale::from(px));
+        let scaled = eng.regular[0].arc.as_scaled(PxScale::from(px));
         let line_h = (scaled.ascent() - scaled.descent() + scaled.line_gap()).max(font_size * 1.25);
         let char_w = scaled
-            .h_advance(eng.regular[0].glyph_id('M'))
+            .h_advance(eng.regular[0].arc.glyph_id('M'))
             .max(font_size * 0.55);
         Some((char_w, line_h))
     }
 
     pub fn measure_text_ttf(text: &str, font_size: f32, bold: bool) -> Option<(f32, f32)> {
         let eng = engine()?;
+        let web_fonts = snapshot_web_fonts();
         let px = effective_px(font_size);
         let scale = PxScale::from(px);
-        let shaped = super::shape_text_for_visual(text, false);
-        let mut width = 0.0f32;
-        for ch in shaped.chars() {
-            if ch == '\n' || ch == '\r' {
-                continue;
-            }
-            let (_, font, gid) = pick_font(eng, ch, bold);
-            width += font.as_scaled(scale).h_advance(gid);
-        }
-        let scaled0 = eng.regular[0].as_scaled(scale);
+        let glyphs = shape_text_runs(eng, &web_fonts, text, scale, bold);
+        let width: f32 = glyphs.iter().map(|g| g.x_advance).sum();
+        let scaled0 = eng.regular[0].arc.as_scaled(scale);
         let line_h =
             (scaled0.ascent() - scaled0.descent() + scaled0.line_gap()).max(font_size * 1.25);
         Some((width, line_h))
@@ -1003,8 +1289,9 @@ mod ttf {
         let px = effective_px(font_size);
         let scale = PxScale::from(px);
         let space_w = eng.regular[0]
+            .arc
             .as_scaled(scale)
-            .h_advance(eng.regular[0].glyph_id(' '));
+            .h_advance(eng.regular[0].arc.glyph_id(' '));
         let mut lines = Vec::new();
 
         for raw_line in text.split('\n') {
@@ -1092,7 +1379,7 @@ mod ttf {
         let px = effective_px(font_size);
         let scale = PxScale::from(px);
         let size_key = (px * 10.0) as u16;
-        let ascent = eng.regular[0].as_scaled(scale).ascent();
+        let ascent = eng.regular[0].arc.as_scaled(scale).ascent();
         let baseline_y = y as f32 + ascent;
         let (cx0, cy0, cx1, cy1) = clip.unwrap_or((0, 0, surface_w as i32, surface_h as i32));
         let x0_clip = cx0.max(0);
@@ -1101,23 +1388,20 @@ mod ttf {
         let y1_clip = cy1.min(surface_h as i32);
 
         let mut pen_x = x as f32;
-        let visual_text = super::shape_text_for_visual(text, false);
-        for ch in visual_text.chars() {
-            if ch == '\n' || ch == '\r' {
-                continue;
-            }
+        let web_fonts = snapshot_web_fonts();
+        let glyphs = shape_text_runs(eng, &web_fonts, text, scale, bold);
+        for sg in glyphs {
             if pen_x >= x1_clip as f32 {
                 break;
             }
-            let (font_idx, font, gid) = pick_font(eng, ch, bold);
-            let key = (font_idx, gid.0, size_key);
+            let font = &font_by_idx(eng, &web_fonts, sg.font_idx).arc;
+            let gid = sg.gid;
+            let key = (sg.font_idx, gid.0, size_key);
             let mut guard = match eng.cache.lock() {
                 Ok(g) => g,
                 Err(_) => return false,
             };
             let entry = guard.entry(key).or_insert_with(|| {
-                let scaled = font.as_scaled(scale);
-                let advance = scaled.h_advance(gid);
                 let glyph = gid.with_scale_and_position(scale, ab_glyph::point(0.0, 0.0));
                 if let Some(outlined) = font.outline_glyph(glyph) {
                     let bb = outlined.px_bounds();
@@ -1136,7 +1420,6 @@ mod ttf {
                         h,
                         left: bb.min.x.round() as i32,
                         top: bb.min.y.round() as i32,
-                        advance,
                         alpha,
                     }
                 } else {
@@ -1145,14 +1428,13 @@ mod ttf {
                         h: 0,
                         left: 0,
                         top: 0,
-                        advance,
                         alpha: Vec::new(),
                     }
                 }
             });
 
-            let gx0 = pen_x.round() as i32 + entry.left;
-            let gy0 = baseline_y.round() as i32 + entry.top;
+            let gx0 = (pen_x + sg.x_offset).round() as i32 + entry.left;
+            let gy0 = (baseline_y - sg.y_offset).round() as i32 + entry.top;
             let gw = entry.w as i32;
             let gh = entry.h as i32;
             if gx0 + gw > x0_clip && gx0 < x1_clip && gy0 + gh > y0_clip && gy0 < y1_clip {
@@ -1176,7 +1458,7 @@ mod ttf {
                     }
                 }
             }
-            pen_x += entry.advance;
+            pen_x += sg.x_advance;
         }
         true
     }
@@ -1738,4 +2020,58 @@ pub fn discover_system_fonts() -> Vec<std::path::PathBuf> {
         walk(d, &mut found, 0);
     }
     found
+}
+
+/// Registers a downloaded or embedded web font (`TTF`/`OTF`/`WOFF2`) for fallback glyph shaping.
+pub fn register_web_font(family: &str, bytes: &[u8]) -> bool {
+    #[cfg(feature = "std")]
+    {
+        ttf::register_web_font_bytes(family, bytes)
+    }
+    #[cfg(not(feature = "std"))]
+    {
+        let _ = (family, bytes);
+        false
+    }
+}
+
+/// Returns the count of dynamically registered web fonts.
+pub fn web_font_count() -> usize {
+    #[cfg(feature = "std")]
+    {
+        ttf::web_font_count()
+    }
+    #[cfg(not(feature = "std"))]
+    {
+        0
+    }
+}
+
+#[cfg(all(test, feature = "std"))]
+mod web_font_tests {
+    use super::*;
+
+    #[test]
+    fn test_register_web_font_rejects_invalid_and_accepts_system_sfnt() {
+        ttf::clear_web_fonts();
+        assert!(!register_web_font("Broken", b"not-a-font"));
+
+        let candidates = discover_system_fonts();
+        if let Some(ttf_path) = candidates.into_iter().find(|p| {
+            p.extension()
+                .and_then(|e| e.to_str())
+                .is_some_and(|ext| ext.eq_ignore_ascii_case("ttf"))
+        }) {
+            if let Ok(bytes) = std::fs::read(&ttf_path) {
+                if bytes.starts_with(&[0x00, 0x01, 0x00, 0x00]) || bytes.starts_with(b"OTTO") {
+                    assert!(register_web_font("CustomTestSans", &bytes));
+                    assert_eq!(web_font_count(), 1);
+                    // Re-registering the same family replaces in place without duplicates.
+                    assert!(register_web_font("customtestsans", &bytes));
+                    assert_eq!(web_font_count(), 1);
+                }
+            }
+        }
+        ttf::clear_web_fonts();
+    }
 }

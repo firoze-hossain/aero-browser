@@ -66,10 +66,7 @@ pub fn request_h3(
         req_builder = req_builder.header(k.as_str(), v.as_str());
     }
     if !has_ua {
-        req_builder = req_builder.header(
-            "user-agent",
-            "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
-        );
+        req_builder = req_builder.header("user-agent", aero_engine::net::default_user_agent());
     }
     let req = req_builder.body(()).ok()?;
     let body_vec = body.map(|b| b.to_vec());

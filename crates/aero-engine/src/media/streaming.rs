@@ -393,16 +393,16 @@ impl DashManifest {
     pub fn parse(xml: &str) -> Self {
         let mut manifest = DashManifest::default();
         let doc = crate::html::HtmlParser::parse(xml);
-        if let Some(mpd) = doc.get_elements_by_tag_name("mpd").first() {
-            if let Some(dur) = mpd
-                .element_data()
+        if let Some(&mpd_id) = doc.get_elements_by_tag_name("mpd").first() {
+            if let Some(dur) = doc
+                .element_data(mpd_id)
                 .and_then(|e| e.get_attr("mediapresentationduration"))
             {
                 manifest.media_presentation_duration_sec = parse_iso8601_duration(dur);
             }
         }
-        for rep in doc.get_elements_by_tag_name("representation") {
-            if let Some(elem) = rep.element_data() {
+        for rep_id in doc.get_elements_by_tag_name("representation") {
+            if let Some(elem) = doc.element_data(rep_id) {
                 let bw = elem
                     .get_attr("bandwidth")
                     .and_then(|s| s.parse::<u64>().ok())
@@ -416,10 +416,10 @@ impl DashManifest {
                     .and_then(|s| s.parse::<u32>().ok())
                     .unwrap_or(0);
                 let codecs = elem.get_attr("codecs").unwrap_or("").to_owned();
-                let uri = rep
-                    .get_elements_by_tag_name("baseurl")
+                let uri = doc
+                    .get_elements_by_tag_name_from(rep_id, "baseurl")
                     .first()
-                    .map(|n| n.text_content().trim().to_owned())
+                    .map(|&uid| doc.text_content(uid).trim().to_owned())
                     .unwrap_or_default();
                 manifest.representations.push(StreamVariant {
                     bandwidth_bps: bw,

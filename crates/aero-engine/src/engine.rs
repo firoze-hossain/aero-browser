@@ -19,10 +19,11 @@ use std::rc::Rc;
 use core::cell::RefCell;
 
 use crate::css::{self, Color, CssParser, StyleSheet};
-use crate::dom::Node;
+use crate::dom::ArenaDom;
 use crate::extensions::{ExtensionManager, ExtensionNetAction, RunAt};
 use crate::html::HtmlParser;
-use crate::js::JsRuntime;
+#[cfg(feature = "std")]
+use crate::js::JsTabSession;
 use crate::layout::{build_layout_tree, Dimensions};
 use crate::media::MediaPlayer;
 use crate::net::{BlobStore, CookieJar, ResourceCache, ResourceFetcher, Url};
@@ -53,9 +54,10 @@ pub struct WebPage {
     pub url: Option<Url>,
     pub origin: Option<Origin>,
     pub title: String,
-    pub dom: Rc<RefCell<Node>>,
+    pub dom: Rc<RefCell<ArenaDom>>,
     pub stylesheet: StyleSheet,
-    pub js: JsRuntime,
+    #[cfg(feature = "std")]
+    pub js: Option<JsTabSession>,
     pub shields: ShieldEngine,
     pub extensions: ExtensionManager,
     pub csp: ContentSecurityPolicy,
@@ -72,19 +74,20 @@ pub struct WebPage {
     cached_viewport: (usize, usize),
     cached_display_list: DisplayList,
     cached_bg_color: Color,
+    external_css_texts: Vec<String>,
 }
 
 impl WebPage {
     pub fn new() -> Self {
-        let dom = Rc::new(RefCell::new(Node::new_document(Vec::new())));
-        let js = JsRuntime::new(dom.clone());
+        let dom = Rc::new(RefCell::new(ArenaDom::new()));
         WebPage {
             url: None,
             origin: None,
             title: "New Tab".to_owned(),
             dom,
             stylesheet: css::default_user_agent_stylesheet(),
-            js,
+            #[cfg(feature = "std")]
+            js: None,
             shields: ShieldEngine::new(),
             extensions: ExtensionManager::new(),
             csp: ContentSecurityPolicy::default(),
@@ -100,6 +103,7 @@ impl WebPage {
             cached_viewport: (0, 0),
             cached_display_list: DisplayList::new(),
             cached_bg_color: Color::rgb(11, 15, 25),
+            external_css_texts: Vec::new(),
         }
     }
 
@@ -156,14 +160,14 @@ impl WebPage {
 
         let parsed = HtmlParser::parse(html);
         self.title = parsed.title().unwrap_or_else(|| "Aero Page".to_owned());
-        self.metrics.dom_nodes = count_dom_nodes(&parsed);
+        self.metrics.dom_nodes = parsed.nodes.len();
 
         let css_urls = parsed.collect_stylesheet_urls();
         let scripts = parsed.collect_scripts();
 
         *self.dom.borrow_mut() = parsed;
-        self.js = JsRuntime::new(self.dom.clone());
 
+        self.external_css_texts.clear();
         let mut sheet = css::default_user_agent_stylesheet();
         if let Some(ref mut f) = fetcher {
             for href in css_urls {
@@ -176,10 +180,12 @@ impl WebPage {
                 if let Some(u) = self.can_load_subresource(&resolved, ResourceKind::Style) {
                     if let Some(cached) = self.cache.get(&u) {
                         if let Ok(css_str) = core::str::from_utf8(&cached.body) {
+                            self.external_css_texts.push(css_str.to_owned());
                             sheet.extend(CssParser::parse(css_str));
                         }
                     } else if let Ok(resp) = f.fetch(&u) {
                         if let Ok(css_str) = core::str::from_utf8(&resp.body) {
+                            self.external_css_texts.push(css_str.to_owned());
                             sheet.extend(CssParser::parse(css_str));
                         }
                     }
@@ -189,6 +195,7 @@ impl WebPage {
         crate::extract_embedded_styles(&self.dom.borrow(), &mut sheet);
         if let Some(ref page_url) = self.url {
             for ext_css in self.extensions.matching_css(page_url) {
+                self.external_css_texts.push(ext_css.clone());
                 sheet.extend(CssParser::parse(&ext_css));
             }
         }
@@ -200,35 +207,61 @@ impl WebPage {
                 .run_content_scripts(page_url, RunAt::DocumentStart, &self.dom);
         }
 
-        if self.permissions.allow_scripts {
-            for (src_opt, inline_code) in scripts {
-                if let Some(src) = src_opt {
-                    let resolved = self
-                        .url
-                        .as_ref()
-                        .and_then(|b| b.resolve(&src))
-                        .map(|u| u.display_string())
-                        .unwrap_or(src);
-                    if let Some(u) = self.can_load_subresource(&resolved, ResourceKind::Script) {
-                        if let Some(ref mut f) = fetcher {
-                            if let Ok(resp) = f.fetch(&u) {
-                                if let Ok(js_str) = core::str::from_utf8(&resp.body) {
-                                    let _ = self.js.eval(js_str);
+        #[cfg(feature = "std")]
+        {
+            if self.permissions.allow_scripts {
+                let page_url_str = self
+                    .url
+                    .as_ref()
+                    .map(|u| u.display_string())
+                    .unwrap_or_else(|| "https://aero.local/".to_owned());
+                let mut external_scripts: Vec<(String, String)> = Vec::new();
+                for (src_opt, _inline) in &scripts {
+                    if let Some(src) = src_opt {
+                        let resolved = self
+                            .url
+                            .as_ref()
+                            .and_then(|b| b.resolve(src))
+                            .map(|u| u.display_string())
+                            .unwrap_or_else(|| src.clone());
+                        if let Some(u) = self.can_load_subresource(&resolved, ResourceKind::Script)
+                        {
+                            if let Some(ref mut f) = fetcher {
+                                if let Ok(resp) = f.fetch(&u) {
+                                    if let Ok(js_str) = core::str::from_utf8(&resp.body) {
+                                        external_scripts.push((u, js_str.to_owned()));
+                                    }
                                 }
                             }
                         }
                     }
-                } else if !inline_code.trim().is_empty() {
-                    let _ = self.js.eval(&inline_code);
                 }
+                let http_fn: crate::js::SharedHttpFn = std::sync::Arc::new(move |_, u, _, _| {
+                    external_scripts
+                        .iter()
+                        .find(|(eu, _)| eu == u)
+                        .map(|(_, body)| (200, Vec::new(), body.clone()))
+                });
+                let html_now = {
+                    let b = self.dom.borrow();
+                    b.outer_html(b.doc_id)
+                };
+                let mut sess = JsTabSession::new(&page_url_str, &html_now, 1024, 768, http_fn);
+                sess.tick(16);
+                *self.dom.borrow_mut() = sess.export_dom_tree();
+                self.js = Some(sess);
+            } else {
+                self.js = None;
             }
         }
+        #[cfg(not(feature = "std"))]
+        let _ = scripts;
 
         let dom_ref = self.dom.borrow();
         for tag in &["video", "audio"] {
-            for node in dom_ref.get_elements_by_tag_name(tag) {
+            for nid in dom_ref.get_elements_by_tag_name(tag) {
                 let mut player = MediaPlayer::new();
-                if let Some(src) = node.element_data().and_then(|e| e.src()) {
+                if let Some(src) = dom_ref.element_data(nid).and_then(|e| e.src()) {
                     player.load(src, 0.0);
                 }
                 self.media_players.push(player);
@@ -241,8 +274,14 @@ impl WebPage {
                 .run_content_scripts(page_url, RunAt::DocumentEnd, &self.dom);
         }
 
-        self.js.dispatch_event("DOMContentLoaded");
-        self.js.flush_timers();
+        #[cfg(feature = "std")]
+        if let Some(ref mut sess) = self.js {
+            let prev = sess.dom_mutations();
+            sess.tick(16);
+            if sess.dom_mutations() != prev {
+                *self.dom.borrow_mut() = sess.export_dom_tree();
+            }
+        }
 
         if let Some(ref page_url) = self.url {
             self.extensions
@@ -252,10 +291,15 @@ impl WebPage {
 
     /// Advances JS timers and active media players by `delta_sec`.
     pub fn tick(&mut self, delta_sec: f64) {
-        let had_timers = !self.js.timers.is_empty();
-        self.js.flush_timers();
-        if had_timers {
-            self.dirty_layout = true;
+        #[cfg(feature = "std")]
+        if let Some(ref mut sess) = self.js {
+            let prev = sess.dom_mutations();
+            let ms = (delta_sec.max(0.0) * 1000.0) as u64;
+            sess.tick(ms.max(1));
+            if sess.dom_mutations() != prev {
+                *self.dom.borrow_mut() = sess.export_dom_tree();
+                self.dirty_layout = true;
+            }
         }
         for player in &mut self.media_players {
             player.tick(delta_sec);
@@ -288,6 +332,24 @@ impl WebPage {
     ) -> (f32, &DisplayList) {
         if self.dirty_layout || self.cached_viewport != (viewport_w, viewport_h) {
             let dom_ref = self.dom.borrow();
+            if self.cached_viewport != (viewport_w, viewport_h) {
+                let mut rebuilt = css::default_user_agent_stylesheet();
+                for css_txt in &self.external_css_texts {
+                    rebuilt.extend(CssParser::parse_with_viewport(
+                        css_txt,
+                        viewport_w as f32,
+                        viewport_h as f32,
+                    ));
+                }
+                crate::extract_embedded_styles_with_viewport(
+                    &dom_ref,
+                    &mut rebuilt,
+                    viewport_w as f32,
+                    viewport_h as f32,
+                );
+                self.metrics.style_rules = rebuilt.rules.len();
+                self.stylesheet = rebuilt;
+            }
             let styled_root = build_style_tree(&dom_ref, &self.stylesheet, None);
             let mut layout_root = build_layout_tree(&styled_root);
 
@@ -338,10 +400,6 @@ impl WebPage {
 
         (self.content_height, &self.cached_display_list)
     }
-}
-
-fn count_dom_nodes(node: &Node) -> usize {
-    1 + node.children.iter().map(count_dom_nodes).sum::<usize>()
 }
 
 impl Default for WebPage {

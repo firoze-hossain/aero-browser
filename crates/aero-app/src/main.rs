@@ -277,6 +277,8 @@ impl ApplicationHandler for AeroDesktopApp {
         self.width = ((self.phys_width as f64 / self.scale_factor).round() as usize).max(320);
         self.height = ((self.phys_height as f64 / self.scale_factor).round() as usize).max(240);
         self.pixel_buf = vec![0u32; self.width * self.height];
+        self.browser
+            .set_viewport(self.width, self.height, self.scale_factor);
         self.window = Some(win);
         self.surface = Some(surface);
         println!(
@@ -292,13 +294,13 @@ impl ApplicationHandler for AeroDesktopApp {
                 self.scale_factor = scale_factor.max(1.0);
                 let nw = ((self.phys_width as f64 / self.scale_factor).round() as usize).max(320);
                 let nh = ((self.phys_height as f64 / self.scale_factor).round() as usize).max(240);
-                if nw != self.width || nh != self.height {
-                    self.width = nw;
-                    self.height = nh;
-                    self.pixel_buf = vec![0u32; self.width * self.height];
-                    if let Some(ref win) = self.window {
-                        win.request_redraw();
-                    }
+                self.width = nw;
+                self.height = nh;
+                self.pixel_buf = vec![0u32; self.width * self.height];
+                self.browser
+                    .set_viewport(self.width, self.height, self.scale_factor);
+                if let Some(ref win) = self.window {
+                    win.request_redraw();
                 }
             }
             WindowEvent::Resized(new_sz) => {
@@ -319,6 +321,8 @@ impl ApplicationHandler for AeroDesktopApp {
                     self.width = nw;
                     self.height = nh;
                     self.pixel_buf = vec![0u32; self.width * self.height];
+                    self.browser
+                        .set_viewport(self.width, self.height, self.scale_factor);
                     if let Some(ref win) = self.window {
                         win.request_redraw();
                     }
@@ -623,25 +627,15 @@ impl ApplicationHandler for AeroDesktopApp {
     fn about_to_wait(&mut self, event_loop: &ActiveEventLoop) {
         if self.browser.is_animating() {
             let now = Instant::now();
-            if now.duration_since(self.last_anim_tick) >= Duration::from_millis(100) {
+            if now.duration_since(self.last_anim_tick) >= Duration::from_millis(33) {
                 self.last_anim_tick = now;
                 if self.browser.tick_animation() {
                     if let Some(ref win) = self.window {
                         win.request_redraw();
                     }
                 }
-            } else if self.browser.video_playing && self.browser.live_stream_frame.is_some() {
-                if let Some(ref win) = self.window {
-                    win.request_redraw();
-                }
             }
-            let interval = if self.browser.video_playing && self.browser.live_stream_frame.is_some()
-            {
-                Duration::from_millis(33)
-            } else {
-                Duration::from_millis(100)
-            };
-            event_loop.set_control_flow(ControlFlow::WaitUntil(now + interval));
+            event_loop.set_control_flow(ControlFlow::WaitUntil(now + Duration::from_millis(33)));
         } else {
             event_loop.set_control_flow(ControlFlow::Wait);
         }

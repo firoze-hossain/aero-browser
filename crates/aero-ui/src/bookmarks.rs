@@ -433,43 +433,29 @@ impl BookmarkManager {
 
     #[cfg(feature = "std")]
     pub fn parse_json(text: &str) -> Option<Vec<BookmarkItem>> {
-        fn convert(val: &aero_engine::js::JsValue) -> Option<Vec<BookmarkItem>> {
-            let aero_engine::js::JsValue::Array(arr) = val else {
-                return None;
-            };
+        fn convert(val: &aero_engine::json::JsonValue) -> Option<Vec<BookmarkItem>> {
+            let arr = val.as_array()?;
             let mut out = Vec::new();
-            for el in arr.borrow().iter() {
-                let aero_engine::js::JsValue::Object(obj) = el else {
-                    continue;
-                };
-                let b = obj.borrow();
-                let kind = b
-                    .props
+            for el in arr {
+                let kind = el
                     .get("type")
-                    .map(|v| v.to_js_string())
+                    .map(|v| v.to_string_lossy())
                     .unwrap_or_default();
-                let title = b
-                    .props
+                let title = el
                     .get("title")
-                    .map(|v| v.to_js_string())
+                    .map(|v| v.to_string_lossy())
                     .unwrap_or_default();
                 if kind == "folder" {
-                    let children = b
-                        .props
-                        .get("children")
-                        .and_then(convert)
-                        .unwrap_or_default();
+                    let children = el.get("children").and_then(convert).unwrap_or_default();
                     out.push(BookmarkItem::Folder { title, children });
                 } else if kind == "link" {
-                    let url = b
-                        .props
+                    let url = el
                         .get("url")
-                        .map(|v| v.to_js_string())
+                        .map(|v| v.to_string_lossy())
                         .unwrap_or_default();
-                    let icon = b
-                        .props
+                    let icon = el
                         .get("icon")
-                        .map(|v| v.to_js_string())
+                        .map(|v| v.to_string_lossy())
                         .unwrap_or_else(|| "★".to_owned());
                     if !url.is_empty() {
                         out.push(BookmarkItem::Link { title, url, icon });
@@ -478,7 +464,7 @@ impl BookmarkManager {
             }
             Some(out)
         }
-        let parsed = aero_engine::js::vm::parse_json_str(text)?;
+        let parsed = aero_engine::json::parse_json(text)?;
         let items = convert(&parsed)?;
         if items.is_empty() {
             None

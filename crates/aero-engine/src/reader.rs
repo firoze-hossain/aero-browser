@@ -9,7 +9,7 @@ extern crate alloc;
 #[cfg(not(feature = "std"))]
 use alloc::{borrow::ToOwned, format, string::String, vec::Vec};
 
-use crate::dom::Node;
+use crate::dom::{ArenaDom, NodeId};
 
 /// Visual theme for Reader Mode view.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -141,27 +141,27 @@ p {{
 pub struct ReaderEngine;
 
 impl ReaderEngine {
-    /// Extracts the main article title and body paragraphs from an arbitrary DOM tree.
-    pub fn extract(root: &Node) -> ArticleContent {
+    /// Extracts the main article title and body paragraphs from an [`ArenaDom`] tree.
+    pub fn extract(arena: &ArenaDom) -> ArticleContent {
         let mut title = "Untitled Document".to_owned();
-        if let Some(h1) = root.get_elements_by_tag_name("h1").first() {
-            let t = h1.text_content().trim().to_owned();
+        if let Some(&h1_id) = arena.get_elements_by_tag_name("h1").first() {
+            let t = arena.text_content(h1_id).trim().to_owned();
             if !t.is_empty() {
                 title = t;
             }
-        } else if let Some(title_elem) = root.get_elements_by_tag_name("title").first() {
-            let t = title_elem.text_content().trim().to_owned();
+        } else if let Some(&title_id) = arena.get_elements_by_tag_name("title").first() {
+            let t = arena.text_content(title_id).trim().to_owned();
             if !t.is_empty() {
                 title = t;
             }
         }
 
         let mut paragraphs = Vec::new();
-        Self::collect_article_paragraphs(root, &mut paragraphs);
+        Self::collect_article_paragraphs(arena, arena.doc_id, &mut paragraphs);
 
         // If no paragraphs found, extract from general text
         if paragraphs.is_empty() {
-            let full_text = root.text_content();
+            let full_text = arena.text_content(arena.doc_id);
             for block in full_text.split("\n\n") {
                 let trimmed = block.trim();
                 if trimmed.len() > 20 {
@@ -184,7 +184,10 @@ impl ReaderEngine {
         }
     }
 
-    fn collect_article_paragraphs(node: &Node, out: &mut Vec<String>) {
+    fn collect_article_paragraphs(arena: &ArenaDom, id: NodeId, out: &mut Vec<String>) {
+        let Some(node) = arena.get(id) else {
+            return;
+        };
         if let Some(tag) = node.tag_name() {
             // Skip non-content tags
             match tag {
@@ -193,7 +196,7 @@ impl ReaderEngine {
             }
 
             if tag == "p" || tag == "blockquote" {
-                let text = node.text_content().trim().to_owned();
+                let text = arena.text_content(id).trim().to_owned();
                 // Filter out tiny navigation links/buttons mistakenly wrapped in <p>
                 if text.len() > 25 {
                     out.push(text);
@@ -202,8 +205,8 @@ impl ReaderEngine {
             }
         }
 
-        for child in &node.children {
-            Self::collect_article_paragraphs(child, out);
+        for &cid in &node.children {
+            Self::collect_article_paragraphs(arena, cid, out);
         }
     }
 }

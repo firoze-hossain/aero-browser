@@ -59,7 +59,11 @@ pub enum ResourceKind {
 pub struct ContentSecurityPolicy {
     pub default_src: Vec<String>,
     pub script_src: Vec<String>,
+    pub script_src_elem: Vec<String>,
+    pub script_src_attr: Vec<String>,
     pub style_src: Vec<String>,
+    pub style_src_elem: Vec<String>,
+    pub style_src_attr: Vec<String>,
     pub img_src: Vec<String>,
     pub media_src: Vec<String>,
     pub connect_src: Vec<String>,
@@ -96,7 +100,11 @@ impl ContentSecurityPolicy {
             match name.as_str() {
                 "default-src" => csp.default_src = sources,
                 "script-src" => csp.script_src = sources,
+                "script-src-elem" => csp.script_src_elem = sources,
+                "script-src-attr" => csp.script_src_attr = sources,
                 "style-src" => csp.style_src = sources,
+                "style-src-elem" => csp.style_src_elem = sources,
+                "style-src-attr" => csp.style_src_attr = sources,
                 "img-src" => csp.img_src = sources,
                 "media-src" => csp.media_src = sources,
                 "connect-src" => csp.connect_src = sources,
@@ -117,39 +125,39 @@ impl ContentSecurityPolicy {
         csp
     }
 
-    /// Evaluates CSP Level 3 `'nonce-...'`, `'sha256-...'`, `'strict-dynamic'`, and `'unsafe-inline'` for scripts.
-    pub fn allows_inline_or_nonce_script(
-        &self,
+    fn eval_inline_script_list(
+        list: &[String],
         nonce: Option<&str>,
         inline_body: Option<&[u8]>,
         is_parser_inserted: bool,
+        is_attr_handler: bool,
     ) -> bool {
-        let list = if !self.script_src.is_empty() {
-            &self.script_src
-        } else {
-            &self.default_src
-        };
         if list.is_empty() {
             return true;
         }
         if list.iter().any(|s| s == "'none'") {
             return false;
         }
-        if let Some(n) = nonce {
-            let expected = format!("'nonce-{}'", n);
-            if list.iter().any(|s| s == &expected) {
-                return true;
+        if !is_attr_handler {
+            if let Some(n) = nonce {
+                let expected = format!("'nonce-{}'", n);
+                if list.iter().any(|s| s == &expected) {
+                    return true;
+                }
             }
         }
         if let Some(body) = inline_body {
-            let b64 = base64_encode(&sha256_digest(body));
-            let expected = format!("'sha256-{}'", b64);
-            if list.iter().any(|s| s == &expected) {
-                return true;
+            let allow_hash = !is_attr_handler || list.iter().any(|s| s == "'unsafe-hashes'");
+            if allow_hash {
+                let b64 = base64_encode(&sha256_digest(body));
+                let expected = format!("'sha256-{}'", b64);
+                if list.iter().any(|s| s == &expected) {
+                    return true;
+                }
             }
         }
         let has_strict_dynamic = list.iter().any(|s| s == "'strict-dynamic'");
-        if has_strict_dynamic && !is_parser_inserted {
+        if has_strict_dynamic && !is_parser_inserted && !is_attr_handler {
             return true;
         }
         if !has_strict_dynamic && list.iter().any(|s| s == "'unsafe-inline'") {
@@ -160,6 +168,35 @@ impl ContentSecurityPolicy {
             return !has_nonce_or_hash;
         }
         false
+    }
+
+    /// Evaluates CSP Level 3 `'nonce-...'`, `'sha256-...'`, `'strict-dynamic'`, and `'unsafe-inline'` for scripts.
+    pub fn allows_inline_or_nonce_script(
+        &self,
+        nonce: Option<&str>,
+        inline_body: Option<&[u8]>,
+        is_parser_inserted: bool,
+    ) -> bool {
+        let list = if !self.script_src_elem.is_empty() {
+            &self.script_src_elem
+        } else if !self.script_src.is_empty() {
+            &self.script_src
+        } else {
+            &self.default_src
+        };
+        Self::eval_inline_script_list(list, nonce, inline_body, is_parser_inserted, false)
+    }
+
+    /// Evaluates CSP Level 3 `'unsafe-hashes'` + `'sha256-...'` / `'unsafe-inline'` for inline event handlers.
+    pub fn allows_event_handler(&self, body: &[u8]) -> bool {
+        let list = if !self.script_src_attr.is_empty() {
+            &self.script_src_attr
+        } else if !self.script_src.is_empty() {
+            &self.script_src
+        } else {
+            &self.default_src
+        };
+        Self::eval_inline_script_list(list, None, Some(body), true, true)
     }
 
     /// Returns true if a Trusted Types policy name is allowed by this CSP.
@@ -182,6 +219,7 @@ impl ContentSecurityPolicy {
     /// Evaluates whether `target_url` is permitted under this CSP for `kind`.
     pub fn allows(&self, kind: ResourceKind, target_url: &Url, page_origin: &Origin) -> bool {
         let list = match kind {
+            ResourceKind::Script if !self.script_src_elem.is_empty() => &self.script_src_elem,
             ResourceKind::Script if !self.script_src.is_empty() => &self.script_src,
             ResourceKind::Style if !self.style_src.is_empty() => &self.style_src,
             ResourceKind::Image if !self.img_src.is_empty() => &self.img_src,

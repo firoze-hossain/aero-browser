@@ -193,20 +193,19 @@ impl ImageSurface {
             {
                 if let Ok(svg_str) = core::str::from_utf8(trimmed_start) {
                     let dom = crate::html::HtmlParser::parse(svg_str);
-                    if let Some(svg_node) = dom.get_elements_by_tag_name("svg").into_iter().next() {
-                        let w = svg_node
-                            .element_data()
+                    if let Some(svg_id) = dom.get_elements_by_tag_name("svg").into_iter().next() {
+                        let elem = dom.element_data(svg_id);
+                        let w = elem
                             .and_then(|e| e.get_attr("width"))
                             .and_then(|v| v.trim_end_matches("px").parse::<usize>().ok())
                             .unwrap_or(64)
                             .clamp(1, 2048);
-                        let h = svg_node
-                            .element_data()
+                        let h = elem
                             .and_then(|e| e.get_attr("height"))
                             .and_then(|v| v.trim_end_matches("px").parse::<usize>().ok())
                             .unwrap_or(64)
                             .clamp(1, 2048);
-                        return Some(Self::render_svg_node(svg_node, w, h));
+                        return Some(Self::render_svg_node(&dom, svg_id, w, h));
                     }
                 }
             }
@@ -407,63 +406,71 @@ impl ImageSurface {
     }
 
     /// Rasterizes an inline `<svg>` DOM subtree into an `ImageSurface`.
-    pub fn render_svg_node(svg_node: &crate::dom::Node, width: usize, height: usize) -> Self {
-        Self::render_svg_node_with_color(svg_node, width, height, Color::BLACK)
+    pub fn render_svg_node(
+        arena: &crate::dom::ArenaDom,
+        svg_id: crate::dom::NodeId,
+        width: usize,
+        height: usize,
+    ) -> Self {
+        Self::render_svg_node_with_color(arena, svg_id, width, height, Color::BLACK)
     }
 
     /// Rasterizes an inline `<svg>` DOM subtree resolving `currentColor` to `current_color`.
     pub fn render_svg_node_with_color(
-        svg_node: &crate::dom::Node,
+        arena: &crate::dom::ArenaDom,
+        svg_id: crate::dom::NodeId,
         width: usize,
         height: usize,
         current_color: Color,
     ) -> Self {
         #[cfg(feature = "std")]
-        if let Some(surf) = svg_skia::render_svg(svg_node, width, height, current_color) {
+        if let Some(surf) = svg_skia::render_svg(arena, svg_id, width, height, current_color) {
             return surf;
         }
         let mut surf = ImageSurface::new(width.max(1), height.max(1), Color::TRANSPARENT);
-        for child in &svg_node.children {
-            if let Some(elem) = child.element_data() {
-                let fill = elem
-                    .get_attr("fill")
-                    .and_then(|s| {
-                        if s.eq_ignore_ascii_case("currentcolor") {
-                            Some(current_color)
-                        } else {
-                            Color::parse(s)
+        if let Some(svg_node) = arena.get(svg_id) {
+            for &cid in &svg_node.children {
+                if let Some(elem) = arena.element_data(cid) {
+                    let fill = elem
+                        .get_attr("fill")
+                        .and_then(|s| {
+                            if s.eq_ignore_ascii_case("currentcolor") {
+                                Some(current_color)
+                            } else {
+                                Color::parse(s)
+                            }
+                        })
+                        .unwrap_or(current_color);
+                    let stroke = elem.get_attr("stroke").and_then(Color::parse);
+                    match elem.tag_name.as_str() {
+                        "rect" => {
+                            let x = parse_svg_num(elem.get_attr("x")).unwrap_or(0.0) as i32;
+                            let y = parse_svg_num(elem.get_attr("y")).unwrap_or(0.0) as i32;
+                            let w = parse_svg_num(elem.get_attr("width")).unwrap_or(width as f32)
+                                as i32;
+                            let h = parse_svg_num(elem.get_attr("height")).unwrap_or(height as f32)
+                                as i32;
+                            if fill != Color::TRANSPARENT {
+                                surf.fill_rect(x, y, w, h, fill);
+                            }
                         }
-                    })
-                    .unwrap_or(current_color);
-                let stroke = elem.get_attr("stroke").and_then(Color::parse);
-                match elem.tag_name.as_str() {
-                    "rect" => {
-                        let x = parse_svg_num(elem.get_attr("x")).unwrap_or(0.0) as i32;
-                        let y = parse_svg_num(elem.get_attr("y")).unwrap_or(0.0) as i32;
-                        let w =
-                            parse_svg_num(elem.get_attr("width")).unwrap_or(width as f32) as i32;
-                        let h =
-                            parse_svg_num(elem.get_attr("height")).unwrap_or(height as f32) as i32;
-                        if fill != Color::TRANSPARENT {
-                            surf.fill_rect(x, y, w, h, fill);
+                        "circle" => {
+                            let cx = parse_svg_num(elem.get_attr("cx")).unwrap_or(0.0) as i32;
+                            let cy = parse_svg_num(elem.get_attr("cy")).unwrap_or(0.0) as i32;
+                            let r = parse_svg_num(elem.get_attr("r")).unwrap_or(10.0) as i32;
+                            if fill != Color::TRANSPARENT {
+                                surf.fill_circle(cx, cy, r, fill);
+                            }
                         }
-                    }
-                    "circle" => {
-                        let cx = parse_svg_num(elem.get_attr("cx")).unwrap_or(0.0) as i32;
-                        let cy = parse_svg_num(elem.get_attr("cy")).unwrap_or(0.0) as i32;
-                        let r = parse_svg_num(elem.get_attr("r")).unwrap_or(10.0) as i32;
-                        if fill != Color::TRANSPARENT {
-                            surf.fill_circle(cx, cy, r, fill);
+                        "line" => {
+                            let x1 = parse_svg_num(elem.get_attr("x1")).unwrap_or(0.0) as i32;
+                            let y1 = parse_svg_num(elem.get_attr("y1")).unwrap_or(0.0) as i32;
+                            let x2 = parse_svg_num(elem.get_attr("x2")).unwrap_or(0.0) as i32;
+                            let y2 = parse_svg_num(elem.get_attr("y2")).unwrap_or(0.0) as i32;
+                            surf.draw_line(x1, y1, x2, y2, stroke.unwrap_or(fill));
                         }
+                        _ => {}
                     }
-                    "line" => {
-                        let x1 = parse_svg_num(elem.get_attr("x1")).unwrap_or(0.0) as i32;
-                        let y1 = parse_svg_num(elem.get_attr("y1")).unwrap_or(0.0) as i32;
-                        let x2 = parse_svg_num(elem.get_attr("x2")).unwrap_or(0.0) as i32;
-                        let y2 = parse_svg_num(elem.get_attr("y2")).unwrap_or(0.0) as i32;
-                        surf.draw_line(x1, y1, x2, y2, stroke.unwrap_or(fill));
-                    }
-                    _ => {}
                 }
             }
         }
@@ -475,7 +482,7 @@ impl ImageSurface {
 mod svg_skia {
     use super::ImageSurface;
     use crate::css::Color;
-    use crate::dom::Node;
+    use crate::dom::{ArenaDom, NodeId};
     use tiny_skia::{
         FillRule, LineCap, LineJoin, Paint, Path, PathBuilder, Pixmap, Stroke, Transform,
     };
@@ -490,11 +497,13 @@ mod svg_skia {
     }
 
     pub fn render_svg(
-        svg_node: &Node,
+        arena: &ArenaDom,
+        svg_id: NodeId,
         width: usize,
         height: usize,
         current_color: Color,
     ) -> Option<ImageSurface> {
+        let svg_node = arena.get(svg_id)?;
         let w = width.clamp(1, 2048) as u32;
         let h = height.clamp(1, 2048) as u32;
         let mut pixmap = Pixmap::new(w, h)?;
@@ -536,8 +545,8 @@ mod svg_skia {
             current_color,
         };
 
-        for child in &svg_node.children {
-            draw_node(&mut pixmap, child, base_tx, root_inherit);
+        for &cid in &svg_node.children {
+            draw_node(&mut pixmap, arena, cid, base_tx, root_inherit);
         }
 
         let mut pixels = Vec::with_capacity((w * h) as usize);
@@ -571,7 +580,16 @@ mod svg_skia {
         Color::parse(t)
     }
 
-    fn draw_node(pixmap: &mut Pixmap, node: &Node, parent_tx: Transform, parent_inh: SvgInherit) {
+    fn draw_node(
+        pixmap: &mut Pixmap,
+        arena: &ArenaDom,
+        id: NodeId,
+        parent_tx: Transform,
+        parent_inh: SvgInherit,
+    ) {
+        let Some(node) = arena.get(id) else {
+            return;
+        };
         let Some(elem) = node.element_data() else {
             return;
         };
@@ -718,8 +736,8 @@ mod svg_skia {
             }
         }
 
-        for child in &node.children {
-            draw_node(pixmap, child, tx, inh);
+        for &cid in &node.children {
+            draw_node(pixmap, arena, cid, tx, inh);
         }
     }
 

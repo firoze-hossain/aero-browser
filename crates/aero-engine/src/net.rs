@@ -18,6 +18,82 @@ use std::collections::BTreeMap;
 
 use crate::shields::ShieldStats;
 
+/// Returns the honest, OS-aware User-Agent string for Aero Browser.
+pub fn default_user_agent() -> &'static str {
+    #[cfg(target_os = "macos")]
+    {
+        "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36 Aero/0.1"
+    }
+    #[cfg(target_os = "windows")]
+    {
+        "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36 Aero/0.1"
+    }
+    #[cfg(all(not(target_os = "macos"), not(target_os = "windows")))]
+    {
+        "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36 Aero/0.1"
+    }
+}
+
+/// Returns the honest `navigator.platform` string for the host OS.
+pub fn default_navigator_platform() -> &'static str {
+    #[cfg(target_os = "macos")]
+    {
+        "MacIntel"
+    }
+    #[cfg(target_os = "windows")]
+    {
+        "Win32"
+    }
+    #[cfg(all(not(target_os = "macos"), not(target_os = "windows")))]
+    {
+        "Linux x86_64"
+    }
+}
+
+/// Returns the honest UA Client Hints `platform` token.
+pub fn default_ua_ch_platform() -> &'static str {
+    #[cfg(target_os = "macos")]
+    {
+        "macOS"
+    }
+    #[cfg(target_os = "windows")]
+    {
+        "Windows"
+    }
+    #[cfg(all(not(target_os = "macos"), not(target_os = "windows")))]
+    {
+        "Linux"
+    }
+}
+
+/// Returns the honest UA Client Hints `architecture` token.
+pub fn default_ua_ch_arch() -> &'static str {
+    #[cfg(target_arch = "aarch64")]
+    {
+        "arm"
+    }
+    #[cfg(not(target_arch = "aarch64"))]
+    {
+        "x86"
+    }
+}
+
+/// Returns the honest UA Client Hints `platformVersion` token.
+pub fn default_ua_ch_platform_version() -> &'static str {
+    #[cfg(target_os = "macos")]
+    {
+        "15.0.0"
+    }
+    #[cfg(target_os = "windows")]
+    {
+        "10.0.0"
+    }
+    #[cfg(all(not(target_os = "macos"), not(target_os = "windows")))]
+    {
+        "6.0.0"
+    }
+}
+
 /// Parsed Uniform Resource Locator (URL).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Url {

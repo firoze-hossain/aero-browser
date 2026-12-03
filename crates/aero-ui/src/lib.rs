@@ -123,47 +123,10 @@ mod tests {
     }
 
     #[test]
-    fn test_youtube_search_typing_and_execution() {
-        let mut browser = AeroBrowser::new();
-        browser.navigate("https://www.youtube.com");
-        assert_eq!(browser.active_tab().url, "https://www.youtube.com");
-
-        // Click search box area to focus in-page search
-        let handled = browser.handle_click(300, 110, 1024, 720);
-        assert!(handled);
-        assert!(browser.page_input_focused);
-        assert!(!browser.omnibox_focused);
-
-        // Type "vlad"
-        browser.handle_key(0, 'v');
-        browser.handle_key(0, 'l');
-        browser.handle_key(0, 'a');
-        browser.handle_key(0, 'd');
-        assert_eq!(browser.page_search_query, "vlad");
-
-        // Backspace
-        browser.handle_key(8, '\x08');
-        assert_eq!(browser.page_search_query, "vla");
-
-        // Commit search with Enter
-        browser.handle_key(13, '\n');
-        assert!(!browser.page_input_focused);
-        assert_eq!(
-            browser.active_tab().url,
-            "https://www.youtube.com/results?search_query=vla"
-        );
-        assert!(browser
-            .active_tab()
-            .html_source
-            .to_lowercase()
-            .contains("vla"));
-    }
-
-    #[test]
     fn test_omnibox_copy_paste_edit_and_new_tab_no_hang() {
         let mut browser = AeroBrowser::new();
-        // Open YouTube in tab 1 and focus in-page search
-        browser.navigate("https://www.youtube.com");
+        // Focus in-page input in tab 1
+        browser.navigate("about:blank");
         browser.page_input_focused = true;
 
         // Open new tab: must clear page_input_focused and focus Omnibox with select-all
@@ -189,34 +152,27 @@ mod tests {
         assert_eq!(browser.omnibox_text, "");
 
         // Typing '.' (even with ASCII key_code 46) inserts '.' instead of triggering Delete
-        for c in "youtube.com".chars() {
+        for c in "example.com".chars() {
             browser.handle_key_with_mods(c as u8, c, false);
         }
-        assert_eq!(browser.omnibox_text, "youtube.com");
+        assert_eq!(browser.omnibox_text, "example.com");
     }
 
     #[test]
-    fn test_google_default_search_engine_and_serp_link_navigation() {
+    fn test_google_default_search_engine_and_serp_url_generation() {
         let mut browser = AeroBrowser::new();
         assert_eq!(browser.search_engine, SearchEngine::Google);
-
-        // Type "youtub" in Omnibox and press Enter -> Google search SERP
-        browser.omnibox_focused = true;
-        browser.omnibox_text = "youtub".to_string();
-        browser.omnibox_cursor = 6;
-        browser.handle_key_with_mods(13, '\n', false);
         assert_eq!(
-            browser.active_tab().url,
-            "https://www.google.com/search?q=youtub"
+            browser.search_engine.search_url("rust browser"),
+            "https://www.google.com/search?q=rust+browser"
         );
-        assert!(browser
-            .active_tab()
-            .html_source
-            .contains("https://www.youtube.com"));
 
-        // Click the top YouTube result card -> navigates to YouTube homepage
-        assert!(browser.handle_click(200, crate::chrome::TOTAL_CHROME_HEIGHT + 110, 1200, 780));
-        assert_eq!(browser.active_tab().url, "https://www.youtube.com");
+        let shell_html = Tab::build_aero_shell_page(
+            "Search",
+            "Results",
+            "<a href=\"https://www.rust-lang.org/\">Rust</a>",
+        );
+        assert!(shell_html.contains("https://www.rust-lang.org/"));
 
         // Switch search engine dynamically
         browser.search_engine = SearchEngine::Brave;
@@ -226,139 +182,35 @@ mod tests {
         );
     }
 
+    #[cfg(feature = "std")]
     #[test]
-    fn test_youtube_search_history_remove_and_clear_all() {
-        let mut browser = AeroBrowser::new();
-        let initial_len = browser.yt_search_history.len();
-        browser.record_yt_search("aero engine rust");
-        assert_eq!(browser.yt_search_history[0], "aero engine rust");
-        assert_eq!(browser.yt_search_history.len(), initial_len + 1);
+    fn test_dynamic_viewport_and_dpr_sync() {
+        let mut browser = AeroBrowser::with_viewport(1440, 900, 2.0);
+        assert_eq!(browser.viewport_w, 1440);
+        assert_eq!(browser.viewport_h, 900);
+        assert!((browser.scale_factor - 2.0).abs() < 0.01);
 
-        // Remove specific item
-        browser
-            .yt_search_history
-            .retain(|h| h != "aero engine rust");
-        assert_eq!(browser.yt_search_history.len(), initial_len);
+        let html = "<html><body><div>hi</div></body></html>";
+        let mock_http: aero_engine::js::SharedHttpFn = std::sync::Arc::new(|_, _, _, _| None);
+        let sess =
+            aero_engine::js::JsTabSession::new("https://example.test/", html, 1440, 900, mock_http);
+        browser.tab_mgr.active_tab_mut().js_session = Some(crate::tab::SharedJsSession::new(sess));
 
-        // Clear all
-        browser.yt_search_history.clear();
-        assert!(browser.yt_search_history.is_empty());
-    }
-
-    #[test]
-    fn test_youtube_fullscreen_quality_and_vortex_separation() {
-        let mut browser = AeroBrowser::new();
-        browser.navigate("https://www.youtube.com/watch?v=bY1cozLiK14");
-        let geo = browser.layout_geometry(1280, 720);
-
-        // Vortex pill is docked above Up Next right column (not inside left video canvas)
-        let (vpx, vpy, _, _) = VortexOverlayState::pill_rect(&geo);
-        let player_right = 24 + (geo.vp_w as i32 - 410);
-        assert!(
-            vpx >= player_right || vpy < 130,
-            "Vortex pill must not collide with video stage"
-        );
-
-        // Toggle Fullscreen via keyboard shortcut 'f'
-        assert!(browser.handle_key_with_mods(0, 'f', false));
-        assert!(browser.video_fullscreen);
-
-        // Quality popup toggle + Escape dismisses popup then exits fullscreen
-        browser.quality_menu_open = true;
-        assert!(browser.handle_key_with_mods(27, '\0', false));
-        assert!(!browser.quality_menu_open);
-        assert!(browser.video_fullscreen);
-        assert!(browser.handle_key_with_mods(27, '\0', false));
-        assert!(!browser.video_fullscreen);
-
-        // Toggle Description expand & Mute shortcut
-        assert!(browser.handle_key_with_mods(0, 'm', false));
-        assert!(browser.video_muted);
-        browser.desc_expanded = true;
-        browser.refresh_current_page();
-        assert!(browser.active_tab().html_source.contains("Show less"));
-    }
-
-    #[test]
-    fn test_youtube_video_streaming_and_playback_ticking() {
-        let mut browser = AeroBrowser::new();
-        browser.navigate("https://www.youtube.com/watch?v=bY1cozLiK14");
-
-        assert!(browser.video_playing);
-        assert_eq!(browser.playback_sec, 0);
-        assert!(browser.is_animating());
-
-        // Simulate 20 animation ticks (2 seconds)
-        for _ in 0..20 {
-            browser.tick_animation();
-        }
-
-        assert!(browser.playback_sec >= 1);
-        let expected_ts = format!(
-            "{:02}:{:02}",
-            browser.playback_sec / 60,
-            browser.playback_sec % 60
-        );
-        assert!(browser.active_tab().html_source.contains(&expected_ts));
-        assert!(browser.active_tab().html_source.contains("SPECTRUM:"));
-
-        // Toggle play/pause
-        browser.video_playing = false;
-        browser.refresh_current_page();
-        assert!(browser.active_tab().html_source.contains("PAUSED"));
-    }
-
-    #[test]
-    fn test_youtube_video_thematic_metadata_and_cinema_stage() {
-        let v_vlad = Tab::get_video_by_id("bY1cozLiK14");
-        assert!(v_vlad.title.contains("Vlad and Niki"));
-        let (_, _, hud, _, tag, main, _, _, _, _, speaker) = Tab::get_player_stage_details(&v_vlad);
-        assert!(hud.contains("4K UHD"));
-        assert!(tag.contains("ICE CREAM"));
-        assert!(main.contains("VLAD"));
-        assert!(speaker.contains("VLAD"));
-
-        let v_waqas = Tab::get_video_by_id("pagi23");
-        assert!(v_waqas.title.contains("Pagol Naki"));
-        let (_, _, hud_w, _, tag_w, main_w, _, _, _, _, speaker_w) =
-            Tab::get_player_stage_details(&v_waqas);
-        assert!(hud_w.contains("1080p"));
-        assert!(tag_w.contains("STUDIO"));
-        assert!(main_w.contains("PAGOL NAKI"));
-        assert!(speaker_w.contains("WAQAS"));
-
-        let v_parliament = Tab::get_video_by_id("yt_parliament");
-        assert!(v_parliament.title.contains("Parliament"));
-        let (_, _, hud_p, _, tag_p, main_p, _, _, _, _, speaker_p) =
-            Tab::get_player_stage_details(&v_parliament);
-        assert!(hud_p.contains("1080p60"));
-        assert!(tag_p.contains("PARLIAMENT"));
-        assert!(main_p.contains("MUGDHO PURO SANGSAD"));
-        assert!(speaker_p.contains("ATN"));
-    }
-
-    #[test]
-    fn test_print_feed_layout_cards() {
-        let (_title, html) = Tab::build_youtube_page_html(
-            "https://www.youtube.com?feed=true",
-            "",
-            false,
-            false,
-            true,
-            false,
-            4300,
-            134,
-            0,
-        );
-        let mut surface = vec![0u32; 1024 * 768];
-        let (_height, dl) =
-            aero_engine::render_html_to_surface(&html, &mut surface, 1024, 768, 0.0);
-        for (i, item) in dl.items.iter().enumerate() {
-            let s = format!("{:?}", item);
-            if s.contains("Chupchap") || s.contains("Motiversity") || s.contains("MB") {
-                println!("Item #{}: {:?}", i, item);
-            }
-        }
+        browser.set_viewport(1024, 640, 1.5);
+        assert_eq!(browser.viewport_w, 1024);
+        assert_eq!(browser.viewport_h, 640);
+        let geo = browser.layout_geometry(1024, 640);
+        let js_dims = browser
+            .tab_mgr
+            .active_tab()
+            .js_session
+            .as_ref()
+            .unwrap()
+            .0
+            .borrow_mut()
+            .eval("window.innerWidth + 'x' + window.innerHeight + '@' + window.devicePixelRatio")
+            .unwrap();
+        assert_eq!(js_dims, format!("{}x{}@1.5", geo.vp_w, geo.vp_h));
     }
 
     #[test]
@@ -626,224 +478,6 @@ mod tests {
     }
 
     #[test]
-    fn test_youtube_background_tab_continues_playing_on_switch() {
-        use std::sync::atomic::Ordering::Relaxed;
-
-        let mut browser = AeroBrowser::new();
-        browser.navigate("https://www.youtube.com/watch?v=_uUdJalMaF8");
-        let yt_tab_id = browser.active_tab().id;
-        assert!(browser.video_playing);
-        assert!(browser.tab_mgr.tabs[0].has_playing_audio);
-
-        let orig_stop = browser
-            .live_stream_stop
-            .clone()
-            .expect("stream stop flag must exist");
-        let orig_paused = browser
-            .live_stream_paused
-            .clone()
-            .expect("stream paused flag must exist");
-        assert!(!orig_stop.load(Relaxed));
-        assert!(!orig_paused.load(Relaxed));
-
-        // Open and switch to Tab 1 (non-YouTube)
-        let new_idx = browser.new_tab("about:newtab");
-        assert_eq!(new_idx, 1);
-        assert_eq!(browser.active_tab().url, "about:newtab");
-        assert!(!browser.tab_mgr.tabs[1].has_playing_audio);
-        assert!(
-            browser.tab_mgr.tabs[0].has_playing_audio,
-            "Background YouTube tab must keep audio badge"
-        );
-
-        // Tab 0's stream must NOT be stopped or paused when switching tabs
-        assert!(
-            !orig_stop.load(Relaxed),
-            "Switching tabs must NOT stop Tab 0 stream"
-        );
-        assert!(
-            !orig_paused.load(Relaxed),
-            "Switching tabs must NOT pause Tab 0 stream"
-        );
-        assert!(
-            browser.is_animating(),
-            "is_animating must remain true while background tab plays"
-        );
-
-        // Advance 20 animation ticks while Tab 1 is active
-        for _ in 0..20 {
-            let _ = browser.tick_animation();
-            assert!(!orig_paused.load(Relaxed));
-        }
-
-        // Switch back to Tab 0 and verify it remained playing with updated progress
-        browser.switch_to_tab(0);
-        assert_eq!(browser.active_tab().id, yt_tab_id);
-        assert!(
-            browser.video_playing,
-            "Returning to YouTube tab must remain playing"
-        );
-        assert_eq!(
-            browser.playback_sec, 2,
-            "Background tab timeline must have kept advancing"
-        );
-        assert!(!orig_stop.load(Relaxed));
-
-        // Open a 2nd YouTube tab? Wait: switching cleanly kills ONLY closed tab
-        browser.switch_to_tab(1);
-        browser.close_tab_at(0);
-        assert!(
-            orig_stop.load(Relaxed),
-            "Closing playing tab must stop its stream cleanly"
-        );
-    }
-
-    #[test]
-    fn test_youtube_aspect_fit_and_related_lockup_parsing() {
-        // 1. Test lockupViewModel Up Next parsing (real distinct titles instead of cloned search title)
-        let sample_html = r#"
-            {"lockupViewModel":{"contentImage":{"thumbnailViewModel":{"overlays":[{"thumbnailBottomOverlayViewModel":{"badges":[{"thumbnailBadgeViewModel":{"text":"04:15","animationActivationTargetId":"vidAAA11111"}}]}}]}},"metadata":{"lockupMetadataViewModel":{"title":{"content":"First Related Song"}}}}}
-            {"lockupViewModel":{"contentImage":{"thumbnailViewModel":{"overlays":[{"thumbnailBottomOverlayViewModel":{"badges":[{"thumbnailBadgeViewModel":{"text":"08:30","animationActivationTargetId":"A8RXdGoPBew"}}]}}]}},"metadata":{"lockupMetadataViewModel":{"title":{"content":"Current Playing Video"}}}}}
-            {"lockupViewModel":{"contentImage":{"thumbnailViewModel":{"overlays":[{"thumbnailBottomOverlayViewModel":{"badges":[{"thumbnailBadgeViewModel":{"text":"12:05","animationActivationTargetId":"vidBBB22222"}}]}}]}},"metadata":{"lockupMetadataViewModel":{"title":{"content":"Second Related Video"}}}}}
-        "#;
-        let related = tab::Tab::parse_related_watch_videos(sample_html, "A8RXdGoPBew");
-        assert_eq!(related.len(), 2);
-        assert_eq!(related[0].video_id, "vidAAA11111");
-        assert_eq!(related[0].title, "First Related Song");
-        assert_eq!(related[0].duration, "04:15");
-        assert_eq!(related[1].video_id, "vidBBB22222");
-        assert_eq!(related[1].title, "Second Related Video");
-
-        // 2. Test portrait (9:16) stream frame preserves black pillarbox margins in 16:9 stage
-        let mut browser = AeroBrowser::new();
-        browser.navigate("https://www.youtube.com/watch?v=A8RXdGoPBew");
-        browser.live_stream_dims = Some(std::sync::Arc::new(std::sync::Mutex::new((200, 400))));
-        browser.live_stream_frame = Some(std::sync::Arc::new(std::sync::Mutex::new(Some(
-            vec![0x00FF8844; 200 * 400],
-        ))));
-        let mut surface = vec![0u32; 1280 * 720];
-        browser.render(&mut surface, 1280, 720);
-        // Viewport starts at y = TOTAL_CHROME_HEIGHT (108). Stage top y in viewport = 70 -> surface y = 178 + 100 = 278.
-        let sample_y = chrome::TOTAL_CHROME_HEIGHT as usize + 180;
-        let left_margin_px = surface[sample_y * 1280 + 40];
-        let center_px = surface[sample_y * 1280 + 25 + ((1280 - 412) / 2)];
-        assert_eq!(
-            left_margin_px, 0x00000000,
-            "Left pillarbox border of portrait Short must be crisp black"
-        );
-        assert_eq!(
-            center_px, 0x00FF8844,
-            "Center of portrait Short must contain decoded frame pixel"
-        );
-        browser.stop_live_video_stream();
-    }
-
-    #[test]
-    fn test_youtube_flex_topbar_svg_sidebar_and_dynamic_feed_parsing() {
-        let sample_feed = r#"
-            {"videoRenderer":{"videoId":"vid11111111","title":{"runs":[{"text":"Live Rust Engine Tutorial"}]},"shortBylineText":{"runs":[{"text":"Aero Dev"}]},"viewCountText":{"simpleText":"120K views"},"lengthText":{"simpleText":"15:20"},"publishedTimeText":{"simpleText":"1 day ago"}}}
-            {"lockupViewModel":{"contentImage":{"thumbnailViewModel":{"overlays":[{"thumbnailBottomOverlayViewModel":{"badges":[{"thumbnailBadgeViewModel":{"text":"09:42","animationActivationTargetId":"vid22222222"}}]}}]}},"metadata":{"lockupMetadataViewModel":{"title":{"content":"Dynamic Home Lockup Video"},"metadataParts":{"runs":[{"text":"Music Channel"}]}}}}}
-        "#;
-        let parsed = tab::Tab::parse_youtube_videos_from_html(sample_feed);
-        assert_eq!(parsed.len(), 2);
-        assert_eq!(parsed[0].video_id, "vid11111111");
-        assert_eq!(parsed[0].title, "Live Rust Engine Tutorial");
-        assert_eq!(parsed[1].video_id, "vid22222222");
-        assert_eq!(parsed[1].title, "Dynamic Home Lockup Video");
-
-        let search_html = tab::Tab::build_youtube_search_results_html(
-            "saki saki",
-            &parsed,
-            "saki saki",
-            false,
-            false,
-        );
-        assert!(
-            search_html
-                .contains("display: flex; align-items: center; justify-content: space-between;"),
-            "Search topbar must use Flexbox layout so search & mic buttons stay aligned on one row"
-        );
-        assert!(
-            !search_html.contains("[🏠 Home]") && !search_html.contains("[⚡ Shorts]"),
-            "Sidebar must use SVG icons without bracketed emoji placeholders"
-        );
-        assert!(search_html.contains("Live Rust Engine Tutorial"));
-
-        let feed_html = tab::Tab::build_youtube_feed_html("All", &parsed, "", false, false);
-        assert!(feed_html
-            .contains("display: flex; align-items: center; justify-content: space-between;"));
-        assert!(feed_html.contains("href=\"https://www.youtube.com/watch?v=vid11111111\""));
-        assert!(!feed_html.contains("[🏠 Home]") && !feed_html.contains("MASJID NABAWI"));
-    }
-
-    #[test]
-    fn test_youtube_fullscreen_and_volume_preserve_stream_position() {
-        use std::sync::atomic::Ordering::Relaxed;
-
-        let mut browser = AeroBrowser::new();
-        browser.navigate("https://www.youtube.com/watch?v=A8RXdGoPBew");
-        browser.stop_live_video_stream();
-
-        let stop_arc = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
-        let paused_arc = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
-        let vol_arc = std::sync::Arc::new(std::sync::atomic::AtomicU8::new(85));
-        let clock_arc = std::sync::Arc::new(std::sync::atomic::AtomicU64::new(42_000));
-        browser.live_stream_stop = Some(stop_arc.clone());
-        browser.live_stream_paused = Some(paused_arc.clone());
-        browser.live_stream_volume = Some(vol_arc.clone());
-        browser.live_stream_clock_ms = Some(clock_arc.clone());
-        browser.playback_sec = 42;
-        browser.save_active_media_session();
-
-        // Enter Fullscreen by clicking Fullscreen button (right edge of embedded controls)
-        let geo = browser.layout_geometry(1280, 720);
-        let pw = (geo.vp_w as i32 - 410).max(320);
-        let full_btn_x = 24 + pw - 30;
-        let ctrl_click_y = chrome::TOTAL_CHROME_HEIGHT + 69 + 488 + 18;
-        assert!(browser.handle_click(full_btn_x, ctrl_click_y, 1280, 720));
-        assert!(browser.video_fullscreen);
-        assert!(
-            !stop_arc.load(Relaxed),
-            "Entering fullscreen must NOT stop/restart active stream"
-        );
-        assert_eq!(
-            browser.playback_sec, 42,
-            "Entering fullscreen must preserve current playback timestamp"
-        );
-
-        // Adjust volume live (+ / - / Mute) without restarting stream
-        assert!(browser.handle_key_with_mods(0, '+', false));
-        assert_eq!(browser.volume_pct, 95);
-        assert_eq!(vol_arc.load(Relaxed), 95);
-        assert!(browser.handle_key_with_mods(0, '-', false));
-        assert!(browser.handle_key_with_mods(0, '-', false));
-        assert_eq!(browser.volume_pct, 75);
-        assert_eq!(vol_arc.load(Relaxed), 75);
-        assert!(browser.handle_key_with_mods(0, 'm', false));
-        assert!(browser.video_muted);
-        assert_eq!(vol_arc.load(Relaxed), 0);
-        assert!(
-            !stop_arc.load(Relaxed),
-            "Volume/mute adjustments must NOT restart stream"
-        );
-
-        // Pause immediately sets live_stream_paused synchronously
-        assert!(browser.handle_key_with_mods(b' ', ' ', false));
-        assert!(!browser.video_playing);
-        assert!(paused_arc.load(Relaxed));
-
-        // Exit Fullscreen by clicking Exit Full button (bottom-right of fullscreen controls)
-        let ex_y = chrome::TOTAL_CHROME_HEIGHT + geo.vp_h as i32 - 20;
-        assert!(browser.handle_click(geo.vp_w as i32 - 40, ex_y, 1280, 720));
-        assert!(!browser.video_fullscreen);
-        assert!(
-            !stop_arc.load(Relaxed),
-            "Exiting fullscreen must NOT stop/restart active stream"
-        );
-        assert_eq!(browser.playback_sec, 42);
-    }
-
-    #[test]
     fn test_dynamic_persistent_bookmarks_star_dialog_and_manager() {
         let mut browser = AeroBrowser::new();
         browser.navigate("about:newtab");
@@ -998,149 +632,6 @@ mod tests {
     }
 
     #[test]
-    fn test_youtube_hand_cursor_and_comments_parsing() {
-        let mut browser = AeroBrowser::new();
-        let w = 1280usize;
-        let h = 720usize;
-
-        // Toggle menu button (≡) and Bookmark star in chrome should show Pointer cursor
-        let tb_y = crate::chrome::TAB_STRIP_HEIGHT + crate::chrome::NAVBAR_HEIGHT / 2;
-        assert_eq!(
-            browser.cursor_icon_at(w as i32 - 20, tb_y, w, h),
-            crate::AeroCursor::Pointer
-        );
-
-        // Set active tab to YouTube Watch page
-        {
-            let tab = browser.tab_mgr.active_tab_mut();
-            tab.url = "https://www.youtube.com/watch?v=z5y0Cip_TdE".to_string();
-        }
-        let ch = browser.chrome_height() as i32;
-        let sc_x = ((w as i32).saturating_sub(420) / 2).max(200);
-
-        // Hovering over YouTube Hamburger / YouTube Logo at top-left -> Pointer
-        assert_eq!(
-            browser.cursor_icon_at(24, ch + 24, w, h),
-            crate::AeroCursor::Pointer
-        );
-        assert_eq!(
-            browser.cursor_icon_at(90, ch + 24, w, h),
-            crate::AeroCursor::Pointer
-        );
-        // Hovering over YouTube Search pill -> Text
-        assert_eq!(
-            browser.cursor_icon_at(sc_x + 40, ch + 24, w, h),
-            crate::AeroCursor::Text
-        );
-
-        // Parse both modern commentEntityPayload and legacy commentRenderer JSON formats
-        let entity_json = r#"{
-            "header":{"commentsHeaderRenderer":{"countText":{"runs":[{"text":"14,532 Comments"}]}}},
-            "frameworkUpdates":{"entityBatchUpdate":{"mutations":[
-                {"payload":{"commentEntityPayload":{
-                    "properties":{"content":{"content":"Understanding - 0%\nVibe - 200%"},"publishedTime":"3 months ago"},
-                    "author":{"displayName":"@Vandana-u1t"},
-                    "toolbar":{"likeCountNotliked":"21K","replyCount":"618"}
-                }}}
-            ]}}
-        }"#;
-        let (cnt1, cmts1) = crate::tab::Tab::parse_youtube_comments_json(entity_json);
-        assert_eq!(cnt1, "14,532 Comments");
-        assert_eq!(cmts1.len(), 1);
-        assert_eq!(cmts1[0].author, "@Vandana-u1t");
-        assert_eq!(cmts1[0].published, "3 months ago");
-        assert!(cmts1[0].text.contains("Vibe - 200%"));
-        assert_eq!(cmts1[0].likes, "21K");
-        assert_eq!(cmts1[0].replies, "618");
-
-        let legacy_json = r#"{
-            "commentRenderer":{
-                "authorText":{"simpleText":"@Krishna_gamerz_861"},
-                "publishedTimeText":{"runs":[{"text":"2 hours ago"}]},
-                "contentText":{"runs":[{"text":"Nice song!"}]},
-                "voteCount":{"simpleText":"16"},
-                "replyCount":3
-            }
-        }"#;
-        let (_cnt2, cmts2) = crate::tab::Tab::parse_youtube_comments_json(legacy_json);
-        assert_eq!(cmts2.len(), 1);
-        assert_eq!(cmts2[0].author, "@Krishna_gamerz_861");
-        assert_eq!(cmts2[0].published, "2 hours ago");
-        assert_eq!(cmts2[0].text, "Nice song!");
-        assert_eq!(cmts2[0].likes, "16");
-        assert_eq!(cmts2[0].replies, "3");
-    }
-
-    #[test]
-    fn test_youtube_search_click_target_and_live_comments() {
-        // 1. Live comments via InnerTube /youtubei/v1/next
-        let (cnt, cmts) = crate::tab::Tab::fetch_youtube_comments("dQw4w9WgXcQ");
-        assert!(!cnt.is_empty(), "Expected live comment count text");
-        assert!(
-            !cmts.is_empty(),
-            "Expected live comments parsed from InnerTube next"
-        );
-
-        // 2. Search results click hits exact video card under cursor via DisplayList
-        let mut browser = AeroBrowser::new();
-        let w = 1280usize;
-        let h = 720usize;
-        browser.navigate("https://www.youtube.com/results?search_query=saki+saki");
-        let mut surf = vec![0u32; w * h];
-        browser.render(&mut surf, w, h);
-
-        let dl = browser
-            .cached_display_list
-            .clone()
-            .expect("DisplayList rendered");
-        let mut watch_links: Vec<(String, i32, i32)> = Vec::new();
-        for probe_y in (110..680).step_by(30) {
-            if let Some(aero_engine::render::HitAction::Link(href)) =
-                dl.hit_test_action(420.0, probe_y as f32)
-            {
-                if href.contains("watch?v=") && !watch_links.iter().any(|(u, _, _)| u == href) {
-                    watch_links.push((href.clone(), 420, probe_y));
-                }
-            }
-        }
-        assert!(
-            watch_links.len() >= 2,
-            "Expected at least 2 search result cards"
-        );
-        let (expected_url, cx, cy) = watch_links[1].clone();
-        let ch = browser.chrome_height() as i32;
-        assert!(browser.handle_click(cx, ch + cy, w, h));
-        assert_eq!(browser.active_tab().url, expected_url);
-    }
-
-    #[test]
-    #[ignore = "Requires live internet access to youtube.com (run with --ignored)"]
-    fn test_youtube_5eqb_live_video_frames_and_audio_clock() {
-        let mut browser = AeroBrowser::new();
-        browser.navigate("https://www.youtube.com/watch?v=5Eqb_-j3FDA");
-        let mut got_frame = false;
-        for _ in 0..80 {
-            std::thread::sleep(std::time::Duration::from_millis(100));
-            browser.tick_animation();
-            if let Some(ref fb) = browser.live_stream_frame {
-                if let Ok(guard) = fb.lock() {
-                    if let Some(ref px) = *guard {
-                        if !px.is_empty() {
-                            got_frame = true;
-                            break;
-                        }
-                    }
-                }
-            }
-        }
-        assert!(
-            got_frame,
-            "Expected live decoded video frames for 5Eqb_-j3FDA"
-        );
-        browser.stop_live_video_stream();
-    }
-
-    #[test]
     fn test_http3_quic_and_symphonia_resample() {
         // 1. Verify symphonia decode + 48kHz stereo S16LE resampler for pure-Rust audio bridge
         let mut wav = Vec::new();
@@ -1207,7 +698,7 @@ mod tests {
             .active_tab()
             .live_dom
             .as_ref()
-            .map(|d| d.text_content())
+            .map(|d| d.text_content(d.doc_id))
             .unwrap_or_default();
         assert!(
             live_text.contains("playing:1"),
@@ -1280,84 +771,6 @@ mod tests {
         assert!(browser.shared_jar.lock().unwrap().cookies.is_empty());
     }
 
-    #[cfg(feature = "std")]
-    #[test]
-    #[ignore = "Requires live internet access to youtube.com"]
-    fn test_live_youtube_official_and_mobile_validation() {
-        let handle = std::thread::Builder::new()
-            .stack_size(16 * 1024 * 1024)
-            .spawn(|| {
-                let jar = std::sync::Arc::new(std::sync::Mutex::new(aero_engine::net::CookieJar::new()));
-
-                // 1. Official desktop watch page with &official=1
-                match crate::tab::Tab::fetch_live_web_session(
-                    "https://www.youtube.com/watch?v=5Eqb_-j3FDA&official=1",
-                    Some(jar.clone()),
-                    None,
-                ) {
-                    Ok((title, html, logs, sess_opt)) => {
-                        println!(
-                            "[LIVE OFFICIAL WATCH] title={:?} html_len={} js_logs_count={} has_session={} mse_pipelines={}",
-                            title,
-                            html.len(),
-                            logs.len(),
-                            sess_opt.is_some(),
-                            aero_engine::js::active_mse_pipeline_count(),
-                        );
-                        for (i, l) in logs.iter().take(15).enumerate() {
-                            println!("  [WATCH JS LOG {}] {}", i, l);
-                        }
-                        if let Some(sess) = sess_opt {
-                            let mut s = sess.0.borrow_mut();
-                            s.tick(500);
-                            let video_probe = s.eval(
-                                "(function(){ const v = document.querySelector('video'); return v ? ('video:ready=' + v.readyState + ',src=' + (v.src||'').slice(0,40)) : 'no-video-el'; })()"
-                            );
-                            println!("  [WATCH VIDEO PROBE] {:?}", video_probe);
-                        }
-                    }
-                    Err(e) => println!("[LIVE OFFICIAL WATCH ERROR] {}", e),
-                }
-
-                // 2. Official mobile YouTube homepage
-                match crate::tab::Tab::fetch_live_web_session("https://m.youtube.com/", Some(jar.clone()), None) {
-                    Ok((title, html, logs, _)) => {
-                        println!(
-                            "[LIVE MOBILE YT] title={:?} html_len={} js_logs_count={}",
-                            title,
-                            html.len(),
-                            logs.len(),
-                        );
-                        for (i, l) in logs.iter().take(15).enumerate() {
-                            println!("  [MOBILE JS LOG {}] {}", i, l);
-                        }
-                    }
-                    Err(e) => println!("[LIVE MOBILE YT ERROR] {}", e),
-                }
-
-                // 3. Probe Range request past ~31s on unauthenticated stream (honest CDN status check)
-                if let Some((v_url, _a_url, quals, chosen)) =
-                    crate::tab::Tab::fetch_youtube_av_streams_with_quality("5Eqb_-j3FDA", "720p")
-                {
-                    println!("[STREAM PROBE] chosen={} quals={:?}", chosen, quals);
-                    let client = reqwest::blocking::Client::builder()
-                        .timeout(std::time::Duration::from_secs(10))
-                        .build()
-                        .unwrap();
-                    let ua = "com.google.ios.youtube/20.10.4 (iPhone16,2; U; CPU iOS 18_3_2 like Mac OS X)";
-                    let r0 = client.get(&v_url).header("User-Agent", ua).header("Range", "bytes=0-1023").send();
-                    let r_late = client.get(&v_url).header("User-Agent", ua).header("Range", "bytes=5000000-5001023").send();
-                    println!(
-                        "[CDN RANGE STATUS] 0-1KB={:?} 5MB-gate={:?}",
-                        r0.map(|r| r.status().as_u16()),
-                        r_late.map(|r| r.status().as_u16())
-                    );
-                }
-            })
-            .unwrap();
-        handle.join().unwrap();
-    }
-
     #[test]
     #[cfg(feature = "std")]
     fn test_phase6_tab_cache_shields_v2_and_proxy_wiring() {
@@ -1391,5 +804,249 @@ mod tests {
         assert_eq!(title, "Cached Article");
         assert!(body.contains("OK"));
         assert_eq!(Tab::resolve_proxy_for_host("localhost"), "DIRECT");
+        assert!(
+            shields.rule_count() >= 20_000,
+            "Expected >= 20k EasyList/EasyPrivacy rules in Shields v2"
+        );
+    }
+
+    #[test]
+    #[cfg(feature = "std")]
+    fn test_local_http_server_cache_cookies_css_and_shields() {
+        use std::io::{Read, Write};
+        use std::sync::{
+            atomic::{AtomicUsize, Ordering},
+            Arc, Mutex,
+        };
+
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = listener.local_addr().unwrap();
+        let hits = Arc::new(AtomicUsize::new(0));
+        let hits_srv = hits.clone();
+        let stop = Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let stop_srv = stop.clone();
+
+        let srv = std::thread::spawn(move || {
+            let _ = listener.set_nonblocking(true);
+            while !stop_srv.load(Ordering::Relaxed) {
+                match listener.accept() {
+                    Ok((mut stream, _)) => {
+                        let _ = stream.set_nonblocking(false);
+                        let _ = stream.set_read_timeout(Some(std::time::Duration::from_secs(2)));
+                        let mut buf = [0u8; 2048];
+                        let n = stream.read(&mut buf).unwrap_or(0);
+                        let req = String::from_utf8_lossy(&buf[..n]);
+                        let path = req
+                            .lines()
+                            .next()
+                            .and_then(|l| l.split_whitespace().nth(1))
+                            .unwrap_or("/");
+                        if path == "/app.css" {
+                            let css = "body { background-color: #112233; }";
+                            let resp = format!(
+                                "HTTP/1.1 200 OK\r\nContent-Type: text/css\r\nCache-Control: max-age=120\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                                css.len(),
+                                css
+                            );
+                            let _ = stream.write_all(resp.as_bytes());
+                        } else {
+                            hits_srv.fetch_add(1, Ordering::SeqCst);
+                            let html = "<!doctype html><html><head><title>Local HTTP</title>\
+                                <link rel=\"stylesheet\" href=\"/app.css\">\
+                                <link rel=\"stylesheet\" href=\"https://doubleclick.net/ads.css\">\
+                                </head><body><div class=\"ADBox\">Ad</div>\
+                                <p id=\"res\">ok</p>\
+                                <script>fetch('https://pagead2.googlesyndication.com/bad.js').catch(()=>{});</script>\
+                                </body></html>";
+                            let resp = format!(
+                                "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=utf-8\r\nCache-Control: max-age=120\r\nETag: \"local-1\"\r\nSet-Cookie: local_sid=v9; Path=/\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                                html.len(),
+                                html
+                            );
+                            let _ = stream.write_all(resp.as_bytes());
+                        }
+                    }
+                    Err(ref e) if e.kind() == std::io::ErrorKind::WouldBlock => {
+                        std::thread::sleep(std::time::Duration::from_millis(5));
+                    }
+                    Err(_) => break,
+                }
+            }
+        });
+
+        let jar = Arc::new(Mutex::new(aero_engine::net::CookieJar::new()));
+        let url = format!("http://{}/page", addr);
+        let (title1, body1, _, _) =
+            Tab::fetch_live_web_session(&url, Some(jar.clone()), None).expect("first fetch");
+        assert_eq!(title1, "Local HTTP");
+        assert!(
+            body1.contains("#112233"),
+            "CSS stylesheet injected: {}",
+            body1
+        );
+        assert!(
+            body1.contains("data-aero-shields=\"1\""),
+            "Cosmetic Shields CSS should be injected"
+        );
+        assert_eq!(hits.load(Ordering::SeqCst), 1);
+
+        // Verify Set-Cookie stored
+        assert!(
+            jar.lock()
+                .unwrap()
+                .cookies
+                .iter()
+                .any(|c| c.name == "local_sid" && c.value == "v9"),
+            "Expected Set-Cookie from local HTTP server"
+        );
+
+        // Second request must be served from PartitionedHttpCache without hitting TCP server again
+        let (title2, body2, _, _) =
+            Tab::fetch_live_web_session(&url, Some(jar), None).expect("cached fetch");
+        assert_eq!(title2, "Local HTTP");
+        assert!(body2.contains("#112233"));
+        assert_eq!(
+            hits.load(Ordering::SeqCst),
+            1,
+            "Second fetch must be served from PartitionedHttpCache"
+        );
+
+        stop.store(true, Ordering::Relaxed);
+        let _ = srv.join();
+    }
+
+    #[test]
+    #[cfg(feature = "std")]
+    fn test_nonblocking_async_navigation_paints_before_scripts() {
+        use std::io::{Read, Write};
+        use std::sync::{
+            atomic::{AtomicBool, Ordering},
+            Arc,
+        };
+
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = listener.local_addr().unwrap();
+        let stop = Arc::new(AtomicBool::new(false));
+        let stop_srv = stop.clone();
+
+        let srv = std::thread::spawn(move || {
+            let _ = listener.set_nonblocking(true);
+            while !stop_srv.load(Ordering::Relaxed) {
+                match listener.accept() {
+                    Ok((mut stream, _)) => {
+                        let _ = stream.set_nonblocking(false);
+                        let _ = stream.set_read_timeout(Some(std::time::Duration::from_secs(2)));
+                        let mut buf = [0u8; 2048];
+                        let n = stream.read(&mut buf).unwrap_or(0);
+                        let req = String::from_utf8_lossy(&buf[..n]);
+                        let path = req
+                            .lines()
+                            .next()
+                            .and_then(|l| l.split_whitespace().nth(1))
+                            .unwrap_or("/");
+                        if path == "/slow.css" {
+                            std::thread::sleep(std::time::Duration::from_millis(200));
+                            let css = "body { background-color: #223344; }";
+                            let resp = format!(
+                                "HTTP/1.1 200 OK\r\nContent-Type: text/css\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                                css.len(),
+                                css
+                            );
+                            let _ = stream.write_all(resp.as_bytes());
+                        } else {
+                            let html = "<!doctype html><html><head><title>Async First Paint</title>\
+                                <link rel=\"stylesheet\" href=\"/slow.css\"></head>\
+                                <body><h1 id=\"msg\">Painted Early</h1>\
+                                <script>document.getElementById('msg').textContent = 'Hydrated';</script>\
+                                </body></html>";
+                            let resp = format!(
+                                "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=utf-8\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                                html.len(),
+                                html
+                            );
+                            let _ = stream.write_all(resp.as_bytes());
+                        }
+                    }
+                    Err(ref e) if e.kind() == std::io::ErrorKind::WouldBlock => {
+                        std::thread::sleep(std::time::Duration::from_millis(5));
+                    }
+                    Err(_) => break,
+                }
+            }
+        });
+
+        let mut browser = AeroBrowser::with_viewport(900, 640, 2.0);
+        let url = format!("http://{}/index.html", addr);
+        let t0 = std::time::Instant::now();
+        browser.navigate(&url);
+        let nav_elapsed = t0.elapsed();
+        assert!(
+            browser.tab_mgr.active_tab().is_loading,
+            "navigate() must return immediately in loading state without blocking on network/CSS/JS"
+        );
+        assert!(
+            nav_elapsed < std::time::Duration::from_millis(50),
+            "navigate() blocked for {:?}",
+            nav_elapsed
+        );
+
+        let mut saw_html_before_css = false;
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(3);
+        while std::time::Instant::now() < deadline {
+            let _ = browser.tick_animation();
+            let tab = browser.tab_mgr.active_tab();
+            if tab.html_source.contains("Painted Early") && !tab.html_source.contains("#223344") {
+                saw_html_before_css = true;
+            }
+            if !tab.is_loading && tab.html_source.contains("#223344") {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+        assert!(
+            saw_html_before_css,
+            "First paint should have received HTML before slow.css completed"
+        );
+        assert!(!browser.tab_mgr.active_tab().is_loading);
+        assert!(browser.tab_mgr.active_tab().html_source.contains("#223344"));
+
+        stop.store(true, Ordering::Relaxed);
+        let _ = srv.join();
+    }
+
+    #[test]
+    fn test_scroll_uses_cached_display_list_and_splits_fixed_layer() {
+        let mut browser = AeroBrowser::with_viewport(800, 600, 1.0);
+        let tab = browser.tab_mgr.active_tab_mut();
+        tab.url = "about:scroll-layer-test".to_owned();
+        tab.html_source = r#"<!doctype html><html><body style="margin:0;background:#fff">
+            <header style="position:fixed;top:0;left:0;width:800px;height:48px;background:#112233;color:#fff">FixedNav</header>
+            <div style="height:2200px;padding-top:60px;background:#f1f5f9">Body content</div>
+        </body></html>"#
+            .to_owned();
+        tab.dom_version = 1;
+
+        let mut surf = vec![0u32; 800 * 600];
+        browser.render(&mut surf, 800, 600);
+        assert!(browser.cached_display_list.is_some());
+        assert!(browser.cached_dl_meta.is_some());
+        assert!(
+            browser.retained_compositor.layers.len() >= 2,
+            "expected base + fixed overlay compositor layers, got {}",
+            browser.retained_compositor.layers.len()
+        );
+
+        let initial_dl_len = browser.cached_display_list.as_ref().unwrap().items.len();
+        assert!(browser.handle_scroll(180.0));
+        browser.render(&mut surf, 800, 600);
+        assert_eq!(
+            browser.cached_display_list.as_ref().unwrap().items.len(),
+            initial_dl_len
+        );
+        assert!(browser.retained_compositor.layers.len() >= 2);
+        // Fixed header stays pinned at top row inside viewport after scroll
+        let geo = browser.layout_geometry(800, 600);
+        let header_sample_px = surf[(geo.vp_y + 10) * 800 + 400] & 0x00FF_FFFF;
+        assert_eq!(header_sample_px, 0x0011_2233);
     }
 }

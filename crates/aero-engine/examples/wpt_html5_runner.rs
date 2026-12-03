@@ -1,18 +1,25 @@
-//! External Conformance Suite Runner (html5lib-tests, WPT, test262, SSIM)
+//! Real External Conformance Suite Runner (html5lib-tests, WPT, test262, Brave SSIM)
 //!
-//! Reads cached suites from `tools/.cache/` (populated by `tools/fetch_conformance_suites.sh`),
-//! or runs built-in smoke subsets when the external cache is absent.
+//! Compares Aero against external ground truth:
+//! - A1: `html5lib-tests/tokenizer/*.test` (token stream equality) & WPT `html/syntax/parsing/resources/*.dat` (`#document` tree equality)
+//! - A2: WPT `testharness.js` subtest execution + CSS reftest (`rel="match"` / `"mismatch"`) pixel comparison
+//! - A3: Full cached `test262` suite with real `harness/*.js` includes, `negative`, `module`, `async`, and per-directory breakdown
+//! - A4: 30-page SSIM comparison against real Brave Browser golden screenshots (`tools/ssim_goldens/*.png`)
 
+use std::collections::BTreeMap;
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use aero_engine::css::CssParser;
-use aero_engine::html::HtmlParser;
-use aero_engine::js::{hydrate_html_with_js, SharedHttpFn};
-use aero_engine::{render_html_to_surface, style};
+use aero_engine::html_spec::{
+    format_html5lib_tree, HtmlToken, HtmlTokenizer, HtmlTreeBuilder, TokenizerState,
+};
+use aero_engine::js::{eval_test262_case, JsTabSession, SharedHttpFn};
+use aero_engine::json::{parse_json, JsonValue};
+use aero_engine::media::ImageSurface;
+use aero_engine::render_html_to_surface;
 
-fn collect_files(dir: &Path, ext: &str, limit: usize, out: &mut Vec<PathBuf>) {
-    if out.len() >= limit || !dir.is_dir() {
+fn collect_files_multi(dir: &Path, exts: &[&str], out: &mut Vec<PathBuf>) {
+    if !dir.is_dir() {
         return;
     }
     let Ok(entries) = fs::read_dir(dir) else {
@@ -21,188 +28,827 @@ fn collect_files(dir: &Path, ext: &str, limit: usize, out: &mut Vec<PathBuf>) {
     let mut paths: Vec<PathBuf> = entries.flatten().map(|e| e.path()).collect();
     paths.sort();
     for path in paths {
-        if out.len() >= limit {
-            break;
-        }
         if path.is_dir() {
-            collect_files(&path, ext, limit, out);
-        } else if path.extension().and_then(|s| s.to_str()) == Some(ext) {
-            out.push(path);
+            if path
+                .file_name()
+                .and_then(|s| s.to_str())
+                .is_some_and(|n| n == "reference" || n == "resources" || n == "support")
+            {
+                continue;
+            }
+            collect_files_multi(&path, exts, out);
+        } else if let Some(ext) = path.extension().and_then(|s| s.to_str()) {
+            if exts.contains(&ext) {
+                out.push(path);
+            }
         }
     }
 }
 
-fn parse_html5lib_dat_cases(content: &str) -> Vec<String> {
-    let mut cases = Vec::new();
-    let mut in_data = false;
-    let mut buf = String::new();
-    for line in content.lines() {
-        if line == "#data" {
-            if !buf.is_empty() {
-                cases.push(std::mem::take(&mut buf));
+fn unescape_double_escaped(s: &str) -> String {
+    let mut out = String::with_capacity(s.len());
+    let chars: Vec<char> = s.chars().collect();
+    let mut i = 0;
+    while i < chars.len() {
+        if chars[i] == '\\' && i + 5 < chars.len() && chars[i + 1] == 'u' {
+            let hex: String = chars[i + 2..i + 6].iter().collect();
+            if let Ok(cp) = u32::from_str_radix(&hex, 16) {
+                out.push(char::from_u32(cp).unwrap_or('\u{FFFD}'));
+                i += 6;
+                continue;
             }
-            in_data = true;
-            continue;
         }
-        if line.starts_with('#') && in_data {
-            cases.push(std::mem::take(&mut buf));
-            in_data = false;
-            continue;
-        }
-        if in_data {
-            if !buf.is_empty() {
-                buf.push('\n');
-            }
-            buf.push_str(line);
-        }
+        out.push(chars[i]);
+        i += 1;
     }
-    if in_data && !buf.is_empty() {
-        cases.push(buf);
-    }
-    cases
+    out
 }
 
-fn extract_tokenizer_inputs(raw: &str) -> Vec<String> {
-    let mut inputs = Vec::new();
-    let needle = "\"input\": \"";
-    let mut rest = raw;
-    while let Some(pos) = rest.find(needle) {
-        let after = &rest[pos + needle.len()..];
-        let mut s = String::new();
-        let mut chars = after.chars();
-        let mut escaped = false;
-        for c in chars.by_ref() {
-            if escaped {
-                match c {
-                    'n' => s.push('\n'),
-                    'r' => s.push('\r'),
-                    't' => s.push('\t'),
-                    '\\' => s.push('\\'),
-                    '"' => s.push('"'),
-                    _ => s.push(c),
-                }
-                escaped = false;
-            } else if c == '\\' {
-                escaped = true;
-            } else if c == '"' {
-                break;
-            } else {
-                s.push(c);
-            }
+fn expected_tokens_match(
+    actual: &[HtmlToken],
+    expected_json: &[JsonValue],
+    double_escaped: bool,
+) -> bool {
+    let maybe_unesc = |s: &str| -> String {
+        if double_escaped {
+            unescape_double_escaped(s)
+        } else {
+            s.to_owned()
         }
-        inputs.push(s);
-        rest = chars.as_str();
-    }
-    inputs
-}
-
-fn run_html5lib(cache_dir: &Path) -> Option<(usize, usize)> {
-    let tok_dir = cache_dir.join("html5lib-tests/tokenizer");
-    let mut files = Vec::new();
-    collect_files(&tok_dir, "test", usize::MAX, &mut files);
-    if !files.is_empty() {
-        let mut total = 0usize;
-        let mut ok = 0usize;
-        for file in files {
-            if let Ok(raw) = fs::read_to_string(&file) {
-                for input in extract_tokenizer_inputs(&raw) {
-                    total += 1;
-                    let dom = HtmlParser::parse(&input);
-                    if !dom.children.is_empty() || input.trim().is_empty() {
-                        ok += 1;
+    };
+    let mut exp_tokens: Vec<HtmlToken> = Vec::new();
+    for item in expected_json {
+        let Some(arr) = item.as_array() else {
+            return false;
+        };
+        let Some(kind) = arr.first().and_then(|v| v.as_str()) else {
+            return false;
+        };
+        match kind {
+            "DOCTYPE" => {
+                let name = arr.get(1).and_then(|v| v.as_str()).map(maybe_unesc);
+                let pub_id = arr.get(2).and_then(|v| v.as_str()).map(maybe_unesc);
+                let sys_id = arr.get(3).and_then(|v| v.as_str()).map(maybe_unesc);
+                let correctness = arr.get(4).and_then(|v| v.as_bool()).unwrap_or(true);
+                exp_tokens.push(HtmlToken::Doctype {
+                    name,
+                    public_id: pub_id,
+                    system_id: sys_id,
+                    force_quirks: !correctness,
+                });
+            }
+            "StartTag" => {
+                let name = arr
+                    .get(1)
+                    .and_then(|v| v.as_str())
+                    .map(maybe_unesc)
+                    .unwrap_or_default();
+                let mut attrs = Vec::new();
+                if let Some(obj) = arr.get(2).and_then(|v| v.as_object()) {
+                    for (k, v) in obj {
+                        attrs.push((maybe_unesc(k), maybe_unesc(v.as_str().unwrap_or(""))));
                     }
                 }
+                attrs.sort();
+                let self_closing = arr.get(3).and_then(|v| v.as_bool()).unwrap_or(false);
+                exp_tokens.push(HtmlToken::StartTag {
+                    name,
+                    attrs,
+                    self_closing,
+                });
             }
+            "EndTag" => {
+                let name = arr
+                    .get(1)
+                    .and_then(|v| v.as_str())
+                    .map(maybe_unesc)
+                    .unwrap_or_default();
+                exp_tokens.push(HtmlToken::EndTag {
+                    name,
+                    self_closing: false,
+                });
+            }
+            "Comment" => {
+                let text = arr
+                    .get(1)
+                    .and_then(|v| v.as_str())
+                    .map(maybe_unesc)
+                    .unwrap_or_default();
+                exp_tokens.push(HtmlToken::Comment(text));
+            }
+            "Character" => {
+                let text = arr
+                    .get(1)
+                    .and_then(|v| v.as_str())
+                    .map(maybe_unesc)
+                    .unwrap_or_default();
+                if let Some(HtmlToken::Character(prev)) = exp_tokens.last_mut() {
+                    prev.push_str(&text);
+                } else {
+                    exp_tokens.push(HtmlToken::Character(text));
+                }
+            }
+            _ => return false,
         }
-        let pct = if total > 0 {
-            (ok as f64 / total as f64) * 100.0
-        } else {
-            100.0
-        };
-        println!("html5lib-tests (tokenizer): {ok}/{total} parsed cleanly ({pct:.2}%)");
-        return Some((ok, total));
     }
 
-    let tc_dir = cache_dir.join("html5lib-tests/tree-construction");
-    collect_files(&tc_dir, "dat", usize::MAX, &mut files);
+    if actual.len() != exp_tokens.len() {
+        return false;
+    }
+    for (a, e) in actual.iter().zip(exp_tokens.iter()) {
+        match (a, e) {
+            (
+                HtmlToken::StartTag {
+                    name: an,
+                    attrs: aa,
+                    self_closing: asc,
+                },
+                HtmlToken::StartTag {
+                    name: en,
+                    attrs: ea,
+                    self_closing: esc,
+                },
+            ) => {
+                let mut aa_sorted = aa.clone();
+                aa_sorted.sort();
+                if an != en || &aa_sorted != ea || asc != esc {
+                    return false;
+                }
+            }
+            (HtmlToken::EndTag { name: an, .. }, HtmlToken::EndTag { name: en, .. }) => {
+                if an != en {
+                    return false;
+                }
+            }
+            (a_tok, e_tok) => {
+                if a_tok != e_tok {
+                    return false;
+                }
+            }
+        }
+    }
+    true
+}
+
+fn run_html5lib_tokenizer(cache_dir: &Path) -> Option<(usize, usize)> {
+    let tok_dir = cache_dir.join("html5lib-tests/tokenizer");
+    let mut files = Vec::new();
+    collect_files_multi(&tok_dir, &["test"], &mut files);
     if files.is_empty() {
         println!(
-            "html5lib-tests: cache not found at {} (run tools/fetch_conformance_suites.sh)",
+            "html5lib-tests tokenizer: cache not found at {} (run tools/fetch_conformance_suites.sh)",
             tok_dir.display()
         );
         return None;
     }
+
     let mut total = 0usize;
-    let mut non_empty = 0usize;
-    for file in files {
-        if let Ok(raw) = fs::read_to_string(&file) {
-            for case in parse_html5lib_dat_cases(&raw) {
+    let mut passed = 0usize;
+    let mut sample_failures: Vec<String> = Vec::new();
+
+    for file in &files {
+        let Ok(raw) = fs::read_to_string(file) else {
+            continue;
+        };
+        let Some(root) = parse_json(&raw) else {
+            continue;
+        };
+        let Some(tests) = root.get("tests").and_then(|v| v.as_array()) else {
+            continue;
+        };
+        let fname = file
+            .file_name()
+            .and_then(|s| s.to_str())
+            .unwrap_or("unknown");
+
+        for case in tests {
+            let desc = case
+                .get("description")
+                .and_then(|v| v.as_str())
+                .unwrap_or("unnamed");
+            let double_esc = case
+                .get("doubleEscaped")
+                .and_then(|v| v.as_bool())
+                .unwrap_or(false);
+            let raw_input = case.get("input").and_then(|v| v.as_str()).unwrap_or("");
+            let input = if double_esc {
+                unescape_double_escaped(raw_input)
+            } else {
+                raw_input.to_owned()
+            };
+            let Some(expected) = case.get("output").and_then(|v| v.as_array()) else {
+                continue;
+            };
+            let last_start = case.get("lastStartTag").and_then(|v| v.as_str());
+            let initial_states: Vec<TokenizerState> = case
+                .get("initialStates")
+                .and_then(|v| v.as_array())
+                .map(|arr| {
+                    arr.iter()
+                        .filter_map(|s| match s.as_str()? {
+                            "Data state" => Some(TokenizerState::Data),
+                            "RCDATA state" => Some(TokenizerState::Rcdata),
+                            "RAWTEXT state" => Some(TokenizerState::Rawtext),
+                            "Script data state" => Some(TokenizerState::ScriptData),
+                            "PLAINTEXT state" => Some(TokenizerState::Plaintext),
+                            "CDATA section state" => Some(TokenizerState::CdataSection),
+                            _ => None,
+                        })
+                        .collect()
+                })
+                .filter(|v: &Vec<_>| !v.is_empty())
+                .unwrap_or_else(|| vec![TokenizerState::Data]);
+
+            for state in initial_states {
                 total += 1;
-                let dom = HtmlParser::parse(&case);
-                if !dom.children.is_empty() || case.trim().is_empty() {
-                    non_empty += 1;
+                let actual = HtmlTokenizer::tokenize_with_state(&input, state, last_start);
+                if expected_tokens_match(&actual, expected, double_esc) {
+                    passed += 1;
+                } else if sample_failures.len() < 12 {
+                    sample_failures.push(format!("{fname}: {desc} ({state:?})"));
                 }
             }
         }
     }
+
     let pct = if total > 0 {
-        (non_empty as f64 / total as f64) * 100.0
+        (passed as f64 / total as f64) * 100.0
     } else {
-        100.0
+        0.0
     };
-    println!("html5lib-tests (tree-construction): {non_empty}/{total} parsed cleanly ({pct:.2}%)");
-    Some((non_empty, total))
+    println!("html5lib-tests (tokenizer, exact token match): {passed}/{total} ({pct:.2}%)");
+    if !sample_failures.is_empty() {
+        println!(
+            "  sample tokenizer failures: {}",
+            sample_failures.join(" | ")
+        );
+    }
+    Some((passed, total))
 }
 
-fn run_wpt_dir(wpt_dir: &Path, subdirs: &[&str], label: &str) -> Option<(usize, usize)> {
+#[derive(Debug)]
+struct DatTestCase {
+    data: String,
+    fragment: Option<String>,
+    script_on: bool,
+    expected_doc: String,
+}
+
+fn parse_dat_cases(content: &str) -> Vec<DatTestCase> {
+    let mut out = Vec::new();
+    let lines: Vec<&str> = content.split('\n').collect();
+    let mut i = 0usize;
+    while i < lines.len() {
+        if lines[i].trim_end_matches('\r') != "#data" {
+            i += 1;
+            continue;
+        }
+        i += 1;
+        let mut data_lines = Vec::new();
+        while i < lines.len() && !lines[i].starts_with('#') {
+            data_lines.push(lines[i].trim_end_matches('\r'));
+            i += 1;
+        }
+        let data = data_lines.join("\n");
+        let mut fragment = None;
+        let mut script_on = false;
+        let mut expected_doc = String::new();
+
+        while i < lines.len() {
+            let hdr = lines[i].trim_end_matches('\r');
+            if hdr == "#data" {
+                break;
+            }
+            i += 1;
+            if hdr == "#script-on" {
+                script_on = true;
+            } else if hdr == "#script-off" {
+                script_on = false;
+            } else if hdr == "#document-fragment" {
+                let mut flines = Vec::new();
+                while i < lines.len() && !lines[i].starts_with('#') {
+                    let l = lines[i].trim_end_matches('\r');
+                    if !l.is_empty() {
+                        flines.push(l);
+                    }
+                    i += 1;
+                }
+                if !flines.is_empty() {
+                    fragment = Some(flines.join(" "));
+                }
+            } else if hdr == "#document" {
+                let mut dlines = Vec::new();
+                while i < lines.len() && !lines[i].starts_with('#') {
+                    let l = lines[i].trim_end_matches('\r');
+                    if !l.is_empty() {
+                        dlines.push(l);
+                    }
+                    i += 1;
+                }
+                expected_doc = dlines.join("\n");
+                break;
+            } else {
+                while i < lines.len() && !lines[i].starts_with('#') {
+                    i += 1;
+                }
+            }
+        }
+        if !expected_doc.is_empty() {
+            out.push(DatTestCase {
+                data,
+                fragment,
+                script_on,
+                expected_doc,
+            });
+        }
+    }
+    out
+}
+
+fn run_html5lib_tree_construction(cache_dir: &Path) -> Option<(usize, usize)> {
+    let tc_dir = cache_dir.join("wpt/html/syntax/parsing/resources");
+    let mut files = Vec::new();
+    collect_files_multi(&tc_dir, &["dat"], &mut files);
+    if files.is_empty() {
+        println!(
+            "html5lib tree-construction: cache not found at {} (run tools/fetch_conformance_suites.sh)",
+            tc_dir.display()
+        );
+        return None;
+    }
+
+    let mut total = 0usize;
+    let mut passed = 0usize;
+    let mut sample_failures: Vec<String> = Vec::new();
+
+    for file in &files {
+        let Ok(raw) = fs::read_to_string(file) else {
+            continue;
+        };
+        let fname = file
+            .file_name()
+            .and_then(|s| s.to_str())
+            .unwrap_or("unknown");
+        for (idx, case) in parse_dat_cases(&raw).into_iter().enumerate() {
+            if case.script_on {
+                continue;
+            }
+            total += 1;
+            let arena = if let Some(ref frag) = case.fragment {
+                let (ns, tag) = if let Some(rest) = frag.strip_prefix("svg ") {
+                    (aero_engine::dom::Namespace::Svg, rest.trim())
+                } else if let Some(rest) = frag.strip_prefix("math ") {
+                    (aero_engine::dom::Namespace::MathMl, rest.trim())
+                } else {
+                    (aero_engine::dom::Namespace::Html, frag.trim())
+                };
+                HtmlTreeBuilder::parse_fragment(&case.data, Some(tag), ns)
+            } else {
+                HtmlTreeBuilder::parse_document(&case.data)
+            };
+            let actual_tree = format_html5lib_tree(&arena);
+            if actual_tree == case.expected_doc {
+                passed += 1;
+            } else if sample_failures.len() < 10 {
+                sample_failures.push(format!("{fname}#{}", idx + 1));
+            }
+        }
+    }
+
+    let pct = if total > 0 {
+        (passed as f64 / total as f64) * 100.0
+    } else {
+        0.0
+    };
+    println!("html5lib tree-construction (WPT .dat exact #document): {passed}/{total} ({pct:.2}%)");
+    if !sample_failures.is_empty() {
+        println!(
+            "  sample tree-construction failures: {}",
+            sample_failures.join(", ")
+        );
+    }
+    Some((passed, total))
+}
+
+fn extract_link_href(html: &str, rel_kind: &str) -> Option<String> {
+    let lower = html.to_ascii_lowercase();
+    let mut pos = 0usize;
+    while let Some(idx) = lower[pos..].find("<link") {
+        let start = pos + idx;
+        let Some(end_rel) = lower[start..].find('>') else {
+            break;
+        };
+        let tag = &html[start..start + end_rel + 1];
+        let tag_l = &lower[start..start + end_rel + 1];
+        if tag_l.contains(rel_kind) {
+            for attr in ["href=\"", "href='", "href="] {
+                if let Some(hp) = tag_l.find(attr) {
+                    let val_start = hp + attr.len();
+                    let rest = &tag[val_start..];
+                    let val = if attr.ends_with('"') {
+                        rest.split('"').next()
+                    } else if attr.ends_with('\'') {
+                        rest.split('\'').next()
+                    } else {
+                        rest.split(|c: char| c.is_whitespace() || c == '>' || c == '/')
+                            .next()
+                    };
+                    if let Some(v) = val {
+                        return Some(v.trim().to_owned());
+                    }
+                }
+            }
+        }
+        pos = start + end_rel + 1;
+    }
+    None
+}
+
+fn inline_wpt_stylesheets(html: &str, file_dir: &Path, wpt_root: &Path) -> String {
+    let lower = html.to_ascii_lowercase();
+    let mut injected = String::new();
+    let mut pos = 0usize;
+    while let Some(idx) = lower[pos..].find("<link") {
+        let start = pos + idx;
+        let Some(end_rel) = lower[start..].find('>') else {
+            break;
+        };
+        let tag = &html[start..start + end_rel + 1];
+        let tag_l = &lower[start..start + end_rel + 1];
+        if tag_l.contains("stylesheet") {
+            for attr in ["href=\"", "href='"] {
+                if let Some(hp) = tag_l.find(attr) {
+                    let quote = if attr.ends_with('"') { '"' } else { '\'' };
+                    let rest = &tag[hp + attr.len()..];
+                    if let Some(href) = rest.split(quote).next() {
+                        let p = if let Some(rel_root) = href.strip_prefix('/') {
+                            wpt_root.join(rel_root)
+                        } else {
+                            file_dir.join(href)
+                        };
+                        if let Ok(css) = fs::read_to_string(&p) {
+                            injected.push_str(&css);
+                            injected.push('\n');
+                        }
+                    }
+                }
+            }
+        }
+        pos = start + end_rel + 1;
+    }
+    if injected.is_empty() {
+        html.to_owned()
+    } else {
+        format!("<style>{injected}</style>{html}")
+    }
+}
+
+fn pixels_match(a: &[u32], b: &[u32]) -> bool {
+    if a.len() != b.len() {
+        return false;
+    }
+    let mut diff = 0usize;
+    for (&pa, &pb) in a.iter().zip(b.iter()) {
+        if pa != pb {
+            let dr = (((pa >> 16) & 0xff) as i32 - ((pb >> 16) & 0xff) as i32).abs();
+            let dg = (((pa >> 8) & 0xff) as i32 - ((pb >> 8) & 0xff) as i32).abs();
+            let db = ((pa & 0xff) as i32 - (pb & 0xff) as i32).abs();
+            if dr > 2 || dg > 2 || db > 2 {
+                diff += 1;
+            }
+        }
+    }
+    diff == 0
+}
+
+fn make_wpt_local_http(wpt_dir: &Path, test_dir: &Path) -> SharedHttpFn {
+    let wpt_root = wpt_dir.to_path_buf();
+    let base_dir = test_dir.to_path_buf();
+    std::sync::Arc::new(move |_method, url, _body, _headers| {
+        let (path_and_slash, query) = url
+            .split("://")
+            .nth(1)
+            .and_then(|s| s.split_once('/').map(|(_, p)| p))
+            .unwrap_or("")
+            .split_once('?')
+            .unwrap_or_else(|| {
+                let p = url
+                    .split("://")
+                    .nth(1)
+                    .and_then(|s| s.split_once('/').map(|(_, p)| p))
+                    .unwrap_or("");
+                (p, "")
+            });
+        let path_part = path_and_slash;
+        if path_part == "resources/testharnessreport.js" {
+            let report = r#"
+                (function() {
+                    window.__aero_wpt_results = { done: false, tests: [] };
+                    if (typeof add_completion_callback === 'function') {
+                        add_completion_callback(function(tests, status) {
+                            window.__aero_wpt_results = {
+                                done: true,
+                                status: status ? status.status : 0,
+                                tests: (tests || []).map(function(t) {
+                                    return { name: t.name, status: t.status, message: t.message || '' };
+                                })
+                            };
+                        });
+                    }
+                })();
+            "#;
+            return Some((
+                200,
+                vec![(
+                    "content-type".to_owned(),
+                    "application/javascript".to_owned(),
+                )],
+                report.to_owned(),
+            ));
+        }
+        let disk_path = if path_part.starts_with("resources/") || path_part.starts_with("common/") {
+            wpt_root.join(path_part)
+        } else {
+            let rel = path_part.trim_start_matches('/');
+            let cand1 = base_dir.join(rel);
+            if cand1.exists() {
+                cand1
+            } else {
+                wpt_root.join(rel)
+            }
+        };
+        if let Ok(bytes) = fs::read(&disk_path) {
+            let body = String::from_utf8_lossy(&bytes).into_owned();
+            let ctype = match disk_path.extension().and_then(|s| s.to_str()) {
+                Some("js") | Some("mjs") => "application/javascript; charset=utf-8",
+                Some("html") | Some("htm") => "text/html; charset=utf-8",
+                Some("css") => "text/css; charset=utf-8",
+                Some("json") => "application/json; charset=utf-8",
+                Some("svg") => "image/svg+xml",
+                Some("png") => "image/png",
+                _ => "text/plain; charset=utf-8",
+            };
+            let mut status = 200u16;
+            let mut resp_headers = vec![("content-type".to_owned(), ctype.to_owned())];
+            // Load optional sidecar `<file>.headers`
+            let sidecar = PathBuf::from(format!("{}.headers", disk_path.display()));
+            if let Ok(hdr_txt) = fs::read_to_string(&sidecar) {
+                for line in hdr_txt.lines() {
+                    if let Some((k, v)) = line.split_once(':') {
+                        resp_headers.push((k.trim().to_ascii_lowercase(), v.trim().to_owned()));
+                    }
+                }
+            }
+            // Apply WPT `?pipe=header(Name, Val)|status(Code)` directives
+            for param in query.split('&') {
+                if let Some(pipe_val) = param.strip_prefix("pipe=") {
+                    let decoded = pipe_val.replace("%20", " ").replace('+', " ");
+                    for op in decoded.split('|') {
+                        let op = op.trim();
+                        if let Some(inner) =
+                            op.strip_prefix("header(").and_then(|s| s.strip_suffix(')'))
+                        {
+                            if let Some((k, v)) = inner.split_once(',') {
+                                resp_headers
+                                    .push((k.trim().to_ascii_lowercase(), v.trim().to_owned()));
+                            }
+                        } else if let Some(inner) =
+                            op.strip_prefix("status(").and_then(|s| s.strip_suffix(')'))
+                        {
+                            if let Ok(code) = inner.trim().parse::<u16>() {
+                                status = code;
+                            }
+                        }
+                    }
+                }
+            }
+            Some((status, resp_headers, body))
+        } else {
+            None
+        }
+    })
+}
+
+fn run_wpt_suite(
+    wpt_dir: &Path,
+    subdirs: &[&str],
+    label: &str,
+    max_files: usize,
+) -> Option<(usize, usize)> {
     let mut files = Vec::new();
     for sd in subdirs {
-        collect_files(&wpt_dir.join(sd), "html", usize::MAX, &mut files);
+        collect_files_multi(&wpt_dir.join(sd), &["html", "htm", "xht"], &mut files);
     }
     if files.is_empty() {
         return None;
     }
-    let mut parsed_ok = 0usize;
+
+    let mut reftest_pass = 0usize;
+    let mut reftest_total = 0usize;
+    let mut subtest_pass = 0usize;
+    let mut subtest_total = 0usize;
+    let mut inspected = 0usize;
+
     for file in &files {
-        if let Ok(html) = fs::read_to_string(file) {
-            let dom = HtmlParser::parse(&html);
-            let sheet = CssParser::parse("");
-            let _styled = style::build_style_tree(&dom, &sheet, None);
-            if !dom.children.is_empty() {
-                parsed_ok += 1;
+        if inspected >= max_files {
+            break;
+        }
+        let Ok(html) = fs::read_to_string(file) else {
+            continue;
+        };
+        let file_dir = file.parent().unwrap_or(wpt_dir);
+
+        // 1. Real CSS Reftest (`rel="match"` or `rel="mismatch"`)
+        let match_href = extract_link_href(&html, "match");
+        let mismatch_href = extract_link_href(&html, "mismatch");
+        if let Some((ref_href, expect_equal)) = match_href
+            .map(|h| (h, true))
+            .or_else(|| mismatch_href.map(|h| (h, false)))
+        {
+            let ref_path = if let Some(r) = ref_href.strip_prefix('/') {
+                wpt_dir.join(r)
+            } else {
+                file_dir.join(&ref_href)
+            };
+            let Ok(ref_html) = fs::read_to_string(&ref_path) else {
+                continue;
+            };
+            inspected += 1;
+            reftest_total += 1;
+            let test_full = inline_wpt_stylesheets(&html, file_dir, wpt_dir);
+            let ref_dir = ref_path.parent().unwrap_or(wpt_dir);
+            let ref_full = inline_wpt_stylesheets(&ref_html, ref_dir, wpt_dir);
+            let mut buf_test = vec![0u32; 800 * 600];
+            let mut buf_ref = vec![0u32; 800 * 600];
+            let _ = render_html_to_surface(&test_full, &mut buf_test, 800, 600, 0.0);
+            let _ = render_html_to_surface(&ref_full, &mut buf_ref, 800, 600, 0.0);
+            let eq = pixels_match(&buf_test, &buf_ref);
+            if eq == expect_equal {
+                reftest_pass += 1;
+            }
+            continue;
+        }
+
+        // 2. Real WPT `testharness.js` execution
+        if html.contains("testharness.js") {
+            inspected += 1;
+            let rel_url = file
+                .strip_prefix(wpt_dir)
+                .map(|p| p.to_string_lossy().replace('\\', "/"))
+                .unwrap_or_else(|_| "test.html".to_owned());
+            let page_url = format!("https://web-platform.test/{rel_url}");
+            let http_fn = make_wpt_local_http(wpt_dir, file_dir);
+            let mut session = JsTabSession::new(&page_url, &html, 800, 600, http_fn);
+            session.tick(150);
+            let json_res = session
+                .eval("JSON.stringify(window.__aero_wpt_results || { done: false, tests: [] })")
+                .unwrap_or_default();
+            if let Some(parsed) = parse_json(&json_res) {
+                if let Some(arr) = parsed.get("tests").and_then(|v| v.as_array()) {
+                    if arr.is_empty() {
+                        subtest_total += 1;
+                    } else {
+                        for t in arr {
+                            subtest_total += 1;
+                            if t.get("status").and_then(|v| v.as_f64()) == Some(0.0) {
+                                subtest_pass += 1;
+                            }
+                        }
+                    }
+                }
             }
         }
     }
-    let total = files.len();
+
+    let ok = reftest_pass + subtest_pass;
+    let total = reftest_total + subtest_total;
     let pct = if total > 0 {
-        (parsed_ok as f64 / total as f64) * 100.0
+        (ok as f64 / total as f64) * 100.0
     } else {
-        100.0
+        0.0
     };
-    println!("{label}: {parsed_ok}/{total} parsed & styled ({pct:.2}%)");
-    Some((parsed_ok, total))
+    println!(
+        "{label}: {ok}/{total} ({pct:.2}%) [reftests={reftest_pass}/{reftest_total}, testharness_subtests={subtest_pass}/{subtest_total}]"
+    );
+    Some((ok, total))
 }
 
-fn run_wpt(cache_dir: &Path) -> Option<(usize, usize)> {
-    let wpt_dir = cache_dir.join("wpt");
-    let res = run_wpt_dir(
-        &wpt_dir,
-        &["css/css-syntax", "css/selectors"],
-        "WPT CSS subset",
-    );
-    if res.is_none() {
-        println!(
-            "WPT: cache not found at {} (run tools/fetch_conformance_suites.sh)",
-            wpt_dir.display()
-        );
+struct Test262Meta {
+    includes: Vec<String>,
+    negative: Option<(String, String)>,
+    only_strict: bool,
+    no_strict: bool,
+    raw: bool,
+    is_module: bool,
+    is_async: bool,
+}
+
+fn parse_test262_meta(src: &str) -> Test262Meta {
+    let mut meta = Test262Meta {
+        includes: Vec::new(),
+        negative: None,
+        only_strict: false,
+        no_strict: false,
+        raw: false,
+        is_module: false,
+        is_async: false,
+    };
+    let Some(start) = src.find("/*---") else {
+        return meta;
+    };
+    let Some(end_rel) = src[start..].find("---*/") else {
+        return meta;
+    };
+    let yaml = &src[start + 5..start + end_rel];
+    let mut in_includes = false;
+    let mut in_flags = false;
+    let mut in_negative = false;
+    let mut neg_phase = String::new();
+    let mut neg_type = String::new();
+
+    for raw_line in yaml.lines() {
+        let line = raw_line.trim_end();
+        let trimmed = line.trim();
+        if trimmed.is_empty() {
+            continue;
+        }
+        let is_top_key = !line.starts_with(' ') && !line.starts_with('\t') && trimmed.contains(':');
+        if is_top_key {
+            in_includes = false;
+            in_flags = false;
+            in_negative = false;
+            if let Some(rest) = trimmed.strip_prefix("includes:") {
+                let r = rest.trim();
+                if r.starts_with('[') && r.ends_with(']') {
+                    for item in r[1..r.len() - 1].split(',') {
+                        let it = item.trim().trim_matches('"').trim_matches('\'');
+                        if !it.is_empty() {
+                            meta.includes.push(it.to_owned());
+                        }
+                    }
+                } else {
+                    in_includes = true;
+                }
+            } else if let Some(rest) = trimmed.strip_prefix("flags:") {
+                let r = rest.trim();
+                if r.starts_with('[') && r.ends_with(']') {
+                    for item in r[1..r.len() - 1].split(',') {
+                        match item.trim() {
+                            "onlyStrict" => meta.only_strict = true,
+                            "noStrict" => meta.no_strict = true,
+                            "raw" => meta.raw = true,
+                            "module" => meta.is_module = true,
+                            "async" => meta.is_async = true,
+                            _ => {}
+                        }
+                    }
+                } else {
+                    in_flags = true;
+                }
+            } else if trimmed.starts_with("negative:") {
+                in_negative = true;
+            }
+            continue;
+        }
+        if in_includes {
+            let it = trimmed
+                .trim_start_matches('-')
+                .trim()
+                .trim_matches('"')
+                .trim_matches('\'');
+            if !it.is_empty() {
+                meta.includes.push(it.to_owned());
+            }
+        } else if in_flags {
+            let f = trimmed.trim_start_matches('-').trim();
+            match f {
+                "onlyStrict" => meta.only_strict = true,
+                "noStrict" => meta.no_strict = true,
+                "raw" => meta.raw = true,
+                "module" => meta.is_module = true,
+                "async" => meta.is_async = true,
+                _ => {}
+            }
+        } else if in_negative {
+            if let Some(p) = trimmed.strip_prefix("phase:") {
+                neg_phase = p.trim().to_owned();
+            } else if let Some(t) = trimmed.strip_prefix("type:") {
+                neg_type = t.trim().to_owned();
+            }
+        }
     }
-    res
+    if !neg_phase.is_empty() || !neg_type.is_empty() {
+        meta.negative = Some((neg_phase, neg_type));
+    }
+    let _ = meta.no_strict;
+    meta
 }
 
 fn run_test262(cache_dir: &Path) -> Option<(usize, usize)> {
     let t262_dir = cache_dir.join("test262/test");
+    let harness_dir = cache_dir.join("test262/harness");
     let mut files = Vec::new();
-    collect_files(&t262_dir, "js", 40, &mut files);
+    collect_files_multi(&t262_dir, &["js"], &mut files);
     if files.is_empty() {
         println!(
             "test262: cache not found at {} (run tools/fetch_conformance_suites.sh)",
@@ -210,65 +856,80 @@ fn run_test262(cache_dir: &Path) -> Option<(usize, usize)> {
         );
         return None;
     }
+
+    let assert_js = fs::read_to_string(harness_dir.join("assert.js")).unwrap_or_default();
+    let sta_js = fs::read_to_string(harness_dir.join("sta.js")).unwrap_or_default();
+    let mut harness_cache: BTreeMap<String, String> = BTreeMap::new();
+    let mut dir_stats: BTreeMap<String, (usize, usize)> = BTreeMap::new();
+
     let mut total = 0usize;
     let mut passed = 0usize;
-    const TEST262_HARNESS: &str = r#"
-        function Test262Error(msg) { this.message = msg || ''; }
-        Test262Error.prototype = new Error();
-        function $ERROR(msg) { throw new Test262Error(msg); }
-        function $DONE(err) { if (err) throw err; }
-        function assert(mustBeTrue, msg) { if (mustBeTrue !== true) throw new Test262Error(msg || 'assert failed'); }
-        assert.sameValue = function(a, b, msg) {
-            if (!Object.is(a, b)) throw new Test262Error(msg || ('Expected ' + String(a) + ' === ' + String(b)));
-        };
-        assert.notSameValue = function(a, b, msg) {
-            if (Object.is(a, b)) throw new Test262Error(msg || 'Expected values not to be sameValue');
-        };
-        assert.throws = function(ctor, fn, msg) {
-            let threw = false;
-            try { fn(); } catch (e) { threw = true; if (ctor && !(e instanceof ctor)) throw new Test262Error(msg || 'Wrong error type'); }
-            if (!threw) throw new Test262Error(msg || 'Expected function to throw');
-        };
-        const $262 = {
-            global: globalThis,
-            createRealm: () => ({ global: globalThis }),
-            evalScript: (code) => (0, eval)(code),
-            agent: { start(){}, broadcast(){}, getReport(){ return ''; }, sleep(){} }
-        };
-    "#;
+
     for file in &files {
-        if let Ok(js) = fs::read_to_string(file) {
-            // Skip negative/module/async/fixture tests in synchronous subset runner.
-            if js.contains("negative:")
-                || js.contains("flags: [module]")
-                || js.contains("flags: [async]")
-                || js.contains("includes: [")
-            {
-                continue;
-            }
-            total += 1;
-            let strict_prefix = if js.contains("onlyStrict") {
-                "'use strict';\n"
-            } else {
-                ""
-            };
-            let wrapped = format!(
-                "<html><body><div id='ok'>1</div><script>{TEST262_HARNESS}\n{strict_prefix}{js}</script></body></html>"
-            );
-            let mock_http: SharedHttpFn = std::sync::Arc::new(|_, _, _, _| None);
-            let (_out, logs) =
-                hydrate_html_with_js("https://test262.local/", &wrapped, 1280, 720, mock_http);
-            if logs.is_empty() {
-                passed += 1;
+        if file
+            .file_name()
+            .and_then(|s| s.to_str())
+            .is_some_and(|n| n.contains("FIXTURE"))
+        {
+            continue;
+        }
+        let Ok(js) = fs::read_to_string(file) else {
+            continue;
+        };
+        let meta = parse_test262_meta(&js);
+        let rel = file.strip_prefix(&t262_dir).unwrap_or(file);
+        let bucket = rel
+            .components()
+            .take(2)
+            .map(|c| c.as_os_str().to_string_lossy().into_owned())
+            .collect::<Vec<_>>()
+            .join("/");
+
+        let mut harness = String::new();
+        if !meta.raw {
+            harness.push_str(&assert_js);
+            harness.push('\n');
+            harness.push_str(&sta_js);
+            harness.push('\n');
+            for inc in &meta.includes {
+                let inc_src = harness_cache.entry(inc.clone()).or_insert_with(|| {
+                    fs::read_to_string(harness_dir.join(inc)).unwrap_or_default()
+                });
+                harness.push_str(inc_src);
+                harness.push('\n');
             }
         }
+
+        let strict_prefix = if meta.only_strict && !meta.is_module && !meta.raw {
+            "'use strict';\n"
+        } else {
+            ""
+        };
+        let body = format!("{strict_prefix}{js}");
+        let neg_ref = meta
+            .negative
+            .as_ref()
+            .map(|(p, t)| (p.as_str(), t.as_str()));
+
+        total += 1;
+        let entry = dir_stats.entry(bucket).or_insert((0, 0));
+        entry.1 += 1;
+        if eval_test262_case(&harness, &body, meta.is_module, meta.is_async, neg_ref).is_ok() {
+            passed += 1;
+            entry.0 += 1;
+        }
     }
+
     let pct = if total > 0 {
         (passed as f64 / total as f64) * 100.0
     } else {
-        100.0
+        0.0
     };
-    println!("test262 subset: {passed}/{total} executed without JS errors ({pct:.2}%)");
+    println!("test262 (full cached suite with real harness): {passed}/{total} ({pct:.2}%)");
+    for (dir, (p, t)) in &dir_stats {
+        let dp = (*p as f64 / (*t).max(1) as f64) * 100.0;
+        println!("  test262/{dir}: {p}/{t} ({dp:.2}%)");
+    }
     Some((passed, total))
 }
 
@@ -308,111 +969,145 @@ fn compute_ssim_luma(a: &[u32], b: &[u32]) -> f64 {
         / ((mu_x * mu_x + mu_y * mu_y + c1) * (var_x + var_y + c2))
 }
 
-fn run_builtin_ssim_gate() -> f64 {
-    let mut min_ssim = 1.0_f64;
-    for i in 0..30 {
-        let html = format!(
-            "<!doctype html><html><body style='margin:0;background:#fff;color:#111'>\
-            <header style='display:flex;padding:12px;background:#0f172a;color:#fff'>\
-            <span>bdjobs / News #{i} — বাংলা সংবাদ</span></header>\
-            <main style='display:grid;grid-template-columns:1fr 1fr;gap:12px;padding:12px'>\
-            <article><h2>চাকরির খবর {i}</h2><p>যুক্তাক্ষর ও ইউনিকোড বাংলা টেক্সট রেন্ডারিং।</p></article>\
-            <aside style='border:1px solid #cbd5e1;padding:8px'><p>Static Layout Card {i}</p></aside>\
-            </main></body></html>"
+fn run_brave_ssim_gate(tools_dir: &Path) -> Option<(f64, f64, usize)> {
+    let corpus_dir = tools_dir.join("ssim_corpus");
+    let golden_dir = tools_dir.join("ssim_goldens");
+    let mut htmls = Vec::new();
+    collect_files_multi(&corpus_dir, &["html"], &mut htmls);
+    if htmls.is_empty() {
+        println!(
+            "SSIM vs Brave: corpus not found at {}",
+            corpus_dir.display()
         );
-        let mut buf_a = vec![0u32; 640 * 360];
-        let mut buf_b = vec![0u32; 640 * 360];
-        let _ = render_html_to_surface(&html, &mut buf_a, 640, 360, 0.0);
-        let _ = render_html_to_surface(&html, &mut buf_b, 640, 360, 0.0);
-        let ssim = compute_ssim_luma(&buf_a, &buf_b);
+        return None;
+    }
+
+    let mut min_ssim = 1.0_f64;
+    let mut sum_ssim = 0.0_f64;
+    let mut count = 0usize;
+    let mut lowest: Vec<(f64, String)> = Vec::new();
+
+    for html_path in &htmls {
+        let Some(stem) = html_path.file_stem().and_then(|s| s.to_str()) else {
+            continue;
+        };
+        let golden_path = golden_dir.join(format!("{stem}.png"));
+        let (Ok(html), Ok(png_bytes)) = (fs::read_to_string(html_path), fs::read(&golden_path))
+        else {
+            continue;
+        };
+        let Some(brave_img) = ImageSurface::decode_auto(&png_bytes) else {
+            continue;
+        };
+        let w = brave_img.width;
+        let h = brave_img.height;
+        let mut aero_buf = vec![0u32; w * h];
+        let _ = render_html_to_surface(&html, &mut aero_buf, w, h, 0.0);
+        let ssim = compute_ssim_luma(&aero_buf, &brave_img.pixels);
         if ssim < min_ssim {
             min_ssim = ssim;
         }
+        sum_ssim += ssim;
+        count += 1;
+        lowest.push((ssim, stem.to_owned()));
     }
-    println!("SSIM 30-page static/news/bdjobs corpus gate (640x360): min_ssim={min_ssim:.4}");
-    min_ssim
+
+    if count == 0 {
+        println!(
+            "SSIM vs Brave: no matching golden PNGs in {}",
+            golden_dir.display()
+        );
+        return None;
+    }
+    lowest.sort_by(|a, b| a.0.total_cmp(&b.0));
+    let mean_ssim = sum_ssim / count as f64;
+    println!(
+        "SSIM vs Brave ({count} saved pages, 800x600): mean={mean_ssim:.4}, min={min_ssim:.4}"
+    );
+    for (s, name) in lowest.iter().take(5) {
+        println!("  lowest SSIM: {name} = {s:.4}");
+    }
+    Some((mean_ssim, min_ssim, count))
 }
 
 fn main() {
     let enforce = std::env::args().any(|a| a == "--enforce-thresholds");
-    let cache_dir = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../tools/.cache");
+    let tools_dir = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../tools");
+    let cache_dir = tools_dir.join(".cache");
     let wpt_dir = cache_dir.join("wpt");
-    println!("=== Aero External Conformance Runner ===");
-    let min_ssim = run_builtin_ssim_gate();
-    let html5_res = run_html5lib(&cache_dir);
-    let wpt_res = run_wpt(&cache_dir);
-    let wpt_css2_res = run_wpt_dir(&wpt_dir, &["css/CSS2"], "WPT CSS2");
-    let wpt_flex_grid_res = run_wpt_dir(
+
+    println!("=== Aero Real External Conformance Runner ===");
+    let ssim_res = run_brave_ssim_gate(&tools_dir);
+    let html5_tok_res = run_html5lib_tokenizer(&cache_dir);
+    let html5_tree_res = run_html5lib_tree_construction(&cache_dir);
+    let wpt_css_res = run_wpt_suite(
+        &wpt_dir,
+        &["css/css-syntax", "css/selectors"],
+        "WPT CSS Syntax/Selectors",
+        150,
+    );
+    let wpt_css2_res = run_wpt_suite(&wpt_dir, &["css/CSS2"], "WPT CSS2", 150);
+    let wpt_flex_grid_res = run_wpt_suite(
         &wpt_dir,
         &["css/css-flexbox", "css/css-grid"],
         "WPT Flexbox/Grid",
+        150,
     );
-    let wpt_dom_ui_res = run_wpt_dir(&wpt_dir, &["dom/nodes", "uievents"], "WPT DOM/UIEvents");
-    let wpt_sec_res = run_wpt_dir(
+    let wpt_dom_ui_res = run_wpt_suite(
+        &wpt_dir,
+        &["dom/nodes", "uievents"],
+        "WPT DOM/UIEvents",
+        120,
+    );
+    let wpt_sec_res = run_wpt_suite(
         &wpt_dir,
         &["fetch/api/cors", "content-security-policy"],
         "WPT Fetch/CORS/CSP",
+        80,
     );
     let t262_res = run_test262(&cache_dir);
 
     if enforce {
         let mut failed = false;
-        if min_ssim < 0.92 {
-            eprintln!("FAIL: SSIM {min_ssim:.4} < 0.92");
-            failed = true;
+        if let Some((mean_ssim, _, _)) = ssim_res {
+            if mean_ssim < 0.92 {
+                eprintln!("FAIL: SSIM vs Brave mean {mean_ssim:.4} < 0.92");
+                failed = true;
+            }
         }
-        if let Some((ok, total)) = html5_res {
+        if let Some((ok, total)) = html5_tok_res {
             let pct = (ok as f64 / total.max(1) as f64) * 100.0;
             if pct < 99.0 {
-                eprintln!("FAIL: html5lib-tests {pct:.2}% < 99.0%");
+                eprintln!("FAIL: html5lib tokenizer {pct:.2}% < 99.0%");
                 failed = true;
             }
         }
-        if let Some((ok, total)) = wpt_res {
+        if let Some((ok, total)) = html5_tree_res {
             let pct = (ok as f64 / total.max(1) as f64) * 100.0;
-            if pct < 85.0 {
-                eprintln!("FAIL: WPT CSS {pct:.2}% < 85.0%");
+            if pct < 99.0 {
+                eprintln!("FAIL: html5lib tree-construction {pct:.2}% < 99.0%");
                 failed = true;
             }
         }
-        if let Some((ok, total)) = wpt_css2_res {
-            let pct = (ok as f64 / total.max(1) as f64) * 100.0;
-            if pct < 85.0 {
-                eprintln!("FAIL: WPT CSS2 {pct:.2}% < 85.0%");
-                failed = true;
-            }
-        }
-        if let Some((ok, total)) = wpt_flex_grid_res {
-            let pct = (ok as f64 / total.max(1) as f64) * 100.0;
-            if pct < 80.0 {
-                eprintln!("FAIL: WPT Flexbox/Grid {pct:.2}% < 80.0%");
-                failed = true;
-            }
-        }
-        if let Some((ok, total)) = wpt_dom_ui_res {
-            let pct = (ok as f64 / total.max(1) as f64) * 100.0;
-            if pct < 75.0 {
-                eprintln!("FAIL: WPT DOM/UIEvents {pct:.2}% < 75.0%");
-                failed = true;
-            }
-        }
-        if let Some((ok, total)) = wpt_sec_res {
-            let pct = (ok as f64 / total.max(1) as f64) * 100.0;
-            if pct < 75.0 {
-                eprintln!("FAIL: WPT Fetch/CORS/CSP {pct:.2}% < 75.0%");
-                failed = true;
-            }
-        }
-        if let Some((ok, total)) = t262_res {
-            let pct = (ok as f64 / total.max(1) as f64) * 100.0;
-            if pct < 90.0 {
-                eprintln!("FAIL: test262 {pct:.2}% < 90.0%");
-                failed = true;
+        for (label, res, req) in [
+            ("WPT CSS", wpt_css_res, 85.0),
+            ("WPT CSS2", wpt_css2_res, 85.0),
+            ("WPT Flexbox/Grid", wpt_flex_grid_res, 80.0),
+            ("WPT DOM/UIEvents", wpt_dom_ui_res, 75.0),
+            ("WPT Fetch/CORS/CSP", wpt_sec_res, 75.0),
+            ("test262", t262_res, 90.0),
+        ] {
+            if let Some((ok, total)) = res {
+                let pct = (ok as f64 / total.max(1) as f64) * 100.0;
+                if pct < req {
+                    eprintln!("FAIL: {label} {pct:.2}% < {req:.1}%");
+                    failed = true;
+                }
             }
         }
         if failed {
             std::process::exit(1);
         }
-        println!("ALL CONFORMANCE THRESHOLDS PASSED.");
+        println!("ALL REAL CONFORMANCE THRESHOLDS PASSED.");
     }
 }

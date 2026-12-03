@@ -96,6 +96,21 @@ pub enum DisplayItem {
     PushClip { rect: Rect },
     /// Pop the top clipping rectangle.
     PopClip,
+    /// Pin subsequent items to the viewport (for `position: fixed`).
+    PushFixed,
+    /// Restore normal scroll offset.
+    PopFixed,
+    /// Apply dynamic `position: sticky` clamping against `[container_min_y, container_max_y]`.
+    PushSticky {
+        natural_y: f32,
+        elem_h: f32,
+        container_min_y: f32,
+        container_max_y: f32,
+        top_inset: Option<f32>,
+        bottom_inset: Option<f32>,
+    },
+    /// Restore parent scroll offset after a sticky subtree.
+    PopSticky,
 }
 
 /// Interactive hit target recorded during display list construction.
@@ -150,9 +165,153 @@ impl DisplayList {
 
     /// Rasterizes all display items into the target 32-bit XRGB pixel surface with viewport culling.
     pub fn paint(&self, surface: &mut [u32], surface_w: usize, surface_h: usize, scroll_y: f32) {
-        let mut clip_stack: Vec<(i32, i32, i32, i32)> = Vec::new();
-        let sh_f = surface_h as f32;
+        self.paint_internal(surface, surface_w, surface_h, surface_h, scroll_y, 0.0, 0);
+    }
+
+    /// Returns `true` when the display list contains `position: fixed` or `position: sticky` layers.
+    pub fn has_fixed_or_sticky_layers(&self) -> bool {
+        self.items
+            .iter()
+            .any(|i| matches!(i, DisplayItem::PushFixed | DisplayItem::PushSticky { .. }))
+    }
+
+    /// Computes the viewport `[y0, y1)` pixel band occupied by fixed/sticky overlay layers.
+    pub fn fixed_sticky_band(&self, viewport_h: usize, scroll_y: f32) -> Option<(usize, usize)> {
+        let mut scroll_stack: Vec<f32> = vec![scroll_y];
+        let mut depth = 0usize;
+        let sh_f = viewport_h as f32;
+        let mut min_y = i32::MAX;
+        let mut max_y = i32::MIN;
         for item in &self.items {
+            let eff_scroll_y = *scroll_stack.last().unwrap_or(&scroll_y);
+            match item {
+                DisplayItem::PushFixed => {
+                    depth += 1;
+                    scroll_stack.push(0.0);
+                }
+                DisplayItem::PopFixed => {
+                    depth = depth.saturating_sub(1);
+                    if scroll_stack.len() > 1 {
+                        scroll_stack.pop();
+                    }
+                }
+                DisplayItem::PushSticky {
+                    natural_y,
+                    elem_h,
+                    container_min_y,
+                    container_max_y,
+                    top_inset,
+                    bottom_inset,
+                } => {
+                    depth += 1;
+                    let parent_scroll = *scroll_stack.last().unwrap_or(&scroll_y);
+                    let sticky_doc_y = if let Some(top) = top_inset {
+                        let min_clamp = *natural_y;
+                        let max_clamp = (*container_max_y - *elem_h).max(min_clamp);
+                        (parent_scroll + *top).clamp(min_clamp, max_clamp)
+                    } else if let Some(bot) = bottom_inset {
+                        let min_clamp = *container_min_y;
+                        let max_clamp = *natural_y;
+                        (parent_scroll + sh_f - *bot - *elem_h).clamp(min_clamp, max_clamp)
+                    } else {
+                        *natural_y
+                    };
+                    scroll_stack.push(parent_scroll - (sticky_doc_y - *natural_y));
+                }
+                DisplayItem::PopSticky => {
+                    depth = depth.saturating_sub(1);
+                    if scroll_stack.len() > 1 {
+                        scroll_stack.pop();
+                    }
+                }
+                DisplayItem::SolidColor { rect, .. }
+                | DisplayItem::RoundedRect { rect, .. }
+                | DisplayItem::Border { rect, .. }
+                | DisplayItem::LinearGradient { rect, .. }
+                | DisplayItem::GradientRect { rect, .. }
+                | DisplayItem::ApplyFilter { rect, .. }
+                | DisplayItem::Image { rect, .. } => {
+                    if depth > 0 {
+                        let y0 = round_i32(rect.y - eff_scroll_y);
+                        let y1 = round_i32(rect.y - eff_scroll_y + rect.height);
+                        min_y = min_y.min(y0);
+                        max_y = max_y.max(y1);
+                    }
+                }
+                DisplayItem::BoxShadow {
+                    rect,
+                    dy,
+                    blur,
+                    spread,
+                    ..
+                } => {
+                    if depth > 0 {
+                        let pad = round_i32(*blur + *spread + dy.abs()) + 1;
+                        let y0 = round_i32(rect.y - eff_scroll_y) - pad;
+                        let y1 = round_i32(rect.y - eff_scroll_y + rect.height) + pad;
+                        min_y = min_y.min(y0);
+                        max_y = max_y.max(y1);
+                    }
+                }
+                DisplayItem::TextRun { y, font_size, .. } => {
+                    if depth > 0 {
+                        let y0 = round_i32(*y - eff_scroll_y);
+                        let y1 = y0 + round_i32((*font_size * 1.5).max(20.0));
+                        min_y = min_y.min(y0);
+                        max_y = max_y.max(y1);
+                    }
+                }
+                DisplayItem::PushClip { .. } | DisplayItem::PopClip => {}
+            }
+        }
+        let y0 = min_y.clamp(0, viewport_h as i32) as usize;
+        let y1 = max_y.clamp(0, viewport_h as i32) as usize;
+        (y1 > y0).then_some((y0, y1))
+    }
+
+    /// Rasterizes either non-fixed document flow items (`fixed_only == false`) or fixed/sticky items (`fixed_only == true`)
+    /// into a sub-band shifted vertically by `y_shift`.
+    #[allow(clippy::too_many_arguments)]
+    pub fn paint_layer_band(
+        &self,
+        surface: &mut [u32],
+        surface_w: usize,
+        surface_h: usize,
+        viewport_h: usize,
+        scroll_y: f32,
+        y_shift: f32,
+        fixed_only: bool,
+    ) {
+        self.paint_internal(
+            surface,
+            surface_w,
+            surface_h,
+            viewport_h,
+            scroll_y,
+            y_shift,
+            if fixed_only { 2 } else { 1 },
+        );
+    }
+
+    // layer_mode: 0 = all, 1 = flow only, 2 = fixed/sticky only
+    #[allow(clippy::too_many_arguments)]
+    fn paint_internal(
+        &self,
+        surface: &mut [u32],
+        surface_w: usize,
+        surface_h: usize,
+        viewport_h: usize,
+        scroll_y: f32,
+        y_shift: f32,
+        layer_mode: u8,
+    ) {
+        let mut clip_stack: Vec<(i32, i32, i32, i32)> = Vec::new();
+        let mut scroll_stack: Vec<f32> = vec![scroll_y];
+        let mut fixed_depth = 0usize;
+        let sh_f = surface_h as f32;
+        let vp_h_f = viewport_h as f32;
+        for item in &self.items {
+            let eff_scroll_y = *scroll_stack.last().unwrap_or(&scroll_y) + y_shift;
             // Fast viewport culling for off-screen primitives
             let visible = match item {
                 DisplayItem::SolidColor { rect, .. }
@@ -163,25 +322,76 @@ impl DisplayList {
                 | DisplayItem::GradientRect { rect, .. }
                 | DisplayItem::ApplyFilter { rect, .. }
                 | DisplayItem::Image { rect, .. } => {
-                    let sy = rect.y - scroll_y;
+                    let sy = rect.y - eff_scroll_y;
                     sy + rect.height >= 0.0 && sy <= sh_f
                 }
                 DisplayItem::TextRun { y, font_size, .. } => {
-                    let sy = *y - scroll_y;
+                    let sy = *y - eff_scroll_y;
                     sy + (*font_size * 1.5).max(20.0) >= 0.0 && sy <= sh_f
                 }
-                DisplayItem::PushClip { .. } | DisplayItem::PopClip => true,
+                DisplayItem::PushClip { .. }
+                | DisplayItem::PopClip
+                | DisplayItem::PushFixed
+                | DisplayItem::PopFixed
+                | DisplayItem::PushSticky { .. }
+                | DisplayItem::PopSticky => true,
             };
             if !visible {
                 continue;
             }
             let active_clip = clip_stack.last().copied();
+            let skip_for_layer = match layer_mode {
+                1 => fixed_depth > 0,
+                2 => fixed_depth == 0,
+                _ => false,
+            };
             match item {
+                DisplayItem::PushFixed => {
+                    fixed_depth += 1;
+                    scroll_stack.push(0.0);
+                }
+                DisplayItem::PopFixed => {
+                    fixed_depth = fixed_depth.saturating_sub(1);
+                    if scroll_stack.len() > 1 {
+                        scroll_stack.pop();
+                    }
+                }
+                DisplayItem::PushSticky {
+                    natural_y,
+                    elem_h,
+                    container_min_y,
+                    container_max_y,
+                    top_inset,
+                    bottom_inset,
+                } => {
+                    fixed_depth += 1;
+                    let parent_scroll = *scroll_stack.last().unwrap_or(&scroll_y);
+                    let sticky_doc_y = if let Some(top) = top_inset {
+                        let min_clamp = *natural_y;
+                        let max_clamp = (*container_max_y - *elem_h).max(min_clamp);
+                        (parent_scroll + *top).clamp(min_clamp, max_clamp)
+                    } else if let Some(bot) = bottom_inset {
+                        let min_clamp = *container_min_y;
+                        let max_clamp = *natural_y;
+                        (parent_scroll + vp_h_f - *bot - *elem_h).clamp(min_clamp, max_clamp)
+                    } else {
+                        *natural_y
+                    };
+                    let delta = sticky_doc_y - *natural_y;
+                    scroll_stack.push(parent_scroll - delta);
+                }
+                DisplayItem::PopSticky => {
+                    fixed_depth = fixed_depth.saturating_sub(1);
+                    if scroll_stack.len() > 1 {
+                        scroll_stack.pop();
+                    }
+                }
                 DisplayItem::PushClip { rect } => {
                     let cx0 = round_i32(rect.x).max(0);
-                    let cy0 = round_i32(rect.y - scroll_y).max(0);
+                    let cy0 = round_i32(rect.y - eff_scroll_y).max(0);
                     let cx1 = round_i32(rect.x + rect.width).min(surface_w as i32);
-                    let cy1 = round_i32((rect.y - scroll_y) + rect.height).min(surface_h as i32);
+                    let cy1 =
+                        round_i32((rect.y - eff_scroll_y) + rect.height).min(surface_h as i32);
                     let next = if let Some((px0, py0, px1, py1)) = active_clip {
                         (cx0.max(px0), cy0.max(py0), cx1.min(px1), cy1.min(py1))
                     } else {
@@ -192,9 +402,10 @@ impl DisplayList {
                 DisplayItem::PopClip => {
                     clip_stack.pop();
                 }
+                _ if skip_for_layer => {}
                 DisplayItem::Image { rect, surface: img } => {
                     let rx = round_i32(rect.x);
-                    let ry = round_i32(rect.y - scroll_y);
+                    let ry = round_i32(rect.y - eff_scroll_y);
                     let rw = round_i32(rect.width).max(0);
                     let rh = round_i32(rect.height).max(0);
                     if let Some((cx0, cy0, cx1, cy1)) = active_clip {
@@ -207,7 +418,7 @@ impl DisplayList {
                 }
                 DisplayItem::GradientRect { rect, kind } => {
                     let rx = round_i32(rect.x).max(0) as usize;
-                    let ry = round_i32(rect.y - scroll_y).max(0) as usize;
+                    let ry = round_i32(rect.y - eff_scroll_y).max(0) as usize;
                     let rw = round_i32(rect.width).max(0) as usize;
                     let rh = round_i32(rect.height).max(0) as usize;
                     let x1 = (rx + rw).min(surface_w);
@@ -233,7 +444,7 @@ impl DisplayList {
                 }
                 DisplayItem::ApplyFilter { rect, ops } => {
                     let rx = round_i32(rect.x).max(0) as usize;
-                    let ry = round_i32(rect.y - scroll_y).max(0) as usize;
+                    let ry = round_i32(rect.y - eff_scroll_y).max(0) as usize;
                     let rw = round_i32(rect.width).max(0) as usize;
                     let rh = round_i32(rect.height).max(0) as usize;
                     let x1 = (rx + rw).min(surface_w);
@@ -269,7 +480,7 @@ impl DisplayList {
                         surface_w,
                         surface_h,
                         rect.x,
-                        rect.y - scroll_y,
+                        rect.y - eff_scroll_y,
                         rect.width,
                         rect.height,
                         *dx,
@@ -282,7 +493,7 @@ impl DisplayList {
                 }
                 DisplayItem::SolidColor { rect, color } => {
                     let rx = round_i32(rect.x);
-                    let ry = round_i32(rect.y - scroll_y);
+                    let ry = round_i32(rect.y - eff_scroll_y);
                     let rw = round_i32(rect.width).max(0);
                     let rh = round_i32(rect.height).max(0);
                     let (rx, ry, rw, rh) = apply_clip(rx, ry, rw, rh, active_clip);
@@ -297,7 +508,7 @@ impl DisplayList {
                     bl,
                 } => {
                     let rx = round_i32(rect.x);
-                    let ry = round_i32(rect.y - scroll_y);
+                    let ry = round_i32(rect.y - eff_scroll_y);
                     let rw = round_i32(rect.width).max(0);
                     let rh = round_i32(rect.height).max(0);
 
@@ -330,7 +541,7 @@ impl DisplayList {
                     bl,
                 } => {
                     let rx = round_i32(rect.x);
-                    let ry = round_i32(rect.y - scroll_y);
+                    let ry = round_i32(rect.y - eff_scroll_y);
                     let rw = round_i32(rect.width).max(0);
                     let rh = round_i32(rect.height).max(0);
 
@@ -395,7 +606,7 @@ impl DisplayList {
                     bold,
                 } => {
                     let px = round_i32(*x);
-                    let py = round_i32(*y - scroll_y);
+                    let py = round_i32(*y - eff_scroll_y);
 
                     render_text_clipped(
                         surface,
@@ -416,7 +627,7 @@ impl DisplayList {
                     bottom_color,
                 } => {
                     let rx = round_i32(rect.x);
-                    let ry = round_i32(rect.y - scroll_y);
+                    let ry = round_i32(rect.y - eff_scroll_y);
                     let rw = round_i32(rect.width).max(0);
                     let rh = round_i32(rect.height).max(0);
                     let (ax, ay, aw, ah) = apply_clip(rx, ry, rw, rh, active_clip);
@@ -440,7 +651,13 @@ impl DisplayList {
 /// Generates a display list from the computed layout box tree.
 pub fn build_display_list(layout_root: &LayoutBox) -> DisplayList {
     let mut list = DisplayList::new();
-    render_layout_box(&mut list, layout_root, None);
+    let root_box = layout_root.dimensions.border_box();
+    render_layout_box(
+        &mut list,
+        layout_root,
+        None,
+        (root_box.y, root_box.y + root_box.height),
+    );
     list
 }
 
@@ -450,54 +667,90 @@ pub fn build_display_list_with_images(
     image_resolver: ImageResolver<'_>,
 ) -> DisplayList {
     let mut list = DisplayList::new();
-    render_layout_box(&mut list, layout_root, Some(image_resolver));
+    let root_box = layout_root.dimensions.border_box();
+    render_layout_box(
+        &mut list,
+        layout_root,
+        Some(image_resolver),
+        (root_box.y, root_box.y + root_box.height),
+    );
     list
+}
+
+fn parse_clip_box(styled: &crate::style::StyledNode<'_>, bbox: Rect) -> Option<Rect> {
+    if let Some(Value::Keyword(cp)) = styled.value("clip-path") {
+        let cpl = cp.trim().to_ascii_lowercase();
+        if let Some(inner) = cpl.strip_prefix("inset(").and_then(|s| s.strip_suffix(')')) {
+            let parts: Vec<f32> = inner
+                .split_whitespace()
+                .take(4)
+                .filter_map(|p| {
+                    let p = p.trim();
+                    if let Some(pct) = p.strip_suffix('%') {
+                        pct.parse::<f32>().ok().map(|v| v / 100.0)
+                    } else {
+                        None
+                    }
+                })
+                .collect();
+            if !parts.is_empty() {
+                let top = parts[0] * bbox.height;
+                let right = parts.get(1).copied().unwrap_or(parts[0]) * bbox.width;
+                let bottom = parts.get(2).copied().unwrap_or(parts[0]) * bbox.height;
+                let left = parts
+                    .get(3)
+                    .copied()
+                    .unwrap_or_else(|| parts.get(1).copied().unwrap_or(parts[0]))
+                    * bbox.width;
+                return Some(Rect::new(
+                    bbox.x + left,
+                    bbox.y + top,
+                    (bbox.width - left - right).max(0.0),
+                    (bbox.height - top - bottom).max(0.0),
+                ));
+            }
+        }
+    }
+    if let Some(Value::Keyword(cl)) = styled.value("clip") {
+        let lower = cl.trim().to_ascii_lowercase();
+        if let Some(inner) = lower
+            .strip_prefix("rect(")
+            .and_then(|s| s.strip_suffix(')'))
+        {
+            let nums: Vec<f32> = inner
+                .split(|c: char| c == ',' || c.is_whitespace())
+                .filter(|s| !s.is_empty())
+                .filter_map(|s| s.trim_end_matches("px").parse::<f32>().ok())
+                .collect();
+            if nums.len() == 4 {
+                return Some(Rect::new(
+                    bbox.x + nums[3],
+                    bbox.y + nums[0],
+                    (nums[1] - nums[3]).max(0.0),
+                    (nums[2] - nums[0]).max(0.0),
+                ));
+            }
+        }
+    }
+    None
 }
 
 fn render_layout_box(
     list: &mut DisplayList,
     layout_box: &LayoutBox,
     image_resolver: Option<ImageResolver<'_>>,
+    container_y_bounds: (f32, f32),
 ) {
     let styled = layout_box.get_styled_node();
-    if styled.is_some_and(|s| {
-        if s.visibility_hidden() {
-            return true;
-        }
-        if let Some(Value::Keyword(cp)) = s.value("clip-path") {
-            let cpl = cp.to_ascii_lowercase();
-            if cpl.contains("inset(50%") || cpl.contains("rect(0") {
-                return true;
-            }
-        }
-        if let Some(Value::Keyword(cl)) = s.value("clip") {
-            if cl.replace(' ', "").to_ascii_lowercase().contains("rect(0") {
-                return true;
-            }
-        }
-        if matches!(
-            s.position(),
-            crate::style::Position::Absolute | crate::style::Position::Fixed
-        ) && matches!(s.overflow(), crate::style::Overflow::Hidden)
-            && s.value("width").is_some_and(|v| v.to_px() <= 1.5)
-            && s.value("height").is_some_and(|v| v.to_px() <= 1.5)
-        {
-            return true;
-        }
-        if s.opacity() <= 0.0 {
-            let is_inline_ssr_reveal = !matches!(
-                s.position(),
-                crate::style::Position::Absolute | crate::style::Position::Fixed
-            ) && s
-                .node
-                .element_data()
-                .and_then(|e| e.get_attr("style"))
-                .is_some_and(|st| st.contains("opacity"));
-            return !is_inline_ssr_reveal;
-        }
-        false
-    }) {
+    let bbox = layout_box.dimensions.border_box();
+    let css_clip = styled.and_then(|s| parse_clip_box(s, bbox));
+    if styled.is_some_and(|s| s.visibility_hidden() || s.opacity() <= 0.0) {
         return;
+    }
+    if let Some(cr) = css_clip {
+        if cr.width <= 0.0 || cr.height <= 0.0 {
+            return;
+        }
     }
 
     // Record interactive hit region for links, inputs, textareas, and buttons
@@ -548,6 +801,30 @@ fn render_layout_box(
         }
     }
 
+    let pos_mode = styled
+        .map(|s| s.position())
+        .unwrap_or(crate::style::Position::Static);
+    let is_fixed = pos_mode == crate::style::Position::Fixed;
+    let is_sticky = pos_mode == crate::style::Position::Sticky;
+    if is_fixed {
+        list.push(DisplayItem::PushFixed);
+    } else if is_sticky {
+        let top_inset = styled.and_then(|s| s.value("top")).map(|v| v.to_px());
+        let bottom_inset = styled.and_then(|s| s.value("bottom")).map(|v| v.to_px());
+        list.push(DisplayItem::PushSticky {
+            natural_y: bbox.y,
+            elem_h: bbox.height,
+            container_min_y: container_y_bounds.0,
+            container_max_y: container_y_bounds.1,
+            top_inset,
+            bottom_inset,
+        });
+    }
+
+    if let Some(cr) = css_clip {
+        list.push(DisplayItem::PushClip { rect: cr });
+    }
+
     let clips = styled.is_some_and(|s| {
         matches!(
             s.overflow(),
@@ -568,6 +845,7 @@ fn render_layout_box(
 
     render_content(list, layout_box, image_resolver);
 
+    let child_bounds = (bbox.y, bbox.y + bbox.height);
     // Sort children by CSS z-index for proper stacking order
     if layout_box.children.len() > 1 {
         let mut indices: Vec<usize> = (0..layout_box.children.len()).collect();
@@ -578,11 +856,16 @@ fn render_layout_box(
                 .unwrap_or(0)
         });
         for idx in indices {
-            render_layout_box(list, &layout_box.children[idx], image_resolver);
+            render_layout_box(
+                list,
+                &layout_box.children[idx],
+                image_resolver,
+                child_bounds,
+            );
         }
     } else {
         for child in &layout_box.children {
-            render_layout_box(list, child, image_resolver);
+            render_layout_box(list, child, image_resolver, child_bounds);
         }
     }
 
@@ -627,6 +910,15 @@ fn render_layout_box(
                 });
             }
         }
+    }
+
+    if css_clip.is_some() {
+        list.push(DisplayItem::PopClip);
+    }
+    if is_fixed {
+        list.push(DisplayItem::PopFixed);
+    } else if is_sticky {
+        list.push(DisplayItem::PopSticky);
     }
 }
 
@@ -1020,8 +1312,24 @@ fn render_content(
                 }
                 _ => raw_text.as_str(),
             };
-            let is_center = styled.lookup("text-align", "left")
-                == crate::css::Value::Keyword("center".to_owned());
+            let is_rtl = matches!(
+                styled.lookup("direction", "ltr"),
+                Value::Keyword(ref k) if k.eq_ignore_ascii_case("rtl")
+            );
+            let align_kw = match styled.value("text-align") {
+                Some(Value::Keyword(k)) => k.to_ascii_lowercase(),
+                _ => {
+                    if is_rtl {
+                        "right".to_owned()
+                    } else {
+                        "left".to_owned()
+                    }
+                }
+            };
+            let is_center = align_kw == "center";
+            let is_right = align_kw == "right"
+                || (align_kw == "end" && !is_rtl)
+                || (align_kw == "start" && is_rtl);
             let nowrap = matches!(styled.value("white-space"), Some(Value::Keyword(k)) if k.eq_ignore_ascii_case("nowrap"));
             let ellipsis = matches!(styled.value("text-overflow"), Some(Value::Keyword(k)) if k.eq_ignore_ascii_case("ellipsis"));
             let mut active_clip_right: Option<f32> = None;
@@ -1068,6 +1376,9 @@ fn render_content(
                 let text_x = if is_center {
                     layout_box.dimensions.content.x
                         + (layout_box.dimensions.content.width - line_w).max(0.0) / 2.0
+                } else if is_right {
+                    layout_box.dimensions.content.x
+                        + (layout_box.dimensions.content.width - line_w).max(0.0)
                 } else {
                     layout_box.dimensions.content.x
                 };
@@ -1127,17 +1438,81 @@ fn render_content(
             }
         } else if let Some(tag) = styled.node.tag_name() {
             if tag == "hr" {
-                list.push(DisplayItem::SolidColor {
-                    rect: Rect::new(
-                        layout_box.dimensions.content.x,
-                        layout_box.dimensions.content.y,
-                        layout_box.dimensions.content.width,
-                        1.0,
-                    ),
-                    color: Color::BORDER_COLOR,
-                });
+                let b = layout_box.dimensions.border;
+                if b.top == 0.0 && b.bottom == 0.0 {
+                    list.push(DisplayItem::SolidColor {
+                        rect: Rect::new(
+                            layout_box.dimensions.content.x,
+                            layout_box.dimensions.content.y,
+                            layout_box.dimensions.content.width,
+                            1.0,
+                        ),
+                        color: Color::BORDER_COLOR,
+                    });
+                }
+            } else if tag == "li" {
+                let hide_marker = styled
+                    .value("list-style-type")
+                    .or_else(|| styled.value("list-style"))
+                    .is_some_and(
+                        |v| matches!(v, Value::Keyword(k) if k.eq_ignore_ascii_case("none")),
+                    );
+                if !hide_marker {
+                    let parent_node = styled
+                        .node
+                        .parent
+                        .and_then(|pid| styled.arena.nodes.get(pid.0 as usize));
+                    let is_ordered = parent_node
+                        .and_then(|p| p.tag_name())
+                        .is_some_and(|t| t == "ol");
+                    if is_ordered {
+                        let ordinal = parent_node
+                            .map(|p| {
+                                p.children
+                                    .iter()
+                                    .take_while(|&&cid| cid != styled.id)
+                                    .filter(|&&cid| {
+                                        styled
+                                            .arena
+                                            .nodes
+                                            .get(cid.0 as usize)
+                                            .and_then(|n| n.tag_name())
+                                            .is_some_and(|t| t == "li")
+                                    })
+                                    .count()
+                                    + 1
+                            })
+                            .unwrap_or(1);
+                        let marker = format!("{ordinal}.");
+                        let (mw, _) = crate::font::measure_text_styled(&marker, font_size, bold);
+                        list.push(DisplayItem::TextRun {
+                            text: marker,
+                            x: layout_box.dimensions.content.x - mw - 8.0,
+                            y: layout_box.dimensions.content.y,
+                            color,
+                            font_size,
+                            bold,
+                        });
+                    } else {
+                        let r = (font_size * 0.16).clamp(2.0, 4.0);
+                        let d = r * 2.0;
+                        list.push(DisplayItem::RoundedRect {
+                            rect: Rect::new(
+                                layout_box.dimensions.content.x - 16.0 - r,
+                                layout_box.dimensions.content.y + font_size * 0.48,
+                                d,
+                                d,
+                            ),
+                            color,
+                            tl: r,
+                            tr: r,
+                            br: r,
+                            bl: r,
+                        });
+                    }
+                }
             } else if tag == "button" && layout_box.children.is_empty() {
-                let btn_text = styled.node.text_content();
+                let btn_text = styled.arena.text_content(styled.id);
                 if !btn_text.trim().is_empty() {
                     list.push(DisplayItem::TextRun {
                         text: btn_text.trim().to_owned(),
@@ -1316,12 +1691,12 @@ fn render_content(
                 }
             } else if tag == "select" {
                 let mut selected_label = String::new();
-                for child in &styled.node.children {
-                    if let Some(opt) = child.element_data() {
+                for &cid in &styled.node.children {
+                    if let Some(opt) = styled.arena.element_data(cid) {
                         if opt.tag_name == "option"
                             && (opt.has_attr("selected") || selected_label.is_empty())
                         {
-                            selected_label = child.text_content().trim().to_owned();
+                            selected_label = styled.arena.text_content(cid).trim().to_owned();
                             if opt.has_attr("selected") {
                                 break;
                             }
@@ -1352,7 +1727,8 @@ fn render_content(
                 let w = (layout_box.dimensions.content.width as usize).max(12);
                 let h = (layout_box.dimensions.content.height as usize).max(12);
                 let svg_surf = crate::media::ImageSurface::render_svg_node_with_color(
-                    styled.node,
+                    styled.arena,
+                    styled.id,
                     w,
                     h,
                     color,

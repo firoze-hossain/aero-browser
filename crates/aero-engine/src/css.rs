@@ -10,7 +10,7 @@ extern crate alloc;
 #[cfg(not(feature = "std"))]
 use alloc::{borrow::ToOwned, boxed::Box, format, string::String, vec, vec::Vec};
 
-use crate::dom::{ElementData, Node};
+use crate::dom::{DomTreeView, ElementData};
 
 /// 32-bit ARGB / XRGB color representation with alpha channel.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -328,9 +328,10 @@ pub enum Value {
 }
 
 impl Value {
-    /// Resolves length to pixels using default 16px font & 1280x720 viewport fallback.
+    /// Resolves non-viewport-relative length to pixels using 16px default font context.
+    /// Viewport-relative units (`vw`, `vh`, `vmin`, `vmax`) and `%` require [`Self::to_px_with_context`].
     pub fn to_px(&self) -> f32 {
-        self.to_px_with_context(16.0, 1280.0, 720.0, 0.0)
+        self.to_px_with_context(16.0, 0.0, 0.0, 0.0)
     }
 
     /// Resolves length to pixels with explicit em/viewport/percent-basis context.
@@ -401,32 +402,52 @@ pub enum AttributeSelector {
 }
 
 impl AttributeSelector {
-    pub fn matches(&self, elem: &ElementData) -> bool {
+    pub fn matches_attr_val(&self, attr_val: Option<&str>) -> bool {
         match self {
-            AttributeSelector::Presence(k) => elem.has_attr(k),
-            AttributeSelector::Equals(k, v) => elem.get_attr(k) == Some(v.as_str()),
-            AttributeSelector::Includes(k, v) => elem
-                .get_attr(k)
-                .is_some_and(|val| val.split_whitespace().any(|w| w == v)),
-            AttributeSelector::DashMatch(k, v) => elem.get_attr(k).is_some_and(|val| {
+            AttributeSelector::Presence(_) => attr_val.is_some(),
+            AttributeSelector::Equals(_, v) => attr_val == Some(v.as_str()),
+            AttributeSelector::Includes(_, v) => {
+                attr_val.is_some_and(|val| val.split_whitespace().any(|w| w == v))
+            }
+            AttributeSelector::DashMatch(_, v) => attr_val.is_some_and(|val| {
                 val == v || (val.starts_with(v.as_str()) && val[v.len()..].starts_with('-'))
             }),
-            AttributeSelector::Prefix(k, v) => {
-                !v.is_empty()
-                    && elem
-                        .get_attr(k)
-                        .is_some_and(|val| val.starts_with(v.as_str()))
+            AttributeSelector::Prefix(_, v) => {
+                !v.is_empty() && attr_val.is_some_and(|val| val.starts_with(v.as_str()))
             }
-            AttributeSelector::Suffix(k, v) => {
-                !v.is_empty()
-                    && elem
-                        .get_attr(k)
-                        .is_some_and(|val| val.ends_with(v.as_str()))
+            AttributeSelector::Suffix(_, v) => {
+                !v.is_empty() && attr_val.is_some_and(|val| val.ends_with(v.as_str()))
             }
-            AttributeSelector::Substring(k, v) => {
-                !v.is_empty() && elem.get_attr(k).is_some_and(|val| val.contains(v.as_str()))
+            AttributeSelector::Substring(_, v) => {
+                !v.is_empty() && attr_val.is_some_and(|val| val.contains(v.as_str()))
             }
         }
+    }
+
+    pub fn matches(&self, elem: &ElementData) -> bool {
+        let key = match self {
+            AttributeSelector::Presence(k)
+            | AttributeSelector::Equals(k, _)
+            | AttributeSelector::Includes(k, _)
+            | AttributeSelector::DashMatch(k, _)
+            | AttributeSelector::Prefix(k, _)
+            | AttributeSelector::Suffix(k, _)
+            | AttributeSelector::Substring(k, _) => k.as_str(),
+        };
+        self.matches_attr_val(elem.get_attr(key))
+    }
+
+    pub fn matches_in_dom<D: DomTreeView>(&self, dom: &D, node_id: usize) -> bool {
+        let key = match self {
+            AttributeSelector::Presence(k)
+            | AttributeSelector::Equals(k, _)
+            | AttributeSelector::Includes(k, _)
+            | AttributeSelector::DashMatch(k, _)
+            | AttributeSelector::Prefix(k, _)
+            | AttributeSelector::Suffix(k, _)
+            | AttributeSelector::Substring(k, _) => k.as_str(),
+        };
+        self.matches_attr_val(dom.view_attr(node_id, key))
     }
 }
 
@@ -444,6 +465,7 @@ pub enum PseudoClass {
     NthChild(i32, i32), // a*n + b (1-based)
     NthLastChild(i32, i32),
     NthOfType(i32, i32),
+    NthLastOfType(i32, i32),
     Not(Box<SimpleSelector>),
     NotList(Vec<ComplexSelector>),
     Is(Vec<ComplexSelector>),
@@ -537,60 +559,68 @@ impl SimpleSelector {
         true
     }
 
-    pub fn matches_node(
-        &self,
-        node: &Node,
-        siblings: &[Node],
-        elem_idx: usize,
-        is_root_elem: bool,
-    ) -> bool {
-        self.matches_node_with_ancestors(node, &[], siblings, elem_idx, is_root_elem)
-    }
-
-    pub fn matches_node_with_ancestors(
-        &self,
-        node: &Node,
-        ancestors: &[&Node],
-        siblings: &[Node],
-        elem_idx: usize,
-        is_root_elem: bool,
-    ) -> bool {
-        let elem = match node.element_data() {
-            Some(e) => e,
-            None => return false,
-        };
-        if !self.matches(elem) {
+    pub fn matches_in_dom<D: DomTreeView>(&self, dom: &D, node_id: usize) -> bool {
+        if self.pseudo_element.is_some() {
             return false;
+        }
+        let Some(tag_name) = dom.view_tag_name(node_id) else {
+            return false;
+        };
+        if let Some(ref tag) = self.tag_name {
+            if tag != "*" && tag_name != tag.as_str() {
+                return false;
+            }
+        }
+        if let Some(ref id) = self.id {
+            if dom.view_attr(node_id, "id") != Some(id.as_str()) {
+                return false;
+            }
+        }
+        if !self.classes.is_empty() {
+            let cls_attr = dom.view_attr(node_id, "class").unwrap_or("");
+            for class in &self.classes {
+                if !cls_attr.split_whitespace().any(|c| c == class.as_str()) {
+                    return false;
+                }
+            }
+        }
+        for attr in &self.attributes {
+            if !attr.matches_in_dom(dom, node_id) {
+                return false;
+            }
         }
         if self.pseudo_classes.is_empty() {
             return true;
         }
 
-        // Compute 1-based element index among element siblings only when needed
-        let elem_siblings: Vec<usize> = siblings
-            .iter()
-            .enumerate()
-            .filter(|(_, s)| s.is_element())
-            .map(|(i, _)| i)
-            .collect();
-        let pos_1_based = elem_siblings
-            .iter()
-            .position(|&i| i == elem_idx)
-            .map(|p| p + 1)
-            .unwrap_or(1);
-        let total_elem_siblings = elem_siblings.len().max(1);
+        let parent_id = dom.view_parent_id(node_id);
+        let is_root_elem = parent_id.is_none_or(|pid| !dom.view_is_element(pid));
 
-        let same_type_siblings: Vec<usize> = elem_siblings
-            .iter()
-            .copied()
-            .filter(|&i| siblings[i].tag_name() == Some(elem.tag_name.as_str()))
-            .collect();
-        let type_pos_1_based = same_type_siblings
-            .iter()
-            .position(|&i| i == elem_idx)
-            .map(|p| p + 1)
-            .unwrap_or(1);
-        let total_type_siblings = same_type_siblings.len().max(1);
+        let mut pos_1_based = 1usize;
+        let mut total_elem_siblings = 1usize;
+        let mut type_pos_1_based = 1usize;
+        let mut total_type_siblings = 1usize;
+        if let Some(pid) = parent_id {
+            let mut count_e = 0usize;
+            let mut count_t = 0usize;
+            let n_kids = dom.view_children_count(pid);
+            for i in 0..n_kids {
+                if let Some(sid) = dom.view_child_at(pid, i) {
+                    if let Some(sib_tag) = dom.view_tag_name(sid) {
+                        count_e += 1;
+                        if sib_tag == tag_name {
+                            count_t += 1;
+                        }
+                        if sid == node_id {
+                            pos_1_based = count_e;
+                            type_pos_1_based = count_t.max(1);
+                        }
+                    }
+                }
+            }
+            total_elem_siblings = count_e.max(1);
+            total_type_siblings = count_t.max(1);
+        }
 
         let eval_nth = |a: i32, b: i32, n_val: i32| -> bool {
             if a == 0 {
@@ -603,44 +633,41 @@ impl SimpleSelector {
 
         for pc in &self.pseudo_classes {
             let ok = match pc {
-                PseudoClass::Root => elem.tag_name == "html" || is_root_elem,
+                PseudoClass::Root => tag_name == "html" || is_root_elem,
                 PseudoClass::FirstChild => pos_1_based == 1,
                 PseudoClass::LastChild => pos_1_based == total_elem_siblings,
                 PseudoClass::OnlyChild => total_elem_siblings == 1,
                 PseudoClass::FirstOfType => type_pos_1_based == 1,
                 PseudoClass::LastOfType => type_pos_1_based == total_type_siblings,
                 PseudoClass::OnlyOfType => total_type_siblings == 1,
-                PseudoClass::Empty => node.children.is_empty(),
+                PseudoClass::Empty => dom.view_children_count(node_id) == 0,
                 PseudoClass::NthChild(a, b) => eval_nth(*a, *b, pos_1_based as i32),
                 PseudoClass::NthLastChild(a, b) => {
                     eval_nth(*a, *b, (total_elem_siblings + 1 - pos_1_based) as i32)
                 }
                 PseudoClass::NthOfType(a, b) => eval_nth(*a, *b, type_pos_1_based as i32),
-                PseudoClass::Not(inner) => !inner.matches_node_with_ancestors(
-                    node,
-                    ancestors,
-                    siblings,
-                    elem_idx,
-                    is_root_elem,
-                ),
-                PseudoClass::NotList(list) => !list
-                    .iter()
-                    .any(|cs| cs.matches_in_tree(node, ancestors, siblings, elem_idx)),
-                PseudoClass::Is(list) | PseudoClass::Where(list) => list
-                    .iter()
-                    .any(|cs| cs.matches_in_tree(node, ancestors, siblings, elem_idx)),
-                PseudoClass::Has(list) => matches_has_list(node, list),
+                PseudoClass::NthLastOfType(a, b) => {
+                    eval_nth(*a, *b, (total_type_siblings + 1 - type_pos_1_based) as i32)
+                }
+                PseudoClass::Not(inner) => !inner.matches_in_dom(dom, node_id),
+                PseudoClass::NotList(list) => {
+                    !list.iter().any(|cs| cs.matches_in_dom(dom, node_id))
+                }
+                PseudoClass::Is(list) | PseudoClass::Where(list) => {
+                    list.iter().any(|cs| cs.matches_in_dom(dom, node_id))
+                }
+                PseudoClass::Has(list) => matches_has_list(dom, node_id, list),
                 PseudoClass::Link | PseudoClass::AnyLink => {
-                    (elem.tag_name == "a" || elem.tag_name == "area") && elem.href().is_some()
+                    (tag_name == "a" || tag_name == "area")
+                        && dom.view_attr(node_id, "href").is_some()
                 }
-                PseudoClass::Disabled => elem.has_attr("disabled"),
-                PseudoClass::Enabled => !elem.has_attr("disabled"),
-                PseudoClass::Checked => elem.has_attr("checked"),
+                PseudoClass::Disabled => dom.view_attr(node_id, "disabled").is_some(),
+                PseudoClass::Enabled => dom.view_attr(node_id, "disabled").is_none(),
+                PseudoClass::Checked => dom.view_attr(node_id, "checked").is_some(),
                 PseudoClass::PlaceholderShown => {
-                    elem.has_attr("placeholder")
-                        && elem.get_attr("value").is_none_or(|v| v.is_empty())
+                    dom.view_attr(node_id, "placeholder").is_some()
+                        && dom.view_attr(node_id, "value").is_none_or(|v| v.is_empty())
                 }
-                // Interactive/unsupported states default to false in static cascade
                 PseudoClass::Hover
                 | PseudoClass::Focus
                 | PseudoClass::FocusWithin
@@ -689,130 +716,85 @@ impl ComplexSelector {
         total
     }
 
-    /// Matches a complex selector right-to-left against a DOM node and its ancestor chain.
-    pub fn matches_in_tree(
-        &self,
-        node: &Node,
-        ancestors: &[&Node],
-        siblings: &[Node],
-        elem_idx: usize,
-    ) -> bool {
+    /// Matches a complex selector right-to-left against a DOM node in any [`DomTreeView`].
+    pub fn matches_in_dom<D: DomTreeView>(&self, dom: &D, node_id: usize) -> bool {
         if self.parts.is_empty() {
             return false;
         }
         let last_idx = self.parts.len() - 1;
-        let is_root = ancestors.len() <= 1;
-        if !self.parts[last_idx]
-            .0
-            .matches_node_with_ancestors(node, ancestors, siblings, elem_idx, is_root)
-        {
+        if !self.parts[last_idx].0.matches_in_dom(dom, node_id) {
             return false;
         }
-        self.match_remaining(last_idx, ancestors, siblings, elem_idx)
+        self.match_remaining(last_idx, dom, node_id)
     }
 
-    fn match_remaining(
-        &self,
-        part_idx: usize,
-        ancestors: &[&Node],
-        siblings: &[Node],
-        elem_idx: usize,
-    ) -> bool {
+    fn match_remaining<D: DomTreeView>(&self, part_idx: usize, dom: &D, node_id: usize) -> bool {
         if part_idx == 0 {
             return true;
         }
         let prev_idx = part_idx - 1;
-        let comb = match self.parts[prev_idx].1 {
-            Some(c) => c,
-            None => return false,
+        let Some(comb) = self.parts[prev_idx].1 else {
+            return false;
         };
         let target_sel = &self.parts[prev_idx].0;
 
         match comb {
             Combinator::Child => {
-                if let Some(&parent) = ancestors.last() {
-                    if !parent.is_element() {
-                        return false;
-                    }
-                    let gp_ancestors = &ancestors[..ancestors.len() - 1];
-                    let p_siblings = gp_ancestors
-                        .last()
-                        .map(|p| p.children.as_slice())
-                        .unwrap_or(&[]);
-                    let p_idx = p_siblings
-                        .iter()
-                        .position(|c| core::ptr::eq(c, parent))
-                        .unwrap_or(0);
-                    if target_sel.matches_node_with_ancestors(
-                        parent,
-                        gp_ancestors,
-                        p_siblings,
-                        p_idx,
-                        gp_ancestors.len() <= 1,
-                    ) {
-                        return self.match_remaining(prev_idx, gp_ancestors, p_siblings, p_idx);
+                if let Some(pid) = dom.view_parent_id(node_id) {
+                    if dom.view_is_element(pid)
+                        && target_sel.matches_in_dom(dom, pid)
+                        && self.match_remaining(prev_idx, dom, pid)
+                    {
+                        return true;
                     }
                 }
                 false
             }
             Combinator::Descendant => {
-                for depth in (0..ancestors.len()).rev() {
-                    let anc = ancestors[depth];
-                    if !anc.is_element() {
-                        continue;
-                    }
-                    let gp_ancestors = &ancestors[..depth];
-                    let p_siblings = gp_ancestors
-                        .last()
-                        .map(|p| p.children.as_slice())
-                        .unwrap_or(&[]);
-                    let p_idx = p_siblings
-                        .iter()
-                        .position(|c| core::ptr::eq(c, anc))
-                        .unwrap_or(0);
-                    if target_sel.matches_node_with_ancestors(
-                        anc,
-                        gp_ancestors,
-                        p_siblings,
-                        p_idx,
-                        gp_ancestors.len() <= 1,
-                    ) && self.match_remaining(prev_idx, gp_ancestors, p_siblings, p_idx)
+                let mut cur = dom.view_parent_id(node_id);
+                while let Some(anc_id) = cur {
+                    if dom.view_is_element(anc_id)
+                        && target_sel.matches_in_dom(dom, anc_id)
+                        && self.match_remaining(prev_idx, dom, anc_id)
                     {
                         return true;
                     }
+                    cur = dom.view_parent_id(anc_id);
                 }
                 false
             }
             Combinator::AdjacentSibling => {
-                for i in (0..elem_idx).rev() {
-                    if siblings[i].is_element() {
-                        if target_sel.matches_node_with_ancestors(
-                            &siblings[i],
-                            ancestors,
-                            siblings,
-                            i,
-                            ancestors.len() <= 1,
-                        ) {
-                            return self.match_remaining(prev_idx, ancestors, siblings, i);
+                if let Some(pid) = dom.view_parent_id(node_id) {
+                    let n = dom.view_children_count(pid);
+                    if let Some(pos) = (0..n).find(|&i| dom.view_child_at(pid, i) == Some(node_id))
+                    {
+                        for i in (0..pos).rev() {
+                            if let Some(sib_id) = dom.view_child_at(pid, i) {
+                                if dom.view_is_element(sib_id) {
+                                    return target_sel.matches_in_dom(dom, sib_id)
+                                        && self.match_remaining(prev_idx, dom, sib_id);
+                                }
+                            }
                         }
-                        return false;
                     }
                 }
                 false
             }
             Combinator::GeneralSibling => {
-                for i in (0..elem_idx).rev() {
-                    if siblings[i].is_element()
-                        && target_sel.matches_node_with_ancestors(
-                            &siblings[i],
-                            ancestors,
-                            siblings,
-                            i,
-                            ancestors.len() <= 1,
-                        )
-                        && self.match_remaining(prev_idx, ancestors, siblings, i)
+                if let Some(pid) = dom.view_parent_id(node_id) {
+                    let n = dom.view_children_count(pid);
+                    if let Some(pos) = (0..n).find(|&i| dom.view_child_at(pid, i) == Some(node_id))
                     {
-                        return true;
+                        for i in (0..pos).rev() {
+                            if let Some(sib_id) = dom.view_child_at(pid, i) {
+                                if dom.view_is_element(sib_id)
+                                    && target_sel.matches_in_dom(dom, sib_id)
+                                    && self.match_remaining(prev_idx, dom, sib_id)
+                                {
+                                    return true;
+                                }
+                            }
+                        }
                     }
                 }
                 false
@@ -915,13 +897,13 @@ impl CssParser {
         CssParser {
             chars: css.chars().collect(),
             pos: 0,
-            viewport_w: 1280.0,
-            viewport_h: 720.0,
+            viewport_w: 0.0,
+            viewport_h: 0.0,
         }
     }
 
     pub fn parse(css: &str) -> StyleSheet {
-        Self::parse_with_viewport(css, 1280.0, 720.0)
+        Self::parse_with_viewport(css, 0.0, 0.0)
     }
 
     pub fn parse_with_viewport(css: &str, viewport_w: f32, viewport_h: f32) -> StyleSheet {
@@ -1529,10 +1511,9 @@ impl CssParser {
                             has_part = true;
                         } else {
                             self.pos = save_pos;
-                            if let Some(pc) = self.parse_pseudo_class() {
-                                selector.pseudo_classes.push(pc);
-                                has_part = true;
-                            }
+                            let pc = self.parse_pseudo_class()?;
+                            selector.pseudo_classes.push(pc);
+                            has_part = true;
                         }
                     }
                 }
@@ -1624,15 +1605,14 @@ impl CssParser {
             }
             let inner_trim = inner.trim();
             match name.as_str() {
-                "nth-child" => Some(parse_nth_child(inner_trim)),
-                "nth-last-child" => match parse_nth_child(inner_trim) {
-                    PseudoClass::NthChild(a, b) => Some(PseudoClass::NthLastChild(a, b)),
-                    other => Some(other),
-                },
-                "nth-of-type" => match parse_nth_child(inner_trim) {
-                    PseudoClass::NthChild(a, b) => Some(PseudoClass::NthOfType(a, b)),
-                    other => Some(other),
-                },
+                "nth-child" => parse_anb(inner_trim).map(|(a, b)| PseudoClass::NthChild(a, b)),
+                "nth-last-child" => {
+                    parse_anb(inner_trim).map(|(a, b)| PseudoClass::NthLastChild(a, b))
+                }
+                "nth-of-type" => parse_anb(inner_trim).map(|(a, b)| PseudoClass::NthOfType(a, b)),
+                "nth-last-of-type" => {
+                    parse_anb(inner_trim).map(|(a, b)| PseudoClass::NthLastOfType(a, b))
+                }
                 "is" => {
                     let list = CssParser::parse_selector_list(inner_trim);
                     if list.is_empty() {
@@ -1810,11 +1790,16 @@ impl CssParser {
     fn eval_math_func(s: &str) -> Option<Value> {
         let lower = s.trim().to_lowercase();
         // Defer expressions containing `%`, `vw`, `vh`, `vmin`, `vmax` to `to_px_with_context`
-        // so `min(100%, 1280px)` or `calc(100% - 32px)` uses the real containing block width!
-        if lower.contains('%') || lower.contains("vw") || lower.contains("vh") {
+        // so `min(100%, 1280px)` or `calc(100% - 32px)` uses the real containing block & viewport!
+        if lower.contains('%')
+            || lower.contains("vw")
+            || lower.contains("vh")
+            || lower.contains("vmin")
+            || lower.contains("vmax")
+        {
             return None;
         }
-        eval_math_func_ctx(&lower, 16.0, 1280.0, 720.0, 0.0).map(|px| Value::Length(px, Unit::Px))
+        eval_math_func_ctx(&lower, 16.0, 0.0, 0.0, 0.0).map(|px| Value::Length(px, Unit::Px))
     }
 
     pub fn expand_shorthands(
@@ -2358,33 +2343,114 @@ fn extract_first_px(s: &str) -> Option<f32> {
     }
 }
 
-fn parse_nth_child(expr: &str) -> PseudoClass {
-    let s = expr.trim().to_lowercase();
+/// Strictly parses a CSS Syntax Level 3 `<an+b>` microsyntax string.
+pub fn parse_anb(expr: &str) -> Option<(i32, i32)> {
+    let s = expr.trim().to_ascii_lowercase();
+    if s.is_empty() {
+        return None;
+    }
     if s == "odd" {
-        return PseudoClass::NthChild(2, 1);
+        return Some((2, 1));
     }
     if s == "even" {
-        return PseudoClass::NthChild(2, 0);
+        return Some((2, 0));
     }
-    if let Ok(b) = s.parse::<i32>() {
-        return PseudoClass::NthChild(0, b);
+    if !s.contains('n') {
+        let rest = s
+            .strip_prefix('+')
+            .or_else(|| s.strip_prefix('-'))
+            .unwrap_or(&s);
+        if rest.is_empty() || !rest.bytes().all(|b| b.is_ascii_digit()) {
+            return None;
+        }
+        return s.parse::<i32>().ok().map(|b| (0, b));
     }
-    if let Some(n_pos) = s.find('n') {
-        let a_str = s[..n_pos].trim();
-        let a = match a_str {
-            "" | "+" => 1,
-            "-" => -1,
-            _ => a_str.parse::<i32>().unwrap_or(1),
-        };
-        let b_str = s[n_pos + 1..].trim().replace(' ', "");
-        let b = if b_str.is_empty() {
-            0
-        } else {
-            b_str.parse::<i32>().unwrap_or(0)
-        };
-        return PseudoClass::NthChild(a, b);
+    let n_pos = s.find('n')?;
+    let a_raw = &s[..n_pos];
+    if a_raw.chars().any(char::is_whitespace) {
+        return None;
     }
-    PseudoClass::NthChild(0, 1)
+    let a = match a_raw {
+        "" | "+" => 1,
+        "-" => -1,
+        _ => {
+            let digits = a_raw
+                .strip_prefix('+')
+                .or_else(|| a_raw.strip_prefix('-'))
+                .unwrap_or(a_raw);
+            if digits.is_empty() || !digits.bytes().all(|b| b.is_ascii_digit()) {
+                return None;
+            }
+            a_raw.parse::<i32>().ok()?
+        }
+    };
+    let after_n = &s[n_pos + 1..];
+    if after_n.is_empty() {
+        return Some((a, 0));
+    }
+    let after_trim = after_n.trim_start();
+    if after_trim.is_empty() {
+        return Some((a, 0));
+    }
+    let (sign, rest) = if let Some(r) = after_trim.strip_prefix('+') {
+        if !after_n.starts_with(char::is_whitespace) && r.starts_with(char::is_whitespace) {
+            return None;
+        }
+        (1, r.trim_start())
+    } else {
+        let r = after_trim.strip_prefix('-')?;
+        (-1, r.trim_start())
+    };
+    if rest.is_empty() || !rest.bytes().all(|b| b.is_ascii_digit()) {
+        return None;
+    }
+    let mag = rest.parse::<i32>().ok()?;
+    Some((a, sign * mag))
+}
+
+/// Formats `(a, b)` into canonical CSS `<an+b>` notation (`2n+1`, `2n`, `-n+3`, etc.).
+pub fn format_anb(a: i32, b: i32) -> String {
+    if a == 0 {
+        return format!("{b}");
+    }
+    let mut out = match a {
+        1 => "n".to_owned(),
+        -1 => "-n".to_owned(),
+        _ => format!("{a}n"),
+    };
+    if b > 0 {
+        out.push_str(&format!("+{b}"));
+    } else if b < 0 {
+        out.push_str(&format!("{b}"));
+    }
+    out
+}
+
+/// Validates and canonicalizes a CSS selector string (supporting `:nth-child(<an+b>)` CSSOM tests).
+pub fn validate_and_canonicalize_selector(raw: &str) -> Option<String> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return None;
+    }
+    let parsed = CssParser::parse_selector_list(trimmed);
+    if parsed.is_empty() {
+        return None;
+    }
+    for prefix in [
+        ":nth-child(",
+        ":nth-last-child(",
+        ":nth-of-type(",
+        ":nth-last-of-type(",
+    ] {
+        if let Some(rest) = trimmed.strip_prefix(prefix) {
+            if let Some(inner) = rest.strip_suffix(')') {
+                let (a, b) = parse_anb(inner)?;
+                return Some(format!("{prefix}{})", format_anb(a, b)));
+            }
+            return None;
+        }
+    }
+    Some(trimmed.to_owned())
 }
 
 fn split_top_level_commas(s: &str) -> Vec<&str> {
@@ -2603,20 +2669,17 @@ svg, img, input, button, select, textarea {
 h1 {
     font-size: 32px;
     font-weight: bold;
-    margin: 16px 0 8px 0;
-    color: #111827;
+    margin: 21px 0;
 }
 h2 {
     font-size: 24px;
     font-weight: bold;
-    margin: 14px 0 6px 0;
-    color: #111827;
+    margin: 19px 0;
 }
 h3 {
-    font-size: 20px;
+    font-size: 18.72px;
     font-weight: bold;
-    margin: 12px 0 4px 0;
-    color: #1f2937;
+    margin: 18px 0;
 }
 h4, h5, h6 {
     font-size: 16px;
@@ -2624,8 +2687,7 @@ h4, h5, h6 {
     margin: 8px 0 4px 0;
 }
 p {
-    margin: 8px 0;
-    color: #1f2937;
+    margin: 16px 0;
 }
 a {
     color: #0969da;
@@ -2638,6 +2700,7 @@ em, i {
     font-style: italic;
 }
 button {
+    box-sizing: border-box;
     background-color: #f3f4f6;
     color: #111827;
     padding: 6px 12px;
@@ -2646,6 +2709,7 @@ button {
     cursor: pointer;
 }
 input, textarea, select {
+    box-sizing: border-box;
     background-color: #ffffff;
     color: #111827;
     padding: 6px 10px;
@@ -2661,45 +2725,23 @@ code, pre {
 }
 hr {
     border: none;
-    border-top: 1px solid #d1d5db;
-    margin: 16px 0;
+    border-top: 1px solid #9ca3af;
+    margin: 8px 0;
 }
 ul, ol {
-    margin: 8px 0;
-    padding-left: 24px;
-}
-li {
-    margin: 4px 0;
+    margin: 16px 0;
+    padding-left: 40px;
 }
 table {
-    border-collapse: collapse;
-    margin: 8px 0;
+    border-collapse: separate;
+    border-spacing: 0;
 }
 th, td {
-    padding: 6px 10px;
-    border: 1px solid #334155;
+    padding: 1px;
 }
 th {
     font-weight: bold;
-    background-color: #1e293b;
-}
-.card {
-    background-color: #1e293b;
-    border: 1px solid #334155;
-    border-radius: 8px;
-    padding: 16px;
-    margin: 12px 0;
-}
-.btn-primary {
-    background-color: #ff5500;
-    color: #ffffff;
-}
-.btn-secondary {
-    background-color: #334155;
-    color: #f1f5f9;
-}
-.text-muted {
-    color: #94a3b8;
+    text-align: center;
 }
 ";
     CssParser::parse(css)
@@ -2782,30 +2824,24 @@ fn parse_color_mix(inner: &str) -> Option<Color> {
     Some(Color::rgba(r, g, b, a))
 }
 
-fn matches_has_list(anchor: &Node, list: &[ComplexSelector]) -> bool {
-    fn walk_descendants<'a>(
-        node: &'a Node,
-        ancestors: &mut Vec<&'a Node>,
-        list: &[ComplexSelector],
-    ) -> bool {
-        for (idx, child) in node.children.iter().enumerate() {
-            if child.is_element() {
-                for cs in list {
-                    if cs.matches_in_tree(child, ancestors, &node.children, idx) {
+fn matches_has_list<D: DomTreeView>(dom: &D, anchor_id: usize, list: &[ComplexSelector]) -> bool {
+    fn walk_descendants<D: DomTreeView>(dom: &D, node_id: usize, list: &[ComplexSelector]) -> bool {
+        let n = dom.view_children_count(node_id);
+        for i in 0..n {
+            if let Some(cid) = dom.view_child_at(node_id, i) {
+                if dom.view_is_element(cid) {
+                    if list.iter().any(|cs| cs.matches_in_dom(dom, cid)) {
+                        return true;
+                    }
+                    if walk_descendants(dom, cid, list) {
                         return true;
                     }
                 }
-                ancestors.push(child);
-                if walk_descendants(child, ancestors, list) {
-                    return true;
-                }
-                ancestors.pop();
             }
         }
         false
     }
-    let mut ancestors = vec![anchor];
-    walk_descendants(anchor, &mut ancestors, list)
+    walk_descendants(dom, anchor_id, list)
 }
 
 fn eval_supports_condition(cond: &str) -> bool {

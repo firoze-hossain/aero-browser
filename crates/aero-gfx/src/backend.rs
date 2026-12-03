@@ -67,8 +67,7 @@ impl GfxCompositor for SoftwareCompositor {
 pub const LAYER_COMPOSITE_WGSL: &str = r#"
 struct LayerUniform {
     mvp: mat4x4<f32>,
-    opacity: f32,
-    _pad: vec3<f32>,
+    opacity_pad: vec4<f32>,
 };
 
 @group(0) @binding(0) var<uniform> layer: LayerUniform;
@@ -81,17 +80,26 @@ struct VsOut {
 };
 
 @vertex
-fn vs_main(@location(0) xy: vec2<f32>, @location(1) uv: vec2<f32>) -> VsOut {
+fn vs_main(@builtin(vertex_index) vid: u32) -> VsOut {
+    var corners = array<vec2<f32>, 6>(
+        vec2<f32>(0.0, 0.0),
+        vec2<f32>(1.0, 0.0),
+        vec2<f32>(0.0, 1.0),
+        vec2<f32>(1.0, 0.0),
+        vec2<f32>(1.0, 1.0),
+        vec2<f32>(0.0, 1.0),
+    );
+    let c = corners[vid];
     var out: VsOut;
-    out.pos = layer.mvp * vec4<f32>(xy, 0.0, 1.0);
-    out.uv = uv;
+    out.pos = layer.mvp * vec4<f32>(c, 0.0, 1.0);
+    out.uv = c;
     return out;
 }
 
 @fragment
 fn fs_main(in: VsOut) -> @location(0) vec4<f32> {
     let texel = textureSample(layer_tex, layer_samp, in.uv);
-    return vec4<f32>(texel.rgb, texel.a * layer.opacity);
+    return vec4<f32>(texel.rgb, texel.a * layer.opacity_pad.x);
 }
 "#;
 
@@ -101,6 +109,9 @@ pub struct WgpuCompositor {
     pub device: wgpu::Device,
     pub queue: wgpu::Queue,
     pub pipeline: wgpu::RenderPipeline,
+    bgl: wgpu::BindGroupLayout,
+    sampler: wgpu::Sampler,
+    format: wgpu::TextureFormat,
     width: u32,
     height: u32,
 }
@@ -192,10 +203,20 @@ impl WgpuCompositor {
             cache: None,
         });
 
+        let sampler = device.create_sampler(&wgpu::SamplerDescriptor {
+            label: Some("aero-gfx-sampler"),
+            mag_filter: wgpu::FilterMode::Linear,
+            min_filter: wgpu::FilterMode::Linear,
+            ..Default::default()
+        });
+
         Some(Self {
             device,
             queue,
             pipeline,
+            bgl,
+            sampler,
+            format,
             width,
             height,
         })
@@ -218,8 +239,217 @@ impl GfxCompositor for WgpuCompositor {
     }
 
     fn composite_to_xrgb(&mut self, scene: &RetainedCompositor, out: &mut [u32]) {
-        // Upload/composite fallback readout for headless verification surfaces
-        scene.composite_to_surface(out, self.width as usize, self.height as usize);
+        let w = self.width.max(1);
+        let h = self.height.max(1);
+        let needed = (w as usize).saturating_mul(h as usize);
+        if out.len() < needed {
+            return;
+        }
+        let target_tex = self.device.create_texture(&wgpu::TextureDescriptor {
+            label: Some("aero-gfx-target"),
+            size: wgpu::Extent3d {
+                width: w,
+                height: h,
+                depth_or_array_layers: 1,
+            },
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format: self.format,
+            usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
+            view_formats: &[],
+        });
+        let target_view = target_tex.create_view(&wgpu::TextureViewDescriptor::default());
+
+        let mut layer_resources = Vec::new();
+        for layer in &scene.layers {
+            if layer.opacity <= 0.001 || layer.width == 0 || layer.height == 0 {
+                continue;
+            }
+            let lw = layer.width;
+            let lh = layer.height;
+            if layer.pixels.len() < (lw as usize) * (lh as usize) {
+                continue;
+            }
+            let mut bgra = Vec::with_capacity((lw as usize) * (lh as usize) * 4);
+            for &xrgb in &layer.pixels[..(lw as usize) * (lh as usize)] {
+                bgra.push((xrgb & 0xFF) as u8);
+                bgra.push(((xrgb >> 8) & 0xFF) as u8);
+                bgra.push(((xrgb >> 16) & 0xFF) as u8);
+                bgra.push(0xFF);
+            }
+            let ltex = self.device.create_texture(&wgpu::TextureDescriptor {
+                label: Some("aero-gfx-layer-tex"),
+                size: wgpu::Extent3d {
+                    width: lw,
+                    height: lh,
+                    depth_or_array_layers: 1,
+                },
+                mip_level_count: 1,
+                sample_count: 1,
+                dimension: wgpu::TextureDimension::D2,
+                format: wgpu::TextureFormat::Bgra8Unorm,
+                usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+                view_formats: &[],
+            });
+            self.queue.write_texture(
+                ltex.as_image_copy(),
+                &bgra,
+                wgpu::TexelCopyBufferLayout {
+                    offset: 0,
+                    bytes_per_row: Some(lw * 4),
+                    rows_per_image: Some(lh),
+                },
+                wgpu::Extent3d {
+                    width: lw,
+                    height: lh,
+                    depth_or_array_layers: 1,
+                },
+            );
+            let lview = ltex.create_view(&wgpu::TextureViewDescriptor::default());
+
+            // Map unit quad [0, 1] x [0, 1] -> layer rect in NDC [-1, 1] with Y-down viewport
+            let (tx, ty) = layer.transform.translation();
+            let px0 = layer.x + tx - layer.scroll_x;
+            let py0 = layer.y + ty - layer.scroll_y;
+            let sx = (2.0 * lw as f32) / (w as f32);
+            let sy = (-2.0 * lh as f32) / (h as f32);
+            let ndc_x = (2.0 * px0) / (w as f32) - 1.0;
+            let ndc_y = 1.0 - (2.0 * py0) / (h as f32);
+            let mvp: [[f32; 4]; 4] = [
+                [sx, 0.0, 0.0, 0.0],
+                [0.0, sy, 0.0, 0.0],
+                [0.0, 0.0, 1.0, 0.0],
+                [ndc_x, ndc_y, 0.0, 1.0],
+            ];
+            let mut ubytes = [0u8; 80];
+            for (c, col) in mvp.iter().enumerate() {
+                for (r, &val) in col.iter().enumerate() {
+                    let off = (c * 4 + r) * 4;
+                    ubytes[off..off + 4].copy_from_slice(&val.to_le_bytes());
+                }
+            }
+            ubytes[64..68].copy_from_slice(&layer.opacity.to_le_bytes());
+
+            let ubuf = self.device.create_buffer(&wgpu::BufferDescriptor {
+                label: Some("aero-gfx-uniform"),
+                size: ubytes.len() as u64,
+                usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+                mapped_at_creation: false,
+            });
+            self.queue.write_buffer(&ubuf, 0, &ubytes);
+            let bg = self.device.create_bind_group(&wgpu::BindGroupDescriptor {
+                label: Some("aero-gfx-bg"),
+                layout: &self.bgl,
+                entries: &[
+                    wgpu::BindGroupEntry {
+                        binding: 0,
+                        resource: ubuf.as_entire_binding(),
+                    },
+                    wgpu::BindGroupEntry {
+                        binding: 1,
+                        resource: wgpu::BindingResource::TextureView(&lview),
+                    },
+                    wgpu::BindGroupEntry {
+                        binding: 2,
+                        resource: wgpu::BindingResource::Sampler(&self.sampler),
+                    },
+                ],
+            });
+            layer_resources.push(bg);
+        }
+
+        let mut encoder = self
+            .device
+            .create_command_encoder(&wgpu::CommandEncoderDescriptor {
+                label: Some("aero-gfx-encoder"),
+            });
+        {
+            let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+                label: Some("aero-gfx-pass"),
+                color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                    view: &target_view,
+                    resolve_target: None,
+                    ops: wgpu::Operations {
+                        load: wgpu::LoadOp::Clear(wgpu::Color::WHITE),
+                        store: wgpu::StoreOp::Store,
+                    },
+                })],
+                depth_stencil_attachment: None,
+                occlusion_query_set: None,
+                timestamp_writes: None,
+            });
+            pass.set_pipeline(&self.pipeline);
+            for bg in &layer_resources {
+                pass.set_bind_group(0, bg, &[]);
+                pass.draw(0..6, 0..1);
+            }
+        }
+
+        let unpadded_bpr = w * 4;
+        let align = wgpu::COPY_BYTES_PER_ROW_ALIGNMENT;
+        let padded_bpr = unpadded_bpr.div_ceil(align) * align;
+        let read_size = (padded_bpr as u64) * (h as u64);
+        let staging = self.device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("aero-gfx-staging"),
+            size: read_size,
+            usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
+            mapped_at_creation: false,
+        });
+        encoder.copy_texture_to_buffer(
+            target_tex.as_image_copy(),
+            wgpu::TexelCopyBufferInfo {
+                buffer: &staging,
+                layout: wgpu::TexelCopyBufferLayout {
+                    offset: 0,
+                    bytes_per_row: Some(padded_bpr),
+                    rows_per_image: Some(h),
+                },
+            },
+            wgpu::Extent3d {
+                width: w,
+                height: h,
+                depth_or_array_layers: 1,
+            },
+        );
+        self.queue.submit(Some(encoder.finish()));
+
+        let slice = staging.slice(..);
+        let ready = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let ok = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let ready_c = ready.clone();
+        let ok_c = ok.clone();
+        slice.map_async(wgpu::MapMode::Read, move |res| {
+            ok_c.store(res.is_ok(), std::sync::atomic::Ordering::Release);
+            ready_c.store(true, std::sync::atomic::Ordering::Release);
+        });
+        while !ready.load(std::sync::atomic::Ordering::Acquire) {
+            self.device.poll(wgpu::Maintain::Poll);
+        }
+        if ok.load(std::sync::atomic::Ordering::Acquire) {
+            let mapped = slice.get_mapped_range();
+            let is_rgba = matches!(
+                self.format,
+                wgpu::TextureFormat::Rgba8Unorm | wgpu::TextureFormat::Rgba8UnormSrgb
+            );
+            for row in 0..h as usize {
+                let src_row = &mapped[row * (padded_bpr as usize)..][..unpadded_bpr as usize];
+                let dst_row = &mut out[row * (w as usize)..][..(w as usize)];
+                for col in 0..w as usize {
+                    let p = &src_row[col * 4..col * 4 + 4];
+                    let (r, g, b) = if is_rgba {
+                        (p[0], p[1], p[2])
+                    } else {
+                        (p[2], p[1], p[0])
+                    };
+                    dst_row[col] = ((r as u32) << 16) | ((g as u32) << 8) | (b as u32);
+                }
+            }
+            drop(mapped);
+            staging.unmap();
+        } else {
+            scene.composite_to_surface(out, w as usize, h as usize);
+        }
     }
 }
 

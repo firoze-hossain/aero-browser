@@ -13,31 +13,8 @@ use alloc::{
     vec::Vec,
 };
 
-use aero_engine::net::{InternalPages, Url};
+use aero_engine::net::{default_user_agent, InternalPages, Url};
 use aero_engine::shields::ShieldStats;
-
-/// Video metadata representation for authentic YouTube experience.
-#[derive(Debug, Clone)]
-pub struct YouTubeVideo {
-    pub video_id: String,
-    pub title: String,
-    pub channel: String,
-    pub views: String,
-    pub duration: String,
-    pub published: String,
-    pub description: String,
-    pub verified: bool,
-}
-
-/// Live YouTube comment item displayed below the video description.
-#[derive(Debug, Clone)]
-pub struct YouTubeComment {
-    pub author: String,
-    pub published: String,
-    pub text: String,
-    pub likes: String,
-    pub replies: String,
-}
 
 #[cfg(feature = "std")]
 #[derive(Clone)]
@@ -55,6 +32,48 @@ impl std::fmt::Debug for SharedJsSession {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("SharedJsSession").finish()
     }
+}
+
+#[cfg(feature = "std")]
+#[derive(Debug)]
+pub enum NavProgressEvent {
+    HtmlReady {
+        request_id: u64,
+        effective_url: String,
+        title: String,
+        html: String,
+        html_ms: f64,
+        trace_start: std::time::Instant,
+    },
+    CssAndPreloadReady {
+        request_id: u64,
+        effective_url: String,
+        eff_host: String,
+        title: String,
+        html_with_css: String,
+        scriptlet_js: String,
+        css_ms: f64,
+        html_ms: f64,
+        trace_start: std::time::Instant,
+    },
+    Error {
+        request_id: u64,
+        url: String,
+        err_msg: String,
+    },
+}
+
+#[cfg(feature = "std")]
+#[derive(Debug)]
+pub struct NavPendingState {
+    pub rx: std::sync::mpsc::Receiver<NavProgressEvent>,
+    pub request_id: u64,
+    pub cookie_jar: Option<aero_engine::js::SharedCookieJar>,
+    pub cookies_path: Option<std::path::PathBuf>,
+    pub viewport_w: usize,
+    pub viewport_h: usize,
+    pub dpr: f64,
+    pub is_private: bool,
 }
 
 /// A single browser tab instance.
@@ -75,14 +94,18 @@ pub struct Tab {
     pub is_tor: bool,
     #[cfg(feature = "std")]
     pub js_session: Option<SharedJsSession>,
-    pub live_dom: Option<aero_engine::dom::Node>,
+    pub live_dom: Option<aero_engine::dom::ArenaDom>,
     pub dom_version: u64,
+    #[cfg(feature = "std")]
+    pub pending_nav: Option<std::sync::Arc<std::sync::Mutex<NavPendingState>>>,
+    pub nav_request_id: u64,
 }
 
 impl Tab {
     pub fn new(id: usize, url: &str, stats: &ShieldStats) -> Self {
         #[cfg(feature = "std")]
-        let (title, html, js_session) = Self::load_page_with_session(url, stats, None, None);
+        let (title, html, js_session) =
+            Self::load_page_with_session(url, stats, None, None, 1200, 780, 1.0);
         #[cfg(feature = "std")]
         let live_dom = js_session.as_ref().map(|s| s.0.borrow().export_dom_tree());
         #[cfg(not(feature = "std"))]
@@ -107,6 +130,9 @@ impl Tab {
             js_session,
             live_dom,
             dom_version: 0,
+            #[cfg(feature = "std")]
+            pending_nav: None,
+            nav_request_id: 0,
         }
     }
 
@@ -137,13 +163,37 @@ impl Tab {
         cookie_jar: Option<aero_engine::js::SharedCookieJar>,
         cookies_path: Option<std::path::PathBuf>,
     ) {
-        let (title, html, js_session) =
-            Self::load_page_with_session(url, stats, cookie_jar, cookies_path);
+        self.navigate_with_viewport(url, stats, cookie_jar, cookies_path, 1200, 780, 1.0);
+    }
+
+    #[cfg(feature = "std")]
+    #[allow(clippy::too_many_arguments)]
+    pub fn navigate_with_viewport(
+        &mut self,
+        url: &str,
+        stats: &ShieldStats,
+        cookie_jar: Option<aero_engine::js::SharedCookieJar>,
+        cookies_path: Option<std::path::PathBuf>,
+        viewport_w: usize,
+        viewport_h: usize,
+        dpr: f64,
+    ) {
+        let (title, html, js_session) = Self::load_page_with_session(
+            url,
+            stats,
+            cookie_jar,
+            cookies_path,
+            viewport_w,
+            viewport_h,
+            dpr,
+        );
         self.url = url.to_owned();
         self.title = title;
         self.html_source = html;
         self.scroll_y = 0.0;
         self.reader_mode = false;
+        self.is_loading = false;
+        self.pending_nav = None;
         self.live_dom = js_session.as_ref().map(|s| s.0.borrow().export_dom_tree());
         self.dom_version = self.dom_version.wrapping_add(1);
         self.js_session = js_session;
@@ -190,11 +240,31 @@ impl Tab {
         cookie_jar: Option<aero_engine::js::SharedCookieJar>,
         cookies_path: Option<std::path::PathBuf>,
     ) -> bool {
+        self.go_back_with_viewport(stats, cookie_jar, cookies_path, 1200, 780, 1.0)
+    }
+
+    #[cfg(feature = "std")]
+    pub fn go_back_with_viewport(
+        &mut self,
+        stats: &ShieldStats,
+        cookie_jar: Option<aero_engine::js::SharedCookieJar>,
+        cookies_path: Option<std::path::PathBuf>,
+        viewport_w: usize,
+        viewport_h: usize,
+        dpr: f64,
+    ) -> bool {
         if self.can_go_back() {
             self.history_index -= 1;
             let url = self.history[self.history_index].clone();
-            let (title, html, js_session) =
-                Self::load_page_with_session(&url, stats, cookie_jar, cookies_path);
+            let (title, html, js_session) = Self::load_page_with_session(
+                &url,
+                stats,
+                cookie_jar,
+                cookies_path,
+                viewport_w,
+                viewport_h,
+                dpr,
+            );
             self.url = url;
             self.title = title;
             self.html_source = html;
@@ -235,11 +305,31 @@ impl Tab {
         cookie_jar: Option<aero_engine::js::SharedCookieJar>,
         cookies_path: Option<std::path::PathBuf>,
     ) -> bool {
+        self.go_forward_with_viewport(stats, cookie_jar, cookies_path, 1200, 780, 1.0)
+    }
+
+    #[cfg(feature = "std")]
+    pub fn go_forward_with_viewport(
+        &mut self,
+        stats: &ShieldStats,
+        cookie_jar: Option<aero_engine::js::SharedCookieJar>,
+        cookies_path: Option<std::path::PathBuf>,
+        viewport_w: usize,
+        viewport_h: usize,
+        dpr: f64,
+    ) -> bool {
         if self.can_go_forward() {
             self.history_index += 1;
             let url = self.history[self.history_index].clone();
-            let (title, html, js_session) =
-                Self::load_page_with_session(&url, stats, cookie_jar, cookies_path);
+            let (title, html, js_session) = Self::load_page_with_session(
+                &url,
+                stats,
+                cookie_jar,
+                cookies_path,
+                viewport_w,
+                viewport_h,
+                dpr,
+            );
             self.url = url;
             self.title = title;
             self.html_source = html;
@@ -272,8 +362,28 @@ impl Tab {
         cookie_jar: Option<aero_engine::js::SharedCookieJar>,
         cookies_path: Option<std::path::PathBuf>,
     ) {
-        let (title, html, js_session) =
-            Self::load_page_with_session(&self.url, stats, cookie_jar, cookies_path);
+        self.reload_with_viewport(stats, cookie_jar, cookies_path, 1200, 780, 1.0);
+    }
+
+    #[cfg(feature = "std")]
+    pub fn reload_with_viewport(
+        &mut self,
+        stats: &ShieldStats,
+        cookie_jar: Option<aero_engine::js::SharedCookieJar>,
+        cookies_path: Option<std::path::PathBuf>,
+        viewport_w: usize,
+        viewport_h: usize,
+        dpr: f64,
+    ) {
+        let (title, html, js_session) = Self::load_page_with_session(
+            &self.url,
+            stats,
+            cookie_jar,
+            cookies_path,
+            viewport_w,
+            viewport_h,
+            dpr,
+        );
         self.title = title;
         self.html_source = html;
         self.live_dom = js_session.as_ref().map(|s| s.0.borrow().export_dom_tree());
@@ -312,6 +422,18 @@ impl Tab {
             >,
         > = std::sync::OnceLock::new();
         CACHE.get_or_init(|| std::sync::Mutex::new(std::collections::HashMap::new()))
+    }
+
+    /// Monotonic epoch bumped whenever background-fetched images finish decoding.
+    #[cfg(feature = "std")]
+    pub fn image_cache_epoch() -> u64 {
+        Self::image_epoch_counter().load(std::sync::atomic::Ordering::Relaxed)
+    }
+
+    #[cfg(feature = "std")]
+    fn image_epoch_counter() -> &'static std::sync::atomic::AtomicU64 {
+        static EPOCH: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+        &EPOCH
     }
 
     /// Resolves a cached (or live-fetched) external image URL into an `ImageSurface`.
@@ -509,24 +631,79 @@ impl Tab {
         candidates.sort_by_key(|(p, _)| *p);
         candidates.truncate(64);
 
+        let site_key = Url::parse(base_url)
+            .map(|u| u.host)
+            .unwrap_or_else(|| base_url.to_owned());
+        let shields = Self::shields_v2_engine();
+        candidates.retain(|(_, abs)| {
+            !shields.should_block(
+                abs,
+                &site_key,
+                aero_engine::shields::RequestResourceType::Stylesheet,
+            )
+        });
         let fetched_css: Vec<String> = std::thread::scope(|s| {
             let handles: Vec<_> = candidates
                 .iter()
                 .map(|(_, abs)| {
                     let abs = abs.clone();
+                    let site_key = site_key.clone();
                     s.spawn(move || {
-                        if let Some(c) = Self::css_cache().lock().ok().and_then(|m| m.get(&abs).cloned()) {
+                        if let Some(c) = Self::css_cache()
+                            .lock()
+                            .ok()
+                            .and_then(|m| m.get(&abs).cloned())
+                        {
                             return Some(c);
                         }
-                        let fetched_txt = Self::http2_client()
+                        let now_secs = aero_engine::net::CookieJar::current_epoch_secs();
+                        if let Ok(cache) = Self::partitioned_http_cache().lock() {
+                            if let aero_engine::net::CacheLookup::Hit(resp) =
+                                cache.lookup(&site_key, &abs, now_secs)
+                            {
+                                if let Ok(txt) = String::from_utf8(resp.body) {
+                                    let rewritten = Self::rewrite_css_urls(&abs, &txt);
+                                    return Some(rewritten);
+                                }
+                            }
+                        }
+                        let resp_opt = Self::http2_client()
                             .get(&abs)
-                            .timeout(std::time::Duration::from_secs(4))
-                            .header("User-Agent", "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36")
+                            .timeout(std::time::Duration::from_secs(3))
+                            .header("User-Agent", default_user_agent())
                             .header("Accept", "text/css,*/*;q=0.1")
                             .send()
                             .ok()
-                            .filter(|r| r.status().is_success() || r.status().is_redirection())
-                            .and_then(|r| r.text().ok());
+                            .filter(|r| r.status().is_success() || r.status().is_redirection());
+                        let fetched_txt = if let Some(r) = resp_opt {
+                            let st = r.status().as_u16();
+                            let cc_hdr = r
+                                .headers()
+                                .get("cache-control")
+                                .and_then(|v| v.to_str().ok())
+                                .unwrap_or("")
+                                .to_owned();
+                            let etag_hdr = r
+                                .headers()
+                                .get("etag")
+                                .and_then(|v| v.to_str().ok())
+                                .map(|s| s.to_owned());
+                            r.text().ok().inspect(|txt| {
+                                if let Ok(mut cache) = Self::partitioned_http_cache().lock() {
+                                    cache.store(
+                                        &site_key,
+                                        &abs,
+                                        st,
+                                        txt.as_bytes().to_vec(),
+                                        &cc_hdr,
+                                        etag_hdr,
+                                        now_secs,
+                                    );
+                                }
+                            })
+                        } else {
+                            None
+                        };
                         if let Some(txt) = fetched_txt {
                             let owned = if txt.len() > 1_500_000 {
                                 let mut end = 1_500_000;
@@ -599,7 +776,199 @@ impl Tab {
             }
         }
         Self::prefetch_page_images(base_url, &out);
+        Self::prefetch_web_fonts(base_url, &out);
         out
+    }
+
+    #[cfg(feature = "std")]
+    fn extract_font_face_sources(base_url: &str, html: &str) -> Vec<(String, String)> {
+        let mut results: Vec<(String, String)> = Vec::new();
+        let lower = html.to_ascii_lowercase();
+        let mut pos = 0usize;
+        while results.len() < 16 {
+            let Some(rel) = lower[pos..].find("@font-face") else {
+                break;
+            };
+            let after_at = pos + rel + "@font-face".len();
+            let Some(open_rel) = html[after_at..].find('{') else {
+                break;
+            };
+            let body_start = after_at + open_rel + 1;
+            let Some(close_rel) = html[body_start..].find('}') else {
+                break;
+            };
+            let block = &html[body_start..body_start + close_rel];
+            let lblock = &lower[body_start..body_start + close_rel];
+            pos = body_start + close_rel + 1;
+
+            let family = lblock
+                .find("font-family:")
+                .and_then(|fi| {
+                    let rest = &block[fi + "font-family:".len()..];
+                    let val = rest.split(';').next().unwrap_or(rest).trim();
+                    let cleaned = val
+                        .split(',')
+                        .next()
+                        .unwrap_or(val)
+                        .trim()
+                        .trim_matches(['"', '\'', ' ']);
+                    (!cleaned.is_empty()).then(|| cleaned.to_owned())
+                })
+                .unwrap_or_else(|| "webfont".to_owned());
+
+            let Some(si) = lblock.find("src:") else {
+                continue;
+            };
+            let src_rest = &block[si + "src:".len()..];
+            let src_val = src_rest.split(';').next().unwrap_or(src_rest);
+            let mut best_url: Option<String> = None;
+            let mut u_pos = 0usize;
+            while let Some(u_rel) = src_val[u_pos..].to_ascii_lowercase().find("url(") {
+                let start = u_pos + u_rel + 4;
+                let Some(end_rel) = src_val[start..].find(')') else {
+                    break;
+                };
+                let raw = src_val[start..start + end_rel]
+                    .trim()
+                    .trim_matches(|c| c == '"' || c == '\'');
+                u_pos = start + end_rel + 1;
+                if raw.is_empty() || raw.starts_with('#') {
+                    continue;
+                }
+                let rl = raw.to_ascii_lowercase();
+                let is_supported = rl.ends_with(".woff2")
+                    || rl.contains(".woff2?")
+                    || rl.ends_with(".ttf")
+                    || rl.contains(".ttf?")
+                    || rl.ends_with(".otf")
+                    || rl.contains(".otf?")
+                    || rl.starts_with("data:font/woff2")
+                    || rl.starts_with("data:font/ttf")
+                    || rl.starts_with("data:font/otf")
+                    || rl.starts_with("data:application/font-woff2");
+                if is_supported {
+                    best_url = Some(Self::resolve_web_url(base_url, raw));
+                    break;
+                }
+            }
+            if let Some(url) = best_url {
+                if !results.iter().any(|(_, u)| u == &url) {
+                    results.push((family, url));
+                }
+            }
+        }
+        results
+    }
+
+    #[cfg(feature = "std")]
+    fn decode_data_font_bytes(data_url: &str) -> Option<Vec<u8>> {
+        let (meta, payload) = data_url.split_once(',')?;
+        if !meta.to_ascii_lowercase().contains(";base64") {
+            return None;
+        }
+        const TABLE: [i8; 256] = {
+            let mut t = [-1i8; 256];
+            let b = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+            let mut i = 0usize;
+            while i < b.len() {
+                t[b[i] as usize] = i as i8;
+                i += 1;
+            }
+            t
+        };
+        let mut out = Vec::with_capacity(payload.len() * 3 / 4);
+        let mut buf = 0u32;
+        let mut bits = 0u8;
+        for byte in payload.bytes() {
+            if byte == b'=' {
+                break;
+            }
+            if byte.is_ascii_whitespace() {
+                continue;
+            }
+            let val = TABLE[byte as usize];
+            if val < 0 {
+                return None;
+            }
+            buf = (buf << 6) | (val as u32);
+            bits += 6;
+            if bits >= 8 {
+                bits -= 8;
+                out.push(((buf >> bits) & 0xFF) as u8);
+            }
+        }
+        Some(out)
+    }
+
+    #[cfg(feature = "std")]
+    fn prefetch_web_fonts(base_url: &str, html: &str) {
+        let mut fonts = Self::extract_font_face_sources(base_url, html);
+        if fonts.is_empty() {
+            return;
+        }
+        let shields = Self::shields_v2_engine();
+        fonts.retain(|(_, u)| {
+            u.starts_with("data:")
+                || !shields.should_block(u, "", aero_engine::shields::RequestResourceType::Other)
+        });
+        if fonts.is_empty() {
+            return;
+        }
+        let site_key = Url::parse(base_url)
+            .map(|u| u.host)
+            .unwrap_or_else(|| base_url.to_owned());
+        std::thread::spawn(move || {
+            for (family, url) in fonts {
+                if url.starts_with("data:") {
+                    if let Some(bytes) = Self::decode_data_font_bytes(&url) {
+                        let _ = aero_engine::font::register_web_font(&family, &bytes);
+                    }
+                    continue;
+                }
+                let now_secs = aero_engine::net::CookieJar::current_epoch_secs();
+                if let Ok(cache) = Self::partitioned_http_cache().lock() {
+                    if let aero_engine::net::CacheLookup::Hit(resp) =
+                        cache.lookup(&site_key, &url, now_secs)
+                    {
+                        let _ = aero_engine::font::register_web_font(&family, &resp.body);
+                        continue;
+                    }
+                }
+                if let Ok(resp) = Self::http2_client()
+                    .get(&url)
+                    .timeout(std::time::Duration::from_secs(4))
+                    .header("User-Agent", default_user_agent())
+                    .header("Accept", "font/woff2,font/ttf,font/otf,*/*;q=0.8")
+                    .send()
+                {
+                    let st = resp.status().as_u16();
+                    if (200..400).contains(&st) {
+                        let cc_hdr = resp
+                            .headers()
+                            .get("cache-control")
+                            .and_then(|v| v.to_str().ok())
+                            .unwrap_or("")
+                            .to_owned();
+                        let etag_hdr = resp
+                            .headers()
+                            .get("etag")
+                            .and_then(|v| v.to_str().ok())
+                            .map(|s| s.to_owned());
+                        if let Ok(bytes) = resp.bytes() {
+                            if bytes.len() <= 8 * 1024 * 1024 {
+                                let raw = bytes.to_vec();
+                                let _ = aero_engine::font::register_web_font(&family, &raw);
+                                if let Ok(mut cache) = Self::partitioned_http_cache().lock() {
+                                    cache.store(
+                                        &site_key, &url, st, raw, &cc_hdr, etag_hdr, now_secs,
+                                    );
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        });
     }
 
     #[cfg(feature = "std")]
@@ -681,32 +1050,89 @@ impl Tab {
             return;
         }
 
-        std::thread::scope(|s| {
-            let handles: Vec<_> = missing
-                .into_iter()
-                .map(|img_url| {
-                    s.spawn(move || {
-                        let decoded = Self::http2_client()
-                            .get(&img_url)
-                            .timeout(std::time::Duration::from_secs(3))
-                            .header("User-Agent", "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36")
-                            .header("Accept", "image/png,image/jpeg,image/webp,image/gif,image/svg+xml,*/*;q=0.8")
-                            .send()
-                            .ok()
-                            .filter(|r| r.status().is_success() || r.status().is_redirection())
-                            .and_then(|r| r.bytes().ok())
-                            .and_then(|b| aero_engine::media::ImageSurface::decode_auto(&b));
-                        (img_url, decoded)
+        // Fetch images asynchronously in the background so first paint never stalls on image I/O.
+        let site_key = Url::parse(base_url)
+            .map(|u| u.host)
+            .unwrap_or_else(|| base_url.to_owned());
+        std::thread::spawn(move || {
+            std::thread::scope(|s| {
+                let handles: Vec<_> = missing
+                    .into_iter()
+                    .map(|img_url| {
+                        let site_key = site_key.clone();
+                        s.spawn(move || {
+                            let now_secs = aero_engine::net::CookieJar::current_epoch_secs();
+                            if let Ok(cache) = Self::partitioned_http_cache().lock() {
+                                if let aero_engine::net::CacheLookup::Hit(resp) =
+                                    cache.lookup(&site_key, &img_url, now_secs)
+                                {
+                                    if let Some(surf) =
+                                        aero_engine::media::ImageSurface::decode_auto(&resp.body)
+                                    {
+                                        return (img_url, Some(surf));
+                                    }
+                                }
+                            }
+                            let decoded = Self::http2_client()
+                                .get(&img_url)
+                                .timeout(std::time::Duration::from_secs(3))
+                                .header("User-Agent", default_user_agent())
+                                .header(
+                                    "Accept",
+                                    "image/png,image/jpeg,image/webp,image/gif,image/svg+xml,*/*;q=0.8",
+                                )
+                                .send()
+                                .ok()
+                                .filter(|r| r.status().is_success() || r.status().is_redirection())
+                                .and_then(|r| {
+                                    let st = r.status().as_u16();
+                                    let cc_hdr = r
+                                        .headers()
+                                        .get("cache-control")
+                                        .and_then(|v| v.to_str().ok())
+                                        .unwrap_or("")
+                                        .to_owned();
+                                    let etag_hdr = r
+                                        .headers()
+                                        .get("etag")
+                                        .and_then(|v| v.to_str().ok())
+                                        .map(|s| s.to_owned());
+                                    r.bytes().ok().map(|b| (st, cc_hdr, etag_hdr, b))
+                                })
+                                .and_then(|(st, cc_hdr, etag_hdr, b)| {
+                                    if let Ok(mut cache) = Self::partitioned_http_cache().lock() {
+                                        cache.store(
+                                            &site_key,
+                                            &img_url,
+                                            st,
+                                            b.to_vec(),
+                                            &cc_hdr,
+                                            etag_hdr,
+                                            now_secs,
+                                        );
+                                    }
+                                    aero_engine::media::ImageSurface::decode_auto(&b)
+                                });
+                            (img_url, decoded)
+                        })
                     })
-                })
-                .collect();
-            if let Ok(mut guard) = Self::image_cache().lock() {
-                for h in handles {
-                    if let Ok((u, surf)) = h.join() {
-                        guard.insert(u, surf);
+                    .collect();
+                if let Ok(mut guard) = Self::image_cache().lock() {
+                    let mut any_new = false;
+                    for h in handles {
+                        if let Ok((u, surf)) = h.join() {
+                            if surf.is_some() {
+                                any_new = true;
+                            }
+                            guard.insert(u, surf);
+                        }
+                    }
+                    if any_new {
+                        Self::image_epoch_counter()
+                            .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
                     }
                 }
-            }
+            });
         });
     }
 
@@ -793,16 +1219,17 @@ impl Tab {
         static ENGINE: std::sync::OnceLock<aero_engine::shields::CompiledFilterEngine> =
             std::sync::OnceLock::new();
         ENGINE.get_or_init(|| {
-            aero_engine::shields::CompiledFilterEngine::compile(
-                "||doubleclick.net^\n\
-                 ||googlesyndication.com^\n\
-                 ||google-analytics.com^$script\n\
-                 ||googletagmanager.com^$script\n\
-                 ||scorecardresearch.com^\n\
-                 ||taboola.com^\n\
-                 ||outbrain.com^\n\
-                 ||facebook.net/en_US/fbevents.js\n",
-            )
+            let mut engine = aero_engine::shields::CompiledFilterEngine::compile_default_easylist();
+            if let Ok(home) = std::env::var("HOME") {
+                let custom =
+                    std::path::PathBuf::from(home).join(".aero_browser/filters/custom.txt");
+                if let Ok(extra) = std::fs::read_to_string(custom) {
+                    for line in extra.lines() {
+                        engine.add_rule_line(line);
+                    }
+                }
+            }
+            engine
         })
     }
 
@@ -924,14 +1351,77 @@ impl Tab {
     #[cfg(feature = "std")]
     pub(crate) fn http2_client() -> &'static reqwest::blocking::Client {
         static CLIENT: std::sync::OnceLock<reqwest::blocking::Client> = std::sync::OnceLock::new();
-        CLIENT.get_or_init(|| {
-            reqwest::blocking::Client::builder()
-                .timeout(std::time::Duration::from_secs(10))
-                .redirect(reqwest::redirect::Policy::limited(8))
-                .http2_adaptive_window(true)
-                .build()
-                .unwrap_or_else(|_| reqwest::blocking::Client::new())
-        })
+        CLIENT.get_or_init(|| Self::build_network_client(None))
+    }
+
+    #[cfg(feature = "std")]
+    fn build_network_client(
+        dns_override: Option<(&str, &[std::net::SocketAddr])>,
+    ) -> reqwest::blocking::Client {
+        let mut builder = reqwest::blocking::Client::builder()
+            .timeout(std::time::Duration::from_secs(10))
+            .redirect(reqwest::redirect::Policy::limited(8))
+            .http2_adaptive_window(true);
+
+        let proxy_cfg = aero_engine::net::ProxyConfig::from_env();
+        match &proxy_cfg.mode {
+            aero_engine::net::ProxyMode::Http { host, port } => {
+                if let Ok(mut px) = reqwest::Proxy::all(format!("http://{}:{}", host, port)) {
+                    if !proxy_cfg.bypass_hosts.is_empty() {
+                        px = px.no_proxy(reqwest::NoProxy::from_string(
+                            &proxy_cfg.bypass_hosts.join(","),
+                        ));
+                    }
+                    builder = builder.proxy(px);
+                }
+            }
+            aero_engine::net::ProxyMode::Socks5 { host, port } => {
+                if let Ok(mut px) = reqwest::Proxy::all(format!("socks5h://{}:{}", host, port)) {
+                    if !proxy_cfg.bypass_hosts.is_empty() {
+                        px = px.no_proxy(reqwest::NoProxy::from_string(
+                            &proxy_cfg.bypass_hosts.join(","),
+                        ));
+                    }
+                    builder = builder.proxy(px);
+                }
+            }
+            aero_engine::net::ProxyMode::Direct | aero_engine::net::ProxyMode::PacRules { .. } => {}
+        }
+
+        if let Some((host, addrs)) = dns_override {
+            if !addrs.is_empty() {
+                builder = builder.resolve_to_addrs(host, addrs);
+            }
+        }
+        builder
+            .build()
+            .unwrap_or_else(|_| reqwest::blocking::Client::new())
+    }
+
+    #[cfg(feature = "std")]
+    fn client_for_host(host: &str) -> reqwest::blocking::Client {
+        let dns_mode = std::env::var("AERO_DNS_MODE")
+            .unwrap_or_default()
+            .to_ascii_lowercase();
+        let port = 443u16;
+        if dns_mode == "doh" || dns_mode == "dot" {
+            let ips_res = if dns_mode == "dot" {
+                Self::resolve_dot(host)
+            } else {
+                Self::resolve_doh(host)
+            };
+            if let Ok(ips) = ips_res {
+                let addrs: Vec<std::net::SocketAddr> = ips
+                    .into_iter()
+                    .filter_map(|ip| ip.parse::<std::net::IpAddr>().ok())
+                    .map(|ip| std::net::SocketAddr::new(ip, port))
+                    .collect();
+                if !addrs.is_empty() {
+                    return Self::build_network_client(Some((host, &addrs)));
+                }
+            }
+        }
+        Self::http2_client().clone()
     }
 
     /// Executes an HTTP request forwarding and persisting `CookieJar` cookies (never logged).
@@ -987,10 +1477,30 @@ impl Tab {
         headers: &[(String, String)],
     ) -> Option<HttpTextResponse> {
         let method_up = method.trim().to_ascii_uppercase();
+        let site_key = Url::parse(url)
+            .map(|u| u.host)
+            .unwrap_or_else(|| url.to_owned());
+        let now_secs = aero_engine::net::CookieJar::current_epoch_secs();
         let path_part = url.split('?').next().unwrap_or(url).to_ascii_lowercase();
-        let is_static_js = method_up == "GET"
-            && (path_part.ends_with(".js") || path_part.ends_with(".mjs"))
-            && headers.is_empty();
+        let cacheable_get = method_up == "GET" && body.is_none() && headers.is_empty();
+        if cacheable_get {
+            if let Ok(cache) = Self::partitioned_http_cache().lock() {
+                if let aero_engine::net::CacheLookup::Hit(resp) =
+                    cache.lookup(&site_key, url, now_secs)
+                {
+                    if let Ok(text) = String::from_utf8(resp.body) {
+                        return Some((
+                            resp.status,
+                            vec![("x-aero-cache".to_owned(), "HIT".to_owned())],
+                            text,
+                        ));
+                    }
+                }
+            }
+        }
+
+        let is_static_js =
+            cacheable_get && (path_part.ends_with(".js") || path_part.ends_with(".mjs"));
         if is_static_js {
             if let Ok(guard) = Self::js_asset_cache().lock() {
                 if let Some(cached) = guard.get(url) {
@@ -1006,9 +1516,10 @@ impl Tab {
             }
         }
 
-        // Primary: pooled native Rust HTTP/2 + rustls client (reqwest/hyper/h2)
+        // Primary: pooled native Rust HTTP/2 + rustls client (with ProxyConfig & optional DoH/DoT)
         if let Ok(rmethod) = reqwest::Method::from_bytes(method_up.as_bytes()) {
-            let mut rreq = Self::http2_client().request(rmethod, url);
+            let client = Self::client_for_host(&site_key);
+            let mut rreq = client.request(rmethod, url);
             let mut has_ua = false;
             for (k, v) in headers {
                 if k.eq_ignore_ascii_case("user-agent") {
@@ -1017,16 +1528,24 @@ impl Tab {
                 rreq = rreq.header(k.as_str(), v.as_str());
             }
             if !has_ua {
-                rreq = rreq.header(
-                    "User-Agent",
-                    "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
-                );
+                rreq = rreq.header("User-Agent", default_user_agent());
             }
             if let Some(b) = body {
                 rreq = rreq.body(b.as_bytes().to_vec());
             }
             if let Ok(resp) = rreq.send() {
                 let status = resp.status().as_u16();
+                let cc_hdr = resp
+                    .headers()
+                    .get("cache-control")
+                    .and_then(|v| v.to_str().ok())
+                    .unwrap_or("")
+                    .to_owned();
+                let etag_hdr = resp
+                    .headers()
+                    .get("etag")
+                    .and_then(|v| v.to_str().ok())
+                    .map(|s| s.to_owned());
                 let hdrs: Vec<(String, String)> = resp
                     .headers()
                     .iter()
@@ -1039,6 +1558,19 @@ impl Tab {
                     .collect();
                 if let Ok(bytes) = resp.bytes() {
                     let text = String::from_utf8_lossy(&bytes).into_owned();
+                    if cacheable_get && (200..400).contains(&status) {
+                        if let Ok(mut cache) = Self::partitioned_http_cache().lock() {
+                            cache.store(
+                                &site_key,
+                                url,
+                                status,
+                                bytes.to_vec(),
+                                &cc_hdr,
+                                etag_hdr,
+                                now_secs,
+                            );
+                        }
+                    }
                     let result = (status, hdrs, text);
                     if is_static_js && (200..=299).contains(&result.0) && !result.2.is_empty() {
                         if let Ok(mut guard) = Self::js_asset_cache().lock() {
@@ -1089,6 +1621,37 @@ impl Tab {
         cookie_jar: Option<aero_engine::js::SharedCookieJar>,
         cookies_path: Option<std::path::PathBuf>,
     ) -> Result<(String, String, Vec<String>, Option<SharedJsSession>), String> {
+        Self::fetch_live_web_session_with_viewport(
+            url,
+            cookie_jar,
+            cookies_path,
+            1200,
+            780,
+            1.0,
+            false,
+        )
+    }
+
+    #[cfg(feature = "std")]
+    fn extract_charset_from_content_type(content_type: &str) -> Option<&str> {
+        for part in content_type.split(';') {
+            let trimmed = part.trim();
+            if trimmed.len() >= 8 && trimmed[..8].eq_ignore_ascii_case("charset=") {
+                let cs = trimmed[8..].trim().trim_matches(['"', '\'']);
+                if !cs.is_empty() {
+                    return Some(cs);
+                }
+            }
+        }
+        None
+    }
+
+    #[cfg(feature = "std")]
+    fn fetch_html_document(
+        url: &str,
+        cookie_jar: &Option<aero_engine::js::SharedCookieJar>,
+        cookies_path: Option<&std::path::Path>,
+    ) -> Result<(String, String, String, String), String> {
         let mut target = url.to_owned();
         if !target.starts_with("http://") && !target.starts_with("https://") {
             target = format!("https://{}", target);
@@ -1106,7 +1669,6 @@ impl Tab {
         let site_key = Url::parse(&target)
             .map(|u| u.host)
             .unwrap_or_else(|| target.clone());
-        let _proxy_route = Self::resolve_proxy_for_host(&site_key);
         let mut cache_hit_body: Option<String> = None;
         let mut revalidate_etag: Option<String> = None;
         let mut stale_cached_body: Option<String> = None;
@@ -1127,10 +1689,11 @@ impl Tab {
         let h2_res = if let Some(hit_body) = cache_hit_body {
             Some((target.clone(), hit_body))
         } else {
-            let mut req = Self::http2_client()
+            let client = Self::client_for_host(&site_key);
+            let mut req = client
                 .get(&target)
                 .timeout(std::time::Duration::from_secs(8))
-                .header("User-Agent", "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36")
+                .header("User-Agent", default_user_agent())
                 .header("Accept", "text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,*/*;q=0.8")
                 .header("Accept-Language", "en-US,en;q=0.9")
                 .header("Sec-Fetch-Dest", "document")
@@ -1142,7 +1705,7 @@ impl Tab {
                 req = req.header("If-None-Match", et.as_str());
             }
 
-            if let (Some(ref jar_arc), Some(parsed)) = (&cookie_jar, Url::parse(&target)) {
+            if let (Some(ref jar_arc), Some(parsed)) = (cookie_jar, Url::parse(&target)) {
                 if let Ok(jar) = jar_arc.lock() {
                     if let Some(hdr) = jar.header_for_url(&parsed) {
                         req = req.header("Cookie", hdr);
@@ -1167,7 +1730,7 @@ impl Tab {
                             }
                         }
                     }
-                    if let (Some(ref jar_arc), Some(parsed)) = (&cookie_jar, Url::parse(&final_url))
+                    if let (Some(ref jar_arc), Some(parsed)) = (cookie_jar, Url::parse(&final_url))
                     {
                         if let Ok(mut jar) = jar_arc.lock() {
                             let now = aero_engine::net::CookieJar::current_epoch_secs();
@@ -1180,7 +1743,7 @@ impl Tab {
                                 }
                             }
                             if updated {
-                                if let Some(ref path) = cookies_path {
+                                if let Some(path) = cookies_path {
                                     jar.save_to_file(path);
                                 }
                             }
@@ -1200,19 +1763,29 @@ impl Tab {
                             .get("etag")
                             .and_then(|v| v.to_str().ok())
                             .map(|s| s.to_owned());
-                        resp.text().ok().map(|s| {
+                        let ct_charset = resp
+                            .headers()
+                            .get("content-type")
+                            .and_then(|v| v.to_str().ok())
+                            .and_then(Self::extract_charset_from_content_type)
+                            .map(|s| s.to_owned());
+                        resp.bytes().ok().map(|raw_bytes| {
+                            let decoded = aero_engine::html::decode_html_bytes(
+                                &raw_bytes,
+                                ct_charset.as_deref(),
+                            );
                             if let Ok(mut cache) = Self::partitioned_http_cache().lock() {
                                 cache.store(
                                     &site_key,
                                     &final_url,
                                     st,
-                                    s.as_bytes().to_vec(),
+                                    decoded.as_bytes().to_vec(),
                                     &cc_hdr,
                                     etag_hdr,
                                     now_secs,
                                 );
                             }
-                            (final_url, s)
+                            (final_url, decoded)
                         })
                     } else if st == 401 {
                         http_err = Some("HTTP 401 Unauthorized: Authentication failed or session expired. Please sign in again.".to_owned());
@@ -1235,44 +1808,444 @@ impl Tab {
         let (final_url, raw_body) = match h2_res {
             Some(pair) => pair,
             None => {
-                if let Some(err_msg) = http_err {
-                    return Err(err_msg);
-                } else {
-                    return Err("Unable to load page: empty or unreadable response.".to_owned());
-                }
+                return Err(http_err.unwrap_or_else(|| {
+                    "Unable to load page: empty or unreadable response.".to_owned()
+                }));
             }
         };
         let effective_url = Self::extract_base_url(&final_url, &raw_body);
-        let body = Self::inject_external_stylesheets_and_urls(&effective_url, &raw_body);
+        let eff_host = Url::parse(&effective_url)
+            .map(|u| u.host)
+            .unwrap_or(site_key);
+        Ok((effective_url, eff_host, final_url, raw_body))
+    }
 
-        let (live_title, js_logs, js_session) = if body.to_ascii_lowercase().contains("<script") {
-            let jar_for_http = cookie_jar.clone();
-            let path_for_http = cookies_path.clone();
-            let http_fn: aero_engine::js::SharedHttpFn = std::sync::Arc::new(move |m, u, b, h| {
-                Self::http_request_with_cookies(
-                    m,
-                    u,
-                    b,
-                    h,
-                    jar_for_http.as_ref(),
-                    path_for_http.as_deref(),
-                )
-            });
-            let mut session = aero_engine::js::JsTabSession::new_with_cookies(
-                &effective_url,
-                &body,
-                1280,
-                720,
-                http_fn,
-                cookie_jar,
+    #[cfg(feature = "std")]
+    fn inject_cosmetic_and_css(effective_url: &str, eff_host: &str, raw_body: &str) -> String {
+        let mut body = Self::inject_external_stylesheets_and_urls(effective_url, raw_body);
+        let shields_cosmetic =
+            Self::shields_v2_engine().cosmetic_css_for_host(eff_host, Some(&body));
+        if !shields_cosmetic.is_empty() {
+            let style_tag = format!(
+                "<style data-aero-shields=\"1\">{}</style>",
+                shields_cosmetic
             );
-            session.tick(350);
-            let dom_title = session.export_dom_tree().title();
-            let logs = session.logs();
-            (dom_title, logs, Some(SharedJsSession::new(session)))
-        } else {
-            (None, Vec::new(), None)
+            if let Some(pos) = body.to_ascii_lowercase().find("</head>") {
+                body.insert_str(pos, &style_tag);
+            } else {
+                body.insert_str(0, &style_tag);
+            }
+        }
+        body
+    }
+
+    #[cfg(feature = "std")]
+    fn prefetch_preloads_and_scripts(base_url: &str, html: &str, eff_host: &str) {
+        let mut urls: Vec<String> = Vec::new();
+        let lower = html.to_ascii_lowercase();
+        let mut pos = 0usize;
+        while let Some(rel) = lower[pos..].find("<script") {
+            let start = pos + rel;
+            let Some(end_rel) = lower[start..].find('>') else {
+                break;
+            };
+            let end = start + end_rel + 1;
+            if let Some(src) = Self::find_attr_value(&html[start..end], &lower[start..end], "src=")
+            {
+                if !src.is_empty() && !src.starts_with("data:") {
+                    let abs = Self::resolve_web_url(base_url, src);
+                    if !urls.contains(&abs)
+                        && !Self::shields_v2_engine().should_block(
+                            &abs,
+                            eff_host,
+                            aero_engine::shields::RequestResourceType::Script,
+                        )
+                    {
+                        urls.push(abs);
+                    }
+                }
+            }
+            pos = end;
+            if urls.len() >= 24 {
+                break;
+            }
+        }
+        if urls.is_empty() {
+            return;
+        }
+        std::thread::scope(|s| {
+            let handles: Vec<_> = urls
+                .into_iter()
+                .map(|u| {
+                    s.spawn(move || {
+                        let _ = Self::http_request_raw("GET", &u, None, &[]);
+                    })
+                })
+                .collect();
+            for h in handles {
+                let _ = h.join();
+            }
+        });
+    }
+
+    #[cfg(feature = "std")]
+    fn build_tab_http_fn(
+        eff_host: String,
+        cookie_jar: Option<aero_engine::js::SharedCookieJar>,
+        cookies_path: Option<std::path::PathBuf>,
+    ) -> aero_engine::js::SharedHttpFn {
+        std::sync::Arc::new(move |m, u, b, h| {
+            let lower_u = u.to_ascii_lowercase();
+            let rt = if lower_u.ends_with(".css") {
+                aero_engine::shields::RequestResourceType::Stylesheet
+            } else if lower_u.ends_with(".js") || lower_u.ends_with(".mjs") {
+                aero_engine::shields::RequestResourceType::Script
+            } else {
+                aero_engine::shields::RequestResourceType::Xhr
+            };
+            if Self::shields_v2_engine().should_block(u, &eff_host, rt) {
+                return None;
+            }
+            Self::http_request_with_cookies(
+                m,
+                u,
+                b,
+                h,
+                cookie_jar.as_ref(),
+                cookies_path.as_deref(),
+            )
+        })
+    }
+
+    #[cfg(feature = "std")]
+    pub fn start_navigation_async(
+        &mut self,
+        url: &str,
+        cookie_jar: Option<aero_engine::js::SharedCookieJar>,
+        cookies_path: Option<std::path::PathBuf>,
+        viewport_w: usize,
+        viewport_h: usize,
+        dpr: f64,
+    ) {
+        self.nav_request_id = self.nav_request_id.wrapping_add(1);
+        let req_id = self.nav_request_id;
+        let url_owned = url.to_owned();
+        let display_host = Url::parse(url)
+            .map(|u| u.host)
+            .filter(|h| !h.is_empty())
+            .unwrap_or_else(|| url.to_owned());
+
+        self.url = url_owned.clone();
+        self.title = format!("Loading {}...", display_host);
+        self.html_source = Self::build_aero_shell_page(
+            &format!("Loading {}", display_host),
+            "Streaming HTML, CSS & resources in background...",
+            "<p style=\"color:#94a3b8\">Fetching document...</p>",
+        );
+        self.scroll_y = 0.0;
+        self.reader_mode = false;
+        self.live_dom = None;
+        self.js_session = None;
+        self.is_loading = true;
+        self.dom_version = self.dom_version.wrapping_add(1);
+        if self.history_index + 1 < self.history.len() {
+            self.history.truncate(self.history_index + 1);
+        }
+        self.history.push(url_owned.clone());
+        self.history_index = self.history.len() - 1;
+
+        let (tx, rx) = std::sync::mpsc::channel();
+        self.pending_nav = Some(std::sync::Arc::new(std::sync::Mutex::new(
+            NavPendingState {
+                rx,
+                request_id: req_id,
+                cookie_jar: cookie_jar.clone(),
+                cookies_path: cookies_path.clone(),
+                viewport_w,
+                viewport_h,
+                dpr,
+                is_private: self.is_private || self.is_tor,
+            },
+        )));
+
+        std::thread::spawn(move || {
+            let t_total = std::time::Instant::now();
+            let t_html = std::time::Instant::now();
+            match Self::fetch_html_document(&url_owned, &cookie_jar, cookies_path.as_deref()) {
+                Ok((effective_url, eff_host, final_url, raw_body)) => {
+                    let html_ms = t_html.elapsed().as_secs_f64() * 1000.0;
+                    let initial_title =
+                        Self::extract_title_from_html(&raw_body).unwrap_or_else(|| {
+                            Url::parse(&final_url)
+                                .map(|u| u.host)
+                                .unwrap_or_else(|| "Aero Web".to_owned())
+                        });
+                    // Stage 1: render parsed HTML immediately BEFORE external CSS/scripts complete
+                    let _ = tx.send(NavProgressEvent::HtmlReady {
+                        request_id: req_id,
+                        effective_url: effective_url.clone(),
+                        title: initial_title.clone(),
+                        html: raw_body.clone(),
+                        html_ms,
+                        trace_start: t_total,
+                    });
+
+                    // Stage 2: parallel external CSS + cosmetic rules + preload scripts
+                    let t_css = std::time::Instant::now();
+                    let html_with_css =
+                        Self::inject_cosmetic_and_css(&effective_url, &eff_host, &raw_body);
+                    Self::prefetch_preloads_and_scripts(&effective_url, &html_with_css, &eff_host);
+                    let scriptlet_js = Self::shields_v2_engine().scriptlet_js_for_host(&eff_host);
+                    let css_ms = t_css.elapsed().as_secs_f64() * 1000.0;
+                    let styled_title =
+                        Self::extract_title_from_html(&html_with_css).unwrap_or(initial_title);
+                    let _ = tx.send(NavProgressEvent::CssAndPreloadReady {
+                        request_id: req_id,
+                        effective_url,
+                        eff_host,
+                        title: styled_title,
+                        html_with_css,
+                        scriptlet_js,
+                        css_ms,
+                        html_ms,
+                        trace_start: t_total,
+                    });
+                }
+                Err(err_msg) => {
+                    let _ = tx.send(NavProgressEvent::Error {
+                        request_id: req_id,
+                        url: url_owned,
+                        err_msg,
+                    });
+                }
+            }
+        });
+    }
+
+    #[cfg(feature = "std")]
+    pub fn poll_navigation(&mut self) -> bool {
+        let Some(pending_arc) = self.pending_nav.clone() else {
+            return false;
         };
+        let mut events = Vec::new();
+        let (cookie_jar, cookies_path, vp_w, vp_h, dpr, active_req_id) = {
+            let Ok(guard) = pending_arc.lock() else {
+                return false;
+            };
+            while let Ok(ev) = guard.rx.try_recv() {
+                let yield_after_html = matches!(ev, NavProgressEvent::HtmlReady { .. });
+                events.push(ev);
+                if yield_after_html {
+                    break;
+                }
+            }
+            (
+                guard.cookie_jar.clone(),
+                guard.cookies_path.clone(),
+                guard.viewport_w,
+                guard.viewport_h,
+                guard.dpr,
+                guard.request_id,
+            )
+        };
+        if active_req_id != self.nav_request_id {
+            self.pending_nav = None;
+            return false;
+        }
+        if events.is_empty() {
+            return false;
+        }
+
+        let trace_enabled = std::env::var("AERO_TRACE").as_deref() == Ok("1");
+        let mut changed = false;
+        let mut done_loading = false;
+        for ev in events {
+            match ev {
+                NavProgressEvent::HtmlReady {
+                    request_id,
+                    effective_url: _,
+                    title,
+                    html,
+                    html_ms,
+                    trace_start,
+                } if request_id == self.nav_request_id => {
+                    self.title = title;
+                    self.html_source = html;
+                    self.live_dom = None;
+                    self.dom_version = self.dom_version.wrapping_add(1);
+                    if trace_enabled {
+                        eprintln!(
+                            "[AERO_TRACE] url={} stage=html_first_paint fetch_html={:.1}ms elapsed={:.1}ms",
+                            self.url,
+                            html_ms,
+                            trace_start.elapsed().as_secs_f64() * 1000.0
+                        );
+                    }
+                    changed = true;
+                }
+                NavProgressEvent::CssAndPreloadReady {
+                    request_id,
+                    effective_url,
+                    eff_host,
+                    title,
+                    html_with_css,
+                    scriptlet_js,
+                    css_ms,
+                    html_ms,
+                    trace_start,
+                } if request_id == self.nav_request_id => {
+                    let t_js = std::time::Instant::now();
+                    self.html_source = html_with_css;
+                    self.title = title;
+                    if self.html_source.to_ascii_lowercase().contains("<script")
+                        || !scriptlet_js.is_empty()
+                    {
+                        let http_fn = Self::build_tab_http_fn(
+                            eff_host,
+                            cookie_jar.clone(),
+                            cookies_path.clone(),
+                        );
+                        let mut sess = aero_engine::js::JsTabSession::new_deferred(
+                            &effective_url,
+                            &self.html_source,
+                            vp_w,
+                            vp_h,
+                            dpr,
+                            http_fn,
+                            cookie_jar.clone(),
+                        );
+                        if !scriptlet_js.is_empty() {
+                            let _ = sess.eval(&scriptlet_js);
+                        }
+                        sess.step_scripts(16);
+                        sess.tick(16);
+                        if let Some(t) = sess.export_dom_tree().title() {
+                            if !t.is_empty() {
+                                self.title = t;
+                            }
+                        }
+                        self.live_dom = Some(sess.export_dom_tree());
+                        self.js_session = Some(SharedJsSession::new(sess));
+                    } else {
+                        self.live_dom = None;
+                        self.js_session = None;
+                    }
+                    let js_ms = t_js.elapsed().as_secs_f64() * 1000.0;
+                    if trace_enabled {
+                        eprintln!(
+                            "[AERO_TRACE] url={} vp={}x{}@{}x fetch_html={:.1}ms fetch_css_preload={:.1}ms js_init={:.1}ms total_ready={:.1}ms",
+                            effective_url,
+                            vp_w,
+                            vp_h,
+                            dpr,
+                            html_ms,
+                            css_ms,
+                            js_ms,
+                            trace_start.elapsed().as_secs_f64() * 1000.0
+                        );
+                    }
+                    self.dom_version = self.dom_version.wrapping_add(1);
+                    self.is_loading = false;
+                    done_loading = true;
+                    changed = true;
+                }
+                NavProgressEvent::Error {
+                    request_id,
+                    url,
+                    err_msg,
+                } if request_id == self.nav_request_id => {
+                    self.title = Url::parse(&url)
+                        .map(|u| format!("{} - Aero Browser", u.host))
+                        .unwrap_or_else(|| "Unable to Connect - Aero".to_owned());
+                    self.html_source = InternalPages::error_page(&url, &err_msg);
+                    self.live_dom = None;
+                    self.js_session = None;
+                    self.dom_version = self.dom_version.wrapping_add(1);
+                    self.is_loading = false;
+                    done_loading = true;
+                    changed = true;
+                }
+                _ => {}
+            }
+        }
+        if done_loading {
+            self.pending_nav = None;
+        }
+        changed
+    }
+
+    #[cfg(feature = "std")]
+    pub fn fetch_live_web_session_with_viewport(
+        url: &str,
+        cookie_jar: Option<aero_engine::js::SharedCookieJar>,
+        cookies_path: Option<std::path::PathBuf>,
+        viewport_w: usize,
+        viewport_h: usize,
+        dpr: f64,
+        progressive_js: bool,
+    ) -> Result<(String, String, Vec<String>, Option<SharedJsSession>), String> {
+        let trace_enabled = std::env::var("AERO_TRACE").as_deref() == Ok("1");
+        let t_total = std::time::Instant::now();
+        let t_html = std::time::Instant::now();
+        let (effective_url, eff_host, final_url, raw_body) =
+            Self::fetch_html_document(url, &cookie_jar, cookies_path.as_deref())?;
+        let html_ms = t_html.elapsed().as_secs_f64() * 1000.0;
+        let t_css = std::time::Instant::now();
+        let body = Self::inject_cosmetic_and_css(&effective_url, &eff_host, &raw_body);
+        let css_ms = t_css.elapsed().as_secs_f64() * 1000.0;
+
+        let t_js = std::time::Instant::now();
+        let scriptlet_js = Self::shields_v2_engine().scriptlet_js_for_host(&eff_host);
+        let (live_title, js_logs, js_session) =
+            if body.to_ascii_lowercase().contains("<script") || !scriptlet_js.is_empty() {
+                let http_fn =
+                    Self::build_tab_http_fn(eff_host, cookie_jar.clone(), cookies_path.clone());
+                let session = if progressive_js {
+                    let mut s = aero_engine::js::JsTabSession::new_deferred(
+                        &effective_url,
+                        &body,
+                        viewport_w,
+                        viewport_h,
+                        dpr,
+                        http_fn,
+                        cookie_jar,
+                    );
+                    if !scriptlet_js.is_empty() {
+                        let _ = s.eval(&scriptlet_js);
+                    }
+                    s.step_scripts(50);
+                    s.tick(16);
+                    s
+                } else {
+                    let mut s = aero_engine::js::JsTabSession::new_with_cookies(
+                        &effective_url,
+                        &body,
+                        viewport_w,
+                        viewport_h,
+                        http_fn,
+                        cookie_jar,
+                    );
+                    s.set_viewport(viewport_w, viewport_h, dpr);
+                    if !scriptlet_js.is_empty() {
+                        let _ = s.eval(&scriptlet_js);
+                    }
+                    s.tick(200);
+                    s
+                };
+                let dom_title = session.export_dom_tree().title();
+                let logs = session.logs();
+                (dom_title, logs, Some(SharedJsSession::new(session)))
+            } else {
+                (None, Vec::new(), None)
+            };
+        let js_ms = t_js.elapsed().as_secs_f64() * 1000.0;
+        if trace_enabled {
+            let total_ms = t_total.elapsed().as_secs_f64() * 1000.0;
+            eprintln!(
+                "[AERO_TRACE] url={} vp={}x{}@{}x fetch_html={:.1}ms fetch_css={:.1}ms js_init={:.1}ms total_to_first_paint={:.1}ms",
+                effective_url, viewport_w, viewport_h, dpr, html_ms, css_ms, js_ms, total_ms
+            );
+        }
 
         let title = live_title
             .or_else(|| Self::extract_title_from_html(&body))
@@ -1291,2803 +2264,6 @@ impl Tab {
     }
 
     #[cfg(feature = "std")]
-    #[cfg(feature = "std")]
-    pub fn fetch_youtube_feed_live(category: &str) -> Vec<YouTubeVideo> {
-        let cat = category.trim();
-        let cache_key = format!("feed:{}", if cat.is_empty() { "All" } else { cat });
-        if let Some(cached) = yt_feed_cache()
-            .lock()
-            .ok()
-            .and_then(|m| m.get(&cache_key).cloned())
-        {
-            if !cached.is_empty() {
-                return cached;
-            }
-        }
-        let mut videos = if cat.is_empty() || cat.eq_ignore_ascii_case("All") {
-            let mut found = Vec::new();
-            if let Some((code, _, body)) =
-                Self::http_request_raw("GET", "https://www.youtube.com/", None, &[])
-            {
-                if (200..400).contains(&code) {
-                    found = Self::parse_youtube_videos_from_html(&body);
-                }
-            }
-            if found.len() < 6 {
-                for extra_q in ["trending today", "music video official", "tech news coding"] {
-                    if let Some(live) = Self::fetch_youtube_search_live(extra_q) {
-                        for v in live {
-                            if !found.iter().any(|e| e.video_id == v.video_id) {
-                                found.push(v);
-                            }
-                        }
-                    }
-                    if found.len() >= 8 {
-                        break;
-                    }
-                }
-            }
-            found
-        } else {
-            Self::fetch_youtube_search_live(cat).unwrap_or_default()
-        };
-        if videos.is_empty() {
-            videos = vec![
-                Self::get_video_by_id("yt_humble"),
-                Self::get_video_by_id("yt_mashrafe"),
-                Self::get_video_by_id("yt_noman2"),
-                Self::get_video_by_id("yt_parliament"),
-                Self::get_video_by_id("yt_barsha"),
-                Self::get_video_by_id("4NlKj7Saogc"),
-            ];
-        } else if let Ok(mut map) = yt_feed_cache().lock() {
-            map.insert(cache_key, videos.clone());
-        }
-        videos
-    }
-
-    pub fn get_default_home_feed() -> Vec<YouTubeVideo> {
-        Self::fetch_youtube_feed_live("All")
-    }
-
-    #[cfg(feature = "std")]
-    pub fn get_default_search_results(query: &str) -> Vec<YouTubeVideo> {
-        let q = query.trim();
-        let display_q = if q.is_empty() { "Trending" } else { q };
-        let cache_key = format!("search:{}", display_q.to_lowercase());
-        if let Some(cached) = yt_feed_cache()
-            .lock()
-            .ok()
-            .and_then(|m| m.get(&cache_key).cloned())
-        {
-            if !cached.is_empty() {
-                return cached;
-            }
-        }
-        // Attempt live YouTube search extraction first (InnerTube + HTML fallback)
-        if let Some(live) = Self::fetch_youtube_search_live(display_q) {
-            if !live.is_empty() {
-                if let Ok(mut map) = yt_feed_cache().lock() {
-                    map.insert(cache_key, live.clone());
-                }
-                return live;
-            }
-        }
-        let search_url = format!(
-            "https://www.youtube.com/results?search_query={}",
-            display_q.replace(' ', "+")
-        );
-        if let Some((code, _, body)) = Self::http_request_raw("GET", &search_url, None, &[]) {
-            if (200..400).contains(&code) {
-                let parsed = Self::parse_youtube_videos_from_html(&body);
-                if !parsed.is_empty() {
-                    if let Ok(mut map) = yt_feed_cache().lock() {
-                        map.insert(cache_key, parsed.clone());
-                    }
-                    return parsed;
-                }
-            }
-        }
-        // Dynamic query-matched fallback when offline
-        vec![
-            YouTubeVideo {
-                video_id: "dQw4w9WgXcQ".to_owned(),
-                title: format!("{} — Complete Guide & Live Overview", display_q),
-                channel: "Aero Stream Network".to_owned(),
-                views: "412K views".to_owned(),
-                duration: "14:28".to_owned(),
-                published: "2d ago".to_owned(),
-                description: format!("Live stream and in-depth breakdown for {}.", display_q),
-                verified: true,
-            },
-            YouTubeVideo {
-                video_id: "jNQXAC9IVRw".to_owned(),
-                title: format!("{} (HD Stream • Live Session)", display_q),
-                channel: "Global Media Hub".to_owned(),
-                views: "128K views".to_owned(),
-                duration: "09:45".to_owned(),
-                published: "5d ago".to_owned(),
-                description: format!("High-definition playback for {}.", display_q),
-                verified: true,
-            },
-            YouTubeVideo {
-                video_id: "aqz-KE-bpKQ".to_owned(),
-                title: format!("Top {} Highlights & Deep Dive", display_q),
-                channel: "Tech & Culture".to_owned(),
-                views: "89K views".to_owned(),
-                duration: "21:10".to_owned(),
-                published: "1w ago".to_owned(),
-                description: format!("Curated highlights and analysis for {}.", display_q),
-                verified: false,
-            },
-        ]
-    }
-
-    /// Fetches live YouTube search results over HTTPS via YouTube InnerTube `/youtubei/v1/search`.
-    #[cfg(feature = "std")]
-    pub fn fetch_youtube_search_live(query: &str) -> Option<Vec<YouTubeVideo>> {
-        let q_clean = query.trim().replace('"', "");
-        if q_clean.is_empty() {
-            return None;
-        }
-        let payload = format!(
-            "{{\"context\":{{\"client\":{{\"clientName\":\"WEB\",\"clientVersion\":\"2.20240101.00.00\"}}}},\"query\":\"{}\"}}",
-            q_clean
-        );
-        let resp = Self::http2_client()
-            .post("https://www.youtube.com/youtubei/v1/search")
-            .timeout(std::time::Duration::from_secs(4))
-            .header("Content-Type", "application/json")
-            .header("User-Agent", "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36")
-            .body(payload)
-            .send()
-            .ok()?;
-        let body_str = resp.text().ok()?;
-        let body = body_str.as_str();
-        let mut videos = Self::parse_youtube_videos_from_html(body);
-        if !videos.is_empty() {
-            return Some(videos);
-        }
-        let mut search_pos = 0usize;
-        while videos.len() < 10 {
-            let (rel, needle_len) = if let Some(i) = body[search_pos..].find("\"videoId\": \"") {
-                (i, 12)
-            } else if let Some(i) = body[search_pos..].find("\"videoId\":\"") {
-                (i, 11)
-            } else {
-                break;
-            };
-            let vid_start = search_pos + rel + needle_len;
-            let vid_end = match body[vid_start..].find('"') {
-                Some(i) => vid_start + i,
-                None => break,
-            };
-            let video_id = body[vid_start..vid_end].to_owned();
-            if video_id.len() != 11 || videos.iter().any(|v: &YouTubeVideo| v.video_id == video_id)
-            {
-                search_pos = vid_end + 1;
-                continue;
-            }
-            let mut window_end = (vid_end + 4500).min(body.len());
-            while window_end > vid_end && !body.is_char_boundary(window_end) {
-                window_end -= 1;
-            }
-            let slice = &body[vid_end..window_end];
-
-            let title = extract_json_text_after(slice, "\"title\"")
-                .or_else(|| extract_json_text_after(slice, "\"headline\""))
-                .map(|s| Self::unescape_yt_json_text(&s))
-                .filter(|t| {
-                    let tl = t.trim().to_ascii_lowercase();
-                    !tl.is_empty()
-                        && tl != "add to queue"
-                        && tl != "watch later"
-                        && tl != "now playing"
-                });
-            let Some(title) = title.filter(|t| {
-                let tl = t.trim().to_ascii_lowercase();
-                !matches!(
-                    tl.as_str(),
-                    "" | "add to queue"
-                        | "watch later"
-                        | "now playing"
-                        | "send feedback"
-                        | "report"
-                        | "not interested"
-                        | "share"
-                )
-            }) else {
-                search_pos = vid_end + 1;
-                continue;
-            };
-            let channel = extract_json_text_after(slice, "\"ownerText\"")
-                .or_else(|| extract_json_text_after(slice, "\"longBylineText\""))
-                .map(|s| Self::unescape_yt_json_text(&s))
-                .unwrap_or_else(|| "YouTube".to_owned());
-            let duration = extract_json_simple_after(slice, "\"lengthText\"")
-                .unwrap_or_else(|| "4:20".to_owned());
-            let views = extract_json_simple_after(slice, "\"viewCountText\"")
-                .unwrap_or_else(|| "Live".to_owned());
-            let published = extract_json_simple_after(slice, "\"publishedTimeText\"")
-                .unwrap_or_else(|| "YouTube".to_owned());
-
-            let description = format!("{} • {} • {}", channel, views, published);
-            let v = YouTubeVideo {
-                video_id: video_id.clone(),
-                title,
-                channel,
-                views,
-                duration,
-                published,
-                description,
-                verified: true,
-            };
-            if let Ok(mut map) = yt_video_cache().lock() {
-                map.insert(video_id, v.clone());
-            }
-            videos.push(v);
-            search_pos = vid_end + 1;
-        }
-        if videos.is_empty() {
-            None
-        } else {
-            Some(videos)
-        }
-    }
-
-    /// Fetches a real YouTube video thumbnail (`mqdefault.jpg`) as a `data:image/jpeg;base64,...` URI (cached).
-    #[cfg(feature = "std")]
-    pub fn fetch_youtube_thumbnail_data_uri(video_id: &str) -> Option<String> {
-        if video_id.len() != 11 {
-            return None;
-        }
-        if let Some(cached) = yt_thumb_cache().lock().ok()?.get(video_id).cloned() {
-            return Some(cached);
-        }
-        let url = format!("https://i.ytimg.com/vi/{}/mqdefault.jpg", video_id);
-        let resp = Self::http2_client()
-            .get(&url)
-            .timeout(std::time::Duration::from_secs(2))
-            .send()
-            .ok()?;
-        if resp.status().is_success() {
-            let bytes = resp.bytes().ok()?;
-            if bytes.len() >= 3 && bytes[0] == 0xFF && bytes[1] == 0xD8 {
-                let b64 = aero_engine::net::encode_base64(&bytes);
-                let uri = format!("data:image/jpeg;base64,{}", b64);
-                if let Ok(mut map) = yt_thumb_cache().lock() {
-                    map.insert(video_id.to_owned(), uri.clone());
-                }
-                return Some(uri);
-            }
-        }
-        None
-    }
-
-    #[cfg(feature = "std")]
-    fn unescape_yt_json_text(raw: &str) -> String {
-        let s = raw
-            .replace("\\n", "\n")
-            .replace("\\r", "")
-            .replace("\\\"", "\"")
-            .replace("\\/", "/")
-            .replace("\\u0026", "&");
-        s.replace('&', "&amp;")
-            .replace('<', "&lt;")
-            .replace('>', "&gt;")
-    }
-
-    #[cfg(feature = "std")]
-    fn format_view_count(raw: &str) -> String {
-        if raw.chars().all(|c| c.is_ascii_digit()) && !raw.is_empty() {
-            let mut out = String::new();
-            for (i, ch) in raw.chars().rev().enumerate() {
-                if i > 0 && i % 3 == 0 {
-                    out.push(',');
-                }
-                out.push(ch);
-            }
-            out.chars().rev().collect::<String>() + " views"
-        } else if raw.contains("view") {
-            raw.to_owned()
-        } else {
-            format!("{} views", raw)
-        }
-    }
-
-    /// Fetches live YouTube video metadata via InnerTube `/youtubei/v1/player` (cached).
-    #[cfg(feature = "std")]
-    pub fn fetch_youtube_video_live(vid: &str) -> Option<YouTubeVideo> {
-        if vid.len() != 11 {
-            return None;
-        }
-        let payload = format!(
-            "{{\"context\":{{\"client\":{{\"clientName\":\"IOS\",\"clientVersion\":\"20.10.4\",\"deviceMake\":\"Apple\",\"deviceModel\":\"iPhone16,2\",\"osName\":\"iPhone\",\"osVersion\":\"18.3.2.22D82\"}}}},\"videoId\":\"{}\"}}",
-            vid
-        );
-        let resp = Self::http2_client()
-            .post("https://www.youtube.com/youtubei/v1/player")
-            .timeout(std::time::Duration::from_secs(4))
-            .header("Content-Type", "application/json")
-            .header(
-                "User-Agent",
-                "com.google.ios.youtube/20.10.4 (iPhone16,2; U; CPU iOS 18_3_2 like Mac OS X)",
-            )
-            .body(payload)
-            .send()
-            .ok()?;
-        let body_str = resp.text().ok()?;
-        let body = body_str.as_str();
-        let mut parsed_meta: Option<(String, String, String, u32, String, String)> = None;
-        if let Some(aero_engine::js::JsValue::Object(root)) =
-            aero_engine::js::vm::parse_json_str(body)
-        {
-            let root_ref = root.borrow();
-            if let Some(aero_engine::js::JsValue::Object(vd)) = root_ref.props.get("videoDetails") {
-                let v = vd.borrow();
-                let title = v
-                    .props
-                    .get("title")
-                    .map(|x| x.to_js_string())
-                    .unwrap_or_default();
-                if !title.is_empty() {
-                    let channel = v
-                        .props
-                        .get("author")
-                        .map(|x| x.to_js_string())
-                        .unwrap_or_else(|| "YouTube".to_owned());
-                    let view_raw = v
-                        .props
-                        .get("viewCount")
-                        .map(|x| x.to_js_string())
-                        .unwrap_or_else(|| "0".to_owned());
-                    let secs = v
-                        .props
-                        .get("lengthSeconds")
-                        .map(|x| x.to_js_string())
-                        .and_then(|s| s.parse::<u32>().ok())
-                        .unwrap_or(240);
-                    let raw_desc = v
-                        .props
-                        .get("shortDescription")
-                        .map(|x| x.to_js_string())
-                        .unwrap_or_else(|| {
-                            format!("Watching {} by {} on YouTube.", title, channel)
-                        });
-                    let pub_date = root_ref
-                        .props
-                        .get("microformat")
-                        .and_then(|m| {
-                            if let aero_engine::js::JsValue::Object(mo) = m {
-                                Some(mo)
-                            } else {
-                                None
-                            }
-                        })
-                        .and_then(|mo| mo.borrow().props.get("playerMicroformatRenderer").cloned())
-                        .and_then(|pm| {
-                            if let aero_engine::js::JsValue::Object(po) = pm {
-                                po.borrow()
-                                    .props
-                                    .get("publishDate")
-                                    .map(|d| d.to_js_string())
-                            } else {
-                                None
-                            }
-                        })
-                        .unwrap_or_else(|| "YouTube".to_owned());
-                    parsed_meta = Some((title, channel, view_raw, secs, raw_desc, pub_date));
-                }
-            }
-        }
-        let (title, channel, view_raw, secs, raw_desc, pub_date) = if let Some(m) = parsed_meta {
-            m
-        } else {
-            let details_pos = body.find("\"videoDetails\"")?;
-            let slice = &body[details_pos..body.len().min(details_pos + 6500)];
-            let title = extract_json_field(slice, "\"title\": \"")
-                .or_else(|| extract_json_field(slice, "\"title\":\""))?;
-            let channel = extract_json_field(slice, "\"author\": \"")
-                .or_else(|| extract_json_field(slice, "\"author\":\""))
-                .unwrap_or_else(|| "YouTube".to_owned());
-            let view_raw = extract_json_field(slice, "\"viewCount\": \"")
-                .or_else(|| extract_json_field(slice, "\"viewCount\":\""))
-                .unwrap_or_else(|| "0".to_owned());
-            let secs: u32 = extract_json_field(slice, "\"lengthSeconds\": \"")
-                .or_else(|| extract_json_field(slice, "\"lengthSeconds\":\""))
-                .and_then(|s| s.parse().ok())
-                .unwrap_or(240);
-            let pub_date = extract_json_field(body, "\"publishDate\": \"")
-                .or_else(|| extract_json_field(body, "\"publishDate\":\""))
-                .unwrap_or_else(|| "YouTube".to_owned());
-            let raw_desc = extract_json_field(slice, "\"shortDescription\": \"")
-                .or_else(|| extract_json_field(slice, "\"shortDescription\":\""))
-                .unwrap_or_else(|| format!("Watching {} by {} on YouTube.", title, channel));
-            (title, channel, view_raw, secs, raw_desc, pub_date)
-        };
-        let duration = format!("{}:{:02}", secs / 60, secs % 60);
-        let desc = raw_desc
-            .replace('&', "&amp;")
-            .replace('<', "&lt;")
-            .replace('>', "&gt;");
-        let existing_pub = yt_video_cache()
-            .lock()
-            .ok()
-            .and_then(|m| m.get(vid).map(|v| v.published.clone()))
-            .filter(|p| !p.is_empty() && p != "YouTube" && p != "Recent")
-            .unwrap_or(pub_date);
-        let video = YouTubeVideo {
-            video_id: vid.to_owned(),
-            title: title
-                .replace('&', "&amp;")
-                .replace('<', "&lt;")
-                .replace('>', "&gt;"),
-            channel: channel
-                .replace('&', "&amp;")
-                .replace('<', "&lt;")
-                .replace('>', "&gt;"),
-            views: Self::format_view_count(&view_raw),
-            duration,
-            published: existing_pub,
-            description: desc.chars().take(1200).collect(),
-            verified: true,
-        };
-        if let Ok(mut map) = yt_video_cache().lock() {
-            map.insert(vid.to_owned(), video.clone());
-        }
-        Some(video)
-    }
-
-    /// Returns dynamic YouTube search suggestions for `query_input` (0ms cached + async background fetch).
-    #[cfg(feature = "std")]
-    pub fn dynamic_youtube_suggestions(query_input: &str) -> Vec<String> {
-        let q = query_input.trim();
-        if q.is_empty() {
-            return vec![
-                "rust programming".to_owned(),
-                "novaos kernel".to_owned(),
-                "live music stream".to_owned(),
-                "tech news 2026".to_owned(),
-            ];
-        }
-        let key = q.to_lowercase();
-        if let Some(cached) = yt_suggest_cache()
-            .lock()
-            .ok()
-            .and_then(|m| m.get(&key).cloned())
-        {
-            return cached;
-        }
-        // Spawn non-blocking background fetch so typing and cursor blinking stay 60fps smooth
-        let q_bg = q.to_owned();
-        let key_bg = key.clone();
-        std::thread::spawn(move || {
-            let url = format!(
-                "https://suggestqueries.google.com/complete/search?client=firefox&ds=yt&q={}",
-                q_bg.replace(' ', "+")
-            );
-            if let Ok(resp) = Self::http2_client()
-                .get(&url)
-                .timeout(std::time::Duration::from_secs(2))
-                .send()
-            {
-                if let Ok(body_str) = resp.text() {
-                    let body = body_str.as_str();
-                    if let Some(aero_engine::js::JsValue::Array(root)) =
-                        aero_engine::js::vm::parse_json_str(body)
-                    {
-                        if let Some(aero_engine::js::JsValue::Array(suggs)) = root.borrow().get(1) {
-                            let live: Vec<String> = suggs
-                                .borrow()
-                                .iter()
-                                .take(5)
-                                .map(|v| v.to_js_string())
-                                .filter(|s| !s.is_empty())
-                                .collect();
-                            if !live.is_empty() {
-                                if let Ok(mut map) = yt_suggest_cache().lock() {
-                                    map.insert(key_bg, live);
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-        });
-        vec![
-            q.to_owned(),
-            format!("{} song", q),
-            format!("{} video", q),
-            format!("{} live", q),
-        ]
-    }
-
-    /// Resolves direct playable VP9/VP8 WebM video + Opus audio URLs plus all available qualities for `vid`.
-    #[cfg(feature = "std")]
-    pub fn fetch_youtube_av_streams_with_quality(
-        vid: &str,
-        preferred_quality: &str,
-    ) -> Option<ResolvedYtStream> {
-        if vid.len() != 11 {
-            return None;
-        }
-        static STREAMS_CACHE: std::sync::OnceLock<std::sync::Mutex<YtStreamCacheMap>> =
-            std::sync::OnceLock::new();
-        let cache_key = format!("{}|{}", vid, preferred_quality);
-        if let Some((ts, cached)) = STREAMS_CACHE
-            .get_or_init(|| std::sync::Mutex::new(std::collections::HashMap::new()))
-            .lock()
-            .ok()
-            .and_then(|m| m.get(&cache_key).cloned())
-        {
-            if ts.elapsed() < std::time::Duration::from_secs(600) {
-                return Some(cached);
-            }
-        }
-        let pref_h: u32 = preferred_quality
-            .trim_end_matches(" HD")
-            .trim_end_matches('p')
-            .parse()
-            .unwrap_or(720);
-
-        // 1. Primary (fast ~200ms): InnerTube iOS 20.10.4 via pooled HTTP/2 client
-        let payload = format!(
-            "{{\"context\":{{\"client\":{{\"clientName\":\"IOS\",\"clientVersion\":\"20.10.4\",\"deviceMake\":\"Apple\",\"deviceModel\":\"iPhone16,2\",\"osName\":\"iPhone\",\"osVersion\":\"18.3.2.22D82\"}}}},\"videoId\":\"{}\"}}",
-            vid
-        );
-        if let Some(body) = Self::http2_client()
-            .post("https://www.youtube.com/youtubei/v1/player")
-            .timeout(std::time::Duration::from_secs(5))
-            .header("Content-Type", "application/json")
-            .header(
-                "User-Agent",
-                "com.google.ios.youtube/20.10.4 (iPhone16,2; U; CPU iOS 18_3_2 like Mac OS X)",
-            )
-            .body(payload)
-            .send()
-            .ok()
-            .and_then(|r| r.text().ok())
-        {
-            let mut video_streams: Vec<(u32, String, String)> = Vec::new();
-            let mut best_audio: Option<(u32, String)> = None;
-
-            if let Some(aero_engine::js::JsValue::Object(root)) =
-                aero_engine::js::vm::parse_json_str(&body)
-            {
-                let root_ref = root.borrow();
-                if let Some(aero_engine::js::JsValue::Object(sd)) =
-                    root_ref.props.get("streamingData")
-                {
-                    let sd_ref = sd.borrow();
-                    for list_key in ["adaptiveFormats", "formats"] {
-                        if let Some(aero_engine::js::JsValue::Array(arr)) =
-                            sd_ref.props.get(list_key)
-                        {
-                            for item in arr.borrow().iter() {
-                                if let aero_engine::js::JsValue::Object(obj) = item {
-                                    let o = obj.borrow();
-                                    let mime = o
-                                        .props
-                                        .get("mimeType")
-                                        .map(|v| v.to_js_string())
-                                        .unwrap_or_default();
-                                    let url = o
-                                        .props
-                                        .get("url")
-                                        .map(|v| v.to_js_string())
-                                        .unwrap_or_default();
-                                    if !url.starts_with("http") {
-                                        continue;
-                                    }
-                                    if mime.contains("video/webm") {
-                                        let h = o
-                                            .props
-                                            .get("height")
-                                            .map(|v| v.to_number() as u32)
-                                            .unwrap_or(0);
-                                        let label = o
-                                            .props
-                                            .get("qualityLabel")
-                                            .map(|v| v.to_js_string())
-                                            .unwrap_or_else(|| format!("{}p", h));
-                                        if h > 0 && !video_streams.iter().any(|(eh, _, _)| *eh == h)
-                                        {
-                                            video_streams.push((h, label, url));
-                                        }
-                                    } else if mime.contains("audio/webm") && mime.contains("opus") {
-                                        let br = o
-                                            .props
-                                            .get("bitrate")
-                                            .map(|v| v.to_number() as u32)
-                                            .unwrap_or(0);
-                                        if best_audio.as_ref().is_none_or(|(b, _)| br > *b) {
-                                            best_audio = Some((br, url));
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-
-            video_streams.sort_by_key(|b| std::cmp::Reverse(b.0));
-            if !video_streams.is_empty() {
-                let avail_labels: Vec<String> =
-                    video_streams.iter().map(|(_, l, _)| l.clone()).collect();
-                let chosen = video_streams
-                    .iter()
-                    .find(|(h, _, _)| *h == pref_h)
-                    .or_else(|| video_streams.iter().find(|(h, _, _)| *h <= pref_h))
-                    .unwrap_or(&video_streams[0]);
-                let res = (
-                    chosen.2.clone(),
-                    best_audio.map(|(_, u)| u),
-                    avail_labels,
-                    chosen.1.clone(),
-                );
-                if let Ok(mut m) = STREAMS_CACHE
-                    .get_or_init(|| std::sync::Mutex::new(std::collections::HashMap::new()))
-                    .lock()
-                {
-                    m.insert(cache_key, (std::time::Instant::now(), res.clone()));
-                }
-                return Some(res);
-            }
-        }
-
-        // 2. Fallback: yt-dlp if installed on host
-        None
-    }
-
-    /// Resolves direct playable video + optional audio stream URLs for `vid` (VP9/VP8 WebM + Opus).
-    #[cfg(feature = "std")]
-    pub fn fetch_youtube_av_streams(vid: &str) -> Option<(String, Option<String>)> {
-        Self::fetch_youtube_av_streams_with_quality(vid, "720p").map(|(v, a, _, _)| (v, a))
-    }
-
-    /// Attempts to resolve a direct playable MP4/WebM/HLS stream URL for `vid`.
-    #[cfg(feature = "std")]
-    pub fn fetch_youtube_stream_url(vid: &str) -> Option<String> {
-        Self::fetch_youtube_av_streams(vid).map(|(v, _)| v)
-    }
-
-    #[cfg(feature = "std")]
-    pub fn get_video_by_id(vid: &str) -> YouTubeVideo {
-        match vid {
-            "yt_humble" => YouTubeVideo {
-                video_id: "yt_humble".to_owned(),
-                title: "Chupchap Shobaike Chere Dite Shikhun | Powerful Motivational Speech | Motiversity".to_owned(),
-                channel: "Motiversity Bangla".to_owned(),
-                views: "143K views".to_owned(),
-                duration: "18:26".to_owned(),
-                published: "3w ago".to_owned(),
-                description: "Powerful motivational speech on self-respect, inner peace, and letting go of negative surroundings.".to_owned(),
-                verified: true,
-            },
-            "yt_mashrafe" => YouTubeVideo {
-                video_id: "yt_mashrafe".to_owned(),
-                title: "Boyosko Chehara Niye Deshe Ferar Akuti Mashrafe Bin Mortaza | Celebrity News BD".to_owned(),
-                channel: "Celebrity News BD".to_owned(),
-                views: "2M views".to_owned(),
-                duration: "2:09".to_owned(),
-                published: "1d ago".to_owned(),
-                description: "Mashrafe Mortaza opens up about his journey, physical fitness, and heartfelt emotional message to the country.".to_owned(),
-                verified: true,
-            },
-            "yt_noman2" => YouTubeVideo {
-                video_id: "yt_noman2".to_owned(),
-                title: "Asokti: Nofske Niyontron Korar Upay | Dr. Nouman Ali Khan Bangla Dubbing".to_owned(),
-                channel: "Al Quran & Hidayat".to_owned(),
-                views: "186K views".to_owned(),
-                duration: "19:15".to_owned(),
-                published: "7mo ago".to_owned(),
-                description: "Dr. Nouman Ali Khan provides powerful Quranic guidance on overcoming desires, discipline, and spiritual growth.".to_owned(),
-                verified: true,
-            },
-            "yt_parliament" => YouTubeVideo {
-                video_id: "yt_parliament".to_owned(),
-                title: "Mugdho Puro Sangsad (Historic Parliament Debate) | ATN News".to_owned(),
-                channel: "ATN News".to_owned(),
-                views: "1.2M views".to_owned(),
-                duration: "22:34".to_owned(),
-                published: "2d ago".to_owned(),
-                description: "Historic parliament address and floor speeches broadcast live from Jatiya Sangsad Bhaban.".to_owned(),
-                verified: true,
-            },
-            "yt_barsha" => YouTubeVideo {
-                video_id: "yt_barsha".to_owned(),
-                title: "Barita Aji Chere Dite Hobe || Investigation".to_owned(),
-                channel: "ATN News".to_owned(),
-                views: "106K views".to_owned(),
-                duration: "1:14".to_owned(),
-                published: "23h ago".to_owned(),
-                description: "Special investigative report by ATN News Investigation Unit.".to_owned(),
-                verified: true,
-            },
-            "4NlKj7Saogc" => YouTubeVideo {
-                video_id: "4NlKj7Saogc".to_owned(),
-                title: "Muslim Torunder Uddesshe Kichu Kotha || Nouman Ali Khan (NAKInBangla)".to_owned(),
-                channel: "NAKInBangla".to_owned(),
-                views: "155K views".to_owned(),
-                duration: "56:31".to_owned(),
-                published: "1y ago".to_owned(),
-                description: "Advice and spiritual guidance for Muslim youth facing modern challenges by Dr. Nouman Ali Khan.".to_owned(),
-                verified: true,
-            },
-            "bY1cozLiK14" => YouTubeVideo {
-                video_id: "bY1cozLiK14".to_owned(),
-                title: "Vlad and Niki explore new ice cream truck adventure (Kids Fun)".to_owned(),
-                channel: "Niki TV".to_owned(),
-                views: "11M views".to_owned(),
-                duration: "4:47".to_owned(),
-                published: "5y ago".to_owned(),
-                description: "Vlad and Niki explore new ice cream truck adventure for kids with giant gelato cones!".to_owned(),
-                verified: true,
-            },
-            "pagi23" => YouTubeVideo {
-                video_id: "pagi23".to_owned(),
-                title: "Pagol Naki Song (Original) | WAQAS Official Lyric Video".to_owned(),
-                channel: "WAQAS".to_owned(),
-                views: "348K views".to_owned(),
-                duration: "2:38".to_owned(),
-                published: "2w ago".to_owned(),
-                description: "Pagol Naki official acoustic studio session | Bengali Diaries Volume 1 by WAQAS.".to_owned(),
-                verified: true,
-            },
-            "LWzPB04DhCg" => YouTubeVideo {
-                video_id: "LWzPB04DhCg".to_owned(),
-                title: "Vul Naki Prem | ভুল নাকি প্রেম | Arosh Khan | Bangla Natok 2026".to_owned(),
-                channel: "G Series Bangla Natok".to_owned(),
-                views: "3.9M views".to_owned(),
-                duration: "44:59".to_owned(),
-                published: "6mo ago".to_owned(),
-                description: "Special Eid romantic drama 'Vul Naki Prem' starring Arosh Khan and Tania Bristy.".to_owned(),
-                verified: true,
-            },
-            "XsNGS_bxzwg" => YouTubeVideo {
-                video_id: "XsNGS_bxzwg".to_owned(),
-                title: "Building NovaOS 2.0: Writing an Operating System in Pure Rust".to_owned(),
-                channel: "NovaOS Engineering".to_owned(),
-                views: "542K views".to_owned(),
-                duration: "42:15".to_owned(),
-                published: "3d ago".to_owned(),
-                description: "Deep dive into building NovaOS 2.0 kernel, nova_uring async rings, and Aero browser engine in pure Rust.".to_owned(),
-                verified: true,
-            },
-            "rel_marriage" => YouTubeVideo {
-                video_id: "rel_marriage".to_owned(),
-                title: "Biyer Purbe Kichu Proyojonio Poramosho • Nouman Ali Khan".to_owned(),
-                channel: "Bangla Waz".to_owned(),
-                views: "304K views".to_owned(),
-                duration: "30:32".to_owned(),
-                published: "1mo ago".to_owned(),
-                description: "Essential pre-marital advice and Islamic wisdom for youth by Dr. Nouman Ali Khan.".to_owned(),
-                verified: true,
-            },
-            "rel_hajj" => YouTubeVideo {
-                video_id: "rel_hajj".to_owned(),
-                title: "Hojjer Pothe Nobiji Part 4 || Nouman Ali Khan".to_owned(),
-                channel: "NAKInBangla".to_owned(),
-                views: "19K views".to_owned(),
-                duration: "45:59".to_owned(),
-                published: "1y ago".to_owned(),
-                description: "The sacred journey of the Prophet Muhammad (PBUH) on Hajj.".to_owned(),
-                verified: true,
-            },
-            "rel_sirah" => YouTubeVideo {
-                video_id: "rel_sirah".to_owned(),
-                title: "Sobar Jibonei Sukher Obhinoy Keno Eto Mikhut? - Nouman Ali Khan".to_owned(),
-                channel: "Sirah".to_owned(),
-                views: "1.3K views".to_owned(),
-                duration: "38:57".to_owned(),
-                published: "1d ago".to_owned(),
-                description: "Why does everyone pretend to be happy? Profound reflections by Dr. Nouman Ali Khan.".to_owned(),
-                verified: true,
-            },
-            "rel_destroy" => YouTubeVideo {
-                video_id: "rel_destroy".to_owned(),
-                title: "Amra Nijekey Dhongsho Kore Felchi? | Nouman Ali Khan Bangla".to_owned(),
-                channel: "Islam Daily".to_owned(),
-                views: "2.3K views".to_owned(),
-                duration: "24:10".to_owned(),
-                published: "1y ago".to_owned(),
-                description: "Are we destroying our own spiritual well-being? Islamic reminders.".to_owned(),
-                verified: true,
-            },
-            _ => {
-                if let Some(cached) = yt_video_cache().lock().ok().and_then(|m| m.get(vid).cloned()) {
-                    let needs_full_desc = cached.description.is_empty()
-                        || cached.description == format!("{} • {} • {}", cached.channel, cached.views, cached.published);
-                    if !needs_full_desc {
-                        return cached;
-                    }
-                }
-                if let Some(live) = Self::fetch_youtube_video_live(vid) {
-                    return live;
-                }
-                if let Some(cached) = yt_video_cache().lock().ok().and_then(|m| m.get(vid).cloned()) {
-                    return cached;
-                }
-                YouTubeVideo {
-                    video_id: vid.to_owned(),
-                    title: format!("YouTube Video ({})", vid),
-                    channel: "YouTube".to_owned(),
-                    views: "Live".to_owned(),
-                    duration: "04:00".to_owned(),
-                    published: "YouTube".to_owned(),
-                    description: "Streaming video on Aero Browser.".to_owned(),
-                    verified: true,
-                }
-            }
-        }
-    }
-
-    #[cfg(feature = "std")]
-    pub fn get_video_thumbnail_details(
-        v: &YouTubeVideo,
-    ) -> (
-        &'static str, // bg_color
-        &'static str, // border_color
-        &'static str, // badge_bg
-        &'static str, // badge_color
-        &'static str, // tag
-        &'static str, // headline
-        &'static str, // subtext
-        &'static str, // avatar_bg
-        &'static str, // avatar_text
-    ) {
-        if v.title.contains("Chupchap") || v.title.contains("চুপচাপ") || v.video_id == "yt_humble"
-        {
-            (
-                "#18181b",
-                "#3f3f46",
-                "#09090b",
-                "#f59e0b",
-                "🔥 MOTIVATIONAL SPEECH",
-                "CHUPCHAP SORE JAN",
-                "Powerful Self-Respect & Growth • Motiversity",
-                "#1c1917",
-                "MB",
-            )
-        } else if v.title.contains("Mashrafe")
-            || v.title.contains("মাশরাফি")
-            || v.video_id == "yt_mashrafe"
-        {
-            (
-                "#14532d",
-                "#16a34a",
-                "#052e16",
-                "#86efac",
-                "🏏 CRICKET EXCLUSIVE",
-                "MASHRAFE BIN MORTAZA",
-                "Amar Boyos Hoyeche Deshe Ashte Den",
-                "#dc2626",
-                "CN",
-            )
-        } else if v.title.contains("Asokti")
-            || v.title.contains("আসক্তি")
-            || v.video_id == "yt_noman2"
-        {
-            (
-                "#064e3b",
-                "#059669",
-                "#022c22",
-                "#34d399",
-                "🕌 ISLAMIC GUIDANCE",
-                "ASOKTI: NOFS NIYONTRON",
-                "Nouman Ali Khan • Quranic Spiritual Focus",
-                "#78350f",
-                "AQ",
-            )
-        } else if v.title.contains("Vlad") || v.channel.contains("Niki") {
-            (
-                "#0284c7",
-                "#38bdf8",
-                "#0f172a",
-                "#38bdf8",
-                "🍦 KIDS FUN ADVENTURE",
-                "🌟 ICE CREAM TRUCK QUEST!",
-                "Vlad &amp; Niki • 4K Gelato Fun",
-                "#0284c7",
-                "VLAD",
-            )
-        } else if v.title.contains("Pagol Naki") || v.channel.contains("WAQAS") {
-            (
-                "#581c87",
-                "#a855f7",
-                "#0f172a",
-                "#c084fc",
-                "🎸 OFFICIAL MUSIC VIDEO",
-                "🎵 PAGOL NAKI • STUDIO MASTER",
-                "WAQAS Bengali Diaries Vol 1",
-                "#a855f7",
-                "WAQAS",
-            )
-        } else if v.title.contains("Vul Naki Prem") || v.channel.contains("G Series") {
-            (
-                "#7f1d1d",
-                "#ef4444",
-                "#0f172a",
-                "#f87171",
-                "🎬 BANGLA NATOK 2026",
-                "🎭 VUL NAKI PREM • ROMANCE",
-                "Arosh Khan &amp; Tania Bristy",
-                "#b91c1c",
-                "G",
-            )
-        } else if v.title.contains("NovaOS") || v.channel.contains("NovaOS") {
-            (
-                "#0f172a",
-                "#3b82f6",
-                "#1e3a8a",
-                "#60a5fa",
-                "⚡ RUST KERNEL DEV",
-                "🦀 BUILDING NOVAOS 2.0",
-                "Monolithic OS in Pure Rust",
-                "#ff5500",
-                "NOVA",
-            )
-        } else if v.title.contains("Parliament") || v.video_id == "yt_parliament" {
-            (
-                "#4c0519",
-                "#e11d48",
-                "#0f172a",
-                "#fda4af",
-                "📺 NATIONAL PARLIAMENT",
-                "MUGDHO PURO SANGSAD",
-                "ATN News Prime Time Report",
-                "#dc2626",
-                "ATN",
-            )
-        } else if v.title.contains("Barita") || v.video_id == "yt_barsha" {
-            (
-                "#713f12",
-                "#eab308",
-                "#1c1917",
-                "#fde047",
-                "📰 SPECIAL INVESTIGATION",
-                "BARITA AJI CHERE DITE HOBE",
-                "Entertainment News Investigation",
-                "#dc2626",
-                "ATN",
-            )
-        } else {
-            (
-                "#064e3b",
-                "#059669",
-                "#0f172a",
-                "#34d399",
-                "🕌 BAYYINAH ISLAMIC WISDOM",
-                "📖 SPIRITUAL LECTURE • 1080p",
-                "Dr. Nouman Ali Khan Official",
-                "#cc0000",
-                "NAK",
-            )
-        }
-    }
-    #[cfg(feature = "std")]
-    pub fn parse_youtube_comments_json(body: &str) -> (String, Vec<YouTubeComment>) {
-        let count_str = extract_json_text_after(body, "\"countText\"")
-            .or_else(|| extract_json_field(body, "\"countText\": \""))
-            .or_else(|| extract_json_field(body, "\"countText\":\""))
-            .or_else(|| extract_json_text_after(body, "\"commentCount\""))
-            .or_else(|| extract_json_field(body, "\"commentCount\": \""))
-            .or_else(|| extract_json_field(body, "\"commentCount\":\""))
-            .unwrap_or_default();
-
-        let mut comments = Vec::new();
-        let mut pos = 0usize;
-        while comments.len() < 15 {
-            let next_cep = body[pos..]
-                .find("\"commentEntityPayload\"")
-                .map(|i| (i, true));
-            let next_cr = body[pos..].find("\"commentRenderer\"").map(|i| (i, false));
-            let (rel, is_entity) = match (next_cep, next_cr) {
-                (Some((a, _)), Some((b, _))) if a <= b => (a, true),
-                (Some(_), Some((b, _))) => (b, false),
-                (Some((a, _)), None) => (a, true),
-                (None, Some((b, _))) => (b, false),
-                (None, None) => break,
-            };
-            let start = pos + rel;
-            pos = start + 18;
-            let win = safe_slice_window(body, start, 4500);
-
-            if is_entity {
-                let author = extract_json_field(win, "\"displayName\": \"")
-                    .or_else(|| extract_json_field(win, "\"displayName\":\""))
-                    .unwrap_or_else(|| "@Viewer".to_owned());
-                let text = extract_json_text_after(win, "\"properties\"")
-                    .or_else(|| extract_json_field(win, "\"content\": \""))
-                    .or_else(|| extract_json_field(win, "\"content\":\""))
-                    .unwrap_or_default();
-                if text.is_empty() {
-                    continue;
-                }
-                let published = extract_json_field(win, "\"publishedTime\": \"")
-                    .or_else(|| extract_json_field(win, "\"publishedTime\":\""))
-                    .unwrap_or_else(|| "Recent".to_owned());
-                let likes = extract_json_field(win, "\"likeCountNotliked\": \"")
-                    .or_else(|| extract_json_field(win, "\"likeCountNotliked\":\""))
-                    .unwrap_or_else(|| "0".to_owned());
-                let replies = extract_json_field(win, "\"replyCount\": \"")
-                    .or_else(|| extract_json_field(win, "\"replyCount\":\""))
-                    .unwrap_or_default();
-                comments.push(YouTubeComment {
-                    author: Self::unescape_yt_json_text(&author),
-                    published: Self::unescape_yt_json_text(&published),
-                    text: Self::unescape_yt_json_text(&text),
-                    likes,
-                    replies,
-                });
-            } else {
-                let author = extract_json_text_after(win, "\"authorText\"")
-                    .unwrap_or_else(|| "@Viewer".to_owned());
-                let text = extract_json_text_after(win, "\"contentText\"").unwrap_or_default();
-                if text.is_empty() {
-                    continue;
-                }
-                let published = extract_json_text_after(win, "\"publishedTimeText\"")
-                    .unwrap_or_else(|| "Recent".to_owned());
-                let likes = extract_json_simple_after(win, "\"voteCount\"")
-                    .unwrap_or_else(|| "0".to_owned());
-                let replies = extract_json_simple_after(win, "\"replyCount\"")
-                    .or_else(|| {
-                        let idx = win.find("\"replyCount\"")?;
-                        let after = win[idx + 12..].trim_start_matches([':', ' ', '"']);
-                        let digits: String =
-                            after.chars().take_while(|c| c.is_ascii_digit()).collect();
-                        (!digits.is_empty()).then_some(digits)
-                    })
-                    .unwrap_or_default();
-                comments.push(YouTubeComment {
-                    author: Self::unescape_yt_json_text(&author),
-                    published: Self::unescape_yt_json_text(&published),
-                    text: Self::unescape_yt_json_text(&text),
-                    likes,
-                    replies,
-                });
-            }
-        }
-        (count_str, comments)
-    }
-
-    #[cfg(feature = "std")]
-    pub fn fetch_youtube_comments(vid: &str) -> (String, Vec<YouTubeComment>) {
-        if vid.len() != 11 {
-            return (String::new(), Vec::new());
-        }
-        if let Some(cached) = yt_comments_cache()
-            .lock()
-            .ok()
-            .and_then(|m| m.get(vid).cloned())
-        {
-            return cached;
-        }
-
-        let mut tokens: Vec<String> = Vec::new();
-        let web_ua = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/134.0.0.0 Safari/537.36";
-
-        // 1. Primary: InnerTube /youtubei/v1/next (avoids watch?v= HTTP 429 rate-limits)
-        let init_payload = format!(
-            "{{\"context\":{{\"client\":{{\"clientName\":\"WEB\",\"clientVersion\":\"2.20250312.01.00\",\"hl\":\"en\",\"gl\":\"US\"}}}},\"videoId\":\"{}\"}}",
-            vid
-        );
-        if let Ok(resp) = Self::http2_client()
-            .post("https://www.youtube.com/youtubei/v1/next?prettyPrint=false")
-            .timeout(std::time::Duration::from_secs(5))
-            .header("Content-Type", "application/json")
-            .header("User-Agent", web_ua)
-            .body(init_payload)
-            .send()
-        {
-            if let Ok(json_txt) = resp.text() {
-                for marker in ["\"comment-item-section\"", "\"comments-section\""] {
-                    if let Some(idx) = json_txt.find(marker) {
-                        let mut win_start = idx.saturating_sub(1500);
-                        while win_start < json_txt.len() && !json_txt.is_char_boundary(win_start) {
-                            win_start += 1;
-                        }
-                        let mut win_end = (idx + 500).min(json_txt.len());
-                        while win_end > win_start && !json_txt.is_char_boundary(win_end) {
-                            win_end -= 1;
-                        }
-                        let win = &json_txt[win_start..win_end];
-                        let mut pos = 0usize;
-                        while let Some(rel) = win[pos..].find("\"token\":\"") {
-                            let s = pos + rel + 9;
-                            if let Some(end) = win[s..].find('"') {
-                                let tok = win[s..s + end].to_owned();
-                                if tok.len() >= 20 && !tokens.contains(&tok) {
-                                    tokens.push(tok);
-                                }
-                                pos = s + end + 1;
-                            } else {
-                                break;
-                            }
-                        }
-                    }
-                }
-            }
-        }
-
-        // 2. Fallback: watch?v= HTML if InnerTube next didn't return a continuation token
-        if tokens.is_empty() {
-            let watch_url = format!("https://www.youtube.com/watch?v={}", vid);
-            if let Some((code, _, html)) = Self::http_request_raw("GET", &watch_url, None, &[]) {
-                if (200..400).contains(&code) {
-                    let mut cursor = 0usize;
-                    while tokens.len() < 4 {
-                        let Some(rel) = html[cursor..].find("\"token\":\"Eg0SC") else {
-                            break;
-                        };
-                        let s = cursor + rel + 9;
-                        let Some(end) = html[s..].find('"') else {
-                            break;
-                        };
-                        let tok = html[s..s + end].to_owned();
-                        if !tokens.contains(&tok) {
-                            tokens.push(tok);
-                        }
-                        cursor = s + end + 1;
-                    }
-                }
-            }
-        }
-
-        for tok in tokens {
-            let payload = format!(
-                "{{\"context\":{{\"client\":{{\"clientName\":\"WEB\",\"clientVersion\":\"2.20250312.01.00\",\"hl\":\"en\",\"gl\":\"US\"}}}},\"continuation\":\"{}\"}}",
-                tok
-            );
-            if let Ok(resp) = Self::http2_client()
-                .post("https://www.youtube.com/youtubei/v1/next?prettyPrint=false")
-                .timeout(std::time::Duration::from_secs(5))
-                .header("Content-Type", "application/json")
-                .header("User-Agent", web_ua)
-                .body(payload)
-                .send()
-            {
-                if let Ok(body_str) = resp.text() {
-                    let parsed = Self::parse_youtube_comments_json(&body_str);
-                    if !parsed.1.is_empty() {
-                        if let Ok(mut map) = yt_comments_cache().lock() {
-                            map.insert(vid.to_owned(), parsed.clone());
-                        }
-                        return parsed;
-                    }
-                }
-            }
-        }
-        (String::new(), Vec::new())
-    }
-
-    #[cfg(feature = "std")]
-    pub fn parse_related_watch_videos(html: &str, current_vid: &str) -> Vec<YouTubeVideo> {
-        let mut out = Vec::new();
-        let mut pos = 0usize;
-        while out.len() < 5 {
-            let Some(rel) = html[pos..].find("\"lockupViewModel\":{") else {
-                break;
-            };
-            let start = pos + rel;
-            let next_start = html[start + 19..]
-                .find("\"lockupViewModel\":{")
-                .map(|n| start + 19 + n)
-                .unwrap_or(html.len());
-            let mut end = next_start.min(start + 12000);
-            while end > start && !html.is_char_boundary(end) {
-                end -= 1;
-            }
-            let win = &html[start..end];
-            let vid = extract_json_field(win, "\"animationActivationTargetId\":\"")
-                .or_else(|| extract_json_field(win, "\"contentId\":\""))
-                .or_else(|| extract_json_field(win, "\"videoId\":\""));
-            if let Some(vid) = vid {
-                if vid.len() == 11
-                    && vid != current_vid
-                    && !out.iter().any(|v: &YouTubeVideo| v.video_id == vid)
-                {
-                    let meta_slice = win
-                        .find("\"lockupMetadataViewModel\"")
-                        .map(|m| &win[m..])
-                        .unwrap_or(win);
-                    if let Some(title) = extract_json_text_after(meta_slice, "\"title\"") {
-                        let duration =
-                            extract_json_field(win, "\"thumbnailBadgeViewModel\":{\"text\":\"")
-                                .or_else(|| extract_json_simple_after(win, "\"lengthText\""))
-                                .unwrap_or_else(|| "Live".to_owned());
-                        let channel = extract_json_text_after(meta_slice, "\"metadataParts\"")
-                            .or_else(|| extract_json_text_after(meta_slice, "\"shortBylineText\""))
-                            .unwrap_or_else(|| "YouTube".to_owned());
-                        let views = if win.contains("views") {
-                            "Trending"
-                        } else {
-                            "Up Next"
-                        }
-                        .to_owned();
-                        out.push(YouTubeVideo {
-                            video_id: vid,
-                            title: Self::unescape_yt_json_text(&title),
-                            channel: Self::unescape_yt_json_text(&channel),
-                            views,
-                            duration,
-                            published: "YouTube".to_owned(),
-                            description: String::new(),
-                            verified: true,
-                        });
-                    }
-                }
-            }
-            pos = start + 19;
-        }
-        out
-    }
-
-    #[cfg(feature = "std")]
-    pub fn get_related_videos_for(video_id: &str) -> Vec<YouTubeVideo> {
-        if let Some(cached) = yt_related_cache()
-            .lock()
-            .ok()
-            .and_then(|m| m.get(video_id).cloned())
-        {
-            return cached;
-        }
-        if video_id.len() == 11 {
-            let watch_url = format!("https://www.youtube.com/watch?v={}", video_id);
-            if let Some((code, _, body)) = Self::http_request_raw("GET", &watch_url, None, &[]) {
-                if (200..400).contains(&code) {
-                    let parsed = Self::parse_related_watch_videos(&body, video_id);
-                    if !parsed.is_empty() {
-                        if let Ok(mut map) = yt_related_cache().lock() {
-                            map.insert(video_id.to_owned(), parsed.clone());
-                        }
-                        return parsed;
-                    }
-                }
-            }
-            let main_vid = Self::get_video_by_id(video_id);
-            if let Some(mut live) = Self::fetch_youtube_search_live(&main_vid.title) {
-                live.retain(|v| v.video_id != video_id && !v.title.contains(" — Video "));
-                live.truncate(5);
-                if !live.is_empty() {
-                    if let Ok(mut map) = yt_related_cache().lock() {
-                        map.insert(video_id.to_owned(), live.clone());
-                    }
-                    return live;
-                }
-            }
-        }
-        vec![
-            Self::get_video_by_id("rel_hajj"),
-            Self::get_video_by_id("rel_sirah"),
-            Self::get_video_by_id("rel_marriage"),
-            Self::get_video_by_id("rel_destroy"),
-            Self::get_video_by_id("rel_humble"),
-        ]
-    }
-
-    #[cfg(feature = "std")]
-    pub fn parse_youtube_videos_from_html(html: &str) -> Vec<YouTubeVideo> {
-        let mut results = Vec::new();
-        let mut cursor = 0usize;
-        while results.len() < 12 {
-            let next_vr = html[cursor..]
-                .find("\"videoRenderer\":{")
-                .or_else(|| html[cursor..].find("\"videoRenderer\": {"));
-            let next_lk = html[cursor..]
-                .find("\"lockupViewModel\":{")
-                .or_else(|| html[cursor..].find("\"lockupViewModel\": {"));
-            let (rel, skip_len, is_lockup) = match (next_vr, next_lk) {
-                (Some(a), Some(b)) if a <= b => (a, 17, false),
-                (Some(_), Some(b)) => (b, 19, true),
-                (Some(a), None) => (a, 17, false),
-                (None, Some(b)) => (b, 19, true),
-                (None, None) => break,
-            };
-            let abs_idx = cursor + rel;
-            cursor = abs_idx + skip_len;
-
-            let mut end_idx = (cursor + 6500).min(html.len());
-            while end_idx > cursor && !html.is_char_boundary(end_idx) {
-                end_idx -= 1;
-            }
-            let chunk = &html[cursor..end_idx];
-
-            let video_id = if is_lockup {
-                extract_json_field(chunk, "\"animationActivationTargetId\":\"")
-                    .or_else(|| extract_json_field(chunk, "\"contentId\":\""))
-                    .or_else(|| extract_json_field(chunk, "\"videoId\":\""))
-            } else {
-                extract_json_field(chunk, "\"videoId\":\"")
-                    .or_else(|| extract_json_field(chunk, "\"videoId\": \""))
-            };
-            let Some(video_id) = video_id else {
-                continue;
-            };
-            if video_id.len() != 11
-                || results
-                    .iter()
-                    .any(|v: &YouTubeVideo| v.video_id == video_id)
-            {
-                continue;
-            }
-
-            let meta_slice = if is_lockup {
-                chunk
-                    .find("\"lockupMetadataViewModel\"")
-                    .map(|m| &chunk[m..])
-                    .unwrap_or(chunk)
-            } else {
-                chunk
-            };
-            let Some(raw_title) = extract_json_text_after(meta_slice, "\"title\"") else {
-                continue;
-            };
-            let title = Self::unescape_yt_json_text(&raw_title);
-
-            let channel = if is_lockup {
-                extract_json_text_after(meta_slice, "\"metadataParts\"")
-                    .or_else(|| extract_json_text_after(meta_slice, "\"shortBylineText\""))
-            } else {
-                extract_json_text_after(chunk, "\"ownerText\"")
-                    .or_else(|| extract_json_text_after(chunk, "\"shortBylineText\""))
-                    .or_else(|| extract_json_text_after(chunk, "\"longBylineText\""))
-            }
-            .map(|s| Self::unescape_yt_json_text(&s))
-            .unwrap_or_else(|| "YouTube".to_owned());
-
-            let views = extract_json_simple_after(chunk, "\"viewCountText\"")
-                .map(|s| Self::unescape_yt_json_text(&s))
-                .unwrap_or_else(|| "Trending".to_owned());
-
-            let duration = extract_json_field(chunk, "\"thumbnailBadgeViewModel\":{\"text\":\"")
-                .or_else(|| extract_json_simple_after(chunk, "\"lengthText\""))
-                .unwrap_or_else(|| "Video".to_owned());
-
-            let published = extract_json_simple_after(chunk, "\"publishedTimeText\"")
-                .unwrap_or_else(|| "Recent".to_owned());
-
-            let description = extract_json_text_after(chunk, "\"detailedMetadataSnippets\"")
-                .or_else(|| extract_json_text_after(chunk, "\"snippetText\""))
-                .map(|s| Self::unescape_yt_json_text(&s))
-                .unwrap_or_default();
-
-            let v = YouTubeVideo {
-                video_id: video_id.clone(),
-                title,
-                channel,
-                views,
-                duration,
-                published,
-                description,
-                verified: true,
-            };
-            if let Ok(mut map) = yt_video_cache().lock() {
-                map.insert(video_id, v.clone());
-            }
-            results.push(v);
-        }
-        results
-    }
-
-    #[cfg(feature = "std")]
-    pub fn parse_duration_to_sec(dur: &str) -> u32 {
-        let parts: Vec<&str> = dur.split(':').collect();
-        if parts.len() == 2 {
-            let m: u32 = parts[0].trim().parse().unwrap_or(5);
-            let s: u32 = parts[1].trim().parse().unwrap_or(0);
-            m * 60 + s
-        } else if parts.len() == 3 {
-            let h: u32 = parts[0].trim().parse().unwrap_or(1);
-            let m: u32 = parts[1].trim().parse().unwrap_or(0);
-            let s: u32 = parts[2].trim().parse().unwrap_or(0);
-            h * 3600 + m * 60 + s
-        } else {
-            300
-        }
-    }
-
-    #[cfg(feature = "std")]
-    pub fn get_player_stage_details(
-        v: &YouTubeVideo,
-    ) -> (
-        &'static str, // stage_bg
-        &'static str, // stage_border
-        &'static str, // hud_tag
-        &'static str, // watermark
-        &'static str, // backdrop
-        String,       // headline
-        String,       // sub
-        &'static str, // chyron_badge
-        String,       // chyron_text
-        &'static str, // avatar_bg
-        &'static str, // avatar_text
-    ) {
-        if v.video_id == "yt_parliament" || v.title.contains("Parliament") {
-            (
-                "#020617",
-                "#881337",
-                "1080p60 HD • JATIYA SANGSAD BHABAN",
-                "ATN NEWS 24 HD",
-                "🏛️ NATIONAL PARLIAMENT OF BANGLADESH",
-                "MUGDHO PURO SANGSAD • PARLIAMENTARY DEBATE".to_owned(),
-                "Historic National Assembly Session • Prime Minister & All Benches Present"
-                    .to_owned(),
-                "⚡ ATN NEWS SPECIAL REPORT",
-                "Special national reform bill passed unanimously across all parliamentary benches"
-                    .to_owned(),
-                "#dc2626",
-                "ATN",
-            )
-        } else if v.video_id == "yt_mashrafe"
-            || v.title.contains("মাশরাফি")
-            || v.title.contains("Mashrafe")
-        {
-            (
-                "#052e16",
-                "#15803d",
-                "1080p60 HD • ATN SPORTS SPECIAL",
-                "CELEBRITY NEWS BD",
-                "🏏 BANGLADESH CRICKET HEADQUARTERS",
-                "MASHRAFE BIN MORTAZA • PRESS INTERVIEW".to_owned(),
-                "\"Amar Boyos Hoyeche Amake Deshe Ashte Den\" • Live Press Conference".to_owned(),
-                "🔴 CRICKET EXCLUSIVE",
-                "Former captain Mashrafe shares heartfelt emotional message on national duty."
-                    .to_owned(),
-                "#dc2626",
-                "CN",
-            )
-        } else if v.video_id == "yt_humble"
-            || v.title.contains("চুপচাপ")
-            || v.title.contains("Chupchap")
-        {
-            (
-                "#09090b",
-                "#d97706",
-                "1080p60 HI-FI • MOTIVERSITY BANGLA",
-                "MOTIVERSITY",
-                "🔥 SILENT RESOLVE & INNER STRENGTH",
-                "CHUPCHAP SORE JAN • POWERFUL SPEECH".to_owned(),
-                "Learn to quietly let go of negative surroundings and focus on growth".to_owned(),
-                "⚡ LIFE LESSONS",
-                "\"Never argue with ignorance. Step aside quietly and let your results speak.\""
-                    .to_owned(),
-                "#1c1917",
-                "MB",
-            )
-        } else if v.video_id == "bY1cozLiK14" || v.title.contains("Vlad") {
-            (
-                "#082f49",
-                "#0284c7",
-                "4K UHD 60FPS • NIKI TV OFFICIAL",
-                "VLAD & NIKI",
-                "🍦 MEGA ICE CREAM TRUCK EXPEDITION",
-                "VLAD AND NIKI 4K GELATO QUEST".to_owned(),
-                "Exploring colorful flavors with brother Niki and family".to_owned(),
-                "🌟 KIDS ADVENTURE",
-                "\"Look at this giant gelato cone! We found all five rainbow flavors!\"".to_owned(),
-                "#0284c7",
-                "VLAD",
-            )
-        } else if v.video_id == "pagi23" || v.title.contains("Pagol Naki") {
-            (
-                "#3b0764",
-                "#9333ea",
-                "1080p HI-FI • ACOUSTIC SESSIONS",
-                "WAQAS OFFICIAL",
-                "🎸 STUDIO UNPLUGGED LIVE",
-                "PAGOL NAKI (ORIGINAL) • ACOUSTIC".to_owned(),
-                "Bengali Diaries Volume 1 • Studio Sound Engineering Master".to_owned(),
-                "🎵 STUDIO MASTER",
-                "\"Tumi ki pagol naki... amar moner kotha shune jao ekbar...\"".to_owned(),
-                "#a855f7",
-                "WAQAS",
-            )
-        } else if v.video_id == "XsNGS_bxzwg" || v.title.contains("NovaOS") {
-            (
-                "#0f172a",
-                "#2563eb",
-                "1080p60 HD • NOVAOS SYSTEMS LAB",
-                "RUST KERNEL ARCHITECTURE",
-                "⚡ BUILDING NOVAOS 2.0 FROM SCRATCH",
-                "WRITING AN OPERATING SYSTEM IN PURE RUST".to_owned(),
-                "Zero C, zero inline ASM crates, monolithic microkernel & nova_uring".to_owned(),
-                "🦀 SYSTEMS ENGINEERING",
-                "\"Every single line of NovaOS, window manager and Aero browser is pure Rust.\""
-                    .to_owned(),
-                "#ff5500",
-                "NOVA",
-            )
-        } else if v.video_id == "rel_marriage" || v.title.contains("Biyer Purbe") {
-            (
-                "#022c22",
-                "#059669",
-                "1080p60 HD • BAYYINAH BANGLA",
-                "BANGLA WAZ",
-                "📖 ISLAMIC PRE-MARITAL COUNSELING",
-                "BIYER PURBE KICHU PROYOJONIO PORAMOSHO".to_owned(),
-                "Dr. Nouman Ali Khan • Advice for Muslim Youth".to_owned(),
-                "💍 MATRIMONIAL GUIDANCE",
-                "\"Marriage requires immense patience, emotional maturity and mutual respect.\""
-                    .to_owned(),
-                "#059669",
-                "NAK",
-            )
-        } else {
-            (
-                "#022c22",
-                "#059669",
-                "1080p60 HD • BAYYINAH AUDITORIUM",
-                "AL QURAN & HIDAYAT",
-                "🕌 BAYYINAH LECTURE SERIES",
-                v.title.clone(),
-                "Dr. Nouman Ali Khan • Advice for Muslim Youth: Purpose & Identity".to_owned(),
-                "📖 SPIRITUAL WISDOM",
-                "\"Our true strength is building moral clarity, patience and spiritual resilience.\"".to_owned(),
-                "#cc0000",
-                "NAK",
-            )
-        }
-    }
-
-    /// Builds combined dropdown items `(is_history, text)` for YouTube search bar.
-    #[cfg(feature = "std")]
-    pub fn youtube_dropdown_items(query_input: &str, history: &[String]) -> Vec<(bool, String)> {
-        let q = query_input.trim().to_lowercase();
-        let mut items: Vec<(bool, String)> = Vec::new();
-        for h in history {
-            if q.is_empty() || h.to_lowercase().contains(&q) {
-                items.push((true, h.clone()));
-            }
-            if items.len() >= 4 {
-                break;
-            }
-        }
-        for s in Self::dynamic_youtube_suggestions(query_input) {
-            if items.len() >= 6 {
-                break;
-            }
-            if !items
-                .iter()
-                .any(|(_, existing)| existing.eq_ignore_ascii_case(&s))
-            {
-                items.push((false, s));
-            }
-        }
-        items
-    }
-
-    #[cfg(feature = "std")]
-    fn youtube_search_input_attrs(
-        query_input: &str,
-        fallback_text: &str,
-        is_focused: bool,
-        cursor_visible: bool,
-    ) -> (&'static str, String) {
-        if is_focused {
-            let cursor = if cursor_visible { "|" } else { " " };
-            let text = if query_input.is_empty() {
-                format!(
-                    "<span style=\"color:#065fd4; font-weight:bold;\">{}</span><span style=\"color:#888888;\">Search</span>",
-                    cursor
-                )
-            } else {
-                format!(
-                    "{}<span style=\"color:#065fd4; font-weight:bold;\">{}</span>",
-                    query_input, cursor
-                )
-            };
-            ("1.5px solid #065fd4", text)
-        } else if query_input.is_empty() {
-            if fallback_text == "Search" {
-                (
-                    "1px solid #cccccc",
-                    "<span style=\"color:#888888;\">Search</span>".to_owned(),
-                )
-            } else {
-                ("1px solid #cccccc", fallback_text.to_owned())
-            }
-        } else {
-            ("1px solid #cccccc", query_input.to_owned())
-        }
-    }
-
-    #[cfg(feature = "std")]
-    fn youtube_topbar_css() -> &'static str {
-        ".topbar { background-color: #ffffff; border-bottom: 1px solid #e5e5e5; padding: 8px 24px; display: flex; align-items: center; justify-content: space-between; width: 100%; box-sizing: border-box; }\n\
-         .top-left { display: flex; align-items: center; gap: 14px; }\n\
-         .hamburger { display: inline-flex; align-items: center; color: #0f0f0f; cursor: pointer; }\n\
-         .logo { display: inline-flex; align-items: center; gap: 6px; font-size: 19px; font-weight: bold; color: #0f0f0f; cursor: pointer; text-decoration: none; }\n\
-         .logo-badge { font-size: 10px; color: #606060; margin-left: 1px; }\n\
-         .search-container { display: flex; align-items: center; width: 540px; }\n\
-         .search-pill { background-color: #ffffff; border-right: none; border-radius: 20px 0 0 20px; padding: 8px 16px; flex: 1; color: #0f0f0f; font-size: 14px; }\n\
-         .search-btn { background-color: #f8f8f8; border: 1px solid #cccccc; border-radius: 0 20px 20px 0; width: 58px; height: 36px; display: inline-flex; align-items: center; justify-content: center; cursor: pointer; }\n\
-         .mic-btn { background-color: #f2f2f2; border: 1px solid #e5e5e5; border-radius: 50%; width: 38px; height: 38px; display: inline-flex; align-items: center; justify-content: center; margin-left: 10px; cursor: pointer; }\n\
-         .signin-btn { display: inline-flex; align-items: center; gap: 6px; border: 1px solid #d0d7de; color: #065fd4; background-color: #ffffff; border-radius: 18px; padding: 7px 14px; font-size: 13px; font-weight: bold; cursor: pointer; }"
-    }
-
-    #[cfg(feature = "std")]
-    fn youtube_topbar_html(search_border: &str, display_input: &str) -> String {
-        format!(
-            "<div class=\"topbar\">\n\
-             <div class=\"top-left\">\n\
-             <div class=\"hamburger\"><svg viewBox=\"0 0 24 24\" width=\"20\" height=\"20\" fill=\"#0f0f0f\"><rect x=\"3\" y=\"6\" width=\"18\" height=\"2\"/><rect x=\"3\" y=\"11\" width=\"18\" height=\"2\"/><rect x=\"3\" y=\"16\" width=\"18\" height=\"2\"/></svg></div>\n\
-             <a href=\"https://www.youtube.com?feed=true\" class=\"logo\"><svg viewBox=\"0 0 28 20\" width=\"26\" height=\"18\"><rect x=\"0\" y=\"0\" width=\"28\" height=\"20\" rx=\"5\" fill=\"#ff0000\"/><polygon points=\"11,5 20,10 11,15\" fill=\"#ffffff\"/></svg><span>YouTube</span><span class=\"logo-badge\">BD</span></a>\n\
-             </div>\n\
-             <div class=\"search-container\">\n\
-             <div class=\"search-pill\" style=\"border:{}; border-right:none;\">{}</div>\n\
-             <div class=\"search-btn\"><svg viewBox=\"0 0 24 24\" width=\"16\" height=\"16\" fill=\"none\" stroke=\"#0f0f0f\" stroke-width=\"2\"><circle cx=\"11\" cy=\"11\" r=\"7\"/><line x1=\"16.5\" y1=\"16.5\" x2=\"21\" y2=\"21\"/></svg></div>\n\
-             <div class=\"mic-btn\"><svg viewBox=\"0 0 24 24\" width=\"16\" height=\"16\" fill=\"#0f0f0f\"><rect x=\"9\" y=\"3\" width=\"6\" height=\"11\" rx=\"3\"/><path d=\"M5 11a7 7 0 0 0 14 0h-2a5 5 0 0 1-10 0H5zm6 7v3h2v-3h-2z\"/></svg></div>\n\
-             </div>\n\
-             <div class=\"signin-btn\"><svg viewBox=\"0 0 24 24\" width=\"14\" height=\"14\" fill=\"#065fd4\"><circle cx=\"12\" cy=\"8\" r=\"4\"/><path d=\"M4 20c0-4 4-6 8-6s8 2 8 6\"/></svg><span>Sign in</span></div>\n\
-             </div>",
-            search_border, display_input
-        )
-    }
-
-    #[cfg(feature = "std")]
-    fn youtube_sidebar_css() -> &'static str {
-        ".layout-row { display: flex; align-items: flex-start; width: 100%; }\n\
-         .sidebar { width: 200px; flex-shrink: 0; background-color: #ffffff; border-right: 1px solid #e5e5e5; padding-top: 12px; }\n\
-         .side-item { display: flex; align-items: center; gap: 12px; padding: 10px 16px; font-size: 13px; color: #0f0f0f; border-radius: 10px; margin: 2px 10px; cursor: pointer; text-decoration: none; }\n\
-         .side-active { background-color: #f2f2f2; font-weight: bold; }\n\
-         .side-divider { border-top: 1px solid #e5e5e5; margin: 10px 14px; }\n\
-         .signin-prompt { padding: 12px 18px; font-size: 12px; color: #606060; line-height: 1.4; }"
-    }
-
-    #[cfg(feature = "std")]
-    fn youtube_sidebar_html(active: &str, show_signin_prompt: bool) -> String {
-        let item = |href: &str, id: &str, label: &str, svg: &str| -> String {
-            let cls = if active == id {
-                "side-item side-active"
-            } else {
-                "side-item"
-            };
-            format!(
-                "<a href=\"{}\" class=\"{}\">{}<span>{}</span></a>\n",
-                href, cls, svg, label
-            )
-        };
-        let prompt = if show_signin_prompt {
-            "<div class=\"side-divider\"></div>\n<div class=\"signin-prompt\">Sign in to like videos,<br>comment, and subscribe.<br><span style=\"color:#065fd4; font-weight:bold;\">Sign in</span></div>\n"
-        } else {
-            ""
-        };
-        format!(
-            "<div class=\"sidebar\">\n{}{}{}<div class=\"side-divider\"></div>\n{}{}{}<div class=\"side-divider\"></div>\n{}{}{}{}",
-            item("https://www.youtube.com?feed=true", "home", "Home", "<svg viewBox=\"0 0 24 24\" width=\"18\" height=\"18\" fill=\"#0f0f0f\"><path d=\"M10 20v-6h4v6h5v-8h3L12 3 2 12h3v8z\"/></svg>"),
-            item("https://www.youtube.com/results?search_query=shorts", "shorts", "Shorts", "<svg viewBox=\"0 0 24 24\" width=\"18\" height=\"18\" fill=\"#0f0f0f\"><polygon points=\"13,2 4,14 11,14 10,22 20,10 13,10\"/></svg>"),
-            item("https://www.youtube.com/results?search_query=subscriptions", "subs", "Subscriptions", "<svg viewBox=\"0 0 24 24\" width=\"18\" height=\"18\" fill=\"none\" stroke=\"#0f0f0f\" stroke-width=\"2\"><rect x=\"3\" y=\"7\" width=\"18\" height=\"13\" rx=\"2\"/><polygon points=\"10,11 16,14 10,17\" fill=\"#0f0f0f\" stroke=\"none\"/></svg>"),
-            item("https://www.youtube.com?clean=true", "you", "You", "<svg viewBox=\"0 0 24 24\" width=\"18\" height=\"18\" fill=\"#0f0f0f\"><circle cx=\"12\" cy=\"8\" r=\"4\"/><path d=\"M4 20c0-4 4-6 8-6s8 2 8 6\"/></svg>"),
-            item("https://www.youtube.com?clean=true&sugg=true", "history", "History", "<svg viewBox=\"0 0 24 24\" width=\"18\" height=\"18\" fill=\"none\" stroke=\"#0f0f0f\" stroke-width=\"2\"><circle cx=\"12\" cy=\"12\" r=\"9\"/><polyline points=\"12,7 12,12 16,14\"/></svg>"),
-            prompt,
-            item("https://www.youtube.com/results?search_query=music", "music", "Music", "<svg viewBox=\"0 0 24 24\" width=\"18\" height=\"18\" fill=\"#0f0f0f\"><path d=\"M12 3v10.55A4 4 0 1 0 14 17V7h4V3h-6z\"/></svg>"),
-            item("https://www.youtube.com/results?search_query=gaming", "gaming", "Gaming", "<svg viewBox=\"0 0 24 24\" width=\"18\" height=\"18\" fill=\"none\" stroke=\"#0f0f0f\" stroke-width=\"2\"><rect x=\"3\" y=\"8\" width=\"18\" height=\"10\" rx=\"4\"/><line x1=\"8\" y1=\"11\" x2=\"8\" y2=\"15\"/><line x1=\"6\" y1=\"13\" x2=\"10\" y2=\"13\"/></svg>"),
-            item("https://www.youtube.com/results?search_query=news", "news", "News", "<svg viewBox=\"0 0 24 24\" width=\"18\" height=\"18\" fill=\"none\" stroke=\"#0f0f0f\" stroke-width=\"2\"><rect x=\"4\" y=\"4\" width=\"16\" height=\"16\" rx=\"2\"/><line x1=\"8\" y1=\"9\" x2=\"16\" y2=\"9\"/><line x1=\"8\" y1=\"13\" x2=\"16\" y2=\"13\"/></svg>"),
-            item("https://www.youtube.com/results?search_query=podcasts", "podcasts", "Podcasts", "<svg viewBox=\"0 0 24 24\" width=\"18\" height=\"18\" fill=\"none\" stroke=\"#0f0f0f\" stroke-width=\"2\"><circle cx=\"12\" cy=\"11\" r=\"3\"/><path d=\"M6 17a7 7 0 0 1 12 0\"/></svg>"),
-        ) + "</div>"
-    }
-
-    /// Builds the clean initial landing page matching Image 1 & 2 in White Mode (Light Theme).
-    #[cfg(feature = "std")]
-    pub fn build_youtube_clean_home_html(
-        query_input: &str,
-        suggestions_open: bool,
-        is_focused: bool,
-        cursor_visible: bool,
-    ) -> String {
-        Self::build_youtube_clean_home_html_with_history(
-            query_input,
-            suggestions_open,
-            is_focused,
-            cursor_visible,
-            &[],
-        )
-    }
-
-    /// Builds the clean YouTube landing page with interactive search history, remove (×), and clear-all.
-    #[cfg(feature = "std")]
-    pub fn build_youtube_clean_home_html_with_history(
-        query_input: &str,
-        suggestions_open: bool,
-        is_focused: bool,
-        cursor_visible: bool,
-        history: &[String],
-    ) -> String {
-        let (search_border, display_input) =
-            Self::youtube_search_input_attrs(query_input, "Search", is_focused, cursor_visible);
-
-        let sugg_display = if suggestions_open || is_focused {
-            "block"
-        } else {
-            "none"
-        };
-        let items = Self::youtube_dropdown_items(query_input, history);
-        let mut sugg_rows_html = String::new();
-        for (is_hist, text) in &items {
-            if *is_hist {
-                sugg_rows_html.push_str(&format!(
-                    "<div class=\"sugg-item\"><span class=\"sugg-text\">{}</span><span class=\"sugg-remove\">×</span></div>\n",
-                    text
-                ));
-            } else {
-                sugg_rows_html.push_str(&format!(
-                    "<div class=\"sugg-item\"><span class=\"sugg-text\">{}</span></div>\n",
-                    text
-                ));
-            }
-        }
-        let base_q = if query_input.is_empty() {
-            items.first().map(|(_, t)| t.as_str()).unwrap_or("trending")
-        } else {
-            query_input
-        };
-
-        let topbar = Self::youtube_topbar_html(search_border, &display_input);
-        let sidebar = Self::youtube_sidebar_html("you", true);
-
-        format!(
-            "<!DOCTYPE html>\n<html>\n<head>\n<title>YouTube</title>\n<style>\n\
-             body {{ background-color: #ffffff; color: #0f0f0f; font-family: sans-serif; margin: 0; padding: 0; }}\n\
-             {}\n{}\n\
-             .sugg-dropdown {{ position: absolute; top: 52px; left: 260px; width: 460px; background-color: #ffffff; border: 1px solid #e5e5e5; border-radius: 12px; box-shadow: 0 4px 12px rgba(0,0,0,0.12); display: {}; padding: 8px 0; z-index: 100; }}\n\
-             .sugg-item {{ padding: 8px 18px; font-size: 13px; color: #0f0f0f; cursor: pointer; display: flex; justify-content: space-between; }}\n\
-             .sugg-footer {{ border-top: 1px solid #f2f2f2; padding: 6px 18px; font-size: 11px; color: #909090; text-align: right; }}\n\
-             .content-area {{ flex: 1; min-width: 0; padding: 36px 24px; box-sizing: border-box; }}\n\
-             .welcome-card {{ background-color: #f9f9f9; border: 1px solid #e5e5e5; border-radius: 16px; padding: 42px 28px; text-align: center; max-width: 580px; margin: 16px auto 26px auto; }}\n\
-             .welcome-title {{ font-size: 22px; font-weight: bold; color: #0f0f0f; margin-bottom: 10px; }}\n\
-             .welcome-sub {{ font-size: 14px; color: #606060; line-height: 1.5; }}\n\
-             .quick-pills {{ text-align: center; margin-top: 16px; }}\n\
-             .pill {{ display: inline-block; background-color: #f2f2f2; border: 1px solid #e5e5e5; color: #0f0f0f; padding: 8px 18px; border-radius: 18px; font-size: 13px; margin: 6px; cursor: pointer; text-decoration: none; }}\n\
-             .pill-active {{ background-color: #0f0f0f; color: #ffffff; font-weight: bold; }}\n\
-             </style>\n</head>\n<body>\n{}\n\
-             <div class=\"sugg-dropdown\">\n{}\n<div class=\"sugg-footer\"><span style=\"color:#065fd4;\">Clear search history</span> • Dynamic predictions</div>\n</div>\n\
-             <div class=\"layout-row\">\n{}\n\
-             <div class=\"content-area\">\n\
-             <div class=\"welcome-card\">\n\
-             <div class=\"welcome-title\">Try searching to get started</div>\n\
-             <div class=\"welcome-sub\">Search videos or open the Trending Feed to watch live streams.</div>\n\
-             </div>\n\
-             <div class=\"quick-pills\">\n\
-             <a href=\"https://www.youtube.com/results?search_query={}\" class=\"pill pill-active\">{}</a>\n\
-             <a href=\"https://www.youtube.com?feed=true\" class=\"pill\">Explore Trending Feed</a>\n\
-             <a href=\"https://www.youtube.com/results?search_query=music\" class=\"pill\">Popular Music</a>\n\
-             <a href=\"https://www.youtube.com/results?search_query=gaming\" class=\"pill\">Gaming Live</a>\n\
-             <a href=\"https://www.youtube.com/results?search_query=coding\" class=\"pill\">Tech &amp; Coding</a>\n\
-             </div>\n</div>\n</div>\n</body>\n</html>",
-            Self::youtube_topbar_css(),
-            Self::youtube_sidebar_css(),
-            sugg_display,
-            topbar,
-            sugg_rows_html,
-            sidebar,
-            base_q.replace(' ', "+"),
-            base_q
-        )
-    }
-
-    /// Builds the authentic search results page matching Chrome/Brave/Firefox light mode with Flexbox topbar and SVG sidebar.
-    #[cfg(feature = "std")]
-    #[allow(clippy::too_many_arguments)]
-    pub fn build_youtube_search_results_html(
-        query: &str,
-        videos: &[YouTubeVideo],
-        query_input: &str,
-        is_focused: bool,
-        cursor_visible: bool,
-    ) -> String {
-        let (search_border, display_input) =
-            Self::youtube_search_input_attrs(query_input, query, is_focused, cursor_visible);
-
-        let mut cards = String::new();
-        for (idx, v) in videos.iter().enumerate() {
-            let thumb_html = if idx < 8 {
-                if let Some(data_uri) = Self::fetch_youtube_thumbnail_data_uri(&v.video_id) {
-                    format!(
-                        "<div class=\"thumb-widescreen\" style=\"padding:0; border:1px solid #e5e5e5; overflow:hidden; position:relative;\"><img src=\"{}\" width=\"320\" height=\"180\" /></div>",
-                        data_uri
-                    )
-                } else {
-                    let (bg_color, border_color, badge_bg, badge_color, tag, _, _, _, _) =
-                        Self::get_video_thumbnail_details(v);
-                    format!(
-                        "<div class=\"thumb-widescreen\" style=\"background-color:{}; border:1px solid {};\">\n\
-                         <div class=\"thumb-top\"><span class=\"thumb-tag\" style=\"background-color:{}; color:{};\">{}</span><span class=\"dur-badge\">{}</span></div>\n\
-                         <div class=\"thumb-headline\">{}</div>\n\
-                         <div class=\"thumb-subtext\">{}</div>\n\
-                         </div>",
-                        bg_color, border_color, badge_bg, badge_color, tag, v.duration, v.title, v.channel
-                    )
-                }
-            } else {
-                let (bg_color, border_color, badge_bg, badge_color, tag, _, _, _, _) =
-                    Self::get_video_thumbnail_details(v);
-                format!(
-                    "<div class=\"thumb-widescreen\" style=\"background-color:{}; border:1px solid {};\">\n\
-                     <div class=\"thumb-top\"><span class=\"thumb-tag\" style=\"background-color:{}; color:{};\">{}</span><span class=\"dur-badge\">{}</span></div>\n\
-                     <div class=\"thumb-headline\">{}</div>\n\
-                     <div class=\"thumb-subtext\">{}</div>\n\
-                     </div>",
-                    bg_color, border_color, badge_bg, badge_color, tag, v.duration, v.title, v.channel
-                )
-            };
-
-            let avatar_text: String = v.channel.chars().take(2).collect::<String>().to_uppercase();
-            cards.push_str(&format!(
-                "<a href=\"https://www.youtube.com/watch?v={}\" style=\"text-decoration:none;\"><div class=\"result-card\">\n\
-                 {}\n\
-                 <div class=\"result-info\">\n\
-                 <div class=\"res-title\">{}</div>\n\
-                 <div class=\"res-meta\">{} • {} • {}</div>\n\
-                 <div class=\"res-channel\"><span class=\"ch-avatar\" style=\"background-color:#cc0000; color:#ffffff;\">{}</span> {} <svg viewBox=\"0 0 24 24\" width=\"12\" height=\"12\" fill=\"#606060\"><circle cx=\"12\" cy=\"12\" r=\"10\"/><path d=\"M9 12.5l2 2 4.5-4.5\" stroke=\"#ffffff\" stroke-width=\"2\" fill=\"none\"/></svg></div>\n\
-                 <div class=\"res-desc\">{}</div>\n\
-                 </div>\n</div></a>",
-                v.video_id, thumb_html, v.title, v.views, v.published, v.duration, avatar_text, v.channel, v.description
-            ));
-        }
-
-        let topbar = Self::youtube_topbar_html(search_border, &display_input);
-        let sidebar = Self::youtube_sidebar_html("search", false);
-
-        format!(
-            "<!DOCTYPE html>\n<html>\n<head>\n<title>{} - YouTube</title>\n<style>\n\
-             body {{ background-color: #ffffff; color: #0f0f0f; font-family: sans-serif; margin: 0; padding: 0; }}\n\
-             {}\n{}\n\
-             .content-area {{ flex: 1; min-width: 0; padding: 18px 24px; box-sizing: border-box; }}\n\
-             .result-card {{ display: flex; align-items: flex-start; gap: 18px; margin-bottom: 20px; cursor: pointer; }}\n\
-             .thumb-widescreen {{ width: 320px; height: 180px; border-radius: 12px; flex-shrink: 0; padding: 10px 12px; box-sizing: border-box; }}\n\
-             .thumb-top {{ display: block; width: 100%; }}\n\
-             .thumb-tag {{ font-size: 10px; font-weight: bold; padding: 4px 8px; border-radius: 6px; display: inline-block; }}\n\
-             .dur-badge {{ background-color: rgba(0, 0, 0, 0.85); color: #ffffff; border-radius: 4px; padding: 3px 6px; font-size: 11px; font-weight: bold; float: right; display: inline-block; }}\n\
-             .thumb-headline {{ color: #ffffff; font-size: 15px; font-weight: bold; text-align: center; line-height: 1.4; margin-top: 32px; }}\n\
-             .thumb-subtext {{ color: #cbd5e1; font-size: 11px; text-align: center; margin-top: 8px; }}\n\
-             .result-info {{ flex: 1; min-width: 0; }}\n\
-             .res-title {{ font-size: 16px; font-weight: bold; color: #0f0f0f; line-height: 1.35; margin-bottom: 6px; }}\n\
-             .res-meta {{ font-size: 12px; color: #606060; margin-bottom: 6px; }}\n\
-             .res-channel {{ font-size: 12px; color: #606060; margin-bottom: 8px; display: flex; align-items: center; gap: 6px; }}\n\
-             .ch-avatar {{ border-radius: 50%; padding: 3px 7px; font-weight: bold; font-size: 10px; }}\n\
-             .res-desc {{ font-size: 12px; color: #606060; line-height: 1.45; }}\n\
-             </style>\n</head>\n<body>\n{}\n\
-             <div class=\"layout-row\">\n{}\n\
-             <div class=\"content-area\">\n{}\n</div>\n</div>\n</body>\n</html>",
-            query,
-            Self::youtube_topbar_css(),
-            Self::youtube_sidebar_css(),
-            topbar,
-            sidebar,
-            cards
-        )
-    }
-
-    /// Builds the Cinema Player watch page with crisp SVG icons, expandable description,
-    /// active quality/mute readouts, and reserved right-column Vortex clearance.
-    #[cfg(feature = "std")]
-    #[allow(clippy::too_many_arguments)]
-    pub fn build_youtube_watch_html(
-        video: &YouTubeVideo,
-        related: &[YouTubeVideo],
-        is_playing: bool,
-        is_subscribed: bool,
-        likes: u32,
-        elapsed_sec: u32,
-        anim_frame: usize,
-        query_input: &str,
-        is_focused: bool,
-        cursor_visible: bool,
-    ) -> String {
-        Self::build_youtube_watch_html_full(
-            video,
-            related,
-            is_playing,
-            is_subscribed,
-            likes,
-            elapsed_sec,
-            anim_frame,
-            query_input,
-            is_focused,
-            cursor_visible,
-            "720p",
-            false,
-            false,
-        )
-    }
-
-    #[cfg(feature = "std")]
-    #[allow(clippy::too_many_arguments)]
-    pub fn build_youtube_watch_html_full(
-        video: &YouTubeVideo,
-        related: &[YouTubeVideo],
-        is_playing: bool,
-        is_subscribed: bool,
-        likes: u32,
-        elapsed_sec: u32,
-        anim_frame: usize,
-        query_input: &str,
-        is_focused: bool,
-        cursor_visible: bool,
-        quality_label: &str,
-        is_muted: bool,
-        desc_expanded: bool,
-    ) -> String {
-        Self::build_youtube_watch_html_with_vol(
-            video,
-            related,
-            is_playing,
-            is_subscribed,
-            likes,
-            elapsed_sec,
-            anim_frame,
-            query_input,
-            is_focused,
-            cursor_visible,
-            quality_label,
-            is_muted,
-            85,
-            desc_expanded,
-        )
-    }
-
-    #[cfg(feature = "std")]
-    #[allow(clippy::too_many_arguments)]
-    pub fn build_youtube_watch_html_with_vol(
-        video: &YouTubeVideo,
-        related: &[YouTubeVideo],
-        is_playing: bool,
-        is_subscribed: bool,
-        likes: u32,
-        elapsed_sec: u32,
-        anim_frame: usize,
-        query_input: &str,
-        is_focused: bool,
-        cursor_visible: bool,
-        quality_label: &str,
-        is_muted: bool,
-        volume_pct: u8,
-        desc_expanded: bool,
-    ) -> String {
-        let (
-            stage_bg,
-            stage_border,
-            hud_tag,
-            watermark,
-            backdrop,
-            _headline,
-            _sub,
-            _chyron_badge,
-            _chyron_text,
-            avatar_bg,
-            _avatar_text,
-        ) = Self::get_player_stage_details(video);
-
-        let total_sec = Self::parse_duration_to_sec(&video.duration).max(1);
-        let cur_sec = elapsed_sec.min(total_sec);
-        let time_str = format!("{:02}:{:02}", cur_sec / 60, cur_sec % 60);
-        let pct = ((cur_sec as f32 / total_sec as f32) * 100.0).clamp(0.5, 100.0);
-        let timeline_width = format!("{:.1}%", pct);
-
-        let spectrum_str = if is_playing {
-            format!("SPECTRUM: {} HD • LIVE VP9 WebM + Opus", quality_label)
-        } else {
-            "SPECTRUM: PAUSED • Click player or press Space to resume".to_owned()
-        };
-        let _ = anim_frame;
-
-        let play_btn = if is_playing {
-            "<svg viewBox=\"0 0 24 24\" width=\"16\" height=\"16\" fill=\"#ffffff\"><rect x=\"6\" y=\"5\" width=\"4\" height=\"14\"/><rect x=\"14\" y=\"5\" width=\"4\" height=\"14\"/></svg><span>Pause</span>"
-        } else {
-            "<svg viewBox=\"0 0 24 24\" width=\"16\" height=\"16\" fill=\"#ffffff\"><polygon points=\"7,5 19,12 7,19\"/></svg><span>Play</span>"
-        };
-        let eff_vol = if is_muted { 0 } else { volume_pct.min(100) };
-        let vol_icon = if is_muted || eff_vol == 0 {
-            "<svg viewBox=\"0 0 24 24\" width=\"16\" height=\"16\" fill=\"#ffffff\"><path d=\"M3 9v6h4l5 5V4L7 9H3zm13.5 3l3-3-1.4-1.4-3 3-3-3L10.7 9l3 3-3 3 1.4 1.4 3-3 3 3 1.4-1.4-3-3z\"/></svg>"
-        } else {
-            "<svg viewBox=\"0 0 24 24\" width=\"16\" height=\"16\" fill=\"#ffffff\"><path d=\"M3 9v6h4l5 5V4L7 9H3zm13.5 3c0-1.77-1.02-3.29-2.5-4.03v8.05c1.48-.73 2.5-2.25 2.5-4.02z\"/></svg>"
-        };
-        let vol_label = if is_muted {
-            "Muted".to_owned()
-        } else {
-            format!("{}%", eff_vol)
-        };
-        let vol_btn = format!(
-            "{}<span class=\"vol-step\">-</span><div class=\"vol-track\"><div class=\"vol-fill\" style=\"width:{}%;\"></div></div><span class=\"vol-step\">+</span><span>{}</span>",
-            vol_icon, eff_vol, vol_label
-        );
-        let sub_btn = if is_subscribed {
-            "Subscribed"
-        } else {
-            "Subscribe"
-        };
-        let sub_bg = if is_subscribed { "#f2f2f2" } else { "#0f0f0f" };
-        let sub_text_color = if is_subscribed { "#0f0f0f" } else { "#ffffff" };
-
-        let (search_border, display_input) =
-            Self::youtube_search_input_attrs(query_input, "Search", is_focused, cursor_visible);
-
-        let mut rel_cards = String::new();
-        for r in related {
-            let thumb_html = if let Some(uri) = Self::fetch_youtube_thumbnail_data_uri(&r.video_id)
-            {
-                format!(
-                    "<div class=\"rel-thumb\" style=\"padding:0; border:1px solid #e5e5e5; overflow:hidden;\"><img src=\"{}\" width=\"152\" height=\"86\" /></div>",
-                    uri
-                )
-            } else {
-                let (rbg, rborder, _, _, rtag, _, _, _, _) = Self::get_video_thumbnail_details(r);
-                format!(
-                    "<div class=\"rel-thumb\" style=\"background-color:{}; border:1px solid {};\">
-                        <div class=\"dur-badge\">{}</div>
-                        <div style=\"color:#ffffff; font-size:9px; font-weight:bold; padding:4px 6px;\">{}</div>
-                        <div style=\"color:#e2e8f0; font-size:11px; font-weight:bold; text-align:center; padding-top:10px;\">HD</div>
-                    </div>",
-                    rbg, rborder, r.duration, rtag
-                )
-            };
-            rel_cards.push_str(&format!(
-                "<a href=\"https://www.youtube.com/watch?v={}\" style=\"text-decoration:none;\"><div class=\"rel-item\">
-                    {}
-                    <div class=\"rel-info\">
-                        <div class=\"rel-title\">{}</div>
-                        <div class=\"rel-channel\">{} <svg viewBox=\"0 0 24 24\" width=\"11\" height=\"11\" fill=\"#606060\"><circle cx=\"12\" cy=\"12\" r=\"10\"/><path d=\"M9 12.5l2 2 4.5-4.5\" stroke=\"#ffffff\" stroke-width=\"2\" fill=\"none\"/></svg></div>
-                        <div class=\"rel-meta\">{} • {}</div>
-                    </div>
-                </div></a>",
-                r.video_id, thumb_html, r.title, r.channel, r.views, r.published
-            ));
-        }
-
-        let video_stage_html = if let Some(thumb_uri) =
-            Self::fetch_youtube_thumbnail_data_uri(&video.video_id)
-        {
-            format!(
-                "<div class=\"video-broadcast-frame\" style=\"background-color:#000000; padding:0; display:flex; align-items:center; justify-content:center; overflow:hidden;\">
-                    <img src=\"{}\" style=\"max-width:100%; max-height:410px; object-fit:contain;\" />
-                    <div style=\"display:none;\">{}</div>
-                </div>",
-                thumb_uri, spectrum_str
-            )
-        } else {
-            format!(
-                "<div class=\"video-broadcast-frame\" style=\"background-color:{}; border:1px solid {};\">
-                    <div class=\"broadcast-top-bar\">
-                        <span class=\"live-pill\">STREAM</span>
-                        <span class=\"hud-stream-tag\">{}</span>
-                        <span class=\"network-watermark\">{}</span>
-                    </div>
-                    <div class=\"broadcast-main-scene\">
-                        <div class=\"scene-backdrop\">{}</div>
-                        <div class=\"scene-headline\">{}</div>
-                        <div class=\"scene-sub\">{}</div>
-                    </div>
-                    <div class=\"broadcast-spectrum-bar\">{}</div>
-                </div>",
-                stage_bg, stage_border, hud_tag, watermark, backdrop, video.title, video.channel, spectrum_str
-            )
-        };
-        let dyn_avatar_text: String = video
-            .channel
-            .chars()
-            .take(2)
-            .collect::<String>()
-            .to_uppercase();
-        let formatted_desc = if desc_expanded {
-            format!(
-                "{}<br/><span class=\"desc-toggle\">Show less</span>",
-                video.description.replace('\n', "<br/>")
-            )
-        } else {
-            let short: String = video.description.chars().take(190).collect();
-            let trimmed = short.replace('\n', " ");
-            if video.description.chars().count() > 190 {
-                format!("{}... <span class=\"desc-toggle\">...more</span>", trimmed)
-            } else {
-                format!("{} <span class=\"desc-toggle\">Show more</span>", trimmed)
-            }
-        };
-
-        let topbar = Self::youtube_topbar_html(search_border, &display_input);
-        let (comment_count, comments) = Self::fetch_youtube_comments(&video.video_id);
-        let comments_header = if !comment_count.is_empty() {
-            format!("{} Comments", comment_count)
-        } else if !comments.is_empty() {
-            format!("{} Comments", comments.len())
-        } else {
-            "Comments".to_owned()
-        };
-        let mut comments_html = String::new();
-        if comments.is_empty() {
-            comments_html.push_str("<div class=\"comment-card\"><div class=\"comment-body\"><div class=\"comment-time\" style=\"margin-left:0;\">Comments are loading or unavailable for this stream.</div></div></div>");
-        } else {
-            for c in comments.iter().take(12) {
-                let initials: String = c
-                    .author
-                    .trim_start_matches('@')
-                    .chars()
-                    .take(2)
-                    .collect::<String>()
-                    .to_uppercase();
-                let replies_html = if c.replies.is_empty() || c.replies == "0" {
-                    String::new()
-                } else {
-                    format!("<div class=\"comment-replies\">{} replies</div>", c.replies)
-                };
-                comments_html.push_str(&format!(
-                    "<div class=\"comment-card\">\n\
-                     <div class=\"comment-avatar\">{}</div>\n\
-                     <div class=\"comment-body\">\n\
-                     <div class=\"comment-author\">{} <span class=\"comment-time\">{}</span></div>\n\
-                     <div class=\"comment-text\">{}</div>\n\
-                     <div class=\"comment-actions\"><span>Like: {}</span><span>Reply</span></div>\n\
-                     {}\n\
-                     </div>\n</div>",
-                    initials, c.author, c.published, c.text, c.likes, replies_html
-                ));
-            }
-        }
-
-        format!(
-            "<!DOCTYPE html>
-<html>
-<head>
-<title>{} - YouTube</title>
-<style>
-body {{
-    background-color: #ffffff;
-    color: #0f0f0f;
-    font-family: sans-serif;
-    margin: 0;
-    padding: 0;
-}}
-{}
-.watch-container {{ padding: 14px 24px; display: flex; align-items: flex-start; gap: 22px; width: 100%; box-sizing: border-box; }}
-.player-column {{ flex: 1; min-width: 0; }}
-.cinema-player {{
-    background-color: #000000;
-    border-radius: 12px;
-    border: 1px solid #1e293b;
-    display: block;
-    width: 100%;
-    overflow: hidden;
-}}
-.video-broadcast-frame {{
-    height: 488px;
-    border-radius: 12px 12px 0 0;
-    position: relative;
-    padding: 0;
-    box-sizing: border-box;
-    display: block;
-}}
-.broadcast-top-bar {{ display: block; margin-bottom: 24px; padding: 14px 18px 0 18px; }}
-.live-pill {{ background-color: #dc2626; color: #ffffff; border-radius: 4px; padding: 2px 7px; font-size: 11px; font-weight: bold; margin-right: 10px; }}
-.hud-stream-tag {{ color: #f8fafc; font-size: 12px; font-weight: bold; }}
-.network-watermark {{ float: right; color: #94a3b8; font-size: 11px; font-weight: bold; }}
-.broadcast-main-scene {{ text-align: center; padding: 40px 24px 0 24px; display: block; }}
-.scene-backdrop {{ font-size: 22px; color: #38bdf8; font-weight: bold; margin-bottom: 8px; }}
-.scene-headline {{ font-size: 20px; color: #ffffff; font-weight: bold; line-height: 1.35; margin-bottom: 6px; }}
-.scene-sub {{ font-size: 13px; color: #cbd5e1; }}
-.broadcast-spectrum-bar {{
-    position: absolute;
-    bottom: 10px;
-    left: 18px;
-    right: 18px;
-    font-size: 11px;
-    color: #38bdf8;
-}}
-.timeline-bar {{
-    background-color: #333333;
-    height: 5px;
-    width: 100%;
-    position: relative;
-    display: block;
-}}
-.timeline-fill {{
-    background-color: #ff0000;
-    height: 5px;
-    display: block;
-}}
-.player-controls {{
-    background-color: #0f0f0f;
-    padding: 8px 14px;
-    font-size: 12px;
-    color: #f1f1f1;
-    border-radius: 0 0 12px 12px;
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-}}
-.ctrl-group {{ display: flex; align-items: center; gap: 10px; }}
-.ctrl-item {{ display: inline-flex; align-items: center; gap: 5px; cursor: pointer; color: #f1f1f1; }}
-.ctrl-badge {{ background-color: #27272a; border: 1px solid #3f3f46; border-radius: 6px; padding: 3px 8px; font-weight: bold; font-size: 11px; }}
-.vol-step {{ background-color: #27272a; border: 1px solid #52525b; border-radius: 4px; padding: 1px 6px; font-weight: bold; font-size: 11px; color: #ffffff; }}
-.vol-track {{ display: block; width: 52px; height: 6px; max-height: 6px; background-color: #52525b; border-radius: 3px; position: relative; overflow: hidden; align-self: center; }}
-.vol-fill {{ display: block; height: 6px; max-height: 6px; background-color: #ffffff; border-radius: 3px; }}
-.vid-heading {{ font-size: 19px; font-weight: bold; color: #0f0f0f; margin-top: 14px; line-height: 1.35; }}
-.channel-row {{ margin-top: 12px; padding-bottom: 12px; border-bottom: 1px solid #e5e5e5; display: flex; align-items: center; justify-content: space-between; gap: 12px; }}
-.ch-left {{ display: flex; align-items: center; gap: 10px; }}
-.ch-avatar-big {{
-    border-radius: 50%;
-    width: 40px;
-    height: 40px;
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    font-weight: bold;
-    font-size: 13px;
-    flex-shrink: 0;
-}}
-.ch-details {{ display: flex; flex-direction: column; }}
-.ch-name {{ font-size: 15px; font-weight: bold; color: #0f0f0f; display: inline-flex; align-items: center; gap: 4px; }}
-.ch-subs {{ font-size: 12px; color: #606060; }}
-.sub-pill {{
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    background-color: {};
-    color: {};
-    font-weight: bold;
-    padding: 8px 16px;
-    border-radius: 18px;
-    font-size: 13px;
-    margin-left: 8px;
-    border: 1px solid #d4d4d8;
-    cursor: pointer;
-}}
-.action-pills {{ display: flex; align-items: center; gap: 8px; }}
-.action-pill {{
-    display: inline-flex;
-    align-items: center;
-    gap: 6px;
-    background-color: #f2f2f2;
-    border: 1px solid #e5e5e5;
-    border-radius: 18px;
-    padding: 7px 14px;
-    font-size: 12px;
-    font-weight: bold;
-    color: #0f0f0f;
-    cursor: pointer;
-}}
-.desc-box {{
-    background-color: #f2f2f2;
-    border: 1px solid #e5e5e5;
-    border-radius: 12px;
-    padding: 14px 16px;
-    margin-top: 14px;
-    font-size: 13px;
-    color: #0f0f0f;
-    line-height: 1.5;
-    cursor: pointer;
-}}
-.desc-meta {{ font-weight: bold; color: #0f0f0f; margin-bottom: 6px; font-size: 13px; }}
-.desc-toggle {{ color: #0f0f0f; font-weight: bold; }}
-.comments-section {{ margin-top: 22px; }}
-.comments-hdr {{ font-size: 18px; font-weight: bold; color: #0f0f0f; margin-bottom: 14px; display: flex; align-items: center; gap: 22px; }}
-.comment-add-row {{ display: flex; align-items: center; gap: 12px; margin-bottom: 20px; }}
-.comment-add-box {{ flex: 1; border-bottom: 1px solid #d4d4d8; padding: 6px 2px; font-size: 13px; color: #606060; }}
-.comment-card {{ display: flex; align-items: flex-start; gap: 12px; margin-bottom: 16px; }}
-.comment-avatar {{ width: 36px; height: 36px; border-radius: 50%; background-color: #334155; color: #ffffff; font-size: 12px; font-weight: bold; display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0; }}
-.comment-body {{ flex: 1; min-width: 0; }}
-.comment-author {{ font-size: 12px; font-weight: bold; color: #0f0f0f; margin-bottom: 4px; }}
-.comment-time {{ font-size: 11px; color: #606060; font-weight: normal; margin-left: 6px; }}
-.comment-text {{ font-size: 13px; color: #0f0f0f; line-height: 1.45; margin-bottom: 6px; }}
-.comment-actions {{ font-size: 11px; color: #606060; display: flex; align-items: center; gap: 14px; }}
-.comment-replies {{ font-size: 12px; font-weight: bold; color: #065fd4; margin-top: 5px; }}
-.related-column {{
-    width: 340px;
-    flex-shrink: 0;
-    padding-top: 34px;
-}}
-.rel-header {{ font-size: 15px; font-weight: bold; color: #0f0f0f; margin-bottom: 12px; }}
-.rel-item {{ display: flex; align-items: flex-start; gap: 10px; margin-bottom: 12px; cursor: pointer; }}
-.rel-thumb {{ width: 152px; height: 86px; border-radius: 8px; flex-shrink: 0; position: relative; }}
-.dur-badge {{ background-color: rgba(0, 0, 0, 0.85); color: #ffffff; border-radius: 4px; padding: 2px 4px; font-size: 10px; font-weight: bold; float: right; margin: 4px; }}
-.rel-info {{ flex: 1; min-width: 0; }}
-.rel-title {{ font-size: 13px; font-weight: bold; color: #0f0f0f; line-height: 1.3; margin-bottom: 4px; }}
-.rel-channel {{ font-size: 11px; color: #606060; margin-bottom: 2px; display: flex; align-items: center; gap: 4px; }}
-.rel-meta {{ font-size: 11px; color: #606060; }}
-</style>
-</head>
-<body>
-{}
-
-<div class=\"watch-container\">
-    <div class=\"player-column\">
-        <div class=\"cinema-player\">
-            {}
-            <div class=\"timeline-bar\">
-                <div class=\"timeline-fill\" style=\"width:{};\"></div>
-            </div>
-            <div class=\"player-controls\">
-                <div class=\"ctrl-group\">
-                    <div class=\"ctrl-item\">{}</div>
-                    <div class=\"ctrl-item\"><svg viewBox=\"0 0 24 24\" width=\"15\" height=\"15\" fill=\"#ffffff\"><rect x=\"5\" y=\"5\" width=\"2\" height=\"14\"/><polygon points=\"19,5 9,12 19,19\"/></svg></div>
-                    <div class=\"ctrl-item\"><svg viewBox=\"0 0 24 24\" width=\"15\" height=\"15\" fill=\"#ffffff\"><polygon points=\"5,5 15,12 5,19\"/><rect x=\"17\" y=\"5\" width=\"2\" height=\"14\"/></svg></div>
-                    <div class=\"ctrl-item\">{}</div>
-                    <div class=\"ctrl-item\">{} / {}</div>
-                </div>
-                <div class=\"ctrl-group\">
-                    <div class=\"ctrl-item ctrl-badge\">CC</div>
-                    <div class=\"ctrl-item ctrl-badge\"><svg viewBox=\"0 0 24 24\" width=\"13\" height=\"13\" fill=\"#ffffff\"><circle cx=\"12\" cy=\"12\" r=\"3\"/><path d=\"M19.4 15a1.6 1.6 0 0 0 .3 1.8l.1.1-2 3.4-.2-.1a1.6 1.6 0 0 0-1.9.3l-.1.1-.8 2h-4l-.8-2a1.6 1.6 0 0 0-2-.4l-.2.1-2-3.4.1-.1a1.6 1.6 0 0 0 .3-1.8l-1.9-1.1V9.9l1.9-1.1a1.6 1.6 0 0 0-.3-1.8l-.1-.1 2-3.4.2.1a1.6 1.6 0 0 0 1.9-.3l.1-.1.8-2h4l.8 2a1.6 1.6 0 0 0 2 .4l.2-.1 2 3.4-.1.1a1.6 1.6 0 0 0-.3 1.8l1.9 1.1v4.2l-1.9 1z\" fill=\"none\" stroke=\"#ffffff\" stroke-width=\"1.8\"/></svg><span>{} HD</span></div>
-                    <div class=\"ctrl-item ctrl-badge\"><svg viewBox=\"0 0 24 24\" width=\"13\" height=\"13\" fill=\"none\" stroke=\"#ffffff\" stroke-width=\"2\"><path d=\"M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5\"/></svg><span>Fullscreen</span></div>
-                </div>
-            </div>
-        </div>
-
-        <div class=\"vid-heading\">{}</div>
-
-        <div class=\"channel-row\">
-            <div class=\"ch-left\">
-                <div class=\"ch-avatar-big\" style=\"background-color:{}; color:#ffffff;\">{}</div>
-                <div class=\"ch-details\">
-                    <div class=\"ch-name\"><span>{}</span><svg viewBox=\"0 0 24 24\" width=\"14\" height=\"14\" fill=\"#606060\"><circle cx=\"12\" cy=\"12\" r=\"10\"/><path d=\"M9 12.5l2 2 4.5-4.5\" stroke=\"#ffffff\" stroke-width=\"2\" fill=\"none\"/></svg></div>
-                    <div class=\"ch-subs\">Official Channel</div>
-                </div>
-                <div class=\"sub-pill\">{}</div>
-            </div>
-            <div class=\"action-pills\">
-                <div class=\"action-pill\"><svg viewBox=\"0 0 24 24\" width=\"14\" height=\"14\" fill=\"none\" stroke=\"#0f0f0f\" stroke-width=\"2\"><path d=\"M7 22H4a2 2 0 0 1-2-2v-7a2 2 0 0 1 2-2h3m7-2V5a3 3 0 0 0-3-3l-4 9v11h11.28a2 2 0 0 0 2-1.7l1.38-9a2 2 0 0 0-2-2.3H14z\"/></svg><span>{}</span></div>
-                <div class=\"action-pill\"><svg viewBox=\"0 0 24 24\" width=\"14\" height=\"14\" fill=\"none\" stroke=\"#0f0f0f\" stroke-width=\"2\"><path d=\"M4 12v8a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-8\"/><polyline points=\"16 6 12 2 8 6\"/><line x1=\"12\" y1=\"2\" x2=\"12\" y2=\"15\"/></svg><span>Share</span></div>
-                <div class=\"action-pill\"><svg viewBox=\"0 0 24 24\" width=\"14\" height=\"14\" fill=\"none\" stroke=\"#0f0f0f\" stroke-width=\"2\"><path d=\"M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4\"/><polyline points=\"7 10 12 15 17 10\"/><line x1=\"12\" y1=\"15\" x2=\"12\" y2=\"3\"/></svg><span>Download</span></div>
-            </div>
-        </div>
-
-        <div class=\"desc-box\">
-            <div class=\"desc-meta\">{} • {}</div>
-            <div>{}</div>
-        </div>
-
-        <div class=\"comments-section\">
-            <div class=\"comments-hdr\"><span>{}</span><span style=\"font-size:13px; color:#606060; font-weight:normal;\">Sort by</span></div>
-            <div class=\"comment-add-row\">
-                <div class=\"comment-avatar\" style=\"background-color:#065fd4;\">ME</div>
-                <div class=\"comment-add-box\">Add a comment...</div>
-            </div>
-            {}
-        </div>
-    </div>
-
-    <div class=\"related-column\">
-        <div class=\"rel-header\">Up Next</div>
-        {}
-    </div>
-</div>
-</body>
-</html>",
-            video.title,
-            Self::youtube_topbar_css(),
-            sub_bg,
-            sub_text_color,
-            topbar,
-            video_stage_html,
-            timeline_width,
-            play_btn,
-            vol_btn,
-            time_str,
-            video.duration,
-            quality_label,
-            video.title,
-            avatar_bg,
-            dyn_avatar_text,
-            video.channel,
-            sub_btn,
-            likes,
-            video.views,
-            video.published,
-            formatted_desc,
-            comments_header,
-            comments_html,
-            rel_cards
-        )
-    }
-
-    #[cfg(feature = "std")]
-    fn render_youtube_feed_card(v: &YouTubeVideo, fetch_thumb: bool) -> String {
-        let thumb_html = if fetch_thumb {
-            if let Some(uri) = Self::fetch_youtube_thumbnail_data_uri(&v.video_id) {
-                format!(
-                    "<div class=\"card-thumb\" style=\"padding:0; border:1px solid #e5e5e5; overflow:hidden; position:relative;\"><img src=\"{}\" style=\"width:100%; height:180px; object-fit:cover;\" /></div>",
-                    uri
-                )
-            } else {
-                let (bg_color, border_color, badge_bg, badge_color, tag, _, _, _, _) =
-                    Self::get_video_thumbnail_details(v);
-                format!(
-                    "<div class=\"card-thumb\" style=\"background-color:{}; border:1px solid {};\">\n\
-                     <div class=\"thumb-top\"><span class=\"thumb-tag\" style=\"background-color:{}; color:{};\">{}</span><span class=\"dur-badge\">{}</span></div>\n\
-                     <div class=\"thumb-headline\">{}</div>\n\
-                     <div class=\"thumb-subtext\">{}</div>\n\
-                     </div>",
-                    bg_color, border_color, badge_bg, badge_color, tag, v.duration, v.title, v.channel
-                )
-            }
-        } else {
-            let (bg_color, border_color, badge_bg, badge_color, tag, _, _, _, _) =
-                Self::get_video_thumbnail_details(v);
-            format!(
-                "<div class=\"card-thumb\" style=\"background-color:{}; border:1px solid {};\">\n\
-                 <div class=\"thumb-top\"><span class=\"thumb-tag\" style=\"background-color:{}; color:{};\">{}</span><span class=\"dur-badge\">{}</span></div>\n\
-                 <div class=\"thumb-headline\">{}</div>\n\
-                 <div class=\"thumb-subtext\">{}</div>\n\
-                 </div>",
-                bg_color, border_color, badge_bg, badge_color, tag, v.duration, v.title, v.channel
-            )
-        };
-        let avatar_text: String = v.channel.chars().take(2).collect::<String>().to_uppercase();
-        format!(
-            "<a href=\"https://www.youtube.com/watch?v={}\" class=\"grid-card\" style=\"text-decoration:none; color:inherit;\">\n\
-             {}\n\
-             <div class=\"card-body\">\n\
-             <div class=\"card-avatar\" style=\"background-color:#cc0000; color:#ffffff;\">{}</div>\n\
-             <div class=\"card-text\">\n\
-             <div class=\"card-title\">{}</div>\n\
-             <div class=\"card-channel\">{} <svg viewBox=\"0 0 24 24\" width=\"11\" height=\"11\" fill=\"#606060\"><circle cx=\"12\" cy=\"12\" r=\"10\"/><path d=\"M9 12.5l2 2 4.5-4.5\" stroke=\"#ffffff\" stroke-width=\"2\" fill=\"none\"/></svg></div>\n\
-             <div class=\"card-meta\">{} • {} • {}</div>\n\
-             </div>\n</div>\n</a>",
-            v.video_id, thumb_html, avatar_text, v.title, v.channel, v.views, v.published, v.duration
-        )
-    }
-
-    /// Builds the dynamic Home Feed matching Chrome/Brave/Firefox light mode with Flexbox topbar and SVG sidebar.
-    #[cfg(feature = "std")]
-    #[allow(clippy::too_many_arguments)]
-    pub fn build_youtube_feed_html(
-        category: &str,
-        videos: &[YouTubeVideo],
-        query_input: &str,
-        is_focused: bool,
-        cursor_visible: bool,
-    ) -> String {
-        let (search_border, display_input) =
-            Self::youtube_search_input_attrs(query_input, "Search", is_focused, cursor_visible);
-
-        let row1_videos = if videos.len() >= 3 {
-            &videos[0..3]
-        } else {
-            videos
-        };
-        let row2_videos = if videos.len() >= 6 {
-            &videos[3..6]
-        } else if videos.len() > 3 {
-            &videos[3..]
-        } else {
-            &[]
-        };
-        let shorts_source = if videos.len() > 6 {
-            &videos[6..videos.len().min(10)]
-        } else {
-            &videos[..videos.len().min(4)]
-        };
-
-        let mut row1_html = String::new();
-        for (i, v) in row1_videos.iter().enumerate() {
-            row1_html.push_str(&Self::render_youtube_feed_card(v, i < 6));
-        }
-        let mut row2_html = String::new();
-        for (i, v) in row2_videos.iter().enumerate() {
-            row2_html.push_str(&Self::render_youtube_feed_card(v, i < 3));
-        }
-
-        let mut shorts_html = String::new();
-        for (i, v) in shorts_source.iter().enumerate() {
-            let short_thumb = if i < 4 {
-                if let Some(uri) = Self::fetch_youtube_thumbnail_data_uri(&v.video_id) {
-                    format!(
-                        "<img src=\"{}\" style=\"width:100%; height:150px; object-fit:cover; border-radius:8px; margin-bottom:8px;\" />",
-                        uri
-                    )
-                } else {
-                    String::new()
-                }
-            } else {
-                String::new()
-            };
-            shorts_html.push_str(&format!(
-                "<a href=\"https://www.youtube.com/watch?v={}\" class=\"short-card\" style=\"background-color:#18181b; border:1px solid #27272a; text-decoration:none;\">\n\
-                 {}\n\
-                 <div class=\"short-badge\">SHORT</div>\n\
-                 <div class=\"short-title\">{}</div>\n\
-                 <div class=\"short-views\">{}</div>\n\
-                 </a>",
-                v.video_id, short_thumb, v.title, v.views
-            ));
-        }
-
-        let active_cat = if category.trim().is_empty() {
-            "All"
-        } else {
-            category.trim()
-        };
-        let cats = [
-            "All", "Music", "Gaming", "News", "Podcasts", "Live", "Tech", "Coding", "Sports",
-        ];
-        let mut chips_html = String::new();
-        for c in cats {
-            let cls = if active_cat.eq_ignore_ascii_case(c) {
-                "chip chip-active"
-            } else {
-                "chip"
-            };
-            let href = if c == "All" {
-                "https://www.youtube.com?feed=true".to_owned()
-            } else {
-                format!(
-                    "https://www.youtube.com?feed=true&category={}",
-                    c.replace(' ', "+")
-                )
-            };
-            chips_html.push_str(&format!(
-                "<a href=\"{}\" class=\"{}\">{}</a>\n",
-                href, cls, c
-            ));
-        }
-
-        let topbar = Self::youtube_topbar_html(search_border, &display_input);
-        let sidebar = Self::youtube_sidebar_html("home", false);
-
-        format!(
-            "<!DOCTYPE html>\n<html>\n<head>\n<title>YouTube</title>\n<style>\n\
-             body {{ background-color: #ffffff; color: #0f0f0f; font-family: sans-serif; margin: 0; padding: 0; }}\n\
-             {}\n{}\n\
-             .content-area {{ flex: 1; min-width: 0; padding: 16px 20px; box-sizing: border-box; }}\n\
-             .chips-bar {{ margin-bottom: 18px; display: flex; flex-wrap: wrap; gap: 8px; width: 100%; }}\n\
-             .chip {{ display: inline-block; background-color: #f2f2f2; border: 1px solid #e5e5e5; color: #0f0f0f; padding: 7px 14px; border-radius: 16px; font-size: 13px; cursor: pointer; text-decoration: none; }}\n\
-             .chip-active {{ background-color: #0f0f0f; color: #ffffff; font-weight: bold; }}\n\
-             .grid-row {{ display: flex; flex-wrap: wrap; gap: 16px; width: 100%; margin-bottom: 18px; }}\n\
-             .grid-card {{ width: 31%; min-width: 240px; margin-bottom: 12px; cursor: pointer; display: block; }}\n\
-             .card-thumb {{ border-radius: 12px; height: 180px; padding: 10px 12px; box-sizing: border-box; display: block; }}\n\
-             .thumb-top {{ display: block; width: 100%; }}\n\
-             .thumb-tag {{ font-size: 10px; font-weight: bold; padding: 4px 8px; border-radius: 6px; display: inline-block; }}\n\
-             .dur-badge {{ background-color: rgba(0, 0, 0, 0.85); color: #ffffff; border-radius: 4px; padding: 3px 6px; font-size: 11px; font-weight: bold; float: right; display: inline-block; }}\n\
-             .thumb-headline {{ color: #ffffff; font-size: 15px; font-weight: bold; text-align: center; line-height: 1.4; margin-top: 32px; }}\n\
-             .thumb-subtext {{ color: #cbd5e1; font-size: 11px; text-align: center; margin-top: 8px; }}\n\
-             .card-body {{ margin-top: 10px; display: flex; align-items: flex-start; gap: 10px; }}\n\
-             .card-avatar {{ border-radius: 50%; width: 36px; height: 36px; display: inline-flex; align-items: center; justify-content: center; font-size: 11px; font-weight: bold; flex-shrink: 0; }}\n\
-             .card-text {{ flex: 1; min-width: 0; }}\n\
-             .card-title {{ font-size: 14px; font-weight: bold; color: #0f0f0f; line-height: 1.3; margin-bottom: 4px; }}\n\
-             .card-channel {{ font-size: 12px; color: #606060; margin-bottom: 2px; display: flex; align-items: center; gap: 4px; }}\n\
-             .card-meta {{ font-size: 11px; color: #606060; }}\n\
-             .shorts-section {{ margin-top: 8px; margin-bottom: 24px; display: block; width: 100%; border-top: 1px solid #e5e5e5; padding-top: 16px; }}\n\
-             .shorts-header {{ font-size: 17px; font-weight: bold; color: #0f0f0f; margin-bottom: 12px; display: flex; align-items: center; gap: 8px; }}\n\
-             .shorts-grid {{ display: flex; gap: 12px; width: 100%; }}\n\
-             .short-card {{ flex: 1; min-width: 140px; max-width: 240px; height: 245px; border-radius: 12px; padding: 10px; box-sizing: border-box; position: relative; cursor: pointer; display: block; }}\n\
-             .short-badge {{ background-color: rgba(255,0,0,0.9); color: #ffffff; border-radius: 4px; padding: 2px 6px; font-size: 10px; font-weight: bold; display: inline-block; }}\n\
-             .short-title {{ color: #ffffff; font-size: 12px; font-weight: bold; margin-top: 6px; line-height: 1.3; }}\n\
-             .short-views {{ color: #cbd5e1; font-size: 10px; position: absolute; bottom: 10px; left: 10px; }}\n\
-             </style>\n</head>\n<body>\n{}\n\
-             <div class=\"layout-row\">\n{}\n\
-             <div class=\"content-area\">\n\
-             <div class=\"chips-bar\">\n{}\n</div>\n\
-             <div class=\"grid-row\">\n{}\n</div>\n\
-             <div class=\"shorts-section\">\n\
-             <div class=\"shorts-header\"><svg viewBox=\"0 0 24 24\" width=\"20\" height=\"20\" fill=\"#ff0000\"><polygon points=\"13,2 4,14 11,14 10,22 20,10 13,10\"/></svg><span>Shorts</span></div>\n\
-             <div class=\"shorts-grid\">\n{}\n</div>\n</div>\n\
-             <div class=\"grid-row\">\n{}\n</div>\n\
-             </div>\n</div>\n</body>\n</html>",
-            Self::youtube_topbar_css(),
-            Self::youtube_sidebar_css(),
-            topbar,
-            sidebar,
-            chips_html,
-            row1_html,
-            shorts_html,
-            row2_html
-        )
-    }
-
-    #[cfg(feature = "std")]
-    #[allow(clippy::too_many_arguments)]
-    pub fn build_youtube_page_html(
-        url_str: &str,
-        query_input: &str,
-        is_focused: bool,
-        cursor_visible: bool,
-        is_playing: bool,
-        is_subscribed: bool,
-        likes: u32,
-        elapsed_sec: u32,
-        anim_frame: usize,
-    ) -> (String, String) {
-        Self::build_youtube_page_html_with_history(
-            url_str,
-            query_input,
-            is_focused,
-            cursor_visible,
-            is_playing,
-            is_subscribed,
-            likes,
-            elapsed_sec,
-            anim_frame,
-            &[],
-        )
-    }
-
-    #[cfg(feature = "std")]
-    #[allow(clippy::too_many_arguments)]
-    pub fn build_youtube_page_html_with_history(
-        url_str: &str,
-        query_input: &str,
-        is_focused: bool,
-        cursor_visible: bool,
-        is_playing: bool,
-        is_subscribed: bool,
-        likes: u32,
-        elapsed_sec: u32,
-        anim_frame: usize,
-        history: &[String],
-    ) -> (String, String) {
-        Self::build_youtube_page_html_with_watch_opts(
-            url_str,
-            query_input,
-            is_focused,
-            cursor_visible,
-            is_playing,
-            is_subscribed,
-            likes,
-            elapsed_sec,
-            anim_frame,
-            history,
-            "720p",
-            false,
-            false,
-        )
-    }
-
-    #[cfg(feature = "std")]
-    #[allow(clippy::too_many_arguments)]
-    pub fn build_youtube_page_html_with_watch_opts(
-        url_str: &str,
-        query_input: &str,
-        is_focused: bool,
-        cursor_visible: bool,
-        is_playing: bool,
-        is_subscribed: bool,
-        likes: u32,
-        elapsed_sec: u32,
-        anim_frame: usize,
-        history: &[String],
-        quality_label: &str,
-        is_muted: bool,
-        desc_expanded: bool,
-    ) -> (String, String) {
-        Self::build_youtube_page_html_with_player_opts(
-            url_str,
-            query_input,
-            is_focused,
-            cursor_visible,
-            is_playing,
-            is_subscribed,
-            likes,
-            elapsed_sec,
-            anim_frame,
-            history,
-            quality_label,
-            is_muted,
-            85,
-            desc_expanded,
-        )
-    }
-
-    #[cfg(feature = "std")]
-    #[allow(clippy::too_many_arguments)]
-    pub fn build_youtube_page_html_with_player_opts(
-        url_str: &str,
-        query_input: &str,
-        is_focused: bool,
-        cursor_visible: bool,
-        is_playing: bool,
-        is_subscribed: bool,
-        likes: u32,
-        elapsed_sec: u32,
-        anim_frame: usize,
-        history: &[String],
-        quality_label: &str,
-        is_muted: bool,
-        volume_pct: u8,
-        desc_expanded: bool,
-    ) -> (String, String) {
-        let trimmed = url_str.trim();
-
-        // 1. Watch page: /watch?v=...
-        if trimmed.contains("/watch") || trimmed.contains("watch?v=") {
-            let vid = if let Some(v_part) = trimmed.split("v=").nth(1) {
-                v_part.split('&').next().unwrap_or("yt_parliament")
-            } else {
-                "yt_parliament"
-            };
-            let video = Self::get_video_by_id(vid);
-            let related = Self::get_related_videos_for(vid);
-            let html = Self::build_youtube_watch_html_with_vol(
-                &video,
-                &related,
-                is_playing,
-                is_subscribed,
-                likes,
-                elapsed_sec,
-                anim_frame,
-                query_input,
-                is_focused,
-                cursor_visible,
-                quality_label,
-                is_muted,
-                volume_pct,
-                desc_expanded,
-            );
-            return (format!("{} - YouTube", video.title), html);
-        }
-
-        // 2. Search results page: search_query=... or ?q=...
-        if trimmed.contains("search_query=") || trimmed.contains("?q=") {
-            let q = if let Some(q_part) = trimmed.split("search_query=").nth(1) {
-                q_part.split('&').next().unwrap_or("trending")
-            } else if let Some(q_part) = trimmed.split("?q=").nth(1) {
-                q_part.split('&').next().unwrap_or("trending")
-            } else {
-                "trending"
-            };
-            let decoded_q = q.replace('+', " ");
-            let videos = Self::get_default_search_results(&decoded_q);
-            let html = Self::build_youtube_search_results_html(
-                &decoded_q,
-                &videos,
-                if query_input.is_empty() {
-                    &decoded_q
-                } else {
-                    query_input
-                },
-                is_focused,
-                cursor_visible,
-            );
-            return (format!("{} - YouTube", decoded_q), html);
-        }
-
-        // 3. Explicit clean/history view (?clean=true)
-        if trimmed.contains("clean=true") || trimmed.contains("sugg=true") {
-            let q_input = if !query_input.is_empty() {
-                query_input
-            } else if trimmed.contains("q=") {
-                trimmed
-                    .split("q=")
-                    .nth(1)
-                    .unwrap_or("")
-                    .split('&')
-                    .next()
-                    .unwrap_or("")
-            } else {
-                ""
-            };
-            let sugg_open = trimmed.contains("sugg=true") || is_focused;
-            let html = Self::build_youtube_clean_home_html_with_history(
-                q_input,
-                sugg_open,
-                is_focused,
-                cursor_visible,
-                history,
-            );
-            return ("YouTube".to_owned(), html);
-        }
-
-        // 4. Dynamic YouTube Home Feed (default root youtube.com, ?feed=true, or ?category=...)
-        let category = if let Some(cat_part) = trimmed.split("category=").nth(1) {
-            cat_part
-                .split('&')
-                .next()
-                .unwrap_or("All")
-                .replace('+', " ")
-        } else {
-            "All".to_owned()
-        };
-        let videos = Self::fetch_youtube_feed_live(&category);
-        let html = Self::build_youtube_feed_html(
-            &category,
-            &videos,
-            query_input,
-            is_focused,
-            cursor_visible,
-        );
-        ("YouTube".to_owned(), html)
-    }
-
-    #[cfg(feature = "std")]
     fn extract_title_from_html(html: &str) -> Option<String> {
         let lower = html.to_lowercase();
         let start_tag = "<title>";
@@ -4101,38 +2277,43 @@ body {{
         None
     }
 
+    pub fn is_live_web_url(url_str: &str) -> bool {
+        let trimmed = url_str.trim();
+        !trimmed.is_empty()
+            && trimmed != "about:newtab"
+            && trimmed != "about:blank"
+            && !trimmed.starts_with("about:")
+            && !trimmed.starts_with("brave://")
+            && !trimmed.contains("google.com/search?q=")
+            && !trimmed.contains("search.brave.com/search?q=")
+            && !trimmed.contains("duckduckgo.com/?q=")
+            && !trimmed.contains("bing.com/search?q=")
+    }
+
     #[cfg(feature = "std")]
     fn load_page_with_session(
         url_str: &str,
         stats: &ShieldStats,
         cookie_jar: Option<aero_engine::js::SharedCookieJar>,
         cookies_path: Option<std::path::PathBuf>,
+        viewport_w: usize,
+        viewport_h: usize,
+        dpr: f64,
     ) -> (String, String, Option<SharedJsSession>) {
         let trimmed = url_str.trim();
-        let is_official_yt = (trimmed.contains("m.youtube.com")
-            || trimmed.contains("youtube.com/shorts/")
-            || trimmed.contains("official=1"))
-            && trimmed.contains("youtube");
-        let is_live_web = is_official_yt
-            || (!trimmed.is_empty()
-                && trimmed != "about:newtab"
-                && trimmed != "about:blank"
-                && !trimmed.starts_with("about:")
-                && !trimmed.starts_with("brave://")
-                && !trimmed.contains("google.com/search?q=")
-                && !trimmed.contains("search.brave.com/search?q=")
-                && !trimmed.contains("duckduckgo.com/?q=")
-                && !trimmed.contains("bing.com/search?q=")
-                && !trimmed.contains("youtube.com")
-                && !trimmed.contains("youtube"));
-
-        if is_live_web {
-            match Self::fetch_live_web_session(trimmed, cookie_jar, cookies_path) {
+        if Self::is_live_web_url(trimmed) {
+            match Self::fetch_live_web_session_with_viewport(
+                trimmed,
+                cookie_jar,
+                cookies_path,
+                viewport_w,
+                viewport_h,
+                dpr,
+                true,
+            ) {
                 Ok((live_title, live_html, _logs, sess)) => (live_title, live_html, sess),
                 Err(err_msg) => {
-                    let title = if is_official_yt {
-                        "YouTube Playback Error - Aero".to_owned()
-                    } else if let Some(url) = Url::parse(trimmed) {
+                    let title = if let Some(url) = Url::parse(trimmed) {
                         format!("{} - Aero Browser", url.host)
                     } else {
                         "Unable to Connect - Aero".to_owned()
@@ -4333,37 +2514,8 @@ body {{
             {
                 ("Search".to_owned(), InternalPages::new_tab(stats))
             }
-        } else if (trimmed.contains("m.youtube.com")
-            || trimmed.contains("youtube.com/shorts/")
-            || trimmed.contains("official=1"))
-            && trimmed.contains("youtube")
-        {
-            // Official unmodified YouTube Web Player / mobile site path
-            #[cfg(feature = "std")]
-            {
-                match Self::fetch_live_web_with_cookies(trimmed, None) {
-                    Ok((live_title, live_html, _logs)) => (live_title, live_html),
-                    Err(err_msg) => (
-                        "YouTube Playback Error - Aero".to_owned(),
-                        InternalPages::error_page(trimmed, &err_msg),
-                    ),
-                }
-            }
-            #[cfg(not(feature = "std"))]
-            {
-                ("YouTube".to_owned(), InternalPages::youtube_portal())
-            }
-        } else if trimmed.contains("youtube.com") || trimmed.contains("youtube") {
-            #[cfg(feature = "std")]
-            {
-                Self::build_youtube_page_html(trimmed, "", false, false, true, false, 4300, 134, 0)
-            }
-            #[cfg(not(feature = "std"))]
-            {
-                ("YouTube".to_owned(), InternalPages::youtube_portal())
-            }
         } else {
-            // Live network fetch via HTTP/HTTPS for all domains (GitHub, Wikipedia, Google, etc.)
+            // Live network fetch via HTTP/HTTPS for all domains (GitHub, Wikipedia, Google, YouTube, etc.)
             #[cfg(feature = "std")]
             {
                 match Self::fetch_live_web_with_cookies(trimmed, None) {
@@ -4400,11 +2552,6 @@ body {{
 }
 
 pub type HttpTextResponse = (u16, Vec<(String, String)>, String);
-pub type ResolvedYtStream = (String, Option<String>, Vec<String>, String);
-#[cfg(feature = "std")]
-type YtStreamCacheMap = std::collections::HashMap<String, (std::time::Instant, ResolvedYtStream)>;
-#[cfg(feature = "std")]
-type YtCommentsCacheMap = std::collections::HashMap<String, (String, Vec<YouTubeComment>)>;
 
 /// Manages multiple tabs in an Aero browser session.
 #[derive(Debug, Clone)]
@@ -4466,102 +2613,6 @@ impl TabManager {
             self.active_index = index;
         }
     }
-}
-
-#[cfg(feature = "std")]
-fn yt_suggest_cache() -> &'static std::sync::Mutex<std::collections::HashMap<String, Vec<String>>> {
-    static CACHE: std::sync::OnceLock<
-        std::sync::Mutex<std::collections::HashMap<String, Vec<String>>>,
-    > = std::sync::OnceLock::new();
-    CACHE.get_or_init(|| std::sync::Mutex::new(std::collections::HashMap::new()))
-}
-
-#[cfg(feature = "std")]
-fn yt_video_cache() -> &'static std::sync::Mutex<std::collections::HashMap<String, YouTubeVideo>> {
-    static CACHE: std::sync::OnceLock<
-        std::sync::Mutex<std::collections::HashMap<String, YouTubeVideo>>,
-    > = std::sync::OnceLock::new();
-    CACHE.get_or_init(|| std::sync::Mutex::new(std::collections::HashMap::new()))
-}
-
-#[cfg(feature = "std")]
-fn yt_thumb_cache() -> &'static std::sync::Mutex<std::collections::HashMap<String, String>> {
-    static CACHE: std::sync::OnceLock<std::sync::Mutex<std::collections::HashMap<String, String>>> =
-        std::sync::OnceLock::new();
-    CACHE.get_or_init(|| std::sync::Mutex::new(std::collections::HashMap::new()))
-}
-
-#[cfg(feature = "std")]
-fn yt_related_cache(
-) -> &'static std::sync::Mutex<std::collections::HashMap<String, Vec<YouTubeVideo>>> {
-    static CACHE: std::sync::OnceLock<
-        std::sync::Mutex<std::collections::HashMap<String, Vec<YouTubeVideo>>>,
-    > = std::sync::OnceLock::new();
-    CACHE.get_or_init(|| std::sync::Mutex::new(std::collections::HashMap::new()))
-}
-
-#[cfg(feature = "std")]
-fn yt_feed_cache() -> &'static std::sync::Mutex<std::collections::HashMap<String, Vec<YouTubeVideo>>>
-{
-    static CACHE: std::sync::OnceLock<
-        std::sync::Mutex<std::collections::HashMap<String, Vec<YouTubeVideo>>>,
-    > = std::sync::OnceLock::new();
-    CACHE.get_or_init(|| std::sync::Mutex::new(std::collections::HashMap::new()))
-}
-
-#[cfg(feature = "std")]
-fn yt_comments_cache() -> &'static std::sync::Mutex<YtCommentsCacheMap> {
-    static CACHE: std::sync::OnceLock<std::sync::Mutex<YtCommentsCacheMap>> =
-        std::sync::OnceLock::new();
-    CACHE.get_or_init(|| std::sync::Mutex::new(std::collections::HashMap::new()))
-}
-
-#[cfg(feature = "std")]
-fn extract_json_field(slice: &str, prefix: &str) -> Option<String> {
-    let start = slice.find(prefix)? + prefix.len();
-    let rest = &slice[start..];
-    let end = rest.find('"')?;
-    Some(rest[..end].replace("\\\"", "\""))
-}
-
-#[cfg(feature = "std")]
-fn safe_slice_window(slice: &str, start: usize, max_bytes: usize) -> &str {
-    let mut end = slice.len().min(start + max_bytes);
-    while end > start && !slice.is_char_boundary(end) {
-        end -= 1;
-    }
-    &slice[start..end]
-}
-
-#[cfg(feature = "std")]
-fn extract_json_text_after(slice: &str, key: &str) -> Option<String> {
-    let pos = slice.find(key)?;
-    let sub = safe_slice_window(slice, pos, 600);
-    let patterns = [
-        "\"text\": \"",
-        "\"text\":\"",
-        "\"content\": \"",
-        "\"content\":\"",
-        "\"simpleText\": \"",
-        "\"simpleText\":\"",
-    ];
-    let mut best: Option<(usize, &str)> = None;
-    for pat in patterns {
-        if let Some(i) = sub.find(pat) {
-            if best.is_none_or(|(bi, _)| i < bi) {
-                best = Some((i, pat));
-            }
-        }
-    }
-    best.and_then(|(i, pat)| extract_json_field(&sub[i..], pat))
-}
-
-#[cfg(feature = "std")]
-fn extract_json_simple_after(slice: &str, key: &str) -> Option<String> {
-    let pos = slice.find(key)?;
-    let sub = safe_slice_window(slice, pos, 600);
-    extract_json_field(sub, "\"simpleText\": \"")
-        .or_else(|| extract_json_field(sub, "\"simpleText\":\""))
 }
 
 impl Tab {
@@ -4664,14 +2715,13 @@ impl Tab {
             .send()
         {
             if let Ok(body_str) = resp.text() {
-                if let Some(aero_engine::js::JsValue::Object(obj)) =
-                    aero_engine::js::vm::parse_json_str(&body_str)
+                if let Some(aero_engine::json::JsonValue::Object(obj)) =
+                    aero_engine::json::parse_json(&body_str)
                 {
-                    let b = obj.borrow();
                     if let (
-                        Some(aero_engine::js::JsValue::String(abs_url)),
-                        Some(aero_engine::js::JsValue::String(abs_txt)),
-                    ) = (b.props.get("AbstractURL"), b.props.get("AbstractText"))
+                        Some(aero_engine::json::JsonValue::String(abs_url)),
+                        Some(aero_engine::json::JsonValue::String(abs_txt)),
+                    ) = (obj.get("AbstractURL"), obj.get("AbstractText"))
                     {
                         if !abs_url.is_empty() && !abs_txt.is_empty() {
                             results.push((

@@ -20,10 +20,14 @@ pub mod engine;
 pub mod extensions;
 pub mod font;
 pub mod html;
+pub mod html_entities;
+pub mod html_spec;
 pub mod js;
+pub mod json;
 pub mod layout;
 pub mod media;
 pub mod net;
+pub mod opentype;
 pub mod reader;
 pub mod render;
 pub mod security;
@@ -31,14 +35,15 @@ pub mod shields;
 pub mod style;
 
 pub use css::{Color, CssParser, StyleSheet, Value};
-pub use dom::{ElementData, Node, NodeType};
+pub use dom::{ArenaDom, ArenaNode, ElementData, NodeId, NodeType};
 pub use engine::{EngineMetrics, WebPage};
 pub use extensions::{
     ContentScriptRule, ExtensionManager, ExtensionManifest, ExtensionNetAction, InstalledExtension,
     RunAt,
 };
 pub use html::HtmlParser;
-pub use js::{JsRuntime, JsValue};
+#[cfg(feature = "std")]
+pub use js::JsTabSession;
 pub use layout::{build_layout_tree, Dimensions, EdgeSizes, LayoutBox, Rect};
 pub use media::{DashManifest, ImageSurface, MediaPlayer, PlaybackState};
 pub use net::{BlobStore, CookieJar, DataUri, InternalPages, ResourceCache, ResourceFetcher, Url};
@@ -54,16 +59,24 @@ pub use shields::{ShieldConfig, ShieldEngine, ShieldStats, UrlAction};
 pub use style::{build_style_tree, Display, Overflow, Position, StyledNode};
 
 pub(crate) fn extract_embedded_styles_with_viewport(
-    node: &Node,
+    arena: &ArenaDom,
     stylesheet: &mut StyleSheet,
     viewport_w: f32,
     viewport_h: f32,
 ) {
-    extract_embedded_styles_scoped(node, stylesheet, viewport_w, viewport_h, None);
+    extract_embedded_styles_scoped(
+        arena,
+        arena.doc_id,
+        stylesheet,
+        viewport_w,
+        viewport_h,
+        None,
+    );
 }
 
 fn extract_embedded_styles_scoped(
-    node: &Node,
+    arena: &ArenaDom,
+    node_id: NodeId,
     stylesheet: &mut StyleSheet,
     viewport_w: f32,
     viewport_h: f32,
@@ -73,6 +86,9 @@ fn extract_embedded_styles_scoped(
     use alloc::borrow::ToOwned;
     #[cfg(not(feature = "std"))]
     use alloc::format;
+    let Some(node) = arena.get(node_id) else {
+        return;
+    };
     let mut next_scope = shadow_scope.map(|s| s.to_owned());
     if let Some(elem) = node.element_data() {
         if elem.tag_name.eq_ignore_ascii_case("aero-shadow-root") {
@@ -81,7 +97,7 @@ fn extract_embedded_styles_scoped(
             }
         }
         if elem.tag_name.eq_ignore_ascii_case("style") {
-            let css_text = node.text_content();
+            let css_text = arena.text_content(node_id);
             let mut parsed = CssParser::parse_with_viewport(&css_text, viewport_w, viewport_h);
             if let Some(ref sc) = next_scope {
                 let scope_sels =
@@ -102,9 +118,10 @@ fn extract_embedded_styles_scoped(
             stylesheet.rules.extend(parsed.rules);
         }
     }
-    for child in &node.children {
+    for &cid in &node.children {
         extract_embedded_styles_scoped(
-            child,
+            arena,
+            cid,
             stylesheet,
             viewport_w,
             viewport_h,
@@ -113,8 +130,105 @@ fn extract_embedded_styles_scoped(
     }
 }
 
-pub(crate) fn extract_embedded_styles(node: &Node, stylesheet: &mut StyleSheet) {
-    extract_embedded_styles_with_viewport(node, stylesheet, 1280.0, 720.0);
+pub(crate) fn extract_embedded_styles(arena: &ArenaDom, stylesheet: &mut StyleSheet) {
+    extract_embedded_styles_with_viewport(arena, stylesheet, 0.0, 0.0);
+}
+
+#[cfg(feature = "std")]
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct ComputedLayoutRect {
+    pub border: (f64, f64, f64, f64),
+    pub padding_wh: (f64, f64),
+}
+
+#[cfg(feature = "std")]
+pub(crate) fn compute_dom_layout_and_styles(
+    dom_root: &ArenaDom,
+    viewport_w: usize,
+    viewport_h: usize,
+) -> (
+    std::collections::BTreeMap<NodeId, ComputedLayoutRect>,
+    std::collections::BTreeMap<NodeId, std::collections::BTreeMap<String, String>>,
+) {
+    use std::collections::BTreeMap;
+
+    let mut stylesheet = css::default_user_agent_stylesheet();
+    extract_embedded_styles_with_viewport(
+        dom_root,
+        &mut stylesheet,
+        viewport_w as f32,
+        viewport_h as f32,
+    );
+    let styled_root = build_style_tree(dom_root, &stylesheet, None);
+
+    let mut styles_map: BTreeMap<NodeId, BTreeMap<String, String>> = BTreeMap::new();
+    fn collect_styles(sn: &StyledNode<'_>, out: &mut BTreeMap<NodeId, BTreeMap<String, String>>) {
+        let mut props = BTreeMap::new();
+        for (k, v) in sn.custom_props.iter() {
+            props.insert(k.clone(), v.clone());
+        }
+        for (k, v) in &sn.specified_values {
+            props.insert(k.clone(), style::value_to_css_string(v));
+        }
+        if !props.contains_key("display") {
+            let disp = match sn.display() {
+                Display::Inline => "inline",
+                Display::Block => "block",
+                Display::InlineBlock => "inline-block",
+                Display::Flex => "flex",
+                Display::InlineFlex => "inline-flex",
+                Display::Grid => "grid",
+                Display::InlineGrid => "inline-grid",
+                Display::Table => "table",
+                Display::TableRowGroup => "table-row-group",
+                Display::TableRow => "table-row",
+                Display::TableCell => "table-cell",
+                Display::Contents => "contents",
+                Display::None => "none",
+            };
+            props.insert("display".to_owned(), disp.to_owned());
+        }
+        out.insert(sn.id, props);
+        for c in &sn.children {
+            collect_styles(c, out);
+        }
+    }
+    collect_styles(&styled_root, &mut styles_map);
+
+    let mut layout_root = build_layout_tree(&styled_root);
+    let mut viewport_dims = Dimensions::default();
+    viewport_dims.content.width = viewport_w as f32;
+    viewport_dims.content.height = viewport_h as f32;
+    layout_root.layout_with_viewport(viewport_dims, (viewport_w as f32, viewport_h as f32));
+
+    let mut rects_map: BTreeMap<NodeId, ComputedLayoutRect> = BTreeMap::new();
+    fn collect_rects(
+        lb: &LayoutBox<'_>,
+        rects: &mut BTreeMap<NodeId, ComputedLayoutRect>,
+        styles: &mut BTreeMap<NodeId, BTreeMap<String, String>>,
+    ) {
+        if let Some(sn) = lb.get_styled_node() {
+            let bb = lb.dimensions.border_box();
+            let pb = lb.dimensions.padding_box();
+            let cb = lb.dimensions.content;
+            rects.entry(sn.id).or_insert(ComputedLayoutRect {
+                border: (bb.x as f64, bb.y as f64, bb.width as f64, bb.height as f64),
+                padding_wh: (pb.width as f64, pb.height as f64),
+            });
+            if let Some(props) = styles.get_mut(&sn.id) {
+                if sn.display() != Display::None {
+                    props.insert("width".to_owned(), format!("{}px", cb.width));
+                    props.insert("height".to_owned(), format!("{}px", cb.height));
+                }
+            }
+        }
+        for c in &lb.children {
+            collect_rects(c, rects, styles);
+        }
+    }
+    collect_rects(&layout_root, &mut rects_map, &mut styles_map);
+
+    (rects_map, styles_map)
 }
 
 /// High-level convenience function to parse HTML and CSS, reflow layout,
@@ -149,10 +263,10 @@ pub fn render_html_to_surface_with_images(
     )
 }
 
-/// Renders an already-parsed or live-hydrated `dom::Node` tree onto a 32-bit pixel surface
+/// Renders an already-parsed or live-hydrated `ArenaDom` onto a 32-bit pixel surface
 /// without an HTML string serialization round-trip.
 pub fn render_dom_to_surface(
-    dom_root: &Node,
+    dom_root: &ArenaDom,
     surface: &mut [u32],
     viewport_w: usize,
     viewport_h: usize,
@@ -161,9 +275,9 @@ pub fn render_dom_to_surface(
     render_dom_to_surface_with_images(dom_root, surface, viewport_w, viewport_h, scroll_y, None)
 }
 
-/// Renders a live `dom::Node` tree onto a 32-bit pixel surface with optional external image resolution.
+/// Renders a live `ArenaDom` onto a 32-bit pixel surface with optional external image resolution.
 pub fn render_dom_to_surface_with_images(
-    dom_root: &Node,
+    dom_root: &ArenaDom,
     surface: &mut [u32],
     viewport_w: usize,
     viewport_h: usize,
@@ -185,10 +299,11 @@ pub fn render_dom_to_surface_with_images(
     // 4. Construct Layout Box tree
     let mut layout_root = build_layout_tree(&styled_root);
 
-    // 5. Compute layout dimensions
+    // 5. Compute layout dimensions using real viewport width & height
     let mut viewport_dims = Dimensions::default();
     viewport_dims.content.width = viewport_w as f32;
-    layout_root.layout(viewport_dims);
+    viewport_dims.content.height = viewport_h as f32;
+    layout_root.layout_with_viewport(viewport_dims, (viewport_w as f32, viewport_h as f32));
 
     let total_content_height = layout_root.dimensions.content.height.max(viewport_h as f32);
 
@@ -247,19 +362,20 @@ mod tests {
             </div>
         "#;
         let doc = HtmlParser::parse(html);
-        assert_eq!(doc.node_type, NodeType::Document);
+        assert_eq!(doc.node(doc.doc_id).node_type, NodeType::Document);
 
-        let main_div = doc.get_element_by_id("main").expect("main div found");
+        let main_id = doc.get_element_by_id("main").expect("main div found");
+        let main_div = doc.node(main_id);
         assert!(main_div.element_data().unwrap().has_class("container"));
         assert!(main_div.element_data().unwrap().has_class("dark"));
 
         let headings = doc.get_elements_by_tag_name("h1");
         assert_eq!(headings.len(), 1);
-        assert_eq!(headings[0].text_content(), "Welcome to Aero Browser");
+        assert_eq!(doc.text_content(headings[0]), "Welcome to Aero Browser");
 
-        let link = doc.get_elements_by_tag_name("a")[0];
+        let link_id = doc.get_elements_by_tag_name("a")[0];
         assert_eq!(
-            link.element_data().unwrap().href(),
+            doc.element_data(link_id).unwrap().href(),
             Some("https://novaos.org")
         );
     }
@@ -369,18 +485,10 @@ mod tests {
             </div>
         "#;
         let doc = HtmlParser::parse(html);
-        assert_eq!(
-            doc.query_selector("header > h1.title")
-                .unwrap()
-                .text_content(),
-            "Aero"
-        );
-        assert_eq!(
-            doc.query_selector("ul.list li[data-kind^='sec']")
-                .unwrap()
-                .text_content(),
-            "Two"
-        );
+        let h1_id = doc.query_selector("header > h1.title").unwrap();
+        assert_eq!(doc.text_content(h1_id), "Aero");
+        let li_id = doc.query_selector("ul.list li[data-kind^='sec']").unwrap();
+        assert_eq!(doc.text_content(li_id), "Two");
         assert_eq!(doc.query_selector_all("ul.list > li").len(), 2);
 
         let css = ":root { --bg: #1e293b; } .box { background-color: var(--bg); width: calc(100px + 50px); }";
@@ -408,11 +516,12 @@ mod tests {
         vp.content.width = 800.0;
         layout_root.layout(vp);
 
-        let flex_box = &layout_root.children[0];
+        let body_box = &layout_root.children[0].children[0];
+        let flex_box = &body_box.children[0];
         assert_eq!(flex_box.children.len(), 2);
         assert!(flex_box.children[1].dimensions.content.x >= 300.0);
 
-        let grid_box = &layout_root.children[1];
+        let grid_box = &body_box.children[1];
         assert_eq!(grid_box.children.len(), 2);
         assert!((grid_box.children[0].dimensions.content.width - 200.0).abs() < 1.0);
         assert!((grid_box.children[1].dimensions.content.x - 210.0).abs() < 1.0);
@@ -436,12 +545,10 @@ mod tests {
         "#;
         let mut page = WebPage::new();
         page.load_html(Some("https://novaos.org"), html, None);
-        let msg = page
-            .dom
-            .borrow()
-            .get_element_by_id("msg")
-            .unwrap()
-            .text_content();
+        let msg = {
+            let d = page.dom.borrow();
+            d.text_content(d.get_element_by_id("msg").unwrap())
+        };
         assert_eq!(msg, "Sum=2,4,6");
 
         let mut surface = vec![0u32; 640 * 480];
@@ -524,14 +631,11 @@ mod tests {
         "##;
         let mut page = WebPage::new();
         page.load_html(Some("https://novaos.org"), html, None);
-        assert_eq!(
-            page.dom
-                .borrow()
-                .get_element_by_id("out")
-                .unwrap()
-                .text_content(),
-            "Aero v2"
-        );
+        let out_txt = {
+            let d = page.dom.borrow();
+            d.text_content(d.get_element_by_id("out").unwrap())
+        };
+        assert_eq!(out_txt, "Aero v2");
 
         let mut surface = vec![0u32; 400 * 300];
         page.render(&mut surface, 400, 300);
@@ -585,14 +689,11 @@ mod tests {
 
         let html = r#"<html><body><div id="banner">Default</div></body></html>"#;
         page.load_html(Some("https://www.youtube.com/watch?v=1"), html, None);
-        assert_eq!(
-            page.dom
-                .borrow()
-                .get_element_by_id("banner")
-                .unwrap()
-                .text_content(),
-            "Aero Dark Enhancer v1.2.0"
-        );
+        let banner_txt = {
+            let d = page.dom.borrow();
+            d.text_content(d.get_element_by_id("banner").unwrap())
+        };
+        assert_eq!(banner_txt, "Aero Dark Enhancer v1.2.0");
         assert_eq!(
             page.extensions.extensions[0]
                 .storage
@@ -1920,9 +2021,8 @@ mod tests {
         let arena = html::HtmlParser::parse_to_arena(html);
         assert_eq!(arena.quirks_mode, dom::QuirksMode::NoQuirks);
         assert!(arena.nodes.len() > 5);
-        let root_node = arena.to_node_tree(arena.doc_id);
         let mut surface = vec![0u32; 640 * 360];
-        let (_h, dl) = render_dom_to_surface(&root_node, &mut surface, 640, 360, 0.0);
+        let (_h, dl) = render_dom_to_surface(&arena, &mut surface, 640, 360, 0.0);
         assert!(!dl.items.is_empty());
 
         // 2. Encoding sniffing (UTF-8 BOM, UTF-16LE BOM, windows-1252)
@@ -1958,7 +2058,7 @@ mod tests {
         assert_eq!(sheet.layer_order, vec!["base", "theme"]);
         assert_eq!(sheet.font_faces.len(), 1);
         assert_eq!(sheet.keyframes.len(), 1);
-        let styled = style::build_style_tree(&root_node, &sheet, None);
+        let styled = style::build_style_tree(&arena, &sheet, None);
         let card = styled
             .children
             .iter()
@@ -1972,7 +2072,7 @@ mod tests {
         assert_eq!(card.background_color(), Some(css::Color::rgb(128, 0, 128)));
         // Unlayered rule beats layered rule
         sheet.extend(css::CssParser::parse(".card { color: rgb(0 255 0); }"));
-        let styled2 = style::build_style_tree(&root_node, &sheet, None);
+        let styled2 = style::build_style_tree(&arena, &sheet, None);
         let card2 = styled2
             .children
             .iter()
@@ -2092,7 +2192,7 @@ mod tests {
             <details id="det"><summary>More</summary>Body</details>
             <div id="pop" popover>Popover</div>
             <div id="parent"><button id="child">Tap</button></div>
-            <div id="ce" contenteditable="true" style="left:10px;top:20px;width:150px;height:40px;">Edit</div>
+            <div id="ce" contenteditable="true" style="position:absolute;left:10px;top:20px;width:150px;height:40px;">Edit</div>
             <iframe id="frm" sandbox="allow-scripts" srcdoc="<p>hi</p>"></iframe>
             <ul id="todos"></ul>
             <button id="add">Add</button>
@@ -2180,7 +2280,8 @@ mod tests {
         assert!(sess.logs().is_empty(), "JS logs: {:?}", sess.logs());
         assert!(sess.dispatch_dom_event("add", "click"));
         sess.tick(50);
-        let out = sess.export_dom_tree().text_content();
+        let exported = sess.export_dom_tree();
+        let out = exported.text_content(exported.doc_id);
         assert!(out.contains("Todo 1"), "expected TodoMVC item: {out}");
         assert!(
             out.contains("\"passiveAndImm\":true"),
@@ -2747,7 +2848,11 @@ mod tests {
         </body></html>"#;
         let gh_http: crate::js::SharedHttpFn = std::sync::Arc::new(|_, url, _, _| {
             if url.ends_with("/issues") {
-                Some((200, vec![], "[#1 Phase 5 Gate]".to_owned()))
+                Some((
+                    200,
+                    vec![("access-control-allow-origin".to_owned(), "*".to_owned())],
+                    "[#1 Phase 5 Gate]".to_owned(),
+                ))
             } else {
                 None
             }
@@ -2855,5 +2960,263 @@ mod tests {
             crate::js::JsTabSession::new("https://site-b.example/", html_b, 1280, 720, mock_http);
         s_b.tick(10);
         assert!(s_b.logs().iter().any(|l| l == "EPH_B:null"));
+    }
+
+    #[test]
+    #[cfg(feature = "std")]
+    fn test_dom_events_focus_click_scroll_animate_and_create_event() {
+        let html = r#"<!doctype html><html><body>
+            <form id="frm">
+                <input id="inp1" type="text" />
+                <input id="chk" type="checkbox" />
+                <button id="btn" type="submit">Go</button>
+            </form>
+            <div id="scroller" style="top:320px;">Box</div>
+            <script>
+                const events = [];
+                const inp = document.getElementById('inp1');
+                const chk = document.getElementById('chk');
+                const frm = document.getElementById('frm');
+                const scroller = document.getElementById('scroller');
+
+                inp.addEventListener('focus', () => events.push('inp:focus'));
+                inp.addEventListener('blur', () => events.push('inp:blur'));
+                inp.focus();
+                const isActive = (document.activeElement === inp);
+                inp.blur();
+                const blurReset = (document.activeElement !== inp);
+
+                chk.addEventListener('click', () => events.push('chk:' + chk.hasAttribute('checked')));
+                chk.click();
+                const checkedAfterClick = chk.hasAttribute('checked');
+
+                // createEvent + preventDefault + stopPropagation
+                const cev = document.createEvent('Event');
+                cev.initEvent('custom', true, true);
+                let parentHit = false;
+                frm.addEventListener('custom', () => { parentHit = true; });
+                inp.addEventListener('custom', (e) => { e.preventDefault(); e.stopPropagation(); });
+                const ret = inp.dispatchEvent(cev);
+                const ceOk = (cev.type === 'custom' && cev.defaultPrevented === true && ret === false && !parentHit);
+
+                // scrollIntoView + scrollTo + animate
+                scroller.scrollIntoView();
+                scroller.scrollTo(15, 225);
+                const scrollOk = (scroller.scrollLeft === 15 && scroller.scrollTop === 225);
+                const anim = scroller.animate([{ opacity: 0 }, { opacity: 1 }], 250);
+                const animOk = (anim.playState === 'running');
+                anim.finish();
+                const animDone = (anim.playState === 'finished');
+
+                console.log('EVT:' + JSON.stringify({ isActive, blurReset, checkedAfterClick, ceOk, scrollOk, animOk, animDone, events }));
+            </script>
+        </body></html>"#;
+        let mock_http: crate::js::SharedHttpFn = std::sync::Arc::new(|_, _, _, _| None);
+        let mut s =
+            crate::js::JsTabSession::new("https://events.example/", html, 1024, 768, mock_http);
+        s.tick(20);
+        let line = s
+            .logs()
+            .iter()
+            .find(|l| l.starts_with("EVT:"))
+            .cloned()
+            .unwrap_or_default();
+        assert!(
+            line.contains("\"isActive\":true")
+                && line.contains("\"blurReset\":true")
+                && line.contains("\"checkedAfterClick\":true")
+                && line.contains("\"ceOk\":true")
+                && line.contains("\"scrollOk\":true")
+                && line.contains("\"animOk\":true")
+                && line.contains("\"animDone\":true")
+                && line.contains("inp:focus")
+                && line.contains("inp:blur")
+                && line.contains("chk:true"),
+            "Unexpected DOM events output: {}",
+            line
+        );
+    }
+
+    #[test]
+    fn test_shields_v2_real_easylist_corpus_and_cosmetic_scriptlets() {
+        let engine = shields::CompiledFilterEngine::compile_default_easylist();
+        assert!(
+            engine.rule_count() >= 20_000,
+            "Expected >= 20,000 real EasyList/EasyPrivacy rules, got {}",
+            engine.rule_count()
+        );
+        assert!(engine.should_block(
+            "https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js",
+            "example.com",
+            shields::RequestResourceType::Script
+        ));
+        assert!(engine.should_block(
+            "https://ad.doubleclick.net/ddm/ad.js",
+            "example.com",
+            shields::RequestResourceType::Script
+        ));
+        assert!(!engine.should_block(
+            "https://example.com/main.js",
+            "example.com",
+            shields::RequestResourceType::Script
+        ));
+        let cosmetic =
+            engine.cosmetic_css_for_host("example.com", Some("<div class=\"ADBox\">ad</div>"));
+        assert!(
+            cosmetic.contains("display:none !important"),
+            "cosmetic css: {}",
+            cosmetic
+        );
+        let scriptlets = engine.scriptlet_js_for_host("example.com");
+        assert!(
+            scriptlets.contains("__aeroAdsBlocked"),
+            "scriptlets: {}",
+            scriptlets
+        );
+
+        #[cfg(feature = "std")]
+        {
+            let t0 = std::time::Instant::now();
+            for i in 0..1000 {
+                let _ = engine.should_block(
+                    &format!("https://cdn.example{}.com/assets/app.js", i),
+                    "example.com",
+                    shields::RequestResourceType::Script,
+                );
+            }
+            assert!(t0.elapsed().as_millis() < 250);
+        }
+    }
+
+    #[test]
+    #[cfg(feature = "std")]
+    fn test_opentype_gsub_gpos_bengali_and_arabic_shaping() {
+        let bengali_paths = [
+            "/System/Library/Fonts/KohinoorBangla.ttc",
+            "/usr/share/fonts/truetype/noto/NotoSansBengali-Regular.ttf",
+        ];
+        if let Some(bytes) = bengali_paths.iter().find_map(|p| std::fs::read(p).ok()) {
+            let ot = opentype::OpenTypeTables::from_font_bytes(&bytes).expect("OpenType tables");
+            assert!(ot.has_gsub() && ot.has_gpos());
+            // Use TTF cmap via render pipeline + direct shape_bengali_opentype check:
+            // "ক্ষ" (ক + ্ + ষ = 3 codepoints -> 1 ligated glyphId!)
+            let (mw_conj, _) = font::measure_text("ক্ষ", 24.0);
+            let (mw_single, _) = font::measure_text("কষ", 24.0);
+            assert!(
+                mw_conj > 5.0 && mw_conj < mw_single + 2.0,
+                "Shaped conjunct 'ক্ষ' width {} should be compact vs 'কষ' {}",
+                mw_conj,
+                mw_single
+            );
+            let mut surf = vec![0u32; 256 * 64];
+            font::render_text(
+                &mut surf,
+                256,
+                64,
+                8,
+                8,
+                "বাংলা কর্ম বিজ্ঞান প্রথম আলো",
+                Color::WHITE,
+                22.0,
+                false,
+            );
+            let lit = surf.iter().filter(|&&p| p != 0).count();
+            assert!(
+                lit > 100,
+                "Expected rendered Bengali OpenType pixels, got {}",
+                lit
+            );
+        }
+
+        let arabic_paths = [
+            "/System/Library/Fonts/SFArabic.ttf",
+            "/usr/share/fonts/truetype/noto/NotoSansArabic-Regular.ttf",
+        ];
+        if let Some(bytes) = arabic_paths.iter().find_map(|p| std::fs::read(p).ok()) {
+            let ot = opentype::OpenTypeTables::from_font_bytes(&bytes).expect("Arabic OpenType");
+            assert!(ot.has_gsub());
+            let mut surf = vec![0u32; 256 * 64];
+            font::render_text(
+                &mut surf,
+                256,
+                64,
+                8,
+                8,
+                "السلام عليكم العربية",
+                Color::WHITE,
+                22.0,
+                false,
+            );
+            let lit = surf.iter().filter(|&&p| p != 0).count();
+            assert!(
+                lit > 100,
+                "Expected rendered Arabic OpenType pixels, got {}",
+                lit
+            );
+        }
+    }
+
+    #[test]
+    fn test_wpt_dom_characterdata_implementation_and_html5_adoption() {
+        let nobr_dom = html_spec::HtmlTreeBuilder::parse_document("<p><nobr>1<nobr>2");
+        let nobr_tree = html_spec::format_html5lib_tree(&nobr_dom);
+        assert!(
+            nobr_tree.contains("<nobr>\n|         \"1\""),
+            "expected nobr AAA closure, got:\n{nobr_tree}"
+        );
+
+        let doctype_only = html_spec::HtmlTreeBuilder::parse_document(
+            "<!DOCTYPE html PUBLIC \"-//W3C//DTD XHTML 1.0 Transitional//EN\" \"http://www.w3.org/TR/xhtml1/DTD/xhtml1-transitional.dtd\">",
+        );
+        let dt_tree = html_spec::format_html5lib_tree(&doctype_only);
+        assert!(
+            dt_tree.contains("| <html>\n|   <head>\n|   <body>"),
+            "expected implied html/head/body on doctype EOF, got:\n{dt_tree}"
+        );
+
+        let html = r#"<!DOCTYPE html><html><body><div id="out"></div><script>
+            const t = new Text('hello🌍');
+            const lenUtf16 = t.length; // 5 + 2 surrogate units = 7
+            t.appendData('!');
+            t.insertData(5, ' ');
+            t.deleteData(0, 1);
+            t.replaceData(0, 4, 'Hi');
+            const sub = t.substringData(0, 3);
+            let idxErr = false;
+            try { t.substringData(999, 1); } catch (e) { idxErr = (e && e.name === 'IndexSizeError'); }
+            const tail = t.splitText(3);
+            const parent = document.createElement('div');
+            parent.appendChild(new Text('a'));
+            parent.appendChild(new Text(''));
+            parent.appendChild(new Text('b'));
+            parent.normalize();
+            const d2 = document.implementation.createHTMLDocument('SubTitle');
+            const p1 = document.createElement('span');
+            p1.setAttribute('data-k', '1');
+            p1.appendChild(new Text('x'));
+            const p2 = p1.cloneNode(true);
+            const ev = document.createEvent('MouseEvent');
+            ev.initMouseEvent('click', true, true, window, 1, 10, 20, 30, 40, true, false, true, false, 2, null);
+            const ok = (lenUtf16 === 7)
+                && (t instanceof Text && t instanceof CharacterData && t instanceof Node)
+                && (sub === 'Hi ')
+                && (t.data === 'Hi ' && tail.data === '🌍!')
+                && idxErr
+                && (parent.childNodes.length === 1 && parent.firstChild.data === 'ab')
+                && (d2.title === 'SubTitle' && d2.body && d2.body.isConnected === true)
+                && p1.isEqualNode(p2) && !p1.isSameNode(p2)
+                && ((document.head.compareDocumentPosition(document.body) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0)
+                && (ev instanceof MouseEvent && ev instanceof UIEvent && ev.clientX === 30 && ev.ctrlKey && ev.button === 2);
+            document.getElementById('out').textContent = ok ? 'PASS' : 'FAIL';
+        </script></body></html>"#;
+        let mock_http: js::SharedHttpFn = std::sync::Arc::new(|_, _, _, _| None);
+        let mut sess = js::JsTabSession::new("https://wpt.aero.local/", html, 800, 600, mock_http);
+        sess.tick(20);
+        let dom = sess.export_dom_tree();
+        let out_txt = dom
+            .get_element_by_id("out")
+            .map(|id| dom.text_content(id))
+            .unwrap_or_default();
+        assert_eq!(out_txt.trim(), "PASS", "logs: {:?}", sess.logs());
     }
 }

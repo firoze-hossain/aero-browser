@@ -22,9 +22,9 @@ fetch_sparse "html5lib-tests" "https://github.com/html5lib/html5lib-tests.git" \
   tokenizer serializer
 
 fetch_sparse "wpt" "https://github.com/web-platform-tests/wpt.git" \
-  css/css-syntax css/selectors css/CSS2 css/css-flexbox css/css-grid dom/nodes uievents fetch/api/cors content-security-policy
+  resources html/syntax/parsing css/css-syntax css/selectors css/CSS2 css/css-flexbox css/css-grid dom/nodes uievents fetch/api/cors content-security-policy
 
 fetch_sparse "test262" "https://github.com/tc39/test262.git" \
-  test/language/expressions/addition test/language/statements/if
+  harness test/language/expressions test/language/statements test/language/types test/built-ins/Array test/built-ins/Object test/built-ins/Promise test/built-ins/JSON
 
 echo "Done. Run: cargo run -p aero-engine --example wpt_html5_runner"

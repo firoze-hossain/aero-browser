@@ -23,7 +23,7 @@ use alloc::{
 };
 
 use aero_engine::css::Color;
-use aero_engine::dom::{Node, NodeType};
+use aero_engine::dom::{ArenaDom, NodeId, NodeType};
 use aero_engine::font::render_text;
 
 /// The active tab within Developer Tools.
@@ -368,7 +368,7 @@ pub fn render_devtools_panel(
     w: i32,
     h: i32,
     state: &DevToolsState,
-    dom_root: &Node,
+    dom_root: &ArenaDom,
 ) {
     if !state.is_open || w <= 0 || h <= 0 {
         return;
@@ -654,7 +654,7 @@ fn render_elements_panel(
     y: i32,
     w: i32,
     h: i32,
-    dom_root: &Node,
+    dom_root: &ArenaDom,
     _state: &DevToolsState,
 ) {
     let split_w = (w * 6) / 10;
@@ -672,7 +672,17 @@ fn render_elements_panel(
 
     // Left Pane: DOM Tree
     let mut cur_y = y + 10;
-    render_node_recursive(surface, sw, sh, x + 12, &mut cur_y, y + h - 10, dom_root, 0);
+    render_node_recursive(
+        surface,
+        sw,
+        sh,
+        x + 12,
+        &mut cur_y,
+        y + h - 10,
+        dom_root,
+        dom_root.doc_id,
+        0,
+    );
 
     // Right Pane: Styles & Computed Box Model
     let right_x = x + split_w + 12;
@@ -3688,12 +3698,16 @@ fn render_node_recursive(
     base_x: i32,
     cur_y: &mut i32,
     max_y: i32,
-    node: &Node,
+    arena: &ArenaDom,
+    node_id: NodeId,
     depth: usize,
 ) {
     if *cur_y >= max_y {
         return;
     }
+    let Some(node) = arena.get(node_id) else {
+        return;
+    };
 
     let indent = (depth * 14) as i32;
     let node_x = base_x + indent;
@@ -3787,8 +3801,8 @@ fn render_node_recursive(
         }
     }
 
-    for child in &node.children {
-        render_node_recursive(surface, sw, sh, base_x, cur_y, max_y, child, depth + 1);
+    for &cid in &node.children {
+        render_node_recursive(surface, sw, sh, base_x, cur_y, max_y, arena, cid, depth + 1);
     }
 }
 

@@ -12,8 +12,9 @@ name = "aero"
 path = "src/main.rs"
 
 [features]
-default = ["std"]
+default = ["gpu"]
 std = ["aero-engine/std", "aero-ui/std"]
+gpu = ["std", "aero-ui/gpu"]
 
 [dependencies]
 aero-engine = { path = "../aero-engine", default-features = false }
