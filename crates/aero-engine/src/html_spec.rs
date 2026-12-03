@@ -363,10 +363,14 @@ impl HtmlTokenizer {
         }
         if next == '#' {
             self.pos += 1;
-            let is_hex = matches!(self.chars.get(self.pos), Some('x' | 'X'));
-            if is_hex {
-                self.pos += 1;
-            }
+            let hex_ch = match self.chars.get(self.pos) {
+                Some(&c @ ('x' | 'X')) => {
+                    self.pos += 1;
+                    Some(c)
+                }
+                _ => None,
+            };
+            let is_hex = hex_ch.is_some();
             let mut val: u32 = 0;
             let mut digits = 0usize;
             while let Some(&c) = self.chars.get(self.pos) {
@@ -388,10 +392,10 @@ impl HtmlTokenizer {
                 }
             }
             if digits == 0 {
-                return if is_hex {
-                    "&#x".to_owned()
-                } else {
-                    "&#".to_owned()
+                return match hex_ch {
+                    Some('x') => "&#x".to_owned(),
+                    Some(_) => "&#X".to_owned(),
+                    None => "&#".to_owned(),
                 };
             }
             if self.chars.get(self.pos) == Some(&';') {

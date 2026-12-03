@@ -3930,21 +3930,51 @@ fn bind_element_proto(proto: &JsObject, arena: Rc<RefCell<DomArena>>, ctx: &mut 
         proto,
         "scrollIntoView",
         arena.clone(),
-        |this, _, arena, ctx| {
+        |this, args, arena, ctx| {
             if let Some(id) = get_node_id(this) {
+                let mut align_mode = 0i8; // 0 = start, 1 = center, 2 = end
+                if let Some(arg) = args.first() {
+                    if let Some(b) = arg.as_boolean() {
+                        if !b {
+                            align_mode = 2;
+                        }
+                    } else if let Some(obj) = arg.as_object() {
+                        if let Ok(blk) = obj.get(js_string!("block"), ctx) {
+                            if let Ok(s) = blk.to_string(ctx) {
+                                match s.to_std_string_escaped().as_str() {
+                                    "center" => align_mode = 1,
+                                    "end" => align_mode = 2,
+                                    _ => {}
+                                }
+                            }
+                        }
+                    }
+                }
                 let mut a = arena.borrow_mut();
-                let mut offset_top = 0.0f64;
-                if let Some(st) = a.nodes.get(id).and_then(|n| {
-                    n.attributes
-                        .iter()
-                        .find(|(k, _)| k.eq_ignore_ascii_case("style"))
-                        .map(|(_, v)| v.clone())
-                }) {
-                    for decl in st.split(';') {
-                        if let Some((k, v)) = decl.split_once(':') {
-                            if k.trim().eq_ignore_ascii_case("top") {
-                                if let Ok(px) = v.trim().trim_end_matches("px").parse::<f64>() {
-                                    offset_top = px.max(0.0);
+                a.ensure_layout_cache();
+                let vh = a.viewport_h.max(1) as f64;
+                let mut offset_top = if let Some(r) = a.cached_rects.get(&id).copied() {
+                    match align_mode {
+                        1 => (r.border.1 + r.border.3 * 0.5 - vh * 0.5).max(0.0),
+                        2 => (r.border.1 + r.border.3 - vh).max(0.0),
+                        _ => r.border.1.max(0.0),
+                    }
+                } else {
+                    0.0
+                };
+                if offset_top == 0.0 {
+                    if let Some(st) = a.nodes.get(id).and_then(|n| {
+                        n.attributes
+                            .iter()
+                            .find(|(k, _)| k.eq_ignore_ascii_case("style"))
+                            .map(|(_, v)| v.clone())
+                    }) {
+                        for decl in st.split(';') {
+                            if let Some((k, v)) = decl.split_once(':') {
+                                if k.trim().eq_ignore_ascii_case("top") {
+                                    if let Ok(px) = v.trim().trim_end_matches("px").parse::<f64>() {
+                                        offset_top = px.max(0.0);
+                                    }
                                 }
                             }
                         }
