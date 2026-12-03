@@ -2047,12 +2047,30 @@ impl CookieJar {
         if let Some(parent) = path.parent() {
             let _ = std::fs::create_dir_all(parent);
         }
-        let _ = std::fs::write(path, self.serialize_tsv());
+        let tsv = self.serialize_tsv();
+        let wal_path = path.with_extension("wal");
+        if let Ok(mut wal) = WalLog::open_or_recover_file(&wal_path) {
+            wal.put("cookies_tsv", tsv.as_bytes());
+            let _ = wal.flush_to_file(&wal_path);
+        }
+        let tmp = path.with_extension("tmp");
+        if std::fs::write(&tmp, tsv.as_bytes()).is_ok() {
+            let _ = std::fs::rename(&tmp, path);
+        }
     }
 
     #[cfg(feature = "std")]
     pub fn load_from_file(path: &std::path::Path) -> Self {
         let mut jar = Self::new();
+        let wal_path = path.with_extension("wal");
+        if let Ok(wal) = WalLog::open_or_recover_file(&wal_path) {
+            if let Some(bytes) = wal.get("cookies_tsv") {
+                if let Ok(txt) = core::str::from_utf8(bytes) {
+                    jar.load_tsv(txt);
+                    return jar;
+                }
+            }
+        }
         if let Ok(txt) = std::fs::read_to_string(path) {
             jar.load_tsv(&txt);
         }

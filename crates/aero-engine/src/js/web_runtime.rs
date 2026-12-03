@@ -2295,12 +2295,20 @@ fn install_browser_globals(
         let hash = super::web_crypto::sha256(key.as_bytes());
         let hex: String = hash[..8].iter().map(|b| format!("{:02x}", b)).collect();
         let home = std::env::var("HOME").unwrap_or_else(|_| ".".to_owned());
-        let path = std::path::PathBuf::from(home)
+        let base_dir = std::path::PathBuf::from(home)
             .join(".local")
             .join("share")
-            .join("aero-browser")
-            .join(format!("idb_{}.json", hex));
-        let txt = std::fs::read_to_string(path).unwrap_or_default();
+            .join("aero-browser");
+        let wal_path = base_dir.join("idb.wal");
+        if let Ok(wal) = crate::net::WalLog::open_or_recover_file(&wal_path) {
+            if let Some(bytes) = wal.get(&hex) {
+                if let Ok(s) = core::str::from_utf8(bytes) {
+                    return Ok(JsValue::from(js_string!(s)));
+                }
+            }
+        }
+        let legacy_path = base_dir.join(format!("idb_{}.json", hex));
+        let txt = std::fs::read_to_string(legacy_path).unwrap_or_default();
         Ok(JsValue::from(js_string!(txt.as_str())))
     });
     let _ = global.set(
@@ -2324,20 +2332,43 @@ fn install_browser_globals(
         let hash = super::web_crypto::sha256(key.as_bytes());
         let hex: String = hash[..8].iter().map(|b| format!("{:02x}", b)).collect();
         let home = std::env::var("HOME").unwrap_or_else(|_| ".".to_owned());
-        let path = std::path::PathBuf::from(home)
+        let wal_path = std::path::PathBuf::from(home)
             .join(".local")
             .join("share")
             .join("aero-browser")
-            .join(format!("idb_{}.json", hex));
-        if let Some(p) = path.parent() {
-            let _ = std::fs::create_dir_all(p);
+            .join("idb.wal");
+        if let Ok(mut wal) = crate::net::WalLog::open_or_recover_file(&wal_path) {
+            wal.put(&hex, json.as_bytes());
+            let _ = wal.flush_to_file(&wal_path);
         }
-        let _ = std::fs::write(path, json);
         Ok(JsValue::undefined())
     });
     let _ = global.set(
         js_string!("__aeroIdbSave"),
         idb_save_fn.to_js_function(context.realm()),
+        false,
+        context,
+    );
+
+    let verify_sri_fn = NativeFunction::from_fn_ptr(|_, args, ctx| {
+        let integrity = args
+            .first()
+            .and_then(|v| v.to_string(ctx).ok())
+            .map(|s| s.to_std_string_escaped())
+            .unwrap_or_default();
+        let body = args
+            .get(1)
+            .and_then(|v| v.to_string(ctx).ok())
+            .map(|s| s.to_std_string_escaped())
+            .unwrap_or_default();
+        Ok(JsValue::from(crate::security::verify_sri(
+            &integrity,
+            body.as_bytes(),
+        )))
+    });
+    let _ = global.set(
+        js_string!("__aeroVerifySri"),
+        verify_sri_fn.to_js_function(context.realm()),
         false,
         context,
     );
@@ -2619,6 +2650,7 @@ fn install_browser_globals(
     let _ = arena;
     let farble_seed = crate::shields::FarbleSeed::for_site(page_url, 0x5A17_A320_u64);
     let farbled_hw = farble_seed.hardware_concurrency();
+    let farbled_canvas_delta = farble_seed.canvas_channel_delta(0);
     let farbled_grease = farble_seed
         .ua_ch_brands()
         .into_iter()
@@ -3091,8 +3123,21 @@ fn install_browser_globals(
             g.fetch = function(input, init = {{}}) {{
                 const req = input instanceof Request ? input : new Request(input, init);
                 const hdrLines = Array.from(req.headers.entries()).map(([k, v]) => k + ': ' + v).join('\n');
+                const integrity = (init && init.integrity) ? String(init.integrity) : '';
                 return new Promise((resolve, reject) => {{
-                    g.__aeroFetchStart(req.url, req.method, req.body == null ? null : String(req.body), hdrLines, resolve, reject);
+                    g.__aeroFetchStart(req.url, req.method, req.body == null ? null : String(req.body), hdrLines, (resp) => {{
+                        if (integrity && typeof g.__aeroVerifySri === 'function') {{
+                            resp.clone().text().then((txt) => {{
+                                if (!g.__aeroVerifySri(integrity, txt)) {{
+                                    reject(new TypeError('SRI integrity verification failed for ' + req.url));
+                                }} else {{
+                                    resolve(resp);
+                                }}
+                            }}).catch(reject);
+                        }} else {{
+                            resolve(resp);
+                        }}
+                    }}, reject);
                 }});
             }};
 
@@ -4180,7 +4225,11 @@ fn install_browser_globals(
                             if (px < 0 || px >= cw) continue;
                             const si = (py * cw + px) * 4;
                             const di = (dy * w + dx) * 4;
-                            out[di] = buf[si]; out[di+1] = buf[si+1]; out[di+2] = buf[si+2]; out[di+3] = buf[si+3];
+                            const d = ((px + py) & 1) === 0 ? {farbled_canvas_delta} : 0;
+                            out[di] = buf[si];
+                            out[di+1] = buf[si+1];
+                            out[di+2] = Math.max(0, Math.min(255, buf[si+2] + d));
+                            out[di+3] = buf[si+3];
                         }}
                     }}
                     return new ImageData(out, w, h);
@@ -5212,6 +5261,7 @@ fn install_browser_globals(
         vh = viewport_h,
         farbled_hw = farbled_hw,
         farbled_grease = farbled_grease,
+        farbled_canvas_delta = farbled_canvas_delta,
     );
     if let Err(e) = context.eval(Source::from_bytes(init_script.as_bytes())) {
         loop_state

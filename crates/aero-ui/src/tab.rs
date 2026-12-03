@@ -781,6 +781,52 @@ impl Tab {
     }
 
     #[cfg(feature = "std")]
+    pub fn resolve_proxy_for_host(host: &str) -> String {
+        aero_engine::net::ProxyConfig::from_env().resolve_for_host(host)
+    }
+
+    #[cfg(feature = "std")]
+    pub fn resolve_doh(domain: &str) -> Result<Vec<String>, String> {
+        let q_a = aero_engine::net::build_dns_query_packet(
+            domain,
+            aero_engine::net::DnsRecordType::A,
+            0x4145,
+        );
+        let q_aaaa = aero_engine::net::build_dns_query_packet(
+            domain,
+            aero_engine::net::DnsRecordType::Aaaa,
+            0x4146,
+        );
+        let client = Self::http2_client();
+        let mut v4 = Vec::new();
+        let mut v6 = Vec::new();
+        for (pkt, is_v6) in [(q_aaaa, true), (q_a, false)] {
+            if let Ok(resp) = client
+                .post("https://cloudflare-dns.com/dns-query")
+                .header("Content-Type", "application/dns-message")
+                .header("Accept", "application/dns-message")
+                .body(pkt)
+                .send()
+            {
+                if let Ok(bytes) = resp.bytes() {
+                    let (mut r6, mut r4) = aero_engine::net::parse_dns_response_ips(&bytes);
+                    if is_v6 {
+                        v6.append(&mut r6);
+                    } else {
+                        v4.append(&mut r4);
+                    }
+                }
+            }
+        }
+        let ordered = aero_engine::net::happy_eyeballs_order(&v6, &v4);
+        if ordered.is_empty() {
+            Err(format!("DoH resolution returned no records for {}", domain))
+        } else {
+            Ok(ordered)
+        }
+    }
+
+    #[cfg(feature = "std")]
     pub(crate) fn http2_client() -> &'static reqwest::blocking::Client {
         static CLIENT: std::sync::OnceLock<reqwest::blocking::Client> = std::sync::OnceLock::new();
         CLIENT.get_or_init(|| {

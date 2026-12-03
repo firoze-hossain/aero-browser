@@ -2601,13 +2601,28 @@ mod tests {
             None
         );
 
-        // 6. JS Trusted Types & UA-CH integration
-        let html = "<!doctype html><html><body><script>
+        // 6. JS Trusted Types, UA-CH, Canvas farbling, and fetch() SRI integration
+        let html = "<!doctype html><html><body><canvas id='c' width='4' height='4'></canvas><script>
             const p = trustedTypes.createPolicy('safe', { createHTML: (s) => s.replace('<', '&lt;') });
             const th = p.createHTML('<b>hi</b>');
-            console.log('TT:' + trustedTypes.isHTML(th) + ':' + navigator.userAgentData.platform + ':' + navigator.hardwareConcurrency);
+            const c = document.getElementById('c').getContext('2d');
+            c.fillStyle = '#808080'; c.fillRect(0, 0, 2, 2);
+            const px = c.getImageData(0, 0, 1, 1).data[2];
+            console.log('TT:' + trustedTypes.isHTML(th) + ':' + navigator.userAgentData.platform + ':' + navigator.hardwareConcurrency + ':PX=' + px);
+            fetch('https://example.com/lib.js', { integrity: 'sha256-uU0nuZNNPgilLlLX2n2r+sSE7+N6U4DukIj3rOLvzek=' })
+                .then(() => console.log('SRI_OK'))
+                .catch(e => console.log('SRI_ERR:' + e));
+            fetch('https://example.com/lib.js', { integrity: 'sha256-AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=' })
+                .then(() => console.log('SRI_BAD_UNEXPECTED'))
+                .catch(() => console.log('SRI_BAD_REJECTED'));
         </script></body></html>";
-        let mock_http: crate::js::SharedHttpFn = std::sync::Arc::new(|_, _, _, _| None);
+        let mock_http: crate::js::SharedHttpFn = std::sync::Arc::new(|_, url, _, _| {
+            if url.ends_with("lib.js") {
+                Some((200, vec![], "hello world".to_owned()))
+            } else {
+                None
+            }
+        });
         let mut session =
             crate::js::JsTabSession::new("https://example.com/", html, 1280, 720, mock_http);
         session.tick(20);
@@ -2615,6 +2630,10 @@ mod tests {
         assert!(
             logs.iter().any(|l| l.contains("TT:true:Linux:")),
             "expected Trusted Types & UA-CH in JS runtime: {logs:?}"
+        );
+        assert!(
+            logs.iter().any(|l| l == "SRI_OK") && logs.iter().any(|l| l == "SRI_BAD_REJECTED"),
+            "expected fetch() SRI pass & mismatch reject: {logs:?}"
         );
 
         // 7. WPT Fetch/CORS/CSP matrix + 50-site Shields v2 corpus
