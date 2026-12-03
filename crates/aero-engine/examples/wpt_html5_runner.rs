@@ -99,7 +99,7 @@ fn extract_tokenizer_inputs(raw: &str) -> Vec<String> {
 fn run_html5lib(cache_dir: &Path) -> Option<(usize, usize)> {
     let tok_dir = cache_dir.join("html5lib-tests/tokenizer");
     let mut files = Vec::new();
-    collect_files(&tok_dir, "test", 30, &mut files);
+    collect_files(&tok_dir, "test", usize::MAX, &mut files);
     if !files.is_empty() {
         let mut total = 0usize;
         let mut ok = 0usize;
@@ -124,7 +124,7 @@ fn run_html5lib(cache_dir: &Path) -> Option<(usize, usize)> {
     }
 
     let tc_dir = cache_dir.join("html5lib-tests/tree-construction");
-    collect_files(&tc_dir, "dat", 30, &mut files);
+    collect_files(&tc_dir, "dat", usize::MAX, &mut files);
     if files.is_empty() {
         println!(
             "html5lib-tests: cache not found at {} (run tools/fetch_conformance_suites.sh)",
@@ -157,8 +157,18 @@ fn run_html5lib(cache_dir: &Path) -> Option<(usize, usize)> {
 fn run_wpt(cache_dir: &Path) -> Option<(usize, usize)> {
     let wpt_dir = cache_dir.join("wpt");
     let mut files = Vec::new();
-    collect_files(&wpt_dir.join("css/css-syntax"), "html", 50, &mut files);
-    collect_files(&wpt_dir.join("css/selectors"), "html", 100, &mut files);
+    collect_files(
+        &wpt_dir.join("css/css-syntax"),
+        "html",
+        usize::MAX,
+        &mut files,
+    );
+    collect_files(
+        &wpt_dir.join("css/selectors"),
+        "html",
+        usize::MAX,
+        &mut files,
+    );
     if files.is_empty() {
         println!(
             "WPT: cache not found at {} (run tools/fetch_conformance_suites.sh)",

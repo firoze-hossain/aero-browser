@@ -1906,7 +1906,7 @@ mod tests {
             @layer base { .card { color: rgb(0 0 255); } }
             .card:has(.badge) { background-color: color-mix(in srgb, #ff0000 50%, #0000ff 50%); }
             @supports (display: grid) { .box { width: 100px; height: 40px; } }
-            @container (min-width: 200px) { .box { color: oklch(0.6 0.2 30); } }
+            @container card (min-width: 200px) { .box { color: oklch(0.6 0.2 30); } }
             @font-face { font-family: "AeroSans"; src: url("aero.woff2"); }
             @keyframes fade { from { opacity: 0; } to { opacity: 1; } }
         </style></head>

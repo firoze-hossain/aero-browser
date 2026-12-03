@@ -1035,7 +1035,12 @@ impl CssParser {
                     }
                 }
                 "container" => {
-                    if self.eval_media_query(&prelude) {
+                    let query = if let Some(paren_idx) = prelude.find('(') {
+                        &prelude[paren_idx..]
+                    } else {
+                        prelude.as_str()
+                    };
+                    if self.eval_media_query(query) {
                         let inner =
                             Self::parse_with_viewport(&block, self.viewport_w, self.viewport_h);
                         sheet.extend(inner);
