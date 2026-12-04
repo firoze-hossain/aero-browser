@@ -2672,7 +2672,7 @@ fn eval_calc_expr_ctx(
 /// Default built-in user agent stylesheet following W3C HTML/CSS standard defaults.
 pub fn default_user_agent_stylesheet() -> StyleSheet {
     let css = "
-head, title, meta, link, style, script, template, [hidden], input[type=\"hidden\"] {
+head, title, meta, link, style, script, template, option, optgroup, datalist, [hidden], input[type=\"hidden\"] {
     display: none;
 }
 .sr-only, .visually-hidden {
@@ -2729,18 +2729,21 @@ button {
     box-sizing: border-box;
     background-color: #f3f4f6;
     color: #111827;
+    font-size: 13.333px;
     padding: 6px 12px;
-    border-radius: 6px;
+    border-radius: 4px;
     border: 1px solid #d1d5db;
+    text-align: center;
     cursor: pointer;
 }
 input, textarea, select {
     box-sizing: border-box;
     background-color: #ffffff;
     color: #111827;
+    font-size: 13.333px;
     padding: 6px 10px;
     border: 1px solid #d1d5db;
-    border-radius: 6px;
+    border-radius: 2px;
 }
 code, pre {
     background-color: #f3f4f6;

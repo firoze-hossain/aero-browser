@@ -1222,10 +1222,10 @@ impl<'a> LayoutBox<'a> {
                                 let (lw, lh) = crate::font::measure_text(lbl, 14.0);
                                 (lw + 24.0, (lh + 12.0).max(32.0))
                             } else {
-                                (240.0, 28.0)
+                                (240.0, 16.0)
                             }
                         }
-                        "select" => (180.0, 28.0),
+                        "select" => (180.0, 16.0),
                         "textarea" => (280.0, 80.0),
                         "svg" => (24.0, 24.0),
                         _ => (300.0, 150.0),

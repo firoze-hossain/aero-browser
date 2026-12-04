@@ -69,6 +69,9 @@ pub struct ContentSecurityPolicy {
     pub connect_src: Vec<String>,
     pub object_src: Vec<String>,
     pub base_uri: Vec<String>,
+    pub frame_src: Vec<String>,
+    pub child_src: Vec<String>,
+    pub worker_src: Vec<String>,
     pub frame_ancestors: Vec<String>,
     pub form_action: Vec<String>,
     pub upgrade_insecure_requests: bool,
@@ -110,6 +113,9 @@ impl ContentSecurityPolicy {
                 "connect-src" => csp.connect_src = sources,
                 "object-src" => csp.object_src = sources,
                 "base-uri" => csp.base_uri = sources,
+                "frame-src" => csp.frame_src = sources,
+                "child-src" => csp.child_src = sources,
+                "worker-src" => csp.worker_src = sources,
                 "frame-ancestors" => csp.frame_ancestors = sources,
                 "form-action" => csp.form_action = sources,
                 "upgrade-insecure-requests" => csp.upgrade_insecure_requests = true,
@@ -225,6 +231,8 @@ impl ContentSecurityPolicy {
             ResourceKind::Image if !self.img_src.is_empty() => &self.img_src,
             ResourceKind::Media if !self.media_src.is_empty() => &self.media_src,
             ResourceKind::Connect if !self.connect_src.is_empty() => &self.connect_src,
+            ResourceKind::Frame if !self.frame_src.is_empty() => &self.frame_src,
+            ResourceKind::Frame if !self.child_src.is_empty() => &self.child_src,
             _ => &self.default_src,
         };
         if list.is_empty() {

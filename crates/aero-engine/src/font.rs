@@ -995,10 +995,10 @@ mod ttf {
         ENGINE
             .get_or_init(|| {
                 let regular = load_first_available(&[
+                    "/usr/share/fonts/truetype/liberation/LiberationSans-Regular.ttf",
+                    "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
                     "/usr/share/fonts/truetype/noto/NotoSans-Regular.ttf",
                     "/usr/share/fonts/truetype/ubuntu/Ubuntu-R.ttf",
-                    "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
-                    "/usr/share/fonts/truetype/liberation/LiberationSans-Regular.ttf",
                     "/usr/share/fonts/truetype/noto/NotoSansBengali-Regular.ttf",
                     "/usr/share/fonts/truetype/noto/NotoSansArabic-Regular.ttf",
                     "/usr/share/fonts/truetype/noto/NotoSansDevanagari-Regular.ttf",
@@ -1025,10 +1025,10 @@ mod ttf {
                     return None;
                 }
                 let mut bold = load_first_available(&[
+                    "/usr/share/fonts/truetype/liberation/LiberationSans-Bold.ttf",
+                    "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf",
                     "/usr/share/fonts/truetype/noto/NotoSans-Bold.ttf",
                     "/usr/share/fonts/truetype/ubuntu/Ubuntu-B.ttf",
-                    "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf",
-                    "/usr/share/fonts/truetype/liberation/LiberationSans-Bold.ttf",
                     "/usr/share/fonts/truetype/noto/NotoSansBengali-Bold.ttf",
                     "/usr/share/fonts/truetype/noto/NotoSansArabic-Bold.ttf",
                     "/usr/share/fonts/truetype/noto/NotoSansDevanagari-Bold.ttf",
@@ -1135,9 +1135,15 @@ mod ttf {
         }
     }
 
+    fn css_px_to_ab_scale(font: &FontArc, px: f32) -> PxScale {
+        let upem = font.units_per_em().unwrap_or(1000.0).max(1.0);
+        PxScale::from(px * font.height_unscaled() / upem)
+    }
+
     struct ShapedGlyph {
         font_idx: usize,
         gid: ab_glyph::GlyphId,
+        ab_scale: PxScale,
         x_advance: f32,
         x_offset: f32,
         y_offset: f32,
@@ -1175,6 +1181,7 @@ mod ttf {
         let mut out = Vec::with_capacity(text.chars().count());
         for (fidx, sc, run_text) in runs {
             let lf = font_by_idx(eng, web_fonts, fidx);
+            let ab_scale = css_px_to_ab_scale(&lf.arc, scale.y);
             if let Some(face) = rustybuzz::Face::from_slice(&lf.raw, 0) {
                 let mut rb_buf = rustybuzz::UnicodeBuffer::new();
                 rb_buf.push_str(&run_text);
@@ -1183,7 +1190,7 @@ mod ttf {
                     rb_buf.set_direction(rustybuzz::Direction::RightToLeft);
                 }
                 let glyph_buf = rustybuzz::shape(&face, &[], rb_buf);
-                let unit_to_px = scale.y / lf.arc.height_unscaled().max(1.0);
+                let unit_to_px = scale.y / (face.units_per_em().max(1) as f32);
                 for (info, pos) in glyph_buf
                     .glyph_infos()
                     .iter()
@@ -1193,6 +1200,7 @@ mod ttf {
                     out.push(ShapedGlyph {
                         font_idx: fidx,
                         gid,
+                        ab_scale,
                         x_advance: (pos.x_advance as f32 * unit_to_px).max(0.0),
                         x_offset: pos.x_offset as f32 * unit_to_px,
                         y_offset: pos.y_offset as f32 * unit_to_px,
@@ -1200,7 +1208,7 @@ mod ttf {
                 }
                 continue;
             }
-            let scaled = lf.arc.as_scaled(scale);
+            let scaled = lf.arc.as_scaled(ab_scale);
             let ot_opt = lf.ot.as_ref().filter(|ot| ot.has_gsub() || ot.has_gpos());
             let unit_to_px = ot_opt
                 .map(|ot| scale.y / (ot.units_per_em.max(1) as f32))
@@ -1271,6 +1279,7 @@ mod ttf {
                 out.push(ShapedGlyph {
                     font_idx: fidx,
                     gid,
+                    ab_scale,
                     x_advance: (base_adv + gp.x_advance_delta as f32 * unit_to_px).max(0.0),
                     x_offset: gp.x_offset as f32 * unit_to_px,
                     y_offset: gp.y_offset as f32 * unit_to_px,
@@ -1281,13 +1290,15 @@ mod ttf {
     }
 
     fn effective_px(font_size: f32) -> f32 {
-        (font_size * 1.15).clamp(9.0, 96.0)
+        font_size.clamp(1.0, 256.0)
     }
 
     pub fn cell_size_ttf(font_size: f32) -> Option<(f32, f32)> {
         let eng = engine()?;
         let px = effective_px(font_size);
-        let scaled = eng.regular[0].arc.as_scaled(PxScale::from(px));
+        let scaled = eng.regular[0]
+            .arc
+            .as_scaled(css_px_to_ab_scale(&eng.regular[0].arc, px));
         let line_h = (scaled.ascent() - scaled.descent() + scaled.line_gap()).max(font_size * 1.25);
         let char_w = scaled
             .h_advance(eng.regular[0].arc.glyph_id('M'))
@@ -1302,7 +1313,11 @@ mod ttf {
         let scale = PxScale::from(px);
         let glyphs = shape_text_runs(eng, &web_fonts, text, scale, bold);
         let width: f32 = glyphs.iter().map(|g| g.x_advance).sum();
-        let scaled0 = eng.regular[0].arc.as_scaled(scale);
+        let primary = glyphs
+            .first()
+            .map(|g| &font_by_idx(eng, &web_fonts, g.font_idx).arc)
+            .unwrap_or(&eng.regular[0].arc);
+        let scaled0 = primary.as_scaled(css_px_to_ab_scale(primary, px));
         let line_h =
             (scaled0.ascent() - scaled0.descent() + scaled0.line_gap()).max(font_size * 1.25);
         Some((width, line_h))
@@ -1408,7 +1423,13 @@ mod ttf {
         let px = effective_px(font_size);
         let scale = PxScale::from(px);
         let size_key = (px * 10.0) as u16;
-        let ascent = eng.regular[0].arc.as_scaled(scale).ascent();
+        let web_fonts = snapshot_web_fonts();
+        let glyphs = shape_text_runs(eng, &web_fonts, text, scale, bold);
+        let primary = glyphs
+            .first()
+            .map(|g| &font_by_idx(eng, &web_fonts, g.font_idx).arc)
+            .unwrap_or(&eng.regular[0].arc);
+        let ascent = primary.as_scaled(css_px_to_ab_scale(primary, px)).ascent();
         let baseline_y = y as f32 + ascent;
         let (cx0, cy0, cx1, cy1) = clip.unwrap_or((0, 0, surface_w as i32, surface_h as i32));
         let x0_clip = cx0.max(0);
@@ -1417,8 +1438,6 @@ mod ttf {
         let y1_clip = cy1.min(surface_h as i32);
 
         let mut pen_x = x as f32;
-        let web_fonts = snapshot_web_fonts();
-        let glyphs = shape_text_runs(eng, &web_fonts, text, scale, bold);
         for sg in glyphs {
             if pen_x >= x1_clip as f32 {
                 break;
@@ -1431,7 +1450,7 @@ mod ttf {
                 Err(_) => return false,
             };
             let entry = guard.entry(key).or_insert_with(|| {
-                let glyph = gid.with_scale_and_position(scale, ab_glyph::point(0.0, 0.0));
+                let glyph = gid.with_scale_and_position(sg.ab_scale, ab_glyph::point(0.0, 0.0));
                 if let Some(outlined) = font.outline_glyph(glyph) {
                     let bb = outlined.px_bounds();
                     let w = (bb.max.x - bb.min.x).ceil().max(0.0) as usize;

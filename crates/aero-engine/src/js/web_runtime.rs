@@ -602,6 +602,29 @@ impl JsTabSession {
         let _ = self.context.eval(Source::from_bytes(
             br#"
             try {
+                if (typeof window.__aeroLoadIframe === 'function') {
+                    var __iframes = document.querySelectorAll('iframe');
+                    for (var __i = 0; __i < __iframes.length; __i++) {
+                        var __ifr = __iframes[__i];
+                        var __src = __ifr.getAttribute('src') || '';
+                        var __csp = __ifr.getAttribute('csp') || '';
+                        var __msgs = JSON.parse(window.__aeroLoadIframe(__src, __csp) || '[]');
+                        for (var __m = 0; __m < __msgs.length; __m++) {
+                            (function(raw) {
+                                window.queueMicrotask(function() {
+                                    var __mev = new MessageEvent('message', { data: JSON.parse(raw), origin: window.location.origin });
+                                    window.dispatchEvent(__mev);
+                                    if (typeof window.onmessage === 'function') window.onmessage(__mev);
+                                });
+                            })(__msgs[__m]);
+                        }
+                        var __iol = __ifr.getAttribute('onload');
+                        if (typeof __iol === 'string' && __iol.length > 0) {
+                            try { (new Function('event', __iol)).call(__ifr, new Event('load')); } catch(e) {}
+                        }
+                        try { __ifr.dispatchEvent(new Event('load')); } catch(e) {}
+                    }
+                }
                 if (typeof window.onload !== 'function' && document.body) {
                     var __bol = document.body.getAttribute('onload');
                     if (typeof __bol === 'string' && __bol.length > 0) {
@@ -1848,6 +1871,113 @@ fn install_browser_globals(
     let _ = global.set(
         js_string!("__aeroCheckCspConnect"),
         csp_connect_fn,
+        false,
+        context,
+    );
+
+    thread_local! {
+        static IFRAME_DEPTH: std::cell::Cell<u8> = const { std::cell::Cell::new(0) };
+    }
+    #[derive(Clone, boa_engine::Trace, boa_engine::Finalize)]
+    struct IframeLoadCap {
+        #[unsafe_ignore_trace]
+        arena: Rc<RefCell<DomArena>>,
+        #[unsafe_ignore_trace]
+        http: SharedHttpFn,
+        base_url: String,
+    }
+    let load_iframe_fn = FunctionObjectBuilder::new(
+        context.realm(),
+        NativeFunction::from_copy_closure_with_captures(
+            |_, args, cap, ctx| {
+                let depth = IFRAME_DEPTH.with(|d| d.get());
+                if depth >= 3 {
+                    return Ok(JsValue::from(js_string!("[]")));
+                }
+                let raw_url = args
+                    .first()
+                    .map(|v| v.to_string(ctx))
+                    .transpose()?
+                    .map(|s| s.to_std_string_escaped())
+                    .unwrap_or_default();
+                let csp_attr = args
+                    .get(1)
+                    .map(|v| v.to_string(ctx))
+                    .transpose()?
+                    .map(|s| s.to_std_string_escaped())
+                    .unwrap_or_default();
+                if raw_url.is_empty() || raw_url == "about:blank" {
+                    return Ok(JsValue::from(js_string!("[]")));
+                }
+                let abs_url = resolve_web_url(&cap.base_url, &raw_url);
+                let csps = collect_meta_csps(&cap.arena.borrow());
+                if !csps.is_empty() {
+                    if let (Some(po), Some(tu)) = (
+                        crate::net::Url::parse(&cap.base_url)
+                            .map(|u| crate::security::Origin::from_url(&u)),
+                        crate::net::Url::parse(&abs_url),
+                    ) {
+                        for csp in &csps {
+                            if !csp.allows(crate::security::ResourceKind::Frame, &tu, &po) {
+                                let dir = if !csp.frame_src.is_empty() || csp.child_src.is_empty() {
+                                    "frame-src"
+                                } else {
+                                    "child-src"
+                                };
+                                dispatch_csp_violation(ctx, &abs_url, dir);
+                                return Ok(JsValue::from(js_string!("[]")));
+                            }
+                        }
+                    }
+                }
+                let mut req_hdrs = Vec::new();
+                let valid_req_csp = !csp_attr.trim().is_empty()
+                    && !csp_attr.contains(',')
+                    && !csp_attr.contains('\r')
+                    && !csp_attr.contains('\n')
+                    && !csp_attr.contains('%')
+                    && !csp_attr.contains("&#")
+                    && !csp_attr.to_ascii_lowercase().contains("report-uri")
+                    && !csp_attr.to_ascii_lowercase().contains("report-to");
+                if valid_req_csp {
+                    req_hdrs.push(("Sec-Required-CSP".to_owned(), csp_attr));
+                }
+                let Some((_status, _hdrs, html)) = (cap.http)("GET", &abs_url, None, &req_hdrs)
+                else {
+                    return Ok(JsValue::from(js_string!("[]")));
+                };
+                IFRAME_DEPTH.with(|d| d.set(depth + 1));
+                let mut child = JsTabSession::new_deferred(
+                    &abs_url,
+                    &html,
+                    800,
+                    600,
+                    1.0,
+                    cap.http.clone(),
+                    None,
+                );
+                let _ = child.eval(
+                    "window.__aeroParentMessages = []; window.parent = { postMessage(m) { try { window.__aeroParentMessages.push(JSON.stringify(m)); } catch(e) {} } }; window.top = window.parent;",
+                );
+                child.step_scripts(1_500);
+                child.tick(60);
+                let msgs_json = child
+                    .eval("JSON.stringify(window.__aeroParentMessages || [])")
+                    .unwrap_or_else(|_| "[]".to_owned());
+                IFRAME_DEPTH.with(|d| d.set(depth));
+                Ok(JsValue::from(js_string!(msgs_json)))
+            },
+            IframeLoadCap {
+                arena: arena.clone(),
+                http: http_fn.clone(),
+                base_url: page_url.to_owned(),
+            },
+        ),
+    )
+    .build();
+    let _ = global.set(
+        js_string!("__aeroLoadIframe"),
+        load_iframe_fn,
         false,
         context,
     );

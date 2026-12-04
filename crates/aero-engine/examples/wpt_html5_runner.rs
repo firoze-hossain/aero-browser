@@ -1118,6 +1118,19 @@ fn run_brave_ssim_gate(tools_dir: &Path) -> Option<(f64, f64, usize)> {
         let h = brave_img.height;
         let mut aero_buf = vec![0u32; w * h];
         let _ = render_html_to_surface(&html, &mut aero_buf, w, h, 0.0);
+        if let Ok(dump_dir) = std::env::var("AERO_DUMP_SSIM_DIR") {
+            let out_dir = Path::new(&dump_dir);
+            let _ = fs::create_dir_all(out_dir);
+            let mut ppm = Vec::with_capacity(32 + w * h * 3);
+            use std::io::Write;
+            let _ = write!(ppm, "P6\n{w} {h}\n255\n");
+            for &px in &aero_buf {
+                ppm.push(((px >> 16) & 0xff) as u8);
+                ppm.push(((px >> 8) & 0xff) as u8);
+                ppm.push((px & 0xff) as u8);
+            }
+            let _ = fs::write(out_dir.join(format!("{stem}.ppm")), ppm);
+        }
         let ssim = compute_ssim_luma(&aero_buf, &brave_img.pixels);
         if ssim < min_ssim {
             min_ssim = ssim;
