@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<policyDefinitions revision="1.0" schemaVersion="1.0">
+  <policyNamespaces>
+    <target prefix="aero" namespace="Aero.Policies.Browser" />
+  </policyNamespaces>
+  <policies>
+    <policy name="HttpsOnlyMode" value="true" />
+    <policy name="StrictSiteIsolationEnabled" value="true" />
+    <policy name="DlpAuditLoggingEnabled" value="true" />
+    <policy name="RendererWatchdogTimeoutMs" value="5000" />
+  </policies>
+</policyDefinitions>

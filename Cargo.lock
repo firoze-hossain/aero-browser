@@ -37,6 +37,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "aero-embed"
+version = "0.1.0"
+dependencies = [
+ "aero-engine",
+ "aero-enterprise",
+ "aero-ui",
+]
+
+[[package]]
 name = "aero-engine"
 version = "0.1.0"
 dependencies = [
@@ -58,6 +67,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "aero-enterprise"
+version = "0.1.0"
+dependencies = [
+ "aero-engine",
+]
+
+[[package]]
 name = "aero-gfx"
 version = "0.1.0"
 dependencies = [
@@ -76,6 +92,7 @@ name = "aero-ui"
 version = "0.1.0"
 dependencies = [
  "aero-engine",
+ "aero-enterprise",
  "aero-gfx",
  "aero-ipc",
  "bytes",

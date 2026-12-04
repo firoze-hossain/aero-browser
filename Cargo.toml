@@ -3,7 +3,9 @@ members = [
     "crates/aero-engine",
     "crates/aero-gfx",
     "crates/aero-ipc",
+    "crates/aero-enterprise",
     "crates/aero-ui",
+    "crates/aero-embed",
     "crates/aero-app",
 ]
 resolver = "2"

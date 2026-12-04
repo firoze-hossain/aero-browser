@@ -265,6 +265,9 @@ pub struct AeroBrowser {
     pub spellchecker: aero_engine::identity::SpellChecker,
     pub locale: aero_engine::i18n::Locale,
     pub ime_state: aero_engine::i18n::ImeCompositionState,
+    /// Phase 10: Enterprise Policy Engine & DLP Audit Log.
+    pub policy_catalog: aero_enterprise::PolicyCatalog,
+    pub audit_log: aero_enterprise::AuditLog,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -421,6 +424,15 @@ impl AeroBrowser {
         #[cfg(not(feature = "std"))]
         let last_image_epoch = 0u64;
 
+        #[cfg(feature = "std")]
+        let mut policy_catalog = aero_enterprise::PolicyCatalog::new();
+        #[cfg(feature = "std")]
+        {
+            let _ = policy_catalog.load_from_os_default_paths();
+        }
+        #[cfg(not(feature = "std"))]
+        let policy_catalog = aero_enterprise::PolicyCatalog::new();
+
         AeroBrowser {
             tab_mgr,
             bookmarks,
@@ -569,6 +581,8 @@ impl AeroBrowser {
             spellchecker: aero_engine::identity::SpellChecker::with_builtin_en(),
             locale: aero_engine::i18n::Locale::EnUs,
             ime_state: aero_engine::i18n::ImeCompositionState::default(),
+            policy_catalog,
+            audit_log: aero_enterprise::AuditLog::new(),
         }
     }
 
@@ -1823,6 +1837,99 @@ impl AeroBrowser {
         }
 
         let domain = Url::parse(url).map(|u| u.host).unwrap_or_default();
+        if url == "aero://policy" || url == "about:policy" {
+            let html = self.render_policy_page_html();
+            let tab = self.tab_mgr.active_tab_mut();
+            tab.title = "Enterprise Policies".to_owned();
+            tab.url = url.to_owned();
+            tab.html_source = html;
+            self.omnibox_text = url.to_owned();
+            self.cached_dom = None;
+            self.cached_vp_pixels = None;
+            self.cached_display_list = None;
+            self.cached_dl_meta = None;
+            return;
+        }
+        if url == "aero://gpu" || url == "about:gpu" {
+            let html = self.render_gpu_diag_html();
+            let tab = self.tab_mgr.active_tab_mut();
+            tab.title = "GPU Internals".to_owned();
+            tab.url = url.to_owned();
+            tab.html_source = html;
+            self.omnibox_text = url.to_owned();
+            self.cached_dom = None;
+            self.cached_vp_pixels = None;
+            self.cached_display_list = None;
+            self.cached_dl_meta = None;
+            return;
+        }
+        if url == "aero://net-internals" || url == "about:net-internals" {
+            let html = self.render_net_internals_html();
+            let tab = self.tab_mgr.active_tab_mut();
+            tab.title = "Net Internals".to_owned();
+            tab.url = url.to_owned();
+            tab.html_source = html;
+            self.omnibox_text = url.to_owned();
+            self.cached_dom = None;
+            self.cached_vp_pixels = None;
+            self.cached_display_list = None;
+            self.cached_dl_meta = None;
+            return;
+        }
+        if url == "aero://memory" || url == "about:memory" {
+            let html = self.render_memory_diag_html();
+            let tab = self.tab_mgr.active_tab_mut();
+            tab.title = "Memory Diagnostics".to_owned();
+            tab.url = url.to_owned();
+            tab.html_source = html;
+            self.omnibox_text = url.to_owned();
+            self.cached_dom = None;
+            self.cached_vp_pixels = None;
+            self.cached_display_list = None;
+            self.cached_dl_meta = None;
+            return;
+        }
+        if url == "aero://processes" || url == "about:processes" {
+            let html = self.render_processes_diag_html();
+            let tab = self.tab_mgr.active_tab_mut();
+            tab.title = "Process Explorer".to_owned();
+            tab.url = url.to_owned();
+            tab.html_source = html;
+            self.omnibox_text = url.to_owned();
+            self.cached_dom = None;
+            self.cached_vp_pixels = None;
+            self.cached_display_list = None;
+            self.cached_dl_meta = None;
+            return;
+        }
+        if let Some(blocklist) = self
+            .policy_catalog
+            .get("URLBlocklist")
+            .and_then(|v| v.as_list())
+        {
+            if blocklist
+                .iter()
+                .any(|pat| !pat.is_empty() && url.contains(pat.as_str()))
+            {
+                self.audit_log.record(
+                    "user",
+                    "navigate",
+                    url,
+                    false,
+                    "Blocked by URLBlocklist policy",
+                );
+                let tab = self.tab_mgr.active_tab_mut();
+                tab.title = "Blocked by Enterprise Policy".to_owned();
+                tab.url = "about:shields?blocked=EnterprisePolicy".to_owned();
+                tab.html_source = "<!doctype html><html><body style=\"font-family:sans-serif;background:#0f172a;color:#e2e8f0;padding:40px\"><h1>Blocked by Enterprise Policy</h1><p>This URL is restricted by your organization's URLBlocklist policy.</p></body></html>".to_owned();
+                self.omnibox_text = tab.url.clone();
+                self.cached_dom = None;
+                self.cached_vp_pixels = None;
+                self.cached_display_list = None;
+                self.cached_dl_meta = None;
+                return;
+            }
+        }
         if url == "about:extensions" {
             let ext_html = self.render_extensions_page_html();
             let tab = self.tab_mgr.active_tab_mut();
@@ -2300,9 +2407,99 @@ impl AeroBrowser {
         self.cached_dl_meta = None;
     }
 
-    pub fn print_active_tab_pdf(&self) -> Vec<u8> {
+    pub fn print_active_tab_pdf(&mut self) -> Vec<u8> {
+        let url = self.tab_mgr.active_tab().url.clone();
+        if let aero_enterprise::DlpDecision::Block { .. } =
+            aero_enterprise::DlpEnforcer::check_print(
+                &self.policy_catalog,
+                &mut self.audit_log,
+                &url,
+            )
+        {
+            return Vec::new();
+        }
         let tab = self.tab_mgr.active_tab();
         crate::pdf::generate_pdf_from_text(&tab.title, &[&tab.url, "Printed from Aero Browser"])
+    }
+
+    pub fn render_policy_page_html(&self) -> String {
+        let mut rows = String::new();
+        for entry in self.policy_catalog.policies.values() {
+            rows.push_str(&format!(
+                "<tr><td>{}</td><td>{}</td><td>{}</td><td>{}</td></tr>",
+                entry.name,
+                entry.category,
+                entry.value.display_string(),
+                entry.source.as_str()
+            ));
+        }
+        format!(
+            "<!doctype html><html><head><meta charset=\"utf-8\"><title>Enterprise Policies - Aero</title></head>\
+             <body style=\"font-family:sans-serif;background:#0f172a;color:#e2e8f0;padding:24px\">\
+             <h1>Aero Enterprise Policies ({} managed)</h1>\
+             <table border=\"1\" cellspacing=\"0\" cellpadding=\"6\" style=\"border-collapse:collapse;width:100%\">\
+             <tr><th>Policy</th><th>Category</th><th>Value</th><th>Source</th></tr>{rows}</table></body></html>",
+            self.policy_catalog.count()
+        )
+    }
+
+    pub fn render_gpu_diag_html(&self) -> String {
+        format!(
+            "<!doctype html><html><body style=\"font-family:sans-serif;background:#0f172a;color:#e2e8f0;padding:24px\">\
+             <h1>Aero GPU Internals</h1>\
+             <p>Backend: {:?}</p><p>Viewport: {}x{} (DPR {:.2})</p><p>Retained Layers: {}</p></body></html>",
+            self.compositor_backend,
+            self.viewport_w,
+            self.viewport_h,
+            self.scale_factor,
+            self.retained_compositor.layers.len()
+        )
+    }
+
+    pub fn render_net_internals_html(&self) -> String {
+        format!(
+            "<!doctype html><html><body style=\"font-family:sans-serif;background:#0f172a;color:#e2e8f0;padding:24px\">\
+             <h1>Aero Net Internals</h1>\
+             <p>DoH Enabled: {}</p><p>HTTP/3 QUIC: {}</p><p>Cookies in Jar: {}</p></body></html>",
+            self.policy_catalog.get_bool("DnsOverHttpsEnabled", true),
+            self.policy_catalog.get_bool("Http3QuicEnabled", true),
+            self.cookie_jar.cookies.len()
+        )
+    }
+
+    pub fn render_memory_diag_html(&self) -> String {
+        let discarded = self.tab_mgr.tabs.iter().filter(|t| t.discarded).count();
+        format!(
+            "<!doctype html><html><body style=\"font-family:sans-serif;background:#0f172a;color:#e2e8f0;padding:24px\">\
+             <h1>Aero Memory Diagnostics</h1>\
+             <p>Open Tabs: {}</p><p>Discarded (Memory-Saver): {}</p></body></html>",
+            self.tab_mgr.tabs.len(),
+            discarded
+        )
+    }
+
+    pub fn render_processes_diag_html(&self) -> String {
+        #[cfg(feature = "std")]
+        let proc_count = self.supervisor.children.len() + 1;
+        #[cfg(not(feature = "std"))]
+        let proc_count = 1usize;
+        format!(
+            "<!doctype html><html><body style=\"font-family:sans-serif;background:#0f172a;color:#e2e8f0;padding:24px\">\
+             <h1>Aero Multi-Process Explorer</h1>\
+             <p>Active OS Processes: {proc_count}</p><p>Site Isolation: Strict (OOPIF enabled)</p></body></html>"
+        )
+    }
+
+    pub fn write_crash_minidump(&self, reason: &str) -> Option<String> {
+        if !self.policy_catalog.get_bool("CrashMinidumpOptIn", false) {
+            return None;
+        }
+        Some(format!(
+            "{{\"browser\":\"Aero/1.0\",\"reason\":\"{}\",\"tabs\":{},\"active_url\":\"{}\"}}",
+            reason.replace('"', "\\\""),
+            self.tab_mgr.tabs.len(),
+            self.tab_mgr.active_tab().url.replace('"', "\\\"")
+        ))
     }
 
     pub fn render_extensions_page_html(&self) -> String {

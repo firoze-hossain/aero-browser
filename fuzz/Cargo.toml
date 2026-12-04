@@ -1,0 +1,20 @@
+[package]
+name = "aero-fuzz"
+version = "0.0.0"
+publish = false
+edition = "2021"
+
+[package.metadata]
+cargo-fuzz = true
+
+[dependencies]
+libfuzzer-sys = "0.4"
+aero-engine = { path = "../crates/aero-engine" }
+aero-ui = { path = "../crates/aero-ui" }
+
+[[bin]]
+name = "fuzz_html_css_json"
+path = "fuzz_targets/fuzz_html_css_json.rs"
+test = false
+doc = false
+bench = false

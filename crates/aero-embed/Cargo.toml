@@ -1,0 +1,21 @@
+[package]
+name = "aero-embed"
+version = "0.1.0"
+edition = "2021"
+authors = ["Md. Firoze Hossain <firoze.hossain@outlook.com>"]
+description = "Embeddable Pure-Rust & C ABI webview SDK for third-party apps and NovaOS."
+license = "MIT"
+repository = "https://github.com/firoze-hossain/aero-browser"
+
+[lib]
+crate-type = ["rlib", "staticlib", "cdylib"]
+
+[features]
+default = ["std"]
+std = ["aero-ui/std", "aero-engine/std", "aero-enterprise/std"]
+novaos = []
+
+[dependencies]
+aero-engine = { path = "../aero-engine", default-features = false }
+aero-ui = { path = "../aero-ui", default-features = false }
+aero-enterprise = { path = "../aero-enterprise", default-features = false }

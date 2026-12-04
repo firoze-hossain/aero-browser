@@ -1,0 +1,8 @@
+{
+  "HttpsOnlyMode": true,
+  "BraveShieldsEnabled": true,
+  "StrictSiteIsolationEnabled": true,
+  "SandboxEnabled": true,
+  "DlpAuditLoggingEnabled": true,
+  "URLBlocklist": ["http://insecure-blocked.invalid"]
+}

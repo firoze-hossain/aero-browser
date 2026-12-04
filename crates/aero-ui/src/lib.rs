@@ -1233,4 +1233,68 @@ mod tests {
         assert!(http_resp.contains("Aero/1.0"));
         assert!(http_resp.contains("webSocketDebuggerUrl"));
     }
+
+    #[cfg(feature = "std")]
+    #[test]
+    fn test_phase10_enterprise_policies_dlp_and_diagnostics_pages() {
+        let mut browser = AeroBrowser::new();
+
+        // Diagnostics pages
+        browser.navigate("aero://policy");
+        assert!(browser
+            .active_tab()
+            .html_source
+            .contains("Aero Enterprise Policies"));
+        browser.navigate("aero://gpu");
+        assert!(browser
+            .active_tab()
+            .html_source
+            .contains("Aero GPU Internals"));
+        browser.navigate("aero://net-internals");
+        assert!(browser
+            .active_tab()
+            .html_source
+            .contains("Aero Net Internals"));
+        browser.navigate("aero://memory");
+        assert!(browser
+            .active_tab()
+            .html_source
+            .contains("Aero Memory Diagnostics"));
+        browser.navigate("aero://processes");
+        assert!(browser
+            .active_tab()
+            .html_source
+            .contains("Aero Multi-Process Explorer"));
+
+        // URLBlocklist enforcement
+        browser.policy_catalog.set(
+            "URLBlocklist",
+            aero_enterprise::PolicyValue::StringList(vec!["blocked-corp.invalid".to_owned()]),
+            aero_enterprise::PolicySource::LinuxJson,
+        );
+        browser.navigate("https://blocked-corp.invalid/secret");
+        assert!(browser
+            .active_tab()
+            .html_source
+            .contains("Blocked by Enterprise Policy"));
+        assert!(!browser.audit_log.events.is_empty());
+
+        // DLP print blocking
+        browser.policy_catalog.set(
+            "PrintingEnabled",
+            aero_enterprise::PolicyValue::Bool(false),
+            aero_enterprise::PolicySource::LinuxJson,
+        );
+        assert!(browser.print_active_tab_pdf().is_empty());
+
+        // Opt-in crash minidump
+        assert!(browser.write_crash_minidump("test").is_none());
+        browser.policy_catalog.set(
+            "CrashMinidumpOptIn",
+            aero_enterprise::PolicyValue::Bool(true),
+            aero_enterprise::PolicySource::LinuxJson,
+        );
+        let dump = browser.write_crash_minidump("OOM").unwrap();
+        assert!(dump.contains("OOM"));
+    }
 }
