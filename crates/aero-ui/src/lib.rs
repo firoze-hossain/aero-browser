@@ -1072,18 +1072,26 @@ mod tests {
         assert_ne!(r1, r2);
 
         // Spawn two real OS child processes (one per site-locked renderer)
-        let child1 = std::process::Command::new("sleep")
-            .arg("10")
-            .stdin(std::process::Stdio::null())
-            .stdout(std::process::Stdio::null())
-            .spawn()
-            .expect("spawn renderer 1");
-        let child2 = std::process::Command::new("sleep")
-            .arg("10")
-            .stdin(std::process::Stdio::null())
-            .stdout(std::process::Stdio::null())
-            .spawn()
-            .expect("spawn renderer 2");
+        let spawn_sleeper = || {
+            #[cfg(windows)]
+            {
+                std::process::Command::new("cmd")
+                    .args(["/C", "ping -n 10 127.0.0.1 >nul"])
+                    .stdin(std::process::Stdio::null())
+                    .stdout(std::process::Stdio::null())
+                    .spawn()
+            }
+            #[cfg(not(windows))]
+            {
+                std::process::Command::new("sleep")
+                    .arg("10")
+                    .stdin(std::process::Stdio::null())
+                    .stdout(std::process::Stdio::null())
+                    .spawn()
+            }
+        };
+        let child1 = spawn_sleeper().expect("spawn renderer 1");
+        let child2 = spawn_sleeper().expect("spawn renderer 2");
 
         browser
             .supervisor
@@ -1228,7 +1236,9 @@ mod tests {
             let n = stream.read(&mut buf).unwrap();
             String::from_utf8_lossy(&buf[..n]).into_owned()
         });
-        while !srv.accept_and_handle_once(&mut browser).unwrap() {}
+        while !srv.accept_and_handle_once(&mut browser).unwrap() {
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
         let http_resp = handle.join().unwrap();
         assert!(http_resp.contains("Aero/1.0"));
         assert!(http_resp.contains("webSocketDebuggerUrl"));

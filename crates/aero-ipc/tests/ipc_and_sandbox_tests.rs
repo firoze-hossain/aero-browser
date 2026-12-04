@@ -114,18 +114,26 @@ fn test_real_os_child_kill_crash_isolation() {
     assert_ne!(r1, r2);
 
     // Spawn two real isolated OS child processes
-    let child_a = Command::new("sleep")
-        .arg("10")
-        .stdin(Stdio::null())
-        .stdout(Stdio::null())
-        .spawn()
-        .expect("spawn child A");
-    let child_b = Command::new("sleep")
-        .arg("10")
-        .stdin(Stdio::null())
-        .stdout(Stdio::null())
-        .spawn()
-        .expect("spawn child B");
+    let spawn_sleeper = || {
+        #[cfg(windows)]
+        {
+            Command::new("cmd")
+                .args(["/C", "ping -n 10 127.0.0.1 >nul"])
+                .stdin(Stdio::null())
+                .stdout(Stdio::null())
+                .spawn()
+        }
+        #[cfg(not(windows))]
+        {
+            Command::new("sleep")
+                .arg("10")
+                .stdin(Stdio::null())
+                .stdout(Stdio::null())
+                .spawn()
+        }
+    };
+    let child_a = spawn_sleeper().expect("spawn child A");
+    let child_b = spawn_sleeper().expect("spawn child B");
 
     supervisor.children.push(ChildProcessHandle {
         renderer_id: r1,
