@@ -275,9 +275,13 @@ impl HardwareVideoDecoder {
         }
         #[cfg(target_os = "windows")]
         unsafe {
-            let lib = libc::dlopen(c"mfplat.dll".as_ptr(), libc::RTLD_LAZY);
+            extern "system" {
+                fn LoadLibraryA(lp_lib_file_name: *const u8) -> *mut core::ffi::c_void;
+                fn FreeLibrary(h_lib_module: *mut core::ffi::c_void) -> i32;
+            }
+            let lib = LoadLibraryA(b"mfplat.dll\0".as_ptr());
             if !lib.is_null() {
-                libc::dlclose(lib);
+                FreeLibrary(lib);
                 return Self {
                     kind: HardwareDecoderKind::MediaFoundation,
                     zero_copy_gpu_texture: true,
