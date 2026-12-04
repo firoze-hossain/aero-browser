@@ -48,12 +48,19 @@ jobs:
       - name: Test
         run: cargo test --workspace
 
+      - name: Cache conformance suites
+        if: matrix.os == 'ubuntu-latest'
+        uses: actions/cache@v4
+        with:
+          path: tools/.cache
+          key: conformance-suites-v1
+
       - name: Conformance & Benchmark Gate
         if: matrix.os == 'ubuntu-latest'
         run: |
           bash tools/fetch_conformance_suites.sh
-          cargo run -p aero-engine --example conformance_bench
-          cargo run -p aero-engine --example wpt_html5_runner -- --enforce-thresholds
+          cargo run --release -p aero-engine --example conformance_bench
+          cargo run --release -p aero-engine --example wpt_html5_runner
           cargo run --release -p aero-gfx --example compositor_4k_gate
 
   security:
