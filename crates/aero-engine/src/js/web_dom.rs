@@ -843,6 +843,33 @@ impl DomArena {
         (out, id_map)
     }
 
+    pub fn offset_parent(&self, id: usize) -> Option<usize> {
+        if Some(id) == self.body_id || Some(id) == self.html_id || id == self.doc_id {
+            return None;
+        }
+        let mut cur = self.nodes.get(id)?.parent;
+        while let Some(pid) = cur {
+            if pid == self.doc_id || Some(pid) == self.html_id {
+                break;
+            }
+            if Some(pid) == self.body_id {
+                return Some(pid);
+            }
+            let pos = self
+                .cached_computed_styles
+                .get(&pid)
+                .and_then(|m| m.get("position"))
+                .map(|s| s.as_str())
+                .unwrap_or("static");
+            let tag = self.nodes[pid].tag_name.as_str();
+            if pos != "static" || matches!(tag, "td" | "th" | "table") {
+                return Some(pid);
+            }
+            cur = self.nodes[pid].parent;
+        }
+        None
+    }
+
     pub fn ensure_layout_cache(&mut self) {
         if self.cached_layout_gen == self.dom_mutations {
             return;
@@ -3403,7 +3430,29 @@ fn bind_element_proto(proto: &JsObject, arena: Rc<RefCell<DomArena>>, ctx: &mut 
                 .map(|id| {
                     let mut a = arena.borrow_mut();
                     a.ensure_layout_cache();
-                    a.cached_rects.get(&id).map_or(0.0, |r| r.border.0).round() as i32
+                    let child_x = a.cached_rects.get(&id).map_or(0.0, |r| r.border.0);
+                    let op_x = a
+                        .offset_parent(id)
+                        .filter(|&op| {
+                            Some(op) != a.body_id || {
+                                a.cached_computed_styles
+                                    .get(&op)
+                                    .and_then(|m| m.get("position"))
+                                    .is_some_and(|p| p != "static")
+                            }
+                        })
+                        .and_then(|op| {
+                            let bx = a.cached_rects.get(&op)?.border.0;
+                            let bl = a
+                                .cached_computed_styles
+                                .get(&op)
+                                .and_then(|m| m.get("border-left-width"))
+                                .and_then(|s| s.trim_end_matches("px").parse::<f64>().ok())
+                                .unwrap_or(0.0);
+                            Some(bx + bl)
+                        })
+                        .unwrap_or(0.0);
+                    (child_x - op_x).round() as i32
                 })
                 .unwrap_or(0);
             Ok(JsValue::from(x))
@@ -3420,7 +3469,29 @@ fn bind_element_proto(proto: &JsObject, arena: Rc<RefCell<DomArena>>, ctx: &mut 
                 .map(|id| {
                     let mut a = arena.borrow_mut();
                     a.ensure_layout_cache();
-                    a.cached_rects.get(&id).map_or(0.0, |r| r.border.1).round() as i32
+                    let child_y = a.cached_rects.get(&id).map_or(0.0, |r| r.border.1);
+                    let op_y = a
+                        .offset_parent(id)
+                        .filter(|&op| {
+                            Some(op) != a.body_id || {
+                                a.cached_computed_styles
+                                    .get(&op)
+                                    .and_then(|m| m.get("position"))
+                                    .is_some_and(|p| p != "static")
+                            }
+                        })
+                        .and_then(|op| {
+                            let by = a.cached_rects.get(&op)?.border.1;
+                            let bt = a
+                                .cached_computed_styles
+                                .get(&op)
+                                .and_then(|m| m.get("border-top-width"))
+                                .and_then(|s| s.trim_end_matches("px").parse::<f64>().ok())
+                                .unwrap_or(0.0);
+                            Some(by + bt)
+                        })
+                        .unwrap_or(0.0);
+                    (child_y - op_y).round() as i32
                 })
                 .unwrap_or(0);
             Ok(JsValue::from(y))
@@ -3432,9 +3503,13 @@ fn bind_element_proto(proto: &JsObject, arena: Rc<RefCell<DomArena>>, ctx: &mut 
         proto,
         "offsetParent",
         arena.clone(),
-        |_, arena, ctx| {
-            let bid = arena.borrow().body_id;
-            Ok(wrap_node_opt(arena, bid, ctx))
+        |this, arena, ctx| {
+            let op = get_node_id(this).and_then(|id| {
+                let mut a = arena.borrow_mut();
+                a.ensure_layout_cache();
+                a.offset_parent(id)
+            });
+            Ok(wrap_node_opt(arena, op, ctx))
         },
         Some(no_setter),
         ctx,

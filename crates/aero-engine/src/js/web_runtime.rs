@@ -125,7 +125,14 @@ fn format_js_val_with_stack(val: &JsValue, ctx: &mut Context) -> String {
 
 fn resolve_web_url(base: &str, rel: &str) -> String {
     let r = rel.trim();
-    if r.starts_with("http://") || r.starts_with("https://") || r.starts_with("data:") {
+    if r.starts_with("http://")
+        || r.starts_with("https://")
+        || r.starts_with("data:")
+        || r.starts_with("blob:")
+        || r.starts_with("ws://")
+        || r.starts_with("wss://")
+        || r.starts_with("about:")
+    {
         return r.to_owned();
     }
     if let Some(u) = Url::parse(base) {

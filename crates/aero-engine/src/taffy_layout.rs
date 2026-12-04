@@ -68,6 +68,30 @@ fn align_items_val(style: Option<&StyledNode>) -> AlignItems {
     }
 }
 
+fn align_self_val(style: Option<&StyledNode>) -> Option<AlignSelf> {
+    match kw(style, "align-self").as_deref() {
+        Some("flex-start") | Some("start") => Some(AlignSelf::FLEX_START),
+        Some("flex-end") | Some("end") => Some(AlignSelf::FLEX_END),
+        Some("center") => Some(AlignSelf::CENTER),
+        Some("baseline") => Some(AlignSelf::BASELINE),
+        Some("stretch") => Some(AlignSelf::STRETCH),
+        _ => None,
+    }
+}
+
+fn align_content_val(style: Option<&StyledNode>) -> AlignContent {
+    match kw(style, "align-content").as_deref() {
+        Some("flex-start") | Some("start") => AlignContent::FLEX_START,
+        Some("flex-end") | Some("end") => AlignContent::FLEX_END,
+        Some("center") => AlignContent::CENTER,
+        Some("space-between") => AlignContent::SPACE_BETWEEN,
+        Some("space-around") => AlignContent::SPACE_AROUND,
+        Some("space-evenly") => AlignContent::SPACE_EVENLY,
+        Some("stretch") => AlignContent::STRETCH,
+        _ => AlignContent::NORMAL,
+    }
+}
+
 fn parse_grid_tracks_taffy(spec: &str) -> Vec<GridTemplateComponent<String>> {
     let mut tracks: Vec<GridTemplateComponent<String>> = Vec::new();
     // Expand simple `repeat(N, track)` patterns before tokenizing
@@ -166,7 +190,7 @@ pub fn layout_container_with_taffy(
             .get_styled_node()
             .map(|s| s.position())
             .unwrap_or(Position::Static);
-        if matches!(pos, Position::Absolute | Position::Fixed) {
+        if matches!(pos, Position::Fixed) {
             container.children[idx].layout_with_viewport(container.dimensions, viewport);
             continue;
         }
@@ -230,7 +254,32 @@ pub fn layout_container_with_taffy(
             _ => Line::default(),
         };
 
+        let inset_side = |prop: &str| -> LengthPercentageAuto {
+            match cs.and_then(|s| s.value(prop)) {
+                Some(Value::Length(n, crate::css::Unit::Percent)) => {
+                    LengthPercentageAuto::percent(*n / 100.0)
+                }
+                Some(Value::Keyword(k)) if k.eq_ignore_ascii_case("auto") => {
+                    LengthPercentageAuto::AUTO
+                }
+                Some(v) => LengthPercentageAuto::length(v.to_px()),
+                None => LengthPercentageAuto::AUTO,
+            }
+        };
+
         let t_style = taffy::Style {
+            position: if pos == Position::Absolute {
+                taffy::Position::Absolute
+            } else {
+                taffy::Position::Relative
+            },
+            inset: Rect {
+                left: inset_side("left"),
+                right: inset_side("right"),
+                top: inset_side("top"),
+                bottom: inset_side("bottom"),
+            },
+            align_self: align_self_val(cs),
             size: Size {
                 width: w_dim,
                 height: h_dim,
@@ -270,6 +319,7 @@ pub fn layout_container_with_taffy(
         flex_wrap: flex_wrap_val(style_node),
         justify_content: justify_val(style_node),
         align_items: align_items_val(style_node),
+        align_content: align_content_val(style_node),
         gap: Size {
             width: LengthPercentage::length(col_gap),
             height: LengthPercentage::length(row_gap),

@@ -870,6 +870,7 @@ mod ttf {
     #[derive(Clone)]
     struct LoadedFont {
         arc: FontArc,
+        raw: std::sync::Arc<[u8]>,
         ot: Option<crate::opentype::OpenTypeTables>,
     }
 
@@ -915,6 +916,7 @@ mod ttf {
         };
 
         let ot = crate::opentype::OpenTypeTables::from_font_bytes(&sfnt);
+        let raw: std::sync::Arc<[u8]> = std::sync::Arc::from(sfnt.as_slice());
         let Ok(arc) = FontArc::try_from_vec(sfnt) else {
             return false;
         };
@@ -922,7 +924,7 @@ mod ttf {
         let Ok(mut guard) = web_fonts_store().lock() else {
             return false;
         };
-        let loaded = LoadedFont { arc, ot };
+        let loaded = LoadedFont { arc, raw, ot };
         if !key.is_empty() {
             if let Some((idx, slot)) = guard
                 .iter_mut()
@@ -979,8 +981,9 @@ mod ttf {
         for p in paths {
             if let Ok(bytes) = std::fs::read(p) {
                 let ot = crate::opentype::OpenTypeTables::from_font_bytes(&bytes);
+                let raw: std::sync::Arc<[u8]> = std::sync::Arc::from(bytes.as_slice());
                 if let Ok(arc) = FontArc::try_from_vec(bytes) {
-                    out.push(LoadedFont { arc, ot });
+                    out.push(LoadedFont { arc, raw, ot });
                 }
             }
         }
@@ -1043,6 +1046,7 @@ mod ttf {
                             .iter()
                             .map(|f| LoadedFont {
                                 arc: f.arc.clone(),
+                                raw: f.raw.clone(),
                                 ot: f.ot.clone(),
                             })
                             .collect();
@@ -1171,6 +1175,31 @@ mod ttf {
         let mut out = Vec::with_capacity(text.chars().count());
         for (fidx, sc, run_text) in runs {
             let lf = font_by_idx(eng, web_fonts, fidx);
+            if let Some(face) = rustybuzz::Face::from_slice(&lf.raw, 0) {
+                let mut rb_buf = rustybuzz::UnicodeBuffer::new();
+                rb_buf.push_str(&run_text);
+                rb_buf.guess_segment_properties();
+                if matches!(sc, RunScript::Arabic) {
+                    rb_buf.set_direction(rustybuzz::Direction::RightToLeft);
+                }
+                let glyph_buf = rustybuzz::shape(&face, &[], rb_buf);
+                let unit_to_px = scale.y / lf.arc.height_unscaled().max(1.0);
+                for (info, pos) in glyph_buf
+                    .glyph_infos()
+                    .iter()
+                    .zip(glyph_buf.glyph_positions().iter())
+                {
+                    let gid = ab_glyph::GlyphId(info.glyph_id as u16);
+                    out.push(ShapedGlyph {
+                        font_idx: fidx,
+                        gid,
+                        x_advance: (pos.x_advance as f32 * unit_to_px).max(0.0),
+                        x_offset: pos.x_offset as f32 * unit_to_px,
+                        y_offset: pos.y_offset as f32 * unit_to_px,
+                    });
+                }
+                continue;
+            }
             let scaled = lf.arc.as_scaled(scale);
             let ot_opt = lf.ot.as_ref().filter(|ot| ot.has_gsub() || ot.has_gpos());
             let unit_to_px = ot_opt
