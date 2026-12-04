@@ -1167,6 +1167,59 @@ fn main() {
     let wpt_dir = cache_dir.join("wpt");
 
     println!("=== Aero Real External Conformance Runner ===");
+    if let Some(pos) = std::env::args().position(|a| a == "--probe-url") {
+        if let Some(target_url) = std::env::args().nth(pos + 1) {
+            let http_fn: aero_engine::js::SharedHttpFn = std::sync::Arc::new(|_m, url, _b, _h| {
+                let out = std::process::Command::new("curl")
+                    .args([
+                        "-sL",
+                        "-A",
+                        "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+                        url,
+                    ])
+                    .output()
+                    .ok()?;
+                Some((
+                    200,
+                    vec![("content-type".to_owned(), "text/html".to_owned())],
+                    String::from_utf8_lossy(&out.stdout).into_owned(),
+                ))
+            });
+            let html = (http_fn)("GET", &target_url, None, &[])
+                .map(|r| r.2)
+                .unwrap_or_default();
+            println!("Fetched {} bytes from {target_url}", html.len());
+            let mut sess = aero_engine::js::JsTabSession::new_deferred(
+                &target_url,
+                &html,
+                1280,
+                720,
+                1.0,
+                http_fn,
+                None,
+            );
+            for _ in 0..80 {
+                let ran = sess.step_scripts(500);
+                sess.tick(50);
+                if !ran && !sess.has_pending_work() {
+                    break;
+                }
+            }
+            println!("dom_mutations={}", sess.dom_mutations());
+            println!(
+                "ytInitialData={:?}",
+                sess.eval("typeof window.ytInitialData")
+            );
+            println!(
+                "ytd-rich-item-renderer={:?}",
+                sess.eval("document.querySelectorAll('ytd-rich-item-renderer').length")
+            );
+            for (i, log) in sess.logs().iter().take(40).enumerate() {
+                println!("LOG[{i}]: {log}");
+            }
+            return;
+        }
+    }
     let ssim_res = if want("ssim") {
         run_brave_ssim_gate(&tools_dir)
     } else {

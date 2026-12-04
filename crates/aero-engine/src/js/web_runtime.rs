@@ -3253,6 +3253,38 @@ fn install_browser_globals(
         false,
         context,
     );
+    let timing_obj = JsObject::with_object_proto(context.intrinsics());
+    let base_ts = 1_764_374_400_000.0_f64;
+    for (k, offset) in [
+        ("navigationStart", 0.0),
+        ("unloadEventStart", 0.0),
+        ("unloadEventEnd", 0.0),
+        ("redirectStart", 0.0),
+        ("redirectEnd", 0.0),
+        ("fetchStart", 1.0),
+        ("domainLookupStart", 2.0),
+        ("domainLookupEnd", 3.0),
+        ("connectStart", 4.0),
+        ("connectEnd", 8.0),
+        ("secureConnectionStart", 5.0),
+        ("requestStart", 9.0),
+        ("responseStart", 18.0),
+        ("responseEnd", 25.0),
+        ("domLoading", 26.0),
+        ("domInteractive", 40.0),
+        ("domContentLoadedEventStart", 42.0),
+        ("domContentLoadedEventEnd", 44.0),
+        ("domComplete", 60.0),
+        ("loadEventStart", 61.0),
+        ("loadEventEnd", 62.0),
+    ] {
+        let _ = timing_obj.set(js_string!(k), base_ts + offset, false, context);
+    }
+    let _ = perf_obj.set(js_string!("timing"), timing_obj, false, context);
+    let nav_obj = JsObject::with_object_proto(context.intrinsics());
+    let _ = nav_obj.set(js_string!("type"), 0, false, context);
+    let _ = nav_obj.set(js_string!("redirectCount"), 0, false, context);
+    let _ = perf_obj.set(js_string!("navigation"), nav_obj, false, context);
     let _ = global.set(js_string!("performance"), perf_obj, false, context);
 
     // Bootstrap rich WebIDL JS classes + Proxies (`Event`, `URL`, `Location`, `History`, `Navigator`, `Storage`, `Fetch`, `XHR`, `MessageChannel`, `Observers`, `Intl`, `CSSStyleSheet`)
@@ -3495,8 +3527,34 @@ fn install_browser_globals(
             class DragEvent extends MouseEvent {{
                 constructor(type, init = {{}}) {{ super(type, init); this.dataTransfer = init.dataTransfer || new DataTransfer(); }}
             }}
+            class AnimationEvent extends Event {{
+                constructor(type, init = {{}}) {{ super(type, init); this.animationName = init.animationName || ''; this.elapsedTime = init.elapsedTime || 0; this.pseudoElement = init.pseudoElement || ''; }}
+            }}
+            class TransitionEvent extends Event {{
+                constructor(type, init = {{}}) {{ super(type, init); this.propertyName = init.propertyName || ''; this.elapsedTime = init.elapsedTime || 0; this.pseudoElement = init.pseudoElement || ''; }}
+            }}
+            class WheelEvent extends MouseEvent {{
+                constructor(type, init = {{}}) {{ super(type, init); this.deltaX = init.deltaX || 0; this.deltaY = init.deltaY || 0; this.deltaZ = init.deltaZ || 0; this.deltaMode = init.deltaMode || 0; }}
+            }}
+            class PointerEvent extends MouseEvent {{
+                constructor(type, init = {{}}) {{ super(type, init); this.pointerId = init.pointerId || 0; this.pointerType = init.pointerType || 'mouse'; this.isPrimary = init.isPrimary !== undefined ? !!init.isPrimary : true; }}
+            }}
+            class InputEvent extends UIEvent {{
+                constructor(type, init = {{}}) {{ super(type, init); this.data = init.data ?? null; this.inputType = init.inputType || ''; this.isComposing = !!init.isComposing; }}
+            }}
+            if (typeof g.Window !== 'function') {{
+                function Window() {{}}
+                Window.prototype = (typeof EventTarget === 'function') ? Object.create(EventTarget.prototype) : {{}};
+                try {{ Object.setPrototypeOf(g, Window.prototype); }} catch(e) {{}}
+                g.Window = Window;
+            }}
             g.DataTransfer = DataTransfer;
             g.DragEvent = DragEvent;
+            g.AnimationEvent = AnimationEvent;
+            g.TransitionEvent = TransitionEvent;
+            g.WheelEvent = WheelEvent;
+            g.PointerEvent = PointerEvent;
+            g.InputEvent = InputEvent;
             g.Event = Event; g.CustomEvent = CustomEvent; g.UIEvent = UIEvent;
             g.MouseEvent = MouseEvent; g.KeyboardEvent = KeyboardEvent; g.FocusEvent = FocusEvent;
             g.ProgressEvent = ProgressEvent; g.MessageEvent = MessageEvent;

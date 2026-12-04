@@ -1178,6 +1178,10 @@ pub fn init_dom_globals(arena: Rc<RefCell<DomArena>>, context: &mut Context) -> 
     register_dom_constructor("SVGSVGElement", elem_proto.clone(), context);
     register_dom_constructor("SVGPathElement", elem_proto.clone(), context);
     register_dom_constructor("CharacterData", char_data_proto.clone(), context);
+    let cdata_proto = JsObject::from_proto_and_data(Some(text_proto.clone()), ());
+    register_dom_constructor("CDATASection", cdata_proto, context);
+    let pi_proto = JsObject::from_proto_and_data(Some(char_data_proto.clone()), ());
+    register_dom_constructor("ProcessingInstruction", pi_proto, context);
     register_char_data_constructor(
         "Text",
         LiveNodeKind::Text,
