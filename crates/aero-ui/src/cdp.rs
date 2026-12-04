@@ -200,6 +200,16 @@ pub fn dispatch_cdp_method(browser: &mut AeroBrowser, method: &str, params_json:
             "{}".to_owned()
         }
         "Page.captureScreenshot" => {
+            let cur_url = browser.active_tab().url.clone();
+            if let aero_enterprise::DlpDecision::Block { .. } =
+                aero_enterprise::DlpEnforcer::check_screenshot(
+                    &browser.policy_catalog,
+                    &mut browser.audit_log,
+                    &cur_url,
+                )
+            {
+                return "{\"error\":\"Screenshot blocked by enterprise DLP policy\"}".to_owned();
+            }
             let w = browser.viewport_w.max(320);
             let h = browser.viewport_h.max(240);
             let mut surf = vec![0u32; w * h];

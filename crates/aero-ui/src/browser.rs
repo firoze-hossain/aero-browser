@@ -3944,8 +3944,18 @@ impl AeroBrowser {
         false
     }
 
-    /// Copies text from the active input (Omnibox).
+    /// Copies text from the active input (Omnibox), enforcing enterprise DLP policy.
     pub fn copy_text(&mut self) -> Option<String> {
+        let url = self.tab_mgr.active_tab().url.clone();
+        if let aero_enterprise::DlpDecision::Block { .. } =
+            aero_enterprise::DlpEnforcer::check_clipboard_copy(
+                &self.policy_catalog,
+                &mut self.audit_log,
+                &url,
+            )
+        {
+            return None;
+        }
         if self.omnibox_focused {
             self.clipboard_text = self.omnibox_text.clone();
             return Some(self.clipboard_text.clone());

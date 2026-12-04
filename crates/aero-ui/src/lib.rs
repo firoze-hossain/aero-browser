@@ -1279,13 +1279,30 @@ mod tests {
             .contains("Blocked by Enterprise Policy"));
         assert!(!browser.audit_log.events.is_empty());
 
-        // DLP print blocking
+        // DLP print, clipboard, and screenshot blocking
         browser.policy_catalog.set(
             "PrintingEnabled",
             aero_enterprise::PolicyValue::Bool(false),
             aero_enterprise::PolicySource::LinuxJson,
         );
         assert!(browser.print_active_tab_pdf().is_empty());
+
+        browser.omnibox_focused = true;
+        browser.omnibox_text = "confidential".to_owned();
+        browser.policy_catalog.set(
+            "ClipboardCopyAllowed",
+            aero_enterprise::PolicyValue::Bool(false),
+            aero_enterprise::PolicySource::LinuxJson,
+        );
+        assert!(browser.copy_text().is_none());
+
+        browser.policy_catalog.set(
+            "ScreenshotAllowed",
+            aero_enterprise::PolicyValue::Bool(false),
+            aero_enterprise::PolicySource::LinuxJson,
+        );
+        let shot = cdp::dispatch_cdp_method(&mut browser, "Page.captureScreenshot", "{}");
+        assert!(shot.contains("blocked by enterprise DLP"));
 
         // Opt-in crash minidump
         assert!(browser.write_crash_minidump("test").is_none());

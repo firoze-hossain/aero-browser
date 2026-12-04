@@ -1,0 +1,9 @@
+PackageIdentifier: Aero.AeroBrowser
+PackageVersion: 0.1.0
+PackageName: Aero Browser
+Publisher: Md. Firoze Hossain
+License: MIT
+ShortDescription: Pure-Rust multi-process privacy-first web browser.
+InstallerType: msi
+ManifestType: singleton
+ManifestVersion: 1.6.0
