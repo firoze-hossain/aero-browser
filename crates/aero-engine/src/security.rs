@@ -233,14 +233,35 @@ impl ContentSecurityPolicy {
         for src in list {
             match src.as_str() {
                 "'none'" => return false,
-                "*" => return true,
+                "*" => {
+                    if !matches!(target_url.scheme.as_str(), "blob" | "data" | "filesystem") {
+                        return true;
+                    }
+                }
                 "'self'" => {
-                    if Origin::from_url(target_url).is_same_origin(page_origin) {
+                    let t_orig = Origin::from_url(target_url);
+                    if t_orig.is_same_origin(page_origin) {
+                        return true;
+                    }
+                    // CSP Level 3: 'self' allows ws/wss to same host+port as http/https, and https/wss upgrade
+                    let scheme_ok = matches!(
+                        (page_origin.scheme.as_str(), t_orig.scheme.as_str()),
+                        ("http", "https" | "ws" | "wss") | ("https", "wss")
+                    );
+                    if scheme_ok
+                        && t_orig.host == page_origin.host
+                        && t_orig.port == page_origin.port
+                    {
                         return true;
                     }
                 }
                 "data:" => {
                     if target_url.scheme == "data" {
+                        return true;
+                    }
+                }
+                "blob:" => {
+                    if target_url.scheme == "blob" {
                         return true;
                     }
                 }
@@ -250,16 +271,50 @@ impl ContentSecurityPolicy {
                     }
                 }
                 pattern => {
-                    let clean = pattern
-                        .trim_start_matches("https://")
-                        .trim_start_matches("http://");
-                    if let Some(suffix) = clean.strip_prefix("*.") {
+                    let (pat_scheme, rest) = if let Some((s, r)) = pattern.split_once("://") {
+                        (Some(s), r)
+                    } else {
+                        (None, pattern)
+                    };
+                    if let Some(ps) = pat_scheme {
+                        let scheme_match = ps == target_url.scheme
+                            || (ps == "http" && target_url.scheme == "https")
+                            || (ps == "ws" && target_url.scheme == "wss");
+                        if !scheme_match {
+                            continue;
+                        }
+                    }
+                    let host_port = rest.split('/').next().unwrap_or(rest);
+                    let (pat_host, pat_port) = if let Some((h, p)) = host_port.rsplit_once(':') {
+                        if let Ok(port_num) = p.parse::<u16>() {
+                            (h, Some(port_num))
+                        } else {
+                            (host_port, None)
+                        }
+                    } else {
+                        (host_port, None)
+                    };
+                    if let Some(pp) = pat_port {
+                        let t_eff_port = if target_url.port != 0 {
+                            target_url.port
+                        } else {
+                            match target_url.scheme.as_str() {
+                                "http" | "ws" => 80,
+                                "https" | "wss" => 443,
+                                _ => 0,
+                            }
+                        };
+                        if t_eff_port != pp {
+                            continue;
+                        }
+                    }
+                    if let Some(suffix) = pat_host.strip_prefix("*.") {
                         if target_url.host == suffix
                             || target_url.host.ends_with(&format!(".{}", suffix))
                         {
                             return true;
                         }
-                    } else if target_url.host == clean {
+                    } else if target_url.host == pat_host {
                         return true;
                     }
                 }

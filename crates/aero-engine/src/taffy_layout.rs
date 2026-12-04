@@ -184,14 +184,32 @@ pub fn layout_container_with_taffy(
             .map(|v| v.to_px())
             .unwrap_or(1.0);
 
+        let is_col = matches!(
+            flex_dir(style_node),
+            FlexDirection::Column | FlexDirection::ColumnReverse
+        );
+        let stretch_cross = matches!(align_items_val(style_node), AlignItems::STRETCH);
         let w_dim = match cs.and_then(|s| s.value("width")) {
             Some(_) => px_or_pct(cs, "width"),
-            None if grow > 0.0 || is_grid => Dimension::auto(),
+            None if grow > 0.0 || is_grid || (is_col && stretch_cross) => Dimension::auto(),
             None => Dimension::length(bb.width.max(0.0)),
         };
         let h_dim = match cs.and_then(|s| s.value("height")) {
             Some(_) => px_or_pct(cs, "height"),
             None => Dimension::length(bb.height.max(0.0)),
+        };
+        let flex_basis_dim = match cs.and_then(|s| s.value("flex-basis")) {
+            Some(Value::Keyword(k)) if k.eq_ignore_ascii_case("auto") => Dimension::auto(),
+            Some(_) => px_or_pct(cs, "flex-basis"),
+            None => Dimension::auto(),
+        };
+        let margin_side = |prop: &str, resolved: f32| -> LengthPercentageAuto {
+            match cs.and_then(|s| s.value(prop)) {
+                Some(Value::Keyword(k)) if k.eq_ignore_ascii_case("auto") => {
+                    LengthPercentageAuto::AUTO
+                }
+                _ => LengthPercentageAuto::length(resolved),
+            }
         };
 
         let grid_col_span = cs.and_then(|s| s.value("grid-column")).and_then(|v| {
@@ -219,12 +237,13 @@ pub fn layout_container_with_taffy(
             },
             flex_grow: grow,
             flex_shrink: shrink,
+            flex_basis: flex_basis_dim,
             grid_column,
             margin: Rect {
-                left: LengthPercentageAuto::length(child_dim.margin.left),
-                right: LengthPercentageAuto::length(child_dim.margin.right),
-                top: LengthPercentageAuto::length(child_dim.margin.top),
-                bottom: LengthPercentageAuto::length(child_dim.margin.bottom),
+                left: margin_side("margin-left", child_dim.margin.left),
+                right: margin_side("margin-right", child_dim.margin.right),
+                top: margin_side("margin-top", child_dim.margin.top),
+                bottom: margin_side("margin-bottom", child_dim.margin.bottom),
             },
             ..Default::default()
         };
@@ -287,6 +306,11 @@ pub fn layout_container_with_taffy(
                         let mut sub_cb = container.dimensions;
                         sub_cb.content.width = l.size.width;
                         container.children[idx].layout_with_viewport(sub_cb, viewport);
+                        if (container.children[idx].dimensions.content.width - content_w).abs()
+                            > 0.5
+                        {
+                            container.children[idx].dimensions.content.width = content_w;
+                        }
                     }
                     let cd_now = container.children[idx].dimensions;
                     let target_x = container.dimensions.content.x

@@ -526,6 +526,69 @@ fn pixels_match(a: &[u32], b: &[u32]) -> bool {
     diff == 0
 }
 
+fn percent_decode_wpt(s: &str) -> String {
+    let bytes = s.as_bytes();
+    let mut out = Vec::with_capacity(bytes.len());
+    let mut i = 0;
+    while i < bytes.len() {
+        if bytes[i] == b'%' && i + 2 < bytes.len() {
+            if let (Some(h), Some(l)) = (
+                (bytes[i + 1] as char).to_digit(16),
+                (bytes[i + 2] as char).to_digit(16),
+            ) {
+                out.push(((h << 4) | l) as u8);
+                i += 3;
+                continue;
+            }
+        } else if bytes[i] == b'+' {
+            out.push(b' ');
+            i += 1;
+            continue;
+        }
+        out.push(bytes[i]);
+        i += 1;
+    }
+    String::from_utf8_lossy(&out).into_owned()
+}
+
+fn expand_wpt_sub_template(src: &str, query: &str) -> String {
+    let mut out = src
+        .replace("{{location[scheme]}}", "https")
+        .replace("{{location[host]}}", "web-platform.test")
+        .replace("{{location[hostname]}}", "web-platform.test")
+        .replace("{{domains[]}}", "web-platform.test")
+        .replace("{{domains[www]}}", "www.web-platform.test")
+        .replace("{{domains[www1]}}", "www1.web-platform.test")
+        .replace("{{domains[www2]}}", "www2.web-platform.test")
+        .replace("{{hosts[][]}}", "web-platform.test")
+        .replace("{{hosts[][www]}}", "www.web-platform.test")
+        .replace("{{hosts[][www1]}}", "www1.web-platform.test")
+        .replace("{{host}}", "web-platform.test")
+        .replace("{{ports[http][0]}}", "80")
+        .replace("{{ports[http][1]}}", "81")
+        .replace("{{ports[https][0]}}", "443")
+        .replace("{{ports[ws][0]}}", "80")
+        .replace("{{ports[wss][0]}}", "443");
+    let mut params: std::collections::HashMap<String, String> = std::collections::HashMap::new();
+    for pair in query.split('&') {
+        if pair.is_empty() {
+            continue;
+        }
+        let (k, v) = pair.split_once('=').unwrap_or((pair, ""));
+        params.insert(percent_decode_wpt(k), percent_decode_wpt(v));
+    }
+    while let Some(start) = out.find("{{GET[") {
+        let rest = &out[start + 6..];
+        let Some(end_rel) = rest.find("]}}") else {
+            break;
+        };
+        let key = &rest[..end_rel];
+        let val = params.get(key).map(|s| s.as_str()).unwrap_or("");
+        out.replace_range(start..start + 6 + end_rel + 3, val);
+    }
+    out
+}
+
 fn make_wpt_local_http(wpt_dir: &Path, test_dir: &Path) -> SharedHttpFn {
     let wpt_root = wpt_dir.to_path_buf();
     let base_dir = test_dir.to_path_buf();
@@ -609,7 +672,10 @@ fn make_wpt_local_http(wpt_dir: &Path, test_dir: &Path) -> SharedHttpFn {
             }
         };
         if let Ok(bytes) = fs::read(&disk_path) {
-            let body = String::from_utf8_lossy(&bytes).into_owned();
+            let mut body = String::from_utf8_lossy(&bytes).into_owned();
+            if path_part.contains(".sub.") || body.contains("{{") {
+                body = expand_wpt_sub_template(&body, query);
+            }
             let ctype = match disk_path.extension().and_then(|s| s.to_str()) {
                 Some("js") | Some("mjs") => "application/javascript; charset=utf-8",
                 Some("html") | Some("htm") => "text/html; charset=utf-8",
@@ -727,21 +793,14 @@ fn run_wpt_suite(
                 .strip_prefix(wpt_dir)
                 .map(|p| p.to_string_lossy().replace('\\', "/"))
                 .unwrap_or_else(|_| "test.html".to_owned());
-            let page_url = format!("https://web-platform.test/{rel_url}");
+            let scheme = if rel_url.contains(".https.") {
+                "https"
+            } else {
+                "http"
+            };
+            let page_url = format!("{scheme}://web-platform.test/{rel_url}");
             let expanded_html = if rel_url.contains(".sub.") || html.contains("{{") {
-                html.replace("{{location[scheme]}}", "https")
-                    .replace("{{location[host]}}", "web-platform.test")
-                    .replace("{{location[hostname]}}", "web-platform.test")
-                    .replace("{{domains[]}}", "web-platform.test")
-                    .replace("{{domains[www]}}", "www.web-platform.test")
-                    .replace("{{domains[www1]}}", "www1.web-platform.test")
-                    .replace("{{domains[www2]}}", "www2.web-platform.test")
-                    .replace("{{hosts[][]}}", "web-platform.test")
-                    .replace("{{hosts[][www]}}", "www.web-platform.test")
-                    .replace("{{hosts[][www1]}}", "www1.web-platform.test")
-                    .replace("{{host}}", "web-platform.test")
-                    .replace("{{ports[http][0]}}", "80")
-                    .replace("{{ports[https][0]}}", "443")
+                expand_wpt_sub_template(&html, "")
             } else {
                 html.clone()
             };
@@ -755,6 +814,9 @@ fn run_wpt_suite(
                 if let Some(arr) = parsed.get("tests").and_then(|v| v.as_array()) {
                     if arr.is_empty() {
                         subtest_total += 1;
+                        if std::env::args().any(|a| a == "--verbose") {
+                            eprintln!("  EMPTY [{rel_url}]");
+                        }
                     } else {
                         let verbose = std::env::args().any(|a| a == "--verbose");
                         for t in arr {

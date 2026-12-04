@@ -595,6 +595,12 @@ impl JsTabSession {
         let _ = self.context.eval(Source::from_bytes(
             br#"
             try {
+                if (typeof window.onload !== 'function' && document.body) {
+                    var __bol = document.body.getAttribute('onload');
+                    if (typeof __bol === 'string' && __bol.length > 0) {
+                        window.onload = new Function('event', __bol);
+                    }
+                }
                 var __ld = new Event('load', { bubbles: false });
                 window.dispatchEvent(__ld);
                 if (typeof window.onload === 'function') window.onload(__ld);
@@ -1790,6 +1796,54 @@ fn install_browser_globals(
         context,
     );
     let _ = global.set(js_string!("__aeroXhrSend"), xhr_send_fn, false, context);
+
+    #[derive(Clone, boa_engine::Trace, boa_engine::Finalize)]
+    struct CspConnectCap {
+        #[unsafe_ignore_trace]
+        arena: Rc<RefCell<DomArena>>,
+        base_url: String,
+    }
+    let csp_connect_fn = FunctionObjectBuilder::new(
+        context.realm(),
+        NativeFunction::from_copy_closure_with_captures(
+            |_, args, cap, ctx| {
+                let raw_url = args
+                    .first()
+                    .map(|v| v.to_string(ctx))
+                    .transpose()?
+                    .map(|s| s.to_std_string_escaped())
+                    .unwrap_or_default();
+                let abs_url = resolve_web_url(&cap.base_url, &raw_url);
+                let csps = collect_meta_csps(&cap.arena.borrow());
+                if !csps.is_empty() {
+                    if let (Some(po), Some(tu)) = (
+                        crate::net::Url::parse(&cap.base_url)
+                            .map(|u| crate::security::Origin::from_url(&u)),
+                        crate::net::Url::parse(&abs_url),
+                    ) {
+                        for csp in &csps {
+                            if !csp.allows(crate::security::ResourceKind::Connect, &tu, &po) {
+                                dispatch_csp_violation(ctx, &abs_url, "connect-src");
+                                return Ok(JsValue::from(false));
+                            }
+                        }
+                    }
+                }
+                Ok(JsValue::from(true))
+            },
+            CspConnectCap {
+                arena: arena.clone(),
+                base_url: page_url.to_owned(),
+            },
+        ),
+    )
+    .build();
+    let _ = global.set(
+        js_string!("__aeroCheckCspConnect"),
+        csp_connect_fn,
+        false,
+        context,
+    );
 
     // Native Rust Media & MSE Codec/Demuxer bridges
     let can_play_fn = NativeFunction::from_fn_ptr(|_, args, ctx| {
@@ -3718,6 +3772,9 @@ fn install_browser_globals(
                 }}
                 const hdrLines = hdrs.join('\n');
                 const integrity = (init && init.integrity) ? String(init.integrity) : '';
+                if (typeof g.__aeroCheckCspConnect === 'function' && !g.__aeroCheckCspConnect(req.url)) {{
+                    return Promise.reject(new TypeError('Refused to connect by Content Security Policy'));
+                }}
                 return new Promise((resolve, reject) => {{
                     g.__aeroFetchStart(req.url, req.method, req.body == null ? null : String(req.body), hdrLines, (resp) => {{
                         if (integrity && typeof g.__aeroVerifySri === 'function') {{
@@ -3756,6 +3813,7 @@ fn install_browser_globals(
             XMLHttpRequest.prototype.open = function(method, url) {{
                 this._method = String(method || 'GET');
                 this._url = String(url || '');
+                this._async = (arguments.length < 3) ? true : Boolean(arguments[2]);
                 this.responseURL = this._url;
                 this.readyState = 1;
             }};
@@ -3772,6 +3830,15 @@ fn install_browser_globals(
             XMLHttpRequest.prototype.getAllResponseHeaders = function() {{ return this.__rawHeaders; }};
             XMLHttpRequest.prototype.abort = function() {{ this.readyState = 0; }};
             XMLHttpRequest.prototype.send = function(body = null) {{
+                if (typeof g.__aeroCheckCspConnect === 'function' && !g.__aeroCheckCspConnect(this._url)) {{
+                    this.readyState = 4;
+                    this.status = 0;
+                    if (!this._async) {{
+                        throw new DOMException('Refused to connect by Content Security Policy', 'NetworkError');
+                    }}
+                    g.queueMicrotask(() => this.__dispatchXhrDone(false));
+                    return;
+                }}
                 g.__aeroXhrSend(this, this._url, this._method, body == null ? null : String(body), this._hdrs.join('\n'));
             }};
             XMLHttpRequest.prototype.__dispatchXhrDone = function(ok) {{
@@ -5180,10 +5247,38 @@ fn install_browser_globals(
                 RelativeTimeFormat: class {{ format(v, u) {{ return String(v) + ' ' + String(u); }} }}
             }};
 
-            class WebSocket {{
-                constructor(url) {{ this.url = url; this.readyState = 3; }}
-                send() {{}} close() {{}} addEventListener() {{}} removeEventListener() {{}}
+            class WebSocket extends EventTarget {{
+                constructor(url) {{
+                    super();
+                    this.url = String(url || '');
+                    this.readyState = 0;
+                    this.onopen = null; this.onmessage = null; this.onerror = null; this.onclose = null;
+                    if (typeof g.__aeroCheckCspConnect === 'function' && !g.__aeroCheckCspConnect(this.url)) {{
+                        this.readyState = 3;
+                        g.queueMicrotask(() => {{
+                            const ev = new Event('error');
+                            if (typeof this.onerror === 'function') this.onerror(ev);
+                            this.dispatchEvent(ev);
+                            const cev = new Event('close');
+                            if (typeof this.onclose === 'function') this.onclose(cev);
+                            this.dispatchEvent(cev);
+                        }});
+                        return;
+                    }}
+                    this.readyState = 1;
+                    g.queueMicrotask(() => {{
+                        const ev = new Event('open');
+                        if (typeof this.onopen === 'function') this.onopen(ev);
+                        this.dispatchEvent(ev);
+                    }});
+                }}
+                send() {{}}
+                close() {{ this.readyState = 3; }}
             }}
+            WebSocket.CONNECTING = 0;
+            WebSocket.OPEN = 1;
+            WebSocket.CLOSING = 2;
+            WebSocket.CLOSED = 3;
             g.WebSocket = WebSocket;
 
             // Real BroadcastChannel
@@ -5278,6 +5373,11 @@ fn install_browser_globals(
                     }}
                     this._url = u.href;
                     this._opts = opts || {{}};
+                    if (typeof g.__aeroCheckCspConnect === 'function' && !g.__aeroCheckCspConnect(u.href)) {{
+                        this.ready = Promise.reject(new DOMException('Refused to connect by Content Security Policy', 'SecurityError'));
+                        this.closed = this.ready;
+                        return;
+                    }}
                     this.ready = Promise.reject(new DOMException('WebTransport connection refused in offline runner', 'NetworkError'));
                     this.closed = this.ready;
                 }}
@@ -5715,7 +5815,15 @@ fn install_browser_globals(
                 addEventListener() {{}}
             }};
 
-            g.navigator.sendBeacon = () => true;
+            g.navigator.sendBeacon = (url, data) => {{
+                if (typeof g.__aeroCheckCspConnect === 'function' && !g.__aeroCheckCspConnect(String(url || ''))) {{
+                    return false;
+                }}
+                if (typeof g.fetch === 'function') {{
+                    g.fetch(String(url || ''), {{ method: 'POST', body: data == null ? null : String(data), keepalive: true }}).catch(() => {{}});
+                }}
+                return true;
+            }};
             g.navigator.gpu = {{
                 getPreferredCanvasFormat: () => 'bgra8unorm',
                 requestAdapter: () => Promise.resolve({{

@@ -1404,28 +1404,33 @@ fn wrap_node_list(arena: &Rc<RefCell<DomArena>>, ids: &[usize], context: &mut Co
     for &id in ids {
         let _ = arr.push(wrap_node(arena, id, context), context);
     }
-    let _ = arr.set(
+    let item_fn = FunctionObjectBuilder::new(
+        context.realm(),
+        NativeFunction::from_fn_ptr(|this, args, ctx| {
+            let idx = args
+                .first()
+                .map(|v| v.to_number(ctx))
+                .transpose()?
+                .unwrap_or(0.0) as i64;
+            if idx < 0 {
+                return Ok(JsValue::null());
+            }
+            if let Some(o) = this.as_object() {
+                let v = o.get(idx as u32, ctx)?;
+                return Ok(if v.is_undefined() { JsValue::null() } else { v });
+            }
+            Ok(JsValue::null())
+        }),
+    )
+    .build();
+    let _ = arr.define_property_or_throw(
         js_string!("item"),
-        FunctionObjectBuilder::new(
-            context.realm(),
-            NativeFunction::from_fn_ptr(|this, args, ctx| {
-                let idx = args
-                    .first()
-                    .map(|v| v.to_number(ctx))
-                    .transpose()?
-                    .unwrap_or(0.0) as i64;
-                if idx < 0 {
-                    return Ok(JsValue::null());
-                }
-                if let Some(o) = this.as_object() {
-                    let v = o.get(idx as u32, ctx)?;
-                    return Ok(if v.is_undefined() { JsValue::null() } else { v });
-                }
-                Ok(JsValue::null())
-            }),
-        )
-        .build(),
-        false,
+        PropertyDescriptor::builder()
+            .value(item_fn)
+            .writable(true)
+            .enumerable(false)
+            .configurable(true)
+            .build(),
         context,
     );
     arr.into()
@@ -2871,6 +2876,114 @@ fn bind_style_proto(proto: &JsObject, arena: Rc<RefCell<DomArena>>, ctx: &mut Co
     );
 }
 
+fn bind_parent_node_element_props(
+    proto: &JsObject,
+    arena: Rc<RefCell<DomArena>>,
+    ctx: &mut Context,
+) {
+    def_getter_setter(
+        proto,
+        "firstElementChild",
+        arena.clone(),
+        |this, arena, ctx| {
+            let f = get_node_id(this).and_then(|id| {
+                let a = arena.borrow();
+                a.nodes[id]
+                    .children
+                    .iter()
+                    .copied()
+                    .find(|&c| a.nodes[c].kind == LiveNodeKind::Element)
+            });
+            Ok(wrap_node_opt(arena, f, ctx))
+        },
+        Some(no_setter),
+        ctx,
+    );
+    def_getter_setter(
+        proto,
+        "lastElementChild",
+        arena.clone(),
+        |this, arena, ctx| {
+            let f = get_node_id(this).and_then(|id| {
+                let a = arena.borrow();
+                a.nodes[id]
+                    .children
+                    .iter()
+                    .rev()
+                    .copied()
+                    .find(|&c| a.nodes[c].kind == LiveNodeKind::Element)
+            });
+            Ok(wrap_node_opt(arena, f, ctx))
+        },
+        Some(no_setter),
+        ctx,
+    );
+    def_getter_setter(
+        proto,
+        "childElementCount",
+        arena,
+        |this, arena, _| {
+            let cnt = get_node_id(this)
+                .map(|id| {
+                    let a = arena.borrow();
+                    a.nodes[id]
+                        .children
+                        .iter()
+                        .filter(|&&c| a.nodes[c].kind == LiveNodeKind::Element)
+                        .count()
+                })
+                .unwrap_or(0);
+            Ok(JsValue::from(cnt as i32))
+        },
+        Some(no_setter),
+        ctx,
+    );
+}
+
+fn bind_element_sibling_props(proto: &JsObject, arena: Rc<RefCell<DomArena>>, ctx: &mut Context) {
+    def_getter_setter(
+        proto,
+        "previousElementSibling",
+        arena.clone(),
+        |this, arena, ctx| {
+            let prev = get_node_id(this).and_then(|id| {
+                let a = arena.borrow();
+                let pid = a.nodes[id].parent?;
+                let ch = &a.nodes[pid].children;
+                let pos = ch.iter().position(|&c| c == id)?;
+                ch[..pos]
+                    .iter()
+                    .rev()
+                    .copied()
+                    .find(|&c| a.nodes[c].kind == LiveNodeKind::Element)
+            });
+            Ok(wrap_node_opt(arena, prev, ctx))
+        },
+        Some(no_setter),
+        ctx,
+    );
+    def_getter_setter(
+        proto,
+        "nextElementSibling",
+        arena,
+        |this, arena, ctx| {
+            let nxt = get_node_id(this).and_then(|id| {
+                let a = arena.borrow();
+                let pid = a.nodes[id].parent?;
+                let ch = &a.nodes[pid].children;
+                let pos = ch.iter().position(|&c| c == id)?;
+                ch[pos + 1..]
+                    .iter()
+                    .copied()
+                    .find(|&c| a.nodes[c].kind == LiveNodeKind::Element)
+            });
+            Ok(wrap_node_opt(arena, nxt, ctx))
+        },
+        Some(no_setter),
+        ctx,
+    );
+}
+
 fn bind_element_proto(proto: &JsObject, arena: Rc<RefCell<DomArena>>, ctx: &mut Context) {
     def_getter_setter(
         proto,
@@ -3071,6 +3184,7 @@ fn bind_element_proto(proto: &JsObject, arena: Rc<RefCell<DomArena>>, ctx: &mut 
         Some(no_setter),
         ctx,
     );
+    bind_parent_node_element_props(proto, arena.clone(), ctx);
     def_getter_setter(
         proto,
         "children",
@@ -3092,44 +3206,8 @@ fn bind_element_proto(proto: &JsObject, arena: Rc<RefCell<DomArena>>, ctx: &mut 
         Some(no_setter),
         ctx,
     );
-    def_getter_setter(
-        proto,
-        "firstElementChild",
-        arena.clone(),
-        |this, arena, ctx| {
-            let f = get_node_id(this).and_then(|id| {
-                let a = arena.borrow();
-                a.nodes[id]
-                    .children
-                    .iter()
-                    .copied()
-                    .find(|&c| a.nodes[c].kind == LiveNodeKind::Element)
-            });
-            Ok(wrap_node_opt(arena, f, ctx))
-        },
-        Some(no_setter),
-        ctx,
-    );
-    def_getter_setter(
-        proto,
-        "nextElementSibling",
-        arena.clone(),
-        |this, arena, ctx| {
-            let nxt = get_node_id(this).and_then(|id| {
-                let a = arena.borrow();
-                let pid = a.nodes[id].parent?;
-                let ch = &a.nodes[pid].children;
-                let pos = ch.iter().position(|&c| c == id)?;
-                ch[pos + 1..]
-                    .iter()
-                    .copied()
-                    .find(|&c| a.nodes[c].kind == LiveNodeKind::Element)
-            });
-            Ok(wrap_node_opt(arena, nxt, ctx))
-        },
-        Some(no_setter),
-        ctx,
-    );
+    bind_parent_node_element_props(proto, arena.clone(), ctx);
+    bind_element_sibling_props(proto, arena.clone(), ctx);
     def_getter_setter(
         proto,
         "innerHTML",
@@ -4398,6 +4476,7 @@ fn bind_char_data_proto(proto: &JsObject, arena: Rc<RefCell<DomArena>>, ctx: &mu
         },
         ctx,
     );
+    bind_element_sibling_props(proto, arena.clone(), ctx);
     def_method(
         proto,
         "replaceData",
@@ -4582,6 +4661,7 @@ fn bind_fragment_proto(proto: &JsObject, arena: Rc<RefCell<DomArena>>, ctx: &mut
         },
         ctx,
     );
+    bind_parent_node_element_props(proto, arena.clone(), ctx);
     def_getter_setter(
         proto,
         "children",
@@ -4992,6 +5072,7 @@ fn bind_document_proto(proto: &JsObject, arena: Rc<RefCell<DomArena>>, ctx: &mut
         Some(no_setter),
         ctx,
     );
+    bind_parent_node_element_props(proto, arena.clone(), ctx);
     def_getter_setter(
         proto,
         "children",
