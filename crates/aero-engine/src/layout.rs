@@ -465,338 +465,453 @@ impl<'a> LayoutBox<'a> {
     }
 
     fn layout_flex_with_viewport(&mut self, containing_block: Dimensions, viewport: (f32, f32)) {
-        self.calculate_block_width_with_viewport(containing_block, viewport);
-        self.calculate_block_position(containing_block);
-
-        let style = self.get_styled_node();
-        let direction = style
-            .map(|s| s.lookup("flex-direction", "row"))
-            .and_then(|v| {
-                if let Value::Keyword(k) = v {
-                    Some(k.to_lowercase())
-                } else {
-                    None
-                }
-            })
-            .unwrap_or_else(|| "row".to_owned());
-        let is_row = direction == "row" || direction == "row-reverse";
-        let is_reverse = direction == "row-reverse" || direction == "column-reverse";
-
-        let justify = style
-            .map(|s| s.lookup("justify-content", "flex-start"))
-            .and_then(|v| {
-                if let Value::Keyword(k) = v {
-                    Some(k.to_lowercase())
-                } else {
-                    None
-                }
-            })
-            .unwrap_or_else(|| "flex-start".to_owned());
-        let align_items = style
-            .map(|s| s.lookup("align-items", "stretch"))
-            .and_then(|v| {
-                if let Value::Keyword(k) = v {
-                    Some(k.to_lowercase())
-                } else {
-                    None
-                }
-            })
-            .unwrap_or_else(|| "stretch".to_owned());
-        let flex_wrap = style
-            .map(|s| s.lookup("flex-wrap", "nowrap"))
-            .and_then(|v| {
-                if let Value::Keyword(k) = v {
-                    Some(k.to_lowercase())
-                } else {
-                    None
-                }
-            })
-            .unwrap_or_else(|| "nowrap".to_owned());
-
-        let col_gap = style
-            .and_then(|s| s.value("column-gap").or_else(|| s.value("gap")))
-            .map(|v| v.to_px())
-            .unwrap_or(0.0);
-        let row_gap = style
-            .and_then(|s| s.value("row-gap").or_else(|| s.value("gap")))
-            .map(|v| v.to_px())
-            .unwrap_or(0.0);
-
-        // Sort children indices by CSS `order`
-        let mut order_indices: Vec<usize> = (0..self.children.len()).collect();
-        order_indices.sort_by_key(|&i| {
-            self.children[i]
-                .get_styled_node()
-                .and_then(|s| s.value("order"))
-                .map(|v| v.to_px() as i32)
-                .unwrap_or(0)
-        });
-        if is_reverse {
-            order_indices.reverse();
+        #[cfg(feature = "std")]
+        {
+            crate::taffy_layout::layout_container_with_taffy(
+                self,
+                containing_block,
+                viewport,
+                false,
+            );
         }
+        #[cfg(not(feature = "std"))]
+        {
+            self.calculate_block_width_with_viewport(containing_block, viewport);
+            self.calculate_block_position(containing_block);
 
-        let is_inline_flex = style.is_some_and(|s| s.display() == Display::InlineFlex);
-        let has_explicit_w = style.and_then(|s| s.value("width")).is_some_and(|v| {
+            let style = self.get_styled_node();
+            let direction = style
+                .map(|s| s.lookup("flex-direction", "row"))
+                .and_then(|v| {
+                    if let Value::Keyword(k) = v {
+                        Some(k.to_lowercase())
+                    } else {
+                        None
+                    }
+                })
+                .unwrap_or_else(|| "row".to_owned());
+            let is_row = direction == "row" || direction == "row-reverse";
+            let is_reverse = direction == "row-reverse" || direction == "column-reverse";
+
+            let justify = style
+                .map(|s| s.lookup("justify-content", "flex-start"))
+                .and_then(|v| {
+                    if let Value::Keyword(k) = v {
+                        Some(k.to_lowercase())
+                    } else {
+                        None
+                    }
+                })
+                .unwrap_or_else(|| "flex-start".to_owned());
+            let align_items = style
+                .map(|s| s.lookup("align-items", "stretch"))
+                .and_then(|v| {
+                    if let Value::Keyword(k) = v {
+                        Some(k.to_lowercase())
+                    } else {
+                        None
+                    }
+                })
+                .unwrap_or_else(|| "stretch".to_owned());
+            let flex_wrap = style
+                .map(|s| s.lookup("flex-wrap", "nowrap"))
+                .and_then(|v| {
+                    if let Value::Keyword(k) = v {
+                        Some(k.to_lowercase())
+                    } else {
+                        None
+                    }
+                })
+                .unwrap_or_else(|| "nowrap".to_owned());
+
+            let col_gap = style
+                .and_then(|s| s.value("column-gap").or_else(|| s.value("gap")))
+                .map(|v| v.to_px())
+                .unwrap_or(0.0);
+            let row_gap = style
+                .and_then(|s| s.value("row-gap").or_else(|| s.value("gap")))
+                .map(|v| v.to_px())
+                .unwrap_or(0.0);
+
+            // Sort children indices by CSS `order`
+            let mut order_indices: Vec<usize> = (0..self.children.len()).collect();
+            order_indices.sort_by_key(|&i| {
+                self.children[i]
+                    .get_styled_node()
+                    .and_then(|s| s.value("order"))
+                    .map(|v| v.to_px() as i32)
+                    .unwrap_or(0)
+            });
+            if is_reverse {
+                order_indices.reverse();
+            }
+
+            let is_inline_flex = style.is_some_and(|s| s.display() == Display::InlineFlex);
+            let has_explicit_w = style.and_then(|s| s.value("width")).is_some_and(|v| {
             !matches!(v, Value::Keyword(k) if matches!(k.trim().to_ascii_lowercase().as_str(), "auto" | "fit-content" | "max-content" | "min-content"))
         });
 
-        // First pass: measure intrinsic sizes of flex items (critical: auto-width items shrink-wrap, not expand to 100%)
-        let container_w = self.dimensions.content.width;
-        let container_h = style
-            .and_then(|s| s.value("height"))
-            .map(|v| v.to_px())
-            .unwrap_or(0.0);
-
-        for &idx in &order_indices {
-            let mut item_cb = self.dimensions;
-            item_cb.content.x = self.dimensions.content.x;
-            item_cb.content.y = self.dimensions.content.y;
-            let item_style = self.children[idx].get_styled_node();
-            let item_basis = item_style
-                .and_then(|s| s.value("flex-basis"))
-                .filter(|v| !matches!(v, Value::Keyword(k) if k == "auto"));
-            let item_explicit_w = item_style.and_then(|s| s.value("width")).filter(|v| {
-                !matches!(v, Value::Keyword(k) if matches!(k.trim().to_ascii_lowercase().as_str(), "auto" | "fit-content" | "max-content" | "min-content"))
-            });
-            if is_row {
-                if let Some(basis_v) = item_basis {
-                    let bw = basis_v.to_px_with_context(16.0, viewport.0, viewport.1, container_w);
-                    item_cb.content.width = bw.max(0.0);
-                    self.children[idx].layout_with_viewport(item_cb, viewport);
-                } else if item_explicit_w.is_some() {
-                    item_cb.content.width = container_w;
-                    self.children[idx].layout_with_viewport(item_cb, viewport);
-                } else {
-                    // Shrink-to-fit intrinsic width for auto-width flex items
-                    let est_w = self.children[idx]
-                        .estimate_intrinsic_width_with_viewport(container_w, viewport)
-                        .min(container_w);
-                    item_cb.content.width = est_w.max(0.0);
-                    self.children[idx].layout_shrink_wrap_with_viewport(item_cb, viewport);
-                }
-            } else {
-                self.children[idx].layout_with_viewport(item_cb, viewport);
-            }
-        }
-
-        if is_row {
-            // Partition into flex lines if wrapping
-            let mut lines: Vec<Vec<usize>> = Vec::new();
-            let mut current_line: Vec<usize> = Vec::new();
-            let mut line_w = 0.0f32;
-
-            for &idx in &order_indices {
-                let item_w = self.children[idx].dimensions.margin_box().width;
-                let gap = if current_line.is_empty() {
-                    0.0
-                } else {
-                    col_gap
-                };
-                if flex_wrap == "wrap"
-                    && !current_line.is_empty()
-                    && line_w + gap + item_w > container_w
-                {
-                    lines.push(current_line);
-                    current_line = vec![idx];
-                    line_w = item_w;
-                } else {
-                    line_w += gap + item_w;
-                    current_line.push(idx);
-                }
-            }
-            if !current_line.is_empty() {
-                lines.push(current_line);
-            }
-
-            if is_inline_flex && !has_explicit_w && lines.len() <= 1 {
-                let total_gap = if order_indices.len() > 1 {
-                    col_gap * (order_indices.len() - 1) as f32
-                } else {
-                    0.0
-                };
-                let used: f32 = order_indices
-                    .iter()
-                    .map(|&i| self.children[i].dimensions.margin_box().width)
-                    .sum();
-                self.dimensions.content.width = (used + total_gap).min(container_w);
-            }
-            let effective_w = self.dimensions.content.width;
-
-            let mut cur_y = self.dimensions.content.y;
-            let min_h_px = style
-                .and_then(|s| s.value("min-height"))
-                .filter(|v| !matches!(v, Value::Length(_, Unit::Percent)))
+            // First pass: measure intrinsic sizes of flex items (critical: auto-width items shrink-wrap, not expand to 100%)
+            let container_w = self.dimensions.content.width;
+            let container_h = style
+                .and_then(|s| s.value("height"))
                 .map(|v| v.to_px())
                 .unwrap_or(0.0);
-            let box_pad_border_v = self.dimensions.padding.top
-                + self.dimensions.padding.bottom
-                + self.dimensions.border.top
-                + self.dimensions.border.bottom;
-            let is_border_box = style.is_some_and(|s| {
-                matches!(s.value("box-sizing"), Some(Value::Keyword(k)) if k.eq_ignore_ascii_case("border-box"))
-            });
-            let eff_container_h = if container_h > 0.0 {
-                if is_border_box {
-                    (container_h - box_pad_border_v).max(0.0)
-                } else {
-                    container_h
-                }
-            } else if min_h_px > 0.0 {
-                if is_border_box {
-                    (min_h_px - box_pad_border_v).max(0.0)
-                } else {
-                    min_h_px
-                }
-            } else {
-                0.0
-            };
-            let single_line = lines.len() == 1;
-            for line in lines {
-                let n = line.len();
-                let total_gap = if n > 1 { col_gap * (n - 1) as f32 } else { 0.0 };
-                let used_w: f32 = line
-                    .iter()
-                    .map(|&i| self.children[i].dimensions.margin_box().width)
-                    .sum();
-                let free_space = effective_w - used_w - total_gap;
 
-                // Flex-shrink when overflowing and nowrap
-                if free_space < -0.5 {
-                    let overflow = -free_space;
-                    let total_shrink_weight: f32 = line
-                        .iter()
-                        .map(|&i| {
-                            let shrink = self.children[i]
-                                .get_styled_node()
-                                .and_then(|s| s.value("flex-shrink"))
-                                .map(|v| v.to_px().max(0.0))
-                                .unwrap_or(1.0);
-                            let bw = self.children[i].dimensions.margin_box().width.max(1.0);
-                            shrink * bw
-                        })
-                        .sum();
-                    if total_shrink_weight > 0.0 {
-                        for &idx in &line {
-                            let shrink = self.children[idx]
-                                .get_styled_node()
-                                .and_then(|s| s.value("flex-shrink"))
-                                .map(|v| v.to_px().max(0.0))
-                                .unwrap_or(1.0);
-                            let mb_w = self.children[idx].dimensions.margin_box().width.max(1.0);
-                            let reduce = overflow * ((shrink * mb_w) / total_shrink_weight);
-                            let target_mb_w = (mb_w - reduce).max(0.0);
-                            let mut cb = self.dimensions;
-                            cb.content.width = target_mb_w;
-                            self.children[idx].layout_shrink_wrap_with_viewport(cb, viewport);
-                        }
+            for &idx in &order_indices {
+                let mut item_cb = self.dimensions;
+                item_cb.content.x = self.dimensions.content.x;
+                item_cb.content.y = self.dimensions.content.y;
+                let item_style = self.children[idx].get_styled_node();
+                let item_basis = item_style
+                    .and_then(|s| s.value("flex-basis"))
+                    .filter(|v| !matches!(v, Value::Keyword(k) if k == "auto"));
+                let item_explicit_w = item_style.and_then(|s| s.value("width")).filter(|v| {
+                !matches!(v, Value::Keyword(k) if matches!(k.trim().to_ascii_lowercase().as_str(), "auto" | "fit-content" | "max-content" | "min-content"))
+            });
+                if is_row {
+                    if let Some(basis_v) = item_basis {
+                        let bw =
+                            basis_v.to_px_with_context(16.0, viewport.0, viewport.1, container_w);
+                        item_cb.content.width = bw.max(0.0);
+                        self.children[idx].layout_with_viewport(item_cb, viewport);
+                    } else if item_explicit_w.is_some() {
+                        item_cb.content.width = container_w;
+                        self.children[idx].layout_with_viewport(item_cb, viewport);
+                    } else {
+                        // Shrink-to-fit intrinsic width for auto-width flex items
+                        let est_w = self.children[idx]
+                            .estimate_intrinsic_width_with_viewport(container_w, viewport)
+                            .min(container_w);
+                        item_cb.content.width = est_w.max(0.0);
+                        self.children[idx].layout_shrink_wrap_with_viewport(item_cb, viewport);
                     }
                 } else {
-                    let total_grow: f32 = line
-                        .iter()
-                        .map(|&i| {
-                            self.children[i]
-                                .get_styled_node()
-                                .and_then(|s| s.value("flex-grow"))
-                                .map(|v| v.to_px().max(0.0))
-                                .unwrap_or(0.0)
-                        })
-                        .sum();
+                    self.children[idx].layout_with_viewport(item_cb, viewport);
+                }
+            }
 
-                    if total_grow > 0.0 && free_space > 0.0 {
-                        for &idx in &line {
-                            let grow = self.children[idx]
-                                .get_styled_node()
-                                .and_then(|s| s.value("flex-grow"))
-                                .map(|v| v.to_px().max(0.0))
-                                .unwrap_or(0.0);
-                            if grow > 0.0 {
-                                let extra = free_space * (grow / total_grow);
-                                let new_mb_w =
-                                    self.children[idx].dimensions.margin_box().width + extra;
+            if is_row {
+                // Partition into flex lines if wrapping
+                let mut lines: Vec<Vec<usize>> = Vec::new();
+                let mut current_line: Vec<usize> = Vec::new();
+                let mut line_w = 0.0f32;
+
+                for &idx in &order_indices {
+                    let item_w = self.children[idx].dimensions.margin_box().width;
+                    let gap = if current_line.is_empty() {
+                        0.0
+                    } else {
+                        col_gap
+                    };
+                    if flex_wrap == "wrap"
+                        && !current_line.is_empty()
+                        && line_w + gap + item_w > container_w
+                    {
+                        lines.push(current_line);
+                        current_line = vec![idx];
+                        line_w = item_w;
+                    } else {
+                        line_w += gap + item_w;
+                        current_line.push(idx);
+                    }
+                }
+                if !current_line.is_empty() {
+                    lines.push(current_line);
+                }
+
+                if is_inline_flex && !has_explicit_w && lines.len() <= 1 {
+                    let total_gap = if order_indices.len() > 1 {
+                        col_gap * (order_indices.len() - 1) as f32
+                    } else {
+                        0.0
+                    };
+                    let used: f32 = order_indices
+                        .iter()
+                        .map(|&i| self.children[i].dimensions.margin_box().width)
+                        .sum();
+                    self.dimensions.content.width = (used + total_gap).min(container_w);
+                }
+                let effective_w = self.dimensions.content.width;
+
+                let mut cur_y = self.dimensions.content.y;
+                let min_h_px = style
+                    .and_then(|s| s.value("min-height"))
+                    .filter(|v| !matches!(v, Value::Length(_, Unit::Percent)))
+                    .map(|v| v.to_px())
+                    .unwrap_or(0.0);
+                let box_pad_border_v = self.dimensions.padding.top
+                    + self.dimensions.padding.bottom
+                    + self.dimensions.border.top
+                    + self.dimensions.border.bottom;
+                let is_border_box = style.is_some_and(|s| {
+                matches!(s.value("box-sizing"), Some(Value::Keyword(k)) if k.eq_ignore_ascii_case("border-box"))
+            });
+                let eff_container_h = if container_h > 0.0 {
+                    if is_border_box {
+                        (container_h - box_pad_border_v).max(0.0)
+                    } else {
+                        container_h
+                    }
+                } else if min_h_px > 0.0 {
+                    if is_border_box {
+                        (min_h_px - box_pad_border_v).max(0.0)
+                    } else {
+                        min_h_px
+                    }
+                } else {
+                    0.0
+                };
+                let single_line = lines.len() == 1;
+                for line in lines {
+                    let n = line.len();
+                    let total_gap = if n > 1 { col_gap * (n - 1) as f32 } else { 0.0 };
+                    let used_w: f32 = line
+                        .iter()
+                        .map(|&i| self.children[i].dimensions.margin_box().width)
+                        .sum();
+                    let free_space = effective_w - used_w - total_gap;
+
+                    // Flex-shrink when overflowing and nowrap
+                    if free_space < -0.5 {
+                        let overflow = -free_space;
+                        let total_shrink_weight: f32 = line
+                            .iter()
+                            .map(|&i| {
+                                let shrink = self.children[i]
+                                    .get_styled_node()
+                                    .and_then(|s| s.value("flex-shrink"))
+                                    .map(|v| v.to_px().max(0.0))
+                                    .unwrap_or(1.0);
+                                let bw = self.children[i].dimensions.margin_box().width.max(1.0);
+                                shrink * bw
+                            })
+                            .sum();
+                        if total_shrink_weight > 0.0 {
+                            for &idx in &line {
+                                let shrink = self.children[idx]
+                                    .get_styled_node()
+                                    .and_then(|s| s.value("flex-shrink"))
+                                    .map(|v| v.to_px().max(0.0))
+                                    .unwrap_or(1.0);
+                                let mb_w =
+                                    self.children[idx].dimensions.margin_box().width.max(1.0);
+                                let reduce = overflow * ((shrink * mb_w) / total_shrink_weight);
+                                let target_mb_w = (mb_w - reduce).max(0.0);
                                 let mut cb = self.dimensions;
-                                cb.content.width = new_mb_w;
-                                self.children[idx].layout_with_viewport(cb, viewport);
+                                cb.content.width = target_mb_w;
+                                self.children[idx].layout_shrink_wrap_with_viewport(cb, viewport);
+                            }
+                        }
+                    } else {
+                        let total_grow: f32 = line
+                            .iter()
+                            .map(|&i| {
+                                self.children[i]
+                                    .get_styled_node()
+                                    .and_then(|s| s.value("flex-grow"))
+                                    .map(|v| v.to_px().max(0.0))
+                                    .unwrap_or(0.0)
+                            })
+                            .sum();
+
+                        if total_grow > 0.0 && free_space > 0.0 {
+                            for &idx in &line {
+                                let grow = self.children[idx]
+                                    .get_styled_node()
+                                    .and_then(|s| s.value("flex-grow"))
+                                    .map(|v| v.to_px().max(0.0))
+                                    .unwrap_or(0.0);
+                                if grow > 0.0 {
+                                    let extra = free_space * (grow / total_grow);
+                                    let new_mb_w =
+                                        self.children[idx].dimensions.margin_box().width + extra;
+                                    let mut cb = self.dimensions;
+                                    cb.content.width = new_mb_w;
+                                    self.children[idx].layout_with_viewport(cb, viewport);
+                                }
                             }
                         }
                     }
-                }
 
-                let final_used_w: f32 = line
-                    .iter()
-                    .map(|&i| self.children[i].dimensions.margin_box().width)
-                    .sum();
-                let mut remaining = (effective_w - final_used_w - total_gap).max(0.0);
+                    let final_used_w: f32 = line
+                        .iter()
+                        .map(|&i| self.children[i].dimensions.margin_box().width)
+                        .sum();
+                    let mut remaining = (effective_w - final_used_w - total_gap).max(0.0);
 
-                // Count auto margins (e.g. `margin-left: auto` in navbars)
-                let auto_margin_count: usize = line
-                    .iter()
-                    .map(|&i| {
-                        let s = self.children[i].get_styled_node();
-                        let ml = s
+                    // Count auto margins (e.g. `margin-left: auto` in navbars)
+                    let auto_margin_count: usize = line
+                        .iter()
+                        .map(|&i| {
+                            let s = self.children[i].get_styled_node();
+                            let ml = s
+                                .and_then(|st| st.value("margin-left"))
+                                .is_some_and(|v| matches!(v, Value::Keyword(k) if k == "auto"));
+                            let mr = s
+                                .and_then(|st| st.value("margin-right"))
+                                .is_some_and(|v| matches!(v, Value::Keyword(k) if k == "auto"));
+                            usize::from(ml) + usize::from(mr)
+                        })
+                        .sum();
+                    let per_auto_margin = if auto_margin_count > 0 && remaining > 0.0 {
+                        let per = remaining / auto_margin_count as f32;
+                        remaining = 0.0;
+                        per
+                    } else {
+                        0.0
+                    };
+
+                    let (mut cur_x, between_extra) = if auto_margin_count > 0 {
+                        (self.dimensions.content.x, col_gap)
+                    } else {
+                        match justify.as_str() {
+                            "flex-end" | "end" => (self.dimensions.content.x + remaining, col_gap),
+                            "center" => (self.dimensions.content.x + remaining / 2.0, col_gap),
+                            "space-between" if n > 1 => (
+                                self.dimensions.content.x,
+                                col_gap + remaining / (n - 1) as f32,
+                            ),
+                            "space-around" => {
+                                let pad = remaining / (n as f32 * 2.0);
+                                (self.dimensions.content.x + pad, col_gap + pad * 2.0)
+                            }
+                            "space-evenly" => {
+                                let pad = remaining / (n as f32 + 1.0);
+                                (self.dimensions.content.x + pad, col_gap + pad)
+                            }
+                            _ => (self.dimensions.content.x, col_gap),
+                        }
+                    };
+
+                    let raw_line_h = line
+                        .iter()
+                        .map(|&i| self.children[i].dimensions.margin_box().height)
+                        .fold(0.0f32, f32::max);
+                    let line_h = if single_line && eff_container_h > raw_line_h {
+                        eff_container_h
+                    } else {
+                        raw_line_h
+                    };
+
+                    for &idx in &line {
+                        let s_opt = self.children[idx].get_styled_node();
+                        let ml_auto = s_opt
                             .and_then(|st| st.value("margin-left"))
                             .is_some_and(|v| matches!(v, Value::Keyword(k) if k == "auto"));
-                        let mr = s
+                        let mr_auto = s_opt
                             .and_then(|st| st.value("margin-right"))
                             .is_some_and(|v| matches!(v, Value::Keyword(k) if k == "auto"));
-                        usize::from(ml) + usize::from(mr)
+                        if ml_auto {
+                            cur_x += per_auto_margin;
+                        }
+                        let mb = self.children[idx].dimensions.margin_box();
+                        let target_x = cur_x
+                            + self.children[idx].dimensions.margin.left
+                            + self.children[idx].dimensions.border.left
+                            + self.children[idx].dimensions.padding.left;
+                        let item_align = s_opt
+                            .and_then(|st| st.value("align-self"))
+                            .and_then(|v| {
+                                if let Value::Keyword(k) = v {
+                                    Some(k.to_lowercase())
+                                } else {
+                                    None
+                                }
+                            })
+                            .unwrap_or_else(|| align_items.clone());
+                        let align_offset_y = match item_align.as_str() {
+                            "center" => (line_h - mb.height) / 2.0,
+                            "flex-end" | "end" => line_h - mb.height,
+                            _ => 0.0,
+                        };
+                        if item_align == "stretch"
+                            && s_opt.and_then(|st| st.value("height")).is_none()
+                            && mb.height < line_h
+                        {
+                            let extra_h = line_h - mb.height;
+                            self.children[idx].dimensions.content.height += extra_h;
+                        }
+                        let target_y = cur_y
+                            + align_offset_y
+                            + self.children[idx].dimensions.margin.top
+                            + self.children[idx].dimensions.border.top
+                            + self.children[idx].dimensions.padding.top;
+                        let dx = target_x - self.children[idx].dimensions.content.x;
+                        let dy = target_y - self.children[idx].dimensions.content.y;
+                        self.children[idx].translate_x(dx);
+                        self.children[idx].translate_y(dy);
+                        cur_x += mb.width + between_extra;
+                        if mr_auto {
+                            cur_x += per_auto_margin;
+                        }
+                    }
+                    cur_y += line_h + row_gap;
+                }
+                let computed_h = (cur_y
+                    - self.dimensions.content.y
+                    - if lines_nonempty(&order_indices) {
+                        row_gap
+                    } else {
+                        0.0
                     })
-                    .sum();
-                let per_auto_margin = if auto_margin_count > 0 && remaining > 0.0 {
-                    let per = remaining / auto_margin_count as f32;
-                    remaining = 0.0;
-                    per
+                .max(0.0);
+                self.dimensions.content.height = if container_h > 0.0 {
+                    container_h
+                } else {
+                    computed_h
+                };
+            } else {
+                // Column flex direction
+                let min_h_px = style
+                    .and_then(|s| s.value("min-height"))
+                    .filter(|v| !matches!(v, Value::Length(_, Unit::Percent)))
+                    .map(|v| v.to_px())
+                    .unwrap_or(0.0);
+                let box_pad_border_v = self.dimensions.padding.top
+                    + self.dimensions.padding.bottom
+                    + self.dimensions.border.top
+                    + self.dimensions.border.bottom;
+                let is_border_box = style.is_some_and(|s| {
+                matches!(s.value("box-sizing"), Some(Value::Keyword(k)) if k.eq_ignore_ascii_case("border-box"))
+            });
+                let eff_col_h = if container_h > 0.0 {
+                    if is_border_box {
+                        (container_h - box_pad_border_v).max(0.0)
+                    } else {
+                        container_h
+                    }
+                } else if min_h_px > 0.0 {
+                    if is_border_box {
+                        (min_h_px - box_pad_border_v).max(0.0)
+                    } else {
+                        min_h_px
+                    }
                 } else {
                     0.0
                 };
 
-                let (mut cur_x, between_extra) = if auto_margin_count > 0 {
-                    (self.dimensions.content.x, col_gap)
-                } else {
-                    match justify.as_str() {
-                        "flex-end" | "end" => (self.dimensions.content.x + remaining, col_gap),
-                        "center" => (self.dimensions.content.x + remaining / 2.0, col_gap),
-                        "space-between" if n > 1 => (
-                            self.dimensions.content.x,
-                            col_gap + remaining / (n - 1) as f32,
-                        ),
-                        "space-around" => {
-                            let pad = remaining / (n as f32 * 2.0);
-                            (self.dimensions.content.x + pad, col_gap + pad * 2.0)
-                        }
-                        "space-evenly" => {
-                            let pad = remaining / (n as f32 + 1.0);
-                            (self.dimensions.content.x + pad, col_gap + pad)
-                        }
-                        _ => (self.dimensions.content.x, col_gap),
-                    }
-                };
-
-                let raw_line_h = line
+                let items_h: f32 = order_indices
                     .iter()
                     .map(|&i| self.children[i].dimensions.margin_box().height)
-                    .fold(0.0f32, f32::max);
-                let line_h = if single_line && eff_container_h > raw_line_h {
-                    eff_container_h
+                    .sum();
+                let total_gaps = if order_indices.len() > 1 {
+                    row_gap * (order_indices.len() - 1) as f32
                 } else {
-                    raw_line_h
+                    0.0
                 };
-
-                for &idx in &line {
+                let free_y = (eff_col_h - items_h - total_gaps).max(0.0);
+                let (mut cur_y, between_y) = match justify.as_str() {
+                    "flex-end" | "end" => (self.dimensions.content.y + free_y, row_gap),
+                    "center" => (self.dimensions.content.y + free_y / 2.0, row_gap),
+                    "space-between" if order_indices.len() > 1 => (
+                        self.dimensions.content.y,
+                        row_gap + free_y / (order_indices.len() - 1) as f32,
+                    ),
+                    _ => (self.dimensions.content.y, row_gap),
+                };
+                for &idx in &order_indices {
                     let s_opt = self.children[idx].get_styled_node();
-                    let ml_auto = s_opt
-                        .and_then(|st| st.value("margin-left"))
-                        .is_some_and(|v| matches!(v, Value::Keyword(k) if k == "auto"));
-                    let mr_auto = s_opt
-                        .and_then(|st| st.value("margin-right"))
-                        .is_some_and(|v| matches!(v, Value::Keyword(k) if k == "auto"));
-                    if ml_auto {
-                        cur_x += per_auto_margin;
-                    }
-                    let mb = self.children[idx].dimensions.margin_box();
-                    let target_x = cur_x
-                        + self.children[idx].dimensions.margin.left
-                        + self.children[idx].dimensions.border.left
-                        + self.children[idx].dimensions.padding.left;
                     let item_align = s_opt
                         .and_then(|st| st.value("align-self"))
                         .and_then(|v| {
@@ -807,232 +922,133 @@ impl<'a> LayoutBox<'a> {
                             }
                         })
                         .unwrap_or_else(|| align_items.clone());
-                    let align_offset_y = match item_align.as_str() {
-                        "center" => (line_h - mb.height) / 2.0,
-                        "flex-end" | "end" => line_h - mb.height,
-                        _ => 0.0,
-                    };
-                    if item_align == "stretch"
-                        && s_opt.and_then(|st| st.value("height")).is_none()
-                        && mb.height < line_h
-                    {
-                        let extra_h = line_h - mb.height;
-                        self.children[idx].dimensions.content.height += extra_h;
-                    }
-                    let target_y = cur_y
-                        + align_offset_y
-                        + self.children[idx].dimensions.margin.top
-                        + self.children[idx].dimensions.border.top
-                        + self.children[idx].dimensions.padding.top;
-                    let dx = target_x - self.children[idx].dimensions.content.x;
-                    let dy = target_y - self.children[idx].dimensions.content.y;
-                    self.children[idx].translate_x(dx);
-                    self.children[idx].translate_y(dy);
-                    cur_x += mb.width + between_extra;
-                    if mr_auto {
-                        cur_x += per_auto_margin;
-                    }
-                }
-                cur_y += line_h + row_gap;
-            }
-            let computed_h = (cur_y
-                - self.dimensions.content.y
-                - if lines_nonempty(&order_indices) {
-                    row_gap
-                } else {
-                    0.0
-                })
-            .max(0.0);
-            self.dimensions.content.height = if container_h > 0.0 {
-                container_h
-            } else {
-                computed_h
-            };
-        } else {
-            // Column flex direction
-            let min_h_px = style
-                .and_then(|s| s.value("min-height"))
-                .filter(|v| !matches!(v, Value::Length(_, Unit::Percent)))
-                .map(|v| v.to_px())
-                .unwrap_or(0.0);
-            let box_pad_border_v = self.dimensions.padding.top
-                + self.dimensions.padding.bottom
-                + self.dimensions.border.top
-                + self.dimensions.border.bottom;
-            let is_border_box = style.is_some_and(|s| {
-                matches!(s.value("box-sizing"), Some(Value::Keyword(k)) if k.eq_ignore_ascii_case("border-box"))
-            });
-            let eff_col_h = if container_h > 0.0 {
-                if is_border_box {
-                    (container_h - box_pad_border_v).max(0.0)
-                } else {
-                    container_h
-                }
-            } else if min_h_px > 0.0 {
-                if is_border_box {
-                    (min_h_px - box_pad_border_v).max(0.0)
-                } else {
-                    min_h_px
-                }
-            } else {
-                0.0
-            };
-
-            let items_h: f32 = order_indices
-                .iter()
-                .map(|&i| self.children[i].dimensions.margin_box().height)
-                .sum();
-            let total_gaps = if order_indices.len() > 1 {
-                row_gap * (order_indices.len() - 1) as f32
-            } else {
-                0.0
-            };
-            let free_y = (eff_col_h - items_h - total_gaps).max(0.0);
-            let (mut cur_y, between_y) = match justify.as_str() {
-                "flex-end" | "end" => (self.dimensions.content.y + free_y, row_gap),
-                "center" => (self.dimensions.content.y + free_y / 2.0, row_gap),
-                "space-between" if order_indices.len() > 1 => (
-                    self.dimensions.content.y,
-                    row_gap + free_y / (order_indices.len() - 1) as f32,
-                ),
-                _ => (self.dimensions.content.y, row_gap),
-            };
-            for &idx in &order_indices {
-                let s_opt = self.children[idx].get_styled_node();
-                let item_align = s_opt
-                    .and_then(|st| st.value("align-self"))
-                    .and_then(|v| {
-                        if let Value::Keyword(k) = v {
-                            Some(k.to_lowercase())
-                        } else {
-                            None
-                        }
-                    })
-                    .unwrap_or_else(|| align_items.clone());
-                let item_has_explicit_w = s_opt.is_some_and(|st| {
+                    let item_has_explicit_w = s_opt.is_some_and(|st| {
                     st.value("width").is_some_and(|v| {
                         !matches!(v, Value::Keyword(k) if matches!(k.trim().to_ascii_lowercase().as_str(), "auto" | "fit-content" | "max-content" | "min-content"))
                     })
                 });
-                if item_align == "stretch" && !item_has_explicit_w {
-                    let h_edges = self.children[idx].dimensions.margin.left
-                        + self.children[idx].dimensions.margin.right
-                        + self.children[idx].dimensions.border.left
-                        + self.children[idx].dimensions.border.right
-                        + self.children[idx].dimensions.padding.left
-                        + self.children[idx].dimensions.padding.right;
-                    let stretched_w = (container_w - h_edges).max(0.0);
-                    if stretched_w > self.children[idx].dimensions.content.width {
-                        self.children[idx].dimensions.content.width = stretched_w;
+                    if item_align == "stretch" && !item_has_explicit_w {
+                        let h_edges = self.children[idx].dimensions.margin.left
+                            + self.children[idx].dimensions.margin.right
+                            + self.children[idx].dimensions.border.left
+                            + self.children[idx].dimensions.border.right
+                            + self.children[idx].dimensions.padding.left
+                            + self.children[idx].dimensions.padding.right;
+                        let stretched_w = (container_w - h_edges).max(0.0);
+                        if stretched_w > self.children[idx].dimensions.content.width {
+                            self.children[idx].dimensions.content.width = stretched_w;
+                        }
                     }
+                    let mb = self.children[idx].dimensions.margin_box();
+                    let target_y = cur_y
+                        + self.children[idx].dimensions.margin.top
+                        + self.children[idx].dimensions.border.top
+                        + self.children[idx].dimensions.padding.top;
+                    let align_offset_x = match item_align.as_str() {
+                        "center" => (container_w - mb.width).max(0.0) / 2.0,
+                        "flex-end" | "end" => (container_w - mb.width).max(0.0),
+                        _ => 0.0,
+                    };
+                    let target_x = self.dimensions.content.x
+                        + align_offset_x
+                        + self.children[idx].dimensions.margin.left
+                        + self.children[idx].dimensions.border.left
+                        + self.children[idx].dimensions.padding.left;
+                    let dx = target_x - self.children[idx].dimensions.content.x;
+                    let dy = target_y - self.children[idx].dimensions.content.y;
+                    self.children[idx].translate_x(dx);
+                    self.children[idx].translate_y(dy);
+                    cur_y += mb.height + between_y;
                 }
-                let mb = self.children[idx].dimensions.margin_box();
-                let target_y = cur_y
-                    + self.children[idx].dimensions.margin.top
-                    + self.children[idx].dimensions.border.top
-                    + self.children[idx].dimensions.padding.top;
-                let align_offset_x = match item_align.as_str() {
-                    "center" => (container_w - mb.width).max(0.0) / 2.0,
-                    "flex-end" | "end" => (container_w - mb.width).max(0.0),
-                    _ => 0.0,
-                };
-                let target_x = self.dimensions.content.x
-                    + align_offset_x
-                    + self.children[idx].dimensions.margin.left
-                    + self.children[idx].dimensions.border.left
-                    + self.children[idx].dimensions.padding.left;
-                let dx = target_x - self.children[idx].dimensions.content.x;
-                let dy = target_y - self.children[idx].dimensions.content.y;
-                self.children[idx].translate_x(dx);
-                self.children[idx].translate_y(dy);
-                cur_y += mb.height + between_y;
-            }
-            let computed_h = (cur_y
-                - self.dimensions.content.y
-                - if !order_indices.is_empty() {
-                    between_y
+                let computed_h = (cur_y
+                    - self.dimensions.content.y
+                    - if !order_indices.is_empty() {
+                        between_y
+                    } else {
+                        0.0
+                    })
+                .max(0.0);
+                self.dimensions.content.height = if container_h > 0.0 {
+                    container_h
                 } else {
-                    0.0
-                })
-            .max(0.0);
-            self.dimensions.content.height = if container_h > 0.0 {
-                container_h
-            } else {
-                computed_h
-            };
-        }
+                    computed_h
+                };
+            }
 
-        self.calculate_block_height();
+            self.calculate_block_height();
+        }
     }
 
     fn layout_grid_with_viewport(&mut self, containing_block: Dimensions, viewport: (f32, f32)) {
-        self.calculate_block_width_with_viewport(containing_block, viewport);
-        self.calculate_block_position(containing_block);
+        {
+            self.calculate_block_width_with_viewport(containing_block, viewport);
+            self.calculate_block_position(containing_block);
 
-        let style = self.get_styled_node();
-        let container_w = self.dimensions.content.width;
-        let col_gap = style
-            .and_then(|s| s.value("column-gap").or_else(|| s.value("gap")))
-            .map(|v| v.to_px())
-            .unwrap_or(0.0);
-        let row_gap = style
-            .and_then(|s| s.value("row-gap").or_else(|| s.value("gap")))
-            .map(|v| v.to_px())
-            .unwrap_or(0.0);
+            let style = self.get_styled_node();
+            let container_w = self.dimensions.content.width;
+            let col_gap = style
+                .and_then(|s| s.value("column-gap").or_else(|| s.value("gap")))
+                .map(|v| v.to_px())
+                .unwrap_or(0.0);
+            let row_gap = style
+                .and_then(|s| s.value("row-gap").or_else(|| s.value("gap")))
+                .map(|v| v.to_px())
+                .unwrap_or(0.0);
 
-        let cols_spec = style
-            .and_then(|s| s.value("grid-template-columns"))
-            .and_then(|v| {
-                if let Value::Keyword(k) = v {
-                    Some(k.clone())
-                } else {
-                    None
+            let cols_spec = style
+                .and_then(|s| s.value("grid-template-columns"))
+                .and_then(|v| {
+                    if let Value::Keyword(k) = v {
+                        Some(k.clone())
+                    } else {
+                        None
+                    }
+                })
+                .unwrap_or_else(|| "1fr".to_owned());
+            let col_widths = resolve_grid_tracks(&cols_spec, container_w, col_gap, viewport);
+            let num_cols = col_widths.len().max(1);
+
+            let mut cur_y = self.dimensions.content.y;
+            let mut cur_x = self.dimensions.content.x;
+            let mut col = 0usize;
+            let mut row_h = 0.0f32;
+            for child in &mut self.children {
+                let span = parse_grid_col_span(child.get_styled_node(), num_cols);
+                if col > 0 && col + span > num_cols {
+                    cur_y += row_h + row_gap;
+                    cur_x = self.dimensions.content.x;
+                    col = 0;
+                    row_h = 0.0;
                 }
-            })
-            .unwrap_or_else(|| "1fr".to_owned());
-        let col_widths = resolve_grid_tracks(&cols_spec, container_w, col_gap, viewport);
-        let num_cols = col_widths.len().max(1);
-
-        let mut cur_y = self.dimensions.content.y;
-        let mut cur_x = self.dimensions.content.x;
-        let mut col = 0usize;
-        let mut row_h = 0.0f32;
-        for child in &mut self.children {
-            let span = parse_grid_col_span(child.get_styled_node(), num_cols);
-            if col > 0 && col + span > num_cols {
+                let end_col = (col + span).min(num_cols);
+                let mut cell_w = 0.0f32;
+                for &w in &col_widths[col..end_col] {
+                    cell_w += w;
+                }
+                if end_col > col + 1 {
+                    cell_w += col_gap * (end_col - col - 1) as f32;
+                }
+                let mut cell_cb = self.dimensions;
+                cell_cb.content.x = cur_x;
+                cell_cb.content.y = cur_y;
+                cell_cb.content.width = cell_w;
+                child.layout_with_viewport(cell_cb, viewport);
+                row_h = row_h.max(child.dimensions.margin_box().height);
+                cur_x += cell_w + col_gap;
+                col = end_col;
+                if col >= num_cols {
+                    cur_y += row_h + row_gap;
+                    cur_x = self.dimensions.content.x;
+                    col = 0;
+                    row_h = 0.0;
+                }
+            }
+            if col > 0 {
                 cur_y += row_h + row_gap;
-                cur_x = self.dimensions.content.x;
-                col = 0;
-                row_h = 0.0;
             }
-            let end_col = (col + span).min(num_cols);
-            let mut cell_w = 0.0f32;
-            for &w in &col_widths[col..end_col] {
-                cell_w += w;
-            }
-            if end_col > col + 1 {
-                cell_w += col_gap * (end_col - col - 1) as f32;
-            }
-            let mut cell_cb = self.dimensions;
-            cell_cb.content.x = cur_x;
-            cell_cb.content.y = cur_y;
-            cell_cb.content.width = cell_w;
-            child.layout_with_viewport(cell_cb, viewport);
-            row_h = row_h.max(child.dimensions.margin_box().height);
-            cur_x += cell_w + col_gap;
-            col = end_col;
-            if col >= num_cols {
-                cur_y += row_h + row_gap;
-                cur_x = self.dimensions.content.x;
-                col = 0;
-                row_h = 0.0;
-            }
+            self.dimensions.content.height = (cur_y - self.dimensions.content.y).max(0.0);
+            self.calculate_block_height();
         }
-        if col > 0 {
-            cur_y += row_h + row_gap;
-        }
-        self.dimensions.content.height = (cur_y - self.dimensions.content.y).max(0.0);
-        self.calculate_block_height();
     }
 
     fn layout_table_with_viewport(&mut self, containing_block: Dimensions, viewport: (f32, f32)) {
@@ -1427,7 +1443,7 @@ impl<'a> LayoutBox<'a> {
         }
     }
 
-    fn calculate_block_width_with_viewport(
+    pub(crate) fn calculate_block_width_with_viewport(
         &mut self,
         containing_block: Dimensions,
         viewport: (f32, f32),
@@ -1604,7 +1620,7 @@ impl<'a> LayoutBox<'a> {
         self.dimensions.margin.right = margin_right;
     }
 
-    fn calculate_block_position(&mut self, containing_block: Dimensions) {
+    pub(crate) fn calculate_block_position(&mut self, containing_block: Dimensions) {
         let style = self.get_styled_node();
         let zero = Value::Length(0.0, Unit::Px);
 
@@ -2012,7 +2028,7 @@ impl<'a> LayoutBox<'a> {
         self.dimensions.content.height = (end_y - self.dimensions.content.y).max(0.0);
     }
 
-    fn calculate_block_height(&mut self) {
+    pub(crate) fn calculate_block_height(&mut self) {
         if let Some(style) = self.get_styled_node() {
             if let Some(h_val) = style.value("height") {
                 if !matches!(h_val, Value::Length(_, Unit::Percent)) {
@@ -2230,6 +2246,7 @@ impl<'a> LayoutBox<'a> {
     }
 }
 
+#[cfg_attr(feature = "std", allow(dead_code))]
 fn parse_grid_col_span(style: Option<&StyledNode>, num_cols: usize) -> usize {
     let Some(s) = style else {
         return 1;
@@ -2261,10 +2278,12 @@ fn parse_grid_col_span(style: Option<&StyledNode>, num_cols: usize) -> usize {
     1
 }
 
+#[cfg_attr(feature = "std", allow(dead_code))]
 fn lines_nonempty(indices: &[usize]) -> bool {
     !indices.is_empty()
 }
 
+#[cfg_attr(feature = "std", allow(dead_code))]
 fn resolve_grid_tracks(spec: &str, total_w: f32, gap: f32, viewport: (f32, f32)) -> Vec<f32> {
     let mut tokens: Vec<String> = Vec::new();
     let trimmed = spec.trim();

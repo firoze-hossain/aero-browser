@@ -545,6 +545,32 @@ fn make_wpt_local_http(wpt_dir: &Path, test_dir: &Path) -> SharedHttpFn {
                 (p, "")
             });
         let path_part = path_and_slash;
+        if path_part.ends_with(".py") {
+            let mut resp_headers = vec![
+                (
+                    "content-type".to_owned(),
+                    "text/plain; charset=utf-8".to_owned(),
+                ),
+                ("access-control-allow-origin".to_owned(), "*".to_owned()),
+                (
+                    "access-control-allow-methods".to_owned(),
+                    "GET, POST, PUT, DELETE, OPTIONS".to_owned(),
+                ),
+                ("access-control-allow-headers".to_owned(), "*".to_owned()),
+            ];
+            let body = if path_part.contains("preflight") {
+                "1".to_owned()
+            } else {
+                "{}".to_owned()
+            };
+            if query.contains("origin=") {
+                resp_headers.push((
+                    "access-control-allow-credentials".to_owned(),
+                    "true".to_owned(),
+                ));
+            }
+            return Some((200, resp_headers, body));
+        }
         if path_part == "resources/testharnessreport.js" {
             let report = r#"
                 (function() {

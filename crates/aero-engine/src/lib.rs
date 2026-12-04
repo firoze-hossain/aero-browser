@@ -38,6 +38,8 @@ pub mod render;
 pub mod security;
 pub mod shields;
 pub mod style;
+#[cfg(feature = "std")]
+mod taffy_layout;
 
 pub use css::{Color, CssParser, StyleSheet, Value};
 pub use dom::{ArenaDom, ArenaNode, ElementData, NodeId, NodeType};

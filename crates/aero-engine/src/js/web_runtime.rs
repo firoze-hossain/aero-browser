@@ -5251,6 +5251,40 @@ fn install_browser_globals(
             }}
             g.Worker = Worker;
 
+            class SharedWorker extends EventTarget {{
+                constructor(url, name) {{
+                    super();
+                    this._worker = new Worker(url);
+                    this.onerror = null;
+                    const port = new EventTarget();
+                    port.onmessage = null;
+                    port.start = () => {{}};
+                    port.close = () => this._worker.terminate();
+                    port.postMessage = (msg) => this._worker.postMessage(msg);
+                    this._worker.addEventListener('message', (ev) => {{
+                        if (typeof port.onmessage === 'function') port.onmessage(ev);
+                        port.dispatchEvent(ev);
+                    }});
+                    this.port = port;
+                }}
+            }}
+            g.SharedWorker = SharedWorker;
+
+            class WebTransport {{
+                constructor(url, opts) {{
+                    const u = new URL(String(url), g.location.href);
+                    if (u.protocol !== 'https:') {{
+                        throw new DOMException('WebTransport requires https:// URL', 'SyntaxError');
+                    }}
+                    this._url = u.href;
+                    this._opts = opts || {{}};
+                    this.ready = Promise.reject(new DOMException('WebTransport connection refused in offline runner', 'NetworkError'));
+                    this.closed = this.ready;
+                }}
+                close() {{}}
+            }}
+            g.WebTransport = WebTransport;
+
             // Persistent IndexedDB (IDBFactory / IDBDatabase / IDBTransaction / IDBObjectStore)
             const __idbMem = new Map();
             const __idbSaveState = (db) => {{

@@ -1268,6 +1268,23 @@ pub fn init_dom_globals(arena: Rc<RefCell<DomArena>>, context: &mut Context) -> 
     let doc_val = wrap_node(&arena, 0, context);
     let doc_obj = doc_val.as_object().unwrap();
     let _ = context.register_global_property(js_string!("document"), doc_val, Attribute::all());
+    let id_nodes: Vec<(String, usize)> = {
+        let a = arena.borrow();
+        a.nodes
+            .iter()
+            .filter_map(|n| {
+                n.attributes
+                    .iter()
+                    .find(|(k, _)| k.eq_ignore_ascii_case("id"))
+                    .filter(|(_, v)| !v.is_empty())
+                    .map(|(_, v)| (v.clone(), n.id))
+            })
+            .collect()
+    };
+    for (id_name, nid) in id_nodes {
+        let w = wrap_node(&arena, nid, context);
+        let _ = context.register_global_property(js_string!(id_name), w, Attribute::all());
+    }
     doc_obj
 }
 
@@ -2855,6 +2872,47 @@ fn bind_style_proto(proto: &JsObject, arena: Rc<RefCell<DomArena>>, ctx: &mut Co
 }
 
 fn bind_element_proto(proto: &JsObject, arena: Rc<RefCell<DomArena>>, ctx: &mut Context) {
+    def_getter_setter(
+        proto,
+        "sheet",
+        arena.clone(),
+        |this, arena, ctx| {
+            let id = get_node_id(this).unwrap_or(0);
+            let is_style = arena
+                .borrow()
+                .nodes
+                .get(id)
+                .is_some_and(|n| n.tag_name.eq_ignore_ascii_case("style"));
+            if is_style {
+                Ok(build_css_stylesheet_wrapper(arena.clone(), id, ctx))
+            } else {
+                Ok(JsValue::null())
+            }
+        },
+        Some(no_setter),
+        ctx,
+    );
+    def_getter_setter(
+        proto,
+        "csp",
+        arena.clone(),
+        |this, arena, _| {
+            let val = get_node_id(this)
+                .and_then(|id| arena.borrow().get_attr(id, "csp").map(|s| s.to_owned()))
+                .unwrap_or_default();
+            Ok(JsValue::from(js_string!(val)))
+        },
+        Some(
+            |this: &JsValue, val: &JsValue, arena: &Rc<RefCell<DomArena>>, ctx: &mut Context| {
+                if let Some(id) = get_node_id(this) {
+                    let s = val.to_string(ctx)?.to_std_string_escaped();
+                    arena.borrow_mut().set_attr(id, "csp", &s);
+                }
+                Ok(())
+            },
+        ),
+        ctx,
+    );
     def_getter_setter(
         proto,
         "tagName",
