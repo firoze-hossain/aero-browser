@@ -402,9 +402,14 @@ fn run_html5lib_tree_construction(cache_dir: &Path) -> Option<(usize, usize)> {
                 } else {
                     (aero_engine::dom::Namespace::Html, frag.trim())
                 };
-                HtmlTreeBuilder::parse_fragment(&case.data, Some(tag), ns)
+                HtmlTreeBuilder::parse_fragment_with_scripting(
+                    &case.data,
+                    Some(tag),
+                    ns,
+                    case.script_on,
+                )
             } else {
-                HtmlTreeBuilder::parse_document(&case.data)
+                HtmlTreeBuilder::parse_document_with_scripting(&case.data, case.script_on)
             };
             let actual_tree = format_html5lib_tree(&arena);
             if actual_tree == case.expected_doc {
@@ -697,8 +702,25 @@ fn run_wpt_suite(
                 .map(|p| p.to_string_lossy().replace('\\', "/"))
                 .unwrap_or_else(|_| "test.html".to_owned());
             let page_url = format!("https://web-platform.test/{rel_url}");
+            let expanded_html = if rel_url.contains(".sub.") || html.contains("{{") {
+                html.replace("{{location[scheme]}}", "https")
+                    .replace("{{location[host]}}", "web-platform.test")
+                    .replace("{{location[hostname]}}", "web-platform.test")
+                    .replace("{{domains[]}}", "web-platform.test")
+                    .replace("{{domains[www]}}", "www.web-platform.test")
+                    .replace("{{domains[www1]}}", "www1.web-platform.test")
+                    .replace("{{domains[www2]}}", "www2.web-platform.test")
+                    .replace("{{hosts[][]}}", "web-platform.test")
+                    .replace("{{hosts[][www]}}", "www.web-platform.test")
+                    .replace("{{hosts[][www1]}}", "www1.web-platform.test")
+                    .replace("{{host}}", "web-platform.test")
+                    .replace("{{ports[http][0]}}", "80")
+                    .replace("{{ports[https][0]}}", "443")
+            } else {
+                html.clone()
+            };
             let http_fn = make_wpt_local_http(wpt_dir, file_dir);
-            let mut session = JsTabSession::new(&page_url, &html, 800, 600, http_fn);
+            let mut session = JsTabSession::new(&page_url, &expanded_html, 800, 600, http_fn);
             session.tick(150);
             let json_res = session
                 .eval("JSON.stringify(window.__aero_wpt_results || { done: false, tests: [] })")
@@ -708,10 +730,15 @@ fn run_wpt_suite(
                     if arr.is_empty() {
                         subtest_total += 1;
                     } else {
+                        let verbose = std::env::args().any(|a| a == "--verbose");
                         for t in arr {
                             subtest_total += 1;
                             if t.get("status").and_then(|v| v.as_f64()) == Some(0.0) {
                                 subtest_pass += 1;
+                            } else if verbose {
+                                let name = t.get("name").and_then(|v| v.as_str()).unwrap_or("");
+                                let msg = t.get("message").and_then(|v| v.as_str()).unwrap_or("");
+                                eprintln!("  FAIL [{rel_url}] {name}: {msg}");
                             }
                         }
                     }
@@ -1032,40 +1059,78 @@ fn run_brave_ssim_gate(tools_dir: &Path) -> Option<(f64, f64, usize)> {
 
 fn main() {
     let enforce = std::env::args().any(|a| a == "--enforce-thresholds");
+    let suite_filter: Option<String> = std::env::args().skip_while(|a| a != "--suite").nth(1);
+    let want = |name: &str| suite_filter.as_deref().is_none_or(|f| f == name);
     let tools_dir = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../tools");
     let cache_dir = tools_dir.join(".cache");
     let wpt_dir = cache_dir.join("wpt");
 
     println!("=== Aero Real External Conformance Runner ===");
-    let ssim_res = run_brave_ssim_gate(&tools_dir);
-    let html5_tok_res = run_html5lib_tokenizer(&cache_dir);
-    let html5_tree_res = run_html5lib_tree_construction(&cache_dir);
-    let wpt_css_res = run_wpt_suite(
-        &wpt_dir,
-        &["css/css-syntax", "css/selectors"],
-        "WPT CSS Syntax/Selectors",
-        150,
-    );
-    let wpt_css2_res = run_wpt_suite(&wpt_dir, &["css/CSS2"], "WPT CSS2", 150);
-    let wpt_flex_grid_res = run_wpt_suite(
-        &wpt_dir,
-        &["css/css-flexbox", "css/css-grid"],
-        "WPT Flexbox/Grid",
-        150,
-    );
-    let wpt_dom_ui_res = run_wpt_suite(
-        &wpt_dir,
-        &["dom/nodes", "uievents"],
-        "WPT DOM/UIEvents",
-        120,
-    );
-    let wpt_sec_res = run_wpt_suite(
-        &wpt_dir,
-        &["fetch/api/cors", "content-security-policy"],
-        "WPT Fetch/CORS/CSP",
-        80,
-    );
-    let t262_res = run_test262(&cache_dir);
+    let ssim_res = if want("ssim") {
+        run_brave_ssim_gate(&tools_dir)
+    } else {
+        None
+    };
+    let html5_tok_res = if want("html5_tok") {
+        run_html5lib_tokenizer(&cache_dir)
+    } else {
+        None
+    };
+    let html5_tree_res = if want("html5_tree") {
+        run_html5lib_tree_construction(&cache_dir)
+    } else {
+        None
+    };
+    let wpt_css_res = if want("css") {
+        run_wpt_suite(
+            &wpt_dir,
+            &["css/css-syntax", "css/selectors"],
+            "WPT CSS Syntax/Selectors",
+            150,
+        )
+    } else {
+        None
+    };
+    let wpt_css2_res = if want("css2") {
+        run_wpt_suite(&wpt_dir, &["css/CSS2"], "WPT CSS2", 150)
+    } else {
+        None
+    };
+    let wpt_flex_grid_res = if want("flex") {
+        run_wpt_suite(
+            &wpt_dir,
+            &["css/css-flexbox", "css/css-grid"],
+            "WPT Flexbox/Grid",
+            150,
+        )
+    } else {
+        None
+    };
+    let wpt_dom_ui_res = if want("dom") {
+        run_wpt_suite(
+            &wpt_dir,
+            &["dom/nodes", "uievents"],
+            "WPT DOM/UIEvents",
+            120,
+        )
+    } else {
+        None
+    };
+    let wpt_sec_res = if want("fetch") {
+        run_wpt_suite(
+            &wpt_dir,
+            &["fetch/api/cors", "content-security-policy"],
+            "WPT Fetch/CORS/CSP",
+            80,
+        )
+    } else {
+        None
+    };
+    let t262_res = if want("test262") {
+        run_test262(&cache_dir)
+    } else {
+        None
+    };
 
     if enforce {
         let mut failed = false;

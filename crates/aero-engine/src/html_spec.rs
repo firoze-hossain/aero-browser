@@ -1985,6 +1985,7 @@ fn format_node(arena: &ArenaDom, id: NodeId, depth: usize, out: &mut String) {
     }
 }
 
+#[cfg_attr(feature = "std", allow(dead_code))]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum InsertionMode {
     Initial,
@@ -2005,6 +2006,7 @@ enum InsertionMode {
     AfterAfterBody,
 }
 
+#[cfg_attr(feature = "std", allow(dead_code))]
 fn is_formatting_tag(tag: &str) -> bool {
     matches!(
         tag,
@@ -2112,6 +2114,7 @@ fn is_special_tag(tag: &str) -> bool {
     )
 }
 
+#[cfg_attr(feature = "std", allow(dead_code))]
 fn is_scope_boundary(tag: &str) -> bool {
     matches!(
         tag,
@@ -2120,6 +2123,7 @@ fn is_scope_boundary(tag: &str) -> bool {
 }
 
 /// WHATWG HTML5 Tree Builder producing an [`ArenaDom`] directly.
+#[cfg_attr(feature = "std", allow(dead_code))]
 pub struct HtmlTreeBuilder {
     pub arena: ArenaDom,
     open_elements: Vec<NodeId>,
@@ -2133,18 +2137,31 @@ pub struct HtmlTreeBuilder {
     saw_doctype: bool,
 }
 
+#[cfg_attr(feature = "std", allow(dead_code))]
 impl HtmlTreeBuilder {
     pub fn parse_document(html: &str) -> ArenaDom {
-        let tokens = HtmlTokenizer::tokenize_document(html);
-        let mut tb = Self::new();
-        for tok in tokens {
-            tb.process_token(tok);
+        Self::parse_document_with_scripting(html, true)
+    }
+
+    pub fn parse_document_with_scripting(html: &str, scripting_enabled: bool) -> ArenaDom {
+        #[cfg(feature = "std")]
+        {
+            crate::html5ever_sink::parse_document_html5ever_opts(html, scripting_enabled)
         }
-        tb.finish_document();
-        if !tb.saw_doctype {
-            tb.arena.quirks_mode = QuirksMode::Quirks;
+        #[cfg(not(feature = "std"))]
+        {
+            let _ = scripting_enabled;
+            let tokens = HtmlTokenizer::tokenize_document(html);
+            let mut tb = Self::new();
+            for tok in tokens {
+                tb.process_token(tok);
+            }
+            tb.finish_document();
+            if !tb.saw_doctype {
+                tb.arena.quirks_mode = QuirksMode::Quirks;
+            }
+            tb.arena
         }
-        tb.arena
     }
 
     fn finish_document(&mut self) {
@@ -2175,54 +2192,78 @@ impl HtmlTreeBuilder {
         context_tag: Option<&str>,
         context_ns: Namespace,
     ) -> ArenaDom {
-        let initial_tok_state = match context_tag {
-            Some("title" | "textarea") => TokenizerState::Rcdata,
-            Some("style" | "xmp" | "iframe" | "noembed" | "noframes") => TokenizerState::Rawtext,
-            Some("script") => TokenizerState::ScriptData,
-            Some("plaintext") => TokenizerState::Plaintext,
-            _ => TokenizerState::Data,
-        };
-        let tokens = HtmlTokenizer::tokenize_with_state(html, initial_tok_state, context_tag);
-        let mut tb = Self::new();
-        tb.saw_doctype = true;
-        if let Some(ctx) = context_tag {
-            let root = tb.arena.alloc(
-                NodeType::Element(ElementData::new(ctx.to_owned(), Vec::new())),
+        Self::parse_fragment_with_scripting(html, context_tag, context_ns, true)
+    }
+
+    pub fn parse_fragment_with_scripting(
+        html: &str,
+        context_tag: Option<&str>,
+        context_ns: Namespace,
+        scripting_enabled: bool,
+    ) -> ArenaDom {
+        #[cfg(feature = "std")]
+        {
+            crate::html5ever_sink::parse_fragment_html5ever_opts(
+                html,
+                context_tag,
                 context_ns,
-            );
-            tb.arena.append_child(tb.arena.doc_id, root);
-            tb.open_elements.push(root);
-            tb.mode = match ctx {
-                "tbody" | "thead" | "tfoot" => InsertionMode::InTableBody,
-                "tr" => InsertionMode::InRow,
-                "td" | "th" => InsertionMode::InCell,
-                "table" => InsertionMode::InTable,
-                "select" => InsertionMode::InSelect,
-                _ => InsertionMode::InBody,
-            };
-        } else {
-            tb.mode = InsertionMode::InBody;
+                scripting_enabled,
+            )
         }
-        for tok in tokens {
-            tb.process_token(tok);
-        }
-        if context_tag.is_some() {
-            // Unwrap synthetic context root so children sit directly under doc_id
-            if let Some(root_id) = tb.open_elements.first().copied() {
-                let kids = tb
-                    .arena
-                    .get(root_id)
-                    .map(|n| n.children.clone())
-                    .unwrap_or_default();
-                if let Some(doc) = tb.arena.get_mut(tb.arena.doc_id) {
-                    doc.children.clear();
+        #[cfg(not(feature = "std"))]
+        {
+            let _ = scripting_enabled;
+            let initial_tok_state = match context_tag {
+                Some("title" | "textarea") => TokenizerState::Rcdata,
+                Some("style" | "xmp" | "iframe" | "noembed" | "noframes") => {
+                    TokenizerState::Rawtext
                 }
-                for cid in kids {
-                    tb.arena.append_child(tb.arena.doc_id, cid);
+                Some("script") => TokenizerState::ScriptData,
+                Some("plaintext") => TokenizerState::Plaintext,
+                _ => TokenizerState::Data,
+            };
+            let tokens = HtmlTokenizer::tokenize_with_state(html, initial_tok_state, context_tag);
+            let mut tb = Self::new();
+            tb.saw_doctype = true;
+            if let Some(ctx) = context_tag {
+                let root = tb.arena.alloc(
+                    NodeType::Element(ElementData::new(ctx.to_owned(), Vec::new())),
+                    context_ns,
+                );
+                tb.arena.append_child(tb.arena.doc_id, root);
+                tb.open_elements.push(root);
+                tb.mode = match ctx {
+                    "tbody" | "thead" | "tfoot" => InsertionMode::InTableBody,
+                    "tr" => InsertionMode::InRow,
+                    "td" | "th" => InsertionMode::InCell,
+                    "table" => InsertionMode::InTable,
+                    "select" => InsertionMode::InSelect,
+                    _ => InsertionMode::InBody,
+                };
+            } else {
+                tb.mode = InsertionMode::InBody;
+            }
+            for tok in tokens {
+                tb.process_token(tok);
+            }
+            if context_tag.is_some() {
+                // Unwrap synthetic context root so children sit directly under doc_id
+                if let Some(root_id) = tb.open_elements.first().copied() {
+                    let kids = tb
+                        .arena
+                        .get(root_id)
+                        .map(|n| n.children.clone())
+                        .unwrap_or_default();
+                    if let Some(doc) = tb.arena.get_mut(tb.arena.doc_id) {
+                        doc.children.clear();
+                    }
+                    for cid in kids {
+                        tb.arena.append_child(tb.arena.doc_id, cid);
+                    }
                 }
             }
+            tb.arena
         }
-        tb.arena
     }
 
     fn new() -> Self {

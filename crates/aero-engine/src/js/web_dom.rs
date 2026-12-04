@@ -2090,10 +2090,17 @@ fn bind_node_proto(proto: &JsObject, arena: Rc<RefCell<DomArena>>, ctx: &mut Con
         "baseURI",
         arena.clone(),
         |_, arena, _| {
-            Ok(JsValue::from(js_string!(arena
-                .borrow()
-                .document_url
-                .as_str())))
+            let a = arena.borrow();
+            let base_href = a
+                .collect_by_tag(0, "base")
+                .into_iter()
+                .find_map(|bid| a.get_attr(bid, "href").map(|s| s.to_owned()));
+            if let Some(href) = base_href {
+                if href.contains("://") {
+                    return Ok(JsValue::from(js_string!(href.as_str())));
+                }
+            }
+            Ok(JsValue::from(js_string!(a.document_url.as_str())))
         },
         Some(no_setter),
         ctx,
@@ -4277,6 +4284,11 @@ fn bind_char_data_proto(proto: &JsObject, arena: Rc<RefCell<DomArena>>, ctx: &mu
         "appendData",
         arena.clone(),
         |this, args, arena, ctx| {
+            if args.is_empty() {
+                return Err(JsNativeError::typ()
+                    .with_message("Failed to execute 'appendData': 1 argument required")
+                    .into());
+            }
             let data = args
                 .first()
                 .map(|v| v.to_string(ctx))
@@ -4904,6 +4916,26 @@ fn bind_document_proto(proto: &JsObject, arena: Rc<RefCell<DomArena>>, ctx: &mut
     );
     def_getter_setter(
         proto,
+        "sheet",
+        arena.clone(),
+        |this, arena, ctx| {
+            let id = get_node_id(this).unwrap_or(0);
+            let is_style = arena
+                .borrow()
+                .nodes
+                .get(id)
+                .is_some_and(|n| n.tag_name.eq_ignore_ascii_case("style"));
+            if is_style {
+                Ok(build_css_stylesheet_wrapper(arena.clone(), id, ctx))
+            } else {
+                Ok(JsValue::null())
+            }
+        },
+        Some(no_setter),
+        ctx,
+    );
+    def_getter_setter(
+        proto,
         "children",
         arena.clone(),
         |_, arena, ctx| {
@@ -4999,6 +5031,30 @@ fn bind_document_proto(proto: &JsObject, arena: Rc<RefCell<DomArena>>, ctx: &mut
             let id = arena
                 .borrow_mut()
                 .create_node(LiveNodeKind::Comment, "#comment", None, txt);
+            Ok(wrap_node(arena, id, ctx))
+        },
+        ctx,
+    );
+    def_method(
+        proto,
+        "createProcessingInstruction",
+        arena.clone(),
+        |_, args, arena, ctx| {
+            let target = args
+                .first()
+                .map(|v| v.to_string(ctx))
+                .transpose()?
+                .map(|s| s.to_std_string_escaped())
+                .unwrap_or_default();
+            let data = args
+                .get(1)
+                .map(|v| v.to_string(ctx))
+                .transpose()?
+                .map(|s| s.to_std_string_escaped())
+                .unwrap_or_default();
+            let id = arena
+                .borrow_mut()
+                .create_node(LiveNodeKind::Comment, &target, None, data);
             Ok(wrap_node(arena, id, ctx))
         },
         ctx,

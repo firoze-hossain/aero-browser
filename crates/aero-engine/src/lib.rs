@@ -21,6 +21,8 @@ pub mod engine;
 pub mod extensions;
 pub mod font;
 pub mod html;
+#[cfg(feature = "std")]
+mod html5ever_sink;
 pub mod html_entities;
 pub mod html_spec;
 pub mod i18n;

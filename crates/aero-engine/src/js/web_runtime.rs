@@ -3395,7 +3395,22 @@ fn install_browser_globals(
                         }}
                     }}
                     const m = raw.match(/^([a-zA-Z][a-zA-Z0-9+.-]*:)\/\/([^\/?#]*)([^?#]*)(\?[^#]*)?(#.*)?$/);
-                    if (!m) throw new TypeError('Invalid URL: ' + raw);
+                    if (!m) {{
+                        const opaque = raw.match(/^([a-zA-Z][a-zA-Z0-9+.-]*:)([^?#]*)(\?[^#]*)?(#.*)?$/);
+                        if (!opaque) throw new TypeError('Invalid URL: ' + raw);
+                        this.protocol = opaque[1].toLowerCase();
+                        this.host = '';
+                        this.hostname = '';
+                        this.port = '';
+                        this.pathname = opaque[2] || '';
+                        this.search = opaque[3] || '';
+                        this.hash = opaque[4] || '';
+                        this.origin = 'null';
+                        this._opaque = true;
+                        this.searchParams = new URLSearchParams(this.search);
+                        return;
+                    }}
+                    this._opaque = false;
                     this.protocol = m[1].toLowerCase();
                     this.host = m[2] || '';
                     const colon = this.host.lastIndexOf(':');
@@ -3409,6 +3424,7 @@ fn install_browser_globals(
                 }}
                 get href() {{
                     const q = this.searchParams.toString();
+                    if (this._opaque) return this.protocol + this.pathname + (q ? '?' + q : '') + this.hash;
                     return this.origin + this.pathname + (q ? '?' + q : '') + this.hash;
                 }}
                 set href(v) {{
@@ -5373,10 +5389,56 @@ fn install_browser_globals(
                 }}
             }};
 
+            const __DOM_EX_CODES = {{
+                IndexSizeError: 1, HierarchyRequestError: 3, WrongDocumentError: 4,
+                InvalidCharacterError: 5, NoModificationAllowedError: 7, NotFoundError: 8,
+                NotSupportedError: 9, InUseAttributeError: 10, InvalidStateError: 11,
+                SyntaxError: 12, InvalidModificationError: 13, NamespaceError: 14,
+                InvalidAccessError: 15, TypeMismatchError: 17, SecurityError: 18,
+                NetworkError: 19, AbortError: 20, URLMismatchError: 21,
+                QuotaExceededError: 22, TimeoutError: 23, InvalidNodeTypeError: 24,
+                DataCloneError: 25
+            }};
             class DOMException extends Error {{
-                constructor(msg = '', name = 'Error') {{ super(msg); this.name = name; }}
+                constructor(msg = '', name = 'Error') {{
+                    super(msg);
+                    this.name = name;
+                    this.code = __DOM_EX_CODES[name] || 0;
+                }}
             }}
+            DOMException.INDEX_SIZE_ERR = 1;
+            DOMException.HIERARCHY_REQUEST_ERR = 3;
+            DOMException.WRONG_DOCUMENT_ERR = 4;
+            DOMException.INVALID_CHARACTER_ERR = 5;
+            DOMException.NO_MODIFICATION_ALLOWED_ERR = 7;
+            DOMException.NOT_FOUND_ERR = 8;
+            DOMException.NOT_SUPPORTED_ERR = 9;
+            DOMException.INUSE_ATTRIBUTE_ERR = 10;
+            DOMException.INVALID_STATE_ERR = 11;
+            DOMException.SYNTAX_ERR = 12;
+            DOMException.INVALID_MODIFICATION_ERR = 13;
+            DOMException.NAMESPACE_ERR = 14;
+            DOMException.INVALID_ACCESS_ERR = 15;
+            DOMException.TYPE_MISMATCH_ERR = 17;
+            DOMException.SECURITY_ERR = 18;
+            DOMException.NETWORK_ERR = 19;
+            DOMException.ABORT_ERR = 20;
+            DOMException.URL_MISMATCH_ERR = 21;
+            DOMException.QUOTA_EXCEEDED_ERR = 22;
+            DOMException.TIMEOUT_ERR = 23;
+            DOMException.INVALID_NODE_TYPE_ERR = 24;
+            DOMException.DATA_CLONE_ERR = 25;
             g.DOMException = DOMException;
+
+            // HTML Named Access on Window (`window[id]` for elements with `id`)
+            try {{
+                if (g.document && typeof g.document.querySelectorAll === 'function') {{
+                    for (const el of g.document.querySelectorAll('[id]')) {{
+                        const eid = el.getAttribute('id');
+                        if (eid && !(eid in g)) g[eid] = el;
+                    }}
+                }}
+            }} catch (_) {{}}
 
             class ReadableStream {{
                 constructor(src = {{}}) {{ this._src = src; this.locked = false; }}

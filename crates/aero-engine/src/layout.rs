@@ -1329,13 +1329,29 @@ impl<'a> LayoutBox<'a> {
             matches!(s.value("white-space"), Some(Value::Keyword(k)) if k.eq_ignore_ascii_case("nowrap"))
         });
         let is_inline_block = style.is_some_and(|s| s.display() == Display::InlineBlock);
+        let is_rtl = style.is_some_and(|s| {
+            matches!(s.lookup("direction", "ltr"), Value::Keyword(ref k) if k.eq_ignore_ascii_case("rtl"))
+        });
         let text_align = if is_inline_block {
-            style
+            let raw_align = style
                 .and_then(|s| match s.value("text-align") {
                     Some(Value::Keyword(k)) => Some(k.to_ascii_lowercase()),
                     _ => None,
                 })
-                .unwrap_or_else(|| "left".to_owned())
+                .unwrap_or_else(|| {
+                    if is_rtl {
+                        "right".to_owned()
+                    } else {
+                        "left".to_owned()
+                    }
+                });
+            match raw_align.as_str() {
+                "start" => if is_rtl { "right" } else { "left" }.to_owned(),
+                "end" => if is_rtl { "left" } else { "right" }.to_owned(),
+                _ => raw_align,
+            }
+        } else if is_rtl {
+            "right".to_owned()
         } else {
             "left".to_owned()
         };
@@ -1718,13 +1734,27 @@ impl<'a> LayoutBox<'a> {
         let mut prev_block_margin_bottom: Option<f32> = None;
         let mut float_left_bottom: f32 = cur_y;
         let mut float_right_bottom: f32 = cur_y;
-        let text_align = self
+        let is_rtl = self.get_styled_node().is_some_and(|s| {
+            matches!(s.lookup("direction", "ltr"), Value::Keyword(ref k) if k.eq_ignore_ascii_case("rtl"))
+        });
+        let raw_align = self
             .get_styled_node()
             .and_then(|s| match s.value("text-align") {
                 Some(Value::Keyword(k)) => Some(k.to_ascii_lowercase()),
                 _ => None,
             })
-            .unwrap_or_else(|| "left".to_owned());
+            .unwrap_or_else(|| {
+                if is_rtl {
+                    "right".to_owned()
+                } else {
+                    "left".to_owned()
+                }
+            });
+        let text_align = match raw_align.as_str() {
+            "start" => if is_rtl { "right" } else { "left" }.to_owned(),
+            "end" => if is_rtl { "left" } else { "right" }.to_owned(),
+            _ => raw_align,
+        };
 
         for idx in 0..self.children.len() {
             if cur_y >= float_left_bottom {
