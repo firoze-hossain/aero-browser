@@ -18,6 +18,12 @@ pub trait DomTreeView {
     fn view_parent_id(&self, id: usize) -> Option<usize>;
     fn view_children_count(&self, id: usize) -> usize;
     fn view_child_at(&self, id: usize, idx: usize) -> Option<usize>;
+    fn view_is_focused(&self, _id: usize) -> bool {
+        false
+    }
+    fn view_is_focus_within(&self, _id: usize) -> bool {
+        false
+    }
 }
 
 /// Type of DOM node in the document tree.

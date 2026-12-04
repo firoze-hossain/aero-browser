@@ -668,9 +668,9 @@ impl SimpleSelector {
                     dom.view_attr(node_id, "placeholder").is_some()
                         && dom.view_attr(node_id, "value").is_none_or(|v| v.is_empty())
                 }
+                PseudoClass::Focus => dom.view_is_focused(node_id),
+                PseudoClass::FocusWithin => dom.view_is_focus_within(node_id),
                 PseudoClass::Hover
-                | PseudoClass::Focus
-                | PseudoClass::FocusWithin
                 | PseudoClass::Active
                 | PseudoClass::Visited
                 | PseudoClass::Unsupported => false,
@@ -1707,6 +1707,32 @@ impl CssParser {
             self.consume_whitespace();
             if self.peek() == Some('}') || self.peek().is_none() {
                 break;
+            }
+            if self.peek() == Some('@') {
+                // Skip nested at-rule (either `;`-terminated or `{ ... }`-block) inside declaration list
+                self.next();
+                let mut brace_depth = 0usize;
+                while let Some(ch) = self.peek() {
+                    if ch == '{' {
+                        brace_depth += 1;
+                        self.next();
+                    } else if ch == '}' {
+                        if brace_depth == 0 {
+                            break;
+                        }
+                        brace_depth -= 1;
+                        self.next();
+                        if brace_depth == 0 {
+                            break;
+                        }
+                    } else if ch == ';' && brace_depth == 0 {
+                        self.next();
+                        break;
+                    } else {
+                        self.next();
+                    }
+                }
+                continue;
             }
 
             let name = self.parse_identifier();

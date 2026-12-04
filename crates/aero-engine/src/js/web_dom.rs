@@ -141,6 +141,49 @@ impl DomTreeView for DomArena {
             .get(id)
             .and_then(|n| n.children.get(idx).copied())
     }
+
+    fn view_is_focused(&self, id: usize) -> bool {
+        if self.active_element != Some(id) {
+            return false;
+        }
+        let mut cur = Some(id);
+        while let Some(nid) = cur {
+            if let Some(st) = self.nodes.get(nid).and_then(|n| {
+                n.attributes
+                    .iter()
+                    .find(|(k, _)| k.eq_ignore_ascii_case("style"))
+                    .map(|(_, v)| v.as_str())
+            }) {
+                if st
+                    .replace(' ', "")
+                    .to_ascii_lowercase()
+                    .contains("display:none")
+                {
+                    return false;
+                }
+            }
+            cur = self.nodes.get(nid).and_then(|n| n.parent);
+        }
+        true
+    }
+
+    fn view_is_focus_within(&self, id: usize) -> bool {
+        let Some(mut cur) = self.active_element else {
+            return false;
+        };
+        if !self.view_is_focused(cur) {
+            return false;
+        }
+        loop {
+            if cur == id {
+                return true;
+            }
+            match self.nodes.get(cur).and_then(|n| n.parent) {
+                Some(p) => cur = p,
+                None => return false,
+            }
+        }
+    }
 }
 
 impl DomArena {
