@@ -276,10 +276,12 @@ impl HardwareVideoDecoder {
         #[cfg(target_os = "windows")]
         unsafe {
             extern "system" {
-                fn LoadLibraryA(lp_lib_file_name: *const u8) -> *mut core::ffi::c_void;
+                fn LoadLibraryA(
+                    lp_lib_file_name: *const core::ffi::c_char,
+                ) -> *mut core::ffi::c_void;
                 fn FreeLibrary(h_lib_module: *mut core::ffi::c_void) -> i32;
             }
-            let lib = LoadLibraryA(b"mfplat.dll\0".as_ptr());
+            let lib = LoadLibraryA(c"mfplat.dll".as_ptr());
             if !lib.is_null() {
                 FreeLibrary(lib);
                 return Self {
