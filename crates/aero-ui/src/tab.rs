@@ -35,6 +35,97 @@ impl std::fmt::Debug for SharedJsSession {
 }
 
 #[cfg(feature = "std")]
+pub enum JsWorkerCmd {
+    Eval(String),
+    Shutdown,
+}
+
+#[cfg(feature = "std")]
+pub struct JsWorkerSnapshot {
+    pub dom: aero_engine::dom::ArenaDom,
+    pub title: Option<String>,
+}
+
+#[cfg(feature = "std")]
+#[derive(Clone)]
+pub struct JsWorkerHandle {
+    pub cmd_tx: std::sync::mpsc::Sender<JsWorkerCmd>,
+    pub snap_rx: std::sync::Arc<std::sync::Mutex<std::sync::mpsc::Receiver<JsWorkerSnapshot>>>,
+}
+
+#[cfg(feature = "std")]
+impl std::fmt::Debug for JsWorkerHandle {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("JsWorkerHandle").finish()
+    }
+}
+
+#[cfg(feature = "std")]
+impl JsWorkerHandle {
+    #[allow(clippy::too_many_arguments)]
+    pub fn spawn(
+        effective_url: String,
+        html_source: String,
+        vp_w: usize,
+        vp_h: usize,
+        dpr: f64,
+        http_fn: aero_engine::js::SharedHttpFn,
+        cookie_jar: Option<aero_engine::js::SharedCookieJar>,
+        scriptlet_js: String,
+    ) -> Self {
+        let (cmd_tx, cmd_rx) = std::sync::mpsc::channel::<JsWorkerCmd>();
+        let (snap_tx, snap_rx) = std::sync::mpsc::channel::<JsWorkerSnapshot>();
+        let _ = std::thread::Builder::new()
+            .name("aero-js-tab".to_owned())
+            .spawn(move || {
+                let mut sess = aero_engine::js::JsTabSession::new_deferred(
+                    &effective_url,
+                    &html_source,
+                    vp_w,
+                    vp_h,
+                    dpr,
+                    http_fn,
+                    cookie_jar,
+                );
+                if !scriptlet_js.is_empty() {
+                    let _ = sess.eval(&scriptlet_js);
+                }
+                let mut last_mut = usize::MAX;
+                loop {
+                    while let Ok(cmd) = cmd_rx.try_recv() {
+                        match cmd {
+                            JsWorkerCmd::Eval(js) => {
+                                let _ = sess.eval(&js);
+                            }
+                            JsWorkerCmd::Shutdown => return,
+                        }
+                    }
+                    let ran = sess.step_scripts(32);
+                    sess.tick(16);
+                    let cur_mut = sess.dom_mutations();
+                    if cur_mut != last_mut {
+                        last_mut = cur_mut;
+                        let dom = sess.export_dom_tree();
+                        let title = dom.title().filter(|t| !t.is_empty());
+                        if snap_tx.send(JsWorkerSnapshot { dom, title }).is_err() {
+                            return;
+                        }
+                    }
+                    if !ran && !sess.has_pending_work() {
+                        std::thread::sleep(std::time::Duration::from_millis(16));
+                    } else {
+                        std::thread::sleep(std::time::Duration::from_millis(1));
+                    }
+                }
+            });
+        Self {
+            cmd_tx,
+            snap_rx: std::sync::Arc::new(std::sync::Mutex::new(snap_rx)),
+        }
+    }
+}
+
+#[cfg(feature = "std")]
 #[derive(Debug)]
 pub enum NavProgressEvent {
     HtmlReady {
@@ -94,6 +185,8 @@ pub struct Tab {
     pub is_tor: bool,
     #[cfg(feature = "std")]
     pub js_session: Option<SharedJsSession>,
+    #[cfg(feature = "std")]
+    pub js_worker: Option<JsWorkerHandle>,
     pub live_dom: Option<aero_engine::dom::ArenaDom>,
     pub dom_version: u64,
     #[cfg(feature = "std")]
@@ -131,6 +224,8 @@ impl Tab {
             is_tor: false,
             #[cfg(feature = "std")]
             js_session,
+            #[cfg(feature = "std")]
+            js_worker: None,
             live_dom,
             dom_version: 0,
             #[cfg(feature = "std")]
@@ -149,6 +244,12 @@ impl Tab {
         #[cfg(feature = "std")]
         {
             self.js_session = None;
+            if let Some(w) = self.js_worker.take() {
+                let _ = w.cmd_tx.send(JsWorkerCmd::Shutdown);
+            }
+            if let Some(w) = self.js_worker.take() {
+                let _ = w.cmd_tx.send(JsWorkerCmd::Shutdown);
+            }
         }
         self.discarded = true;
     }
@@ -1989,6 +2090,9 @@ impl Tab {
         self.reader_mode = false;
         self.live_dom = None;
         self.js_session = None;
+        if let Some(w) = self.js_worker.take() {
+            let _ = w.cmd_tx.send(JsWorkerCmd::Shutdown);
+        }
         self.is_loading = true;
         self.dom_version = self.dom_version.wrapping_add(1);
         if self.history_index + 1 < self.history.len() {
@@ -2148,30 +2252,28 @@ impl Tab {
                             cookie_jar.clone(),
                             cookies_path.clone(),
                         );
-                        let mut sess = aero_engine::js::JsTabSession::new_deferred(
-                            &effective_url,
-                            &self.html_source,
+                        self.js_session = None;
+                        if let Some(w) = self.js_worker.take() {
+                            let _ = w.cmd_tx.send(JsWorkerCmd::Shutdown);
+                        }
+                        self.live_dom =
+                            Some(aero_engine::html::HtmlParser::parse(&self.html_source));
+                        self.js_worker = Some(JsWorkerHandle::spawn(
+                            effective_url.clone(),
+                            self.html_source.clone(),
                             vp_w,
                             vp_h,
                             dpr,
                             http_fn,
                             cookie_jar.clone(),
-                        );
-                        if !scriptlet_js.is_empty() {
-                            let _ = sess.eval(&scriptlet_js);
-                        }
-                        sess.step_scripts(16);
-                        sess.tick(16);
-                        if let Some(t) = sess.export_dom_tree().title() {
-                            if !t.is_empty() {
-                                self.title = t;
-                            }
-                        }
-                        self.live_dom = Some(sess.export_dom_tree());
-                        self.js_session = Some(SharedJsSession::new(sess));
+                            scriptlet_js,
+                        ));
                     } else {
                         self.live_dom = None;
                         self.js_session = None;
+                        if let Some(w) = self.js_worker.take() {
+                            let _ = w.cmd_tx.send(JsWorkerCmd::Shutdown);
+                        }
                     }
                     let js_ms = t_js.elapsed().as_secs_f64() * 1000.0;
                     if trace_enabled {
@@ -2203,6 +2305,9 @@ impl Tab {
                     self.html_source = InternalPages::error_page(&url, &err_msg);
                     self.live_dom = None;
                     self.js_session = None;
+                    if let Some(w) = self.js_worker.take() {
+                        let _ = w.cmd_tx.send(JsWorkerCmd::Shutdown);
+                    }
                     self.dom_version = self.dom_version.wrapping_add(1);
                     self.is_loading = false;
                     done_loading = true;

@@ -1292,7 +1292,25 @@ impl AeroBrowser {
                 changed = true;
             }
 
-            if let Some(js_sess) = self.tab_mgr.active_tab().js_session.clone() {
+            if let Some(worker) = self.tab_mgr.active_tab().js_worker.clone() {
+                let mut latest_snap = None;
+                if let Ok(rx) = worker.snap_rx.try_lock() {
+                    while let Ok(snap) = rx.try_recv() {
+                        latest_snap = Some(snap);
+                    }
+                }
+                if let Some(snap) = latest_snap {
+                    let tab = self.tab_mgr.active_tab_mut();
+                    tab.live_dom = Some(snap.dom);
+                    if let Some(t) = snap.title {
+                        tab.title = t;
+                    }
+                    tab.dom_version = tab.dom_version.wrapping_add(1);
+                    self.cached_dom = None;
+                    self.cached_vp_pixels = None;
+                    changed = true;
+                }
+            } else if let Some(js_sess) = self.tab_mgr.active_tab().js_session.clone() {
                 let updated_dom = if let Ok(mut s) = js_sess.0.try_borrow_mut() {
                     let prev_mut = s.dom_mutations();
                     let _ = s.step_scripts(16);
@@ -3840,7 +3858,13 @@ impl AeroBrowser {
                         }
                         Some(HitAction::SubmitButton { .. }) => {
                             #[cfg(feature = "std")]
-                            if let Some(js_sess) = self.tab_mgr.active_tab().js_session.clone() {
+                            if let Some(worker) = self.tab_mgr.active_tab().js_worker.clone() {
+                                let _ = worker.cmd_tx.send(crate::tab::JsWorkerCmd::Eval(
+                                    "document.activeElement && document.activeElement.click && document.activeElement.click()".to_owned(),
+                                ));
+                            } else if let Some(js_sess) =
+                                self.tab_mgr.active_tab().js_session.clone()
+                            {
                                 let updated_dom = if let Ok(mut s) = js_sess.0.try_borrow_mut() {
                                     let prev_mut = s.dom_mutations();
                                     let _ = s.eval("document.activeElement && document.activeElement.click && document.activeElement.click()");
@@ -3887,6 +3911,12 @@ impl AeroBrowser {
 
     #[cfg(feature = "std")]
     fn sync_active_js_session_dom(&mut self, script: &str) -> bool {
+        if let Some(worker) = self.tab_mgr.active_tab().js_worker.clone() {
+            return worker
+                .cmd_tx
+                .send(crate::tab::JsWorkerCmd::Eval(script.to_owned()))
+                .is_ok();
+        }
         let Some(js_sess) = self.tab_mgr.active_tab().js_session.clone() else {
             return false;
         };
