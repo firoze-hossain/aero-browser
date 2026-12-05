@@ -2438,9 +2438,15 @@ impl Tab {
                     .map(|g| g.1.clone())
                     .unwrap_or_default();
                 let boot = sess.boot_checklist(&res_snapshot);
-                (sess.issues(), boot, Some(sess.export_dom_tree()))
+                let script_timings = sess.script_timings();
+                (
+                    sess.issues(),
+                    boot,
+                    script_timings,
+                    Some(sess.export_dom_tree()),
+                )
             });
-        let (mut issues, boot_checklist, dom_opt) = match js_handle {
+        let (mut issues, boot_checklist, script_timings, dom_opt) = match js_handle {
             Ok(h) => h.join().unwrap_or_else(|_| {
                 (
                     vec![aero_engine::diagnostics::BrowserIssue::new(
@@ -2450,6 +2456,7 @@ impl Tab {
                         0,
                         "JS trace worker panicked",
                     )],
+                    Vec::new(),
                     Vec::new(),
                     None,
                 )
@@ -2463,6 +2470,7 @@ impl Tab {
                     format!("Failed to spawn JS trace worker: {e}"),
                 )],
                 Vec::new(),
+                Vec::new(),
                 None,
             ),
         };
@@ -2471,6 +2479,7 @@ impl Tab {
         trace.load_ms = t_total.elapsed().as_secs_f64() * 1000.0;
         trace.total_ready_ms = trace.load_ms;
         trace.boot_checklist = boot_checklist;
+        trace.script_timings = script_timings;
         if let Ok(g) = telemetry.lock() {
             issues.extend(g.0.iter().cloned());
             trace.resources = g.1.clone();

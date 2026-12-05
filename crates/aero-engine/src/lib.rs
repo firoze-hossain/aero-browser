@@ -332,9 +332,39 @@ pub fn dump_dom_layout(dom_root: &ArenaDom, viewport_w: usize, viewport_h: usize
             "(anon)".to_owned()
         };
         let c = lb.dimensions.content;
+        let style_info = if let Some(sn) = lb.get_styled_node() {
+            let disp = format!("{:?}", sn.display());
+            let pos = format!("{:?}", sn.position());
+            let vis = sn
+                .value("visibility")
+                .map(|v| format!("{:?}", v))
+                .unwrap_or_default();
+            let op = sn.value("opacity").map(|v| v.to_px()).unwrap_or(1.0);
+            let mut hidden_reasons: Vec<&str> = Vec::new();
+            if matches!(sn.display(), style::Display::None) {
+                hidden_reasons.push("display:none");
+            }
+            if op <= 0.01 {
+                hidden_reasons.push("opacity:0");
+            }
+            if vis.to_ascii_lowercase().contains("hidden") {
+                hidden_reasons.push("visibility:hidden");
+            }
+            if c.height <= 0.0 && c.width > 0.0 {
+                hidden_reasons.push("height:0");
+            }
+            let why = if hidden_reasons.is_empty() {
+                String::new()
+            } else {
+                format!(" hidden=[{}]", hidden_reasons.join(","))
+            };
+            format!(" disp={} pos={} op={:.2}{}", disp, pos, op, why)
+        } else {
+            String::new()
+        };
         out.push_str(&format!(
-            "{} {} [x={:.1} y={:.1} w={:.1} h={:.1}]\n",
-            kind, label, c.x, c.y, c.width, c.height
+            "{} {} [x={:.1} y={:.1} w={:.1} h={:.1}]{}\n",
+            kind, label, c.x, c.y, c.width, c.height, style_info
         ));
         for ch in &lb.children {
             fmt_box(ch, depth + 1, out);

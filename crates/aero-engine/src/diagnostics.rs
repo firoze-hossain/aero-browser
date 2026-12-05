@@ -113,6 +113,17 @@ pub struct ResourceTimingEntry {
     pub error: Option<String>,
 }
 
+/// Timing record for an individual script/module execution (`--trace-url`).
+#[derive(Debug, Clone, PartialEq)]
+pub struct ScriptTimingEntry {
+    pub url: String,
+    pub kind: String,
+    pub bytes: usize,
+    pub exec_ms: f64,
+    pub ok: bool,
+    pub error: Option<String>,
+}
+
 /// Structured page-load milestone & subresource trace (`--trace-url` / DevTools).
 #[derive(Debug, Clone, Default)]
 pub struct NavigationTrace {
@@ -125,6 +136,7 @@ pub struct NavigationTrace {
     pub load_ms: f64,
     pub total_ready_ms: f64,
     pub resources: Vec<ResourceTimingEntry>,
+    pub script_timings: Vec<ScriptTimingEntry>,
     pub boot_checklist: Vec<(String, bool, String)>,
     pub issues: Vec<BrowserIssue>,
 }
@@ -200,8 +212,28 @@ impl NavigationTrace {
             ));
         }
         issues_json.push(']');
+        let mut scripts_json = String::from("[");
+        for (idx, st) in self.script_timings.iter().enumerate() {
+            if idx > 0 {
+                scripts_json.push(',');
+            }
+            let err_val = match &st.error {
+                Some(e) => escape_json_str(e),
+                None => "null".to_owned(),
+            };
+            scripts_json.push_str(&format!(
+                "{{\"url\":{},\"kind\":{},\"bytes\":{},\"exec_ms\":{:.2},\"ok\":{},\"error\":{}}}",
+                escape_json_str(&st.url),
+                escape_json_str(&st.kind),
+                st.bytes,
+                st.exec_ms,
+                st.ok,
+                err_val
+            ));
+        }
+        scripts_json.push(']');
         format!(
-            "{{\"url\":{},\"html_fetch_ms\":{:.2},\"html_first_paint_ms\":{:.2},\"css_fetch_ms\":{:.2},\"js_init_ms\":{:.2},\"dom_interactive_ms\":{:.2},\"load_ms\":{:.2},\"total_ready_ms\":{:.2},\"resources\":{},\"boot_checklist\":{},\"issues\":{}}}",
+            "{{\"url\":{},\"html_fetch_ms\":{:.2},\"html_first_paint_ms\":{:.2},\"css_fetch_ms\":{:.2},\"js_init_ms\":{:.2},\"dom_interactive_ms\":{:.2},\"load_ms\":{:.2},\"total_ready_ms\":{:.2},\"resources\":{},\"script_timings\":{},\"boot_checklist\":{},\"issues\":{}}}",
             escape_json_str(&self.url),
             self.html_fetch_ms,
             self.html_first_paint_ms,
@@ -211,6 +243,7 @@ impl NavigationTrace {
             self.load_ms,
             self.total_ready_ms,
             res_json,
+            scripts_json,
             boot_json,
             issues_json
         )

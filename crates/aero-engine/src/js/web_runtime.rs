@@ -526,6 +526,7 @@ struct EventLoopState {
     inflight_net: BTreeMap<u32, NetCallbackTarget>,
     console_logs: Vec<String>,
     issues: Vec<BrowserIssue>,
+    script_timings: Vec<crate::diagnostics::ScriptTimingEntry>,
 }
 
 impl EventLoopState {
@@ -541,6 +542,7 @@ impl EventLoopState {
             inflight_net: BTreeMap::new(),
             console_logs: Vec::new(),
             issues: Vec::new(),
+            script_timings: Vec::new(),
         }
     }
 }
@@ -825,10 +827,8 @@ impl JsTabSession {
         let _ = self.context.eval(Source::from_bytes(
             br#"
             try {
-                if (typeof window.__aeroLoadIframe === 'function') {
-                    var __iframes = document.querySelectorAll('iframe');
-                    for (var __i = 0; __i < __iframes.length; __i++) {
-                        var __ifr = __iframes[__i];
+                if typeof window.__aeroLoadIframe === 'function' {
+                    var __loadOneIframe = function(__ifr) {
                         var __src = __ifr.getAttribute('src') || '';
                         var __csp = __ifr.getAttribute('csp') || '';
                         var __msgs = JSON.parse(window.__aeroLoadIframe(__src, __csp) || '[]');
@@ -846,6 +846,25 @@ impl JsTabSession {
                             try { (new Function('event', __iol)).call(__ifr, new Event('load')); } catch(e) {}
                         }
                         try { __ifr.dispatchEvent(new Event('load')); } catch(e) {}
+                    };
+                    var __iframes = document.querySelectorAll('iframe');
+                    for (var __i = 0; __i < __iframes.length; __i++) {
+                        var __ifr = __iframes[__i];
+                        var __isrc = __ifr.getAttribute('src') || '';
+                        var __st = __ifr.getAttribute('style') || '';
+                        var __hidden = (__ifr.style && (__ifr.style.display === 'none' || __ifr.style.visibility === 'hidden' || __ifr.style.width === '0px' || __ifr.style.height === '0px'))
+                            || /display\s*:\s*none|visibility\s*:\s*hidden/i.test(__st)
+                            || __ifr.getAttribute('width') === '0'
+                            || __ifr.getAttribute('height') === '0';
+                        var __crossOrigin = false;
+                        if (__isrc && __isrc !== 'about:blank') {
+                            try { __crossOrigin = (new URL(__isrc, window.location.href)).origin !== window.location.origin; } catch(e) {}
+                        }
+                        if (__hidden && __crossOrigin && typeof window.setTimeout === 'function') {
+                            (function(el) { window.setTimeout(function() { __loadOneIframe(el); }, 1500); })(__ifr);
+                        } else {
+                            __loadOneIframe(__ifr);
+                        }
                     }
                 }
                 if (typeof window.onload !== 'function' && document.body) {
@@ -1081,6 +1100,11 @@ impl JsTabSession {
             vh = viewport_h,
         );
         let _ = self.context.eval(Source::from_bytes(js.as_bytes()));
+    }
+
+    /// Returns recorded per-script execution timings.
+    pub fn script_timings(&self) -> Vec<crate::diagnostics::ScriptTimingEntry> {
+        self.loop_state.borrow().script_timings.clone()
     }
 
     /// Returns the number of DOM mutations recorded in this session so callers know when to re-render.
@@ -1565,6 +1589,17 @@ fn execute_script_node(
         return;
     }
 
+    let t_exec_start = Instant::now();
+    let mut script_ok = true;
+    let mut script_err: Option<String> = None;
+    let kind_label = if is_module {
+        "module"
+    } else if src_opt.is_some() {
+        "classic"
+    } else {
+        "inline"
+    };
+
     if is_module {
         arena.borrow_mut().current_script = None;
         let path = PathBuf::from(&script_url);
@@ -1580,6 +1615,8 @@ fn execute_script_node(
                 if let boa_engine::builtins::promise::PromiseState::Rejected(err) = promise.state()
                 {
                     let msg = format_js_val_with_stack(&err, context);
+                    script_ok = false;
+                    script_err = Some(msg.clone());
                     loop_state
                         .borrow_mut()
                         .console_logs
@@ -1598,6 +1635,8 @@ fn execute_script_node(
             }
             Err(e) => {
                 let emsg = e.to_string();
+                script_ok = false;
+                script_err = Some(emsg.clone());
                 loop_state
                     .borrow_mut()
                     .console_logs
@@ -1624,6 +1663,8 @@ fn execute_script_node(
             } else {
                 emsg.clone()
             };
+            script_ok = false;
+            script_err = Some(full_msg.clone());
             loop_state
                 .borrow_mut()
                 .console_logs
@@ -1642,6 +1683,17 @@ fn execute_script_node(
         arena.borrow_mut().current_script = None;
         let _ = context.run_jobs();
     }
+    loop_state
+        .borrow_mut()
+        .script_timings
+        .push(crate::diagnostics::ScriptTimingEntry {
+            url: script_url.clone(),
+            kind: kind_label.to_owned(),
+            bytes: code.len(),
+            exec_ms: t_exec_start.elapsed().as_secs_f64() * 1000.0,
+            ok: script_ok,
+            error: script_err,
+        });
 
     if src_opt.is_some() {
         // Dispatch load event on dynamically loaded script node
@@ -2097,15 +2149,29 @@ fn install_browser_globals(
     let console_obj = JsObject::with_object_proto(context.intrinsics());
     for method in ["log", "warn", "error", "info", "debug"] {
         let mname = method.to_owned();
+        let is_err = method == "error";
         let fn_obj = FunctionObjectBuilder::new(
             context.realm(),
             NativeFunction::from_copy_closure_with_captures(
-                |_, args, cap, ctx| {
+                move |_, args, cap, ctx| {
                     let msg: Vec<String> = args
                         .iter()
                         .map(|a| format_js_val_with_stack(a, ctx))
                         .collect();
-                    cap.state.borrow_mut().console_logs.push(msg.join(" "));
+                    let joined = msg.join(" ");
+                    cap.state.borrow_mut().console_logs.push(joined.clone());
+                    if is_err && !joined.is_empty() {
+                        push_issue(
+                            &cap.state,
+                            BrowserIssue::new(
+                                IssueSeverity::Error,
+                                classify_js_issue_category(&joined),
+                                "",
+                                0,
+                                format!("console.error: {}", joined),
+                            ),
+                        );
+                    }
                     Ok(JsValue::undefined())
                 },
                 LoopCap {
@@ -2118,6 +2184,39 @@ fn install_browser_globals(
         let _ = console_obj.set(js_string!(method), fn_obj, false, context);
     }
     let _ = global.set(js_string!("console"), console_obj, false, context);
+
+    // window.reportError(err) — HTML Living Standard API (used by React 18/19 ErrorBoundaries)
+    let report_err_fn = FunctionObjectBuilder::new(
+        context.realm(),
+        NativeFunction::from_copy_closure_with_captures(
+            |_, args, cap, ctx| {
+                if let Some(err_val) = args.first() {
+                    let msg = format_js_val_with_stack(err_val, ctx);
+                    cap.state
+                        .borrow_mut()
+                        .console_logs
+                        .push(format!("reportError: {}", msg));
+                    push_issue(
+                        &cap.state,
+                        BrowserIssue::new(
+                            IssueSeverity::Error,
+                            classify_js_issue_category(&msg),
+                            "",
+                            0,
+                            format!("reportError: {}", msg),
+                        ),
+                    );
+                }
+                Ok(JsValue::undefined())
+            },
+            LoopCap {
+                state: loop_state.clone(),
+            },
+        ),
+    )
+    .name(js_string!("reportError"))
+    .build();
+    let _ = global.set(js_string!("reportError"), report_err_fn, false, context);
 
     // Timers: setTimeout, clearTimeout, setInterval, clearInterval, requestAnimationFrame, cancelAnimationFrame, queueMicrotask
     let set_timeout_fn = FunctionObjectBuilder::new(
@@ -4472,6 +4571,10 @@ fn install_browser_globals(
                 reload() {{}},
                 toString() {{ return __locUrl.href; }}
             }};
+            if (g.document) {{
+                try {{ Object.defineProperty(g.document, 'location', {{ get() {{ return g.location; }}, set(v) {{ g.location.href = v; }}, configurable: true }}); }} catch {{ g.document.location = g.location; }}
+                try {{ Object.defineProperty(g.document, 'defaultView', {{ get() {{ return g; }}, configurable: true }}); }} catch {{ g.document.defaultView = g; }}
+            }}
             g.history = {{
                 length: 1,
                 state: null,
@@ -4725,9 +4828,9 @@ fn install_browser_globals(
             class Request {{
                 constructor(input, init = {{}}) {{
                     this.url = typeof input === 'string' ? input : input.url;
-                    this.method = (init.method || (typeof input === 'object' ? input.method : null) || 'GET').toUpperCase();
-                    this.headers = new Headers(init.headers || (typeof input === 'object' ? input.headers : null));
-                    this.body = init.body ?? null;
+                    this.method = (init.method || (typeof input === 'object' && input ? input.method : null) || 'GET').toUpperCase();
+                    this.headers = new Headers(init.headers || (typeof input === 'object' && input ? input.headers : null));
+                    this.body = init.body !== undefined ? init.body : ((typeof input === 'object' && input && 'body' in input) ? input.body : null);
                 }}
             }}
             g.Headers = Headers; g.Response = Response; g.Request = Request;
@@ -4781,10 +4884,25 @@ fn install_browser_globals(
                     for (const c of chunks) {{ out.set(c, off); off += c.length; }}
                     return out;
                 }}
+                if (typeof ReadableStream !== 'undefined' && (body instanceof ReadableStream || Array.isArray(body._queue))) {{
+                    const chunks = [];
+                    const enc = new TextEncoder();
+                    const q = Array.isArray(body._queue) ? body._queue.splice(0, body._queue.length) : [];
+                    for (const c of q) {{
+                        if (c instanceof ArrayBuffer) chunks.push(new Uint8Array(c));
+                        else if (ArrayBuffer.isView(c)) chunks.push(new Uint8Array(c.buffer, c.byteOffset, c.byteLength));
+                        else chunks.push(enc.encode(String(c)));
+                    }}
+                    const total = chunks.reduce((s, c) => s + c.length, 0);
+                    const out = new Uint8Array(total);
+                    let off = 0;
+                    for (const c of chunks) {{ out.set(c, off); off += c.length; }}
+                    return out;
+                }}
                 return String(body);
             }};
             g.fetch = function(input, init = {{}}) {{
-                const req = input instanceof Request ? input : new Request(input, init);
+                const req = (input instanceof Request && (!init || Object.keys(init).length === 0)) ? input : new Request(input, init);
                 const serializedBody = g.__aeroSerializeBody(req.body, req.headers);
                 const hdrs = Array.from(req.headers.entries()).map(([k, v]) => k + ': ' + v);
                 if (init && init.referrerPolicy && typeof g.__aeroComputeReferrer === 'function') {{
@@ -5126,8 +5244,37 @@ fn install_browser_globals(
                 querySelector(s) {{ return this._container.querySelector(s); }}
                 querySelectorAll(s) {{ return this._container.querySelectorAll(s); }}
                 getElementById(id) {{ return this._container.querySelector('#' + String(id)); }}
+                addEventListener(t, f, o) {{ return this._container.addEventListener(t, f, o); }}
+                removeEventListener(t, f, o) {{ return this._container.removeEventListener(t, f, o); }}
+                dispatchEvent(ev) {{ return this._container.dispatchEvent(ev); }}
             }}
             g.ShadowRoot = ShadowRoot;
+
+            if (typeof Function !== 'undefined' && Function.prototype && Function.prototype.toString) {{
+                const __origFnToString = Function.prototype.toString;
+                Function.prototype.toString = function() {{
+                    const s = __origFnToString.call(this);
+                    if (typeof s === 'string' && !s.startsWith('class')) {{
+                        const pd = Object.getOwnPropertyDescriptor(this, 'prototype');
+                        if (pd && pd.writable === false) {{
+                            return 'class ' + (this.name || '') + ' {{}}';
+                        }}
+                    }}
+                    return s;
+                }};
+            }}
+
+            if (g.document && g.document.documentElement && g.document.documentElement.classList) {{
+                const clp = Object.getPrototypeOf(g.document.documentElement.classList);
+                if (clp && !clp[Symbol.iterator]) {{
+                    const __clTokens = (cl) => String(cl.value || '').trim().split(/\s+/).filter(Boolean);
+                    clp.forEach = clp.forEach || function(fn, thisArg) {{ __clTokens(this).forEach((v, i) => fn.call(thisArg, v, i, this)); }};
+                    clp.values = clp.values || function() {{ return __clTokens(this)[Symbol.iterator](); }};
+                    clp.entries = clp.entries || function() {{ return __clTokens(this).entries(); }};
+                    clp.keys = clp.keys || function() {{ return __clTokens(this).keys(); }};
+                    clp[Symbol.iterator] = clp.values;
+                }}
+            }}
 
             if (typeof Element !== 'undefined' && Element.prototype) {{
                 const ep = Element.prototype;
@@ -5150,7 +5297,7 @@ fn install_browser_globals(
                         __notifyMutationObservers(this, {{ type: 'childList', target: this, addedNodes: [child], removedNodes: [] }});
                         if (child && child.__ceUpgraded && !child.__ceConnecting && typeof child.connectedCallback === 'function') {{
                             child.__ceConnecting = true;
-                            try {{ child.connectedCallback(); }} catch {{}} finally {{ child.__ceConnecting = false; }}
+                            try {{ child.connectedCallback(); }} catch (_ceErr) {{ if (typeof g.reportError === 'function') g.reportError(_ceErr); }} finally {{ child.__ceConnecting = false; }}
                         }}
                         return r;
                     }};
@@ -5161,7 +5308,7 @@ fn install_browser_globals(
                         const r = __origRemove.call(this, child);
                         __notifyMutationObservers(this, {{ type: 'childList', target: this, addedNodes: [], removedNodes: [child] }});
                         if (child && child.__ceUpgraded && typeof child.disconnectedCallback === 'function') {{
-                            try {{ child.disconnectedCallback(); }} catch {{}}
+                            try {{ child.disconnectedCallback(); }} catch (_ceErr) {{ if (typeof g.reportError === 'function') g.reportError(_ceErr); }}
                         }}
                         return r;
                     }};
@@ -5174,7 +5321,7 @@ fn install_browser_globals(
                         const r = __origSetAttr.call(this, name, String(v));
                         __notifyMutationObservers(this, {{ type: 'attributes', target: this, attributeName: name, oldValue: oldVal }});
                         if (this.__ceObserved && this.__ceObserved.includes(name) && typeof this.attributeChangedCallback === 'function') {{
-                            try {{ this.attributeChangedCallback(name, oldVal, String(v)); }} catch {{}}
+                            try {{ this.attributeChangedCallback(name, oldVal, String(v)); }} catch (_ceErr) {{ if (typeof g.reportError === 'function') g.reportError(_ceErr); }}
                         }}
                         return r;
                     }};
@@ -5274,6 +5421,7 @@ fn install_browser_globals(
                     try {{
                         new entry.ctor();
                     }} catch (_e) {{
+                        if (typeof g.reportError === 'function') g.reportError(_e);
                         if (proto && Object.setPrototypeOf) {{
                             try {{ Object.setPrototypeOf(el, proto); }} catch {{}}
                         }}
@@ -5288,7 +5436,7 @@ fn install_browser_globals(
                 }}
                 if (el.isConnected && !el.__ceConnecting && typeof el.connectedCallback === 'function') {{
                     el.__ceConnecting = true;
-                    try {{ el.connectedCallback(); }} catch {{}} finally {{ el.__ceConnecting = false; }}
+                    try {{ el.connectedCallback(); }} catch (_ceErr) {{ if (typeof g.reportError === 'function') g.reportError(_ceErr); }} finally {{ el.__ceConnecting = false; }}
                 }}
                 return el;
             }};
@@ -7169,6 +7317,32 @@ fn install_browser_globals(
             g.Animation = Animation;
             g.document.timeline = g.document.timeline || {{ currentTime: 0 }};
             g.document.getAnimations = g.document.getAnimations || (() => []);
+
+            if (typeof Function !== 'undefined' && Function.prototype && Function.prototype.toString) {{
+                const __origFnToString = Function.prototype.toString;
+                Function.prototype.toString = function() {{
+                    const s = __origFnToString.call(this);
+                    if (typeof s === 'string' && !s.startsWith('class')) {{
+                        const pd = Object.getOwnPropertyDescriptor(this, 'prototype');
+                        if (pd && pd.writable === false) {{
+                            return 'class ' + (this.name || '') + ' {{}}';
+                        }}
+                    }}
+                    return s;
+                }};
+            }}
+
+            if (g.document && g.document.documentElement && g.document.documentElement.classList) {{
+                const clp = Object.getPrototypeOf(g.document.documentElement.classList);
+                if (clp && !clp[Symbol.iterator]) {{
+                    const __clTokens = (cl) => String(cl.value || '').trim().split(/\s+/).filter(Boolean);
+                    clp.forEach = clp.forEach || function(fn, thisArg) {{ __clTokens(this).forEach((v, i) => fn.call(thisArg, v, i, this)); }};
+                    clp.values = clp.values || function() {{ return __clTokens(this)[Symbol.iterator](); }};
+                    clp.entries = clp.entries || function() {{ return __clTokens(this).entries(); }};
+                    clp.keys = clp.keys || function() {{ return __clTokens(this).keys(); }};
+                    clp[Symbol.iterator] = clp.values;
+                }}
+            }}
 
             if (typeof Element !== 'undefined' && Element.prototype) {{
                 const ep = Element.prototype;

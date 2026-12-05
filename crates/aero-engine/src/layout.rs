@@ -533,7 +533,11 @@ impl<'a> LayoutBox<'a> {
         let container_w = self.dimensions.content.width;
         let container_h_opt = style
             .and_then(|s| s.value("height"))
-            .filter(|v| !matches!(v, Value::Keyword(k) if k.eq_ignore_ascii_case("auto")))
+            .filter(|v| {
+                !matches!(v, Value::Keyword(k) if k.eq_ignore_ascii_case("auto"))
+                    && !(containing_block.content.height <= 0.0
+                        && matches!(v, Value::Length(_, Unit::Percent)))
+            })
             .map(|v| {
                 v.to_px_with_context(
                     16.0,
@@ -1437,7 +1441,11 @@ impl<'a> LayoutBox<'a> {
         let container_w = self.dimensions.content.width;
         let container_h_opt = style
             .and_then(|s| s.value("height"))
-            .filter(|v| !matches!(v, Value::Keyword(k) if k.eq_ignore_ascii_case("auto")))
+            .filter(|v| {
+                !matches!(v, Value::Keyword(k) if k.eq_ignore_ascii_case("auto"))
+                    && !(containing_block.content.height <= 0.0
+                        && matches!(v, Value::Length(_, Unit::Percent)))
+            })
             .map(|v| {
                 v.to_px_with_context(
                     16.0,
@@ -2902,13 +2910,24 @@ impl<'a> LayoutBox<'a> {
             return pad_border;
         }
 
+        let in_flow: Vec<&LayoutBox<'a>> = self
+            .children
+            .iter()
+            .filter(|c| {
+                !c.get_styled_node()
+                    .is_some_and(|s| matches!(s.position(), Position::Absolute | Position::Fixed))
+            })
+            .collect();
+        if in_flow.is_empty() {
+            return pad_border;
+        }
+
         let is_flex = matches!(self.box_type, BoxType::FlexNode(_));
         let is_col_flex = is_flex
             && style.is_some_and(|s| {
                 matches!(s.value("flex-direction"), Some(Value::Keyword(k)) if k.starts_with("column"))
             });
-        let all_inline = self
-            .children
+        let all_inline = in_flow
             .iter()
             .all(|c| matches!(c.box_type, BoxType::InlineNode(_)));
 
@@ -2921,19 +2940,18 @@ impl<'a> LayoutBox<'a> {
             } else {
                 0.0
             };
-            let sum: f32 = self
-                .children
+            let sum: f32 = in_flow
                 .iter()
                 .map(|c| c.estimate_intrinsic_width_with_viewport(max_w, viewport))
                 .sum();
-            let gaps = if self.children.len() > 1 {
-                gap * (self.children.len() - 1) as f32
+            let gaps = if in_flow.len() > 1 {
+                gap * (in_flow.len() - 1) as f32
             } else {
                 0.0
             };
             sum + gaps
         } else {
-            self.children
+            in_flow
                 .iter()
                 .map(|c| c.estimate_intrinsic_width_with_viewport(max_w, viewport))
                 .fold(0.0f32, f32::max)

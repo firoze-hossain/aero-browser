@@ -2822,7 +2822,7 @@ fn bind_class_list_proto(proto: &JsObject, arena: Rc<RefCell<DomArena>>, ctx: &m
     def_method(
         proto,
         "toggle",
-        arena,
+        arena.clone(),
         |this, args, arena, ctx| {
             let Some(id) = this
                 .as_object()
@@ -2873,6 +2873,91 @@ fn bind_class_list_proto(proto: &JsObject, arena: Rc<RefCell<DomArena>>, ctx: &m
             arena.borrow_mut().set_attr(id, "class", &classes.join(" "));
             Ok(JsValue::from(now_present))
         },
+        ctx,
+    );
+    def_method(
+        proto,
+        "item",
+        arena.clone(),
+        |this, args, arena, ctx| {
+            let Some(id) = this
+                .as_object()
+                .and_then(|o| o.downcast_ref::<ClassListData>().map(|d| d.id))
+            else {
+                return Ok(JsValue::null());
+            };
+            let idx = args
+                .first()
+                .and_then(|v| v.to_number(ctx).ok())
+                .map(|n| n as usize)
+                .unwrap_or(usize::MAX);
+            let cur = arena.borrow().get_attr(id, "class").unwrap_or_default();
+            match cur.split_whitespace().nth(idx) {
+                Some(tok) => Ok(JsValue::from(js_string!(tok))),
+                None => Ok(JsValue::null()),
+            }
+        },
+        ctx,
+    );
+    def_method(
+        proto,
+        "toString",
+        arena.clone(),
+        |this, _, arena, _| {
+            let Some(id) = this
+                .as_object()
+                .and_then(|o| o.downcast_ref::<ClassListData>().map(|d| d.id))
+            else {
+                return Ok(JsValue::from(js_string!("")));
+            };
+            let cur = arena.borrow().get_attr(id, "class").unwrap_or_default();
+            Ok(JsValue::from(js_string!(cur.as_str())))
+        },
+        ctx,
+    );
+    def_getter_setter(
+        proto,
+        "value",
+        arena.clone(),
+        |this, arena, _| {
+            let Some(id) = this
+                .as_object()
+                .and_then(|o| o.downcast_ref::<ClassListData>().map(|d| d.id))
+            else {
+                return Ok(JsValue::from(js_string!("")));
+            };
+            let cur = arena.borrow().get_attr(id, "class").unwrap_or_default();
+            Ok(JsValue::from(js_string!(cur.as_str())))
+        },
+        Some(
+            |this: &JsValue, val: &JsValue, arena: &Rc<RefCell<DomArena>>, ctx: &mut Context| {
+                if let Some(id) = this
+                    .as_object()
+                    .and_then(|o| o.downcast_ref::<ClassListData>().map(|d| d.id))
+                {
+                    let s = val.to_string(ctx)?.to_std_string_escaped();
+                    arena.borrow_mut().set_attr(id, "class", &s);
+                }
+                Ok(())
+            },
+        ),
+        ctx,
+    );
+    def_getter_setter(
+        proto,
+        "length",
+        arena,
+        |this, arena, _| {
+            let Some(id) = this
+                .as_object()
+                .and_then(|o| o.downcast_ref::<ClassListData>().map(|d| d.id))
+            else {
+                return Ok(JsValue::from(0));
+            };
+            let cur = arena.borrow().get_attr(id, "class").unwrap_or_default();
+            Ok(JsValue::from(cur.split_whitespace().count() as i32))
+        },
+        Some(no_setter),
         ctx,
     );
 }
