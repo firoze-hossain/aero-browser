@@ -1169,22 +1169,31 @@ fn main() {
     println!("=== Aero Real External Conformance Runner ===");
     if let Some(pos) = std::env::args().position(|a| a == "--probe-url") {
         if let Some(target_url) = std::env::args().nth(pos + 1) {
-            let http_fn: aero_engine::js::SharedHttpFn = std::sync::Arc::new(|_m, url, _b, _h| {
-                let out = std::process::Command::new("curl")
-                    .args([
-                        "-sL",
-                        "-A",
-                        "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
-                        url,
-                    ])
-                    .output()
-                    .ok()?;
-                Some((
-                    200,
-                    vec![("content-type".to_owned(), "text/html".to_owned())],
-                    String::from_utf8_lossy(&out.stdout).into_owned(),
-                ))
-            });
+            let http_fn: aero_engine::js::SharedHttpFn = std::sync::Arc::new(
+                |method, url, body, hdrs| {
+                    let mut cmd = std::process::Command::new("curl");
+                    cmd.args([
+                    "-sL",
+                    "-X",
+                    method,
+                    "-A",
+                    "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+                ]);
+                    for (k, v) in hdrs {
+                        cmd.args(["-H", &format!("{k}: {v}")]);
+                    }
+                    if let Some(b) = body {
+                        cmd.args(["--data-raw", b]);
+                    }
+                    cmd.arg(url);
+                    let out = cmd.output().ok()?;
+                    Some((
+                        200,
+                        vec![("content-type".to_owned(), "text/html".to_owned())],
+                        String::from_utf8_lossy(&out.stdout).into_owned(),
+                    ))
+                },
+            );
             let html = (http_fn)("GET", &target_url, None, &[])
                 .map(|r| r.2)
                 .unwrap_or_default();

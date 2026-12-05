@@ -4262,11 +4262,13 @@ fn install_browser_globals(
             const __ceRegistry = new Map();
             const __ceTagByCtor = new WeakMap();
             const __ceWaiters = new Map();
+            const __ceUpgradeStack = [];
             const __OrigHtmlElemCtor = g.HTMLElement;
             const __AeroHtmlElement = function HTMLElement() {{
                 const targetCtor = (typeof new.target === 'function') ? new.target : __AeroHtmlElement;
-                const tag = __ceTagByCtor.get(targetCtor) || 'div';
-                const el = g.document.createElement(tag);
+                const el = __ceUpgradeStack.length > 0
+                    ? __ceUpgradeStack.pop()
+                    : g.document.createElement(__ceTagByCtor.get(targetCtor) || 'div');
                 if (targetCtor && targetCtor.prototype && Object.setPrototypeOf) {{
                     try {{ Object.setPrototypeOf(el, targetCtor.prototype); }} catch {{}}
                 }}
@@ -4321,6 +4323,12 @@ fn install_browser_globals(
                 }}
             }}
             g.document.adoptedStyleSheets = g.document.adoptedStyleSheets || [];
+            if (!Object.getOwnPropertyDescriptor(g.document, 'scrollingElement') && g.Document && g.Document.prototype && !Object.getOwnPropertyDescriptor(g.Document.prototype, 'scrollingElement')) {{
+                Object.defineProperty(g.Document.prototype, 'scrollingElement', {{
+                    get() {{ return this.documentElement || this.body || null; }},
+                    configurable: true
+                }});
+            }}
 
             const __upgradeCustomElement = function(el) {{
                 if (!el || !el.tagName || el.__ceUpgraded) return el;
@@ -4330,16 +4338,22 @@ fn install_browser_globals(
                 el.__ceUpgraded = true;
                 el.__ceObserved = entry.observed;
                 const proto = entry.ctor && entry.ctor.prototype;
-                if (proto) {{
-                    for (const key of Object.getOwnPropertyNames(proto)) {{
-                        if (key === 'constructor') continue;
-                        const desc = Object.getOwnPropertyDescriptor(proto, key);
-                        if (desc) {{
-                            try {{ Object.defineProperty(el, key, desc); }} catch {{}}
+                if (typeof entry.ctor === 'function') {{
+                    __ceUpgradeStack.push(el);
+                    try {{
+                        new entry.ctor();
+                    }} catch (_e) {{
+                        if (__ceUpgradeStack.length && __ceUpgradeStack[__ceUpgradeStack.length - 1] === el) {{
+                            __ceUpgradeStack.pop();
+                        }}
+                        if (proto && Object.setPrototypeOf) {{
+                            try {{ Object.setPrototypeOf(el, proto); }} catch {{}}
                         }}
                     }}
+                }} else if (proto && Object.setPrototypeOf) {{
+                    try {{ Object.setPrototypeOf(el, proto); }} catch {{}}
                 }}
-                if (typeof el.connectedCallback === 'function') {{
+                if (el.isConnected && typeof el.connectedCallback === 'function') {{
                     try {{ el.connectedCallback(); }} catch {{}}
                 }}
                 return el;
