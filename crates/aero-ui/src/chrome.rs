@@ -59,6 +59,7 @@ pub enum ChromeClickTarget {
     ToggleShields,
     ToggleReader,
     ToggleDevTools,
+    ToggleIssues,
     ToggleMainMenu,
     BookmarkFolderClick(usize),
     BookmarkClick(String),
@@ -67,6 +68,23 @@ pub enum ChromeClickTarget {
     WindowClose,
     WindowDrag,
     None,
+}
+
+fn toolbar_script_error_count(tab_mgr: &TabManager) -> usize {
+    tab_mgr
+        .active_tab()
+        .issues
+        .iter()
+        .filter(|i| i.severity == aero_engine::diagnostics::IssueSeverity::Error)
+        .count()
+}
+
+fn toolbar_right_actions_w(err_count: usize) -> i32 {
+    if err_count > 0 {
+        374
+    } else {
+        270
+    }
 }
 
 /// Renders the complete browser chrome banner (Tabs, Navigation, Omnibox, Bookmarks).
@@ -440,8 +458,9 @@ pub fn render_chrome_with_opts(
     draw_home_icon(surface, surface_w, surface_h, 88, nav_y + 20, Color::WHITE);
 
     // Omnibox URL Bar
+    let err_count = toolbar_script_error_count(tab_mgr);
     let omni_x = 112;
-    let right_actions_w = 270;
+    let right_actions_w = toolbar_right_actions_w(err_count);
     let omni_w = (w - omni_x - right_actions_w).max(220);
     let omni_h = 30;
     let omni_y = nav_y + 5;
@@ -730,6 +749,50 @@ pub fn render_chrome_with_opts(
         omni_y + 10,
         Color::rgb(56, 189, 248),
     );
+    action_x += 42;
+
+    if err_count > 0 {
+        let label = if err_count == 1 {
+            "1 script error".to_owned()
+        } else {
+            format!("{} script errors", err_count)
+        };
+        let badge_w = 112;
+        fill_rounded_rect(
+            surface,
+            surface_w,
+            surface_h,
+            action_x,
+            omni_y + 2,
+            badge_w,
+            omni_h - 4,
+            6,
+            Color::rgb(127, 29, 29),
+        );
+        draw_border(
+            surface,
+            surface_w,
+            surface_h,
+            action_x,
+            omni_y + 2,
+            badge_w,
+            omni_h - 4,
+            1,
+            6,
+            Color::rgb(239, 68, 68),
+        );
+        render_text(
+            surface,
+            surface_w,
+            surface_h,
+            action_x + 8,
+            omni_y + 8,
+            &label,
+            Color::rgb(254, 226, 226),
+            11.0,
+            true,
+        );
+    }
 
     // 4. Hamburger Main Menu Toggle Button `[≡]` (Image 3 trigger)
     let menu_btn_x = w - 38;
@@ -2975,8 +3038,9 @@ pub fn hit_test_chrome_with_opts(
             return ChromeClickTarget::NavHome;
         }
 
+        let err_count = toolbar_script_error_count(tab_mgr);
         let omni_x = 112;
-        let right_actions_w = 270;
+        let right_actions_w = toolbar_right_actions_w(err_count);
         let omni_w = (w - omni_x - right_actions_w).max(220);
 
         if x >= omni_x && x < omni_x + omni_w {
@@ -2999,6 +3063,11 @@ pub fn hit_test_chrome_with_opts(
 
         if x >= action_x && x < action_x + 36 {
             return ChromeClickTarget::ToggleDevTools;
+        }
+        action_x += 42;
+
+        if err_count > 0 && x >= action_x && x < action_x + 112 {
+            return ChromeClickTarget::ToggleIssues;
         }
 
         // Hamburger Main Menu button at top right

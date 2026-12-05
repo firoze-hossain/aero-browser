@@ -1279,6 +1279,11 @@ impl AeroBrowser {
                 if !active_url.starts_with("about:") {
                     self.last_non_internal_title = active_title;
                 }
+                {
+                    let tab = self.tab_mgr.active_tab();
+                    self.devtools.issues = tab.issues.clone();
+                    self.devtools.nav_trace = Some(tab.nav_trace.clone());
+                }
                 self.sync_cookie_jar();
                 self.refresh_current_page();
                 changed = true;
@@ -1305,10 +1310,34 @@ impl AeroBrowser {
                     if let Some(t) = snap.title {
                         tab.title = t;
                     }
+                    tab.record_issues(&snap.issues);
                     tab.dom_version = tab.dom_version.wrapping_add(1);
+                    self.devtools.issues = tab.issues.clone();
+                    self.devtools.nav_trace = Some(tab.nav_trace.clone());
                     self.cached_dom = None;
                     self.cached_vp_pixels = None;
                     changed = true;
+                }
+                if let Some(ref telem) = self.tab_mgr.active_tab().nav_telemetry.clone() {
+                    let (new_issues, resources) = if let Ok(mut g) = telem.lock() {
+                        (
+                            std::mem::take(&mut g.0),
+                            (!g.1.is_empty()).then(|| g.1.clone()),
+                        )
+                    } else {
+                        (Vec::new(), None)
+                    };
+                    if !new_issues.is_empty() || resources.is_some() {
+                        let tab = self.tab_mgr.active_tab_mut();
+                        if let Some(res) = resources {
+                            tab.nav_trace.resources = res;
+                        }
+                        if !new_issues.is_empty() {
+                            tab.record_issues(&new_issues);
+                        }
+                        self.devtools.issues = tab.issues.clone();
+                        self.devtools.nav_trace = Some(tab.nav_trace.clone());
+                    }
                 }
             } else if let Some(js_sess) = self.tab_mgr.active_tab().js_session.clone() {
                 let updated_dom = if let Ok(mut s) = js_sess.0.try_borrow_mut() {
@@ -3647,6 +3676,11 @@ impl AeroBrowser {
             }
             ChromeClickTarget::ToggleDevTools => {
                 self.devtools.is_open = !self.devtools.is_open;
+                true
+            }
+            ChromeClickTarget::ToggleIssues => {
+                self.devtools.is_open = true;
+                self.devtools.active_tab = DevToolsTab::Issues;
                 true
             }
             ChromeClickTarget::ToggleMainMenu => {

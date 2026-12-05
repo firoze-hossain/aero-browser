@@ -7,7 +7,9 @@
 #[cfg(not(feature = "std"))]
 extern crate alloc;
 #[cfg(not(feature = "std"))]
-use alloc::{borrow::ToOwned, format, string::String, vec, vec::Vec};
+use alloc::{borrow::ToOwned, collections::BTreeSet, format, string::String, vec, vec::Vec};
+#[cfg(feature = "std")]
+use std::collections::BTreeSet;
 
 /// High-performance pattern matchers for tracking and advertising endpoints.
 pub const TRACKER_BLOCKLIST: &[&str] = &[
@@ -646,6 +648,33 @@ impl CompiledFilterEngine {
         let mut domain_sels = Vec::new();
         let mut global_sels = Vec::new();
         let mut exceptions = Vec::new();
+        // Pre-index identifier tokens in `html_hint` once in O(|html|) instead of O(|rules| * |html|).
+        let html_tokens: Option<BTreeSet<&str>> = html_hint.map(|html| {
+            let mut set = BTreeSet::new();
+            let bytes = html.as_bytes();
+            let mut i = 0usize;
+            while i < bytes.len() {
+                let b = bytes[i];
+                if b.is_ascii_alphanumeric() || b == b'-' || b == b'_' {
+                    let start = i;
+                    while i < bytes.len()
+                        && (bytes[i].is_ascii_alphanumeric()
+                            || bytes[i] == b'-'
+                            || bytes[i] == b'_')
+                    {
+                        i += 1;
+                    }
+                    if i - start >= 3 {
+                        if let Ok(tok) = core::str::from_utf8(&bytes[start..i]) {
+                            set.insert(tok);
+                        }
+                    }
+                } else {
+                    i += 1;
+                }
+            }
+            set
+        });
         for c in &self.cosmetic_rules {
             let applies = c.domains.is_empty()
                 || c.domains
@@ -657,14 +686,14 @@ impl CompiledFilterEngine {
             if c.is_exception {
                 exceptions.push(c.selector.as_str());
             } else if c.domains.is_empty() {
-                if let Some(html) = html_hint {
+                if let Some(ref tokens) = html_tokens {
                     let needle = c
                         .selector
                         .trim_start_matches(['.', '#'])
                         .split([' ', '>', '.', '#', '[', ':'])
                         .next()
                         .unwrap_or("");
-                    if needle.len() >= 3 && html.contains(needle) {
+                    if needle.len() >= 3 && tokens.contains(needle) {
                         global_sels.push(c.selector.as_str());
                     }
                 }

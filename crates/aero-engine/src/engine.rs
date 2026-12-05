@@ -240,7 +240,9 @@ impl WebPage {
                     external_scripts
                         .iter()
                         .find(|(eu, _)| eu == u)
-                        .map(|(_, body)| (200, Vec::new(), body.clone()))
+                        .map(|(_, body)| {
+                            crate::js::HttpFetchResponse::text(u, 200, Vec::new(), body.clone())
+                        })
                 });
                 let html_now = {
                     let b = self.dom.borrow();

@@ -1324,4 +1324,87 @@ mod tests {
         let dump = browser.write_crash_minidump("OOM").unwrap();
         assert!(dump.contains("OOM"));
     }
+
+    #[test]
+    fn test_issues_panel_and_aero_log_recording() {
+        let mut browser = AeroBrowser::with_viewport(960, 700, 1.0);
+        browser.devtools.is_open = true;
+        browser.devtools.active_tab = DevToolsTab::Issues;
+
+        let tmp_log = std::env::temp_dir().join(format!("aero_issues_{}.log", std::process::id()));
+        let _ = std::fs::remove_file(&tmp_log);
+        let prev = std::env::var_os("AERO_LOG_PATH");
+        std::env::set_var("AERO_LOG_PATH", &tmp_log);
+
+        browser.tab_mgr.active_tab_mut().record_issues(&[
+            aero_engine::diagnostics::BrowserIssue::new(
+                aero_engine::diagnostics::IssueSeverity::Error,
+                aero_engine::diagnostics::IssueCategory::UnsupportedApi,
+                "https://example.test/app.js",
+                42,
+                "TypeError: foo.bar is not a function",
+            ),
+        ]);
+        browser.devtools.issues = browser.tab_mgr.active_tab().issues.clone();
+
+        let mut surf = vec![0u32; 960 * 700];
+        browser.render(&mut surf, 960, 700);
+        let logged = std::fs::read_to_string(&tmp_log).expect("aero.log written");
+        assert!(logged.contains("[ERROR][API] https://example.test/app.js:42"));
+        assert_eq!(browser.devtools.issues.len(), 1);
+
+        let _ = std::fs::remove_file(&tmp_log);
+        match prev {
+            Some(v) => std::env::set_var("AERO_LOG_PATH", v),
+            None => std::env::remove_var("AERO_LOG_PATH"),
+        }
+    }
+
+    #[test]
+    fn test_js_worker_thread_survives_deep_dom_and_js_recursion() {
+        let html = format!(
+            "<!DOCTYPE html><html><body>{}<p id='ok'>alive</p>{}<script>\
+            function blowup(n){{ return blowup(n+1); }}\
+            blowup(0);\
+            </script></body></html>",
+            "<div>".repeat(800),
+            "</div>".repeat(800)
+        );
+        let http_fn: aero_engine::js::SharedHttpFn = std::sync::Arc::new(|_, _, _, _| None);
+        let handle = tab::JsWorkerHandle::spawn(
+            "https://worker.aero.local/".to_owned(),
+            html,
+            1024,
+            768,
+            1.0,
+            http_fn,
+            None,
+            String::new(),
+        );
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+        let mut got_snapshot = None;
+        while std::time::Instant::now() < deadline {
+            if let Ok(rx) = handle.snap_rx.lock() {
+                while let Ok(snap) = rx.try_recv() {
+                    got_snapshot = Some(snap);
+                }
+            }
+            if let Some(ref s) = got_snapshot {
+                if !s.issues.is_empty() && s.dom.outer_html(s.dom.doc_id).contains("alive") {
+                    break;
+                }
+            }
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+        let _ = handle.cmd_tx.send(tab::JsWorkerCmd::Shutdown);
+        let snap = got_snapshot.expect("aero-js-tab worker must emit snapshot without crashing");
+        assert!(snap.dom.outer_html(snap.dom.doc_id).contains("alive"));
+        assert!(
+            snap.issues
+                .iter()
+                .any(|i| i.category == aero_engine::diagnostics::IssueCategory::JsException),
+            "expected runaway recursion surfaced to worker issues, got: {:?}",
+            snap.issues
+        );
+    }
 }

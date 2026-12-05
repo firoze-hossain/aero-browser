@@ -44,6 +44,7 @@ pub enum JsWorkerCmd {
 pub struct JsWorkerSnapshot {
     pub dom: aero_engine::dom::ArenaDom,
     pub title: Option<String>,
+    pub issues: Vec<aero_engine::diagnostics::BrowserIssue>,
 }
 
 #[cfg(feature = "std")]
@@ -77,6 +78,7 @@ impl JsWorkerHandle {
         let (snap_tx, snap_rx) = std::sync::mpsc::channel::<JsWorkerSnapshot>();
         let _ = std::thread::Builder::new()
             .name("aero-js-tab".to_owned())
+            .stack_size(64 * 1024 * 1024)
             .spawn(move || {
                 let mut sess = aero_engine::js::JsTabSession::new_deferred(
                     &effective_url,
@@ -91,6 +93,7 @@ impl JsWorkerHandle {
                     let _ = sess.eval(&scriptlet_js);
                 }
                 let mut last_mut = usize::MAX;
+                let mut last_issue_len = usize::MAX;
                 loop {
                     while let Ok(cmd) = cmd_rx.try_recv() {
                         match cmd {
@@ -103,11 +106,16 @@ impl JsWorkerHandle {
                     let ran = sess.step_scripts(32);
                     sess.tick(16);
                     let cur_mut = sess.dom_mutations();
-                    if cur_mut != last_mut {
+                    let issues = sess.issues();
+                    if cur_mut != last_mut || issues.len() != last_issue_len {
                         last_mut = cur_mut;
+                        last_issue_len = issues.len();
                         let dom = sess.export_dom_tree();
                         let title = dom.title().filter(|t| !t.is_empty());
-                        if snap_tx.send(JsWorkerSnapshot { dom, title }).is_err() {
+                        if snap_tx
+                            .send(JsWorkerSnapshot { dom, title, issues })
+                            .is_err()
+                        {
                             return;
                         }
                     }
@@ -195,7 +203,21 @@ pub struct Tab {
     pub group_id: Option<u32>,
     pub container_id: u32,
     pub discarded: bool,
+    pub issues: Vec<aero_engine::diagnostics::BrowserIssue>,
+    pub logged_issue_count: usize,
+    pub nav_trace: aero_engine::diagnostics::NavigationTrace,
+    #[cfg(feature = "std")]
+    pub nav_telemetry: Option<SharedNavTelemetry>,
 }
+
+#[cfg(feature = "std")]
+pub type SharedNavTelemetry = std::sync::Arc<
+    std::sync::Mutex<(
+        Vec<aero_engine::diagnostics::BrowserIssue>,
+        Vec<aero_engine::diagnostics::ResourceTimingEntry>,
+        std::time::Instant,
+    )>,
+>;
 
 impl Tab {
     pub fn new(id: usize, url: &str, stats: &ShieldStats) -> Self {
@@ -234,6 +256,42 @@ impl Tab {
             group_id: None,
             container_id: 0,
             discarded: false,
+            issues: Vec::new(),
+            logged_issue_count: 0,
+            nav_trace: aero_engine::diagnostics::NavigationTrace::default(),
+            #[cfg(feature = "std")]
+            nav_telemetry: None,
+        }
+    }
+
+    /// Merges new issues, deduplicating against already-recorded entries, and persists to `aero.log`
+    /// unless this tab is Private/Tor.
+    pub fn record_issues(&mut self, incoming: &[aero_engine::diagnostics::BrowserIssue]) {
+        let mut added = false;
+        for issue in incoming {
+            if self.issues.len() >= 256 {
+                break;
+            }
+            if !self.issues.iter().any(|existing| existing == issue) {
+                self.issues.push(issue.clone());
+                added = true;
+            }
+        }
+        if added {
+            self.flush_new_issues_to_log();
+        }
+    }
+
+    /// Persists unlogged diagnostic issues to `aero.log` when not in a private/Tor tab.
+    pub fn flush_new_issues_to_log(&mut self) {
+        #[cfg(feature = "std")]
+        if !self.is_private && !self.is_tor && self.logged_issue_count < self.issues.len() {
+            let log_path = aero_engine::diagnostics::default_aero_log_path();
+            aero_engine::diagnostics::append_issues_to_log(
+                &log_path,
+                &self.issues[self.logged_issue_count..],
+            );
+            self.logged_issue_count = self.issues.len();
         }
     }
 
@@ -882,16 +940,48 @@ impl Tab {
                 };
             let origin = format!("{}://{}{}", u.scheme, u.host, port_part);
             let proto = format!("{}:", u.scheme);
-            out = out
-                .replace("src=\"//", &format!("src=\"{}//", proto))
-                .replace("href=\"//", &format!("href=\"{}//", proto))
-                .replace("src='//", &format!("src='{}//", proto))
-                .replace("href='//", &format!("href='{}//", proto))
-                .replace("src=\"/", &format!("src=\"{}/", origin))
-                .replace("href=\"/", &format!("href=\"{}/", origin))
-                .replace("src='/", &format!("src='{}/", origin))
-                .replace("href='/", &format!("href='{}/", origin));
-            out = Self::resolve_relative_img_srcs(base_url, &out);
+            // Rewrite relative src/href ONLY inside HTML tags (never inside <script>/<style> JSON or JS!).
+            let mut rewritten = String::with_capacity(out.len() + 1024);
+            let lower_out = out.to_ascii_lowercase();
+            let mut pos = 0usize;
+            while let Some(rel) = lower_out[pos..].find('<') {
+                let tag_start = pos + rel;
+                rewritten.push_str(&out[pos..tag_start]);
+                let Some(end_rel) = lower_out[tag_start..].find('>') else {
+                    rewritten.push_str(&out[tag_start..]);
+                    pos = out.len();
+                    break;
+                };
+                let tag_end = tag_start + end_rel + 1;
+                let tag = &out[tag_start..tag_end];
+                let tag_l = &lower_out[tag_start..tag_end];
+                let fixed_tag = tag
+                    .replace("src=\"//", &format!("src=\"{}//", proto))
+                    .replace("href=\"//", &format!("href=\"{}//", proto))
+                    .replace("src='//", &format!("src='{}//", proto))
+                    .replace("href='//", &format!("href='{}//", proto))
+                    .replace("src=\"/", &format!("src=\"{}/", origin))
+                    .replace("href=\"/", &format!("href=\"{}/", origin))
+                    .replace("src='/", &format!("src='{}/", origin))
+                    .replace("href='/", &format!("href='{}/", origin));
+                rewritten.push_str(&fixed_tag);
+                pos = tag_end;
+                if tag_l.starts_with("<script") && !tag_l.ends_with("/>") {
+                    if let Some(close_rel) = lower_out[pos..].find("</script") {
+                        rewritten.push_str(&out[pos..pos + close_rel]);
+                        pos += close_rel;
+                    }
+                } else if tag_l.starts_with("<style") && !tag_l.ends_with("/>") {
+                    if let Some(close_rel) = lower_out[pos..].find("</style") {
+                        rewritten.push_str(&out[pos..pos + close_rel]);
+                        pos += close_rel;
+                    }
+                }
+            }
+            if pos < out.len() {
+                rewritten.push_str(&out[pos..]);
+            }
+            out = Self::resolve_relative_img_srcs(base_url, &rewritten);
         }
 
         if !combined_css.is_empty() {
@@ -1044,58 +1134,61 @@ impl Tab {
         let site_key = Url::parse(base_url)
             .map(|u| u.host)
             .unwrap_or_else(|| base_url.to_owned());
-        std::thread::spawn(move || {
-            for (family, url) in fonts {
-                if url.starts_with("data:") {
-                    if let Some(bytes) = Self::decode_data_font_bytes(&url) {
-                        let _ = aero_engine::font::register_web_font(&family, &bytes);
-                    }
-                    continue;
-                }
-                let now_secs = aero_engine::net::CookieJar::current_epoch_secs();
-                if let Ok(cache) = Self::partitioned_http_cache().lock() {
-                    if let aero_engine::net::CacheLookup::Hit(resp) =
-                        cache.lookup(&site_key, &url, now_secs)
-                    {
-                        let _ = aero_engine::font::register_web_font(&family, &resp.body);
+        let _ = std::thread::Builder::new()
+            .name("aero-nav".to_owned())
+            .stack_size(16 * 1024 * 1024)
+            .spawn(move || {
+                for (family, url) in fonts {
+                    if url.starts_with("data:") {
+                        if let Some(bytes) = Self::decode_data_font_bytes(&url) {
+                            let _ = aero_engine::font::register_web_font(&family, &bytes);
+                        }
                         continue;
                     }
-                }
-                if let Ok(resp) = Self::http2_client()
-                    .get(&url)
-                    .timeout(std::time::Duration::from_secs(4))
-                    .header("User-Agent", default_user_agent())
-                    .header("Accept", "font/woff2,font/ttf,font/otf,*/*;q=0.8")
-                    .send()
-                {
-                    let st = resp.status().as_u16();
-                    if (200..400).contains(&st) {
-                        let cc_hdr = resp
-                            .headers()
-                            .get("cache-control")
-                            .and_then(|v| v.to_str().ok())
-                            .unwrap_or("")
-                            .to_owned();
-                        let etag_hdr = resp
-                            .headers()
-                            .get("etag")
-                            .and_then(|v| v.to_str().ok())
-                            .map(|s| s.to_owned());
-                        if let Ok(bytes) = resp.bytes() {
-                            if bytes.len() <= 8 * 1024 * 1024 {
-                                let raw = bytes.to_vec();
-                                let _ = aero_engine::font::register_web_font(&family, &raw);
-                                if let Ok(mut cache) = Self::partitioned_http_cache().lock() {
-                                    cache.store(
-                                        &site_key, &url, st, raw, &cc_hdr, etag_hdr, now_secs,
-                                    );
+                    let now_secs = aero_engine::net::CookieJar::current_epoch_secs();
+                    if let Ok(cache) = Self::partitioned_http_cache().lock() {
+                        if let aero_engine::net::CacheLookup::Hit(resp) =
+                            cache.lookup(&site_key, &url, now_secs)
+                        {
+                            let _ = aero_engine::font::register_web_font(&family, &resp.body);
+                            continue;
+                        }
+                    }
+                    if let Ok(resp) = Self::http2_client()
+                        .get(&url)
+                        .timeout(std::time::Duration::from_secs(4))
+                        .header("User-Agent", default_user_agent())
+                        .header("Accept", "font/woff2,font/ttf,font/otf,*/*;q=0.8")
+                        .send()
+                    {
+                        let st = resp.status().as_u16();
+                        if (200..400).contains(&st) {
+                            let cc_hdr = resp
+                                .headers()
+                                .get("cache-control")
+                                .and_then(|v| v.to_str().ok())
+                                .unwrap_or("")
+                                .to_owned();
+                            let etag_hdr = resp
+                                .headers()
+                                .get("etag")
+                                .and_then(|v| v.to_str().ok())
+                                .map(|s| s.to_owned());
+                            if let Ok(bytes) = resp.bytes() {
+                                if bytes.len() <= 8 * 1024 * 1024 {
+                                    let raw = bytes.to_vec();
+                                    let _ = aero_engine::font::register_web_font(&family, &raw);
+                                    if let Ok(mut cache) = Self::partitioned_http_cache().lock() {
+                                        cache.store(
+                                            &site_key, &url, st, raw, &cc_hdr, etag_hdr, now_secs,
+                                        );
+                                    }
                                 }
                             }
                         }
                     }
                 }
-            }
-        });
+            });
     }
 
     #[cfg(feature = "std")]
@@ -1181,7 +1274,10 @@ impl Tab {
         let site_key = Url::parse(base_url)
             .map(|u| u.host)
             .unwrap_or_else(|| base_url.to_owned());
-        std::thread::spawn(move || {
+        let _ = std::thread::Builder::new()
+            .name("aero-nav".to_owned())
+            .stack_size(16 * 1024 * 1024)
+            .spawn(move || {
             std::thread::scope(|s| {
                 let handles: Vec<_> = missing
                     .into_iter()
@@ -1568,16 +1664,16 @@ impl Tab {
         Self::http2_client().clone()
     }
 
-    /// Executes an HTTP request forwarding and persisting `CookieJar` cookies (never logged).
+    /// Executes an HTTP request forwarding and persisting `CookieJar` cookies (binary-safe, never logged).
     #[cfg(feature = "std")]
-    pub fn http_request_with_cookies(
+    pub fn http_request_with_cookies_bytes(
         method: &str,
         url: &str,
-        body: Option<&str>,
+        body: Option<&[u8]>,
         headers: &[(String, String)],
         cookie_jar: Option<&aero_engine::js::SharedCookieJar>,
         cookies_path: Option<&std::path::Path>,
-    ) -> Option<HttpTextResponse> {
+    ) -> Option<aero_engine::js::HttpFetchResponse> {
         let mut merged_headers = headers.to_vec();
         let has_cookie_hdr = merged_headers
             .iter()
@@ -1591,13 +1687,16 @@ impl Tab {
                 }
             }
         }
-        let resp = Self::http_request_raw(method, url, body, &merged_headers)?;
-        if let (Some(jar_arc), Some(parsed)) = (cookie_jar, Url::parse(url)) {
+        let resp = Self::http_request_raw_bytes(method, url, body, &merged_headers)?;
+        if let (Some(jar_arc), Some(parsed)) = (
+            cookie_jar,
+            Url::parse(&resp.final_url).or_else(|| Url::parse(url)),
+        ) {
             let mut updated = false;
             if let Ok(mut jar) = jar_arc.lock() {
                 let now = aero_engine::net::CookieJar::current_epoch_secs();
                 jar.prune_expired(now);
-                for (k, v) in &resp.1 {
+                for (k, v) in &resp.headers {
                     if k.eq_ignore_ascii_case("set-cookie") {
                         jar.set_from_header_for_url(v, &parsed, now, false, false);
                         updated = true;
@@ -1614,31 +1713,74 @@ impl Tab {
     }
 
     #[cfg(feature = "std")]
-    pub fn http_request_raw(
+    pub fn http_request_with_cookies(
         method: &str,
         url: &str,
         body: Option<&str>,
         headers: &[(String, String)],
+        cookie_jar: Option<&aero_engine::js::SharedCookieJar>,
+        cookies_path: Option<&std::path::Path>,
     ) -> Option<HttpTextResponse> {
+        let r = Self::http_request_with_cookies_bytes(
+            method,
+            url,
+            body.map(|s| s.as_bytes()),
+            headers,
+            cookie_jar,
+            cookies_path,
+        )?;
+        Some((
+            r.status,
+            r.headers,
+            String::from_utf8_lossy(&r.body).into_owned(),
+        ))
+    }
+
+    #[cfg(feature = "std")]
+    pub fn http_request_raw_bytes(
+        method: &str,
+        url: &str,
+        body: Option<&[u8]>,
+        headers: &[(String, String)],
+    ) -> Option<aero_engine::js::HttpFetchResponse> {
         let method_up = method.trim().to_ascii_uppercase();
         let site_key = Url::parse(url)
             .map(|u| u.host)
             .unwrap_or_else(|| url.to_owned());
         let now_secs = aero_engine::net::CookieJar::current_epoch_secs();
         let path_part = url.split('?').next().unwrap_or(url).to_ascii_lowercase();
-        let cacheable_get = method_up == "GET" && body.is_none() && headers.is_empty();
+        let is_static_asset = path_part.ends_with(".js")
+            || path_part.ends_with(".mjs")
+            || path_part.ends_with(".css")
+            || path_part.ends_with(".woff2")
+            || path_part.ends_with(".woff")
+            || path_part.ends_with(".ttf")
+            || path_part.ends_with(".png")
+            || path_part.ends_with(".jpg")
+            || path_part.ends_with(".jpeg")
+            || path_part.ends_with(".webp")
+            || path_part.ends_with(".gif")
+            || path_part.ends_with(".svg")
+            || path_part.ends_with(".ico");
+        let has_auth = headers
+            .iter()
+            .any(|(k, _)| k.eq_ignore_ascii_case("authorization"));
+        let has_cookie = headers
+            .iter()
+            .any(|(k, _)| k.eq_ignore_ascii_case("cookie"));
+        let cacheable_get =
+            method_up == "GET" && body.is_none() && !has_auth && (is_static_asset || !has_cookie);
         if cacheable_get {
             if let Ok(cache) = Self::partitioned_http_cache().lock() {
                 if let aero_engine::net::CacheLookup::Hit(resp) =
                     cache.lookup(&site_key, url, now_secs)
                 {
-                    if let Ok(text) = String::from_utf8(resp.body) {
-                        return Some((
-                            resp.status,
-                            vec![("x-aero-cache".to_owned(), "HIT".to_owned())],
-                            text,
-                        ));
-                    }
+                    return Some(aero_engine::js::HttpFetchResponse::bytes(
+                        url,
+                        resp.status,
+                        vec![("x-aero-cache".to_owned(), "HIT".to_owned())],
+                        resp.body,
+                    ));
                 }
             }
         }
@@ -1648,17 +1790,79 @@ impl Tab {
         if is_static_js {
             if let Ok(guard) = Self::js_asset_cache().lock() {
                 if let Some(cached) = guard.get(url) {
-                    return Some((
+                    return Some(aero_engine::js::HttpFetchResponse::text(
+                        url,
                         200,
-                        vec![(
-                            "content-type".to_owned(),
-                            "application/javascript".to_owned(),
-                        )],
+                        vec![
+                            (
+                                "content-type".to_owned(),
+                                "application/javascript".to_owned(),
+                            ),
+                            ("x-aero-cache".to_owned(), "HIT".to_owned()),
+                        ],
                         cached.clone(),
                     ));
                 }
             }
         }
+
+        // In-flight deduplication for cacheable GETs so concurrent callers share one wire request.
+        type InflightSlot = std::sync::Arc<(
+            std::sync::Mutex<Option<Option<aero_engine::js::HttpFetchResponse>>>,
+            std::sync::Condvar,
+        )>;
+        static INFLIGHT_GETS: std::sync::OnceLock<
+            std::sync::Mutex<std::collections::BTreeMap<String, InflightSlot>>,
+        > = std::sync::OnceLock::new();
+        let inflight_map =
+            INFLIGHT_GETS.get_or_init(|| std::sync::Mutex::new(std::collections::BTreeMap::new()));
+        let mut owned_slot: Option<InflightSlot> = None;
+        if cacheable_get {
+            let mut wait_slot: Option<InflightSlot> = None;
+            if let Ok(mut g) = inflight_map.lock() {
+                if let Some(existing) = g.get(url) {
+                    wait_slot = Some(existing.clone());
+                } else {
+                    let slot = std::sync::Arc::new((
+                        std::sync::Mutex::new(None),
+                        std::sync::Condvar::new(),
+                    ));
+                    g.insert(url.to_owned(), slot.clone());
+                    owned_slot = Some(slot);
+                }
+            }
+            if let Some(slot) = wait_slot {
+                let (mtx, cv) = &*slot;
+                if let Ok(mut res_g) = mtx.lock() {
+                    while res_g.is_none() {
+                        res_g = match cv.wait(res_g) {
+                            Ok(g) => g,
+                            Err(e) => e.into_inner(),
+                        };
+                    }
+                    if let Some(mut resp) = res_g.as_ref().cloned().flatten() {
+                        resp.headers
+                            .push(("x-aero-cache".to_owned(), "HIT".to_owned()));
+                        return Some(resp);
+                    }
+                    return None;
+                }
+            }
+        }
+
+        let finish_inflight = |res: Option<aero_engine::js::HttpFetchResponse>| -> Option<aero_engine::js::HttpFetchResponse> {
+            if let Some(slot) = owned_slot.as_ref() {
+                if let Ok(mut g) = inflight_map.lock() {
+                    g.remove(url);
+                }
+                let (mtx, cv) = &**slot;
+                if let Ok(mut res_g) = mtx.lock() {
+                    *res_g = Some(res.clone());
+                    cv.notify_all();
+                }
+            }
+            res
+        };
 
         // Primary: pooled native Rust HTTP/2 + rustls client (with ProxyConfig & optional DoH/DoT)
         if let Ok(rmethod) = reqwest::Method::from_bytes(method_up.as_bytes()) {
@@ -1675,10 +1879,11 @@ impl Tab {
                 rreq = rreq.header("User-Agent", default_user_agent());
             }
             if let Some(b) = body {
-                rreq = rreq.body(b.as_bytes().to_vec());
+                rreq = rreq.body(b.to_vec());
             }
             if let Ok(resp) = rreq.send() {
                 let status = resp.status().as_u16();
+                let final_url = resp.url().as_str().to_owned();
                 let cc_hdr = resp
                     .headers()
                     .get("cache-control")
@@ -1701,34 +1906,52 @@ impl Tab {
                     })
                     .collect();
                 if let Ok(bytes) = resp.bytes() {
-                    let text = String::from_utf8_lossy(&bytes).into_owned();
+                    let raw_bytes = bytes.to_vec();
                     if cacheable_get && (200..400).contains(&status) {
                         if let Ok(mut cache) = Self::partitioned_http_cache().lock() {
                             cache.store(
                                 &site_key,
                                 url,
                                 status,
-                                bytes.to_vec(),
+                                raw_bytes.clone(),
                                 &cc_hdr,
                                 etag_hdr,
                                 now_secs,
                             );
                         }
                     }
-                    let result = (status, hdrs, text);
-                    if is_static_js && (200..=299).contains(&result.0) && !result.2.is_empty() {
-                        if let Ok(mut guard) = Self::js_asset_cache().lock() {
-                            if guard.len() > 256 {
-                                guard.clear();
+                    if is_static_js && (200..=299).contains(&status) && !raw_bytes.is_empty() {
+                        if let Ok(text_js) = core::str::from_utf8(&raw_bytes) {
+                            if let Ok(mut guard) = Self::js_asset_cache().lock() {
+                                if guard.len() > 256 {
+                                    guard.clear();
+                                }
+                                guard.insert(url.to_owned(), text_js.to_owned());
                             }
-                            guard.insert(url.to_owned(), result.2.clone());
                         }
                     }
-                    return Some(result);
+                    return finish_inflight(Some(aero_engine::js::HttpFetchResponse::bytes(
+                        final_url, status, hdrs, raw_bytes,
+                    )));
                 }
             }
         }
-        None
+        finish_inflight(None)
+    }
+
+    #[cfg(feature = "std")]
+    pub fn http_request_raw(
+        method: &str,
+        url: &str,
+        body: Option<&str>,
+        headers: &[(String, String)],
+    ) -> Option<HttpTextResponse> {
+        let r = Self::http_request_raw_bytes(method, url, body.map(|s| s.as_bytes()), headers)?;
+        Some((
+            r.status,
+            r.headers,
+            String::from_utf8_lossy(&r.body).into_owned(),
+        ))
     }
 
     #[cfg(feature = "std")]
@@ -1968,7 +2191,7 @@ impl Tab {
     fn inject_cosmetic_and_css(effective_url: &str, eff_host: &str, raw_body: &str) -> String {
         let mut body = Self::inject_external_stylesheets_and_urls(effective_url, raw_body);
         let shields_cosmetic =
-            Self::shields_v2_engine().cosmetic_css_for_host(eff_host, Some(&body));
+            Self::shields_v2_engine().cosmetic_css_for_host(eff_host, Some(raw_body));
         if !shields_cosmetic.is_empty() {
             let style_tag = format!(
                 "<style data-aero-shields=\"1\">{}</style>",
@@ -1984,52 +2207,140 @@ impl Tab {
     }
 
     #[cfg(feature = "std")]
-    fn prefetch_preloads_and_scripts(base_url: &str, html: &str, eff_host: &str) {
-        let mut urls: Vec<String> = Vec::new();
-        let lower = html.to_ascii_lowercase();
-        let mut pos = 0usize;
-        while let Some(rel) = lower[pos..].find("<script") {
-            let start = pos + rel;
-            let Some(end_rel) = lower[start..].find('>') else {
-                break;
-            };
-            let end = start + end_rel + 1;
-            if let Some(src) = Self::find_attr_value(&html[start..end], &lower[start..end], "src=")
+    fn build_tab_http_fn_with_telemetry(
+        eff_host: String,
+        cookie_jar: Option<aero_engine::js::SharedCookieJar>,
+        cookies_path: Option<std::path::PathBuf>,
+        telemetry: Option<SharedNavTelemetry>,
+    ) -> aero_engine::js::SharedHttpFn {
+        std::sync::Arc::new(move |m, u, b, h| {
+            let lower_u = u.to_ascii_lowercase();
+            let (rt, kind) = if lower_u.ends_with(".css") {
+                (aero_engine::shields::RequestResourceType::Stylesheet, "css")
+            } else if lower_u.ends_with(".js") || lower_u.ends_with(".mjs") {
+                (aero_engine::shields::RequestResourceType::Script, "js")
+            } else if lower_u.ends_with(".png")
+                || lower_u.ends_with(".jpg")
+                || lower_u.ends_with(".jpeg")
+                || lower_u.ends_with(".webp")
+                || lower_u.ends_with(".gif")
+                || lower_u.ends_with(".svg")
             {
-                if !src.is_empty() && !src.starts_with("data:") {
-                    let abs = Self::resolve_web_url(base_url, src);
-                    if !urls.contains(&abs)
-                        && !Self::shields_v2_engine().should_block(
-                            &abs,
-                            eff_host,
-                            aero_engine::shields::RequestResourceType::Script,
-                        )
-                    {
-                        urls.push(abs);
+                (aero_engine::shields::RequestResourceType::Image, "img")
+            } else {
+                (aero_engine::shields::RequestResourceType::Xhr, "fetch")
+            };
+            if Self::shields_v2_engine().should_block(u, &eff_host, rt) {
+                if let Some(ref t) = telemetry {
+                    if let Ok(mut g) = t.lock() {
+                        g.0.push(aero_engine::diagnostics::BrowserIssue::new(
+                            aero_engine::diagnostics::IssueSeverity::Info,
+                            aero_engine::diagnostics::IssueCategory::ShieldsBlocked,
+                            u,
+                            0,
+                            format!("Blocked {} subresource by Shields rule", kind),
+                        ));
+                    }
+                }
+                return None;
+            }
+            let t0 = std::time::Instant::now();
+            let resp = Self::http_request_with_cookies_bytes(
+                m,
+                u,
+                b,
+                h,
+                cookie_jar.as_ref(),
+                cookies_path.as_deref(),
+            );
+            if let Some(ref t) = telemetry {
+                let elapsed_ms = t0.elapsed().as_secs_f64() * 1000.0;
+                if let Ok(mut g) = t.lock() {
+                    let start_ms = g.2.elapsed().as_secs_f64() * 1000.0 - elapsed_ms;
+                    match &resp {
+                        Some(r) => {
+                            let from_cache = r
+                                .headers
+                                .iter()
+                                .any(|(k, v)| k == "x-aero-cache" && v == "HIT");
+                            let err = (r.status >= 400).then(|| format!("HTTP {}", r.status));
+                            if let Some(ref em) = err {
+                                let req_hdrs_s = h
+                                    .iter()
+                                    .map(|(k, v)| format!("{}: {}", k, v))
+                                    .collect::<Vec<_>>()
+                                    .join("; ");
+                                let req_body_preview = b
+                                    .map(|bytes| {
+                                        let slice = &bytes[..bytes.len().min(400)];
+                                        String::from_utf8_lossy(slice).into_owned()
+                                    })
+                                    .unwrap_or_default();
+                                let resp_hdrs_s = r
+                                    .headers
+                                    .iter()
+                                    .map(|(k, v)| format!("{}: {}", k, v))
+                                    .collect::<Vec<_>>()
+                                    .join("; ");
+                                let resp_body_preview = {
+                                    let slice = &r.body[..r.body.len().min(800)];
+                                    String::from_utf8_lossy(slice).into_owned()
+                                };
+                                g.0.push(aero_engine::diagnostics::BrowserIssue::new(
+                                    aero_engine::diagnostics::IssueSeverity::Error,
+                                    aero_engine::diagnostics::IssueCategory::NetworkError,
+                                    u,
+                                    0,
+                                    format!(
+                                        "{} fetching {} | {} {} | req_hdrs=[{}] | req_body=[{}] | resp_hdrs=[{}] | resp_body=[{}]",
+                                        em,
+                                        kind,
+                                        m,
+                                        u,
+                                        req_hdrs_s,
+                                        req_body_preview,
+                                        resp_hdrs_s,
+                                        resp_body_preview
+                                    ),
+                                ));
+                            }
+                            if !(from_cache && g.1.iter().any(|e| e.url == u && e.kind == kind)) {
+                                g.1.push(aero_engine::diagnostics::ResourceTimingEntry {
+                                    url: u.to_owned(),
+                                    kind: kind.to_owned(),
+                                    status: r.status,
+                                    start_ms: start_ms.max(0.0),
+                                    duration_ms: elapsed_ms,
+                                    bytes: r.body.len(),
+                                    from_cache,
+                                    error: err,
+                                });
+                            }
+                        }
+                        None => {
+                            g.0.push(aero_engine::diagnostics::BrowserIssue::new(
+                                aero_engine::diagnostics::IssueSeverity::Error,
+                                aero_engine::diagnostics::IssueCategory::NetworkError,
+                                u,
+                                0,
+                                format!("Transport error fetching {}", kind),
+                            ));
+                            g.1.push(aero_engine::diagnostics::ResourceTimingEntry {
+                                url: u.to_owned(),
+                                kind: kind.to_owned(),
+                                status: 0,
+                                start_ms: start_ms.max(0.0),
+                                duration_ms: elapsed_ms,
+                                bytes: 0,
+                                from_cache: false,
+                                error: Some("Transport failure".to_owned()),
+                            });
+                        }
                     }
                 }
             }
-            pos = end;
-            if urls.len() >= 24 {
-                break;
-            }
-        }
-        if urls.is_empty() {
-            return;
-        }
-        std::thread::scope(|s| {
-            let handles: Vec<_> = urls
-                .into_iter()
-                .map(|u| {
-                    s.spawn(move || {
-                        let _ = Self::http_request_raw("GET", &u, None, &[]);
-                    })
-                })
-                .collect();
-            for h in handles {
-                let _ = h.join();
-            }
-        });
+            resp
+        })
     }
 
     #[cfg(feature = "std")]
@@ -2038,27 +2349,134 @@ impl Tab {
         cookie_jar: Option<aero_engine::js::SharedCookieJar>,
         cookies_path: Option<std::path::PathBuf>,
     ) -> aero_engine::js::SharedHttpFn {
-        std::sync::Arc::new(move |m, u, b, h| {
-            let lower_u = u.to_ascii_lowercase();
-            let rt = if lower_u.ends_with(".css") {
-                aero_engine::shields::RequestResourceType::Stylesheet
-            } else if lower_u.ends_with(".js") || lower_u.ends_with(".mjs") {
-                aero_engine::shields::RequestResourceType::Script
-            } else {
-                aero_engine::shields::RequestResourceType::Xhr
-            };
-            if Self::shields_v2_engine().should_block(u, &eff_host, rt) {
-                return None;
-            }
-            Self::http_request_with_cookies(
-                m,
-                u,
-                b,
-                h,
-                cookie_jar.as_ref(),
-                cookies_path.as_deref(),
-            )
-        })
+        Self::build_tab_http_fn_with_telemetry(eff_host, cookie_jar, cookies_path, None)
+    }
+
+    #[cfg(feature = "std")]
+    pub fn trace_live_navigation(
+        url: &str,
+    ) -> (
+        aero_engine::diagnostics::NavigationTrace,
+        Vec<aero_engine::diagnostics::BrowserIssue>,
+    ) {
+        let (trace, issues, _) = Self::trace_live_navigation_with_dom(url);
+        (trace, issues)
+    }
+
+    #[cfg(feature = "std")]
+    pub fn trace_live_navigation_with_dom(
+        url: &str,
+    ) -> (
+        aero_engine::diagnostics::NavigationTrace,
+        Vec<aero_engine::diagnostics::BrowserIssue>,
+        Option<aero_engine::dom::ArenaDom>,
+    ) {
+        let mut trace = aero_engine::diagnostics::NavigationTrace {
+            url: url.to_owned(),
+            ..Default::default()
+        };
+        let telemetry: SharedNavTelemetry = std::sync::Arc::new(std::sync::Mutex::new((
+            Vec::new(),
+            Vec::new(),
+            std::time::Instant::now(),
+        )));
+        let t_total = std::time::Instant::now();
+        let t_html = std::time::Instant::now();
+        let Ok((effective_url, eff_host, _, raw_body)) =
+            Self::fetch_html_document(url, &None, None)
+        else {
+            trace.total_ready_ms = t_total.elapsed().as_secs_f64() * 1000.0;
+            let issue = aero_engine::diagnostics::BrowserIssue::new(
+                aero_engine::diagnostics::IssueSeverity::Error,
+                aero_engine::diagnostics::IssueCategory::NetworkError,
+                url,
+                0,
+                "Failed to fetch HTML document",
+            );
+            let issues = vec![issue];
+            trace.issues = issues.clone();
+            return (trace, issues, None);
+        };
+        trace.url = effective_url.clone();
+        trace.html_fetch_ms = t_html.elapsed().as_secs_f64() * 1000.0;
+        trace.html_first_paint_ms = trace.html_fetch_ms;
+        if let Ok(mut g) = telemetry.lock() {
+            g.1.push(aero_engine::diagnostics::ResourceTimingEntry {
+                url: effective_url.clone(),
+                kind: "document".to_owned(),
+                status: 200,
+                start_ms: 0.0,
+                duration_ms: trace.html_fetch_ms,
+                bytes: raw_body.len(),
+                from_cache: false,
+                error: None,
+            });
+        }
+        let t_css = std::time::Instant::now();
+        let body = Self::inject_cosmetic_and_css(&effective_url, &eff_host, &raw_body);
+        trace.css_fetch_ms = t_css.elapsed().as_secs_f64() * 1000.0;
+        let t_js = std::time::Instant::now();
+        let http_fn =
+            Self::build_tab_http_fn_with_telemetry(eff_host, None, None, Some(telemetry.clone()));
+        let trace_url_owned = effective_url.clone();
+        let telemetry_for_boot = telemetry.clone();
+        let js_handle = std::thread::Builder::new()
+            .name("aero-js-trace".to_owned())
+            .stack_size(64 * 1024 * 1024)
+            .spawn(move || {
+                let mut sess = aero_engine::js::JsTabSession::new_with_cookies(
+                    &trace_url_owned,
+                    &body,
+                    1280,
+                    720,
+                    http_fn,
+                    None,
+                );
+                sess.tick(250);
+                let res_snapshot = telemetry_for_boot
+                    .lock()
+                    .map(|g| g.1.clone())
+                    .unwrap_or_default();
+                let boot = sess.boot_checklist(&res_snapshot);
+                (sess.issues(), boot, Some(sess.export_dom_tree()))
+            });
+        let (mut issues, boot_checklist, dom_opt) = match js_handle {
+            Ok(h) => h.join().unwrap_or_else(|_| {
+                (
+                    vec![aero_engine::diagnostics::BrowserIssue::new(
+                        aero_engine::diagnostics::IssueSeverity::Error,
+                        aero_engine::diagnostics::IssueCategory::JsException,
+                        &effective_url,
+                        0,
+                        "JS trace worker panicked",
+                    )],
+                    Vec::new(),
+                    None,
+                )
+            }),
+            Err(e) => (
+                vec![aero_engine::diagnostics::BrowserIssue::new(
+                    aero_engine::diagnostics::IssueSeverity::Error,
+                    aero_engine::diagnostics::IssueCategory::JsException,
+                    &effective_url,
+                    0,
+                    format!("Failed to spawn JS trace worker: {e}"),
+                )],
+                Vec::new(),
+                None,
+            ),
+        };
+        trace.js_init_ms = t_js.elapsed().as_secs_f64() * 1000.0;
+        trace.dom_interactive_ms = trace.html_fetch_ms + trace.css_fetch_ms + trace.js_init_ms;
+        trace.load_ms = t_total.elapsed().as_secs_f64() * 1000.0;
+        trace.total_ready_ms = trace.load_ms;
+        trace.boot_checklist = boot_checklist;
+        if let Ok(g) = telemetry.lock() {
+            issues.extend(g.0.iter().cloned());
+            trace.resources = g.1.clone();
+        }
+        trace.issues = issues.clone();
+        (trace, issues, dom_opt)
     }
 
     #[cfg(feature = "std")]
@@ -2094,6 +2512,18 @@ impl Tab {
             let _ = w.cmd_tx.send(JsWorkerCmd::Shutdown);
         }
         self.is_loading = true;
+        self.issues.clear();
+        self.logged_issue_count = 0;
+        self.nav_trace = aero_engine::diagnostics::NavigationTrace {
+            url: url_owned.clone(),
+            ..Default::default()
+        };
+        let telemetry: SharedNavTelemetry = std::sync::Arc::new(std::sync::Mutex::new((
+            Vec::new(),
+            Vec::new(),
+            std::time::Instant::now(),
+        )));
+        self.nav_telemetry = Some(telemetry);
         self.dom_version = self.dom_version.wrapping_add(1);
         if self.history_index + 1 < self.history.len() {
             self.history.truncate(self.history_index + 1);
@@ -2115,58 +2545,61 @@ impl Tab {
             },
         )));
 
-        std::thread::spawn(move || {
-            let t_total = std::time::Instant::now();
-            let t_html = std::time::Instant::now();
-            match Self::fetch_html_document(&url_owned, &cookie_jar, cookies_path.as_deref()) {
-                Ok((effective_url, eff_host, final_url, raw_body)) => {
-                    let html_ms = t_html.elapsed().as_secs_f64() * 1000.0;
-                    let initial_title =
-                        Self::extract_title_from_html(&raw_body).unwrap_or_else(|| {
-                            Url::parse(&final_url)
-                                .map(|u| u.host)
-                                .unwrap_or_else(|| "Aero Web".to_owned())
+        let _ = std::thread::Builder::new()
+            .name("aero-nav".to_owned())
+            .stack_size(16 * 1024 * 1024)
+            .spawn(move || {
+                let t_total = std::time::Instant::now();
+                let t_html = std::time::Instant::now();
+                match Self::fetch_html_document(&url_owned, &cookie_jar, cookies_path.as_deref()) {
+                    Ok((effective_url, eff_host, final_url, raw_body)) => {
+                        let html_ms = t_html.elapsed().as_secs_f64() * 1000.0;
+                        let initial_title = Self::extract_title_from_html(&raw_body)
+                            .unwrap_or_else(|| {
+                                Url::parse(&final_url)
+                                    .map(|u| u.host)
+                                    .unwrap_or_else(|| "Aero Web".to_owned())
+                            });
+                        // Stage 1: render parsed HTML immediately BEFORE external CSS/scripts complete
+                        let _ = tx.send(NavProgressEvent::HtmlReady {
+                            request_id: req_id,
+                            effective_url: effective_url.clone(),
+                            title: initial_title.clone(),
+                            html: raw_body.clone(),
+                            html_ms,
+                            trace_start: t_total,
                         });
-                    // Stage 1: render parsed HTML immediately BEFORE external CSS/scripts complete
-                    let _ = tx.send(NavProgressEvent::HtmlReady {
-                        request_id: req_id,
-                        effective_url: effective_url.clone(),
-                        title: initial_title.clone(),
-                        html: raw_body.clone(),
-                        html_ms,
-                        trace_start: t_total,
-                    });
 
-                    // Stage 2: parallel external CSS + cosmetic rules + preload scripts
-                    let t_css = std::time::Instant::now();
-                    let html_with_css =
-                        Self::inject_cosmetic_and_css(&effective_url, &eff_host, &raw_body);
-                    Self::prefetch_preloads_and_scripts(&effective_url, &html_with_css, &eff_host);
-                    let scriptlet_js = Self::shields_v2_engine().scriptlet_js_for_host(&eff_host);
-                    let css_ms = t_css.elapsed().as_secs_f64() * 1000.0;
-                    let styled_title =
-                        Self::extract_title_from_html(&html_with_css).unwrap_or(initial_title);
-                    let _ = tx.send(NavProgressEvent::CssAndPreloadReady {
-                        request_id: req_id,
-                        effective_url,
-                        eff_host,
-                        title: styled_title,
-                        html_with_css,
-                        scriptlet_js,
-                        css_ms,
-                        html_ms,
-                        trace_start: t_total,
-                    });
+                        // Stage 2: parallel external CSS + cosmetic rules (scripts preload asynchronously in Stage 3)
+                        let t_css = std::time::Instant::now();
+                        let html_with_css =
+                            Self::inject_cosmetic_and_css(&effective_url, &eff_host, &raw_body);
+                        let scriptlet_js =
+                            Self::shields_v2_engine().scriptlet_js_for_host(&eff_host);
+                        let css_ms = t_css.elapsed().as_secs_f64() * 1000.0;
+                        let styled_title =
+                            Self::extract_title_from_html(&html_with_css).unwrap_or(initial_title);
+                        let _ = tx.send(NavProgressEvent::CssAndPreloadReady {
+                            request_id: req_id,
+                            effective_url,
+                            eff_host,
+                            title: styled_title,
+                            html_with_css,
+                            scriptlet_js,
+                            css_ms,
+                            html_ms,
+                            trace_start: t_total,
+                        });
+                    }
+                    Err(err_msg) => {
+                        let _ = tx.send(NavProgressEvent::Error {
+                            request_id: req_id,
+                            url: url_owned,
+                            err_msg,
+                        });
+                    }
                 }
-                Err(err_msg) => {
-                    let _ = tx.send(NavProgressEvent::Error {
-                        request_id: req_id,
-                        url: url_owned,
-                        err_msg,
-                    });
-                }
-            }
-        });
+            });
     }
 
     #[cfg(feature = "std")]
@@ -2219,13 +2652,16 @@ impl Tab {
                     self.title = title;
                     self.html_source = html;
                     self.live_dom = None;
+                    self.nav_trace.html_fetch_ms = html_ms;
+                    self.nav_trace.html_first_paint_ms =
+                        trace_start.elapsed().as_secs_f64() * 1000.0;
                     self.dom_version = self.dom_version.wrapping_add(1);
                     if trace_enabled {
                         eprintln!(
                             "[AERO_TRACE] url={} stage=html_first_paint fetch_html={:.1}ms elapsed={:.1}ms",
                             self.url,
                             html_ms,
-                            trace_start.elapsed().as_secs_f64() * 1000.0
+                            self.nav_trace.html_first_paint_ms
                         );
                     }
                     changed = true;
@@ -2244,13 +2680,17 @@ impl Tab {
                     let t_js = std::time::Instant::now();
                     self.html_source = html_with_css;
                     self.title = title;
+                    self.nav_trace.url = effective_url.clone();
+                    self.nav_trace.html_fetch_ms = html_ms;
+                    self.nav_trace.css_fetch_ms = css_ms;
                     if self.html_source.to_ascii_lowercase().contains("<script")
                         || !scriptlet_js.is_empty()
                     {
-                        let http_fn = Self::build_tab_http_fn(
+                        let http_fn = Self::build_tab_http_fn_with_telemetry(
                             eff_host,
                             cookie_jar.clone(),
                             cookies_path.clone(),
+                            self.nav_telemetry.clone(),
                         );
                         self.js_session = None;
                         if let Some(w) = self.js_worker.take() {
@@ -2276,6 +2716,19 @@ impl Tab {
                         }
                     }
                     let js_ms = t_js.elapsed().as_secs_f64() * 1000.0;
+                    self.nav_trace.js_init_ms = js_ms;
+                    self.nav_trace.total_ready_ms = trace_start.elapsed().as_secs_f64() * 1000.0;
+                    if let Some(ref telem) = self.nav_telemetry {
+                        let (net_issues, net_res) = {
+                            if let Ok(mut g) = telem.lock() {
+                                (std::mem::take(&mut g.0), g.1.clone())
+                            } else {
+                                (Vec::new(), Vec::new())
+                            }
+                        };
+                        self.nav_trace.resources = net_res;
+                        self.record_issues(&net_issues);
+                    }
                     if trace_enabled {
                         eprintln!(
                             "[AERO_TRACE] url={} vp={}x{}@{}x fetch_html={:.1}ms fetch_css_preload={:.1}ms js_init={:.1}ms total_ready={:.1}ms",
@@ -2286,7 +2739,7 @@ impl Tab {
                             html_ms,
                             css_ms,
                             js_ms,
-                            trace_start.elapsed().as_secs_f64() * 1000.0
+                            self.nav_trace.total_ready_ms
                         );
                     }
                     self.dom_version = self.dom_version.wrapping_add(1);
@@ -2303,6 +2756,13 @@ impl Tab {
                         .map(|u| format!("{} - Aero Browser", u.host))
                         .unwrap_or_else(|| "Unable to Connect - Aero".to_owned());
                     self.html_source = InternalPages::error_page(&url, &err_msg);
+                    self.record_issues(&[aero_engine::diagnostics::BrowserIssue::new(
+                        aero_engine::diagnostics::IssueSeverity::Error,
+                        aero_engine::diagnostics::IssueCategory::NetworkError,
+                        &url,
+                        0,
+                        err_msg,
+                    )]);
                     self.live_dom = None;
                     self.js_session = None;
                     if let Some(w) = self.js_worker.take() {

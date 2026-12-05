@@ -105,10 +105,13 @@ fn main() {
         t_js.elapsed()
     );
 
-    // 5. Real Saved-Page Scroll Benchmark (actual WebPage + RetainedCompositor path)
-    let corpus_dir =
-        std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../tools/ssim_corpus");
-    for name in ["01_bdjobs_bengali.html", "02_github_repo.html"] {
+    // 5. Synthetic Saved-Page Scroll Benchmark (actual WebPage + RetainedCompositor path)
+    let corpus_dir = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("../../tools/ssim_corpus_synthetic");
+    for name in [
+        "synthetic_01_bengali_portal.html",
+        "synthetic_02_grid_repo.html",
+    ] {
         let p = corpus_dir.join(name);
         if let Ok(html) = std::fs::read_to_string(&p) {
             let mut page = aero_engine::WebPage::new();
@@ -126,7 +129,7 @@ fn main() {
             let elapsed = t_scroll.elapsed();
             let avg_ms = elapsed.as_secs_f64() * 1000.0 / frames as f64;
             println!(
-                "Real-page scroll ({name}, 1280x720, {frames} frames): avg={avg_ms:.2} ms/frame ({:.1} fps)",
+                "Synthetic-page scroll ({name}, 1280x720, {frames} frames): avg={avg_ms:.2} ms/frame ({:.1} fps)",
                 1000.0 / avg_ms.max(0.001)
             );
         }

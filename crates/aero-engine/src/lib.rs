@@ -16,13 +16,12 @@ extern crate alloc;
 
 pub mod a11y;
 pub mod css;
+pub mod diagnostics;
 pub mod dom;
 pub mod engine;
 pub mod extensions;
 pub mod font;
 pub mod html;
-#[cfg(feature = "std")]
-mod html5ever_sink;
 pub mod html_entities;
 pub mod html_spec;
 pub mod i18n;
@@ -38,8 +37,6 @@ pub mod render;
 pub mod security;
 pub mod shields;
 pub mod style;
-#[cfg(feature = "std")]
-mod taffy_layout;
 
 pub use css::{Color, CssParser, StyleSheet, Value};
 pub use dom::{ArenaDom, ArenaNode, ElementData, NodeId, NodeType};
@@ -282,6 +279,113 @@ pub fn render_dom_to_surface(
     render_dom_to_surface_with_images(dom_root, surface, viewport_w, viewport_h, scroll_y, None)
 }
 
+/// Computes layout for an `ArenaDom` at `(viewport_w, viewport_h)` and dumps the layout box tree.
+#[cfg(feature = "std")]
+pub fn dump_dom_layout(dom_root: &ArenaDom, viewport_w: usize, viewport_h: usize) -> String {
+    let mut stylesheet = css::default_user_agent_stylesheet();
+    extract_embedded_styles_with_viewport(
+        dom_root,
+        &mut stylesheet,
+        viewport_w as f32,
+        viewport_h as f32,
+    );
+    let styled_root = build_style_tree(dom_root, &stylesheet, None);
+    let mut layout_root = build_layout_tree(&styled_root);
+    let mut viewport_dims = Dimensions::default();
+    viewport_dims.content.width = viewport_w as f32;
+    viewport_dims.content.height = viewport_h as f32;
+    layout_root.layout_with_viewport(viewport_dims, (viewport_w as f32, viewport_h as f32));
+
+    fn fmt_box(lb: &layout::LayoutBox<'_>, depth: usize, out: &mut String) {
+        for _ in 0..depth {
+            out.push_str("  ");
+        }
+        let kind = match lb.box_type {
+            layout::BoxType::BlockNode(_) => "Block",
+            layout::BoxType::InlineNode(_) => "Inline",
+            layout::BoxType::FlexNode(_) => "Flex",
+            layout::BoxType::GridNode(_) => "Grid",
+            layout::BoxType::TableNode(_) => "Table",
+            layout::BoxType::TableRowNode(_) => "TableRow",
+            layout::BoxType::TableCellNode(_) => "TableCell",
+            layout::BoxType::AnonymousBlock => "Anon",
+        };
+        let label = if let Some(sn) = lb.get_styled_node() {
+            match &sn.node.node_type {
+                dom::NodeType::Element(el) => {
+                    let id = el
+                        .attributes
+                        .iter()
+                        .find(|(k, _)| k == "id")
+                        .map(|(_, v)| format!("#{v}"))
+                        .unwrap_or_default();
+                    format!("<{}{}>", el.tag_name, id)
+                }
+                dom::NodeType::Text(t) => {
+                    let s: String = t.trim().chars().take(40).collect();
+                    format!("{:?}", s)
+                }
+                dom::NodeType::Comment(_) => "<!--comment-->".to_owned(),
+                dom::NodeType::Document => "#document".to_owned(),
+            }
+        } else {
+            "(anon)".to_owned()
+        };
+        let c = lb.dimensions.content;
+        out.push_str(&format!(
+            "{} {} [x={:.1} y={:.1} w={:.1} h={:.1}]\n",
+            kind, label, c.x, c.y, c.width, c.height
+        ));
+        for ch in &lb.children {
+            fmt_box(ch, depth + 1, out);
+        }
+    }
+
+    let mut out = String::new();
+    fmt_box(&layout_root, 0, &mut out);
+    out
+}
+
+/// Saves an ARGB/XRGB `u32` pixel surface to `.png` or `.ppm`.
+#[cfg(feature = "std")]
+pub fn save_surface_image(
+    path: &str,
+    surface: &[u32],
+    width: usize,
+    height: usize,
+) -> std::io::Result<()> {
+    if path.to_ascii_lowercase().ends_with(".png") {
+        let mut rgba = Vec::with_capacity(width * height * 4);
+        for &p in surface.iter().take(width * height) {
+            let a = ((p >> 24) & 0xFF) as u8;
+            rgba.push(((p >> 16) & 0xFF) as u8);
+            rgba.push(((p >> 8) & 0xFF) as u8);
+            rgba.push((p & 0xFF) as u8);
+            rgba.push(if a == 0 { 255 } else { a });
+        }
+        image::save_buffer(
+            path,
+            &rgba,
+            width as u32,
+            height as u32,
+            image::ColorType::Rgba8,
+        )
+        .map_err(|e| std::io::Error::other(e.to_string()))?;
+        return Ok(());
+    }
+    use std::io::Write;
+    let mut f = std::fs::File::create(path)?;
+    write!(f, "P6\n{} {}\n255\n", width, height)?;
+    let mut bytes = Vec::with_capacity(width * height * 3);
+    for &p in surface.iter().take(width * height) {
+        bytes.push(((p >> 16) & 0xFF) as u8);
+        bytes.push(((p >> 8) & 0xFF) as u8);
+        bytes.push((p & 0xFF) as u8);
+    }
+    f.write_all(&bytes)?;
+    Ok(())
+}
+
 /// Renders a live `ArenaDom` onto a 32-bit pixel surface with optional external image resolution.
 pub fn render_dom_to_surface_with_images(
     dom_root: &ArenaDom,
@@ -506,6 +610,7 @@ mod tests {
     #[test]
     fn test_flexbox_and_grid_layout() {
         let html = r#"
+            <body style="margin: 0;">
             <div style="display: flex; justify-content: space-between; width: 400px;">
                 <div style="width: 100px; height: 40px;">A</div>
                 <div style="width: 100px; height: 40px;">B</div>
@@ -514,6 +619,7 @@ mod tests {
                 <div style="height: 30px;">G1</div>
                 <div style="height: 30px;">G2</div>
             </div>
+            </body>
         "#;
         let doc = HtmlParser::parse(html);
         let sheet = css::default_user_agent_stylesheet();
@@ -902,9 +1008,13 @@ mod tests {
         let mock_http: crate::js::SharedHttpFn = Arc::new(|method, url, _body, _headers| {
             assert_eq!(method, "GET");
             if url == "https://example.test/h/app.js" {
-                Some((
+                Some(crate::js::HttpFetchResponse::text(
+                    url,
                     200,
-                    vec![("content-type".to_owned(), "application/javascript".to_owned())],
+                    vec![(
+                        "content-type".to_owned(),
+                        "application/javascript".to_owned(),
+                    )],
                     r#"
                         import "./empty-barrel.js";
                         import { greet } from "./sub/../greet.js";
@@ -948,27 +1058,33 @@ mod tests {
                             app.appendChild(xNode);
                         });
                         xhr.send();
-                    "#
-                    .to_owned(),
+                    "#,
                 ))
             } else if url == "https://example.test/h/empty-barrel.js" {
-                Some((200, vec![], String::new()))
+                Some(crate::js::HttpFetchResponse::text(url, 200, vec![], ""))
             } else if url == "https://example.test/h/greet.js" {
-                Some((200, vec![], "export const greet = 'Live DOM';".to_owned()))
+                Some(crate::js::HttpFetchResponse::text(
+                    url,
+                    200,
+                    vec![],
+                    "export const greet = 'Live DOM';",
+                ))
             } else if url == "https://example.test/api/jobs.json" {
-                Some((
+                Some(crate::js::HttpFetchResponse::text(
+                    url,
                     200,
                     vec![("content-type".to_owned(), "application/json".to_owned())],
-                    r#"{"title":"Senior Rust Engineer"}"#.to_owned(),
+                    r#"{"title":"Senior Rust Engineer"}"#,
                 ))
             } else if url == "https://example.test/api/xhr.json" {
-                Some((
+                Some(crate::js::HttpFetchResponse::text(
+                    url,
                     200,
                     vec![("content-type".to_owned(), "application/json".to_owned())],
-                    r#"{"badge":"XHR Ready"}"#.to_owned(),
+                    r#"{"badge":"XHR Ready"}"#,
                 ))
             } else {
-                Some((404, vec![], String::new()))
+                Some(crate::js::HttpFetchResponse::text(url, 404, vec![], ""))
             }
         });
 
@@ -1154,13 +1270,16 @@ mod tests {
 
         // 2. Binary fetch().arrayBuffer(), XHR arraybuffer, Canvas 2D + PNG toDataURL, WebGL, WebAssembly
         let raw_bin: Vec<u8> = vec![0x00, 0xFF, 0x80, 0x1A, 0x45];
-        let b64_bin = crate::net::encode_base64(&raw_bin);
         let mock_http: crate::js::SharedHttpFn = std::sync::Arc::new(move |_, url, _, _| {
             if url.ends_with("/bin") {
-                Some((
+                Some(crate::js::HttpFetchResponse::bytes(
+                    url,
                     200,
-                    vec![("x-aero-b64".to_owned(), "1".to_owned())],
-                    b64_bin.clone(),
+                    vec![(
+                        "content-type".to_owned(),
+                        "application/octet-stream".to_owned(),
+                    )],
+                    raw_bin.clone(),
                 ))
             } else {
                 None
@@ -2266,7 +2385,7 @@ mod tests {
                 const ro = new ResizeObserver((entries) => { if (entries.length === 1) obsOk++; });
                 ro.observe(pop);
                 const io = new IntersectionObserver((entries) => { if (entries[0].isIntersecting) obsOk++; });
-                io.observe(pop);
+                io.observe(ce);
 
                 // 5. TodoMVC-like reactive SPA flow
                 let count = 0;
@@ -2726,7 +2845,12 @@ mod tests {
         </script></body></html>";
         let mock_http: crate::js::SharedHttpFn = std::sync::Arc::new(|_, url, _, _| {
             if url.ends_with("lib.js") {
-                Some((200, vec![], "hello world".to_owned()))
+                Some(crate::js::HttpFetchResponse::text(
+                    url,
+                    200,
+                    vec![],
+                    "hello world",
+                ))
             } else {
                 None
             }
@@ -2855,10 +2979,11 @@ mod tests {
         </body></html>"#;
         let gh_http: crate::js::SharedHttpFn = std::sync::Arc::new(|_, url, _, _| {
             if url.ends_with("/issues") {
-                Some((
+                Some(crate::js::HttpFetchResponse::text(
+                    url,
                     200,
                     vec![("access-control-allow-origin".to_owned(), "*".to_owned())],
-                    "[#1 Phase 5 Gate]".to_owned(),
+                    "[#1 Phase 5 Gate]",
                 ))
             } else {
                 None
@@ -2915,9 +3040,14 @@ mod tests {
             </script>
         </body></html>"#;
         let mail_http: crate::js::SharedHttpFn = std::sync::Arc::new(|method, url, body, _| {
-            if method == "POST" && url.ends_with("/send") && body.unwrap_or("").contains("Phase 5")
+            if method == "POST"
+                && url.ends_with("/send")
+                && body
+                    .and_then(|b| std::str::from_utf8(b).ok())
+                    .unwrap_or("")
+                    .contains("Phase 5")
             {
-                Some((200, vec![], "OK".to_owned()))
+                Some(crate::js::HttpFetchResponse::text(url, 200, vec![], "OK"))
             } else {
                 None
             }
@@ -3436,5 +3566,244 @@ mod tests {
         assert!(ime.active);
         assert_eq!(ime.commit("বাংলা"), "বাংলা");
         assert!(!ime.active);
+    }
+
+    #[test]
+    fn test_binary_fetch_raw_bytes_script_scheduling_and_issues_telemetry() {
+        // 1. S1.1 Binary fetch().arrayBuffer() + bytes() must preserve arbitrary raw PNG bytes bit-for-bit
+        let raw_png: Vec<u8> = vec![
+            0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 0x00, 0xFF, 0x80, 0x9F, 0x00, 0x45,
+        ];
+        let png_clone = raw_png.clone();
+        let http_bin: crate::js::SharedHttpFn = std::sync::Arc::new(move |_, url, _, _| {
+            if url.ends_with("/img.png") {
+                Some(crate::js::HttpFetchResponse::bytes(
+                    url,
+                    200,
+                    vec![("content-type".to_owned(), "image/png".to_owned())],
+                    png_clone.clone(),
+                ))
+            } else if url.ends_with("/defer.js") {
+                Some(crate::js::HttpFetchResponse::text(
+                    url,
+                    200,
+                    vec![],
+                    "window.__order.push('defer');",
+                ))
+            } else if url.ends_with("/async.js") {
+                Some(crate::js::HttpFetchResponse::text(
+                    url,
+                    200,
+                    vec![],
+                    "window.__order.push('async');",
+                ))
+            } else if url.ends_with("/missing-404.js") {
+                Some(crate::js::HttpFetchResponse::text(
+                    url,
+                    404,
+                    vec![],
+                    "Not found",
+                ))
+            } else {
+                None
+            }
+        });
+
+        let html = r#"<!doctype html><html><head>
+            <script>window.__order = [];</script>
+            <script defer src="/defer.js"></script>
+            <script async src="/async.js"></script>
+            <script src="/missing-404.js"></script>
+        </head><body>
+            <div id="out"></div>
+            <script>
+                window.__order.push('sync2');
+                document.addEventListener('DOMContentLoaded', () => {
+                    window.__order.push('dcl');
+                });
+                (async () => {
+                    const r = await fetch('/img.png');
+                    const ab = await r.arrayBuffer();
+                    const u8 = new Uint8Array(ab);
+                    const bytesHex = Array.from(u8).map(b => b.toString(16).padStart(2, '0')).join(',');
+                    document.getElementById('out').textContent = bytesHex;
+                    window.nonExistentAeroApiCall();
+                })();
+            </script>
+        </body></html>"#;
+
+        let mut sess =
+            crate::js::JsTabSession::new("https://bin.aero.local/page", html, 800, 600, http_bin);
+        sess.tick(60);
+        let out_html = sess.export_html();
+        let expected_hex: String = raw_png
+            .iter()
+            .map(|b| format!("{:02x}", b))
+            .collect::<Vec<_>>()
+            .join(",");
+        assert!(
+            out_html.contains(&expected_hex),
+            "binary fetch ArrayBuffer corrupted bytes! got html: {out_html}"
+        );
+
+        let order = sess.eval("window.__order.join(',')").unwrap();
+        let pos_sync2 = order.find("sync2").expect("sync2 ran");
+        let pos_defer = order.find("defer").expect("defer ran");
+        let pos_dcl = order.find("dcl").expect("DOMContentLoaded ran");
+        assert!(
+            pos_sync2 < pos_defer && pos_defer < pos_dcl,
+            "expected sync < defer < DOMContentLoaded order, got: {order}"
+        );
+
+        // 2. Issues capture: failed 404 script + missing API call must surface visibly
+        let issues = sess.issues();
+        assert!(
+            issues
+                .iter()
+                .any(|i| i.category == diagnostics::IssueCategory::NetworkError
+                    && i.url.contains("missing-404.js")),
+            "expected NetworkError issue for 404 script: {issues:?}"
+        );
+        assert!(
+            issues
+                .iter()
+                .any(|i| i.category == diagnostics::IssueCategory::UnsupportedApi
+                    || i.category == diagnostics::IssueCategory::JsException),
+            "expected JS/API issue for nonExistentAeroApiCall: {issues:?}"
+        );
+
+        // 3. NavigationTrace JSON serialization sanity
+        let mut trace = diagnostics::NavigationTrace {
+            url: "https://bin.aero.local/page".to_owned(),
+            html_fetch_ms: 4.5,
+            total_ready_ms: 19.25,
+            ..Default::default()
+        };
+        trace.resources.push(diagnostics::ResourceTimingEntry {
+            url: "https://bin.aero.local/img.png".to_owned(),
+            kind: "fetch".to_owned(),
+            status: 200,
+            start_ms: 5.0,
+            duration_ms: 2.0,
+            bytes: raw_png.len(),
+            from_cache: false,
+            error: None,
+        });
+        let j = trace.to_json();
+        assert!(j.contains("\"url\":\"https://bin.aero.local/page\""));
+        assert!(j.contains("\"bytes\":14"));
+    }
+
+    #[test]
+    fn test_deep_dom_and_runaway_js_no_stack_overflow() {
+        // 1. Even on a tight 512 KiB stack, deep HTML import/clone/export/normalize/textContent
+        //    must stay iterative and never abort with a native stack overflow.
+        let deep_html = format!(
+            "<html><body>{}<span>deep-leaf</span>{}</body></html>",
+            "<div>".repeat(2500),
+            "</div>".repeat(2500)
+        );
+        let deep_clone = deep_html.clone();
+        std::thread::Builder::new()
+            .name("test-tight-dom".to_owned())
+            .stack_size(512 * 1024)
+            .spawn(move || {
+                let parsed = html::HtmlParser::parse(&deep_clone);
+                let mut live = js::web_dom::DomArena::new("https://deep.aero.local/");
+                live.import_from_parsed(&parsed);
+                let body_id = live.body_id.unwrap_or(0);
+                let cloned = live.clone_node_subtree(body_id, true);
+                assert!(live.nodes_equal(body_id, cloned));
+                let txt = live.get_text_content(cloned);
+                assert!(txt.contains("deep-leaf"));
+                live.normalize(cloned);
+                let exported = live.export_node_tree(cloned);
+                assert!(exported.outer_html(exported.doc_id).contains("deep-leaf"));
+            })
+            .expect("spawn")
+            .join()
+            .expect("deep DOM operations on 512 KiB stack must not overflow");
+
+        // 2. Runaway JS recursion + cyclic DOM/CustomElement re-entrancy must raise catchable
+        //    JS RangeError in `issues()` cleanly on a spawned worker stack instead of aborting.
+        let js_html = r#"<!DOCTYPE html><html><body>
+            <x-outer id="xo"></x-outer>
+            <script>
+                window.__ceHits = 0;
+                class InnerEl extends HTMLElement {
+                    connectedCallback() { window.__ceHits++; }
+                }
+                customElements.define('x-inner', InnerEl);
+                class OuterEl extends HTMLElement {
+                    constructor() {
+                        super();
+                        const inner = document.createElement('x-inner');
+                        this.appendChild(inner);
+                    }
+                    connectedCallback() {
+                        window.__ceHits++;
+                        if (this.parentNode) this.parentNode.appendChild(this);
+                    }
+                }
+                customElements.define('x-outer', OuterEl);
+
+                // Cyclic parent/host links must not hang composedPath or isConnected
+                const a = document.createElement('div');
+                a.host = a;
+                window.__cyclicConn = !!a.isConnected;
+                window.__composedLen = 0;
+                a.addEventListener('test', (ev) => {
+                    window.__composedLen = ev.composedPath().length;
+                });
+                a.dispatchEvent(new Event('test'));
+
+                // 5,000-deep valid JS recursion must succeed without aborting
+                function deepCount(n) { return n <= 0 ? 0 : 1 + deepCount(n - 1); }
+                window.__deep5000 = deepCount(5000);
+
+                // Infinite JS recursion must hit Boa RuntimeLimits and log an issue
+                function infiniteRecurse(n) { return infiniteRecurse(n + 1) + 1; }
+                infiniteRecurse(0);
+            </script>
+        </body></html>"#
+            .to_owned();
+
+        std::thread::Builder::new()
+            .name("test-js-limits".to_owned())
+            .stack_size(64 * 1024 * 1024)
+            .spawn(move || {
+                let http_noop: js::web_runtime::SharedHttpFn =
+                    std::sync::Arc::new(|_, _, _, _| None);
+                let mut sess = js::web_runtime::JsTabSession::new(
+                    "https://ce.aero.local/",
+                    &js_html,
+                    800,
+                    600,
+                    http_noop,
+                );
+                sess.tick(40);
+                assert_eq!(sess.eval("String(window.__ceHits >= 1)").unwrap(), "true");
+                assert_eq!(sess.eval("String(window.__cyclicConn)").unwrap(), "false");
+                assert_eq!(
+                    sess.eval("String(window.__composedLen >= 1)").unwrap(),
+                    "true"
+                );
+                assert_eq!(sess.eval("String(window.__deep5000)").unwrap(), "5000");
+                let issues = sess.issues();
+                assert!(
+                    issues.iter().any(|i| {
+                        i.category == diagnostics::IssueCategory::JsException
+                            && (i.message.contains("recursive")
+                                || i.message.contains("RuntimeLimitError")
+                                || i.message.contains("recursion")
+                                || i.message.contains("RangeError")
+                                || i.message.contains("call stack"))
+                    }),
+                    "expected RangeError/recursion issue recorded safely, got: {issues:?}"
+                );
+            })
+            .expect("spawn")
+            .join()
+            .expect("JS worker must catch recursion RangeError cleanly");
     }
 }

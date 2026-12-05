@@ -17,8 +17,8 @@ pub mod webgl;
 #[cfg(feature = "std")]
 pub use web_runtime::{
     active_mse_pipeline_count, clear_all_ephemeral_storage, clear_ephemeral_storage_for_site,
-    eval_test262_case, hydrate_html_with_js, latest_mse_video_frame, JsTabSession, SharedCookieJar,
-    SharedHttpFn,
+    eval_test262_case, hydrate_html_with_js, latest_mse_video_frame, HttpFetchResponse,
+    JsTabSession, SharedCookieJar, SharedHttpFn,
 };
 
 #[cfg(not(feature = "std"))]

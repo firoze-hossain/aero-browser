@@ -19,16 +19,46 @@ use boa_engine::{
 
 use super::web_dom::{init_dom_globals, wrap_node, DomArena};
 use crate::css::CssParser;
+use crate::diagnostics::{BrowserIssue, IssueCategory, IssueSeverity};
 use crate::html::HtmlParser;
 use crate::net::Url;
 
+/// Binary-safe HTTP response returned by [`SharedHttpFn`].
+#[derive(Debug, Clone)]
+pub struct HttpFetchResponse {
+    pub status: u16,
+    pub final_url: String,
+    pub headers: Vec<(String, String)>,
+    pub body: Vec<u8>,
+}
+
+impl HttpFetchResponse {
+    pub fn bytes(
+        final_url: impl Into<String>,
+        status: u16,
+        headers: Vec<(String, String)>,
+        body: Vec<u8>,
+    ) -> Self {
+        Self {
+            status,
+            final_url: final_url.into(),
+            headers,
+            body,
+        }
+    }
+
+    pub fn text(
+        final_url: impl Into<String>,
+        status: u16,
+        headers: Vec<(String, String)>,
+        body: impl Into<String>,
+    ) -> Self {
+        Self::bytes(final_url, status, headers, body.into().into_bytes())
+    }
+}
+
 pub type SharedHttpFn = Arc<
-    dyn Fn(
-            &str,
-            &str,
-            Option<&str>,
-            &[(String, String)],
-        ) -> Option<(u16, Vec<(String, String)>, String)>
+    dyn Fn(&str, &str, Option<&[u8]>, &[(String, String)]) -> Option<HttpFetchResponse>
         + Send
         + Sync,
 >;
@@ -56,16 +86,25 @@ pub fn clear_all_ephemeral_storage() {
     }
 }
 
-fn is_noise_script_url(url: &str) -> bool {
-    let l = url.to_ascii_lowercase();
-    l.contains("googletagmanager.com")
-        || l.contains("googletagservices.com")
-        || l.contains("doubleclick.net")
-        || l.contains("google-analytics.com")
-        || l.contains("googlesyndication.com")
-        || l.contains("facebook.net/en_us/fbevents")
-        || l.contains("connect.facebook.net")
-        || l.contains("cloudflareinsights.com")
+fn classify_js_issue_category(msg: &str) -> IssueCategory {
+    let l = msg.to_ascii_lowercase();
+    if l.contains("is not a function")
+        || l.contains("is not defined")
+        || l.contains("is not a constructor")
+        || l.contains("not implemented")
+        || l.contains("unsupported")
+    {
+        IssueCategory::UnsupportedApi
+    } else {
+        IssueCategory::JsException
+    }
+}
+
+fn push_issue(state: &Rc<RefCell<EventLoopState>>, issue: BrowserIssue) {
+    let mut st = state.borrow_mut();
+    if st.issues.len() < 256 {
+        st.issues.push(issue);
+    }
 }
 
 fn scan_relative_module_imports(code: &str) -> Vec<String> {
@@ -148,8 +187,10 @@ struct AeroModuleLoader {
     http: SharedHttpFn,
     modules_by_url: RefCell<BTreeMap<String, Module>>,
     source_cache: RefCell<BTreeMap<String, String>>,
+    shared_preload: Arc<std::sync::Mutex<BTreeMap<String, String>>>,
     import_map: RefCell<BTreeMap<String, String>>,
     errors: RefCell<Vec<String>>,
+    issues: RefCell<Vec<BrowserIssue>>,
 }
 
 impl AeroModuleLoader {
@@ -159,35 +200,133 @@ impl AeroModuleLoader {
             http,
             modules_by_url: RefCell::new(BTreeMap::new()),
             source_cache: RefCell::new(BTreeMap::new()),
+            shared_preload: Arc::new(std::sync::Mutex::new(BTreeMap::new())),
             import_map: RefCell::new(BTreeMap::new()),
             errors: RefCell::new(Vec::new()),
+            issues: RefCell::new(Vec::new()),
         }
     }
 
+    fn drain_shared_preload(&self) {
+        if let Ok(mut g) = self.shared_preload.lock() {
+            if !g.is_empty() {
+                let drained = std::mem::take(&mut *g);
+                let mut sc = self.source_cache.borrow_mut();
+                for (k, v) in drained {
+                    sc.entry(k).or_insert(v);
+                }
+            }
+        }
+    }
+
+    fn is_preloaded(&self, abs_url: &str) -> bool {
+        self.drain_shared_preload();
+        self.source_cache.borrow().contains_key(abs_url)
+    }
+
     fn fetch_cached(&self, abs_url: &str) -> Option<String> {
+        self.drain_shared_preload();
         if let Some(s) = self.source_cache.borrow().get(abs_url) {
             return Some(s.clone());
         }
         let headers = vec![("Accept".to_owned(), "application/javascript,*/*".to_owned())];
         for _attempt in 0..2 {
-            if let Some((code, _, body)) = (self.http)("GET", abs_url, None, &headers) {
-                if (200..400).contains(&code) {
+            if let Some(resp) = (self.http)("GET", abs_url, None, &headers) {
+                if (200..400).contains(&resp.status) {
+                    let body = String::from_utf8(resp.body)
+                        .unwrap_or_else(|e| String::from_utf8_lossy(e.as_bytes()).into_owned());
                     self.source_cache
                         .borrow_mut()
                         .insert(abs_url.to_owned(), body.clone());
                     return Some(body);
                 }
+                self.issues.borrow_mut().push(BrowserIssue::new(
+                    IssueSeverity::Error,
+                    IssueCategory::NetworkError,
+                    abs_url,
+                    0,
+                    format!("HTTP {} fetching script", resp.status),
+                ));
+                return None;
             }
         }
         None
     }
 
+    /// Starts non-blocking background pre-fetching for `<script src>` and `<link rel=preload|modulepreload>`.
+    fn start_background_preload(&self, initial_urls: Vec<String>) {
+        if initial_urls.is_empty() {
+            return;
+        }
+        let http = self.http.clone();
+        let shared = self.shared_preload.clone();
+        std::thread::spawn(move || {
+            let mut wave = initial_urls;
+            let mut seen = std::collections::BTreeSet::new();
+            for _hop in 0..3 {
+                wave.sort();
+                wave.dedup();
+                wave.retain(|u| seen.insert(u.clone()));
+                if wave.is_empty() {
+                    break;
+                }
+                let mut next_wave = Vec::new();
+                for chunk in wave.chunks(8) {
+                    std::thread::scope(|s| {
+                        let handles: Vec<_> = chunk
+                            .iter()
+                            .map(|url| {
+                                let url = url.clone();
+                                let http = http.clone();
+                                s.spawn(move || {
+                                    let headers = vec![(
+                                        "Accept".to_owned(),
+                                        "application/javascript,*/*".to_owned(),
+                                    )];
+                                    for _attempt in 0..2 {
+                                        if let Some(resp) = (http)("GET", &url, None, &headers) {
+                                            if (200..400).contains(&resp.status) {
+                                                let txt = String::from_utf8(resp.body)
+                                                    .unwrap_or_else(|e| {
+                                                        String::from_utf8_lossy(e.as_bytes())
+                                                            .into_owned()
+                                                    });
+                                                return (url, Some(txt));
+                                            }
+                                            break;
+                                        }
+                                    }
+                                    (url, None)
+                                })
+                            })
+                            .collect();
+                        for h in handles {
+                            if let Ok((url, Some(code))) = h.join() {
+                                for spec in scan_relative_module_imports(&code) {
+                                    let resolved = resolve_web_url(&url, &spec);
+                                    if !seen.contains(&resolved) {
+                                        next_wave.push(resolved);
+                                    }
+                                }
+                                if let Ok(mut g) = shared.lock() {
+                                    g.insert(url, code);
+                                }
+                            }
+                        }
+                    });
+                }
+                wave = next_wave;
+            }
+        });
+    }
+
     /// Concurrently pre-fetches `<script src>`, `<link rel="modulepreload">`, and their
     /// static relative ES imports (`"./chunk-..."`) across waves with bounded concurrency.
     fn preload_urls(&self, initial_urls: Vec<String>) {
+        self.drain_shared_preload();
         let mut wave: Vec<String> = initial_urls
             .into_iter()
-            .filter(|u| !is_noise_script_url(u) && !self.source_cache.borrow().contains_key(u))
+            .filter(|u| !self.source_cache.borrow().contains_key(u))
             .collect();
         for _hop in 0..3 {
             wave.sort();
@@ -210,15 +349,15 @@ impl AeroModuleLoader {
                                 )];
                                 let mut res = None;
                                 for _attempt in 0..2 {
-                                    res = (http)("GET", &url, None, &headers).and_then(
-                                        |(c, _, b)| {
-                                            if (200..400).contains(&c) {
-                                                Some(b)
-                                            } else {
-                                                None
-                                            }
-                                        },
-                                    );
+                                    res = (http)("GET", &url, None, &headers).and_then(|resp| {
+                                        if (200..400).contains(&resp.status) {
+                                            Some(String::from_utf8(resp.body).unwrap_or_else(|e| {
+                                                String::from_utf8_lossy(e.as_bytes()).into_owned()
+                                            }))
+                                        } else {
+                                            None
+                                        }
+                                    });
                                     if res.is_some() {
                                         break;
                                     }
@@ -231,9 +370,7 @@ impl AeroModuleLoader {
                         if let Ok((url, Some(code))) = h.join() {
                             for spec in scan_relative_module_imports(&code) {
                                 let resolved = resolve_web_url(&url, &spec);
-                                if !self.source_cache.borrow().contains_key(&resolved)
-                                    && !is_noise_script_url(&resolved)
-                                {
+                                if !self.source_cache.borrow().contains_key(&resolved) {
                                     next_wave.push(resolved);
                                 }
                             }
@@ -282,24 +419,19 @@ impl ModuleLoader for AeroModuleLoader {
             return Ok(cached);
         }
 
-        if is_noise_script_url(&abs_url) {
-            let empty_mod = Module::parse(
-                Source::from_bytes(b"export {};").with_path(Path::new(&abs_url)),
-                None,
-                &mut context.borrow_mut(),
-            )?;
-            self.modules_by_url
-                .borrow_mut()
-                .insert(abs_url, empty_mod.clone());
-            return Ok(empty_mod);
-        }
-
         let code = match self.fetch_cached(&abs_url) {
             Some(body) => body,
             None => {
                 self.errors
                     .borrow_mut()
                     .push(format!("Module fetch failed: {}", abs_url));
+                self.issues.borrow_mut().push(BrowserIssue::new(
+                    IssueSeverity::Error,
+                    IssueCategory::NetworkError,
+                    &abs_url,
+                    0,
+                    "Failed to fetch ES module",
+                ));
                 return Err(JsNativeError::typ()
                     .with_message(format!("Failed to fetch module: {}", abs_url))
                     .into());
@@ -366,9 +498,11 @@ struct PendingTimer {
 struct NetResult {
     id: u32,
     status: u16,
+    final_url: String,
     headers: Vec<(String, String)>,
-    body: String,
+    body: Vec<u8>,
     ok: bool,
+    error: Option<String>,
 }
 
 enum NetCallbackTarget {
@@ -391,6 +525,7 @@ struct EventLoopState {
     net_rx: mpsc::Receiver<NetResult>,
     inflight_net: BTreeMap<u32, NetCallbackTarget>,
     console_logs: Vec<String>,
+    issues: Vec<BrowserIssue>,
 }
 
 impl EventLoopState {
@@ -405,11 +540,21 @@ impl EventLoopState {
             net_rx,
             inflight_net: BTreeMap::new(),
             console_logs: Vec::new(),
+            issues: Vec::new(),
         }
     }
 }
 
 pub type SharedCookieJar = std::sync::Arc<std::sync::Mutex<crate::net::CookieJar>>;
+
+/// Applies Chromium-scale Boa VM recursion and value-stack bounds so deep JS
+/// frameworks (Polymer/Closure/Wiz) execute cleanly without premature aborts.
+fn configure_boa_runtime_limits(context: &mut Context) {
+    let limits = context.runtime_limits_mut();
+    limits.set_recursion_limit(10_000);
+    limits.set_stack_size_limit(256 * 1024);
+    limits.set_backtrace_limit(50);
+}
 
 /// Persistent browser-tab JavaScript runtime session that keeps the `boa_engine::Context`,
 /// live `DomArena`, timers (`setTimeout`/`setInterval`/`requestAnimationFrame`), and pending
@@ -421,7 +566,9 @@ pub struct JsTabSession {
     http_fn: SharedHttpFn,
     loop_state: Rc<RefCell<EventLoopState>>,
     context: Context,
-    pending_scripts: VecDeque<usize>,
+    pending_sync_scripts: VecDeque<usize>,
+    pending_async_scripts: Vec<(usize, Option<String>)>,
+    pending_deferred_scripts: VecDeque<usize>,
     lifecycle_done: bool,
 }
 
@@ -483,6 +630,7 @@ impl JsTabSession {
             .module_loader(loader.clone())
             .build()
             .expect("Boa context creation");
+        configure_boa_runtime_limits(&mut context);
 
         let doc_obj = init_dom_globals(arena.clone(), &mut context);
         install_browser_globals(
@@ -502,7 +650,64 @@ impl JsTabSession {
             &mut context,
         );
 
-        let pending_scripts: VecDeque<usize> = arena.borrow().collect_by_tag(0, "script").into();
+        let (pending_sync_scripts, pending_async_scripts, pending_deferred_scripts, preload_urls) = {
+            let a = arena.borrow();
+            let all_sids = a.collect_by_tag(0, "script");
+            let mut sync_q = VecDeque::new();
+            let mut async_q = Vec::new();
+            let mut defer_q = VecDeque::new();
+            let mut preloads = Vec::new();
+
+            for sid in all_sids {
+                let stype = a
+                    .get_attr(sid, "type")
+                    .unwrap_or_default()
+                    .trim()
+                    .to_ascii_lowercase();
+                let is_module = stype == "module";
+                let src = a
+                    .get_attr(sid, "src")
+                    .map(|s| resolve_web_url(page_url, &s));
+                if let Some(ref abs) = src {
+                    preloads.push(abs.clone());
+                }
+                let has_async = a.get_attr(sid, "async").is_some();
+                let has_defer = a.get_attr(sid, "defer").is_some();
+                if has_async && (src.is_some() || is_module) {
+                    async_q.push((sid, src));
+                } else if (is_module && !has_async) || (has_defer && src.is_some()) {
+                    defer_q.push_back(sid);
+                } else {
+                    sync_q.push_back(sid);
+                }
+            }
+
+            for lid in a.collect_by_tag(0, "link") {
+                let rel = a
+                    .get_attr(lid, "rel")
+                    .unwrap_or_default()
+                    .to_ascii_lowercase();
+                if rel == "modulepreload" || rel == "preload" {
+                    if let Some(href) = a.get_attr(lid, "href") {
+                        let as_attr = a
+                            .get_attr(lid, "as")
+                            .unwrap_or_default()
+                            .to_ascii_lowercase();
+                        if rel == "modulepreload"
+                            || as_attr == "script"
+                            || href.contains(".js")
+                            || href.contains(".mjs")
+                        {
+                            preloads.push(resolve_web_url(page_url, &href));
+                        }
+                    }
+                }
+            }
+            (sync_q, async_q, defer_q, preloads)
+        };
+
+        loader.start_background_preload(preload_urls);
+
         let mut sess = Self {
             page_url: page_url.to_owned(),
             arena,
@@ -510,13 +715,21 @@ impl JsTabSession {
             http_fn,
             loop_state,
             context,
-            pending_scripts,
+            pending_sync_scripts,
+            pending_async_scripts,
+            pending_deferred_scripts,
             lifecycle_done: false,
         };
-        if sess.pending_scripts.is_empty() {
+        if !sess.has_script_queue_work() {
             sess.finish_document_lifecycle();
         }
         sess
+    }
+
+    fn has_script_queue_work(&self) -> bool {
+        !self.pending_sync_scripts.is_empty()
+            || !self.pending_async_scripts.is_empty()
+            || !self.pending_deferred_scripts.is_empty()
     }
 
     fn finish_document_lifecycle(&mut self) {
@@ -547,7 +760,12 @@ impl JsTabSession {
                 for csp in &csps {
                     if !csp.allows(crate::security::ResourceKind::Image, tu, &po) {
                         csp_img_ok = false;
-                        dispatch_csp_violation(&mut self.context, &abs, "img-src");
+                        dispatch_csp_violation(
+                            &mut self.context,
+                            &abs,
+                            "img-src",
+                            Some(&self.loop_state),
+                        );
                         break;
                     }
                 }
@@ -558,7 +776,7 @@ impl JsTabSession {
                 crate::net::DataUri::parse(&abs).is_some()
             } else {
                 (self.http_fn)("GET", &abs, None, &[])
-                    .is_some_and(|(st, _, _)| (200..400).contains(&st))
+                    .is_some_and(|resp| (200..400).contains(&resp.status))
             };
             let handler_opt = if loaded_ok { onload_opt } else { onerror_opt };
             if let Some(code) = handler_opt {
@@ -566,7 +784,12 @@ impl JsTabSession {
                 for csp in &csps {
                     if !csp.allows_event_handler(code.as_bytes()) {
                         handler_ok = false;
-                        dispatch_csp_violation(&mut self.context, "inline", "script-src-attr");
+                        dispatch_csp_violation(
+                            &mut self.context,
+                            "inline",
+                            "script-src-attr",
+                            Some(&self.loop_state),
+                        );
                         break;
                     }
                 }
@@ -639,9 +862,10 @@ impl JsTabSession {
         ));
     }
 
-    /// Executes queued deferred `<script>` tags up to `budget_ms`, returning `true` if any work ran.
+    /// Executes queued classic, `async` (when fetched), and `defer`/`module` `<script>` tags
+    /// in HTML5 spec order up to `budget_ms`, returning `true` if any work ran.
     pub fn step_scripts(&mut self, budget_ms: u64) -> bool {
-        if self.pending_scripts.is_empty() {
+        if !self.has_script_queue_work() {
             if !self.lifecycle_done {
                 self.finish_document_lifecycle();
                 return true;
@@ -651,7 +875,41 @@ impl JsTabSession {
         let start = Instant::now();
         let budget = Duration::from_millis(budget_ms);
         let mut ran = false;
-        while let Some(sid) = self.pending_scripts.pop_front() {
+
+        // 1. Run any `async` scripts whose preloaded payload has arrived (or force-run if queue empty)
+        let mut idx = 0usize;
+        while idx < self.pending_async_scripts.len() {
+            let ready = self.pending_async_scripts[idx]
+                .1
+                .as_deref()
+                .is_none_or(|u| self.loader.is_preloaded(u))
+                || (self.pending_sync_scripts.is_empty()
+                    && self.pending_deferred_scripts.is_empty());
+            if ready {
+                let (sid, _) = self.pending_async_scripts.remove(idx);
+                execute_script_node(
+                    sid,
+                    &self.page_url,
+                    &self.arena,
+                    &self.loader,
+                    &self.http_fn,
+                    &self.loop_state,
+                    &mut self.context,
+                );
+                ran = true;
+                if start.elapsed() >= budget {
+                    break;
+                }
+            } else {
+                idx += 1;
+            }
+        }
+
+        // 2. Run classic synchronous scripts in document order
+        while start.elapsed() < budget {
+            let Some(sid) = self.pending_sync_scripts.pop_front() else {
+                break;
+            };
             execute_script_node(
                 sid,
                 &self.page_url,
@@ -662,19 +920,37 @@ impl JsTabSession {
                 &mut self.context,
             );
             ran = true;
-            if start.elapsed() >= budget {
-                break;
+        }
+
+        // 3. Once sync parser-blocking scripts complete, run `defer` & `module` scripts in document order
+        if self.pending_sync_scripts.is_empty() {
+            while start.elapsed() < budget {
+                let Some(sid) = self.pending_deferred_scripts.pop_front() else {
+                    break;
+                };
+                execute_script_node(
+                    sid,
+                    &self.page_url,
+                    &self.arena,
+                    &self.loader,
+                    &self.http_fn,
+                    &self.loop_state,
+                    &mut self.context,
+                );
+                ran = true;
             }
         }
-        if self.pending_scripts.is_empty() && !self.lifecycle_done {
+
+        if !self.has_script_queue_work() && !self.lifecycle_done {
             self.finish_document_lifecycle();
+            ran = true;
         }
         ran
     }
 
     /// Returns `true` if this session still has queued scripts, timers, microtasks, or inflight fetches.
     pub fn has_pending_work(&self) -> bool {
-        if !self.pending_scripts.is_empty() || !self.lifecycle_done {
+        if self.has_script_queue_work() || !self.lifecycle_done {
             return true;
         }
         let st = self.loop_state.borrow();
@@ -693,32 +969,53 @@ impl JsTabSession {
         let mut sess = Self::new_deferred(
             page_url, html, viewport_w, viewport_h, 1.0, http_fn, cookie_jar,
         );
-        if !sess.pending_scripts.is_empty() {
+        if sess.has_script_queue_work() {
             let mut preload_list = Vec::new();
-            for sid in &sess.pending_scripts {
-                if let Some(src) = sess.arena.borrow().get_attr(*sid, "src") {
+            let a = sess.arena.borrow();
+            for sid in sess
+                .pending_sync_scripts
+                .iter()
+                .copied()
+                .chain(sess.pending_async_scripts.iter().map(|(s, _)| *s))
+                .chain(sess.pending_deferred_scripts.iter().copied())
+            {
+                if let Some(src) = a.get_attr(sid, "src") {
                     preload_list.push(resolve_web_url(page_url, &src));
                 }
             }
-            for lid in sess.arena.borrow().collect_by_tag(0, "link") {
-                let rel = sess
-                    .arena
-                    .borrow()
+            for lid in a.collect_by_tag(0, "link") {
+                let rel = a
                     .get_attr(lid, "rel")
                     .unwrap_or_default()
                     .to_ascii_lowercase();
                 if rel == "modulepreload" || rel == "preload" {
-                    if let Some(href) = sess.arena.borrow().get_attr(lid, "href") {
+                    if let Some(href) = a.get_attr(lid, "href") {
                         if href.contains(".js") || href.contains(".mjs") {
                             preload_list.push(resolve_web_url(page_url, &href));
                         }
                     }
                 }
             }
+            drop(a);
             sess.loader.preload_urls(preload_list);
-            sess.step_scripts(12_000);
-            // Clear any remaining scripts if budget expired
-            sess.pending_scripts.clear();
+            sess.step_scripts(30_000);
+            // Ensure all remaining inline synchronous scripts still execute (e.g. ytInitialData)
+            while let Some(sid) = sess.pending_sync_scripts.pop_front() {
+                let has_src = sess.arena.borrow().get_attr(sid, "src").is_some();
+                if !has_src {
+                    execute_script_node(
+                        sid,
+                        &sess.page_url,
+                        &sess.arena,
+                        &sess.loader,
+                        &sess.http_fn,
+                        &sess.loop_state,
+                        &mut sess.context,
+                    );
+                }
+            }
+            sess.pending_async_scripts.clear();
+            sess.pending_deferred_scripts.clear();
         }
         sess.finish_document_lifecycle();
         sess
@@ -779,7 +1076,7 @@ impl JsTabSession {
             &mut self.context,
         );
         let js = format!(
-            "try {{ if (window.screen) {{ window.screen.width = {vw}; window.screen.height = {vh}; window.screen.availWidth = {vw}; window.screen.availHeight = {vh}; }} window.dispatchEvent(new Event('resize')); }} catch(e) {{}}",
+            "try {{ if (window.screen) {{ window.screen.width = {vw}; window.screen.height = {vh}; window.screen.availWidth = {vw}; window.screen.availHeight = {vh}; }} window.dispatchEvent(new Event('resize')); if (typeof window.__aeroFlushObservers === 'function') window.__aeroFlushObservers(); }} catch(e) {{}}",
             vw = viewport_w,
             vh = viewport_h,
         );
@@ -836,6 +1133,162 @@ impl JsTabSession {
         let mut logs = self.loop_state.borrow().console_logs.clone();
         logs.extend(self.loader.errors.borrow().iter().cloned());
         logs
+    }
+
+    /// Returns structured issues (JS exceptions, unsupported APIs, network/CSP failures).
+    pub fn issues(&self) -> Vec<BrowserIssue> {
+        let mut out = self.loop_state.borrow().issues.clone();
+        out.extend(self.loader.issues.borrow().iter().cloned());
+        out
+    }
+
+    /// Probes site-agnostic page-boot health metrics (and YouTube-specific milestones only on `youtube.com`).
+    pub fn boot_checklist(
+        &mut self,
+        resources: &[crate::diagnostics::ResourceTimingEntry],
+    ) -> Vec<(String, bool, String)> {
+        let probe = r#"JSON.stringify({
+            textChars: (document && document.body && document.body.innerText) ? document.body.innerText.trim().length : 0,
+            visibleImages: (document && document.querySelectorAll) ? Array.from(document.querySelectorAll('img')).filter(i => { const r = i.getBoundingClientRect ? i.getBoundingClientRect() : null; return r && r.width > 0 && r.height > 0; }).length : 0,
+            ytcfg: (typeof ytcfg === 'object' && ytcfg !== null && (!!ytcfg.data_ || Object.keys(ytcfg).length > 0)),
+            ytInitialData: (typeof ytInitialData === 'object' && ytInitialData !== null),
+            ytdAppDefined: !!(typeof customElements !== 'undefined' && typeof customElements.get === 'function' && customElements.get('ytd-app')),
+            renderedItems: (document && document.querySelectorAll) ? Array.from(document.querySelectorAll('ytd-rich-item-renderer, ytd-video-renderer')).filter(el => { const r = el.getBoundingClientRect ? el.getBoundingClientRect() : null; return r && r.height > 0; }).length : 0,
+            mastheadVisible: !!(document && document.querySelector && (() => { const el = document.querySelector('ytd-masthead #logo, input#search'); const r = el && el.getBoundingClientRect ? el.getBoundingClientRect() : null; return r && r.width > 0 && r.height > 0; })())
+        })"#;
+        let json_str = self.eval(probe).unwrap_or_default();
+        let parsed = crate::json::parse_json(&json_str);
+        let flag = |k: &str| -> bool {
+            parsed
+                .as_ref()
+                .and_then(|v| v.get(k))
+                .and_then(|v| v.as_bool())
+                .unwrap_or(false)
+        };
+        let num = |k: &str| -> usize {
+            parsed
+                .as_ref()
+                .and_then(|v| v.get(k))
+                .and_then(|v| v.as_f64())
+                .map(|n| n.max(0.0) as usize)
+                .unwrap_or(0)
+        };
+        let text_chars = num("textChars");
+        let visible_images = num("visibleImages");
+        let (script_errors, unsupported_apis) = {
+            let st = self.loop_state.borrow();
+            let errs = st
+                .issues
+                .iter()
+                .filter(|i| i.category == crate::diagnostics::IssueCategory::JsException)
+                .count();
+            let apis = st
+                .issues
+                .iter()
+                .filter(|i| i.category == crate::diagnostics::IssueCategory::UnsupportedApi)
+                .count();
+            (errs, apis)
+        };
+
+        let mut out = vec![
+            (
+                "rendered_text_chars".to_owned(),
+                text_chars > 0,
+                format!("{text_chars} chars"),
+            ),
+            (
+                "visible_images".to_owned(),
+                visible_images > 0,
+                format!("{visible_images} images with non-zero rect"),
+            ),
+            (
+                "script_errors".to_owned(),
+                script_errors == 0,
+                format!("{script_errors} JS exception(s)"),
+            ),
+            (
+                "unsupported_api_count".to_owned(),
+                unsupported_apis == 0,
+                format!("{unsupported_apis} unsupported API issue(s)"),
+            ),
+        ];
+
+        let is_youtube = crate::net::Url::parse(&self.page_url)
+            .map(|u| u.host.to_ascii_lowercase().contains("youtube.com"))
+            .unwrap_or(false);
+        if is_youtube {
+            let ytcfg_ok = flag("ytcfg");
+            let initial_data_ok = flag("ytInitialData");
+            let ytd_app_ok = flag("ytdAppDefined");
+            let rendered_items = num("renderedItems");
+            let masthead_ok = flag("mastheadVisible");
+            let browse_started = resources
+                .iter()
+                .any(|r| r.url.contains("/youtubei/v1/browse"));
+            let browse_finished = resources.iter().any(|r| {
+                r.url.contains("/youtubei/v1/browse") && r.status >= 200 && r.status < 400
+            });
+            out.extend([
+                (
+                    "ytcfg_set".to_owned(),
+                    ytcfg_ok,
+                    if ytcfg_ok {
+                        "ytcfg present"
+                    } else {
+                        "ytcfg missing"
+                    }
+                    .to_owned(),
+                ),
+                (
+                    "ytInitialData_parsed".to_owned(),
+                    initial_data_ok,
+                    if initial_data_ok {
+                        "ytInitialData present"
+                    } else {
+                        "ytInitialData missing"
+                    }
+                    .to_owned(),
+                ),
+                (
+                    "customElements_ytd_app".to_owned(),
+                    ytd_app_ok,
+                    if ytd_app_ok {
+                        "ytd-app defined"
+                    } else {
+                        "ytd-app not defined"
+                    }
+                    .to_owned(),
+                ),
+                (
+                    "browse_fetch_started".to_owned(),
+                    browse_started,
+                    if browse_started {
+                        "/youtubei/v1/browse requested"
+                    } else {
+                        "no /youtubei/v1/browse request"
+                    }
+                    .to_owned(),
+                ),
+                (
+                    "browse_fetch_finished".to_owned(),
+                    browse_finished,
+                    if browse_finished {
+                        "/youtubei/v1/browse HTTP 2xx/3xx"
+                    } else {
+                        "no completed /youtubei/v1/browse"
+                    }
+                    .to_owned(),
+                ),
+                (
+                    "rendered_item_count".to_owned(),
+                    rendered_items > 0,
+                    format!(
+                        "{rendered_items} rendered video card(s), masthead_visible={masthead_ok}"
+                    ),
+                ),
+            ]);
+        }
+        out
     }
 }
 
@@ -923,7 +1376,27 @@ fn collect_meta_csps(arena: &DomArena) -> Vec<crate::security::ContentSecurityPo
     out
 }
 
-fn dispatch_csp_violation(context: &mut Context, blocked_uri: &str, directive: &str) {
+fn dispatch_csp_violation(
+    context: &mut Context,
+    blocked_uri: &str,
+    directive: &str,
+    loop_state: Option<&Rc<RefCell<EventLoopState>>>,
+) {
+    if let Some(st) = loop_state {
+        push_issue(
+            st,
+            BrowserIssue::new(
+                IssueSeverity::Warning,
+                IssueCategory::SecurityCsp,
+                blocked_uri,
+                0,
+                format!(
+                    "Refused by Content-Security-Policy directive '{}'",
+                    directive
+                ),
+            ),
+        );
+    }
     let js = format!(
         "try {{ const ev = new SecurityPolicyViolationEvent('securitypolicyviolation', {{ bubbles: true, blockedURI: {}, violatedDirective: {}, effectiveDirective: {} }}); window.dispatchEvent(ev); document.dispatchEvent(ev); }} catch(e) {{}}",
         serde_json_escape(blocked_uri),
@@ -947,6 +1420,51 @@ fn serde_json_escape(s: &str) -> String {
     }
     out.push('"');
     out
+}
+
+fn extract_js_error_excerpt(code: &str, emsg: &str) -> (u32, Option<String>) {
+    // Parse `:line:col` from Boa error messages (e.g. `at :2:3306` or `line 2, column 3306`).
+    let mut found_lc: Option<(usize, usize)> = None;
+    let bytes = emsg.as_bytes();
+    let mut i = 0;
+    while i < bytes.len() {
+        if bytes[i] == b':' {
+            let mut j = i + 1;
+            while j < bytes.len() && bytes[j].is_ascii_digit() {
+                j += 1;
+            }
+            if j > i + 1 && j < bytes.len() && bytes[j] == b':' {
+                let mut k = j + 1;
+                while k < bytes.len() && bytes[k].is_ascii_digit() {
+                    k += 1;
+                }
+                if k > j + 1 {
+                    if let (Ok(ln), Ok(col)) = (
+                        emsg[i + 1..j].parse::<usize>(),
+                        emsg[j + 1..k].parse::<usize>(),
+                    ) {
+                        if ln >= 1 {
+                            found_lc = Some((ln, col));
+                            break;
+                        }
+                    }
+                }
+            }
+        }
+        i += 1;
+    }
+    let Some((ln, col)) = found_lc else {
+        return (0, None);
+    };
+    let Some(line_str) = code.lines().nth(ln.saturating_sub(1)) else {
+        return (ln as u32, None);
+    };
+    let chars: Vec<char> = line_str.chars().collect();
+    let c_idx = col.saturating_sub(1).min(chars.len());
+    let start = c_idx.saturating_sub(100);
+    let end = (c_idx + 100).min(chars.len());
+    let snippet: String = chars[start..end].iter().collect();
+    (ln as u32, Some(snippet))
 }
 
 fn execute_script_node(
@@ -1000,7 +1518,7 @@ fn execute_script_node(
                         .as_deref()
                         .is_some_and(|n| csp.allows_inline_or_nonce_script(Some(n), None, true));
                     if !allowed_by_url && !allowed_by_nonce {
-                        dispatch_csp_violation(context, &abs, "script-src-elem");
+                        dispatch_csp_violation(context, &abs, "script-src-elem", Some(loop_state));
                         return;
                     }
                 }
@@ -1012,7 +1530,7 @@ fn execute_script_node(
                     Some(inline_text.as_bytes()),
                     true,
                 ) {
-                    dispatch_csp_violation(context, "inline", "script-src-elem");
+                    dispatch_csp_violation(context, "inline", "script-src-elem", Some(loop_state));
                     return;
                 }
             }
@@ -1021,16 +1539,21 @@ fn execute_script_node(
 
     let (code, script_url) = if let Some(ref raw_src) = src_opt {
         let abs = resolve_web_url(page_url, raw_src);
-        if is_noise_script_url(&abs) {
-            return;
-        }
         match loader.fetch_cached(&abs) {
             Some(body) => (body, abs),
             None => {
-                loop_state
-                    .borrow_mut()
-                    .console_logs
-                    .push(format!("Failed script load: {}", abs));
+                let msg = format!("Failed script load: {}", abs);
+                loop_state.borrow_mut().console_logs.push(msg.clone());
+                push_issue(
+                    loop_state,
+                    BrowserIssue::new(
+                        IssueSeverity::Error,
+                        IssueCategory::NetworkError,
+                        &abs,
+                        0,
+                        msg,
+                    ),
+                );
                 return;
             }
         }
@@ -1061,22 +1584,60 @@ fn execute_script_node(
                         .borrow_mut()
                         .console_logs
                         .push(format!("Module error ({}): {}", script_url, msg));
+                    push_issue(
+                        loop_state,
+                        BrowserIssue::new(
+                            IssueSeverity::Error,
+                            classify_js_issue_category(&msg),
+                            &script_url,
+                            0,
+                            msg,
+                        ),
+                    );
                 }
             }
             Err(e) => {
+                let emsg = e.to_string();
                 loop_state
                     .borrow_mut()
                     .console_logs
-                    .push(format!("Module parse error ({}): {}", script_url, e));
+                    .push(format!("Module parse error ({}): {}", script_url, emsg));
+                push_issue(
+                    loop_state,
+                    BrowserIssue::new(
+                        IssueSeverity::Error,
+                        IssueCategory::JsException,
+                        &script_url,
+                        0,
+                        format!("Module parse error: {}", emsg),
+                    ),
+                );
             }
         }
     } else {
         arena.borrow_mut().current_script = Some(sid);
         if let Err(e) = context.eval(Source::from_bytes(code.as_bytes())) {
+            let emsg = e.to_string();
+            let (err_line, excerpt) = extract_js_error_excerpt(&code, &emsg);
+            let full_msg = if let Some(ex) = excerpt {
+                format!("{emsg} | excerpt: {ex}")
+            } else {
+                emsg.clone()
+            };
             loop_state
                 .borrow_mut()
                 .console_logs
-                .push(format!("Script error ({}): {}", script_url, e));
+                .push(format!("Script error ({}): {}", script_url, full_msg));
+            push_issue(
+                loop_state,
+                BrowserIssue::new(
+                    IssueSeverity::Error,
+                    classify_js_issue_category(&emsg),
+                    &script_url,
+                    err_line,
+                    full_msg,
+                ),
+            );
         }
         arena.borrow_mut().current_script = None;
         let _ = context.run_jobs();
@@ -1094,11 +1655,35 @@ fn execute_script_node(
         if let Some(so) = s_val.as_object() {
             if let Ok(onload) = so.get(js_string!("onload"), context) {
                 if let Some(f) = onload.as_callable() {
-                    let _ = f.call(&s_val, &[], context);
+                    if let Err(e) = f.call(&s_val, &[], context) {
+                        let emsg = e.to_string();
+                        push_issue(
+                            loop_state,
+                            BrowserIssue::new(
+                                IssueSeverity::Error,
+                                classify_js_issue_category(&emsg),
+                                &script_url,
+                                0,
+                                format!("Script onload error: {}", emsg),
+                            ),
+                        );
+                    }
                 }
             }
             for (cb, _) in cbs {
-                let _ = cb.call(&s_val, &[], context);
+                if let Err(e) = cb.call(&s_val, &[], context) {
+                    let emsg = e.to_string();
+                    push_issue(
+                        loop_state,
+                        BrowserIssue::new(
+                            IssueSeverity::Error,
+                            classify_js_issue_category(&emsg),
+                            &script_url,
+                            0,
+                            format!("Script load listener error: {}", emsg),
+                        ),
+                    );
+                }
             }
         }
     }
@@ -1124,11 +1709,33 @@ fn pump_event_loop(
             let Some((cb, args)) = next_mt else {
                 break;
             };
-            let _ = cb.call(&JsValue::undefined(), &args, context);
+            if let Err(e) = cb.call(&JsValue::undefined(), &args, context) {
+                let emsg = e.to_string();
+                push_issue(
+                    loop_state,
+                    BrowserIssue::new(
+                        IssueSeverity::Error,
+                        classify_js_issue_category(&emsg),
+                        page_url,
+                        0,
+                        format!("Microtask error: {}", emsg),
+                    ),
+                );
+            }
             did_work = true;
         }
-        if context.run_jobs().is_err() {
-            // Keep running subsequent hydration tasks
+        if let Err(e) = context.run_jobs() {
+            let emsg = e.to_string();
+            push_issue(
+                loop_state,
+                BrowserIssue::new(
+                    IssueSeverity::Error,
+                    classify_js_issue_category(&emsg),
+                    page_url,
+                    0,
+                    format!("Unhandled promise/job error: {}", emsg),
+                ),
+            );
         }
 
         // 2. Run any dynamically appended <script> nodes
@@ -1147,6 +1754,18 @@ fn pump_event_loop(
             let Some(res) = recv else {
                 break;
             };
+            if let Some(ref err_msg) = res.error {
+                push_issue(
+                    loop_state,
+                    BrowserIssue::new(
+                        IssueSeverity::Error,
+                        IssueCategory::NetworkError,
+                        &res.final_url,
+                        0,
+                        err_msg.clone(),
+                    ),
+                );
+            }
             let target = loop_state.borrow_mut().inflight_net.remove(&res.id);
             if let Some(t) = target {
                 deliver_net_result(res, t, context);
@@ -1204,18 +1823,48 @@ fn pump_event_loop(
         for t in ready_timers {
             if let Some(cb_obj) = t.callback.as_object() {
                 if cb_obj.is_callable() {
-                    let _ = cb_obj.call(&JsValue::undefined(), &t.args, context);
+                    if let Err(e) = cb_obj.call(&JsValue::undefined(), &t.args, context) {
+                        let emsg = e.to_string();
+                        push_issue(
+                            loop_state,
+                            BrowserIssue::new(
+                                IssueSeverity::Error,
+                                classify_js_issue_category(&emsg),
+                                page_url,
+                                0,
+                                format!("Timer callback error: {}", emsg),
+                            ),
+                        );
+                    }
                 }
             } else if let Ok(s) = t.callback.to_string(context) {
                 let code = s.to_std_string_escaped();
                 if !code.is_empty() {
-                    let _ = context.eval(Source::from_bytes(code.as_bytes()));
+                    if let Err(e) = context.eval(Source::from_bytes(code.as_bytes())) {
+                        let emsg = e.to_string();
+                        push_issue(
+                            loop_state,
+                            BrowserIssue::new(
+                                IssueSeverity::Error,
+                                classify_js_issue_category(&emsg),
+                                page_url,
+                                0,
+                                format!("Timer eval error: {}", emsg),
+                            ),
+                        );
+                    }
                 }
             }
             did_work = true;
         }
 
         let _ = context.run_jobs();
+        if did_work {
+            let _ = context.eval(Source::from_bytes(
+                b"if (typeof globalThis.__aeroFlushObservers === 'function') globalThis.__aeroFlushObservers();",
+            ));
+            let _ = context.run_jobs();
+        }
 
         let (inflight_empty, has_pending_work) = {
             let st = loop_state.borrow();
@@ -1235,21 +1884,63 @@ fn pump_event_loop(
     }
 }
 
-fn extract_raw_bytes(headers: &[(String, String)], body: &str) -> Vec<u8> {
-    let is_b64 = headers
-        .iter()
-        .any(|(k, v)| k.eq_ignore_ascii_case("x-aero-b64") && v.trim() == "1");
-    if is_b64 {
-        if let Some(decoded) = crate::net::decode_base64(body.trim()) {
-            return decoded;
+fn extract_request_body_bytes(arg: Option<&JsValue>, ctx: &mut Context) -> Option<Vec<u8>> {
+    let v = arg?;
+    if v.is_null() || v.is_undefined() {
+        return None;
+    }
+    if v.is_string() {
+        return Some(v.to_string(ctx).ok()?.to_std_string_escaped().into_bytes());
+    }
+    if let Some(obj) = v.as_object() {
+        if let Ok(ab) = boa_engine::object::builtins::JsArrayBuffer::from_object(obj.clone()) {
+            if let Some(data) = ab.data() {
+                return Some(data.to_vec());
+            }
+        }
+        if let Ok(u8a) = boa_engine::object::builtins::JsUint8Array::from_object(obj.clone()) {
+            let len = u8a.length(ctx).ok().unwrap_or(0).min(32 * 1024 * 1024);
+            if let Ok(buf_val) = u8a.buffer(ctx) {
+                if let Some(buf_obj) = buf_val.as_object() {
+                    if let Ok(ab) =
+                        boa_engine::object::builtins::JsArrayBuffer::from_object(buf_obj)
+                    {
+                        let offset = u8a.byte_offset(ctx).ok().unwrap_or(0);
+                        if let Some(data) = ab.data() {
+                            let end = (offset + len).min(data.len());
+                            if offset <= end {
+                                return Some(data[offset..end].to_vec());
+                            }
+                        }
+                    }
+                }
+            }
+            let mut out = Vec::with_capacity(len);
+            for i in 0..len {
+                let b = obj
+                    .get(i as u32, ctx)
+                    .ok()
+                    .and_then(|val| val.to_number(ctx).ok())
+                    .unwrap_or(0.0) as u8;
+                out.push(b);
+            }
+            return Some(out);
         }
     }
-    body.as_bytes().to_vec()
+    Some(v.to_string(ctx).ok()?.to_std_string_escaped().into_bytes())
+}
+
+fn decode_text_lossy_with_charset(headers: &[(String, String)], body: &[u8]) -> String {
+    if let Ok(s) = std::str::from_utf8(body) {
+        return s.to_owned();
+    }
+    let _ = headers;
+    String::from_utf8_lossy(body).into_owned()
 }
 
 fn deliver_net_result(res: NetResult, target: NetCallbackTarget, context: &mut Context) {
-    let raw_bytes = extract_raw_bytes(&res.headers, &res.body);
-    let js_ab = boa_engine::object::builtins::JsUint8Array::from_iter(raw_bytes, context)
+    let text_body = decode_text_lossy_with_charset(&res.headers, &res.body);
+    let js_ab = boa_engine::object::builtins::JsUint8Array::from_iter(res.body, context)
         .ok()
         .and_then(|u8a| u8a.buffer(context).ok())
         .and_then(|v| v.as_object())
@@ -1268,6 +1959,11 @@ fn deliver_net_result(res: NetResult, target: NetCallbackTarget, context: &mut C
                 let _ = reject.call(&JsValue::undefined(), &[err.into()], context);
                 return;
             }
+            let eff_url = if res.final_url.is_empty() {
+                url.as_str()
+            } else {
+                res.final_url.as_str()
+            };
             if let Ok(mk) = context
                 .global_object()
                 .get(js_string!("__aeroBuildResponse"), context)
@@ -1283,9 +1979,9 @@ fn deliver_net_result(res: NetResult, target: NetCallbackTarget, context: &mut C
                         &JsValue::undefined(),
                         &[
                             JsValue::from(res.status),
-                            JsValue::from(js_string!(url.as_str())),
+                            JsValue::from(js_string!(eff_url)),
                             JsValue::from(js_string!(hdrs.as_str())),
-                            JsValue::from(js_string!(res.body.as_str())),
+                            JsValue::from(js_string!(text_body.as_str())),
                             ab_val,
                         ],
                         context,
@@ -1315,16 +2011,24 @@ fn deliver_net_result(res: NetResult, target: NetCallbackTarget, context: &mut C
             );
             let _ = xhr_obj.set(
                 js_string!("responseText"),
-                js_string!(res.body.as_str()),
+                js_string!(text_body.as_str()),
                 false,
                 context,
             );
             let _ = xhr_obj.set(
                 js_string!("response"),
-                js_string!(res.body.as_str()),
+                js_string!(text_body.as_str()),
                 false,
                 context,
             );
+            if !res.final_url.is_empty() {
+                let _ = xhr_obj.set(
+                    js_string!("responseURL"),
+                    js_string!(res.final_url.as_str()),
+                    false,
+                    context,
+                );
+            }
             let _ = xhr_obj.set(
                 js_string!("__rawHeaders"),
                 js_string!(hdrs.as_str()),
@@ -1630,13 +2334,7 @@ fn install_browser_globals(
                     .map(|s| s.to_std_string_escaped())
                     .unwrap_or_else(|| "GET".to_owned())
                     .to_ascii_uppercase();
-                let body = args.get(2).and_then(|v| {
-                    if v.is_null() || v.is_undefined() {
-                        None
-                    } else {
-                        Some(v.to_string(ctx).ok()?.to_std_string_escaped())
-                    }
-                });
+                let body = extract_request_body_bytes(args.get(2), ctx);
                 let hdrs_raw = args
                     .get(3)
                     .map(|v| v.to_string(ctx))
@@ -1676,37 +2374,38 @@ fn install_browser_globals(
                 std::thread::spawn(move || {
                     if abs_url.starts_with("data:") {
                         let msg = if let Some(d) = crate::net::DataUri::parse(&abs_url) {
-                            let body_str = String::from_utf8_lossy(&d.data).into_owned();
                             NetResult {
                                 id,
                                 status: 200,
+                                final_url: abs_url.clone(),
                                 headers: vec![("content-type".to_owned(), d.mime_type)],
-                                body: body_str,
+                                body: d.data,
                                 ok: true,
+                                error: None,
                             }
                         } else {
                             NetResult {
                                 id,
                                 status: 0,
+                                final_url: abs_url.clone(),
                                 headers: Vec::new(),
-                                body: String::new(),
+                                body: Vec::new(),
                                 ok: false,
+                                error: Some(format!("Invalid data URL: {}", abs_url)),
                             }
                         };
                         let _ = tx.send(msg);
                         return;
                     }
-                    let res = if is_noise_script_url(&abs_url) {
-                        Some((200, Vec::new(), String::new()))
-                    } else {
-                        (http)(&method, &abs_url, body.as_deref(), &headers)
-                    };
+                    let req_bytes = body.as_deref();
+                    let res = (http)(&method, &abs_url, req_bytes, &headers);
                     let msg = match res {
-                        Some((status, h, b)) => {
+                        Some(resp) => {
                             let cors_ok = match (&base_origin, crate::net::Url::parse(&abs_url)) {
                                 (Some(po), Some(tu)) => {
                                     let to = crate::security::Origin::from_url(&tu);
-                                    let acao = h
+                                    let acao = resp
+                                        .headers
                                         .iter()
                                         .find(|(k, _)| {
                                             k.eq_ignore_ascii_case("access-control-allow-origin")
@@ -1716,20 +2415,38 @@ fn install_browser_globals(
                                 }
                                 _ => true,
                             };
+                            let final_u = if resp.final_url.is_empty() {
+                                abs_url.clone()
+                            } else {
+                                resp.final_url
+                            };
+                            let err = if !cors_ok {
+                                Some("Blocked by CORS policy".to_owned())
+                            } else if resp.status >= 400 {
+                                Some(format!("HTTP {} error", resp.status))
+                            } else {
+                                None
+                            };
                             NetResult {
                                 id,
-                                status: if cors_ok { status } else { 0 },
-                                headers: h,
-                                body: if cors_ok { b } else { String::new() },
-                                ok: cors_ok && (200..400).contains(&status),
+                                status: if cors_ok { resp.status } else { 0 },
+                                final_url: final_u,
+                                headers: resp.headers,
+                                body: if cors_ok { resp.body } else { Vec::new() },
+                                ok: cors_ok && (200..400).contains(&resp.status),
+                                error: err,
                             }
                         }
                         None => NetResult {
                             id,
                             status: 0,
+                            final_url: abs_url.clone(),
                             headers: Vec::new(),
-                            body: String::new(),
+                            body: Vec::new(),
                             ok: false,
+                            error: Some(
+                                "Fetch failed (network error or blocked by Shields)".to_owned(),
+                            ),
                         },
                     };
                     let _ = tx.send(msg);
@@ -1761,13 +2478,7 @@ fn install_browser_globals(
                     .map(|s| s.to_std_string_escaped())
                     .unwrap_or_else(|| "GET".to_owned())
                     .to_ascii_uppercase();
-                let body = args.get(3).and_then(|v| {
-                    if v.is_null() || v.is_undefined() {
-                        None
-                    } else {
-                        Some(v.to_string(ctx).ok()?.to_std_string_escaped())
-                    }
-                });
+                let body = extract_request_body_bytes(args.get(3), ctx);
                 let hdrs_raw = args
                     .get(4)
                     .map(|v| v.to_string(ctx))
@@ -1794,21 +2505,60 @@ fn install_browser_globals(
                 };
                 let http = cap.http.clone();
                 std::thread::spawn(move || {
-                    let res = (http)(&method, &abs_url, body.as_deref(), &headers);
+                    if abs_url.starts_with("data:") {
+                        let msg = if let Some(d) = crate::net::DataUri::parse(&abs_url) {
+                            NetResult {
+                                id,
+                                status: 200,
+                                final_url: abs_url.clone(),
+                                headers: vec![("content-type".to_owned(), d.mime_type)],
+                                body: d.data,
+                                ok: true,
+                                error: None,
+                            }
+                        } else {
+                            NetResult {
+                                id,
+                                status: 0,
+                                final_url: abs_url.clone(),
+                                headers: Vec::new(),
+                                body: Vec::new(),
+                                ok: false,
+                                error: Some(format!("Invalid data URL: {}", abs_url)),
+                            }
+                        };
+                        let _ = tx.send(msg);
+                        return;
+                    }
+                    let req_bytes = body.as_deref();
+                    let res = (http)(&method, &abs_url, req_bytes, &headers);
                     let msg = match res {
-                        Some((status, h, b)) => NetResult {
-                            id,
-                            status,
-                            headers: h,
-                            body: b,
-                            ok: (200..500).contains(&status),
-                        },
+                        Some(resp) => {
+                            let final_u = if resp.final_url.is_empty() {
+                                abs_url.clone()
+                            } else {
+                                resp.final_url
+                            };
+                            let err = (resp.status >= 400)
+                                .then(|| format!("XHR HTTP {} error", resp.status));
+                            NetResult {
+                                id,
+                                status: resp.status,
+                                final_url: final_u,
+                                headers: resp.headers,
+                                body: resp.body,
+                                ok: (200..500).contains(&resp.status),
+                                error: err,
+                            }
+                        }
                         None => NetResult {
                             id,
                             status: 0,
+                            final_url: abs_url.clone(),
                             headers: Vec::new(),
-                            body: String::new(),
+                            body: Vec::new(),
                             ok: false,
+                            error: Some("XHR network error or blocked by Shields".to_owned()),
                         },
                     };
                     let _ = tx.send(msg);
@@ -1831,6 +2581,8 @@ fn install_browser_globals(
     struct CspConnectCap {
         #[unsafe_ignore_trace]
         arena: Rc<RefCell<DomArena>>,
+        #[unsafe_ignore_trace]
+        state: Rc<RefCell<EventLoopState>>,
         base_url: String,
     }
     let csp_connect_fn = FunctionObjectBuilder::new(
@@ -1853,7 +2605,12 @@ fn install_browser_globals(
                     ) {
                         for csp in &csps {
                             if !csp.allows(crate::security::ResourceKind::Connect, &tu, &po) {
-                                dispatch_csp_violation(ctx, &abs_url, "connect-src");
+                                dispatch_csp_violation(
+                                    ctx,
+                                    &abs_url,
+                                    "connect-src",
+                                    Some(&cap.state),
+                                );
                                 return Ok(JsValue::from(false));
                             }
                         }
@@ -1863,6 +2620,7 @@ fn install_browser_globals(
             },
             CspConnectCap {
                 arena: arena.clone(),
+                state: loop_state.clone(),
                 base_url: page_url.to_owned(),
             },
         ),
@@ -1924,7 +2682,7 @@ fn install_browser_globals(
                                 } else {
                                     "child-src"
                                 };
-                                dispatch_csp_violation(ctx, &abs_url, dir);
+                                dispatch_csp_violation(ctx, &abs_url, dir, None);
                                 return Ok(JsValue::from(js_string!("[]")));
                             }
                         }
@@ -1942,10 +2700,11 @@ fn install_browser_globals(
                 if valid_req_csp {
                     req_hdrs.push(("Sec-Required-CSP".to_owned(), csp_attr));
                 }
-                let Some((_status, _hdrs, html)) = (cap.http)("GET", &abs_url, None, &req_hdrs)
-                else {
+                let Some(resp) = (cap.http)("GET", &abs_url, None, &req_hdrs) else {
                     return Ok(JsValue::from(js_string!("[]")));
                 };
+                let html = String::from_utf8(resp.body)
+                    .unwrap_or_else(|e| String::from_utf8_lossy(e.as_bytes()).into_owned());
                 IFRAME_DEPTH.with(|d| d.set(depth + 1));
                 let mut child = JsTabSession::new_deferred(
                     &abs_url,
@@ -2647,7 +3406,7 @@ fn install_browser_globals(
             } else {
                 let resolved = resolve_web_url(&page_for_worker, &raw_url);
                 http_for_worker("GET", &resolved, None, &[])
-                    .map(|(_, _, body)| body)
+                    .map(|r| String::from_utf8_lossy(&r.body).into_owned())
                     .unwrap_or_default()
             };
             let id = WORKER_NEXT_ID.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
@@ -2656,8 +3415,12 @@ fn install_browser_globals(
             let stop = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
             let stop_bg = stop.clone();
 
-            std::thread::spawn(move || {
+            let _ = std::thread::Builder::new()
+                .name("aero-web-worker".to_owned())
+                .stack_size(16 * 1024 * 1024)
+                .spawn(move || {
                 let mut wctx = Context::default();
+                configure_boa_runtime_limits(&mut wctx);
                 let tx_out = from_w_tx.clone();
                 let post_fn = NativeFunction::from_closure(move |_, wargs, wc| {
                     let msg = wargs
@@ -3360,8 +4123,11 @@ fn install_browser_globals(
                 composedPath() {{
                     if (Array.isArray(this._composedPath)) return this._composedPath;
                     const path = [];
+                    const seen = new Set();
                     let cur = this.target || null;
-                    while (cur) {{
+                    let steps = 0;
+                    while (cur && !seen.has(cur) && steps++ < 4096) {{
+                        seen.add(cur);
                         path.push(cur);
                         cur = cur.parentNode || cur.host || null;
                     }}
@@ -3944,6 +4710,16 @@ fn install_browser_globals(
                     if (this._rawBuffer instanceof ArrayBuffer) return Promise.resolve(this._rawBuffer.slice(0));
                     return Promise.resolve(new TextEncoder().encode(this._body).buffer);
                 }}
+                bytes() {{
+                    this.bodyUsed = true;
+                    if (this._rawBuffer instanceof ArrayBuffer) return Promise.resolve(new Uint8Array(this._rawBuffer.slice(0)));
+                    return Promise.resolve(new TextEncoder().encode(this._body));
+                }}
+                blob() {{
+                    this.bodyUsed = true;
+                    const part = (this._rawBuffer instanceof ArrayBuffer) ? this._rawBuffer.slice(0) : this._body;
+                    return Promise.resolve(new Blob([part], {{ type: this.headers.get('content-type') || '' }}));
+                }}
                 clone() {{ return new Response(this._body, {{ status: this.status, statusText: this.statusText, url: this.url, headers: this.headers, _rawBuffer: this._rawBuffer }}); }}
             }}
             class Request {{
@@ -3958,8 +4734,58 @@ fn install_browser_globals(
             g.__aeroBuildResponse = function(status, url, rawHdrs, body, rawBuffer) {{
                 return new Response(body, {{ status, url, headers: new Headers(rawHdrs), _rawBuffer: rawBuffer }});
             }};
+            g.__aeroSerializeBody = function(body, headersTarget) {{
+                if (body == null) return null;
+                const hasContentType = () => {{
+                    if (!headersTarget) return true;
+                    if (headersTarget instanceof Headers) return headersTarget.has('content-type');
+                    if (Array.isArray(headersTarget)) return headersTarget.some(h => String(h).toLowerCase().startsWith('content-type:'));
+                    return true;
+                }};
+                const setContentType = (ct) => {{
+                    if (!ct || hasContentType()) return;
+                    if (headersTarget instanceof Headers) headersTarget.set('Content-Type', ct);
+                    else if (Array.isArray(headersTarget)) headersTarget.push('Content-Type: ' + ct);
+                }};
+                if (typeof body === 'string') return body;
+                if (body instanceof ArrayBuffer) return new Uint8Array(body);
+                if (ArrayBuffer.isView(body)) return new Uint8Array(body.buffer, body.byteOffset, body.byteLength);
+                if (typeof URLSearchParams !== 'undefined' && body instanceof URLSearchParams) {{
+                    setContentType('application/x-www-form-urlencoded;charset=UTF-8');
+                    return body.toString();
+                }}
+                if (typeof Blob !== 'undefined' && body instanceof Blob) {{
+                    if (body.type) setContentType(body.type);
+                    return body._bytes instanceof Uint8Array ? body._bytes : String(body._text || '');
+                }}
+                if (typeof FormData !== 'undefined' && body instanceof FormData) {{
+                    const boundary = '----AeroFormBoundary7MA4YWxkTrZu0gW';
+                    setContentType('multipart/form-data; boundary=' + boundary);
+                    const chunks = [];
+                    const enc = new TextEncoder();
+                    for (const [k, v] of body.entries()) {{
+                        if (typeof Blob !== 'undefined' && v instanceof Blob) {{
+                            const fname = v.name || 'blob';
+                            const ctype = v.type || 'application/octet-stream';
+                            chunks.push(enc.encode('--' + boundary + '\r\nContent-Disposition: form-data; name="' + k + '"; filename="' + fname + '"\r\nContent-Type: ' + ctype + '\r\n\r\n'));
+                            chunks.push(v._bytes instanceof Uint8Array ? v._bytes : enc.encode(String(v._text || '')));
+                            chunks.push(enc.encode('\r\n'));
+                        }} else {{
+                            chunks.push(enc.encode('--' + boundary + '\r\nContent-Disposition: form-data; name="' + k + '"\r\n\r\n' + String(v) + '\r\n'));
+                        }}
+                    }}
+                    chunks.push(enc.encode('--' + boundary + '--\r\n'));
+                    const total = chunks.reduce((s, c) => s + c.length, 0);
+                    const out = new Uint8Array(total);
+                    let off = 0;
+                    for (const c of chunks) {{ out.set(c, off); off += c.length; }}
+                    return out;
+                }}
+                return String(body);
+            }};
             g.fetch = function(input, init = {{}}) {{
                 const req = input instanceof Request ? input : new Request(input, init);
+                const serializedBody = g.__aeroSerializeBody(req.body, req.headers);
                 const hdrs = Array.from(req.headers.entries()).map(([k, v]) => k + ': ' + v);
                 if (init && init.referrerPolicy && typeof g.__aeroComputeReferrer === 'function') {{
                     const ref = g.__aeroComputeReferrer(String(init.referrerPolicy), __locUrl.href, req.url);
@@ -3971,7 +4797,7 @@ fn install_browser_globals(
                     return Promise.reject(new TypeError('Refused to connect by Content Security Policy'));
                 }}
                 return new Promise((resolve, reject) => {{
-                    g.__aeroFetchStart(req.url, req.method, req.body == null ? null : String(req.body), hdrLines, (resp) => {{
+                    g.__aeroFetchStart(req.url, req.method, serializedBody, hdrLines, (resp) => {{
                         if (integrity && typeof g.__aeroVerifySri === 'function') {{
                             resp.clone().text().then((txt) => {{
                                 if (!g.__aeroVerifySri(integrity, txt)) {{
@@ -4034,10 +4860,11 @@ fn install_browser_globals(
                     g.queueMicrotask(() => this.__dispatchXhrDone(false));
                     return;
                 }}
-                g.__aeroXhrSend(this, this._url, this._method, body == null ? null : String(body), this._hdrs.join('\n'));
+                const serializedBody = g.__aeroSerializeBody(body, this._hdrs);
+                g.__aeroXhrSend(this, this._url, this._method, serializedBody, this._hdrs.join('\n'));
             }};
             XMLHttpRequest.prototype.__dispatchXhrDone = function(ok) {{
-                this.responseURL = this._url;
+                if (!this.responseURL) this.responseURL = this._url;
                 if (this.responseType === 'json') {{
                     try {{ this.response = JSON.parse(this.responseText); }} catch {{ this.response = null; }}
                 }} else if (this.responseType === 'arraybuffer') {{
@@ -4045,11 +4872,13 @@ fn install_browser_globals(
                         ? this.__rawBuffer.slice(0)
                         : new TextEncoder().encode(this.responseText).buffer;
                 }} else if (this.responseType === 'blob') {{
-                    this.response = new Blob([this.responseText]);
+                    const part = (this.__rawBuffer instanceof ArrayBuffer) ? this.__rawBuffer.slice(0) : this.responseText;
+                    this.response = new Blob([part]);
                 }}
+                const byteLen = (this.__rawBuffer instanceof ArrayBuffer) ? this.__rawBuffer.byteLength : this.responseText.length;
                 const rsEv = new ProgressEvent('readystatechange');
                 const mainEvName = ok ? 'load' : 'error';
-                const ev = new ProgressEvent(mainEvName, {{ loaded: this.responseText.length, total: this.responseText.length }});
+                const ev = new ProgressEvent(mainEvName, {{ loaded: byteLen, total: byteLen }});
                 ev.lengthComputable = true;
                 try {{ if (typeof this.onreadystatechange === 'function') this.onreadystatechange(rsEv); }} catch(e) {{ console.error('XHR onreadystatechange err:', e); }}
                 try {{ this.dispatchEvent(rsEv); }} catch(e) {{ console.error('XHR dispatch readystatechange err:', e); }}
@@ -4058,7 +4887,7 @@ fn install_browser_globals(
                     if (typeof h === 'function') h(ev);
                 }} catch(e) {{ console.error('XHR onload err:', e); }}
                 try {{ this.dispatchEvent(ev); }} catch(e) {{ console.error('XHR dispatch load err:', e); }}
-                const leEv = new ProgressEvent('loadend', {{ loaded: this.responseText.length, total: this.responseText.length }});
+                const leEv = new ProgressEvent('loadend', {{ loaded: byteLen, total: byteLen }});
                 try {{ if (typeof this.onloadend === 'function') this.onloadend(leEv); }} catch(e) {{ console.error('XHR onloadend err:', e); }}
                 try {{ this.dispatchEvent(leEv); }} catch(e) {{ console.error('XHR dispatch loadend err:', e); }}
             }};
@@ -4129,50 +4958,142 @@ fn install_browser_globals(
             MutationObserver.prototype.takeRecords = function() {{
                 return this._queue.splice(0, this._queue.length);
             }};
-            function ResizeObserver(cb) {{ this._cb = cb; this._targets = new Set(); this._records = []; }}
+            const __roList = new Set();
+            const __ioList = new Set();
+            const __parseRootMargin = (rm) => {{
+                const parts = String(rm || '0px').trim().split(/\s+/).map(p => parseFloat(p) || 0);
+                if (parts.length === 1) return [parts[0], parts[0], parts[0], parts[0]];
+                if (parts.length === 2) return [parts[0], parts[1], parts[0], parts[1]];
+                if (parts.length === 3) return [parts[0], parts[1], parts[2], parts[1]];
+                return [parts[0] || 0, parts[1] || 0, parts[2] || 0, parts[3] || 0];
+            }};
+            function ResizeObserver(cb) {{
+                this._cb = cb;
+                this._targets = new Set();
+                this._records = [];
+                this._lastSizes = new Map();
+            }}
+            ResizeObserver.prototype._evaluate = function() {{
+                const out = [];
+                for (const el of this._targets) {{
+                    const r = el.getBoundingClientRect ? el.getBoundingClientRect() : {{ width: 0, height: 0, top: 0, left: 0, right: 0, bottom: 0 }};
+                    const prev = this._lastSizes.get(el);
+                    if (!prev || prev.w !== r.width || prev.h !== r.height) {{
+                        this._lastSizes.set(el, {{ w: r.width, h: r.height }});
+                        out.push({{
+                            target: el,
+                            contentRect: {{ x: 0, y: 0, width: r.width, height: r.height, top: 0, left: 0, right: r.width, bottom: r.height }},
+                            borderBoxSize: [{{ inlineSize: r.width, blockSize: r.height }}],
+                            contentBoxSize: [{{ inlineSize: r.width, blockSize: r.height }}]
+                        }});
+                    }}
+                }}
+                if (out.length) {{
+                    this._records.push(...out);
+                    if (typeof this._cb === 'function') {{
+                        const recs = this._records.splice(0, this._records.length);
+                        this._cb(recs, this);
+                    }}
+                }}
+            }};
             ResizeObserver.prototype.observe = function(el) {{
                 if (!el) return;
                 this._targets.add(el);
-                const rect = el.getBoundingClientRect ? el.getBoundingClientRect() : {{ width: 800, height: 600, top: 0, left: 0, right: 800, bottom: 600 }};
-                const entry = {{ target: el, contentRect: rect, borderBoxSize: [{{ inlineSize: rect.width, blockSize: rect.height }}] }};
-                this._records.push(entry);
-                if (typeof this._cb === 'function') {{
-                    g.queueMicrotask(() => {{
-                        if (this._targets.has(el) && this._records.length) {{
-                            const recs = this._records.splice(0, this._records.length);
-                            this._cb(recs, this);
-                        }}
-                    }});
-                }}
+                __roList.add(this);
+                g.queueMicrotask(() => this._evaluate());
             }};
-            ResizeObserver.prototype.unobserve = function(el) {{ this._targets.delete(el); }};
-            ResizeObserver.prototype.disconnect = function() {{ this._targets.clear(); this._records = []; }};
+            ResizeObserver.prototype.unobserve = function(el) {{
+                this._targets.delete(el);
+                this._lastSizes.delete(el);
+                if (this._targets.size === 0) __roList.delete(this);
+            }};
+            ResizeObserver.prototype.disconnect = function() {{
+                this._targets.clear();
+                this._lastSizes.clear();
+                this._records = [];
+                __roList.delete(this);
+            }};
             function IntersectionObserver(cb, opts = {{}}) {{
                 this._cb = cb;
                 this.root = opts.root || null;
                 this.rootMargin = opts.rootMargin || '0px';
-                this.thresholds = Array.isArray(opts.threshold) ? opts.threshold : [opts.threshold || 0];
+                this.thresholds = Array.isArray(opts.threshold) ? opts.threshold.slice().sort((a, b) => a - b) : [opts.threshold || 0];
                 this._targets = new Set();
                 this._records = [];
+                this._lastState = new Map();
             }}
+            IntersectionObserver.prototype._evaluate = function() {{
+                const vw = Number(g.innerWidth) || 1280;
+                const vh = Number(g.innerHeight) || 720;
+                const base = (this.root && this.root.getBoundingClientRect)
+                    ? this.root.getBoundingClientRect()
+                    : {{ top: 0, left: 0, right: vw, bottom: vh, width: vw, height: vh }};
+                const [mt, mr, mb, ml] = __parseRootMargin(this.rootMargin);
+                const rootRect = {{
+                    top: base.top - mt,
+                    right: base.right + mr,
+                    bottom: base.bottom + mb,
+                    left: base.left - ml,
+                    width: Math.max(0, (base.right + mr) - (base.left - ml)),
+                    height: Math.max(0, (base.bottom + mb) - (base.top - mt))
+                }};
+                const out = [];
+                for (const el of this._targets) {{
+                    const rect = el.getBoundingClientRect ? el.getBoundingClientRect() : {{ width: 0, height: 0, top: 0, left: 0, right: 0, bottom: 0 }};
+                    const ix0 = Math.max(rect.left, rootRect.left);
+                    const iy0 = Math.max(rect.top, rootRect.top);
+                    const ix1 = Math.min(rect.right, rootRect.right);
+                    const iy1 = Math.min(rect.bottom, rootRect.bottom);
+                    const iw = Math.max(0, ix1 - ix0);
+                    const ih = Math.max(0, iy1 - iy0);
+                    const elArea = Math.max(0, rect.width) * Math.max(0, rect.height);
+                    const isIntersecting = (iw > 0 && ih > 0) || (elArea === 0 && el.isConnected && rect.left >= rootRect.left && rect.left <= rootRect.right && rect.top >= rootRect.top && rect.top <= rootRect.bottom && (rect.width > 0 || rect.height > 0));
+                    const ratio = elArea > 0 ? Math.min(1, (iw * ih) / elArea) : (isIntersecting ? 1.0 : 0.0);
+                    const prev = this._lastState.get(el);
+                    const crossed = !prev || prev.isIntersecting !== isIntersecting || this.thresholds.some(t => (prev.ratio < t && ratio >= t) || (prev.ratio >= t && ratio < t));
+                    if (crossed) {{
+                        this._lastState.set(el, {{ isIntersecting, ratio }});
+                        out.push({{
+                            target: el,
+                            isIntersecting,
+                            intersectionRatio: ratio,
+                            boundingClientRect: rect,
+                            rootBounds: rootRect,
+                            intersectionRect: {{ top: iy0, left: ix0, right: ix1, bottom: iy1, width: iw, height: ih, x: ix0, y: iy0 }},
+                            time: (g.performance && g.performance.now) ? g.performance.now() : 0
+                        }});
+                    }}
+                }}
+                if (out.length) {{
+                    this._records.push(...out);
+                    if (typeof this._cb === 'function') {{
+                        const recs = this._records.splice(0, this._records.length);
+                        this._cb(recs, this);
+                    }}
+                }}
+            }};
             IntersectionObserver.prototype.observe = function(el) {{
                 if (!el) return;
                 this._targets.add(el);
-                const rect = el.getBoundingClientRect ? el.getBoundingClientRect() : {{ width: 100, height: 20, top: 0, left: 0, right: 100, bottom: 20 }};
-                const entry = {{ target: el, isIntersecting: true, intersectionRatio: 1.0, boundingClientRect: rect, intersectionRect: rect }};
-                this._records.push(entry);
-                if (typeof this._cb === 'function') {{
-                    g.queueMicrotask(() => {{
-                        if (this._targets.has(el) && this._records.length) {{
-                            const recs = this._records.splice(0, this._records.length);
-                            this._cb(recs, this);
-                        }}
-                    }});
-                }}
+                __ioList.add(this);
+                g.queueMicrotask(() => this._evaluate());
             }};
-            IntersectionObserver.prototype.unobserve = function(el) {{ this._targets.delete(el); }};
-            IntersectionObserver.prototype.disconnect = function() {{ this._targets.clear(); this._records = []; }};
+            IntersectionObserver.prototype.unobserve = function(el) {{
+                this._targets.delete(el);
+                this._lastState.delete(el);
+                if (this._targets.size === 0) __ioList.delete(this);
+            }};
+            IntersectionObserver.prototype.disconnect = function() {{
+                this._targets.clear();
+                this._lastState.clear();
+                this._records = [];
+                __ioList.delete(this);
+            }};
             IntersectionObserver.prototype.takeRecords = function() {{ return this._records.splice(0, this._records.length); }};
+            g.__aeroFlushObservers = function() {{
+                for (const ro of __roList) ro._evaluate();
+                for (const io of __ioList) io._evaluate();
+            }};
             g.MutationObserver = MutationObserver;
             g.ResizeObserver = ResizeObserver;
             g.IntersectionObserver = IntersectionObserver;
@@ -4227,8 +5148,9 @@ fn install_browser_globals(
                     ep.appendChild = function(child) {{
                         const r = __origAppend.call(this, child);
                         __notifyMutationObservers(this, {{ type: 'childList', target: this, addedNodes: [child], removedNodes: [] }});
-                        if (child && child.__ceUpgraded && typeof child.connectedCallback === 'function') {{
-                            try {{ child.connectedCallback(); }} catch {{}}
+                        if (child && child.__ceUpgraded && !child.__ceConnecting && typeof child.connectedCallback === 'function') {{
+                            child.__ceConnecting = true;
+                            try {{ child.connectedCallback(); }} catch {{}} finally {{ child.__ceConnecting = false; }}
                         }}
                         return r;
                     }};
@@ -4287,8 +5209,11 @@ fn install_browser_globals(
                 }}
                 Event.prototype.composedPath = Event.prototype.composedPath || function() {{
                     const path = [];
+                    const seen = new Set();
                     let cur = this.target || null;
-                    while (cur) {{
+                    let steps = 0;
+                    while (cur && !seen.has(cur) && steps++ < 4096) {{
+                        seen.add(cur);
                         path.push(cur);
                         cur = cur.parentNode || cur.host || null;
                     }}
@@ -4300,7 +5225,10 @@ fn install_browser_globals(
             if (typeof Node !== 'undefined' && Node.prototype) {{
                 Node.prototype.getRootNode = Node.prototype.getRootNode || function(opts = {{}}) {{
                     let cur = this;
-                    while (cur && cur.parentNode) {{
+                    const seen = new Set();
+                    let steps = 0;
+                    while (cur && cur.parentNode && !seen.has(cur) && steps++ < 4096) {{
+                        seen.add(cur);
                         cur = cur.parentNode;
                     }}
                     if (cur && cur.tagName && String(cur.tagName).toLowerCase() === 'aero-shadow-root' && opts && opts.composed) {{
@@ -4312,8 +5240,11 @@ fn install_browser_globals(
                     Object.defineProperty(Node.prototype, 'isConnected', {{
                         get() {{
                             let cur = this;
-                            while (cur) {{
+                            const seen = new Set();
+                            let steps = 0;
+                            while (cur && !seen.has(cur) && steps++ < 4096) {{
                                 if (cur === g.document) return true;
+                                seen.add(cur);
                                 cur = cur.parentNode || cur.host || null;
                             }}
                             return false;
@@ -4343,18 +5274,21 @@ fn install_browser_globals(
                     try {{
                         new entry.ctor();
                     }} catch (_e) {{
-                        if (__ceUpgradeStack.length && __ceUpgradeStack[__ceUpgradeStack.length - 1] === el) {{
-                            __ceUpgradeStack.pop();
-                        }}
                         if (proto && Object.setPrototypeOf) {{
                             try {{ Object.setPrototypeOf(el, proto); }} catch {{}}
+                        }}
+                    }} finally {{
+                        const idx = __ceUpgradeStack.lastIndexOf(el);
+                        if (idx !== -1) {{
+                            __ceUpgradeStack.splice(idx, 1);
                         }}
                     }}
                 }} else if (proto && Object.setPrototypeOf) {{
                     try {{ Object.setPrototypeOf(el, proto); }} catch {{}}
                 }}
-                if (el.isConnected && typeof el.connectedCallback === 'function') {{
-                    try {{ el.connectedCallback(); }} catch {{}}
+                if (el.isConnected && !el.__ceConnecting && typeof el.connectedCallback === 'function') {{
+                    el.__ceConnecting = true;
+                    try {{ el.connectedCallback(); }} catch {{}} finally {{ el.__ceConnecting = false; }}
                 }}
                 return el;
             }};
@@ -5436,8 +6370,26 @@ fn install_browser_globals(
                 entries() {{ return this._m[Symbol.iterator](); }}
             }}
             class Blob {{
-                constructor(parts = [], opts = {{}}) {{ this._text = parts.map(String).join(''); this.type = opts.type || ''; this.size = this._text.length; }}
+                constructor(parts = [], opts = {{}}) {{
+                    const enc = new TextEncoder();
+                    const chunks = [];
+                    for (const p of parts) {{
+                        if (p instanceof ArrayBuffer) chunks.push(new Uint8Array(p));
+                        else if (ArrayBuffer.isView(p)) chunks.push(new Uint8Array(p.buffer, p.byteOffset, p.byteLength));
+                        else if (p instanceof Blob && p._bytes instanceof Uint8Array) chunks.push(p._bytes);
+                        else chunks.push(enc.encode(String(p)));
+                    }}
+                    const total = chunks.reduce((s, c) => s + c.length, 0);
+                    const out = new Uint8Array(total);
+                    let off = 0;
+                    for (const c of chunks) {{ out.set(c, off); off += c.length; }}
+                    this._bytes = out;
+                    this._text = new TextDecoder().decode(out);
+                    this.type = opts.type || '';
+                    this.size = out.byteLength;
+                }}
                 text() {{ return Promise.resolve(this._text); }}
+                arrayBuffer() {{ return Promise.resolve(this._bytes.slice().buffer); }}
             }}
             g.FormData = FormData; g.Blob = Blob;
 
@@ -6029,7 +6981,7 @@ fn install_browser_globals(
                     return false;
                 }}
                 if (typeof g.fetch === 'function') {{
-                    g.fetch(String(url || ''), {{ method: 'POST', body: data == null ? null : String(data), keepalive: true }}).catch(() => {{}});
+                    g.fetch(String(url || ''), {{ method: 'POST', body: data ?? null, keepalive: true }}).catch(() => {{}});
                 }}
                 return true;
             }};
@@ -6388,6 +7340,7 @@ pub fn eval_test262_case(
     negative: Option<(&str, &str)>,
 ) -> Result<(), String> {
     let mut ctx = Context::default();
+    configure_boa_runtime_limits(&mut ctx);
     let preamble = format!(
         "var __aero_t262_done_called = false;\n\
          var __aero_t262_done_err = undefined;\n\

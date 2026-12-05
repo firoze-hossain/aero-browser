@@ -246,7 +246,12 @@ impl DomArena {
         self.refresh_structural_refs();
     }
 
-    fn import_subtree(&mut self, src: &ArenaDom, src_id: NodeId, parent: Option<usize>) -> usize {
+    fn alloc_imported_node(
+        &mut self,
+        src: &ArenaDom,
+        src_id: NodeId,
+        parent: Option<usize>,
+    ) -> usize {
         let node = src.node(src_id);
         let id = self.nodes.len();
         let (kind, tag_name, attributes, text) = match &node.node_type {
@@ -292,12 +297,32 @@ impl DomArena {
             listeners: BTreeMap::new(),
             js_wrapper: None,
         });
-        let mut child_ids = Vec::with_capacity(node.children.len());
-        for &ch_id in &node.children {
-            child_ids.push(self.import_subtree(src, ch_id, Some(id)));
-        }
-        self.nodes[id].children = child_ids;
         id
+    }
+
+    fn import_subtree(&mut self, src: &ArenaDom, src_id: NodeId, parent: Option<usize>) -> usize {
+        let root_id = self.alloc_imported_node(src, src_id, parent);
+        let mut stack = vec![(src_id, root_id)];
+        while let Some((cur_src, cur_dst)) = stack.pop() {
+            let src_children = &src.node(cur_src).children;
+            if src_children.is_empty() {
+                continue;
+            }
+            let mut child_ids = Vec::with_capacity(src_children.len());
+            let mut next = Vec::with_capacity(src_children.len());
+            for &ch_src in src_children {
+                let ch_dst = self.alloc_imported_node(src, ch_src, Some(cur_dst));
+                child_ids.push(ch_dst);
+                if !src.node(ch_src).children.is_empty() {
+                    next.push((ch_src, ch_dst));
+                }
+            }
+            self.nodes[cur_dst].children = child_ids;
+            for pair in next.into_iter().rev() {
+                stack.push(pair);
+            }
+        }
+        root_id
     }
 
     pub fn refresh_structural_refs(&mut self) {
@@ -308,13 +333,23 @@ impl DomArena {
     }
 
     fn find_first_tag_in(&self, root_id: usize, tag: &str) -> Option<usize> {
-        for &cid in &self.nodes.get(root_id)?.children {
-            let n = &self.nodes[cid];
+        let mut stack: Vec<usize> = self
+            .nodes
+            .get(root_id)?
+            .children
+            .iter()
+            .copied()
+            .rev()
+            .collect();
+        while let Some(cid) = stack.pop() {
+            let Some(n) = self.nodes.get(cid) else {
+                continue;
+            };
             if n.kind == LiveNodeKind::Element && n.tag_name == tag {
                 return Some(cid);
             }
-            if let Some(found) = self.find_first_tag_in(cid, tag) {
-                return Some(found);
+            for &gc in n.children.iter().rev() {
+                stack.push(gc);
             }
         }
         None
@@ -343,7 +378,7 @@ impl DomArena {
         id
     }
 
-    pub fn clone_node_subtree(&mut self, src_id: usize, deep: bool) -> usize {
+    fn alloc_cloned_node(&mut self, src_id: usize, parent: Option<usize>) -> usize {
         let src = self.nodes[src_id].clone();
         let new_id = self.nodes.len();
         self.nodes.push(LiveNode {
@@ -353,21 +388,40 @@ impl DomArena {
             namespace_uri: src.namespace_uri,
             attributes: src.attributes,
             text: src.text,
-            parent: None,
+            parent,
             children: Vec::new(),
             listeners: BTreeMap::new(),
             js_wrapper: None,
         });
-        if deep {
-            let mut kids = Vec::with_capacity(src.children.len());
-            for ch in src.children {
-                let c_clone = self.clone_node_subtree(ch, true);
-                self.nodes[c_clone].parent = Some(new_id);
-                kids.push(c_clone);
-            }
-            self.nodes[new_id].children = kids;
-        }
         new_id
+    }
+
+    pub fn clone_node_subtree(&mut self, src_id: usize, deep: bool) -> usize {
+        let root_clone = self.alloc_cloned_node(src_id, None);
+        if !deep {
+            return root_clone;
+        }
+        let mut stack = vec![(src_id, root_clone)];
+        while let Some((cur_src, cur_dst)) = stack.pop() {
+            let src_children = self.nodes[cur_src].children.clone();
+            if src_children.is_empty() {
+                continue;
+            }
+            let mut kids = Vec::with_capacity(src_children.len());
+            let mut next = Vec::with_capacity(src_children.len());
+            for ch in src_children {
+                let c_clone = self.alloc_cloned_node(ch, Some(cur_dst));
+                kids.push(c_clone);
+                if !self.nodes[ch].children.is_empty() {
+                    next.push((ch, c_clone));
+                }
+            }
+            self.nodes[cur_dst].children = kids;
+            for pair in next.into_iter().rev() {
+                stack.push(pair);
+            }
+        }
+        root_clone
     }
 
     pub fn is_connected(&self, mut id: usize) -> bool {
@@ -485,15 +539,20 @@ impl DomArena {
     }
 
     fn collect_text_recursive(&self, id: usize, out: &mut String) {
-        let node = &self.nodes[id];
-        match node.kind {
-            LiveNodeKind::Text => out.push_str(&node.text),
-            LiveNodeKind::Element | LiveNodeKind::DocumentFragment => {
-                for &c in &node.children {
-                    self.collect_text_recursive(c, out);
+        let mut stack = vec![id];
+        while let Some(cur) = stack.pop() {
+            let Some(node) = self.nodes.get(cur) else {
+                continue;
+            };
+            match node.kind {
+                LiveNodeKind::Text => out.push_str(&node.text),
+                LiveNodeKind::Element | LiveNodeKind::DocumentFragment => {
+                    for &c in node.children.iter().rev() {
+                        stack.push(c);
+                    }
                 }
+                _ => {}
             }
-            _ => {}
         }
     }
 
@@ -520,38 +579,42 @@ impl DomArena {
     }
 
     pub fn nodes_equal(&self, a: usize, b: usize) -> bool {
-        let (Some(na), Some(nb)) = (self.nodes.get(a), self.nodes.get(b)) else {
-            return false;
-        };
-        if na.kind != nb.kind || na.children.len() != nb.children.len() {
-            return false;
-        }
-        let same_head = match na.kind {
-            LiveNodeKind::Document | LiveNodeKind::DocumentFragment => true,
-            LiveNodeKind::DocumentType => {
-                na.tag_name == nb.tag_name && na.attributes == nb.attributes
+        let mut stack = vec![(a, b)];
+        while let Some((ca, cb)) = stack.pop() {
+            let (Some(na), Some(nb)) = (self.nodes.get(ca), self.nodes.get(cb)) else {
+                return false;
+            };
+            if na.kind != nb.kind || na.children.len() != nb.children.len() {
+                return false;
             }
-            LiveNodeKind::Text | LiveNodeKind::Comment => na.text == nb.text,
-            LiveNodeKind::Element => {
-                if na.tag_name != nb.tag_name
-                    || na.namespace_uri != nb.namespace_uri
-                    || na.attributes.len() != nb.attributes.len()
-                {
-                    return false;
+            let same_head = match na.kind {
+                LiveNodeKind::Document | LiveNodeKind::DocumentFragment => true,
+                LiveNodeKind::DocumentType => {
+                    na.tag_name == nb.tag_name && na.attributes == nb.attributes
                 }
-                let mut aa = na.attributes.clone();
-                let mut ab = nb.attributes.clone();
-                aa.sort();
-                ab.sort();
-                aa == ab
+                LiveNodeKind::Text | LiveNodeKind::Comment => na.text == nb.text,
+                LiveNodeKind::Element => {
+                    if na.tag_name != nb.tag_name
+                        || na.namespace_uri != nb.namespace_uri
+                        || na.attributes.len() != nb.attributes.len()
+                    {
+                        return false;
+                    }
+                    let mut aa = na.attributes.clone();
+                    let mut ab = nb.attributes.clone();
+                    aa.sort();
+                    ab.sort();
+                    aa == ab
+                }
+            };
+            if !same_head {
+                return false;
             }
-        };
-        same_head
-            && na
-                .children
-                .iter()
-                .zip(&nb.children)
-                .all(|(&ca, &cb)| self.nodes_equal(ca, cb))
+            for (&child_a, &child_b) in na.children.iter().zip(&nb.children) {
+                stack.push((child_a, child_b));
+            }
+        }
+        true
     }
 
     fn ancestor_path(&self, mut id: usize) -> Vec<usize> {
@@ -605,34 +668,39 @@ impl DomArena {
     }
 
     pub fn normalize(&mut self, id: usize) {
-        let kids = self.nodes[id].children.clone();
-        let mut kept: Vec<usize> = Vec::with_capacity(kids.len());
-        for cid in kids {
-            match self.nodes[cid].kind {
-                LiveNodeKind::Text => {
-                    if self.nodes[cid].text.is_empty() {
-                        self.nodes[cid].parent = None;
-                    } else if let Some(&prev_id) = kept.last() {
-                        if self.nodes[prev_id].kind == LiveNodeKind::Text {
-                            let extra = self.nodes[cid].text.clone();
-                            self.nodes[prev_id].text.push_str(&extra);
+        let mut stack = vec![id];
+        while let Some(cur) = stack.pop() {
+            let kids = self.nodes[cur].children.clone();
+            let mut kept: Vec<usize> = Vec::with_capacity(kids.len());
+            for cid in kids {
+                match self.nodes[cid].kind {
+                    LiveNodeKind::Text => {
+                        if self.nodes[cid].text.is_empty() {
                             self.nodes[cid].parent = None;
+                        } else if let Some(&prev_id) = kept.last() {
+                            if self.nodes[prev_id].kind == LiveNodeKind::Text {
+                                let extra = self.nodes[cid].text.clone();
+                                self.nodes[prev_id].text.push_str(&extra);
+                                self.nodes[cid].parent = None;
+                            } else {
+                                kept.push(cid);
+                            }
                         } else {
                             kept.push(cid);
                         }
-                    } else {
+                    }
+                    LiveNodeKind::Element
+                    | LiveNodeKind::Document
+                    | LiveNodeKind::DocumentFragment => {
+                        stack.push(cid);
                         kept.push(cid);
                     }
+                    LiveNodeKind::Comment | LiveNodeKind::DocumentType => kept.push(cid),
                 }
-                LiveNodeKind::Element | LiveNodeKind::Document | LiveNodeKind::DocumentFragment => {
-                    self.normalize(cid);
-                    kept.push(cid);
-                }
-                LiveNodeKind::Comment | LiveNodeKind::DocumentType => kept.push(cid),
             }
+            self.nodes[cur].children = kept;
+            self.dom_mutations += 1;
         }
-        self.nodes[id].children = kept;
-        self.dom_mutations += 1;
     }
 
     pub fn document_root_of(&self, id: usize) -> usize {
@@ -2108,6 +2176,32 @@ fn bind_node_proto(proto: &JsObject, arena: Rc<RefCell<DomArena>>, ctx: &mut Con
     def_getter_setter(
         proto,
         "textContent",
+        arena.clone(),
+        |this, arena, _| {
+            let Some(id) = get_node_id(this) else {
+                return Ok(JsValue::from(js_string!("")));
+            };
+            let txt = arena.borrow().get_text_content(id);
+            Ok(JsValue::from(js_string!(txt)))
+        },
+        Some(
+            |this: &JsValue, val: &JsValue, arena: &Rc<RefCell<DomArena>>, ctx: &mut Context| {
+                if let Some(id) = get_node_id(this) {
+                    let txt = if val.is_null() || val.is_undefined() {
+                        String::new()
+                    } else {
+                        val.to_string(ctx)?.to_std_string_escaped()
+                    };
+                    arena.borrow_mut().set_text_content(id, &txt);
+                }
+                Ok(())
+            },
+        ),
+        ctx,
+    );
+    def_getter_setter(
+        proto,
+        "innerText",
         arena.clone(),
         |this, arena, _| {
             let Some(id) = get_node_id(this) else {
@@ -4858,6 +4952,28 @@ fn bind_document_proto(proto: &JsObject, arena: Rc<RefCell<DomArena>>, ctx: &mut
             });
             Ok(wrap_node_opt(arena, dt, ctx))
         },
+        Some(no_setter),
+        ctx,
+    );
+    def_getter_setter(
+        proto,
+        "domain",
+        arena.clone(),
+        |_this, arena, _| {
+            let a = arena.borrow();
+            let host = crate::net::Url::parse(&a.document_url)
+                .map(|u| u.host)
+                .unwrap_or_default();
+            Ok(JsValue::from(js_string!(host.as_str())))
+        },
+        Some(no_setter),
+        ctx,
+    );
+    def_getter_setter(
+        proto,
+        "referrer",
+        arena.clone(),
+        |_this, _arena, _| Ok(JsValue::from(js_string!(""))),
         Some(no_setter),
         ctx,
     );

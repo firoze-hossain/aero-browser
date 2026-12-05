@@ -21,20 +21,6 @@ use winit::window::{ResizeDirection, Window, WindowAttributes, WindowId};
 const DEFAULT_WIDTH: usize = 1200;
 const DEFAULT_HEIGHT: usize = 780;
 
-fn save_ppm(path: &str, surface: &[u32], width: usize, height: usize) -> std::io::Result<()> {
-    use std::io::Write;
-    let mut f = std::fs::File::create(path)?;
-    write!(f, "P6\n{} {}\n255\n", width, height)?;
-    let mut bytes = Vec::with_capacity(width * height * 3);
-    for &p in surface {
-        bytes.push(((p >> 16) & 0xFF) as u8);
-        bytes.push(((p >> 8) & 0xFF) as u8);
-        bytes.push((p & 0xFF) as u8);
-    }
-    f.write_all(&bytes)?;
-    Ok(())
-}
-
 fn print_banner() {
     println!("============================================================");
     println!("   AERO BROWSER v1.0.0 (Pure Rust Engine & UI)");
@@ -57,7 +43,9 @@ fn print_help() {
     println!("  --dock-side <side>       Set DevTools dock side: bottom, right, left, undocked");
     println!("  --open-devtools-tab <tab> Open specific DevTools tab");
     println!("  --open-devtools-options  Open DevTools options popover");
-    println!("  --screenshot <path>      Render frame and save directly to PPM image");
+    println!("  --screenshot <path>      Render frame and save directly to PNG/PPM image");
+    println!("  --dump-layout <path>     Dump computed layout box tree (with --trace-url)");
+    println!("  --trace-url <url>        Fetch URL and print JSON load timeline + issues");
 }
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
@@ -66,6 +54,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let mut initial_url = "about:newtab";
     let mut headless = false;
     let mut screenshot_path: Option<String> = None;
+    let mut dump_layout_path: Option<String> = None;
+    let mut trace_url: Option<String> = None;
     let mut open_menu = false;
     let mut open_more_tools = false;
     let mut open_devtools = false;
@@ -126,6 +116,18 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             "--screenshot" => {
                 if i + 1 < args.len() {
                     screenshot_path = Some(args[i + 1].clone());
+                    i += 1;
+                }
+            }
+            "--dump-layout" => {
+                if i + 1 < args.len() {
+                    dump_layout_path = Some(args[i + 1].clone());
+                    i += 1;
+                }
+            }
+            "--trace-url" => {
+                if i + 1 < args.len() {
+                    trace_url = Some(args[i + 1].clone());
                     i += 1;
                 }
             }
@@ -262,9 +264,31 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             "memory" => browser.devtools.active_tab = aero_ui::DevToolsTab::Memory,
             "application" => browser.devtools.active_tab = aero_ui::DevToolsTab::Application,
             "shields" => browser.devtools.active_tab = aero_ui::DevToolsTab::Shields,
+            "issues" => browser.devtools.active_tab = aero_ui::DevToolsTab::Issues,
             "lighthouse" => browser.devtools.active_tab = aero_ui::DevToolsTab::Lighthouse,
             _ => {}
         }
+    }
+
+    if let Some(ref url_to_trace) = trace_url {
+        let (trace, issues, dom_opt) = aero_ui::Tab::trace_live_navigation_with_dom(url_to_trace);
+        let log_path = aero_engine::diagnostics::default_aero_log_path();
+        aero_engine::diagnostics::append_trace_to_log(&log_path, &trace);
+        aero_engine::diagnostics::append_issues_to_log(&log_path, &issues);
+        eprintln!("[Aero] Log path: {}", log_path.display());
+        if let (Some(ref layout_path), Some(ref dom)) = (dump_layout_path, &dom_opt) {
+            let dump = aero_engine::dump_dom_layout(dom, 1280, 720);
+            std::fs::write(layout_path, dump)?;
+            eprintln!("[Aero] Layout dump saved: {}", layout_path);
+        }
+        if let (Some(ref ss_path), Some(ref dom)) = (screenshot_path, &dom_opt) {
+            let mut surface = vec![0xFF_FF_FF_FFu32; 1280 * 720];
+            aero_engine::render_dom_to_surface(dom, &mut surface, 1280, 720, 0.0);
+            aero_engine::save_surface_image(ss_path, &surface, 1280, 720)?;
+            eprintln!("[Aero] Trace screenshot saved: {}", ss_path);
+        }
+        println!("{}", trace.to_json());
+        return Ok(());
     }
     if open_devtools_options {
         browser.devtools.is_open = true;
@@ -294,7 +318,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     if let Some(ref path) = screenshot_path {
         let mut surface = vec![0u32; DEFAULT_WIDTH * DEFAULT_HEIGHT];
         browser.render(&mut surface, DEFAULT_WIDTH, DEFAULT_HEIGHT);
-        save_ppm(path, &surface, DEFAULT_WIDTH, DEFAULT_HEIGHT)?;
+        aero_engine::save_surface_image(path, &surface, DEFAULT_WIDTH, DEFAULT_HEIGHT)?;
         println!("[Aero] Screenshot saved successfully: {}", path);
         return Ok(());
     }

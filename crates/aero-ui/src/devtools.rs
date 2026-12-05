@@ -31,6 +31,7 @@ use aero_engine::font::render_text;
 pub enum DevToolsTab {
     Elements,
     Console,
+    Issues,
     Sources,
     Network,
     Performance,
@@ -39,6 +40,19 @@ pub enum DevToolsTab {
     Shields,
     Lighthouse,
 }
+
+const DEVTOOLS_TABS: &[(&str, DevToolsTab)] = &[
+    ("Elements", DevToolsTab::Elements),
+    ("Console", DevToolsTab::Console),
+    ("Sources", DevToolsTab::Sources),
+    ("Network", DevToolsTab::Network),
+    ("Performance", DevToolsTab::Performance),
+    ("Memory", DevToolsTab::Memory),
+    ("Application", DevToolsTab::Application),
+    ("Shields", DevToolsTab::Shields),
+    ("Lighthouse", DevToolsTab::Lighthouse),
+    ("Issues", DevToolsTab::Issues),
+];
 
 /// Docking orientation of the DevTools panel (Image 5).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -99,6 +113,9 @@ pub struct DevToolsState {
     // Console tab
     pub console_filter: String,
     pub console_input: String,
+    // Issues & Load Trace telemetry (S0.1 / S0.2)
+    pub issues: Vec<aero_engine::diagnostics::BrowserIssue>,
+    pub nav_trace: Option<aero_engine::diagnostics::NavigationTrace>,
 }
 
 impl Default for DevToolsState {
@@ -134,6 +151,8 @@ impl Default for DevToolsState {
             app_selected_item: "cookies".to_owned(),
             console_filter: "all".to_owned(),
             console_input: String::new(),
+            issues: Vec::new(),
+            nav_trace: None,
         }
     }
 }
@@ -215,24 +234,11 @@ pub fn hit_test_devtools(
             return DevToolsClickTarget::ToggleResponsive;
         }
 
-        // Tabs
-        let tabs = [
-            ("Elements", DevToolsTab::Elements),
-            ("Console", DevToolsTab::Console),
-            ("Sources", DevToolsTab::Sources),
-            ("Network", DevToolsTab::Network),
-            ("Performance", DevToolsTab::Performance),
-            ("Memory", DevToolsTab::Memory),
-            ("Application", DevToolsTab::Application),
-            ("Shields", DevToolsTab::Shields),
-            ("Lighthouse", DevToolsTab::Lighthouse),
-        ];
-
         let right_x = devtools_x + devtools_w - 120;
         let is_compact = devtools_w < 650;
         let right_limit = right_x - if is_compact { 40 } else { 80 };
         let mut tab_x = devtools_x + 58;
-        for (name, tab_enum) in &tabs {
+        for (name, tab_enum) in DEVTOOLS_TABS {
             let tab_w = if is_compact {
                 (name.len() * 6) as i32 + 8
             } else {
@@ -249,6 +255,10 @@ pub fn hit_test_devtools(
 
         // Right controls
         let right_x = devtools_x + devtools_w - 120;
+        // Live Issues badge
+        if x >= right_x - 70 && x < right_x - 16 {
+            return DevToolsClickTarget::SelectTab(DevToolsTab::Issues);
+        }
         // More options [⋮]
         if x >= right_x + 8 && x < right_x + 30 {
             return DevToolsClickTarget::ToggleMoreOptions;
@@ -445,24 +455,11 @@ pub fn render_devtools_panel(
         Color::rgb(51, 65, 85),
     );
 
-    // Tab buttons
-    let tabs = [
-        ("Elements", DevToolsTab::Elements),
-        ("Console", DevToolsTab::Console),
-        ("Sources", DevToolsTab::Sources),
-        ("Network", DevToolsTab::Network),
-        ("Performance", DevToolsTab::Performance),
-        ("Memory", DevToolsTab::Memory),
-        ("Application", DevToolsTab::Application),
-        ("Shields", DevToolsTab::Shields),
-        ("Lighthouse", DevToolsTab::Lighthouse),
-    ];
-
     let right_x = x + w - 120;
     let is_compact = w < 650;
     let right_limit = right_x - if is_compact { 40 } else { 80 };
     let mut tab_x = x + 58;
-    for (name, tab_enum) in &tabs {
+    for (name, tab_enum) in DEVTOOLS_TABS {
         let is_active = state.active_tab == *tab_enum;
         let tab_w = if is_compact {
             (name.len() * 6) as i32 + 8
@@ -524,16 +521,29 @@ pub fn render_devtools_panel(
         tab_x += tab_w;
     }
 
-    // Right Controls: Issues pill, Settings [⚙], More options [⋮], Close [✕]
-    // Issue badge: ! 1  x 3
+    // Right Controls: live Issues pill, Settings [⚙], More options [⋮], Close [✕]
+    let err_count = state
+        .issues
+        .iter()
+        .filter(|i| i.severity == aero_engine::diagnostics::IssueSeverity::Error)
+        .count();
+    let warn_count = state.issues.len().saturating_sub(err_count);
+    let badge_text = format!("! {warn_count}  x {err_count}");
+    let badge_col = if err_count > 0 {
+        Color::rgb(248, 113, 113)
+    } else if warn_count > 0 {
+        Color::rgb(251, 146, 60)
+    } else {
+        Color::rgb(148, 163, 184)
+    };
     render_text(
         surface,
         surface_w,
         surface_h,
         right_x - 65,
         y + 7,
-        "! 1  x 3",
-        Color::rgb(251, 146, 60),
+        &badge_text,
+        badge_col,
         11.0,
         true,
     );
@@ -596,6 +606,11 @@ pub fn render_devtools_panel(
         }
         DevToolsTab::Console => {
             render_console_panel(
+                surface, surface_w, surface_h, x, content_y, w, content_h, state,
+            );
+        }
+        DevToolsTab::Issues => {
+            render_issues_panel(
                 surface, surface_w, surface_h, x, content_y, w, content_h, state,
             );
         }
@@ -1249,91 +1264,96 @@ fn render_network_panel(
         true,
     );
 
-    // 3. Requests List with Waterfall Bar
-    let requests = [
-        (
-            "index.html",
-            "200",
-            "document",
-            "other",
-            "1.4 KB",
-            "6 ms",
-            10,
-            40,
-            Color::rgb(34, 197, 94),
-        ),
-        (
-            "aero_theme.css",
-            "200",
-            "stylesheet",
-            "index:3",
-            "3.2 KB",
-            "12 ms",
-            30,
-            80,
-            Color::rgb(56, 189, 248),
-        ),
-        (
-            "runtime.js",
-            "200",
-            "script",
-            "index:8",
-            "8.7 KB",
-            "18 ms",
-            60,
-            110,
-            Color::rgb(234, 179, 8),
-        ),
-        (
-            "logo.png",
-            "200",
-            "png",
-            "css:14",
-            "4.1 KB",
-            "14 ms",
-            90,
-            70,
-            Color::rgb(168, 85, 247),
-        ),
-        (
-            "tracker.js",
-            "blocked",
-            "script",
-            "index:12",
-            "0 B",
-            "0 ms",
-            70,
-            20,
-            Color::rgb(239, 68, 68),
-        ),
-        (
-            "telemetry.com",
-            "blocked",
-            "fetch",
-            "index:15",
-            "0 B",
-            "0 ms",
-            80,
-            20,
-            Color::rgb(239, 68, 68),
-        ),
-        (
-            "favicon.ico",
-            "200",
-            "x-icon",
-            "other",
-            "820 B",
-            "4 ms",
-            120,
-            30,
-            Color::rgb(34, 197, 94),
-        ),
-    ];
+    // 3. Requests List with Waterfall Bar (live NavigationTrace telemetry)
+    struct NetworkRow {
+        name: String,
+        status: String,
+        r_type: String,
+        init: String,
+        size: String,
+        time: String,
+        start_px: i32,
+        bar_w: i32,
+        col: Color,
+    }
+    let mut rows: Vec<NetworkRow> = Vec::new();
+    if let Some(ref trace) = state.nav_trace {
+        for r in &trace.resources {
+            let filter_ok = state.network_type_filter == "all"
+                || (state.network_type_filter == "fetch/xhr" && r.kind == "fetch")
+                || (state.network_type_filter == "doc" && r.kind == "document")
+                || state.network_type_filter == r.kind;
+            if !filter_ok {
+                continue;
+            }
+            let short_name = r
+                .url
+                .rsplit('/')
+                .next()
+                .filter(|s| !s.is_empty())
+                .unwrap_or(&r.url);
+            let short_disp: String = short_name.chars().take(18).collect();
+            let status_s = if r.status == 0 {
+                "ERR".to_owned()
+            } else {
+                r.status.to_string()
+            };
+            let size_s = if r.bytes >= 1024 {
+                format!("{:.1} KB", r.bytes as f64 / 1024.0)
+            } else {
+                format!("{} B", r.bytes)
+            };
+            let time_s = if r.from_cache {
+                format!("{:.0} ms*", r.duration_ms)
+            } else {
+                format!("{:.0} ms", r.duration_ms)
+            };
+            let start_px = (r.start_ms.clamp(0.0, 2000.0) / 10.0) as i32;
+            let bar_w = (r.duration_ms / 5.0).clamp(4.0, 140.0) as i32;
+            let col = if r.status == 0 || r.status >= 400 {
+                Color::rgb(239, 68, 68)
+            } else if r.kind == "document" {
+                Color::rgb(34, 197, 94)
+            } else if r.kind == "css" {
+                Color::rgb(56, 189, 248)
+            } else if r.kind == "js" {
+                Color::rgb(234, 179, 8)
+            } else {
+                Color::rgb(168, 85, 247)
+            };
+            rows.push(NetworkRow {
+                name: short_disp,
+                status: status_s,
+                r_type: r.kind.clone(),
+                init: if r.from_cache {
+                    "cache".to_owned()
+                } else {
+                    "net".to_owned()
+                },
+                size: size_s,
+                time: time_s,
+                start_px,
+                bar_w,
+                col,
+            });
+        }
+    }
 
     let mut cur_row_y = table_y + row_h;
-    for (i, (name, status, r_type, init, size, time, start_px, bar_w, col)) in
-        requests.iter().enumerate()
-    {
+    if rows.is_empty() {
+        render_text(
+            surface,
+            sw,
+            sh,
+            x + 12,
+            cur_row_y + 6,
+            "No recorded network requests for this page yet.",
+            Color::rgb(148, 163, 184),
+            11.0,
+            false,
+        );
+    }
+    for (i, row) in rows.iter().enumerate() {
         if cur_row_y + row_h > y + h - 24 {
             break;
         }
@@ -1345,12 +1365,13 @@ fn render_network_panel(
         };
         fill_rect(surface, sw, sh, x, cur_row_y, w, row_h, bg);
 
-        let name_col = if *status == "blocked" {
-            Color::rgb(239, 68, 68)
-        } else {
-            Color::WHITE
-        };
-        let status_col = if *status == "200" {
+        let name_col =
+            if row.status == "ERR" || row.status.starts_with('4') || row.status.starts_with('5') {
+                Color::rgb(239, 68, 68)
+            } else {
+                Color::WHITE
+            };
+        let status_col = if row.status.starts_with('2') || row.status.starts_with('3') {
             Color::rgb(34, 197, 94)
         } else {
             Color::rgb(239, 68, 68)
@@ -1362,7 +1383,7 @@ fn render_network_panel(
             sh,
             x + 12,
             cur_row_y + 4,
-            name,
+            &row.name,
             name_col,
             11.0,
             false,
@@ -1373,7 +1394,7 @@ fn render_network_panel(
             sh,
             x + 160,
             cur_row_y + 4,
-            status,
+            &row.status,
             status_col,
             11.0,
             false,
@@ -1384,7 +1405,7 @@ fn render_network_panel(
             sh,
             x + 220,
             cur_row_y + 4,
-            r_type,
+            &row.r_type,
             Color::rgb(148, 163, 184),
             11.0,
             false,
@@ -1395,7 +1416,7 @@ fn render_network_panel(
             sh,
             x + 290,
             cur_row_y + 4,
-            init,
+            &row.init,
             Color::rgb(148, 163, 184),
             11.0,
             false,
@@ -1406,7 +1427,7 @@ fn render_network_panel(
             sh,
             x + 370,
             cur_row_y + 4,
-            size,
+            &row.size,
             Color::rgb(226, 232, 240),
             11.0,
             false,
@@ -1417,15 +1438,25 @@ fn render_network_panel(
             sh,
             x + 440,
             cur_row_y + 4,
-            time,
+            &row.time,
             Color::rgb(226, 232, 240),
             11.0,
             false,
         );
 
         // Waterfall bar
-        let bar_x = x + 510 + start_px;
-        fill_rounded_rect(surface, sw, sh, bar_x, cur_row_y + 6, *bar_w, 10, 2, *col);
+        let bar_x = x + 510 + row.start_px;
+        fill_rounded_rect(
+            surface,
+            sw,
+            sh,
+            bar_x,
+            cur_row_y + 6,
+            row.bar_w,
+            10,
+            2,
+            row.col,
+        );
 
         cur_row_y += row_h;
     }
@@ -3466,6 +3497,91 @@ fn render_lighthouse_panel(
         );
 
         g_x += 115;
+    }
+}
+
+/// Renders the Issues telemetry panel (`S0.1`): JS exceptions, unsupported Web APIs, failed fetches, CSP, Shields.
+#[allow(clippy::too_many_arguments)]
+fn render_issues_panel(
+    surface: &mut [u32],
+    sw: usize,
+    sh: usize,
+    x: i32,
+    y: i32,
+    w: i32,
+    h: i32,
+    state: &DevToolsState,
+) {
+    fill_rect(surface, sw, sh, x, y, w, 28, Color::rgb(20, 27, 42));
+    fill_rect(surface, sw, sh, x, y + 27, w, 1, Color::rgb(45, 55, 75));
+    let err_cnt = state
+        .issues
+        .iter()
+        .filter(|i| i.severity == aero_engine::diagnostics::IssueSeverity::Error)
+        .count();
+    let summary = format!(
+        "Issues ({} total, {} errors) — also appended to aero.log",
+        state.issues.len(),
+        err_cnt
+    );
+    render_text(
+        surface,
+        sw,
+        sh,
+        x + 12,
+        y + 7,
+        &summary,
+        Color::rgb(226, 232, 240),
+        11.0,
+        true,
+    );
+
+    let mut cur_y = y + 36;
+    if state.issues.is_empty() {
+        render_text(
+            surface,
+            sw,
+            sh,
+            x + 14,
+            cur_y,
+            "No JS, network, unsupported-API, or CSP issues captured on this page.",
+            Color::rgb(148, 163, 184),
+            11.0,
+            false,
+        );
+        return;
+    }
+
+    let max_rows = ((h - 44) / 22).max(1) as usize;
+    for issue in state.issues.iter().take(max_rows) {
+        let sev_col = match issue.severity {
+            aero_engine::diagnostics::IssueSeverity::Error => Color::rgb(248, 113, 113),
+            aero_engine::diagnostics::IssueSeverity::Warning => Color::rgb(251, 146, 60),
+            aero_engine::diagnostics::IssueSeverity::Info => Color::rgb(56, 189, 248),
+        };
+        let line_txt = issue.format_log_line();
+        render_text(
+            surface,
+            sw,
+            sh,
+            x + 12,
+            cur_y,
+            &line_txt,
+            sev_col,
+            10.5,
+            false,
+        );
+        fill_rect(
+            surface,
+            sw,
+            sh,
+            x + 10,
+            cur_y + 18,
+            w - 20,
+            1,
+            Color::rgb(30, 41, 59),
+        );
+        cur_y += 22;
     }
 }
 

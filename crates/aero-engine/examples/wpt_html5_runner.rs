@@ -4,7 +4,7 @@
 //! - A1: `html5lib-tests/tokenizer/*.test` (token stream equality) & WPT `html/syntax/parsing/resources/*.dat` (`#document` tree equality)
 //! - A2: WPT `testharness.js` subtest execution + CSS reftest (`rel="match"` / `"mismatch"`) pixel comparison
 //! - A3: Full cached `test262` suite with real `harness/*.js` includes, `negative`, `module`, `async`, and per-directory breakdown
-//! - A4: 30-page SSIM comparison against real Brave Browser golden screenshots (`tools/ssim_goldens/*.png`)
+//! - A4: Synthetic layout sanity SSIM (`tools/ssim_corpus_synthetic/`) + Real-site capture SSIM (`tools/ssim_corpus_real/`)
 
 use std::collections::BTreeMap;
 use std::fs;
@@ -13,7 +13,7 @@ use std::path::{Path, PathBuf};
 use aero_engine::html_spec::{
     format_html5lib_tree, HtmlToken, HtmlTokenizer, HtmlTreeBuilder, TokenizerState,
 };
-use aero_engine::js::{eval_test262_case, JsTabSession, SharedHttpFn};
+use aero_engine::js::{eval_test262_case, HttpFetchResponse, JsTabSession, SharedHttpFn};
 use aero_engine::json::{parse_json, JsonValue};
 use aero_engine::media::ImageSurface;
 use aero_engine::render_html_to_surface;
@@ -380,6 +380,10 @@ fn run_html5lib_tree_construction(cache_dir: &Path) -> Option<(usize, usize)> {
     let mut total = 0usize;
     let mut passed = 0usize;
     let mut sample_failures: Vec<String> = Vec::new();
+    let verbose = std::env::args().any(|a| a == "--verbose");
+    let file_filter: Option<String> = std::env::args().skip_while(|a| a != "--filter").nth(1);
+    let mut per_file: Vec<(String, usize, usize)> = Vec::new();
+    let mut verbose_diffs: Vec<String> = Vec::new();
 
     for file in &files {
         let Ok(raw) = fs::read_to_string(file) else {
@@ -389,11 +393,19 @@ fn run_html5lib_tree_construction(cache_dir: &Path) -> Option<(usize, usize)> {
             .file_name()
             .and_then(|s| s.to_str())
             .unwrap_or("unknown");
+        if let Some(ref flt) = file_filter {
+            if !fname.contains(flt.as_str()) {
+                continue;
+            }
+        }
+        let mut f_total = 0usize;
+        let mut f_passed = 0usize;
         for (idx, case) in parse_dat_cases(&raw).into_iter().enumerate() {
             if case.script_on {
                 continue;
             }
             total += 1;
+            f_total += 1;
             let arena = if let Some(ref frag) = case.fragment {
                 let (ns, tag) = if let Some(rest) = frag.strip_prefix("svg ") {
                     (aero_engine::dom::Namespace::Svg, rest.trim())
@@ -414,9 +426,25 @@ fn run_html5lib_tree_construction(cache_dir: &Path) -> Option<(usize, usize)> {
             let actual_tree = format_html5lib_tree(&arena);
             if actual_tree == case.expected_doc {
                 passed += 1;
-            } else if sample_failures.len() < 10 {
-                sample_failures.push(format!("{fname}#{}", idx + 1));
+                f_passed += 1;
+            } else {
+                if sample_failures.len() < 10 {
+                    sample_failures.push(format!("{fname}#{}", idx + 1));
+                }
+                if verbose && verbose_diffs.len() < 15 {
+                    verbose_diffs.push(format!(
+                        "--- {fname}#{} frag={:?} ---\nDATA: {:?}\nEXPECTED:\n{}\nACTUAL:\n{}",
+                        idx + 1,
+                        case.fragment,
+                        case.data,
+                        case.expected_doc,
+                        actual_tree
+                    ));
+                }
             }
+        }
+        if f_total > 0 {
+            per_file.push((fname.to_owned(), f_passed, f_total));
         }
     }
 
@@ -431,6 +459,19 @@ fn run_html5lib_tree_construction(cache_dir: &Path) -> Option<(usize, usize)> {
             "  sample tree-construction failures: {}",
             sample_failures.join(", ")
         );
+    }
+    if verbose {
+        per_file.sort_by_key(|a| std::cmp::Reverse(a.2 - a.1));
+        println!("  per-file failures (worst first):");
+        for (f, p, t) in per_file.iter().filter(|x| x.1 < x.2).take(20) {
+            println!(
+                "    {f:26} {p}/{t} ({:.1}%)",
+                (*p as f64 / *t as f64) * 100.0
+            );
+        }
+        for d in &verbose_diffs {
+            println!("{d}");
+        }
     }
     Some((passed, total))
 }
@@ -632,7 +673,7 @@ fn make_wpt_local_http(wpt_dir: &Path, test_dir: &Path) -> SharedHttpFn {
                     "true".to_owned(),
                 ));
             }
-            return Some((200, resp_headers, body));
+            return Some(HttpFetchResponse::text(url, 200, resp_headers, body));
         }
         if path_part == "resources/testharnessreport.js" {
             let report = r#"
@@ -651,13 +692,14 @@ fn make_wpt_local_http(wpt_dir: &Path, test_dir: &Path) -> SharedHttpFn {
                     }
                 })();
             "#;
-            return Some((
+            return Some(HttpFetchResponse::text(
+                url,
                 200,
                 vec![(
                     "content-type".to_owned(),
                     "application/javascript".to_owned(),
                 )],
-                report.to_owned(),
+                report,
             ));
         }
         let disk_path = if path_part.starts_with("resources/") || path_part.starts_with("common/") {
@@ -672,10 +714,6 @@ fn make_wpt_local_http(wpt_dir: &Path, test_dir: &Path) -> SharedHttpFn {
             }
         };
         if let Ok(bytes) = fs::read(&disk_path) {
-            let mut body = String::from_utf8_lossy(&bytes).into_owned();
-            if path_part.contains(".sub.") || body.contains("{{") {
-                body = expand_wpt_sub_template(&body, query);
-            }
             let ctype = match disk_path.extension().and_then(|s| s.to_str()) {
                 Some("js") | Some("mjs") => "application/javascript; charset=utf-8",
                 Some("html") | Some("htm") => "text/html; charset=utf-8",
@@ -683,7 +721,20 @@ fn make_wpt_local_http(wpt_dir: &Path, test_dir: &Path) -> SharedHttpFn {
                 Some("json") => "application/json; charset=utf-8",
                 Some("svg") => "image/svg+xml",
                 Some("png") => "image/png",
-                _ => "text/plain; charset=utf-8",
+                Some("wasm") => "application/wasm",
+                _ => "application/octet-stream",
+            };
+            let is_text = ctype.starts_with("text/")
+                || ctype.starts_with("application/javascript")
+                || ctype.starts_with("application/json")
+                || ctype == "image/svg+xml";
+            let payload = if is_text
+                && (path_part.contains(".sub.") || bytes.windows(2).any(|w| w == b"{{"))
+            {
+                let text = String::from_utf8_lossy(&bytes);
+                expand_wpt_sub_template(&text, query).into_bytes()
+            } else {
+                bytes
             };
             let mut status = 200u16;
             let mut resp_headers = vec![("content-type".to_owned(), ctype.to_owned())];
@@ -719,7 +770,7 @@ fn make_wpt_local_http(wpt_dir: &Path, test_dir: &Path) -> SharedHttpFn {
                     }
                 }
             }
-            Some((status, resp_headers, body))
+            Some(HttpFetchResponse::bytes(url, status, resp_headers, payload))
         } else {
             None
         }
@@ -746,9 +797,16 @@ fn run_wpt_suite(
     let mut subtest_total = 0usize;
     let mut inspected = 0usize;
 
+    let file_filter: Option<String> = std::env::args().skip_while(|a| a != "--filter").nth(1);
     for file in &files {
         if inspected >= max_files {
             break;
+        }
+        if let Some(ref flt) = file_filter {
+            let s = file.to_string_lossy();
+            if !s.contains(flt.as_str()) {
+                continue;
+            }
         }
         let Ok(html) = fs::read_to_string(file) else {
             continue;
@@ -1084,16 +1142,11 @@ fn compute_ssim_luma(a: &[u32], b: &[u32]) -> f64 {
         / ((mu_x * mu_x + mu_y * mu_y + c1) * (var_x + var_y + c2))
 }
 
-fn run_brave_ssim_gate(tools_dir: &Path) -> Option<(f64, f64, usize)> {
-    let corpus_dir = tools_dir.join("ssim_corpus");
-    let golden_dir = tools_dir.join("ssim_goldens");
+fn run_ssim_dir(corpus_dir: &Path, golden_dir: &Path, label: &str) -> Option<(f64, f64, usize)> {
     let mut htmls = Vec::new();
-    collect_files_multi(&corpus_dir, &["html"], &mut htmls);
+    collect_files_multi(corpus_dir, &["html"], &mut htmls);
     if htmls.is_empty() {
-        println!(
-            "SSIM vs Brave: corpus not found at {}",
-            corpus_dir.display()
-        );
+        println!("{label}: corpus not populated at {}", corpus_dir.display());
         return None;
     }
 
@@ -1142,20 +1195,32 @@ fn run_brave_ssim_gate(tools_dir: &Path) -> Option<(f64, f64, usize)> {
 
     if count == 0 {
         println!(
-            "SSIM vs Brave: no matching golden PNGs in {}",
+            "{label}: no matching golden PNGs in {}",
             golden_dir.display()
         );
         return None;
     }
     lowest.sort_by(|a, b| a.0.total_cmp(&b.0));
     let mean_ssim = sum_ssim / count as f64;
-    println!(
-        "SSIM vs Brave ({count} saved pages, 800x600): mean={mean_ssim:.4}, min={min_ssim:.4}"
-    );
+    println!("{label} ({count} pages): mean={mean_ssim:.4}, min={min_ssim:.4}");
     for (s, name) in lowest.iter().take(5) {
         println!("  lowest SSIM: {name} = {s:.4}");
     }
     Some((mean_ssim, min_ssim, count))
+}
+
+fn run_brave_ssim_gate(tools_dir: &Path) -> Option<(f64, f64, usize)> {
+    let real = run_ssim_dir(
+        &tools_dir.join("ssim_corpus_real"),
+        &tools_dir.join("ssim_goldens_real"),
+        "SSIM vs Brave (real saved captures)",
+    );
+    let synthetic = run_ssim_dir(
+        &tools_dir.join("ssim_corpus_synthetic"),
+        &tools_dir.join("ssim_goldens_synthetic"),
+        "SSIM (synthetic layout corpus only, NOT real sites)",
+    );
+    real.or(synthetic)
 }
 
 fn main() {
@@ -1183,19 +1248,22 @@ fn main() {
                         cmd.args(["-H", &format!("{k}: {v}")]);
                     }
                     if let Some(b) = body {
-                        cmd.args(["--data-raw", b]);
+                        if let Ok(s) = std::str::from_utf8(b) {
+                            cmd.args(["--data-raw", s]);
+                        }
                     }
                     cmd.arg(url);
                     let out = cmd.output().ok()?;
-                    Some((
+                    Some(HttpFetchResponse::bytes(
+                        url,
                         200,
                         vec![("content-type".to_owned(), "text/html".to_owned())],
-                        String::from_utf8_lossy(&out.stdout).into_owned(),
+                        out.stdout,
                     ))
                 },
             );
             let html = (http_fn)("GET", &target_url, None, &[])
-                .map(|r| r.2)
+                .map(|r| String::from_utf8_lossy(&r.body).into_owned())
                 .unwrap_or_default();
             println!("Fetched {} bytes from {target_url}", html.len());
             let mut sess = aero_engine::js::JsTabSession::new_deferred(
@@ -1220,9 +1288,26 @@ fn main() {
                 sess.eval("typeof window.ytInitialData")
             );
             println!(
-                "ytd-rich-item-renderer={:?}",
-                sess.eval("document.querySelectorAll('ytd-rich-item-renderer').length")
+                "ytInitialDataKeys={:?}",
+                sess.eval(
+                    "window.ytInitialData ? Object.keys(window.ytInitialData).join(',') : 'none'"
+                )
             );
+            println!(
+                "ytdApp={:?}",
+                sess.eval("JSON.stringify({ytdApp: document.querySelectorAll('ytd-app').length, browse: document.querySelectorAll('ytd-browse').length, skeleton: document.querySelectorAll('#skeleton').length, richGrid: document.querySelectorAll('ytd-rich-grid-renderer').length, richItem: document.querySelectorAll('ytd-rich-item-renderer').length, video: document.querySelectorAll('ytd-video-renderer').length, bodyTextLen: document.body && document.body.textContent ? document.body.textContent.length : 0})")
+            );
+            println!(
+                "ytdAppInner={:?}",
+                sess.eval("JSON.stringify((() => { var a = document.querySelector('ytd-app'); var tags = a ? Array.from(a.children).map(c => c.tagName + (c.id ? '#' + c.id : '') + '(' + c.children.length + ')') : []; var pm = document.querySelector('ytd-page-manager'); return { hasApp: !!a, hasBrowseCE: !!customElements.get('ytd-browse'), tags, pmKids: pm ? Array.from(pm.children).map(c => c.tagName) : [], readyState: document.readyState, bodyKids: document.body ? document.body.children.length : 0 }; })())")
+            );
+            println!("issues={}", sess.issues().len());
+            for (i, iss) in sess.issues().iter().take(15).enumerate() {
+                println!(
+                    "ISSUE[{i}]: {:?} {} - {}",
+                    iss.category, iss.url, iss.message
+                );
+            }
             for (i, log) in sess.logs().iter().take(40).enumerate() {
                 println!("LOG[{i}]: {log}");
             }

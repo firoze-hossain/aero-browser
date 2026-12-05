@@ -489,15 +489,18 @@ impl ArenaDom {
     }
 
     fn find_by_id_from(&self, nid: NodeId, target_id: &str) -> Option<NodeId> {
-        let node = self.get(nid)?;
-        if let Some(elem) = node.element_data() {
-            if elem.id() == Some(target_id) {
-                return Some(nid);
+        let mut stack = vec![nid];
+        while let Some(cur) = stack.pop() {
+            let Some(node) = self.get(cur) else {
+                continue;
+            };
+            if let Some(elem) = node.element_data() {
+                if elem.id() == Some(target_id) {
+                    return Some(cur);
+                }
             }
-        }
-        for &cid in &node.children {
-            if let Some(found) = self.find_by_id_from(cid, target_id) {
-                return Some(found);
+            for &cid in node.children.iter().rev() {
+                stack.push(cid);
             }
         }
         None
@@ -517,16 +520,19 @@ impl ArenaDom {
     }
 
     fn collect_by_tag(&self, nid: NodeId, tag: &str, results: &mut Vec<NodeId>) {
-        let Some(node) = self.get(nid) else {
-            return;
-        };
-        if let Some(elem) = node.element_data() {
-            if tag == "*" || elem.tag_name == tag {
-                results.push(nid);
+        let mut stack = vec![nid];
+        while let Some(cur) = stack.pop() {
+            let Some(node) = self.get(cur) else {
+                continue;
+            };
+            if let Some(elem) = node.element_data() {
+                if tag == "*" || elem.tag_name == tag {
+                    results.push(cur);
+                }
             }
-        }
-        for &cid in &node.children {
-            self.collect_by_tag(cid, tag, results);
+            for &cid in node.children.iter().rev() {
+                stack.push(cid);
+            }
         }
     }
 
@@ -538,16 +544,19 @@ impl ArenaDom {
     }
 
     fn collect_by_class(&self, nid: NodeId, class: &str, results: &mut Vec<NodeId>) {
-        let Some(node) = self.get(nid) else {
-            return;
-        };
-        if let Some(elem) = node.element_data() {
-            if elem.has_class(class) {
-                results.push(nid);
+        let mut stack = vec![nid];
+        while let Some(cur) = stack.pop() {
+            let Some(node) = self.get(cur) else {
+                continue;
+            };
+            if let Some(elem) = node.element_data() {
+                if elem.has_class(class) {
+                    results.push(cur);
+                }
             }
-        }
-        for &cid in &node.children {
-            self.collect_by_class(cid, class, results);
+            for &cid in node.children.iter().rev() {
+                stack.push(cid);
+            }
         }
     }
 
@@ -571,19 +580,22 @@ impl ArenaDom {
         results: &mut Vec<NodeId>,
         is_root: bool,
     ) {
-        let Some(node) = self.get(nid) else {
-            return;
-        };
-        if !is_root
-            && node.is_element()
-            && selectors
-                .iter()
-                .any(|sel| sel.matches_in_dom(self, nid.0 as usize))
-        {
-            results.push(nid);
-        }
-        for &cid in &node.children {
-            self.collect_matching_selectors(cid, selectors, results, false);
+        let mut stack = vec![(nid, is_root)];
+        while let Some((cur, root_flag)) = stack.pop() {
+            let Some(node) = self.get(cur) else {
+                continue;
+            };
+            if !root_flag
+                && node.is_element()
+                && selectors
+                    .iter()
+                    .any(|sel| sel.matches_in_dom(self, cur.0 as usize))
+            {
+                results.push(cur);
+            }
+            for &cid in node.children.iter().rev() {
+                stack.push((cid, false));
+            }
         }
     }
 
@@ -606,47 +618,65 @@ impl ArenaDom {
     }
 
     fn serialize_html(&self, id: NodeId, out: &mut String) {
-        let Some(node) = self.get(id) else {
-            return;
-        };
-        match &node.node_type {
-            NodeType::Document => {
-                for &cid in &node.children {
-                    self.serialize_html(cid, out);
-                }
-            }
-            NodeType::Text(t) => out.push_str(t),
-            NodeType::Comment(c) => {
-                out.push_str("<!--");
-                out.push_str(c);
-                out.push_str("-->");
-            }
-            NodeType::Element(elem) => {
-                out.push('<');
-                out.push_str(&elem.tag_name);
-                for (k, v) in &elem.attributes {
-                    out.push(' ');
-                    out.push_str(k);
-                    out.push_str("=\"");
-                    for ch in v.chars() {
-                        match ch {
-                            '"' => out.push_str("&quot;"),
-                            '&' => out.push_str("&amp;"),
-                            '<' => out.push_str("&lt;"),
-                            '>' => out.push_str("&gt;"),
-                            _ => out.push(ch),
+        enum SerStep {
+            Enter(NodeId),
+            CloseTag(NodeId),
+        }
+        let mut stack = vec![SerStep::Enter(id)];
+        while let Some(step) = stack.pop() {
+            match step {
+                SerStep::CloseTag(nid) => {
+                    if let Some(node) = self.get(nid) {
+                        if let NodeType::Element(elem) = &node.node_type {
+                            out.push_str("</");
+                            out.push_str(&elem.tag_name);
+                            out.push('>');
                         }
                     }
-                    out.push('"');
                 }
-                out.push('>');
-                if !is_void_tag(&elem.tag_name) {
-                    for &cid in &node.children {
-                        self.serialize_html(cid, out);
+                SerStep::Enter(nid) => {
+                    let Some(node) = self.get(nid) else {
+                        continue;
+                    };
+                    match &node.node_type {
+                        NodeType::Document => {
+                            for &cid in node.children.iter().rev() {
+                                stack.push(SerStep::Enter(cid));
+                            }
+                        }
+                        NodeType::Text(t) => out.push_str(t),
+                        NodeType::Comment(c) => {
+                            out.push_str("<!--");
+                            out.push_str(c);
+                            out.push_str("-->");
+                        }
+                        NodeType::Element(elem) => {
+                            out.push('<');
+                            out.push_str(&elem.tag_name);
+                            for (k, v) in &elem.attributes {
+                                out.push(' ');
+                                out.push_str(k);
+                                out.push_str("=\"");
+                                for ch in v.chars() {
+                                    match ch {
+                                        '"' => out.push_str("&quot;"),
+                                        '&' => out.push_str("&amp;"),
+                                        '<' => out.push_str("&lt;"),
+                                        '>' => out.push_str("&gt;"),
+                                        _ => out.push(ch),
+                                    }
+                                }
+                                out.push('"');
+                            }
+                            out.push('>');
+                            if !is_void_tag(&elem.tag_name) {
+                                stack.push(SerStep::CloseTag(nid));
+                                for &cid in node.children.iter().rev() {
+                                    stack.push(SerStep::Enter(cid));
+                                }
+                            }
+                        }
                     }
-                    out.push_str("</");
-                    out.push_str(&elem.tag_name);
-                    out.push('>');
                 }
             }
         }

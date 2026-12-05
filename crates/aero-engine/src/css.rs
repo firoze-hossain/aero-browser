@@ -2159,6 +2159,7 @@ impl CssParser {
                     value: Value::Number(grow),
                     important,
                 });
+                let mut has_basis = false;
                 if let Some(p1) = parts.get(1) {
                     if let Ok(shrink) = p1.parse::<f32>() {
                         declarations.push(Declaration {
@@ -2168,21 +2169,21 @@ impl CssParser {
                         });
                     } else {
                         declarations.push(Declaration {
+                            name: "flex-shrink".to_owned(),
+                            value: Value::Number(1.0),
+                            important,
+                        });
+                        declarations.push(Declaration {
                             name: "flex-basis".to_owned(),
                             value: Self::parse_value_from_str(p1),
                             important,
                         });
+                        has_basis = true;
                     }
-                } else if grow > 0.0 {
-                    // CSS shorthand `flex: 1` sets `flex-basis: 0%` and `flex-shrink: 1`
+                } else {
                     declarations.push(Declaration {
                         name: "flex-shrink".to_owned(),
                         value: Value::Number(1.0),
-                        important,
-                    });
-                    declarations.push(Declaration {
-                        name: "flex-basis".to_owned(),
-                        value: Value::Length(0.0, Unit::Percent),
                         important,
                     });
                 }
@@ -2192,7 +2193,30 @@ impl CssParser {
                         value: Self::parse_value_from_str(p2),
                         important,
                     });
+                } else if !has_basis {
+                    declarations.push(Declaration {
+                        name: "flex-basis".to_owned(),
+                        value: Value::Length(0.0, Unit::Percent),
+                        important,
+                    });
                 }
+            } else {
+                // `flex: <flex-basis>` -> `1 1 <flex-basis>`
+                declarations.push(Declaration {
+                    name: "flex-grow".to_owned(),
+                    value: Value::Number(1.0),
+                    important,
+                });
+                declarations.push(Declaration {
+                    name: "flex-shrink".to_owned(),
+                    value: Value::Number(1.0),
+                    important,
+                });
+                declarations.push(Declaration {
+                    name: "flex-basis".to_owned(),
+                    value: Self::parse_value_from_str(parts[0]),
+                    important,
+                });
             }
         } else if name == "flex-flow" {
             for part in &parts {
@@ -2672,14 +2696,22 @@ fn eval_calc_expr_ctx(
 /// Default built-in user agent stylesheet following W3C HTML/CSS standard defaults.
 pub fn default_user_agent_stylesheet() -> StyleSheet {
     let css = "
-head, title, meta, link, style, script, template, option, optgroup, datalist, [hidden], input[type=\"hidden\"] {
+head, title, meta, link, style, script, template, option, optgroup, datalist, [hidden], input[type=\"hidden\"], dialog:not([open]), [popover]:not(:popover-open), details:not([open]) > :not(summary) {
     display: none;
 }
 .sr-only, .visually-hidden {
     display: none;
 }
-html, body {
+html {
     margin: 0;
+    padding: 0;
+    background-color: #ffffff;
+    color: #111827;
+    font-size: 16px;
+    line-height: 1.5;
+}
+body {
+    margin: 8px;
     padding: 0;
     background-color: #ffffff;
     color: #111827;
