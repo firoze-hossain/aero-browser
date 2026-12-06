@@ -750,7 +750,11 @@ impl Tab {
     }
 
     #[cfg(feature = "std")]
-    fn inject_external_stylesheets_and_urls(base_url: &str, html: &str) -> String {
+    fn inject_external_stylesheets_and_urls_with_telemetry(
+        base_url: &str,
+        html: &str,
+        telemetry: Option<&SharedNavTelemetry>,
+    ) -> String {
         let mut candidates: Vec<(i32, String)> = Vec::new();
         let mut inline_data_css = String::new();
         let lower = html.to_ascii_lowercase();
@@ -834,11 +838,29 @@ impl Tab {
                     let abs = abs.clone();
                     let site_key = site_key.clone();
                     s.spawn(move || {
+                        let t0 = std::time::Instant::now();
                         if let Some(c) = Self::css_cache()
                             .lock()
                             .ok()
                             .and_then(|m| m.get(&abs).cloned())
                         {
+                            if let Some(t) = telemetry {
+                                if let Ok(mut g) = t.lock() {
+                                    let dur = t0.elapsed().as_secs_f64() * 1000.0;
+                                    let start =
+                                        (g.2.elapsed().as_secs_f64() * 1000.0 - dur).max(0.0);
+                                    g.1.push(aero_engine::diagnostics::ResourceTimingEntry {
+                                        url: abs.clone(),
+                                        kind: "css".to_owned(),
+                                        status: 200,
+                                        start_ms: start,
+                                        duration_ms: dur,
+                                        bytes: c.len(),
+                                        from_cache: true,
+                                        error: None,
+                                    });
+                                }
+                            }
                             return Some(c);
                         }
                         let now_secs = aero_engine::net::CookieJar::current_epoch_secs();
@@ -848,6 +870,26 @@ impl Tab {
                             {
                                 if let Ok(txt) = String::from_utf8(resp.body) {
                                     let rewritten = Self::rewrite_css_urls(&abs, &txt);
+                                    if let Some(t) = telemetry {
+                                        if let Ok(mut g) = t.lock() {
+                                            let dur = t0.elapsed().as_secs_f64() * 1000.0;
+                                            let start = (g.2.elapsed().as_secs_f64() * 1000.0
+                                                - dur)
+                                                .max(0.0);
+                                            g.1.push(
+                                                aero_engine::diagnostics::ResourceTimingEntry {
+                                                    url: abs.clone(),
+                                                    kind: "css".to_owned(),
+                                                    status: 200,
+                                                    start_ms: start,
+                                                    duration_ms: dur,
+                                                    bytes: rewritten.len(),
+                                                    from_cache: true,
+                                                    error: None,
+                                                },
+                                            );
+                                        }
+                                    }
                                     return Some(rewritten);
                                 }
                             }
@@ -858,34 +900,39 @@ impl Tab {
                             .header("User-Agent", default_user_agent())
                             .header("Accept", "text/css,*/*;q=0.1")
                             .send()
-                            .ok()
-                            .filter(|r| r.status().is_success() || r.status().is_redirection());
+                            .ok();
+                        let mut status_code = 0u16;
                         let fetched_txt = if let Some(r) = resp_opt {
                             let st = r.status().as_u16();
-                            let cc_hdr = r
-                                .headers()
-                                .get("cache-control")
-                                .and_then(|v| v.to_str().ok())
-                                .unwrap_or("")
-                                .to_owned();
-                            let etag_hdr = r
-                                .headers()
-                                .get("etag")
-                                .and_then(|v| v.to_str().ok())
-                                .map(|s| s.to_owned());
-                            r.text().ok().inspect(|txt| {
-                                if let Ok(mut cache) = Self::partitioned_http_cache().lock() {
-                                    cache.store(
-                                        &site_key,
-                                        &abs,
-                                        st,
-                                        txt.as_bytes().to_vec(),
-                                        &cc_hdr,
-                                        etag_hdr,
-                                        now_secs,
-                                    );
-                                }
-                            })
+                            status_code = st;
+                            if r.status().is_success() || r.status().is_redirection() {
+                                let cc_hdr = r
+                                    .headers()
+                                    .get("cache-control")
+                                    .and_then(|v| v.to_str().ok())
+                                    .unwrap_or("")
+                                    .to_owned();
+                                let etag_hdr = r
+                                    .headers()
+                                    .get("etag")
+                                    .and_then(|v| v.to_str().ok())
+                                    .map(|s| s.to_owned());
+                                r.text().ok().inspect(|txt| {
+                                    if let Ok(mut cache) = Self::partitioned_http_cache().lock() {
+                                        cache.store(
+                                            &site_key,
+                                            &abs,
+                                            st,
+                                            txt.as_bytes().to_vec(),
+                                            &cc_hdr,
+                                            etag_hdr,
+                                            now_secs,
+                                        );
+                                    }
+                                })
+                            } else {
+                                None
+                            }
                         } else {
                             None
                         };
@@ -905,10 +952,47 @@ impl Tab {
                                 txt
                             };
                             let rewritten = Self::rewrite_css_urls(&abs, &owned);
+                            if let Some(t) = telemetry {
+                                if let Ok(mut g) = t.lock() {
+                                    let dur = t0.elapsed().as_secs_f64() * 1000.0;
+                                    let start =
+                                        (g.2.elapsed().as_secs_f64() * 1000.0 - dur).max(0.0);
+                                    g.1.push(aero_engine::diagnostics::ResourceTimingEntry {
+                                        url: abs.clone(),
+                                        kind: "css".to_owned(),
+                                        status: status_code,
+                                        start_ms: start,
+                                        duration_ms: dur,
+                                        bytes: rewritten.len(),
+                                        from_cache: false,
+                                        error: None,
+                                    });
+                                }
+                            }
                             if let Ok(mut m) = Self::css_cache().lock() {
                                 m.insert(abs, rewritten.clone());
                             }
                             return Some(rewritten);
+                        }
+                        if let Some(t) = telemetry {
+                            if let Ok(mut g) = t.lock() {
+                                let dur = t0.elapsed().as_secs_f64() * 1000.0;
+                                let start = (g.2.elapsed().as_secs_f64() * 1000.0 - dur).max(0.0);
+                                g.1.push(aero_engine::diagnostics::ResourceTimingEntry {
+                                    url: abs,
+                                    kind: "css".to_owned(),
+                                    status: status_code,
+                                    start_ms: start,
+                                    duration_ms: dur,
+                                    bytes: 0,
+                                    from_cache: false,
+                                    error: Some(if status_code > 0 {
+                                        format!("HTTP {}", status_code)
+                                    } else {
+                                        "CSS fetch failed".to_owned()
+                                    }),
+                                });
+                            }
                         }
                         None
                     })
@@ -2189,7 +2273,21 @@ impl Tab {
 
     #[cfg(feature = "std")]
     fn inject_cosmetic_and_css(effective_url: &str, eff_host: &str, raw_body: &str) -> String {
-        let mut body = Self::inject_external_stylesheets_and_urls(effective_url, raw_body);
+        Self::inject_cosmetic_and_css_with_telemetry(effective_url, eff_host, raw_body, None)
+    }
+
+    #[cfg(feature = "std")]
+    fn inject_cosmetic_and_css_with_telemetry(
+        effective_url: &str,
+        eff_host: &str,
+        raw_body: &str,
+        telemetry: Option<&SharedNavTelemetry>,
+    ) -> String {
+        let mut body = Self::inject_external_stylesheets_and_urls_with_telemetry(
+            effective_url,
+            raw_body,
+            telemetry,
+        );
         let shields_cosmetic =
             Self::shields_v2_engine().cosmetic_css_for_host(eff_host, Some(raw_body));
         if !shields_cosmetic.is_empty() {
@@ -2413,7 +2511,12 @@ impl Tab {
             });
         }
         let t_css = std::time::Instant::now();
-        let body = Self::inject_cosmetic_and_css(&effective_url, &eff_host, &raw_body);
+        let body = Self::inject_cosmetic_and_css_with_telemetry(
+            &effective_url,
+            &eff_host,
+            &raw_body,
+            Some(&telemetry),
+        );
         trace.css_fetch_ms = t_css.elapsed().as_secs_f64() * 1000.0;
         let t_js = std::time::Instant::now();
         let http_fn =

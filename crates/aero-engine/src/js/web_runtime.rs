@@ -4553,6 +4553,11 @@ fn install_browser_globals(
             }}
             g.URLSearchParams = URLSearchParams;
             g.URL = URL;
+            if (typeof URL !== 'undefined' && !URL.canParse) {{
+                URL.canParse = function(u, b) {{
+                    try {{ new URL(u, b); return true; }} catch {{ return false; }}
+                }};
+            }}
 
             const __locUrl = new URL({page_url:?});
             g.location = {{
@@ -4739,10 +4744,51 @@ fn install_browser_globals(
             g.TextDecoder = TextDecoder;
 
             class AbortSignal {{
-                constructor() {{ this.aborted = false; this.reason = undefined; this._ls = []; }}
+                constructor() {{ this.aborted = false; this.reason = undefined; this._ls = []; this.onabort = null; }}
                 addEventListener(t, f) {{ if (t === 'abort' && typeof f === 'function') this._ls.push(f); }}
                 removeEventListener(t, f) {{ this._ls = this._ls.filter(x => x !== f); }}
-                throwIfAborted() {{ if (this.aborted) throw this.reason || new Error('Aborted'); }}
+                throwIfAborted() {{ if (this.aborted) throw this.reason || new DOMException('Aborted', 'AbortError'); }}
+                static abort(reason) {{
+                    const s = new AbortSignal();
+                    s.aborted = true;
+                    s.reason = reason !== undefined ? reason : new DOMException('Aborted', 'AbortError');
+                    return s;
+                }}
+                static timeout(ms) {{
+                    const s = new AbortSignal();
+                    g.setTimeout(() => {{
+                        if (!s.aborted) {{
+                            s.aborted = true;
+                            s.reason = new DOMException('Signal timed out', 'TimeoutError');
+                            if (typeof s.onabort === 'function') try {{ s.onabort(new Event('abort')); }} catch {{}}
+                            for (const f of s._ls) try {{ f(new Event('abort')); }} catch {{}}
+                        }}
+                    }}, Number(ms) || 0);
+                    return s;
+                }}
+                static any(signals = []) {{
+                    const out = new AbortSignal();
+                    for (const sig of signals) {{
+                        if (sig && sig.aborted) {{
+                            out.aborted = true;
+                            out.reason = sig.reason;
+                            return out;
+                        }}
+                    }}
+                    for (const sig of signals) {{
+                        if (sig && typeof sig.addEventListener === 'function') {{
+                            sig.addEventListener('abort', () => {{
+                                if (!out.aborted) {{
+                                    out.aborted = true;
+                                    out.reason = sig.reason;
+                                    if (typeof out.onabort === 'function') try {{ out.onabort(new Event('abort')); }} catch {{}}
+                                    for (const f of out._ls) try {{ f(new Event('abort')); }} catch {{}}
+                                }}
+                            }});
+                        }}
+                    }}
+                    return out;
+                }}
             }}
             class AbortController {{
                 constructor() {{ this.signal = new AbortSignal(); }}
@@ -5276,8 +5322,33 @@ fn install_browser_globals(
                 }}
             }}
 
+            class ElementInternals {{
+                constructor(el) {{
+                    this._el = el;
+                    this.shadowRoot = el && el.shadowRoot ? el.shadowRoot : null;
+                    this.form = el && typeof el.closest === 'function' ? el.closest('form') : null;
+                    this.states = new Set();
+                    this.validity = {{ valid: true, valueMissing: false, typeMismatch: false, patternMismatch: false, tooLong: false, tooShort: false, rangeUnderflow: false, rangeOverflow: false, stepMismatch: false, badInput: false, customError: false }};
+                    this.validationMessage = '';
+                    this.willValidate = false;
+                }}
+                setFormValue(v) {{ this._formValue = v; }}
+                setValidity(flags = {{}}, msg = '') {{
+                    Object.assign(this.validity, flags);
+                    this.validationMessage = String(msg || '');
+                    this.validity.valid = !Object.keys(this.validity).some(k => k !== 'valid' && this.validity[k]);
+                }}
+                checkValidity() {{ return this.validity.valid; }}
+                reportValidity() {{ return this.validity.valid; }}
+            }}
+            g.ElementInternals = ElementInternals;
+
             if (typeof Element !== 'undefined' && Element.prototype) {{
                 const ep = Element.prototype;
+                ep.attachInternals = ep.attachInternals || function() {{
+                    if (!this.__aeroInternals) this.__aeroInternals = new ElementInternals(this);
+                    return this.__aeroInternals;
+                }};
                 ep.attachShadow = function(init = {{}}) {{
                     if (this._shadowRoot) return this._shadowRoot;
                     const sr = new ShadowRoot(this, init && init.mode);
@@ -7344,8 +7415,33 @@ fn install_browser_globals(
                 }}
             }}
 
+            class ElementInternals {{
+                constructor(el) {{
+                    this._el = el;
+                    this.shadowRoot = el && el.shadowRoot ? el.shadowRoot : null;
+                    this.form = el && typeof el.closest === 'function' ? el.closest('form') : null;
+                    this.states = new Set();
+                    this.validity = {{ valid: true, valueMissing: false, typeMismatch: false, patternMismatch: false, tooLong: false, tooShort: false, rangeUnderflow: false, rangeOverflow: false, stepMismatch: false, badInput: false, customError: false }};
+                    this.validationMessage = '';
+                    this.willValidate = false;
+                }}
+                setFormValue(v) {{ this._formValue = v; }}
+                setValidity(flags = {{}}, msg = '') {{
+                    Object.assign(this.validity, flags);
+                    this.validationMessage = String(msg || '');
+                    this.validity.valid = !Object.keys(this.validity).some(k => k !== 'valid' && this.validity[k]);
+                }}
+                checkValidity() {{ return this.validity.valid; }}
+                reportValidity() {{ return this.validity.valid; }}
+            }}
+            g.ElementInternals = ElementInternals;
+
             if (typeof Element !== 'undefined' && Element.prototype) {{
                 const ep = Element.prototype;
+                ep.attachInternals = ep.attachInternals || function() {{
+                    if (!this.__aeroInternals) this.__aeroInternals = new ElementInternals(this);
+                    return this.__aeroInternals;
+                }};
                 ep.scrollBy = ep.scrollBy || function(x, y) {{
                     const dx = x && typeof x === 'object' ? (x.left || 0) : (x || 0);
                     const dy = x && typeof x === 'object' ? (x.top || 0) : (y || 0);
