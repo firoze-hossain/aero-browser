@@ -1302,8 +1302,12 @@ impl AeroBrowser {
 
             if let Some(worker) = self.tab_mgr.active_tab().js_worker.clone() {
                 let mut latest_snap = None;
+                let mut pending_nav: Option<String> = None;
                 if let Ok(rx) = worker.snap_rx.try_lock() {
-                    while let Ok(snap) = rx.try_recv() {
+                    while let Ok(mut snap) = rx.try_recv() {
+                        if let Some(u) = snap.pending_nav.take() {
+                            pending_nav = Some(u);
+                        }
                         latest_snap = Some(snap);
                     }
                 }
@@ -1320,6 +1324,9 @@ impl AeroBrowser {
                     self.cached_dom = None;
                     self.cached_vp_pixels = None;
                     changed = true;
+                    if let Some(next_url) = pending_nav {
+                        self.navigate(&next_url);
+                    }
                 }
                 if let Some(ref telem) = self.tab_mgr.active_tab().nav_telemetry.clone() {
                     let (new_issues, resources) = if let Ok(mut g) = telem.lock() {
@@ -4206,7 +4213,7 @@ impl AeroBrowser {
                     #[cfg(feature = "std")]
                     {
                         self.sync_active_js_session_dom(
-                            "(function(){var el=document.activeElement;if(!el)return false;el.dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',bubbles:true}));if(el.form&&el.form.submit){el.form.submit();}else if(el.form){el.form.dispatchEvent(new Event('submit',{bubbles:true}));}return true;})()",
+                            "(function(){var el=document.activeElement;if(!el)return false;var kd=new KeyboardEvent('keydown',{key:'Enter',code:'Enter',keyCode:13,which:13,bubbles:true,cancelable:true});el.dispatchEvent(kd);el.dispatchEvent(new KeyboardEvent('keypress',{key:'Enter',code:'Enter',keyCode:13,which:13,bubbles:true,cancelable:true}));el.dispatchEvent(new KeyboardEvent('keyup',{key:'Enter',code:'Enter',keyCode:13,which:13,bubbles:true,cancelable:true}));if(el.form&&el.form.requestSubmit){el.form.requestSubmit();}else if(el.form&&el.form.submit){el.form.submit();}else if(el.form){el.form.dispatchEvent(new Event('submit',{bubbles:true,cancelable:true}));}return true;})()",
                         );
                     }
                     true

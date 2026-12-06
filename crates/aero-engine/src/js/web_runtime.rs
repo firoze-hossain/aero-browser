@@ -527,6 +527,7 @@ struct EventLoopState {
     console_logs: Vec<String>,
     issues: Vec<BrowserIssue>,
     script_timings: Vec<crate::diagnostics::ScriptTimingEntry>,
+    pending_navigation: Option<String>,
 }
 
 impl EventLoopState {
@@ -543,6 +544,7 @@ impl EventLoopState {
             console_logs: Vec::new(),
             issues: Vec::new(),
             script_timings: Vec::new(),
+            pending_navigation: None,
         }
     }
 }
@@ -1100,6 +1102,11 @@ impl JsTabSession {
             vh = viewport_h,
         );
         let _ = self.context.eval(Source::from_bytes(js.as_bytes()));
+    }
+
+    /// Returns and clears any pending top-level navigation requested by JS (`location.href` / `form.submit()`).
+    pub fn take_pending_navigation(&mut self) -> Option<String> {
+        self.loop_state.borrow_mut().pending_navigation.take()
     }
 
     /// Returns recorded per-script execution timings.
@@ -2235,6 +2242,39 @@ fn install_browser_globals(
     .name(js_string!("reportError"))
     .build();
     let _ = global.set(js_string!("reportError"), report_err_fn, false, context);
+
+    // Native navigation bridge for location.href / location.assign / form.submit()
+    let nav_req_fn = FunctionObjectBuilder::new(
+        context.realm(),
+        NativeFunction::from_copy_closure_with_captures(
+            |_, args, cap, ctx| {
+                if let Some(raw) = args
+                    .first()
+                    .and_then(|v| v.to_string(ctx).ok())
+                    .map(|s| s.to_std_string_escaped())
+                {
+                    let abs = resolve_web_url(&cap.base_url, &raw);
+                    if !abs.is_empty() && abs != cap.base_url {
+                        cap.state.borrow_mut().pending_navigation = Some(abs);
+                    }
+                }
+                Ok(JsValue::undefined())
+            },
+            NetCap {
+                state: loop_state.clone(),
+                http: http_fn.clone(),
+                base_url: page_url.to_owned(),
+            },
+        ),
+    )
+    .name(js_string!("__aeroRequestNavigate"))
+    .build();
+    let _ = global.set(
+        js_string!("__aeroRequestNavigate"),
+        nav_req_fn,
+        false,
+        context,
+    );
 
     // Timers: setTimeout, clearTimeout, setInterval, clearInterval, requestAnimationFrame, cancelAnimationFrame, queueMicrotask
     let set_timeout_fn = FunctionObjectBuilder::new(
@@ -4612,7 +4652,10 @@ fn install_browser_globals(
             const __locUrl = new URL({page_url:?});
             g.location = {{
                 get href() {{ return __locUrl.href; }},
-                set href(v) {{ __locUrl.href = v; }},
+                set href(v) {{
+                    __locUrl.href = new URL(String(v), __locUrl.href).href;
+                    if (typeof g.__aeroRequestNavigate === 'function') g.__aeroRequestNavigate(__locUrl.href);
+                }},
                 get protocol() {{ return __locUrl.protocol; }},
                 get host() {{ return __locUrl.host; }},
                 get hostname() {{ return __locUrl.hostname; }},
@@ -4621,9 +4664,17 @@ fn install_browser_globals(
                 get search() {{ return __locUrl.search; }},
                 get hash() {{ return __locUrl.hash; }},
                 get origin() {{ return __locUrl.origin; }},
-                assign(u) {{ __locUrl.href = new URL(u, __locUrl.href).href; }},
-                replace(u) {{ __locUrl.href = new URL(u, __locUrl.href).href; }},
-                reload() {{}},
+                assign(u) {{
+                    __locUrl.href = new URL(String(u), __locUrl.href).href;
+                    if (typeof g.__aeroRequestNavigate === 'function') g.__aeroRequestNavigate(__locUrl.href);
+                }},
+                replace(u) {{
+                    __locUrl.href = new URL(String(u), __locUrl.href).href;
+                    if (typeof g.__aeroRequestNavigate === 'function') g.__aeroRequestNavigate(__locUrl.href);
+                }},
+                reload() {{
+                    if (typeof g.__aeroRequestNavigate === 'function') g.__aeroRequestNavigate(__locUrl.href);
+                }},
                 toString() {{ return __locUrl.href; }}
             }};
             if (g.document) {{
@@ -5447,6 +5498,45 @@ fn install_browser_globals(
 
             if (typeof Element !== 'undefined' && Element.prototype) {{
                 const ep = Element.prototype;
+                if (!Object.getOwnPropertyDescriptor(ep, 'form')) {{
+                    Object.defineProperty(ep, 'form', {{
+                        get() {{ return typeof this.closest === 'function' ? this.closest('form') : null; }},
+                        configurable: true
+                    }});
+                }}
+                ep.submit = ep.submit || function() {{
+                    if (String(this.tagName || '').toLowerCase() !== 'form') return;
+                    const method = String(this.getAttribute('method') || 'GET').toUpperCase();
+                    const actionRaw = this.getAttribute('action') || g.location.href;
+                    const targetUrl = new URL(actionRaw, g.location.href);
+                    const params = new URLSearchParams();
+                    const fields = this.querySelectorAll ? this.querySelectorAll('input, select, textarea') : [];
+                    for (let i = 0; i < fields.length; i++) {{
+                        const f = fields[i];
+                        const nm = f.getAttribute ? f.getAttribute('name') : f.name;
+                        if (!nm) continue;
+                        const typ = String((f.getAttribute && f.getAttribute('type')) || '').toLowerCase();
+                        if ((typ === 'checkbox' || typ === 'radio') && !f.checked) continue;
+                        params.append(nm, f.value != null ? String(f.value) : (f.getAttribute('value') || ''));
+                    }}
+                    if (method === 'GET') {{
+                        const qs = params.toString();
+                        if (qs) {{
+                            const base = targetUrl.href.split('#')[0].split('?')[0];
+                            if (typeof g.__aeroRequestNavigate === 'function') g.__aeroRequestNavigate(base + '?' + qs);
+                        }} else if (typeof g.__aeroRequestNavigate === 'function') {{
+                            g.__aeroRequestNavigate(targetUrl.href);
+                        }}
+                    }} else if (typeof g.fetch === 'function') {{
+                        g.fetch(targetUrl.href, {{ method, body: params }}).catch(() => {{}});
+                    }}
+                }};
+                ep.requestSubmit = ep.requestSubmit || function() {{
+                    if (String(this.tagName || '').toLowerCase() !== 'form') return;
+                    const ev = new Event('submit', {{ bubbles: true, cancelable: true }});
+                    const notCanceled = this.dispatchEvent(ev);
+                    if (notCanceled) this.submit();
+                }};
                 ep.checkVisibility = ep.checkVisibility || function(opts = {{}}) {{
                     if (!this.isConnected) return false;
                     const cs = typeof g.getComputedStyle === 'function' ? g.getComputedStyle(this) : null;
@@ -7695,6 +7785,45 @@ fn install_browser_globals(
 
             if (typeof Element !== 'undefined' && Element.prototype) {{
                 const ep = Element.prototype;
+                if (!Object.getOwnPropertyDescriptor(ep, 'form')) {{
+                    Object.defineProperty(ep, 'form', {{
+                        get() {{ return typeof this.closest === 'function' ? this.closest('form') : null; }},
+                        configurable: true
+                    }});
+                }}
+                ep.submit = ep.submit || function() {{
+                    if (String(this.tagName || '').toLowerCase() !== 'form') return;
+                    const method = String(this.getAttribute('method') || 'GET').toUpperCase();
+                    const actionRaw = this.getAttribute('action') || g.location.href;
+                    const targetUrl = new URL(actionRaw, g.location.href);
+                    const params = new URLSearchParams();
+                    const fields = this.querySelectorAll ? this.querySelectorAll('input, select, textarea') : [];
+                    for (let i = 0; i < fields.length; i++) {{
+                        const f = fields[i];
+                        const nm = f.getAttribute ? f.getAttribute('name') : f.name;
+                        if (!nm) continue;
+                        const typ = String((f.getAttribute && f.getAttribute('type')) || '').toLowerCase();
+                        if ((typ === 'checkbox' || typ === 'radio') && !f.checked) continue;
+                        params.append(nm, f.value != null ? String(f.value) : (f.getAttribute('value') || ''));
+                    }}
+                    if (method === 'GET') {{
+                        const qs = params.toString();
+                        if (qs) {{
+                            const base = targetUrl.href.split('#')[0].split('?')[0];
+                            if (typeof g.__aeroRequestNavigate === 'function') g.__aeroRequestNavigate(base + '?' + qs);
+                        }} else if (typeof g.__aeroRequestNavigate === 'function') {{
+                            g.__aeroRequestNavigate(targetUrl.href);
+                        }}
+                    }} else if (typeof g.fetch === 'function') {{
+                        g.fetch(targetUrl.href, {{ method, body: params }}).catch(() => {{}});
+                    }}
+                }};
+                ep.requestSubmit = ep.requestSubmit || function() {{
+                    if (String(this.tagName || '').toLowerCase() !== 'form') return;
+                    const ev = new Event('submit', {{ bubbles: true, cancelable: true }});
+                    const notCanceled = this.dispatchEvent(ev);
+                    if (notCanceled) this.submit();
+                }};
                 ep.checkVisibility = ep.checkVisibility || function(opts = {{}}) {{
                     if (!this.isConnected) return false;
                     const cs = typeof g.getComputedStyle === 'function' ? g.getComputedStyle(this) : null;

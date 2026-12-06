@@ -45,6 +45,7 @@ pub struct JsWorkerSnapshot {
     pub dom: aero_engine::dom::ArenaDom,
     pub title: Option<String>,
     pub issues: Vec<aero_engine::diagnostics::BrowserIssue>,
+    pub pending_nav: Option<String>,
 }
 
 #[cfg(feature = "std")]
@@ -107,13 +108,22 @@ impl JsWorkerHandle {
                     sess.tick(16);
                     let cur_mut = sess.dom_mutations();
                     let issues = sess.issues();
-                    if cur_mut != last_mut || issues.len() != last_issue_len {
+                    let pending_nav = sess.take_pending_navigation();
+                    if cur_mut != last_mut
+                        || issues.len() != last_issue_len
+                        || pending_nav.is_some()
+                    {
                         last_mut = cur_mut;
                         last_issue_len = issues.len();
                         let dom = sess.export_dom_tree();
                         let title = dom.title().filter(|t| !t.is_empty());
                         if snap_tx
-                            .send(JsWorkerSnapshot { dom, title, issues })
+                            .send(JsWorkerSnapshot {
+                                dom,
+                                title,
+                                issues,
+                                pending_nav,
+                            })
                             .is_err()
                         {
                             return;
