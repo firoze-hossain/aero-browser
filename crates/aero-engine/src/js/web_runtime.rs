@@ -1752,6 +1752,8 @@ fn pump_event_loop(
     deadline: Instant,
 ) {
     let mut iters = 0usize;
+    let mut last_obs_mutations = arena.borrow().dom_mutations;
+    let mut last_obs_flush = Instant::now();
     while Instant::now() < deadline && iters < 350 {
         iters += 1;
         let mut did_work = false;
@@ -1916,10 +1918,22 @@ fn pump_event_loop(
 
         let _ = context.run_jobs();
         if did_work {
-            let _ = context.eval(Source::from_bytes(
-                b"if (typeof globalThis.__aeroFlushObservers === 'function') globalThis.__aeroFlushObservers();",
-            ));
-            let _ = context.run_jobs();
+            let cur_mut = arena.borrow().dom_mutations;
+            if cur_mut != last_obs_mutations
+                && last_obs_flush.elapsed() >= Duration::from_millis(100)
+            {
+                last_obs_mutations = cur_mut;
+                last_obs_flush = Instant::now();
+                if let Ok(flush_val) = context
+                    .global_object()
+                    .get(js_string!("__aeroFlushObservers"), context)
+                {
+                    if let Some(flush_fn) = flush_val.as_callable() {
+                        let _ = flush_fn.call(&JsValue::undefined(), &[], context);
+                        let _ = context.run_jobs();
+                    }
+                }
+            }
         }
 
         let (inflight_empty, has_pending_work) = {
@@ -4130,7 +4144,15 @@ fn install_browser_globals(
     )
     .build();
     let _ = perf_obj.set(js_string!("mark"), noop_perf.clone(), false, context);
-    let _ = perf_obj.set(js_string!("measure"), noop_perf, false, context);
+    let _ = perf_obj.set(js_string!("measure"), noop_perf.clone(), false, context);
+    let _ = perf_obj.set(js_string!("clearMarks"), noop_perf.clone(), false, context);
+    let _ = perf_obj.set(js_string!("clearMeasures"), noop_perf, false, context);
+    let _ = perf_obj.set(
+        js_string!("getEntries"),
+        empty_arr_perf.clone(),
+        false,
+        context,
+    );
     let _ = perf_obj.set(
         js_string!("getEntriesByName"),
         empty_arr_perf.clone(),
@@ -5371,8 +5393,70 @@ fn install_browser_globals(
             }}
             g.ElementInternals = ElementInternals;
 
+            g.CSS = g.CSS || {{}};
+            if (typeof g.CSS.supports !== 'function') {{
+                g.CSS.supports = function(prop, val) {{
+                    const p = String(prop || '').toLowerCase();
+                    if (arguments.length === 1) {{
+                        return p.includes(':') || p.startsWith('selector(');
+                    }}
+                    const v = String(val || '').trim().toLowerCase();
+                    if (!p || !v) return false;
+                    if (p.startsWith('--')) return true;
+                    return !v.includes('unknown-invalid');
+                }};
+            }}
+            if (typeof g.CSS.escape !== 'function') {{
+                g.CSS.escape = function(value) {{
+                    return String(value).replace(/([^\w-])/g, '\\$1');
+                }};
+            }}
+
+            if (typeof g.FontFace !== 'function') {{
+                g.FontFace = class FontFace {{
+                    constructor(family, source, descriptors = {{}}) {{
+                        this.family = String(family || '');
+                        this.source = source;
+                        this.status = 'loaded';
+                        this.style = descriptors.style || 'normal';
+                        this.weight = descriptors.weight || 'normal';
+                        this.loaded = Promise.resolve(this);
+                    }}
+                    load() {{ this.status = 'loaded'; return Promise.resolve(this); }}
+                }};
+            }}
+            if (g.document && !g.document.fonts) {{
+                const __fontsSet = new Set();
+                g.document.fonts = {{
+                    status: 'loaded',
+                    get size() {{ return __fontsSet.size; }},
+                    ready: Promise.resolve(),
+                    check() {{ return true; }},
+                    load() {{ return Promise.resolve(Array.from(__fontsSet)); }},
+                    add(f) {{ __fontsSet.add(f); return this; }},
+                    delete(f) {{ return __fontsSet.delete(f); }},
+                    clear() {{ __fontsSet.clear(); }},
+                    has(f) {{ return __fontsSet.has(f); }},
+                    forEach(fn, thisArg) {{ __fontsSet.forEach(fn, thisArg); }},
+                    addEventListener() {{}},
+                    removeEventListener() {{}},
+                    [Symbol.iterator]() {{ return __fontsSet[Symbol.iterator](); }}
+                }};
+                g.document.fonts.ready = Promise.resolve(g.document.fonts);
+            }}
+
             if (typeof Element !== 'undefined' && Element.prototype) {{
                 const ep = Element.prototype;
+                ep.checkVisibility = ep.checkVisibility || function(opts = {{}}) {{
+                    if (!this.isConnected) return false;
+                    const cs = typeof g.getComputedStyle === 'function' ? g.getComputedStyle(this) : null;
+                    if (cs) {{
+                        if (cs.display === 'none') return false;
+                        if (opts && opts.checkVisibilityCSS && cs.visibility !== 'visible') return false;
+                        if (opts && opts.checkOpacity && parseFloat(cs.opacity) === 0) return false;
+                    }}
+                    return true;
+                }};
                 ep.attachInternals = ep.attachInternals || function() {{
                     if (!this.__aeroInternals) this.__aeroInternals = new ElementInternals(this);
                     return this.__aeroInternals;
@@ -7557,8 +7641,70 @@ fn install_browser_globals(
             }}
             g.ElementInternals = ElementInternals;
 
+            g.CSS = g.CSS || {{}};
+            if (typeof g.CSS.supports !== 'function') {{
+                g.CSS.supports = function(prop, val) {{
+                    const p = String(prop || '').toLowerCase();
+                    if (arguments.length === 1) {{
+                        return p.includes(':') || p.startsWith('selector(');
+                    }}
+                    const v = String(val || '').trim().toLowerCase();
+                    if (!p || !v) return false;
+                    if (p.startsWith('--')) return true;
+                    return !v.includes('unknown-invalid');
+                }};
+            }}
+            if (typeof g.CSS.escape !== 'function') {{
+                g.CSS.escape = function(value) {{
+                    return String(value).replace(/([^\w-])/g, '\\$1');
+                }};
+            }}
+
+            if (typeof g.FontFace !== 'function') {{
+                g.FontFace = class FontFace {{
+                    constructor(family, source, descriptors = {{}}) {{
+                        this.family = String(family || '');
+                        this.source = source;
+                        this.status = 'loaded';
+                        this.style = descriptors.style || 'normal';
+                        this.weight = descriptors.weight || 'normal';
+                        this.loaded = Promise.resolve(this);
+                    }}
+                    load() {{ this.status = 'loaded'; return Promise.resolve(this); }}
+                }};
+            }}
+            if (g.document && !g.document.fonts) {{
+                const __fontsSet = new Set();
+                g.document.fonts = {{
+                    status: 'loaded',
+                    get size() {{ return __fontsSet.size; }},
+                    ready: Promise.resolve(),
+                    check() {{ return true; }},
+                    load() {{ return Promise.resolve(Array.from(__fontsSet)); }},
+                    add(f) {{ __fontsSet.add(f); return this; }},
+                    delete(f) {{ return __fontsSet.delete(f); }},
+                    clear() {{ __fontsSet.clear(); }},
+                    has(f) {{ return __fontsSet.has(f); }},
+                    forEach(fn, thisArg) {{ __fontsSet.forEach(fn, thisArg); }},
+                    addEventListener() {{}},
+                    removeEventListener() {{}},
+                    [Symbol.iterator]() {{ return __fontsSet[Symbol.iterator](); }}
+                }};
+                g.document.fonts.ready = Promise.resolve(g.document.fonts);
+            }}
+
             if (typeof Element !== 'undefined' && Element.prototype) {{
                 const ep = Element.prototype;
+                ep.checkVisibility = ep.checkVisibility || function(opts = {{}}) {{
+                    if (!this.isConnected) return false;
+                    const cs = typeof g.getComputedStyle === 'function' ? g.getComputedStyle(this) : null;
+                    if (cs) {{
+                        if (cs.display === 'none') return false;
+                        if (opts && opts.checkVisibilityCSS && cs.visibility !== 'visible') return false;
+                        if (opts && opts.checkOpacity && parseFloat(cs.opacity) === 0) return false;
+                    }}
+                    return true;
+                }};
                 ep.attachInternals = ep.attachInternals || function() {{
                     if (!this.__aeroInternals) this.__aeroInternals = new ElementInternals(this);
                     return this.__aeroInternals;
