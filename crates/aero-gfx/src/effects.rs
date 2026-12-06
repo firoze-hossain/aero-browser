@@ -293,6 +293,9 @@ pub fn render_box_shadow(
     radius: f32,
     color: Rgba8,
 ) {
+    if color.a == 0 || w <= 0.0 || h <= 0.0 {
+        return;
+    }
     let sx = x + dx - spread;
     let sy = y + dy - spread;
     let sw = (w + spread * 2.0).max(0.0);
@@ -302,9 +305,22 @@ pub fn render_box_shadow(
     let y0 = floor_i32(sy - pad).max(0) as usize;
     let x1 = ceil_i32(sx + sw + pad).min(surf_w as isize).max(0) as usize;
     let y1 = ceil_i32(sy + sh + pad).min(surf_h as isize).max(0) as usize;
+    let elem_r = radius.clamp(0.0, (w * 0.5).min(h * 0.5));
+    let elem_hx = w * 0.5 - elem_r;
+    let elem_hy = h * 0.5 - elem_r;
     for py in y0..y1 {
         let row = py * surf_w;
         for px in x0..x1 {
+            let ecx = px as f32 + 0.5 - (x + w * 0.5);
+            let ecy = py as f32 + 0.5 - (y + h * 0.5);
+            let eddx = (ecx.abs() - elem_hx).max(0.0);
+            let eddy = (ecy.abs() - elem_hy).max(0.0);
+            let elem_dist = sqrt_f32(eddx * eddx + eddy * eddy)
+                + (ecx.abs() - elem_hx).max(ecy.abs() - elem_hy).min(0.0)
+                - elem_r;
+            if elem_dist <= 0.0 {
+                continue;
+            }
             let cx = px as f32 + 0.5 - (sx + sw * 0.5);
             let cy = py as f32 + 0.5 - (sy + sh * 0.5);
             let r = radius.clamp(0.0, (sw * 0.5).min(sh * 0.5));
@@ -322,6 +338,86 @@ pub fn render_box_shadow(
             if cov > 0.0 {
                 surface[row + px] =
                     blend_pixel_mode(surface[row + px], color, cov * cov, BlendMode::Normal);
+            }
+        }
+    }
+}
+
+/// Renders an inset CSS `box-shadow` clipped to the box interior `(x, y, w, h)`.
+#[allow(clippy::too_many_arguments)]
+pub fn render_inset_box_shadow(
+    surface: &mut [u32],
+    surf_w: usize,
+    surf_h: usize,
+    x: f32,
+    y: f32,
+    w: f32,
+    h: f32,
+    dx: f32,
+    dy: f32,
+    blur_radius: f32,
+    spread: f32,
+    radius: f32,
+    color: Rgba8,
+) {
+    if color.a == 0 || w <= 0.0 || h <= 0.0 {
+        return;
+    }
+    let x0 = floor_i32(x).max(0) as usize;
+    let y0 = floor_i32(y).max(0) as usize;
+    let x1 = ceil_i32(x + w).min(surf_w as isize).max(0) as usize;
+    let y1 = ceil_i32(y + h).min(surf_h as isize).max(0) as usize;
+    let br = radius.clamp(0.0, (w * 0.5).min(h * 0.5));
+    let bhx = w * 0.5 - br;
+    let bhy = h * 0.5 - br;
+
+    let ix = x + dx + spread;
+    let iy = y + dy + spread;
+    let iw = (w - spread * 2.0).max(0.0);
+    let ih = (h - spread * 2.0).max(0.0);
+    let ir = (radius - spread).clamp(0.0, (iw * 0.5).min(ih * 0.5));
+    let ihx = iw * 0.5 - ir;
+    let ihy = ih * 0.5 - ir;
+    let blur = blur_radius.max(0.5);
+
+    for py in y0..y1 {
+        let row = py * surf_w;
+        for px in x0..x1 {
+            let pxf = px as f32 + 0.5;
+            let pyf = py as f32 + 0.5;
+            // Clip to outer rounded box
+            let bcx = pxf - (x + w * 0.5);
+            let bcy = pyf - (y + h * 0.5);
+            let bdx = (bcx.abs() - bhx).max(0.0);
+            let bdy = (bcy.abs() - bhy).max(0.0);
+            let dist_box = sqrt_f32(bdx * bdx + bdy * bdy)
+                + (bcx.abs() - bhx).max(bcy.abs() - bhy).min(0.0)
+                - br;
+            if dist_box > 0.5 {
+                continue;
+            }
+            let box_cov = (0.5 - dist_box).clamp(0.0, 1.0);
+
+            let shadow_cov = if iw <= 0.0 || ih <= 0.0 {
+                1.0
+            } else {
+                let icx = pxf - (ix + iw * 0.5);
+                let icy = pyf - (iy + ih * 0.5);
+                let idx = (icx.abs() - ihx).max(0.0);
+                let idy = (icy.abs() - ihy).max(0.0);
+                let dist_in = sqrt_f32(idx * idx + idy * idy)
+                    + (icx.abs() - ihx).max(icy.abs() - ihy).min(0.0)
+                    - ir;
+                if dist_in >= 0.0 {
+                    1.0
+                } else {
+                    (1.0 + dist_in / blur).clamp(0.0, 1.0)
+                }
+            };
+            let cov = box_cov * shadow_cov;
+            if cov > 0.0 {
+                surface[row + px] =
+                    blend_pixel_mode(surface[row + px], color, cov, BlendMode::Normal);
             }
         }
     }

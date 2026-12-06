@@ -534,9 +534,15 @@ impl<'a> LayoutBox<'a> {
         let container_h_opt = style
             .and_then(|s| s.value("height"))
             .filter(|v| {
-                !matches!(v, Value::Keyword(k) if k.eq_ignore_ascii_case("auto"))
-                    && !(containing_block.content.height <= 0.0
-                        && matches!(v, Value::Length(_, Unit::Percent)))
+                !matches!(
+                    v,
+                    Value::Keyword(k)
+                        if matches!(
+                            k.trim().to_ascii_lowercase().as_str(),
+                            "auto" | "fit-content" | "max-content" | "min-content"
+                        )
+                ) && !(containing_block.content.height <= 0.0
+                    && matches!(v, Value::Length(_, Unit::Percent)))
             })
             .map(|v| {
                 v.to_px_with_context(
@@ -1442,9 +1448,15 @@ impl<'a> LayoutBox<'a> {
         let container_h_opt = style
             .and_then(|s| s.value("height"))
             .filter(|v| {
-                !matches!(v, Value::Keyword(k) if k.eq_ignore_ascii_case("auto"))
-                    && !(containing_block.content.height <= 0.0
-                        && matches!(v, Value::Length(_, Unit::Percent)))
+                !matches!(
+                    v,
+                    Value::Keyword(k)
+                        if matches!(
+                            k.trim().to_ascii_lowercase().as_str(),
+                            "auto" | "fit-content" | "max-content" | "min-content"
+                        )
+                ) && !(containing_block.content.height <= 0.0
+                    && matches!(v, Value::Length(_, Unit::Percent)))
             })
             .map(|v| {
                 v.to_px_with_context(
@@ -1909,10 +1921,17 @@ impl<'a> LayoutBox<'a> {
                 }
                 let avail_w = containing_block.content.width.max(40.0);
                 let single = crate::font::measure_text_styled(text, font_size, bold);
+                let css_lh = s.explicit_line_height(font_size);
                 let (tw, th) = if !nowrap && single.0 > avail_w {
-                    crate::font::measure_text_wrapped_styled(text, font_size, avail_w, bold)
+                    let lines = crate::font::wrap_text_styled(text, font_size, avail_w, bold);
+                    let max_w = lines
+                        .iter()
+                        .map(|l| crate::font::measure_text_styled(l, font_size, bold).0)
+                        .fold(0.0f32, f32::max);
+                    let lh = css_lh.unwrap_or_else(|| crate::font::font_cell_size(font_size).1);
+                    (max_w, (lines.len().max(1) as f32) * lh)
                 } else {
-                    single
+                    (single.0, css_lh.unwrap_or(single.1))
                 };
                 self.dimensions.content.width = tw;
                 self.dimensions.content.height = th;
@@ -3268,6 +3287,9 @@ fn append_layout_children<'a>(
     out: &mut Vec<LayoutBox<'a>>,
     skip_whitespace_text: bool,
 ) {
+    if matches!(child.node.node_type, crate::dom::NodeType::Comment(_)) {
+        return;
+    }
     if skip_whitespace_text {
         if let crate::dom::NodeType::Text(ref t) = child.node.node_type {
             if t.trim().is_empty() {

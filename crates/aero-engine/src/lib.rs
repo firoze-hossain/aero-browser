@@ -358,7 +358,11 @@ pub fn dump_dom_layout(dom_root: &ArenaDom, viewport_w: usize, viewport_h: usize
             } else {
                 format!(" hidden=[{}]", hidden_reasons.join(","))
             };
-            format!(" disp={} pos={} op={:.2}{}", disp, pos, op, why)
+            let col = sn.color();
+            format!(
+                " disp={} pos={} op={:.2} col=({},{},{},{}){}",
+                disp, pos, op, col.r, col.g, col.b, col.a, why
+            )
         } else {
             String::new()
         };
@@ -3835,5 +3839,50 @@ mod tests {
             .expect("spawn")
             .join()
             .expect("JS worker must catch recursion RangeError cleanly");
+    }
+
+    #[test]
+    fn test_unresolved_var_line_height_and_box_shadow() {
+        let html = r#"
+            <body style="margin: 0; font-size: 20px; background-color: #ffffff;">
+                <a id="nav" style="font-size: var(--bs-nav-link-font-size); line-height: 28px;">Nav</a>
+                <div id="tbl" style="width: 120px; height: 40px; background-color: #ffffff; box-shadow: inset 0 0 0 9999px transparent;">Cell</div>
+                <div id="multi" style="width: 60px; height: 20px; background-color: #ffffff; box-shadow: 0 2px 4px #ff0000, inset 0 0 0 2px rgba(0, 0, 255, 0.5);">Multi</div>
+            </body>
+        "#;
+        let doc = HtmlParser::parse(html);
+        let sheet = css::default_user_agent_stylesheet();
+        let styled = build_style_tree(&doc, &sheet, None);
+        let mut layout_root = build_layout_tree(&styled);
+        let mut vp = Dimensions::default();
+        vp.content.width = 400.0;
+        vp.content.height = 300.0;
+        layout_root.layout(vp);
+
+        let body = &layout_root.children[0].children[0];
+        let nav = &body.children[0];
+        let nav_fs = nav
+            .get_styled_node()
+            .and_then(|s| s.value("font-size"))
+            .map(|v| v.to_px())
+            .unwrap_or(0.0);
+        assert!(
+            (nav_fs - 20.0).abs() < 0.1,
+            "unresolved var() on inherited font-size must inherit 20px, got {nav_fs}"
+        );
+        assert!(
+            (nav.dimensions.content.height - 28.0).abs() < 0.5,
+            "explicit CSS line-height: 28px must set line height, got {}",
+            nav.dimensions.content.height
+        );
+
+        let mut surface = vec![0xFFFF_FFFFu32; 400 * 300];
+        render_html_to_surface(html, &mut surface, 400, 300, 0.0);
+        // Cell with `box-shadow: inset 0 0 0 9999px transparent` must stay pure white (#ffffff), never black!
+        let cell_px = surface[45 * 400 + 90] & 0x00FF_FFFF;
+        assert_eq!(
+            cell_px, 0x00FF_FFFF,
+            "transparent inset box-shadow must not paint dark overlay, got 0x{cell_px:06x}"
+        );
     }
 }

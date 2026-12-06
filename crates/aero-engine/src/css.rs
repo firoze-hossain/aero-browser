@@ -961,7 +961,7 @@ impl CssParser {
 
     fn parse_stylesheet(&mut self) -> StyleSheet {
         let mut sheet = StyleSheet::new();
-        while self.pos < self.chars.len() && sheet.rules.len() < 50_000 {
+        while self.pos < self.chars.len() && sheet.rules.len() < 500_000 {
             self.consume_whitespace();
             if self.pos >= self.chars.len() {
                 break;
@@ -1616,7 +1616,7 @@ impl CssParser {
                 "is" => {
                     let list = CssParser::parse_selector_list(inner_trim);
                     if list.is_empty() {
-                        None
+                        Some(PseudoClass::Unsupported)
                     } else {
                         Some(PseudoClass::Is(list))
                     }
@@ -1624,7 +1624,7 @@ impl CssParser {
                 "where" => {
                     let list = CssParser::parse_selector_list(inner_trim);
                     if list.is_empty() {
-                        None
+                        Some(PseudoClass::Unsupported)
                     } else {
                         Some(PseudoClass::Where(list))
                     }
@@ -1632,7 +1632,7 @@ impl CssParser {
                 "has" => {
                     let list = CssParser::parse_selector_list(inner_trim);
                     if list.is_empty() {
-                        None
+                        Some(PseudoClass::Unsupported)
                     } else {
                         Some(PseudoClass::Has(list))
                     }
@@ -1645,6 +1645,7 @@ impl CssParser {
                         let mut p = CssParser::new(inner_trim);
                         p.parse_simple_selector()
                             .map(|s| PseudoClass::Not(Box::new(s)))
+                            .or(Some(PseudoClass::Unsupported))
                     }
                 }
                 _ => Some(PseudoClass::Unsupported),

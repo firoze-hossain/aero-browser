@@ -937,8 +937,8 @@ impl Tab {
                             None
                         };
                         if let Some(txt) = fetched_txt {
-                            let owned = if txt.len() > 1_500_000 {
-                                let mut end = 1_500_000;
+                            let owned = if txt.len() > 8_000_000 {
+                                let mut end = 8_000_000;
                                 while end > 0 && !txt.is_char_boundary(end) {
                                     end -= 1;
                                 }
@@ -2535,7 +2535,12 @@ impl Tab {
                     http_fn,
                     None,
                 );
-                sess.tick(250);
+                for _ in 0..20 {
+                    sess.tick(50);
+                    if !sess.has_pending_work() {
+                        break;
+                    }
+                }
                 let res_snapshot = telemetry_for_boot
                     .lock()
                     .map(|g| g.1.clone())

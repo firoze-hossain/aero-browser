@@ -124,6 +124,8 @@ impl<'a> StyledNode<'a> {
                     }
                 } else if matches!(self.node.node_type, NodeType::Document) {
                     Display::Block
+                } else if matches!(self.node.node_type, NodeType::Comment(_)) {
+                    Display::None
                 } else {
                     Display::Inline
                 }
@@ -159,6 +161,7 @@ impl<'a> StyledNode<'a> {
     pub fn z_index(&self) -> i32 {
         match self.value("z-index") {
             Some(Value::Number(n)) => *n as i32,
+            Some(Value::Length(n, crate::css::Unit::Px)) if *n == 0.0 => 0,
             _ => 0,
         }
     }
@@ -166,6 +169,9 @@ impl<'a> StyledNode<'a> {
     pub fn opacity(&self) -> f32 {
         match self.value("opacity") {
             Some(Value::Number(n)) => n.clamp(0.0, 1.0),
+            Some(Value::Length(n, crate::css::Unit::Px)) if *n == 0.0 => 0.0,
+            Some(Value::Length(pct, crate::css::Unit::Percent)) => (*pct / 100.0).clamp(0.0, 1.0),
+            Some(Value::Keyword(k)) => k.trim().parse::<f32>().unwrap_or(1.0).clamp(0.0, 1.0),
             _ => 1.0,
         }
     }
@@ -175,6 +181,33 @@ impl<'a> StyledNode<'a> {
             self.value("visibility"),
             Some(Value::Keyword(k)) if k.eq_ignore_ascii_case("hidden") || k.eq_ignore_ascii_case("collapse")
         )
+    }
+
+    /// Resolves CSS `line-height` to pixels when explicitly specified (returns `None` for `normal` / unset).
+    pub fn explicit_line_height(&self, font_size: f32) -> Option<f32> {
+        let v = self.value("line-height")?;
+        match v {
+            Value::Number(mult) => Some((font_size * *mult).max(0.0)),
+            Value::Length(pct, crate::css::Unit::Percent) => {
+                Some((font_size * (*pct / 100.0)).max(0.0))
+            }
+            Value::Length(em, crate::css::Unit::Em) => Some((font_size * *em).max(0.0)),
+            Value::Length(_, _) => Some(
+                v.to_px_with_context(font_size, 1280.0, 720.0, font_size)
+                    .max(0.0),
+            ),
+            Value::Keyword(k) => {
+                let kt = k.trim();
+                if kt.eq_ignore_ascii_case("normal") || kt.is_empty() {
+                    None
+                } else if let Ok(mult) = kt.parse::<f32>() {
+                    Some((font_size * mult).max(0.0))
+                } else {
+                    None
+                }
+            }
+            _ => None,
+        }
     }
 
     pub fn lookup(&self, name: &str, fallback: &str) -> Value {
@@ -448,36 +481,48 @@ fn resolve_variables_and_keywords(
                 }
             } else if kw.contains("var(") {
                 if let Some(resolved) = resolve_var_expr_recursive(kw, custom_props, 0) {
-                    *v = CssParser::parse_value_from_str(&resolved);
-                    // Re-expand shorthands that originally contained var(...)
-                    if matches!(
-                        k.as_str(),
-                        "padding"
-                            | "margin"
-                            | "inset"
-                            | "margin-inline"
-                            | "padding-inline"
-                            | "margin-block"
-                            | "padding-block"
-                            | "border"
-                            | "border-top"
-                            | "border-right"
-                            | "border-bottom"
-                            | "border-left"
-                            | "border-radius"
-                            | "gap"
-                            | "grid-gap"
-                            | "background"
-                            | "flex"
-                    ) {
-                        let mut decls = Vec::new();
-                        CssParser::expand_shorthands(k, &resolved, false, &mut decls);
-                        for d in decls {
-                            extra_expanded.push((d.name, d.value));
+                    let res_trim = resolved.trim();
+                    if res_trim.eq_ignore_ascii_case("inherit") {
+                        unresolved_vars.push(k.clone());
+                    } else if res_trim.eq_ignore_ascii_case("currentcolor") {
+                        if let Some(ref cv) = color_val {
+                            *v = cv.clone();
+                        } else {
+                            unresolved_vars.push(k.clone());
+                        }
+                    } else {
+                        *v = CssParser::parse_value_from_str(res_trim);
+                        // Re-expand shorthands that originally contained var(...)
+                        if matches!(
+                            k.as_str(),
+                            "padding"
+                                | "margin"
+                                | "inset"
+                                | "margin-inline"
+                                | "padding-inline"
+                                | "margin-block"
+                                | "padding-block"
+                                | "border"
+                                | "border-top"
+                                | "border-right"
+                                | "border-bottom"
+                                | "border-left"
+                                | "border-radius"
+                                | "gap"
+                                | "grid-gap"
+                                | "background"
+                                | "flex"
+                        ) {
+                            let mut decls = Vec::new();
+                            CssParser::expand_shorthands(k, res_trim, false, &mut decls);
+                            for d in decls {
+                                extra_expanded.push((d.name, d.value));
+                            }
                         }
                     }
-                } else if k == "color" || k == "background-color" {
-                    // Discard unresolved color vars so parent/UA contrast colors remain intact
+                } else {
+                    // CSS Custom Properties §3.2: invalid at computed-value time ->
+                    // unset this declaration so inherited properties inherit and others use initial.
                     unresolved_vars.push(k.clone());
                 }
             }
@@ -489,8 +534,28 @@ fn resolve_variables_and_keywords(
     if !unresolved_vars.is_empty() {
         values.retain(|(k, _)| !unresolved_vars.iter().any(|u| u == k));
         if let Some(parent) = parent_style {
-            if unresolved_vars.iter().any(|u| u == "color") {
-                inherit_property(values, parent, "color");
+            const INHERITED_SET: &[&str] = &[
+                "color",
+                "direction",
+                "font-size",
+                "font-weight",
+                "font-family",
+                "font-style",
+                "line-height",
+                "text-align",
+                "text-decoration",
+                "text-overflow",
+                "text-transform",
+                "letter-spacing",
+                "white-space",
+                "visibility",
+                "cursor",
+                "list-style-type",
+            ];
+            for u in &unresolved_vars {
+                if INHERITED_SET.contains(&u.as_str()) {
+                    inherit_property(values, parent, u);
+                }
             }
         }
     }

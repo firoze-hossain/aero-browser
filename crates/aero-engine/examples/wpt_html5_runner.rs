@@ -1238,7 +1238,7 @@ fn main() {
                 |method, url, body, hdrs| {
                     let mut cmd = std::process::Command::new("curl");
                     cmd.args([
-                    "-sL",
+                    "-sLi",
                     "-X",
                     method,
                     "-A",
@@ -1254,11 +1254,48 @@ fn main() {
                     }
                     cmd.arg(url);
                     let out = cmd.output().ok()?;
+                    let raw = out.stdout;
+                    let mut status: u16 = 200;
+                    let mut resp_headers: Vec<(String, String)> = Vec::new();
+                    let mut body_start = 0usize;
+                    let mut pos = 0usize;
+                    while pos < raw.len() {
+                        if let Some(rel) = raw[pos..].windows(4).position(|w| w == b"\r\n\r\n") {
+                            let hdr_bytes = &raw[pos..pos + rel];
+                            let hdr_str = String::from_utf8_lossy(hdr_bytes);
+                            let mut first = hdr_str.lines();
+                            if let Some(status_line) = first.next() {
+                                if status_line.starts_with("HTTP/") {
+                                    status = status_line
+                                        .split_whitespace()
+                                        .nth(1)
+                                        .and_then(|s| s.parse().ok())
+                                        .unwrap_or(200);
+                                    resp_headers.clear();
+                                    for line in first {
+                                        if let Some((k, v)) = line.split_once(':') {
+                                            resp_headers.push((
+                                                k.trim().to_ascii_lowercase(),
+                                                v.trim().to_owned(),
+                                            ));
+                                        }
+                                    }
+                                    pos = pos + rel + 4;
+                                    body_start = pos;
+                                    continue;
+                                }
+                            }
+                        }
+                        break;
+                    }
+                    if resp_headers.is_empty() {
+                        resp_headers.push(("content-type".to_owned(), "text/html".to_owned()));
+                    }
                     Some(HttpFetchResponse::bytes(
                         url,
-                        200,
-                        vec![("content-type".to_owned(), "text/html".to_owned())],
-                        out.stdout,
+                        status,
+                        resp_headers,
+                        raw[body_start..].to_vec(),
                     ))
                 },
             );
@@ -1299,7 +1336,7 @@ fn main() {
             );
             println!(
                 "ytdAppInner={:?}",
-                sess.eval("JSON.stringify((() => { var a = document.querySelector('ytd-app'); var tags = a ? Array.from(a.children).map(c => c.tagName + (c.id ? '#' + c.id : '') + '(' + c.children.length + ')') : []; var pm = document.querySelector('ytd-page-manager'); return { hasApp: !!a, hasBrowseCE: !!customElements.get('ytd-browse'), tags, pmKids: pm ? Array.from(pm.children).map(c => c.tagName) : [], readyState: document.readyState, bodyKids: document.body ? document.body.children.length : 0 }; })())")
+                sess.eval("JSON.stringify((() => { var ra = document.querySelector('react-app'); var rg = document.querySelector('ytd-rich-grid-renderer'); return { reactAppText: ra && ra.textContent ? ra.textContent.replace(/\\s+/g, ' ').trim().slice(0, 250) : 'none', rgText: rg && rg.textContent ? rg.textContent.replace(/\\s+/g, ' ').trim().slice(0, 200) : '', richSectionCount: document.querySelectorAll('ytd-rich-section-renderer, ytd-feed-nudge-renderer').length }; })())")
             );
             println!("issues={}", sess.issues().len());
             for (i, iss) in sess.issues().iter().take(15).enumerate() {

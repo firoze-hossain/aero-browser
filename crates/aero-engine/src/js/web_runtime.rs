@@ -1655,7 +1655,8 @@ fn execute_script_node(
         }
     } else {
         arena.borrow_mut().current_script = Some(sid);
-        if let Err(e) = context.eval(Source::from_bytes(code.as_bytes())) {
+        let script_path = std::path::PathBuf::from(&script_url);
+        if let Err(e) = context.eval(Source::from_bytes(code.as_bytes()).with_path(&script_path)) {
             let emsg = e.to_string();
             let (err_line, excerpt) = extract_js_error_excerpt(&code, &emsg);
             let full_msg = if let Some(ex) = excerpt {
@@ -1892,7 +1893,10 @@ fn pump_event_loop(
             } else if let Ok(s) = t.callback.to_string(context) {
                 let code = s.to_std_string_escaped();
                 if !code.is_empty() {
-                    if let Err(e) = context.eval(Source::from_bytes(code.as_bytes())) {
+                    let timer_path = std::path::PathBuf::from(page_url);
+                    if let Err(e) =
+                        context.eval(Source::from_bytes(code.as_bytes()).with_path(&timer_path))
+                    {
                         let emsg = e.to_string();
                         push_issue(
                             loop_state,
@@ -2440,11 +2444,37 @@ fn install_browser_globals(
                     .transpose()?
                     .map(|s| s.to_std_string_escaped())
                     .unwrap_or_default();
-                let headers: Vec<(String, String)> = hdrs_raw
+                let mut headers: Vec<(String, String)> = hdrs_raw
                     .lines()
                     .filter_map(|l| l.split_once(": "))
                     .map(|(k, v)| (k.trim().to_owned(), v.trim().to_owned()))
                     .collect();
+                let base_origin = crate::net::Url::parse(&cap.base_url)
+                    .map(|u| crate::security::Origin::from_url(&u));
+                if let Some(ref po) = base_origin {
+                    let is_cross = crate::net::Url::parse(&abs_url)
+                        .map(|tu| crate::security::Origin::from_url(&tu) != *po)
+                        .unwrap_or(false);
+                    if (is_cross
+                        || (!method.eq_ignore_ascii_case("GET")
+                            && !method.eq_ignore_ascii_case("HEAD")))
+                        && !headers
+                            .iter()
+                            .any(|(k, _)| k.eq_ignore_ascii_case("origin"))
+                    {
+                        if let Some(bu) = crate::net::Url::parse(&cap.base_url) {
+                            let is_default = (bu.scheme == "http" && bu.port == 80)
+                                || (bu.scheme == "https" && bu.port == 443)
+                                || bu.port == 0;
+                            let origin_str = if is_default {
+                                format!("{}://{}", bu.scheme, bu.host)
+                            } else {
+                                format!("{}://{}:{}", bu.scheme, bu.host, bu.port)
+                            };
+                            headers.push(("Origin".to_owned(), origin_str));
+                        }
+                    }
+                }
                 let Some(resolve) = args.get(4).and_then(|v| v.as_object()) else {
                     return Ok(JsValue::undefined());
                 };
@@ -2468,8 +2498,6 @@ fn install_browser_globals(
                 };
 
                 let http = cap.http.clone();
-                let base_origin = crate::net::Url::parse(&cap.base_url)
-                    .map(|u| crate::security::Origin::from_url(&u));
                 std::thread::spawn(move || {
                     if abs_url.starts_with("data:") {
                         let msg = if let Some(d) = crate::net::DataUri::parse(&abs_url) {
@@ -5361,28 +5389,121 @@ fn install_browser_globals(
                     }}
                     return sr;
                 }};
-                const __origAppend = ep.appendChild;
+                const __ceNodeTarget = (typeof Node !== 'undefined' && Node.prototype) ? Node.prototype : ep;
+                const __ceWalkElements = function(node, fn) {{
+                    if (!node || node.nodeType !== 1) return;
+                    fn(node);
+                    const kids = node.childNodes;
+                    if (kids && kids.length) {{
+                        for (let i = 0; i < kids.length; i++) __ceWalkElements(kids[i], fn);
+                    }}
+                }};
+                const __ceConnectAdded = function(parent, added) {{
+                    if (!parent || !parent.isConnected) return;
+                    for (let i = 0; i < added.length; i++) {{
+                        __ceWalkElements(added[i], function(el) {{
+                            if (!el.__ceUpgraded) {{
+                                __upgradeCustomElement(el);
+                            }} else if (!el.__ceConnecting && typeof el.connectedCallback === 'function') {{
+                                el.__ceConnecting = true;
+                                try {{ el.connectedCallback(); }} catch (_ceErr) {{ if (typeof g.reportError === 'function') g.reportError(_ceErr); }} finally {{ el.__ceConnecting = false; }}
+                            }}
+                        }});
+                    }}
+                }};
+                const __origAppend = __ceNodeTarget.appendChild;
                 if (typeof __origAppend === 'function') {{
-                    ep.appendChild = function(child) {{
+                    __ceNodeTarget.appendChild = function(child) {{
+                        const added = (child && child.nodeType === 11) ? Array.from(child.childNodes || []) : (child ? [child] : []);
                         const r = __origAppend.call(this, child);
-                        __notifyMutationObservers(this, {{ type: 'childList', target: this, addedNodes: [child], removedNodes: [] }});
-                        if (child && child.__ceUpgraded && !child.__ceConnecting && typeof child.connectedCallback === 'function') {{
-                            child.__ceConnecting = true;
-                            try {{ child.connectedCallback(); }} catch (_ceErr) {{ if (typeof g.reportError === 'function') g.reportError(_ceErr); }} finally {{ child.__ceConnecting = false; }}
-                        }}
+                        __notifyMutationObservers(this, {{ type: 'childList', target: this, addedNodes: added, removedNodes: [] }});
+                        __ceConnectAdded(this, added);
                         return r;
                     }};
                 }}
-                const __origRemove = ep.removeChild;
-                if (typeof __origRemove === 'function') {{
-                    ep.removeChild = function(child) {{
-                        const r = __origRemove.call(this, child);
-                        __notifyMutationObservers(this, {{ type: 'childList', target: this, addedNodes: [], removedNodes: [child] }});
-                        if (child && child.__ceUpgraded && typeof child.disconnectedCallback === 'function') {{
-                            try {{ child.disconnectedCallback(); }} catch (_ceErr) {{ if (typeof g.reportError === 'function') g.reportError(_ceErr); }}
-                        }}
+                const __origInsertBefore = __ceNodeTarget.insertBefore;
+                if (typeof __origInsertBefore === 'function') {{
+                    __ceNodeTarget.insertBefore = function(child, refNode) {{
+                        const added = (child && child.nodeType === 11) ? Array.from(child.childNodes || []) : (child ? [child] : []);
+                        const r = __origInsertBefore.call(this, child, refNode);
+                        __notifyMutationObservers(this, {{ type: 'childList', target: this, addedNodes: added, removedNodes: [] }});
+                        __ceConnectAdded(this, added);
                         return r;
                     }};
+                }}
+                const __origRemove = __ceNodeTarget.removeChild;
+                if (typeof __origRemove === 'function') {{
+                    __ceNodeTarget.removeChild = function(child) {{
+                        const r = __origRemove.call(this, child);
+                        __notifyMutationObservers(this, {{ type: 'childList', target: this, addedNodes: [], removedNodes: [child] }});
+                        __ceWalkElements(child, function(el) {{
+                            if (el.__ceUpgraded && typeof el.disconnectedCallback === 'function') {{
+                                try {{ el.disconnectedCallback(); }} catch (_ceErr) {{ if (typeof g.reportError === 'function') g.reportError(_ceErr); }}
+                            }}
+                        }});
+                        return r;
+                    }};
+                }}
+                const __ceSnapshotNodes = function(nodes) {{
+                    const added = [];
+                    for (let i = 0; i < nodes.length; i++) {{
+                        const n = nodes[i];
+                        if (n && n.nodeType === 11) {{
+                            const kids = n.childNodes || [];
+                            for (let j = 0; j < kids.length; j++) added.push(kids[j]);
+                        }} else if (n && typeof n === 'object') {{
+                            added.push(n);
+                        }}
+                    }}
+                    return added;
+                }};
+                const __ceDisconnectRemoved = function(removed) {{
+                    for (let i = 0; i < removed.length; i++) {{
+                        __ceWalkElements(removed[i], function(el) {{
+                            if (el.__ceUpgraded && typeof el.disconnectedCallback === 'function') {{
+                                try {{ el.disconnectedCallback(); }} catch (_ceErr) {{ if (typeof g.reportError === 'function') g.reportError(_ceErr); }}
+                            }}
+                        }});
+                    }}
+                }};
+                const __origReplaceChild = __ceNodeTarget.replaceChild;
+                if (typeof __origReplaceChild === 'function') {{
+                    __ceNodeTarget.replaceChild = function(newChild, oldChild) {{
+                        const added = __ceSnapshotNodes([newChild]);
+                        const r = __origReplaceChild.call(this, newChild, oldChild);
+                        __notifyMutationObservers(this, {{ type: 'childList', target: this, addedNodes: added, removedNodes: oldChild ? [oldChild] : [] }});
+                        if (oldChild) __ceDisconnectRemoved([oldChild]);
+                        __ceConnectAdded(this, added);
+                        return r;
+                    }};
+                }}
+                for (const __m of ['append', 'prepend']) {{
+                    const __orig = ep[__m];
+                    if (typeof __orig === 'function') {{
+                        ep[__m] = function(...args) {{
+                            const added = __ceSnapshotNodes(args);
+                            const r = __orig.apply(this, args);
+                            __notifyMutationObservers(this, {{ type: 'childList', target: this, addedNodes: added, removedNodes: [] }});
+                            __ceConnectAdded(this, added);
+                            return r;
+                        }};
+                    }}
+                }}
+                for (const __m of ['after', 'before', 'replaceWith']) {{
+                    const __orig = ep[__m];
+                    if (typeof __orig === 'function') {{
+                        ep[__m] = function(...args) {{
+                            const parent = this.parentNode;
+                            const added = __ceSnapshotNodes(args);
+                            const r = __orig.apply(this, args);
+                            if (parent) {{
+                                __notifyMutationObservers(parent, {{ type: 'childList', target: parent, addedNodes: added, removedNodes: __m === 'replaceWith' ? [this] : [] }});
+                                if (__m === 'replaceWith') __ceDisconnectRemoved([this]);
+                                __ceConnectAdded(parent, added);
+                            }}
+                            return r;
+                        }};
+                    }}
                 }}
                 const __origSetAttr = ep.setAttribute;
                 if (typeof __origSetAttr === 'function') {{
@@ -7504,6 +7625,7 @@ fn install_browser_globals(
                             toString() {{ return el.getAttribute('sandbox') || ''; }}
                         }};
                     }},
+                    set(v) {{ this.setAttribute('sandbox', String(v)); }},
                     configurable: true
                 }});
                 Object.defineProperty(ep, 'contentWindow', {{
@@ -7550,6 +7672,32 @@ fn install_browser_globals(
                     }},
                     configurable: true
                 }});
+                for (const __ctorName of ['HTMLAnchorElement', 'HTMLAreaElement']) {{
+                    const __ctor = g[__ctorName];
+                    const __ap = __ctor && __ctor.prototype;
+                    if (!__ap) continue;
+                    const __parseHref = (el) => {{
+                        const raw = el.getAttribute ? el.getAttribute('href') : null;
+                        if (raw === null || raw === undefined || raw === '') return null;
+                        try {{ return new URL(String(raw), g.location ? g.location.href : undefined); }} catch {{ return null; }}
+                    }};
+                    Object.defineProperty(__ap, 'href', {{
+                        get() {{
+                            const raw = this.getAttribute ? this.getAttribute('href') : null;
+                            if (raw === null || raw === undefined) return '';
+                            try {{ return new URL(String(raw), g.location ? g.location.href : undefined).href; }} catch {{ return String(raw); }}
+                        }},
+                        set(v) {{ if (this.setAttribute) this.setAttribute('href', String(v)); }},
+                        configurable: true
+                    }});
+                    for (const __prop of ['origin', 'protocol', 'host', 'hostname', 'port', 'pathname', 'search', 'hash']) {{
+                        Object.defineProperty(__ap, __prop, {{
+                            get() {{ const u = __parseHref(this); return u ? u[__prop] : ''; }},
+                            configurable: true
+                        }});
+                    }}
+                    __ap.toString = function() {{ return this.href; }};
+                }}
                 ep.getClientRects = ep.getClientRects || (() => [ep.getBoundingClientRect ? ep.getBoundingClientRect() : {{ top: 0, left: 0, width: 100, height: 20, right: 100, bottom: 20 }}]);
                 ep.animate = function(keyframes, options) {{
                     const eff = new KeyframeEffect(this, keyframes, options);

@@ -1213,6 +1213,9 @@ impl AeroBrowser {
             if Tab::image_cache_epoch() != self.last_image_epoch {
                 return true;
             }
+            if self.tab_mgr.active_tab().js_worker.is_some() {
+                return true;
+            }
             if let Some(ref js_sess) = self.tab_mgr.active_tab().js_session {
                 if let Ok(s) = js_sess.0.try_borrow() {
                     if s.has_pending_work() {

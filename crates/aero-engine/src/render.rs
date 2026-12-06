@@ -76,6 +76,7 @@ pub enum DisplayItem {
         spread: f32,
         radius: f32,
         color: Color,
+        inset: bool,
     },
     /// Radial or Conic gradient fill (`aero-gfx`).
     GradientRect {
@@ -474,22 +475,42 @@ impl DisplayList {
                     spread,
                     radius,
                     color,
+                    inset,
                 } => {
-                    aero_gfx::render_box_shadow(
-                        surface,
-                        surface_w,
-                        surface_h,
-                        rect.x,
-                        rect.y - eff_scroll_y,
-                        rect.width,
-                        rect.height,
-                        *dx,
-                        *dy,
-                        *blur,
-                        *spread,
-                        *radius,
-                        aero_gfx::Rgba8::new(color.r, color.g, color.b, color.a),
-                    );
+                    let gfx_col = aero_gfx::Rgba8::new(color.r, color.g, color.b, color.a);
+                    if *inset {
+                        aero_gfx::render_inset_box_shadow(
+                            surface,
+                            surface_w,
+                            surface_h,
+                            rect.x,
+                            rect.y - eff_scroll_y,
+                            rect.width,
+                            rect.height,
+                            *dx,
+                            *dy,
+                            *blur,
+                            *spread,
+                            *radius,
+                            gfx_col,
+                        );
+                    } else {
+                        aero_gfx::render_box_shadow(
+                            surface,
+                            surface_w,
+                            surface_h,
+                            rect.x,
+                            rect.y - eff_scroll_y,
+                            rect.width,
+                            rect.height,
+                            *dx,
+                            *dy,
+                            *blur,
+                            *spread,
+                            *radius,
+                            gfx_col,
+                        );
+                    }
                 }
                 DisplayItem::SolidColor { rect, color } => {
                     let rx = round_i32(rect.x);
@@ -825,14 +846,22 @@ fn render_layout_box(
         list.push(DisplayItem::PushClip { rect: cr });
     }
 
-    let clips = styled.is_some_and(|s| {
-        matches!(
-            s.overflow(),
-            crate::style::Overflow::Hidden
-                | crate::style::Overflow::Scroll
-                | crate::style::Overflow::Auto
-        )
+    // CSS Overflow §3.2: overflow on html/body propagates to the viewport rather than
+    // clipping descendants to the (potentially 0-height) html/body border/padding box.
+    let is_viewport_root = styled.is_some_and(|s| match &s.node.node_type {
+        crate::dom::NodeType::Document => true,
+        crate::dom::NodeType::Element(el) => matches!(el.tag_name.as_str(), "html" | "body"),
+        _ => false,
     });
+    let clips = !is_viewport_root
+        && styled.is_some_and(|s| {
+            matches!(
+                s.overflow(),
+                crate::style::Overflow::Hidden
+                    | crate::style::Overflow::Scroll
+                    | crate::style::Overflow::Auto
+            )
+        });
 
     render_background(list, layout_box, image_resolver);
     render_borders(list, layout_box);
@@ -934,31 +963,25 @@ fn render_background(
             .map(|v| v.to_px())
             .unwrap_or(0.0);
 
-        if let Some(Value::Keyword(bs)) = styled.value("box-shadow") {
-            let bs_trim = bs.trim();
-            if !bs_trim.is_empty() && !bs_trim.eq_ignore_ascii_case("none") {
-                let mut nums = Vec::new();
-                for tok in bs_trim.split_whitespace() {
-                    if let Some(px_s) = tok.strip_suffix("px") {
-                        if let Ok(v) = px_s.parse::<f32>() {
-                            nums.push(v);
-                        }
-                    } else if tok == "0" {
-                        nums.push(0.0);
-                    }
-                }
-                let dx = nums.first().copied().unwrap_or(0.0);
-                let dy = nums.get(1).copied().unwrap_or(4.0);
-                let blur = nums.get(2).copied().unwrap_or(8.0);
-                let spread = nums.get(3).copied().unwrap_or(0.0);
+        let current_color = styled.color();
+        let parsed_shadows = match styled.value("box-shadow") {
+            Some(Value::Keyword(bs)) => parse_box_shadows(bs, current_color),
+            _ => Vec::new(),
+        };
+
+        // CSS Backgrounds & Borders Level 3 §7.1: outer shadows paint behind background,
+        // with the first shadow in the list on top (reverse order).
+        for sh in parsed_shadows.iter().rev() {
+            if !sh.inset && sh.color.a > 0 {
                 list.push(DisplayItem::BoxShadow {
                     rect: border_box,
-                    dx,
-                    dy,
-                    blur,
-                    spread,
+                    dx: sh.dx,
+                    dy: sh.dy,
+                    blur: sh.blur,
+                    spread: sh.spread,
                     radius: base_radius,
-                    color: Color::rgba(0, 0, 0, 72),
+                    color: sh.color,
+                    inset: false,
                 });
             }
         }
@@ -979,28 +1002,6 @@ fn render_background(
             .value("border-bottom-left-radius")
             .map(|v| v.to_px())
             .unwrap_or(base_radius);
-
-        // Subtle drop shadow when box-shadow is present and non-none
-        if let Some(Value::Keyword(bs)) = styled.value("box-shadow") {
-            let bsl = bs.trim().to_ascii_lowercase();
-            if bsl != "none" && !bsl.is_empty() && border_box.width > 4.0 && border_box.height > 4.0
-            {
-                let sh_rect = Rect::new(
-                    border_box.x + 1.0,
-                    border_box.y + 3.0,
-                    border_box.width,
-                    border_box.height,
-                );
-                list.push(DisplayItem::RoundedRect {
-                    rect: sh_rect,
-                    color: Color::rgba(15, 23, 42, 24),
-                    tl,
-                    tr,
-                    br,
-                    bl,
-                });
-            }
-        }
 
         if let Some(bg_color) = styled.background_color() {
             if bg_color.a > 0 {
@@ -1045,7 +1046,99 @@ fn render_background(
                 }
             }
         }
+
+        // Inset shadows paint on top of the element's background (first shadow on top).
+        for sh in parsed_shadows.iter().rev() {
+            if sh.inset && sh.color.a > 0 {
+                list.push(DisplayItem::BoxShadow {
+                    rect: border_box,
+                    dx: sh.dx,
+                    dy: sh.dy,
+                    blur: sh.blur,
+                    spread: sh.spread,
+                    radius: base_radius,
+                    color: sh.color,
+                    inset: true,
+                });
+            }
+        }
     }
+}
+
+struct ParsedBoxShadow {
+    dx: f32,
+    dy: f32,
+    blur: f32,
+    spread: f32,
+    color: Color,
+    inset: bool,
+}
+
+fn split_top_level_tokens(s: &str, delim: char) -> Vec<String> {
+    let mut parts = Vec::new();
+    let mut depth = 0usize;
+    let mut start = 0usize;
+    for (i, ch) in s.char_indices() {
+        match ch {
+            '(' => depth += 1,
+            ')' => depth = depth.saturating_sub(1),
+            c if (c == delim || (delim == ' ' && c.is_ascii_whitespace())) && depth == 0 => {
+                let piece = s[start..i].trim();
+                if !piece.is_empty() {
+                    parts.push(piece.to_owned());
+                }
+                start = i + ch.len_utf8();
+            }
+            _ => {}
+        }
+    }
+    let tail = s[start..].trim();
+    if !tail.is_empty() {
+        parts.push(tail.to_owned());
+    }
+    parts
+}
+
+fn parse_box_shadows(raw: &str, current_color: Color) -> Vec<ParsedBoxShadow> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() || trimmed.eq_ignore_ascii_case("none") {
+        return Vec::new();
+    }
+    let mut out = Vec::new();
+    for layer in split_top_level_tokens(trimmed, ',') {
+        let mut inset = false;
+        let mut lengths: Vec<f32> = Vec::new();
+        let mut color: Option<Color> = None;
+        for tok in split_top_level_tokens(&layer, ' ') {
+            if tok.eq_ignore_ascii_case("inset") {
+                inset = true;
+            } else if tok.eq_ignore_ascii_case("currentcolor") {
+                color = Some(current_color);
+            } else if tok == "0"
+                || tok
+                    .strip_suffix("px")
+                    .or_else(|| tok.strip_suffix("rem"))
+                    .or_else(|| tok.strip_suffix("em"))
+                    .is_some_and(|n| n.trim().parse::<f32>().is_ok())
+            {
+                let v = crate::css::CssParser::parse_value_from_str(&tok).to_px();
+                lengths.push(v);
+            } else if let Value::ColorValue(c) = crate::css::CssParser::parse_value_from_str(&tok) {
+                color = Some(c);
+            }
+        }
+        if lengths.len() >= 2 {
+            out.push(ParsedBoxShadow {
+                dx: lengths[0],
+                dy: lengths[1],
+                blur: lengths.get(2).copied().unwrap_or(0.0).max(0.0),
+                spread: lengths.get(3).copied().unwrap_or(0.0),
+                color: color.unwrap_or(current_color),
+                inset,
+            });
+        }
+    }
+    out
 }
 
 fn extract_css_url(val: &str) -> Option<&str> {
@@ -1369,7 +1462,9 @@ fn render_content(
             } else {
                 crate::font::wrap_text_styled(text, font_size, avail_w, bold)
             };
-            let (_, line_h) = crate::font::font_cell_size(font_size);
+            let default_lh = crate::font::font_cell_size(font_size).1;
+            let line_h = styled.explicit_line_height(font_size).unwrap_or(default_lh);
+            let half_leading = ((line_h - default_lh) * 0.5).max(0.0);
 
             for (line_idx, line) in lines.iter().enumerate() {
                 let line_w = crate::font::measure_text_styled(line, font_size, bold).0;
@@ -1382,7 +1477,8 @@ fn render_content(
                 } else {
                     layout_box.dimensions.content.x
                 };
-                let text_y = layout_box.dimensions.content.y + (line_idx as f32 * line_h);
+                let text_y =
+                    layout_box.dimensions.content.y + half_leading + (line_idx as f32 * line_h);
 
                 if let Some(Value::Keyword(ts)) = styled.value("text-shadow") {
                     let ts_trim = ts.trim();

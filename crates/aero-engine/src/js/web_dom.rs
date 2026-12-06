@@ -3764,7 +3764,7 @@ fn bind_element_proto(proto: &JsObject, arena: Rc<RefCell<DomArena>>, ctx: &mut 
                 let _ = arr.push(attr_obj, ctx);
             }
             let _ = map.set(js_string!("length"), attrs.len() as u32, false, ctx);
-            let arr_val: JsValue = arr.into();
+            let arr_val: JsValue = arr.clone().into();
             let item_fn = unsafe {
                 let arr_c = arr_val.clone();
                 NativeFunction::from_closure(move |_, args, ctx| {
@@ -3819,6 +3819,12 @@ fn bind_element_proto(proto: &JsObject, arena: Rc<RefCell<DomArena>>, ctx: &mut 
                 false,
                 ctx,
             );
+            let iter_sym = boa_engine::JsSymbol::iterator();
+            if let Ok(arr_obj) = JsValue::from(arr).as_object().ok_or(()) {
+                if let Ok(iter_fn) = arr_obj.get(iter_sym.clone(), ctx) {
+                    let _ = map.set(iter_sym, iter_fn, false, ctx);
+                }
+            }
             Ok(map.into())
         },
         Some(no_setter),
@@ -3933,6 +3939,23 @@ fn bind_element_proto(proto: &JsObject, arena: Rc<RefCell<DomArena>>, ctx: &mut 
                 .map(|s| s.to_std_string_escaped())
                 .unwrap_or_default();
             Ok(JsValue::from(arena.borrow().get_attr(id, &name).is_some()))
+        },
+        ctx,
+    );
+    def_method(
+        proto,
+        "hasAttributes",
+        arena.clone(),
+        |this, _args, arena, _ctx| {
+            let Some(id) = get_node_id(this) else {
+                return Ok(JsValue::from(false));
+            };
+            let has = arena
+                .borrow()
+                .nodes
+                .get(id)
+                .is_some_and(|n| !n.attributes.is_empty());
+            Ok(JsValue::from(has))
         },
         ctx,
     );

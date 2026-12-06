@@ -22,5 +22,6 @@ pub use compositor::{
 pub use effects::{
     aa_coverage_rounded_rect, apply_filters_rgba, blend_pixel_mode, blend_subpixel_rgb,
     fill_aa_rounded_rect, gaussian_blur_rgba, parse_css_blend_mode, render_box_shadow,
-    sample_gradient, BlendMode, ClipMask, ColorStop, FilterOp, GradientKind, Rgba8,
+    render_inset_box_shadow, sample_gradient, BlendMode, ClipMask, ColorStop, FilterOp,
+    GradientKind, Rgba8,
 };
