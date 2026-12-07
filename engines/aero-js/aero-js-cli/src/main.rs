@@ -17,7 +17,6 @@ fn print_usage() {
     eprintln!("  aero-js-cli --dump-ast <file>    Dump parsed AST");
     eprintln!("  aero-js-cli --dump-bytecode <f>  Dump compiled register bytecode");
     eprintln!("  aero-js-cli --bench              Run built-in microbenchmarks");
-    eprintln!("  aero-js-cli --test262 <dir>      Run test262 subset");
     eprintln!("  aero-js-cli                      Interactive REPL");
 }
 
@@ -55,33 +54,6 @@ fn run_bench() {
     println!("bench_rope_1m: {len} ({rope_ms:.2} ms)");
 }
 
-fn run_test262_dir(dir: &str) -> i32 {
-    let mut total = 0usize;
-    let mut passed = 0usize;
-    let mut stack = vec![std::path::PathBuf::from(dir)];
-    while let Some(p) = stack.pop() {
-        let Ok(entries) = fs::read_dir(&p) else {
-            continue;
-        };
-        for entry in entries.flatten() {
-            let path = entry.path();
-            if path.is_dir() {
-                stack.push(path);
-            } else if path.extension().and_then(|e| e.to_str()) == Some("js") {
-                total += 1;
-                if let Ok(src) = fs::read_to_string(&path) {
-                    let mut rt = Runtime::new();
-                    if rt.eval(&src).is_ok() {
-                        passed += 1;
-                    }
-                }
-            }
-        }
-    }
-    println!("test262_summary: {passed}/{total}");
-    0
-}
-
 fn main() {
     let args: Vec<String> = env::args().skip(1).collect();
     if args.is_empty() {
@@ -112,10 +84,6 @@ fn main() {
     match args[0].as_str() {
         "-h" | "--help" => print_usage(),
         "--bench" => run_bench(),
-        "--test262" => {
-            let dir = args.get(1).map(|s| s.as_str()).unwrap_or("tests/test262");
-            process::exit(run_test262_dir(dir));
-        }
         "-e" => {
             let code = args.get(1).map(|s| s.as_str()).unwrap_or("");
             let mut rt = Runtime::new();

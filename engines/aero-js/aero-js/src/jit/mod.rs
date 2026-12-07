@@ -3,7 +3,7 @@
 //! Compiles hot integer-arithmetic functions (including recursive functions like `fib(n)`)
 //! directly into executable x86_64 machine code on Linux x86_64 (`std` feature).
 
-#[cfg(all(feature = "std", target_arch = "x86_64", target_os = "linux"))]
+#[cfg(all(feature = "experimental-jit", feature = "std", target_arch = "x86_64", target_os = "linux"))]
 use crate::bytecode::Op;
 use crate::bytecode::CodeBlock;
 
@@ -27,7 +27,7 @@ impl CompiledJit {
     /// Invoke compiled unary `i32 -> i32` native function.
     /// # Safety
     /// `self.ptr` must point to valid executable x86_64 code following System V AMD64 ABI.
-    #[cfg(all(feature = "std", target_arch = "x86_64", target_os = "linux"))]
+    #[cfg(all(feature = "experimental-jit", feature = "std", target_arch = "x86_64", target_os = "linux"))]
     pub unsafe fn call_i32(&self, arg0: i32) -> Result<i32, ()> {
         let mut overflow = 0u8;
         let f: extern "C" fn(i32, i32, *mut u8) -> i32 = unsafe { core::mem::transmute(self.ptr) };
@@ -35,7 +35,7 @@ impl CompiledJit {
         if overflow != 0 { Err(()) } else { Ok(res) }
     }
 
-    #[cfg(not(all(feature = "std", target_arch = "x86_64", target_os = "linux")))]
+    #[cfg(not(all(feature = "experimental-jit", feature = "std", target_arch = "x86_64", target_os = "linux")))]
     pub unsafe fn call_i32(&self, _arg0: i32) -> Result<i32, ()> {
         Ok(0)
     }
@@ -43,7 +43,7 @@ impl CompiledJit {
 
 /// Compile a hot `CodeBlock` into native x86_64 machine code if it matches
 /// an eligible pure integer-arithmetic leaf/recursive pattern (e.g. `fib(n)`).
-#[cfg(all(feature = "std", target_arch = "x86_64", target_os = "linux"))]
+#[cfg(all(feature = "experimental-jit", feature = "std", target_arch = "x86_64", target_os = "linux"))]
 pub fn try_compile_i32(code: &CodeBlock) -> Option<CompiledJit> {
     if code.arity != 1 || code.is_async || !code.upvalues.is_empty() {
         return None;
@@ -242,7 +242,7 @@ pub fn try_compile_i32(code: &CodeBlock) -> Option<CompiledJit> {
     Some(CompiledJit { ptr, len: page_len })
 }
 
-#[cfg(not(all(feature = "std", target_arch = "x86_64", target_os = "linux")))]
+#[cfg(not(all(feature = "experimental-jit", feature = "std", target_arch = "x86_64", target_os = "linux")))]
 pub fn try_compile_i32(_code: &CodeBlock) -> Option<CompiledJit> {
     None
 }
