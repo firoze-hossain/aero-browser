@@ -111,6 +111,7 @@ version = "0.1.0"
 dependencies = [
  "aero-engine",
  "aero-js-api",
+ "wasmi",
 ]
 
 [[package]]
@@ -121,6 +122,7 @@ dependencies = [
  "aero-enterprise",
  "aero-gfx",
  "aero-ipc",
+ "aero-js-bridge",
  "bytes",
  "h3",
  "h3-quinn",

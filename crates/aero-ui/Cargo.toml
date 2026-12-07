@@ -9,11 +9,12 @@ repository = "https://github.com/firoze-hossain/aero-browser"
 
 [features]
 default = ["gpu"]
-std = ["aero-engine/std", "aero-gfx/std", "aero-ipc/std", "aero-enterprise/std", "dep:reqwest", "dep:quinn", "dep:h3", "dep:h3-quinn", "dep:tokio", "dep:http", "dep:bytes", "dep:rustls", "dep:webpki-roots"]
+std = ["aero-engine/std", "aero-gfx/std", "aero-ipc/std", "aero-enterprise/std", "dep:aero-js-bridge", "dep:reqwest", "dep:quinn", "dep:h3", "dep:h3-quinn", "dep:tokio", "dep:http", "dep:bytes", "dep:rustls", "dep:webpki-roots"]
 gpu = ["std", "aero-gfx/gpu"]
 
 [dependencies]
 aero-engine = { path = "../aero-engine", default-features = false }
+aero-js-bridge = { path = "../aero-js-bridge", optional = true }
 aero-gfx = { path = "../aero-gfx", default-features = false }
 aero-ipc = { path = "../aero-ipc", default-features = false }
 aero-enterprise = { path = "../aero-enterprise", default-features = false }

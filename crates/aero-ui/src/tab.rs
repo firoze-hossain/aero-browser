@@ -27,6 +27,20 @@ impl SharedJsSession {
     }
 }
 
+/// Returns `true` when `AERO_JS_ENGINE=aerojs` is set, selecting the independent
+/// `AeroJsBridge` (`engines/aero-js`) backend over legacy `boa_engine`.
+#[cfg(feature = "std")]
+pub fn use_aero_js_engine() -> bool {
+    std::env::var("AERO_JS_ENGINE")
+        .is_ok_and(|v| v.eq_ignore_ascii_case("aerojs"))
+}
+
+/// Construct a standalone `AeroJsBridge` implementing `JsEngineBackend`.
+#[cfg(feature = "std")]
+pub fn new_aero_js_backend() -> Box<dyn aero_engine::js::JsEngineBackend> {
+    Box::new(aero_js_bridge::AeroJsBridge::new())
+}
+
 #[cfg(feature = "std")]
 impl std::fmt::Debug for SharedJsSession {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
