@@ -157,6 +157,7 @@ pub fn install_builtins(realm: &mut Realm, heap: &mut GcHeap) {
         ("split", string_split),
         ("replace", string_replace),
         ("match", string_match),
+        ("matchAll", string_match_all),
         ("search", string_search),
         ("charAt", string_char_at),
         ("charCodeAt", string_char_code_at),
@@ -294,6 +295,9 @@ pub fn install_builtins(realm: &mut Realm, heap: &mut GcHeap) {
         "Uint32Array",
         "Float32Array",
         "Float64Array",
+        "BigInt64Array",
+        "BigUint64Array",
+        "DataView",
     ] {
         realm.set_global(ta_name, u8_ctor.as_value());
     }
@@ -545,13 +549,41 @@ pub fn install_builtins(realm: &mut Realm, heap: &mut GcHeap) {
     let sym_iter = realm.alloc_symbol(Some("Symbol.iterator"));
     let sym_tag = realm.alloc_symbol(Some("Symbol.toStringTag"));
     let sym_prim = realm.alloc_symbol(Some("Symbol.toPrimitive"));
+    let sym_has_inst = realm.alloc_symbol(Some("Symbol.hasInstance"));
+    let sym_species = realm.alloc_symbol(Some("Symbol.species"));
+    let sym_match = realm.alloc_symbol(Some("Symbol.match"));
+    let sym_match_all = realm.alloc_symbol(Some("Symbol.matchAll"));
+    let sym_replace = realm.alloc_symbol(Some("Symbol.replace"));
+    let sym_search = realm.alloc_symbol(Some("Symbol.search"));
+    let sym_split = realm.alloc_symbol(Some("Symbol.split"));
+    let sym_concat_sp = realm.alloc_symbol(Some("Symbol.isConcatSpreadable"));
+    let sym_unscopables = realm.alloc_symbol(Some("Symbol.unscopables"));
     realm.sym_to_primitive = sym_prim;
     realm.set_prop_on(sym_ctor, "for", sym_for);
     realm.set_prop_on(sym_ctor, "keyFor", sym_key_for);
     realm.set_prop_on(sym_ctor, "iterator", sym_iter);
     realm.set_prop_on(sym_ctor, "toStringTag", sym_tag);
     realm.set_prop_on(sym_ctor, "toPrimitive", sym_prim);
+    realm.set_prop_on(sym_ctor, "hasInstance", sym_has_inst);
+    realm.set_prop_on(sym_ctor, "species", sym_species);
+    realm.set_prop_on(sym_ctor, "match", sym_match);
+    realm.set_prop_on(sym_ctor, "matchAll", sym_match_all);
+    realm.set_prop_on(sym_ctor, "replace", sym_replace);
+    realm.set_prop_on(sym_ctor, "search", sym_search);
+    realm.set_prop_on(sym_ctor, "split", sym_split);
+    realm.set_prop_on(sym_ctor, "isConcatSpreadable", sym_concat_sp);
+    realm.set_prop_on(sym_ctor, "unscopables", sym_unscopables);
     realm.set_global("Symbol", sym_ctor.as_value());
+    if let Some(sid) = sym_has_inst.as_symbol() {
+        let hi_fn = realm.register_native_fn(heap, fn_proto_has_instance, "[Symbol.hasInstance]", 1).as_value();
+        let mut fp = realm.function_proto;
+        fp.symbol_props.insert(sid, hi_fn);
+    }
+    if let Some(sid) = sym_match_all.as_symbol() {
+        let ma_fn = realm.register_native_fn(heap, regexp_match_all, "[Symbol.matchAll]", 1).as_value();
+        let mut rp = realm.regexp_proto;
+        rp.symbol_props.insert(sid, ma_fn);
+    }
     if let Some(sid) = sym_tag.as_symbol() {
         let json_tag = JsString::from_str_alloc(heap, "JSON").as_value();
         json.symbol_props.insert(sid, json_tag);
@@ -1067,7 +1099,124 @@ fn string_search(vm: &mut Vm, this: Value, args: &[Value]) -> Result<Value, Valu
 
 // --- Object / Number / Boolean / Error ---
 
-fn object_ctor_fn(vm: &mut Vm, _this: Value, _args: &[Value]) -> Result<Value, Value> {
+fn fn_proto_has_instance(vm: &mut Vm, this: Value, args: &[Value]) -> Result<Value, Value> {
+    let inst = args.first().copied().unwrap_or(Value::UNDEFINED);
+    let (Some(o), Some(c)) = (inst.as_object(), this.as_object()) else {
+        return Ok(Value::FALSE);
+    };
+    let proto_atom = vm.realm.atoms.intern("prototype");
+    let Some(target_proto) = vm.realm.get_prop_on(c, proto_atom).and_then(|v| v.as_object()) else {
+        return Ok(Value::FALSE);
+    };
+    let mut cur = o.prototype;
+    while let Some(p) = cur {
+        if p == target_proto {
+            return Ok(Value::TRUE);
+        }
+        cur = p.prototype;
+    }
+    Ok(Value::FALSE)
+}
+
+fn regexp_match_all(vm: &mut Vm, this: Value, args: &[Value]) -> Result<Value, Value> {
+    let mut out = Vec::new();
+    let s = vm.format_value(args.first().copied().unwrap_or(Value::UNDEFINED));
+    if let Some(obj) = this.as_object()
+        && let ObjectKind::RegExp(id) = obj.kind
+        && let Some(mut re) = vm.realm.regexps.get(id as usize).cloned()
+    {
+        if let Some((_, _, caps)) = re.exec(&s) {
+            let mut arr = vm.heap.alloc(
+                GcKind::Object,
+                JsObject::new(vm.realm.shapes.root(), Some(vm.realm.array_proto), ObjectKind::Array),
+            );
+            for c in caps {
+                arr.elements.push(match c {
+                    Some(cs) => JsString::from_str_alloc(&mut vm.heap, &cs).as_value(),
+                    None => Value::UNDEFINED,
+                });
+            }
+            out.push(arr.as_value());
+        }
+    }
+    let idx = alloc::rc::Rc::new(core::cell::Cell::new(0usize));
+    let iter = vm.heap.alloc(
+        GcKind::Object,
+        JsObject::new(vm.realm.shapes.root(), Some(vm.realm.object_proto), ObjectKind::Ordinary),
+    );
+    let next_fn = vm.realm.register_host(&mut vm.heap, move |vm, _this, _args| {
+        let i = idx.get();
+        let res = vm.heap.alloc(
+            GcKind::Object,
+            JsObject::new(vm.realm.shapes.root(), Some(vm.realm.object_proto), ObjectKind::Ordinary),
+        );
+        if i < out.len() {
+            idx.set(i + 1);
+            vm.realm.set_prop_on(res, "value", out[i]);
+            vm.realm.set_prop_on(res, "done", Value::FALSE);
+        } else {
+            vm.realm.set_prop_on(res, "value", Value::UNDEFINED);
+            vm.realm.set_prop_on(res, "done", Value::TRUE);
+        }
+        Ok(res.as_value())
+    });
+    vm.realm.set_prop_on(iter, "next", next_fn.as_value());
+    Ok(iter.as_value())
+}
+
+fn string_match_all(vm: &mut Vm, this: Value, args: &[Value]) -> Result<Value, Value> {
+    if this.is_nullish() {
+        return Err(vm.make_type_error("String.prototype.matchAll called on null or undefined"));
+    }
+    let regexp = args.first().copied().unwrap_or(Value::UNDEFINED);
+    let sym_ctor_atom = vm.realm.atoms.intern("Symbol");
+    let ma_atom = vm.realm.atoms.intern("matchAll");
+    let sym_ma = vm
+        .realm
+        .get_prop_on(vm.realm.global, sym_ctor_atom)
+        .and_then(|v| v.as_object())
+        .and_then(|so| vm.realm.get_prop_on(so, ma_atom))
+        .and_then(|v| v.as_symbol());
+    if !regexp.is_nullish()
+        && let Some(sid) = sym_ma
+        && let Some(ro) = regexp.as_object()
+    {
+        let mut cur = Some(ro);
+        while let Some(o) = cur {
+            if let Some(&matcher) = o.symbol_props.get(&sid) {
+                return vm.call_value(matcher, regexp, &[this]);
+            }
+            cur = o.prototype;
+        }
+    }
+    let pat = if regexp.is_undefined() {
+        String::new()
+    } else {
+        vm.format_value(regexp)
+    };
+    let re = CompiledRegExp::compile(&pat, "g").map_err(|e| vm.make_syntax_error(&e))?;
+    let id = vm.realm.regexps.len() as u32;
+    vm.realm.regexps.push(re);
+    let re_obj = vm.heap.alloc(
+        GcKind::Object,
+        JsObject::new(vm.realm.shapes.root(), Some(vm.realm.regexp_proto), ObjectKind::RegExp(id)),
+    );
+    if let Some(sid) = sym_ma
+        && let Some(&matcher) = vm.realm.regexp_proto.symbol_props.get(&sid)
+    {
+        return vm.call_value(matcher, re_obj.as_value(), &[this]);
+    }
+    regexp_match_all(vm, re_obj.as_value(), &[this])
+}
+
+fn object_ctor_fn(vm: &mut Vm, _this: Value, args: &[Value]) -> Result<Value, Value> {
+    let val = args.first().copied().unwrap_or(Value::UNDEFINED);
+    if val.is_object() {
+        return Ok(val);
+    }
+    if !val.is_nullish() {
+        return Ok(wrap_primitive(vm, Value::UNDEFINED, val));
+    }
     let obj = vm.heap.alloc(
         GcKind::Object,
         JsObject::new(vm.realm.shapes.root(), Some(vm.realm.object_proto), ObjectKind::Ordinary),
@@ -1182,23 +1331,64 @@ fn number_ctor_fn(vm: &mut Vm, this: Value, args: &[Value]) -> Result<Value, Val
 }
 
 fn object_proto_to_string(vm: &mut Vm, this: Value, _args: &[Value]) -> Result<Value, Value> {
-    let tag = if this.is_undefined() {
-        "[object Undefined]"
-    } else if this.is_null() {
-        "[object Null]"
-    } else if let Some(obj) = this.as_object() {
-        match obj.kind {
+    if this.is_undefined() {
+        return Ok(JsString::from_str_alloc(&mut vm.heap, "[object Undefined]").as_value());
+    }
+    if this.is_null() {
+        return Ok(JsString::from_str_alloc(&mut vm.heap, "[object Null]").as_value());
+    }
+    if this.as_bool().is_some() {
+        return Ok(JsString::from_str_alloc(&mut vm.heap, "[object Boolean]").as_value());
+    }
+    if this.as_i32().is_some() || this.as_f64().is_some() {
+        return Ok(JsString::from_str_alloc(&mut vm.heap, "[object Number]").as_value());
+    }
+    if this.is_string() {
+        return Ok(JsString::from_str_alloc(&mut vm.heap, "[object String]").as_value());
+    }
+    if this.as_symbol().is_some() {
+        return Ok(JsString::from_str_alloc(&mut vm.heap, "[object Symbol]").as_value());
+    }
+    if this.as_bigint().is_some() {
+        return Ok(JsString::from_str_alloc(&mut vm.heap, "[object BigInt]").as_value());
+    }
+    if let Some(obj) = this.as_object() {
+        let sym_ctor_atom = vm.realm.atoms.intern("Symbol");
+        let tag_atom = vm.realm.atoms.intern("toStringTag");
+        if let Some(sid) = vm
+            .realm
+            .get_prop_on(vm.realm.global, sym_ctor_atom)
+            .and_then(|v| v.as_object())
+            .and_then(|so| vm.realm.get_prop_on(so, tag_atom))
+            .and_then(|v| v.as_symbol())
+        {
+            let mut cur = Some(obj);
+            while let Some(o) = cur {
+                if let Some(&tv) = o.symbol_props.get(&sid)
+                    && let Some(ts) = tv.as_string()
+                {
+                    let s = format!("[object {}]", ts.to_rust_string());
+                    return Ok(JsString::from_str_alloc(&mut vm.heap, &s).as_value());
+                }
+                cur = o.prototype;
+            }
+        }
+        let tag = match obj.kind {
             ObjectKind::Array => "[object Array]",
             ObjectKind::Function(_) | ObjectKind::Native(_) | ObjectKind::BoundFunction { .. } => "[object Function]",
             ObjectKind::Error => "[object Error]",
             ObjectKind::RegExp(_) => "[object RegExp]",
             ObjectKind::Date(_) => "[object Date]",
+            ObjectKind::Map(_) => "[object Map]",
+            ObjectKind::Set(_) => "[object Set]",
+            ObjectKind::Promise(_) => "[object Promise]",
+            ObjectKind::ArrayBuffer(_) => "[object ArrayBuffer]",
+            ObjectKind::TypedArray { .. } => "[object Uint8Array]",
             _ => "[object Object]",
-        }
-    } else {
-        "[object Object]"
-    };
-    Ok(JsString::from_str_alloc(&mut vm.heap, tag).as_value())
+        };
+        return Ok(JsString::from_str_alloc(&mut vm.heap, tag).as_value());
+    }
+    Ok(JsString::from_str_alloc(&mut vm.heap, "[object Object]").as_value())
 }
 
 fn object_proto_value_of(_vm: &mut Vm, this: Value, _args: &[Value]) -> Result<Value, Value> {
@@ -2519,16 +2709,31 @@ fn symbol_key_for_fn(vm: &mut Vm, _this: Value, args: &[Value]) -> Result<Value,
 }
 
 fn bigint_ctor_fn(vm: &mut Vm, _this: Value, args: &[Value]) -> Result<Value, Value> {
-    let v = args.first().copied().unwrap_or(Value::from_i32(0));
+    let mut v = args.first().copied().unwrap_or(Value::UNDEFINED);
+    if v.is_object() {
+        v = vm.to_primitive(v, false)?;
+    }
     let n = if let Some(bi) = v.as_bigint() {
         bi.0
     } else if let Some(i) = v.as_i32() {
         i128::from(i)
     } else if let Some(f) = v.as_f64() {
+        if f.is_nan() || f.is_infinite() || f.fract() != 0.0 {
+            return Err(vm.make_range_error("The number cannot be converted to a BigInt because it is not an integer"));
+        }
         f as i128
+    } else if let Some(b) = v.as_bool() {
+        i128::from(b)
+    } else if v.is_nullish() || v.is_symbol() {
+        return Err(vm.make_type_error("Cannot convert null, undefined, or Symbol to a BigInt"));
     } else {
         let s = vm.format_value(v);
-        s.trim().parse::<i128>().map_err(|_| vm.make_error("SyntaxError: Cannot convert to BigInt"))?
+        let trimmed = s.trim();
+        if trimmed.is_empty() {
+            0
+        } else {
+            trimmed.parse::<i128>().map_err(|_| vm.make_syntax_error("Cannot convert to BigInt"))?
+        }
     };
     Ok(vm.heap.alloc(GcKind::BigInt, JsBigInt(n)).as_value())
 }

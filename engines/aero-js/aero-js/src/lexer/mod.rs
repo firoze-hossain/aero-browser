@@ -429,28 +429,52 @@ pub fn tokenize(src: &str) -> Result<Vec<Token>, String> {
             continue;
         }
 
-        // Numbers & BigInt (with `_` numeric separators)
-        if c.is_ascii_digit() {
+        // Numbers & BigInt (with `_` numeric separators, 0x, 0b, 0o, trailing dot `1.`)
+        if c.is_ascii_digit() || (c == b'.' && i + 1 < b.len() && b[i + 1].is_ascii_digit()) {
             let start = i;
-            if c == b'0' && i + 1 < b.len() && (b[i + 1] == b'x' || b[i + 1] == b'X') {
+            if c == b'0' && i + 1 < b.len() && matches!(b[i + 1], b'x' | b'X' | b'b' | b'B' | b'o' | b'O') {
+                let prefix = b[i + 1];
+                let (radix, prefix_str) = match prefix {
+                    b'x' | b'X' => (16u32, "0x"),
+                    b'b' | b'B' => (2u32, "0b"),
+                    _ => (8u32, "0o"),
+                };
                 i += 2;
                 let mut clean = String::new();
-                while i < b.len() && (b[i].is_ascii_hexdigit() || b[i] == b'_') {
-                    if b[i] != b'_' {
+                let mut prev_sep = true;
+                while i < b.len() && (b[i].is_ascii_digit() || (radix == 16 && b[i].is_ascii_hexdigit()) || b[i] == b'_') {
+                    if b[i] == b'_' {
+                        if prev_sep {
+                            return Err(format!("SyntaxError ({}:{}): invalid numeric separator", span.line, span.col));
+                        }
+                        prev_sep = true;
+                    } else {
+                        let ok = match radix {
+                            2 => matches!(b[i], b'0' | b'1'),
+                            8 => matches!(b[i], b'0'..=b'7'),
+                            _ => true,
+                        };
+                        if !ok {
+                            return Err(format!("SyntaxError ({}:{}): invalid digit in literal", span.line, span.col));
+                        }
                         clean.push(b[i] as char);
+                        prev_sep = false;
                     }
                     i += 1;
+                }
+                if prev_sep || clean.is_empty() {
+                    return Err(format!("SyntaxError ({}:{}): invalid numeric literal", span.line, span.col));
                 }
                 if i < b.len() && b[i] == b'n' {
                     i += 1;
                     out.push(Token {
-                        kind: TokKind::BigInt(format!("0x{clean}")),
+                        kind: TokKind::BigInt(format!("{prefix_str}{clean}")),
                         span,
                     });
                     continue;
                 }
-                let val = i64::from_str_radix(&clean, 16)
-                    .map_err(|_| format!("SyntaxError ({}:{}): invalid hex literal", span.line, span.col))?;
+                let val = u64::from_str_radix(&clean, radix)
+                    .map_err(|_| format!("SyntaxError ({}:{}): invalid radix literal", span.line, span.col))?;
                 out.push(Token {
                     kind: TokKind::Num(val as f64),
                     span,
@@ -458,41 +482,89 @@ pub fn tokenize(src: &str) -> Result<Vec<Token>, String> {
                 continue;
             }
             let mut clean = String::new();
+            let mut has_dot_or_exp = false;
+            let mut prev_sep = false;
             while i < b.len() && (b[i].is_ascii_digit() || b[i] == b'_') {
-                if b[i] != b'_' {
+                if b[i] == b'_' {
+                    if prev_sep || clean.is_empty() {
+                        return Err(format!("SyntaxError ({}:{}): invalid numeric separator", span.line, span.col));
+                    }
+                    prev_sep = true;
+                } else {
                     clean.push(b[i] as char);
+                    prev_sep = false;
                 }
                 i += 1;
             }
-            if i < b.len() && b[i] == b'n' {
-                i += 1;
-                out.push(Token {
-                    kind: TokKind::BigInt(clean),
-                    span,
-                });
-                continue;
+            if prev_sep {
+                return Err(format!("SyntaxError ({}:{}): trailing numeric separator", span.line, span.col));
             }
-            if i < b.len() && b[i] == b'.' && i + 1 < b.len() && b[i + 1].is_ascii_digit() {
+            if i < b.len() && b[i] == b'.' {
+                has_dot_or_exp = true;
+                if clean.is_empty() {
+                    clean.push('0');
+                }
                 clean.push('.');
                 i += 1;
+                let mut frac_prev_sep = true;
+                let mut frac_digits = 0usize;
                 while i < b.len() && (b[i].is_ascii_digit() || b[i] == b'_') {
-                    if b[i] != b'_' {
+                    if b[i] == b'_' {
+                        if frac_prev_sep {
+                            return Err(format!("SyntaxError ({}:{}): invalid numeric separator", span.line, span.col));
+                        }
+                        frac_prev_sep = true;
+                    } else {
                         clean.push(b[i] as char);
+                        frac_prev_sep = false;
+                        frac_digits += 1;
                     }
                     i += 1;
                 }
+                if frac_digits > 0 && frac_prev_sep {
+                    return Err(format!("SyntaxError ({}:{}): trailing numeric separator", span.line, span.col));
+                }
+                if frac_digits == 0 {
+                    clean.push('0');
+                }
             }
             if i < b.len() && (b[i] == b'e' || b[i] == b'E') {
+                has_dot_or_exp = true;
                 clean.push('e');
                 i += 1;
                 if i < b.len() && (b[i] == b'+' || b[i] == b'-') {
                     clean.push(b[i] as char);
                     i += 1;
                 }
-                while i < b.len() && b[i].is_ascii_digit() {
-                    clean.push(b[i] as char);
+                let mut exp_prev_sep = true;
+                let mut exp_digits = 0usize;
+                while i < b.len() && (b[i].is_ascii_digit() || b[i] == b'_') {
+                    if b[i] == b'_' {
+                        if exp_prev_sep {
+                            return Err(format!("SyntaxError ({}:{}): invalid numeric separator", span.line, span.col));
+                        }
+                        exp_prev_sep = true;
+                    } else {
+                        clean.push(b[i] as char);
+                        exp_prev_sep = false;
+                        exp_digits += 1;
+                    }
                     i += 1;
                 }
+                if exp_digits == 0 || exp_prev_sep {
+                    return Err(format!("SyntaxError ({}:{}): invalid exponent", span.line, span.col));
+                }
+            }
+            if i < b.len() && b[i] == b'n' {
+                if has_dot_or_exp || (clean.len() > 1 && clean.starts_with('0')) {
+                    return Err(format!("SyntaxError ({}:{}): invalid BigInt literal", span.line, span.col));
+                }
+                i += 1;
+                out.push(Token {
+                    kind: TokKind::BigInt(clean),
+                    span,
+                });
+                continue;
             }
             let _ = start;
             let n: f64 = clean

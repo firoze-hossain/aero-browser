@@ -27,7 +27,10 @@ pub enum Op {
     SetUpval { src: Reg, uv: u16 },
 
     Add { dst: Reg, a: Reg, b: Reg },
+    AddImm { dst: Reg, a: Reg, imm: i32 },
     Sub { dst: Reg, a: Reg, b: Reg },
+    SubImm { dst: Reg, a: Reg, imm: i32 },
+    LtImm { dst: Reg, a: Reg, imm: i32 },
     Mul { dst: Reg, a: Reg, b: Reg },
     Div { dst: Reg, a: Reg, b: Reg },
     Mod { dst: Reg, a: Reg, b: Reg },

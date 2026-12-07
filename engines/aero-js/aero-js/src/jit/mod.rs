@@ -59,8 +59,11 @@ pub fn try_compile_i32(code: &CodeBlock) -> Option<CompiledJit> {
             Op::LoadI32 { .. }
             | Op::Move { .. }
             | Op::Add { .. }
+            | Op::AddImm { .. }
             | Op::Sub { .. }
+            | Op::SubImm { .. }
             | Op::Lt { .. }
+            | Op::LtImm { .. }
             | Op::Le { .. }
             | Op::Gt { .. }
             | Op::Ge { .. }
@@ -128,6 +131,25 @@ pub fn try_compile_i32(code: &CodeBlock) -> Option<CompiledJit> {
             Op::Add { dst, a, b } => {
                 buf.extend_from_slice(&[0x8B, 0x45, reg_disp(a) as u8]);
                 buf.extend_from_slice(&[0x03, 0x45, reg_disp(b) as u8]);
+                buf.extend_from_slice(&[0x89, 0x45, reg_disp(dst) as u8]);
+            }
+            Op::AddImm { dst, a, imm } => {
+                // mov eax, [rbp + a]; add eax, imm32; mov [rbp + dst], eax
+                buf.extend_from_slice(&[0x8B, 0x45, reg_disp(a) as u8, 0x05]);
+                buf.extend_from_slice(&imm.to_le_bytes());
+                buf.extend_from_slice(&[0x89, 0x45, reg_disp(dst) as u8]);
+            }
+            Op::SubImm { dst, a, imm } => {
+                // mov eax, [rbp + a]; sub eax, imm32; mov [rbp + dst], eax
+                buf.extend_from_slice(&[0x8B, 0x45, reg_disp(a) as u8, 0x2D]);
+                buf.extend_from_slice(&imm.to_le_bytes());
+                buf.extend_from_slice(&[0x89, 0x45, reg_disp(dst) as u8]);
+            }
+            Op::LtImm { dst, a, imm } => {
+                // mov eax, [rbp + a]; cmp eax, imm32; setl al; movzx eax, al; mov [rbp + dst], eax
+                buf.extend_from_slice(&[0x8B, 0x45, reg_disp(a) as u8, 0x3D]);
+                buf.extend_from_slice(&imm.to_le_bytes());
+                buf.extend_from_slice(&[0x0F, 0x9C, 0xC0, 0x0F, 0xB6, 0xC0]);
                 buf.extend_from_slice(&[0x89, 0x45, reg_disp(dst) as u8]);
             }
             Op::Sub { dst, a, b } => {

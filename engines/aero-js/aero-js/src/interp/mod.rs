@@ -142,6 +142,7 @@ impl Vm {
                 let v = self.call_native(id, new_obj.as_value(), args)?;
                 Ok(if v.is_object() { v } else { new_obj.as_value() })
             }
+            ObjectKind::BoundFunction { target, .. } => self.construct_value(target, args),
             _ => Err(self.make_type_error("value is not a constructor")),
         }
     }
@@ -365,7 +366,7 @@ impl Vm {
     fn run_until_depth(&mut self, target_depth: usize) -> Result<Value, Value> {
         loop {
             self.steps = self.steps.wrapping_add(1);
-            if (self.steps & 0x3FF) == 0 {
+            if (self.steps & 0xFFF) == 0 {
                 if self.limits.interrupt.load(Ordering::Relaxed) {
                     return Err(self.make_error("Execution interrupted"));
                 }
@@ -564,6 +565,46 @@ impl Vm {
                         let fb = self.to_number(vb);
                         self.regs[base + dst as usize] = Value::from_f64(fa + fb);
                     }
+                    Ok(())
+                }
+                Op::AddImm { dst, a, imm } => {
+                    let va = self.regs[base + a as usize];
+                    if let Some(ia) = va.as_i32()
+                        && let Some(sum) = ia.checked_add(imm)
+                    {
+                        self.regs[base + dst as usize] = Value::from_i32(sum);
+                        continue;
+                    }
+                    if va.is_string() {
+                        let sa = self.to_js_string(va);
+                        let sb = JsString::from_str_alloc(&mut self.heap, &format!("{imm}"));
+                        self.regs[base + dst as usize] = JsString::concat_rope(&mut self.heap, sa, sb).as_value();
+                    } else {
+                        let fa = self.to_number(va);
+                        self.regs[base + dst as usize] = Value::from_f64(fa + imm as f64);
+                    }
+                    Ok(())
+                }
+                Op::SubImm { dst, a, imm } => {
+                    let va = self.regs[base + a as usize];
+                    if let Some(ia) = va.as_i32()
+                        && let Some(d) = ia.checked_sub(imm)
+                    {
+                        self.regs[base + dst as usize] = Value::from_i32(d);
+                        continue;
+                    }
+                    let fa = self.to_number(va);
+                    self.regs[base + dst as usize] = Value::from_f64(fa - imm as f64);
+                    Ok(())
+                }
+                Op::LtImm { dst, a, imm } => {
+                    let va = self.regs[base + a as usize];
+                    if let Some(ia) = va.as_i32() {
+                        self.regs[base + dst as usize] = Value::from_bool(ia < imm);
+                        continue;
+                    }
+                    let fa = self.to_number(va);
+                    self.regs[base + dst as usize] = Value::from_bool(fa < imm as f64);
                     Ok(())
                 }
                 Op::Sub { dst, a, b } => {
@@ -1058,37 +1099,40 @@ impl Vm {
                     match callee_val.as_object() {
                         Some(obj) => match obj.kind {
                             ObjectKind::Function(cl) if !cl.code.is_async && !cl.code.is_generator => {
-                                let mut cl_code = cl.code;
-                                if argc_usize == 1
-                                    && let Some(arg0) = self.regs[src_start].as_i32()
+                                #[cfg(feature = "experimental-jit")]
                                 {
-                                    if let Some(jit) = cl_code.jit_code {
-                                        match crate::jit::invoke_jit_i32(jit, arg0) {
-                                            Ok(v) => {
-                                                self.regs[base + dst as usize] = Value::from_i32(v);
-                                                continue;
-                                            }
-                                            Err(()) => {
-                                                return Err(self.make_range_error(
-                                                    "Maximum call stack size exceeded",
-                                                ));
-                                            }
-                                        }
-                                    }
-                                    cl_code.hot_count = cl_code.hot_count.saturating_add(1);
-                                    if cl_code.hot_count >= 16 {
-                                        cl_code.jit_code = crate::jit::try_compile_i32(&cl_code);
+                                    let mut cl_code = cl.code;
+                                    if argc_usize == 1
+                                        && let Some(arg0) = self.regs[src_start].as_i32()
+                                    {
                                         if let Some(jit) = cl_code.jit_code {
                                             match crate::jit::invoke_jit_i32(jit, arg0) {
                                                 Ok(v) => {
-                                                    self.regs[base + dst as usize] =
-                                                        Value::from_i32(v);
+                                                    self.regs[base + dst as usize] = Value::from_i32(v);
                                                     continue;
                                                 }
                                                 Err(()) => {
                                                     return Err(self.make_range_error(
                                                         "Maximum call stack size exceeded",
                                                     ));
+                                                }
+                                            }
+                                        }
+                                        cl_code.hot_count = cl_code.hot_count.saturating_add(1);
+                                        if cl_code.hot_count >= 16 {
+                                            cl_code.jit_code = crate::jit::try_compile_i32(&cl_code);
+                                            if let Some(jit) = cl_code.jit_code {
+                                                match crate::jit::invoke_jit_i32(jit, arg0) {
+                                                    Ok(v) => {
+                                                        self.regs[base + dst as usize] =
+                                                            Value::from_i32(v);
+                                                        continue;
+                                                    }
+                                                    Err(()) => {
+                                                        return Err(self.make_range_error(
+                                                            "Maximum call stack size exceeded",
+                                                        ));
+                                                    }
                                                 }
                                             }
                                         }
@@ -1191,6 +1235,11 @@ impl Vm {
                                     }
                                     Err(e) => Err(e),
                                 }
+                            }
+                            ObjectKind::BoundFunction { target, .. } => {
+                                let v = self.construct_value(target, &args)?;
+                                self.regs[base + dst as usize] = v;
+                                Ok(())
                             }
                             _ => Err(self.make_type_error("value is not a constructor")),
                         },

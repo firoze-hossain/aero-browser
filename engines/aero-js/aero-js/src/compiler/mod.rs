@@ -1194,6 +1194,31 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                 self.ops[jend] = Op::Jump { target: end };
             }
             Expr::Binary(op, l, r) => {
+                if let Expr::Num(n) = r.as_ref()
+                    && n.fract() == 0.0
+                    && *n >= i32::MIN as f64
+                    && *n <= i32::MAX as f64
+                {
+                    let imm = *n as i32;
+                    match op {
+                        BinOp::Add => {
+                            let lr = self.compile_expr(l)?;
+                            self.ops.push(Op::AddImm { dst, a: lr, imm });
+                            return Ok(dst);
+                        }
+                        BinOp::Sub => {
+                            let lr = self.compile_expr(l)?;
+                            self.ops.push(Op::SubImm { dst, a: lr, imm });
+                            return Ok(dst);
+                        }
+                        BinOp::Lt => {
+                            let lr = self.compile_expr(l)?;
+                            self.ops.push(Op::LtImm { dst, a: lr, imm });
+                            return Ok(dst);
+                        }
+                        _ => {}
+                    }
+                }
                 let lr = self.compile_expr(l)?;
                 let rr = self.compile_expr(r)?;
                 self.emit_binop(*op, dst, lr, rr);
