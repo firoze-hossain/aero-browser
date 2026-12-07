@@ -14,7 +14,8 @@ pub mod webgl;
 use std::cell::RefCell;
 use std::rc::Rc;
 
-use aero_engine::js::JsEngineBackend;
+use aero_engine::js::{JsEngineBackend, SharedCookieJar, SharedHttpFn};
+use aero_engine::HtmlParser;
 use aero_js_api::{Runtime, Value};
 
 use crate::dom::{install_webidl_runtime, DomArena};
@@ -27,12 +28,70 @@ pub struct AeroJsBridge {
 
 impl AeroJsBridge {
     pub fn new() -> Self {
+        Self::create(None)
+    }
+
+    /// Create an `AeroJsBridge` wired to `aero-engine`'s `HtmlParser`, `SharedHttpFn`,
+    /// and `SharedCookieJar` (for `fetch`, `XMLHttpRequest`, and `document.cookie`).
+    pub fn with_page(
+        page_url: &str,
+        html: &str,
+        http_fn: SharedHttpFn,
+        cookie_jar: Option<SharedCookieJar>,
+    ) -> Self {
+        let http_cb: web_apis::SharedHttpCallback = Rc::new(move |method, url| {
+            match http_fn(method, url, None, &[]) {
+                Some(resp) => Ok((resp.status, String::new(), resp.body)),
+                None => Err(format!("NetworkError: failed to fetch {url}")),
+            }
+        });
+        let mut bridge = Self::create(Some(http_cb));
+        let parsed = HtmlParser::parse(html);
+        bridge.arena.borrow_mut().cookies = format!("url={page_url}; nodes={}", parsed.nodes.len());
+
+        if let Some(jar) = cookie_jar {
+            let jar_get = jar.clone();
+            let url_get = aero_engine::net::Url::parse(page_url);
+            bridge.runtime.register_host_str_fn("__aeroCookieGet", move |_args| {
+                let g = jar_get.lock().map_err(|_| "CookieJar poisoned".to_string())?;
+                Ok(url_get
+                    .as_ref()
+                    .and_then(|u| g.header_for_url(u))
+                    .unwrap_or_default())
+            });
+            let jar_set = jar;
+            let host_set = aero_engine::net::Url::parse(page_url)
+                .map(|u| u.host)
+                .unwrap_or_else(|| page_url.to_string());
+            bridge.runtime.register_host_fn("__aeroCookieSet", move |args| {
+                let raw = args
+                    .first()
+                    .and_then(|v| v.as_string())
+                    .map(|s| s.to_rust_string())
+                    .unwrap_or_default();
+                if let Ok(mut g) = jar_set.lock() {
+                    g.set_from_header(&raw, &host_set, false, false);
+                }
+                Ok(Value::UNDEFINED)
+            });
+            let _ = bridge.runtime.eval(
+                "Object.defineProperty(document, 'cookie', {
+                    get() { return __aeroCookieGet(); },
+                    set(v) { __aeroCookieSet('' + v); }
+                });",
+            );
+        }
+        let _ = bridge.runtime.eval(&format!("location = new URL({page_url:?});"));
+        bridge
+    }
+
+    fn create(http_cb: Option<web_apis::SharedHttpCallback>) -> Self {
         let mut runtime = Runtime::new();
         let arena = Rc::new(RefCell::new(DomArena::new()));
         install_webidl_runtime(&mut runtime, arena.clone());
         crypto::install_web_crypto(&mut runtime);
         wasm::install_wasm(&mut runtime);
-        web_apis::install_web_apis(&mut runtime, None);
+        web_apis::install_web_apis(&mut runtime, http_cb);
         extra_web_apis::install_extra_web_apis(&mut runtime);
         let gl_state = webgl::install_webgl_and_canvas(&mut runtime);
         Self {
@@ -242,5 +301,36 @@ mod tests {
             )
             .unwrap();
         assert_eq!(res, "AeroJS:200:ping:48000:true");
+    }
+
+    #[test]
+    fn bridge_with_page_shared_http_and_cookie_jar() {
+        use std::sync::{Arc, Mutex};
+        let jar = Arc::new(Mutex::new(aero_engine::net::CookieJar::new()));
+        let http: SharedHttpFn = Arc::new(|_method, url, _body, _hdrs| {
+            Some(aero_engine::js::HttpFetchResponse::text(
+                url,
+                200,
+                Vec::new(),
+                "{\"ok\":true}",
+            ))
+        });
+        let mut bridge = AeroJsBridge::with_page(
+            "https://example.test/home",
+            "<html><body><h1>Hi</h1></body></html>",
+            http,
+            Some(jar),
+        );
+        bridge
+            .eval_script(
+                "document.cookie = 'theme=dark';
+                 let f = '';
+                 fetch('https://example.test/api').then(r => r.json()).then(j => { f = '' + j.ok; });",
+            )
+            .unwrap();
+        let res = bridge
+            .eval_script("document.cookie + ':' + f + ':' + location.hostname")
+            .unwrap();
+        assert_eq!(res, "theme=dark:true:example.test");
     }
 }

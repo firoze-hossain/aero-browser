@@ -42,6 +42,14 @@ pub struct PromiseRecord {
     pub reactions: Vec<PromiseReaction>,
 }
 
+pub struct GeneratorState {
+    pub closure: GcPtr<crate::object::Closure>,
+    pub regs: Vec<Value>,
+    pub pc: usize,
+    pub resume_dst: Option<u16>,
+    pub done: bool,
+}
+
 pub struct Realm {
     pub global: GcPtr<JsObject>,
     pub object_proto: GcPtr<JsObject>,
@@ -58,9 +66,13 @@ pub struct Realm {
     pub date_proto: GcPtr<JsObject>,
     pub arraybuffer_proto: GcPtr<JsObject>,
     pub uint8array_proto: GcPtr<JsObject>,
+    pub generator_proto: GcPtr<JsObject>,
+    pub weakref_proto: GcPtr<JsObject>,
     pub shapes: ShapeTable,
     pub atoms: AtomTable,
     pub natives: Vec<NativeCallable>,
+    pub host_data: Vec<Box<dyn core::any::Any>>,
+    pub generators: Vec<GeneratorState>,
     pub buffers: Vec<Vec<u8>>,
     pub promises: Vec<PromiseRecord>,
     pub maps: Vec<Vec<(Value, Value)>>,
@@ -182,6 +194,14 @@ impl Realm {
             GcKind::Object,
             JsObject::new(root_shape, Some(object_proto), ObjectKind::Ordinary),
         );
+        let generator_proto = heap.alloc(
+            GcKind::Object,
+            JsObject::new(root_shape, Some(object_proto), ObjectKind::Ordinary),
+        );
+        let weakref_proto = heap.alloc(
+            GcKind::Object,
+            JsObject::new(root_shape, Some(object_proto), ObjectKind::Ordinary),
+        );
         let global = heap.alloc(
             GcKind::Object,
             JsObject::new(root_shape, Some(object_proto), ObjectKind::Ordinary),
@@ -203,9 +223,13 @@ impl Realm {
             date_proto,
             arraybuffer_proto,
             uint8array_proto,
+            generator_proto,
+            weakref_proto,
             shapes,
             atoms,
             natives: Vec::new(),
+            host_data: Vec::new(),
+            generators: Vec::new(),
             buffers: Vec::new(),
             promises: Vec::new(),
             maps: Vec::new(),

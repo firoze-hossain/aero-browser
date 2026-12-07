@@ -202,6 +202,40 @@ impl Runtime {
         p_val
     }
 
+    pub fn new_host_object<T: 'static>(&mut self, data: T) -> Value {
+        let id = self.vm.realm.host_data.len() as u32;
+        self.vm.realm.host_data.push(alloc::boxed::Box::new(data));
+        self.vm
+            .heap
+            .alloc(
+                GcKind::Object,
+                JsObject::new(
+                    self.vm.realm.shapes.root(),
+                    Some(self.vm.realm.object_proto),
+                    ObjectKind::HostData(id),
+                ),
+            )
+            .as_value()
+    }
+
+    pub fn downcast_host<T: 'static>(&self, val: Value) -> Option<&T> {
+        let obj = val.as_object()?;
+        if let ObjectKind::HostData(id) = obj.kind {
+            self.vm.realm.host_data.get(id as usize)?.downcast_ref::<T>()
+        } else {
+            None
+        }
+    }
+
+    pub fn downcast_host_mut<T: 'static>(&mut self, val: Value) -> Option<&mut T> {
+        let obj = val.as_object()?;
+        if let ObjectKind::HostData(id) = obj.kind {
+            self.vm.realm.host_data.get_mut(id as usize)?.downcast_mut::<T>()
+        } else {
+            None
+        }
+    }
+
     pub fn collect_gc(&mut self) -> usize {
         self.vm.collect_gc()
     }

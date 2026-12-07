@@ -163,6 +163,7 @@ pub enum Expr {
     SetIndex(Box<Expr>, Box<Expr>, Box<Expr>),
     DeleteProp(Box<Expr>, Box<Expr>),
     Await(Box<Expr>),
+    Yield(Option<Box<Expr>>),
     SuperCall(Vec<(Expr, bool)>),
     SuperMember(String),
     ClassExpr {
@@ -961,6 +962,18 @@ impl Parser {
             TokKind::Kw(Kw::Await) => {
                 self.bump();
                 Ok(Expr::Await(Box::new(self.parse_unary()?)))
+            }
+            TokKind::Kw(Kw::Yield) => {
+                self.bump();
+                let val = if matches!(
+                    self.cur(),
+                    TokKind::Semi | TokKind::RBrace | TokKind::RParen | TokKind::Comma | TokKind::Eof
+                ) {
+                    None
+                } else {
+                    Some(Box::new(self.parse_assign()?))
+                };
+                Ok(Expr::Yield(val))
             }
             TokKind::Kw(Kw::Delete) => {
                 self.bump();

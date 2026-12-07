@@ -124,6 +124,9 @@ pub enum ObjectKind {
     WeakSet(u32),
     RegExp(u32),
     Date(f64),
+    HostData(u32),
+    WeakRef(u64),
+    Generator(u32),
     Proxy {
         target: Value,
         handler: Value,

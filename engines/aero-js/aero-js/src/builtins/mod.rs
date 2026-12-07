@@ -161,6 +161,19 @@ pub fn install_builtins(realm: &mut Realm, heap: &mut GcHeap) {
     realm.set_prop_on(u8_ctor, "prototype", realm.uint8array_proto.as_value());
     realm.set_global("Uint8Array", u8_ctor.as_value());
 
+    // Generator.prototype.next
+    let gen_proto = realm.generator_proto;
+    let gen_next = realm.register_native(heap, generator_next_fn).as_value();
+    realm.set_prop_on(gen_proto, "next", gen_next);
+
+    // WeakRef
+    let wr_proto = realm.weakref_proto;
+    let wr_deref = realm.register_native(heap, weakref_deref_fn).as_value();
+    realm.set_prop_on(wr_proto, "deref", wr_deref);
+    let wr_ctor = realm.register_native(heap, weakref_ctor_fn);
+    realm.set_prop_on(wr_ctor, "prototype", wr_proto.as_value());
+    realm.set_global("WeakRef", wr_ctor.as_value());
+
     // Number / Boolean / Error
     let num_ctor = realm.register_native(heap, number_ctor_fn);
     realm.set_global("Number", num_ctor.as_value());
@@ -1897,6 +1910,43 @@ fn string_from_char_code(vm: &mut Vm, _this: Value, args: &[Value]) -> Result<Va
     let units: Vec<u16> = args.iter().map(|&v| (vm.to_i32(v) & 0xFFFF) as u16).collect();
     let s = String::from_utf16_lossy(&units);
     Ok(JsString::from_str_alloc(&mut vm.heap, &s).as_value())
+}
+
+fn generator_next_fn(vm: &mut Vm, this: Value, args: &[Value]) -> Result<Value, Value> {
+    let Some(obj) = this.as_object() else {
+        return Err(vm.make_type_error("Generator.prototype.next called on non-Generator"));
+    };
+    let ObjectKind::Generator(gid) = obj.kind else {
+        return Err(vm.make_type_error("Generator.prototype.next called on non-Generator"));
+    };
+    let sent = args.first().copied().unwrap_or(Value::UNDEFINED);
+    vm.resume_generator(gid, sent)
+}
+
+fn weakref_ctor_fn(vm: &mut Vm, _this: Value, args: &[Value]) -> Result<Value, Value> {
+    let target = args.first().copied().unwrap_or(Value::UNDEFINED);
+    if !target.is_object() {
+        return Err(vm.make_type_error("WeakRef: target must be an object"));
+    }
+    let obj = vm.heap.alloc(
+        GcKind::Object,
+        JsObject::new(
+            vm.realm.shapes.root(),
+            Some(vm.realm.weakref_proto),
+            ObjectKind::WeakRef(target.raw_bits()),
+        ),
+    );
+    Ok(obj.as_value())
+}
+
+fn weakref_deref_fn(vm: &mut Vm, this: Value, _args: &[Value]) -> Result<Value, Value> {
+    let Some(obj) = this.as_object() else {
+        return Err(vm.make_type_error("WeakRef.prototype.deref called on non-WeakRef"));
+    };
+    let ObjectKind::WeakRef(bits) = obj.kind else {
+        return Err(vm.make_type_error("WeakRef.prototype.deref called on non-WeakRef"));
+    };
+    Ok(Value::from_raw_bits(bits))
 }
 
 fn arraybuffer_ctor_fn(vm: &mut Vm, _this: Value, args: &[Value]) -> Result<Value, Value> {

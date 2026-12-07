@@ -50,6 +50,7 @@ struct FnCompiler<'a, 'b> {
     scope_idx: usize,
     ctx: &'a mut CompileCtx<'b>,
     is_async: bool,
+    is_generator: bool,
     super_var: Option<String>,
     ops: Vec<Op>,
     consts: Vec<Value>,
@@ -76,6 +77,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             scope_idx,
             ctx,
             is_async: false,
+            is_generator: false,
             super_var: None,
             ops: Vec::new(),
             consts: Vec::new(),
@@ -130,6 +132,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                 arity: self.arity,
                 max_regs: self.max_regs,
                 is_async: self.is_async,
+                is_generator: self.is_generator,
                 ops: self.ops,
                 consts: self.consts,
                 upvalues,
@@ -149,6 +152,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             arity: self.arity,
             max_regs: self.max_regs,
             is_async: self.is_async,
+            is_generator: self.is_generator,
             ops: self.ops,
             consts: self.consts,
             upvalues,
@@ -214,6 +218,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             self.ctx,
         );
         sub.is_async = sig.is_async;
+        sub.is_generator = sig.is_generator;
         sub.super_var = self.super_var.clone();
         for s in &prelude {
             sub.compile_stmt(s, true)?;
@@ -703,9 +708,29 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                     flags: fk,
                 });
             }
+            Expr::DeleteProp(obj, key) => {
+                let or = self.compile_expr(obj)?;
+                if let Expr::Str(prop) = key.as_ref() {
+                    let atom = self.ctx.atoms.intern(prop);
+                    self.ops.push(Op::DeleteById { dst, obj: or, name: atom });
+                } else {
+                    let _ = self.compile_expr(key)?;
+                    self.ops.push(Op::LoadBool { dst, val: true });
+                }
+            }
             Expr::Await(inner) => {
                 let src = self.compile_expr(inner)?;
                 self.ops.push(Op::Await { dst, src });
+            }
+            Expr::Yield(inner) => {
+                let src = if let Some(e) = inner {
+                    self.compile_expr(e)?
+                } else {
+                    let u = self.alloc_temp();
+                    self.ops.push(Op::LoadUndef { dst: u });
+                    u
+                };
+                self.ops.push(Op::Yield { dst, src });
             }
             Expr::Str(s) => {
                 let js_s = JsString::from_str_alloc(self.ctx.heap, s);
@@ -1282,6 +1307,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             BinOp::Ne => Op::Ne { dst, a, b },
             BinOp::StrictEq => Op::StrictEq { dst, a, b },
             BinOp::StrictNe => Op::StrictNe { dst, a, b },
+            BinOp::In => Op::HasProp { dst, key: a, obj: b },
             BinOp::Instanceof => Op::InstanceOf { dst, obj: a, ctor: b },
             _ => Op::StrictEq { dst, a, b },
         };

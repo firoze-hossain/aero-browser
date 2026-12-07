@@ -296,4 +296,53 @@ mod tests {
             .unwrap();
         assert_eq!(res, "abc");
     }
+
+    #[test]
+    fn generator_function_star_and_yield() {
+        let mut rt = Runtime::new();
+        let res = rt
+            .eval_formatted(
+                "function* gen(start) {
+                     let x = yield start;
+                     yield x + 10;
+                     return 99;
+                 }
+                 let g = gen(5);
+                 let a = g.next();
+                 let b = g.next(32);
+                 let c = g.next();
+                 a.value + ':' + a.done + '|' + b.value + ':' + b.done + '|' + c.value + ':' + c.done;",
+            )
+            .unwrap();
+        assert_eq!(res, "5:false|42:false|99:true");
+    }
+
+    #[test]
+    fn weakref_and_proxy_traps() {
+        let mut rt = Runtime::new();
+        let res = rt
+            .eval_formatted(
+                "let target = { a: 42 };
+                 let wr = new WeakRef(target);
+                 let p = new Proxy(target, {
+                     has(t, k) { return k === 'secret' ? true : false; },
+                     deleteProperty(t, k) { return true; }
+                 });
+                 ('secret' in p) + ':' + ('a' in p) + ':' + (delete p.a) + ':' + wr.deref().a;",
+            )
+            .unwrap();
+        assert_eq!(res, "true:false:true:42");
+    }
+
+    #[test]
+    fn host_data_downcast_roundtrip() {
+        struct Widget {
+            id: u32,
+        }
+        let mut rt = Runtime::new();
+        let h = rt.new_host_object(Widget { id: 77 });
+        assert_eq!(rt.downcast_host::<Widget>(h).unwrap().id, 77);
+        rt.downcast_host_mut::<Widget>(h).unwrap().id = 88;
+        assert_eq!(rt.downcast_host::<Widget>(h).unwrap().id, 88);
+    }
 }
