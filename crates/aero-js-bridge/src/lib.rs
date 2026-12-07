@@ -7,6 +7,7 @@
 pub mod crypto;
 pub mod dom;
 pub mod wasm;
+pub mod web_apis;
 pub mod webgl;
 
 use std::cell::RefCell;
@@ -30,6 +31,7 @@ impl AeroJsBridge {
         install_webidl_runtime(&mut runtime, arena.clone());
         crypto::install_web_crypto(&mut runtime);
         wasm::install_wasm(&mut runtime);
+        web_apis::install_web_apis(&mut runtime, None);
         let gl_state = webgl::install_webgl_and_canvas(&mut runtime);
         Self {
             runtime,
@@ -190,5 +192,30 @@ mod tests {
         assert_eq!(st.draw_calls, 1);
         assert_eq!(st.rect_calls, 1);
         assert!(st.active_program > 0);
+    }
+
+    #[test]
+    fn bridge_fetch_observers_url_text_and_custom_elements() {
+        let mut bridge = AeroJsBridge::new();
+        bridge
+            .eval_script(
+                "class MyCard {}
+                 customElements.define('my-card', MyCard);
+                 let u = new URL('https://example.com/watch?v=abc&t=42');
+                 let enc = new TextEncoder().encode('hi');
+                 let dec = new TextDecoder().decode(enc);
+                 let mo = new MutationObserver(() => {});
+                 mo.observe(document.body, { childList: true });
+                 let ev = new CustomEvent('ping', { detail: 99, bubbles: true });
+                 let fetched = '';
+                 fetch('https://example.com/api').then(r => r.text()).then(t => { fetched = t; });",
+            )
+            .unwrap();
+        let res = bridge
+            .eval_script(
+                "u.searchParams.get('v') + ':' + dec + ':' + ev.detail + ':' + (customElements.get('my-card') === MyCard) + ':' + fetched",
+            )
+            .unwrap();
+        assert_eq!(res, "abc:hi:99:true:{}");
     }
 }

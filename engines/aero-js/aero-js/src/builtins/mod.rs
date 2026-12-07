@@ -116,6 +116,11 @@ pub fn install_builtins(realm: &mut Realm, heap: &mut GcHeap) {
         let f = realm.register_native(heap, func).as_value();
         realm.set_prop_on(str_proto, name, f);
     }
+    let str_ctor = realm.register_native(heap, string_ctor_fn);
+    let str_fcc = realm.register_native(heap, string_from_char_code).as_value();
+    realm.set_prop_on(str_ctor, "fromCharCode", str_fcc);
+    realm.set_prop_on(str_ctor, "prototype", str_proto.as_value());
+    realm.set_global("String", str_ctor.as_value());
 
     // Object
     let obj_ctor = realm.register_native(heap, object_ctor_fn);
@@ -1880,6 +1885,17 @@ fn string_substring(vm: &mut Vm, this: Value, args: &[Value]) -> Result<Value, V
     let mut b = args.get(1).copied().filter(|v| !v.is_undefined()).map(|v| vm.to_i32(v).max(0) as usize).unwrap_or(len).min(len);
     if a > b { core::mem::swap(&mut a, &mut b); }
     let s = String::from_utf16_lossy(&units[a..b]);
+    Ok(JsString::from_str_alloc(&mut vm.heap, &s).as_value())
+}
+
+fn string_ctor_fn(vm: &mut Vm, _this: Value, args: &[Value]) -> Result<Value, Value> {
+    let s = args.first().copied().map(|v| vm.format_value(v)).unwrap_or_default();
+    Ok(JsString::from_str_alloc(&mut vm.heap, &s).as_value())
+}
+
+fn string_from_char_code(vm: &mut Vm, _this: Value, args: &[Value]) -> Result<Value, Value> {
+    let units: Vec<u16> = args.iter().map(|&v| (vm.to_i32(v) & 0xFFFF) as u16).collect();
+    let s = String::from_utf16_lossy(&units);
     Ok(JsString::from_str_alloc(&mut vm.heap, &s).as_value())
 }
 
