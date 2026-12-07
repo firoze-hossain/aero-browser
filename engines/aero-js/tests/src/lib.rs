@@ -36,7 +36,8 @@ mod tests {
             .unwrap();
         let elapsed_ms = t0.elapsed().as_millis();
         assert_eq!(res, "1000000");
-        assert!(elapsed_ms < 5000, "rope 1M took {elapsed_ms} ms");
+        let limit_ms = if cfg!(debug_assertions) { 15_000 } else { 500 };
+        assert!(elapsed_ms < limit_ms, "rope 1M took {elapsed_ms} ms (limit {limit_ms} ms)");
     }
 
     #[test]

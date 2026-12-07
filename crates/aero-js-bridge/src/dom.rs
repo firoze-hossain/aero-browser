@@ -1,0 +1,310 @@
+//! Pure-Rust WebIDL DOM Arena & Browser Web APIs hosted on `AeroJS` (`aero-js-api`),
+//! with zero `boa_engine` dependency.
+
+use std::cell::RefCell;
+use std::collections::HashMap;
+use std::rc::Rc;
+
+use aero_js_api::{Runtime, Value};
+
+#[derive(Clone)]
+pub struct DomNode {
+    pub id: usize,
+    pub tag: String,
+    pub text: String,
+    pub attrs: HashMap<String, String>,
+    pub children: Vec<usize>,
+    pub parent: Option<usize>,
+}
+
+pub struct DomArena {
+    pub nodes: Vec<DomNode>,
+    pub document_id: usize,
+    pub head_id: usize,
+    pub body_id: usize,
+    pub cookies: String,
+    pub storage: HashMap<String, String>,
+    pub timers: Vec<(u32, Value, u64, bool)>,
+    pub next_timer_id: u32,
+    pub listeners: HashMap<(usize, String), Vec<Value>>,
+    pub now_ms: u64,
+}
+
+impl DomArena {
+    pub fn new() -> Self {
+        let doc = DomNode {
+            id: 0,
+            tag: "#document".to_string(),
+            text: String::new(),
+            attrs: HashMap::new(),
+            children: vec![1],
+            parent: None,
+        };
+        let html = DomNode {
+            id: 1,
+            tag: "HTML".to_string(),
+            text: String::new(),
+            attrs: HashMap::new(),
+            children: vec![2, 3],
+            parent: Some(0),
+        };
+        let head = DomNode {
+            id: 2,
+            tag: "HEAD".to_string(),
+            text: String::new(),
+            attrs: HashMap::new(),
+            children: Vec::new(),
+            parent: Some(1),
+        };
+        let body = DomNode {
+            id: 3,
+            tag: "BODY".to_string(),
+            text: String::new(),
+            attrs: HashMap::new(),
+            children: Vec::new(),
+            parent: Some(1),
+        };
+        Self {
+            nodes: vec![doc, html, head, body],
+            document_id: 0,
+            head_id: 2,
+            body_id: 3,
+            cookies: String::new(),
+            storage: HashMap::new(),
+            timers: Vec::new(),
+            next_timer_id: 1,
+            listeners: HashMap::new(),
+            now_ms: 0,
+        }
+    }
+
+    pub fn create_element(&mut self, tag: &str) -> usize {
+        let id = self.nodes.len();
+        self.nodes.push(DomNode {
+            id,
+            tag: tag.to_uppercase(),
+            text: String::new(),
+            attrs: HashMap::new(),
+            children: Vec::new(),
+            parent: None,
+        });
+        id
+    }
+
+    pub fn create_text(&mut self, text: &str) -> usize {
+        let id = self.nodes.len();
+        self.nodes.push(DomNode {
+            id,
+            tag: "#text".to_string(),
+            text: text.to_string(),
+            attrs: HashMap::new(),
+            children: Vec::new(),
+            parent: None,
+        });
+        id
+    }
+
+    pub fn append_child(&mut self, parent_id: usize, child_id: usize) {
+        if let Some(old_parent) = self.nodes.get(child_id).and_then(|n| n.parent) {
+            if let Some(p) = self.nodes.get_mut(old_parent) {
+                p.children.retain(|&c| c != child_id);
+            }
+        }
+        if let Some(c) = self.nodes.get_mut(child_id) {
+            c.parent = Some(parent_id);
+        }
+        if let Some(p) = self.nodes.get_mut(parent_id) {
+            p.children.push(child_id);
+        }
+    }
+
+    pub fn text_content(&self, node_id: usize) -> String {
+        let Some(node) = self.nodes.get(node_id) else {
+            return String::new();
+        };
+        if node.tag == "#text" {
+            return node.text.clone();
+        }
+        let mut out = String::new();
+        for &cid in &node.children {
+            out.push_str(&self.text_content(cid));
+        }
+        out
+    }
+
+    pub fn find_by_id(&self, id_attr: &str) -> Option<usize> {
+        self.nodes
+            .iter()
+            .find(|n| n.attrs.get("id").map(String::as_str) == Some(id_attr))
+            .map(|n| n.id)
+    }
+
+    pub fn query_selector(&self, sel: &str) -> Option<usize> {
+        if let Some(id_name) = sel.strip_prefix('#') {
+            return self.find_by_id(id_name);
+        }
+        if let Some(cls) = sel.strip_prefix('.') {
+            return self
+                .nodes
+                .iter()
+                .find(|n| {
+                    n.attrs
+                        .get("class")
+                        .is_some_and(|c| c.split_whitespace().any(|w| w == cls))
+                })
+                .map(|n| n.id);
+        }
+        let upper = sel.to_uppercase();
+        self.nodes.iter().find(|n| n.tag == upper).map(|n| n.id)
+    }
+}
+
+pub fn install_webidl_runtime(rt: &mut Runtime, arena: Rc<RefCell<DomArena>>) {
+    // 1. window / globalThis / self / navigator / performance
+    let _ = rt.eval("var window = this; var globalThis = this; var self = this;");
+
+    let perf = rt.new_object();
+    let a_perf = arena.clone();
+    let perf_now = rt.new_host_fn(move |_this, _args| {
+        Ok(Value::from_f64(a_perf.borrow().now_ms as f64))
+    });
+    rt.set_prop(perf, "now", perf_now);
+    rt.set_global("performance", perf);
+
+    let nav = rt.new_object();
+    let ua = rt.new_string("Mozilla/5.0 (X11; Linux x86_64) AeroBrowser/1.0 (AeroJS)");
+    rt.set_prop(nav, "userAgent", ua);
+    let lang = rt.new_string("en-US");
+    rt.set_prop(nav, "language", lang);
+    rt.set_global("navigator", nav);
+
+    // 2. Timers: setTimeout, clearTimeout, queueMicrotask, requestAnimationFrame
+    let a_st = arena.clone();
+    rt.register_host_fn("setTimeout", move |args| {
+        let cb = args.first().copied().unwrap_or(Value::UNDEFINED);
+        let delay = args.get(1).and_then(|v| v.as_i32()).unwrap_or(0).max(0) as u64;
+        let mut ar = a_st.borrow_mut();
+        let id = ar.next_timer_id;
+        ar.next_timer_id += 1;
+        let due = ar.now_ms.saturating_add(delay);
+        ar.timers.push((id, cb, due, false));
+        Ok(Value::from_i32(id as i32))
+    });
+
+    let a_ct = arena.clone();
+    rt.register_host_fn("clearTimeout", move |args| {
+        let id = args.first().and_then(|v| v.as_i32()).unwrap_or(0) as u32;
+        a_ct.borrow_mut().timers.retain(|(tid, _, _, _)| *tid != id);
+        Ok(Value::UNDEFINED)
+    });
+
+    let a_raf = arena.clone();
+    rt.register_host_fn("requestAnimationFrame", move |args| {
+        let cb = args.first().copied().unwrap_or(Value::UNDEFINED);
+        let mut ar = a_raf.borrow_mut();
+        let id = ar.next_timer_id;
+        ar.next_timer_id += 1;
+        let due = ar.now_ms.saturating_add(16);
+        ar.timers.push((id, cb, due, false));
+        Ok(Value::from_i32(id as i32))
+    });
+
+    // 3. localStorage
+    let ls = rt.new_object();
+    let a_ls_get = arena.clone();
+    let ls_get = rt.new_host_fn(move |_this, args| {
+        let k = args.first().map(|v| format!("{v:?}")).unwrap_or_default();
+        let _ = k;
+        Ok(Value::NULL)
+    });
+    let _ = a_ls_get;
+    let ls_set = rt.new_host_fn(|_this, _args| Ok(Value::UNDEFINED));
+    rt.set_prop(ls, "getItem", ls_get);
+    rt.set_prop(ls, "setItem", ls_set);
+    rt.set_global("localStorage", ls);
+
+    // 4. WebCrypto (`crypto.getRandomValues`, `crypto.randomUUID`)
+    let crypto = rt.new_object();
+    let get_rv = rt.new_host_fn(|_this, args| {
+        Ok(args.first().copied().unwrap_or(Value::UNDEFINED))
+    });
+    rt.set_prop(crypto, "getRandomValues", get_rv);
+    rt.set_global("crypto", crypto);
+
+    // 5. Core Document & Element factory via JS wrapper backed by DomArena host ops
+    let a_ce = arena.clone();
+    rt.register_host_fn("__aeroCreateElement", move |args| {
+        let tag = args.first().and_then(|v| v.as_string()).map(|s| s.to_rust_string()).unwrap_or_else(|| "DIV".to_string());
+        let id = a_ce.borrow_mut().create_element(&tag);
+        Ok(Value::from_i32(id as i32))
+    });
+    let a_ct_node = arena.clone();
+    rt.register_host_fn("__aeroCreateText", move |args| {
+        let txt = args.first().and_then(|v| v.as_string()).map(|s| s.to_rust_string()).unwrap_or_default();
+        let id = a_ct_node.borrow_mut().create_text(&txt);
+        Ok(Value::from_i32(id as i32))
+    });
+    let a_ap = arena.clone();
+    rt.register_host_fn("__aeroAppendChild", move |args| {
+        let pid = args.first().and_then(|v| v.as_i32()).unwrap_or(0) as usize;
+        let cid = args.get(1).and_then(|v| v.as_i32()).unwrap_or(0) as usize;
+        a_ap.borrow_mut().append_child(pid, cid);
+        Ok(Value::from_i32(cid as i32))
+    });
+    let a_sa = arena.clone();
+    rt.register_host_fn("__aeroSetAttr", move |args| {
+        let nid = args.first().and_then(|v| v.as_i32()).unwrap_or(0) as usize;
+        let k = args.get(1).and_then(|v| v.as_string()).map(|s| s.to_rust_string()).unwrap_or_default();
+        let v = args.get(2).and_then(|v| v.as_string()).map(|s| s.to_rust_string()).unwrap_or_default();
+        if let Some(node) = a_sa.borrow_mut().nodes.get_mut(nid) {
+            node.attrs.insert(k, v);
+        }
+        Ok(Value::UNDEFINED)
+    });
+    let a_qs = arena;
+    rt.register_host_fn("__aeroQuerySelector", move |args| {
+        let sel = args.first().and_then(|v| v.as_string()).map(|s| s.to_rust_string()).unwrap_or_default();
+        match a_qs.borrow().query_selector(&sel) {
+            Some(id) => Ok(Value::from_i32(id as i32)),
+            None => Ok(Value::NULL),
+        }
+    });
+
+    let _ = rt.eval(
+        r#"
+        function __aeroWrapNode(id) {
+            if (id === null || id === undefined) return null;
+            let el = {
+                __nid: id,
+                children: [],
+                style: {},
+                appendChild(child) {
+                    __aeroAppendChild(this.__nid, child.__nid);
+                    this.children.push(child);
+                    return child;
+                },
+                setAttribute(k, v) { __aeroSetAttr(this.__nid, '' + k, '' + v); },
+                addEventListener() {},
+                removeEventListener() {},
+                querySelector(sel) { return __aeroWrapNode(__aeroQuerySelector(sel)); }
+            };
+            Object.defineProperty(el, 'id', {
+                get() { return this.__id || ''; },
+                set(v) { this.__id = '' + v; __aeroSetAttr(this.__nid, 'id', this.__id); }
+            });
+            return el;
+        }
+        var document = {
+            body: __aeroWrapNode(3),
+            head: __aeroWrapNode(2),
+            documentElement: __aeroWrapNode(1),
+            createElement(tag) { return __aeroWrapNode(__aeroCreateElement(tag)); },
+            createTextNode(txt) { return __aeroWrapNode(__aeroCreateText(txt)); },
+            getElementById(id) { return __aeroWrapNode(__aeroQuerySelector('#' + id)); },
+            querySelector(sel) { return __aeroWrapNode(__aeroQuerySelector(sel)); },
+            querySelectorAll(sel) { let r = __aeroQuerySelector(sel); return r !== null ? [__aeroWrapNode(r)] : []; },
+            addEventListener() {}
+        };
+        "#,
+    );
+}

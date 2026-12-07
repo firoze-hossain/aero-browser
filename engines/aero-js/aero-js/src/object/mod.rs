@@ -92,10 +92,24 @@ impl ShapeTable {
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TypedArrayKind {
+    Uint8,
+    Int32,
+    Float32,
+}
+
 #[derive(Clone, Copy)]
 pub enum ObjectKind {
     Ordinary,
     Array,
+    ArrayBuffer(u32),
+    TypedArray {
+        buf_id: u32,
+        kind: TypedArrayKind,
+        byte_offset: usize,
+        len: usize,
+    },
     Function(GcPtr<Closure>),
     Native(u32),
     BoundFunction {
@@ -145,6 +159,7 @@ pub struct JsObject {
     pub shape: ShapeId,
     pub slots: Vec<Value>,
     pub elements: Vec<Value>,
+    pub accessors: HashMap<AtomId, (Value, Value)>,
     pub prototype: Option<GcPtr<JsObject>>,
     pub kind: ObjectKind,
 }
@@ -156,6 +171,10 @@ impl Trace for JsObject {
         }
         for &v in &self.elements {
             tracer.mark_value(v);
+        }
+        for &(g, s) in self.accessors.values() {
+            tracer.mark_value(g);
+            tracer.mark_value(s);
         }
         if let Some(p) = self.prototype {
             tracer.mark_ptr(p);
@@ -181,6 +200,7 @@ impl JsObject {
             shape,
             slots: Vec::new(),
             elements: Vec::new(),
+            accessors: HashMap::new(),
             prototype,
             kind,
         }

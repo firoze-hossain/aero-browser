@@ -867,9 +867,12 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                 self.ops[je] = Op::Jump { target: end };
             }
             Expr::Array(items) => {
-                let start = self.temp_top;
+                let mut item_regs = Vec::with_capacity(items.len());
                 for (it, _) in items {
-                    let r = self.compile_expr(it)?;
+                    item_regs.push(self.compile_expr(it)?);
+                }
+                let start = self.temp_top;
+                for r in item_regs {
                     let slot = self.alloc_temp();
                     if r != slot {
                         self.ops.push(Op::Move { dst: slot, src: r });

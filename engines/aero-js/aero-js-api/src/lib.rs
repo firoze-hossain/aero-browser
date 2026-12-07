@@ -7,8 +7,12 @@
 extern crate alloc;
 
 use alloc::string::String;
+use alloc::vec::Vec;
 use core::sync::atomic::Ordering;
 
+use aero_js::heap::GcKind;
+use aero_js::object::{JsObject, ObjectKind, TypedArrayKind};
+use aero_js::string::JsString;
 pub use aero_js::value::Value;
 
 pub struct Runtime {
@@ -63,8 +67,132 @@ impl Runtime {
         self.vm.realm.set_global(name, obj.as_value());
     }
 
+    pub fn new_host_fn<F>(&mut self, mut func: F) -> Value
+    where
+        F: FnMut(Value, &[Value]) -> Result<Value, String> + 'static,
+    {
+        self.vm
+            .realm
+            .register_host(&mut self.vm.heap, move |vm, this, args| {
+                func(this, args).map_err(|msg| vm.make_error(&msg))
+            })
+            .as_value()
+    }
+
+    pub fn new_string(&mut self, s: &str) -> Value {
+        JsString::from_str_alloc(&mut self.vm.heap, s).as_value()
+    }
+
+    pub fn new_object(&mut self) -> Value {
+        self.vm
+            .heap
+            .alloc(
+                GcKind::Object,
+                JsObject::new(
+                    self.vm.realm.shapes.root(),
+                    Some(self.vm.realm.object_proto),
+                    ObjectKind::Ordinary,
+                ),
+            )
+            .as_value()
+    }
+
+    pub fn new_array(&mut self, items: &[Value]) -> Value {
+        let mut obj = self.vm.heap.alloc(
+            GcKind::Object,
+            JsObject::new(
+                self.vm.realm.shapes.root(),
+                Some(self.vm.realm.array_proto),
+                ObjectKind::Array,
+            ),
+        );
+        obj.elements.extend_from_slice(items);
+        obj.as_value()
+    }
+
+    pub fn new_uint8_array(&mut self, bytes: &[u8]) -> Value {
+        let len = bytes.len();
+        let buf_id = self.vm.realm.buffers.len() as u32;
+        self.vm.realm.buffers.push(bytes.to_vec());
+        self.vm
+            .heap
+            .alloc(
+                GcKind::Object,
+                JsObject::new(
+                    self.vm.realm.shapes.root(),
+                    Some(self.vm.realm.uint8array_proto),
+                    ObjectKind::TypedArray {
+                        buf_id,
+                        kind: TypedArrayKind::Uint8,
+                        byte_offset: 0,
+                        len,
+                    },
+                ),
+            )
+            .as_value()
+    }
+
+    pub fn read_bytes(&self, val: Value) -> Option<Vec<u8>> {
+        let obj = val.as_object()?;
+        match obj.kind {
+            ObjectKind::ArrayBuffer(bid) => self.vm.realm.buffers.get(bid as usize).cloned(),
+            ObjectKind::TypedArray {
+                buf_id,
+                byte_offset,
+                len,
+                ..
+            } => {
+                let buf = self.vm.realm.buffers.get(buf_id as usize)?;
+                let end = (byte_offset + len).min(buf.len());
+                Some(buf[byte_offset..end].to_vec())
+            }
+            ObjectKind::Array => Some(
+                obj.elements
+                    .iter()
+                    .map(|&v| (self.vm.to_i32(v) & 0xFF) as u8)
+                    .collect(),
+            ),
+            _ => None,
+        }
+    }
+
+    pub fn set_prop(&mut self, obj: Value, name: &str, val: Value) -> bool {
+        let Some(o) = obj.as_object() else {
+            return false;
+        };
+        self.vm.realm.set_prop_on(o, name, val);
+        true
+    }
+
+    pub fn define_accessor(&mut self, obj: Value, name: &str, getter: Value, setter: Value) -> bool {
+        let Some(o) = obj.as_object() else {
+            return false;
+        };
+        self.vm.realm.define_accessor_on(o, name, getter, setter);
+        true
+    }
+
+    pub fn call(&mut self, callee: Value, this_arg: Value, args: &[Value]) -> Result<Value, String> {
+        self.vm
+            .call_value(callee, this_arg, args)
+            .map_err(|e| self.vm.format_value(e))
+    }
+
+    pub fn new_resolved_promise(&mut self, val: Value) -> Value {
+        let (pid, p_val) = self.vm.create_promise();
+        self.vm.settle_promise(pid, true, val);
+        p_val
+    }
+
+    pub fn new_rejected_promise(&mut self, msg: &str) -> Value {
+        let err = self.vm.make_error(msg);
+        let (pid, p_val) = self.vm.create_promise();
+        self.vm.settle_promise(pid, false, err);
+        p_val
+    }
+
     pub fn collect_gc(&mut self) -> usize {
-        self.vm.heap.collect(&[self.vm.realm.global.as_value()])
+        self.vm.collect_gc()
     }
 
     pub fn heap_live_objects(&self) -> usize {

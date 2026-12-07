@@ -56,9 +56,12 @@ pub struct Realm {
     pub weakset_proto: GcPtr<JsObject>,
     pub regexp_proto: GcPtr<JsObject>,
     pub date_proto: GcPtr<JsObject>,
+    pub arraybuffer_proto: GcPtr<JsObject>,
+    pub uint8array_proto: GcPtr<JsObject>,
     pub shapes: ShapeTable,
     pub atoms: AtomTable,
     pub natives: Vec<NativeCallable>,
+    pub buffers: Vec<Vec<u8>>,
     pub promises: Vec<PromiseRecord>,
     pub maps: Vec<Vec<(Value, Value)>>,
     pub sets: Vec<Vec<Value>>,
@@ -171,6 +174,14 @@ impl Realm {
             GcKind::Object,
             JsObject::new(root_shape, Some(object_proto), ObjectKind::Ordinary),
         );
+        let arraybuffer_proto = heap.alloc(
+            GcKind::Object,
+            JsObject::new(root_shape, Some(object_proto), ObjectKind::Ordinary),
+        );
+        let uint8array_proto = heap.alloc(
+            GcKind::Object,
+            JsObject::new(root_shape, Some(object_proto), ObjectKind::Ordinary),
+        );
         let global = heap.alloc(
             GcKind::Object,
             JsObject::new(root_shape, Some(object_proto), ObjectKind::Ordinary),
@@ -190,9 +201,12 @@ impl Realm {
             weakset_proto,
             regexp_proto,
             date_proto,
+            arraybuffer_proto,
+            uint8array_proto,
             shapes,
             atoms,
             natives: Vec::new(),
+            buffers: Vec::new(),
             promises: Vec::new(),
             maps: Vec::new(),
             sets: Vec::new(),
@@ -250,6 +264,17 @@ impl Realm {
             obj.slots.resize(idx + 1, Value::UNDEFINED);
         }
         obj.slots[idx] = val;
+    }
+
+    pub fn define_accessor_on(
+        &mut self,
+        mut obj: GcPtr<JsObject>,
+        name: &str,
+        getter: Value,
+        setter: Value,
+    ) {
+        let atom = self.atoms.intern(name);
+        obj.accessors.insert(atom, (getter, setter));
     }
 
     pub fn set_global(&mut self, name: &str, val: Value) {

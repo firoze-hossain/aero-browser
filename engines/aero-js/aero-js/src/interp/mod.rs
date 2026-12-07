@@ -11,7 +11,7 @@ use alloc::vec::Vec;
 use core::sync::atomic::Ordering;
 
 use crate::bytecode::{CodeBlock, FeedbackSlot, Op};
-use crate::heap::{GcHeap, GcKind, GcPtr, Trace};
+use crate::heap::{GcHeap, GcKind, GcPtr};
 use crate::job::Job;
 use crate::object::{Closure, JsObject, ObjectKind, PropAttrs, Upvalue};
 use crate::realm::{NativeCallable, PromiseReaction, PromiseRecord, PromiseState, Realm, RuntimeLimits};
@@ -988,6 +988,32 @@ impl Vm {
             && self.realm.atoms.get(name) == "length" {
                 return Ok(Value::from_i32(obj.elements.len() as i32));
             }
+        if let ObjectKind::ArrayBuffer(bid) = obj.kind
+            && self.realm.atoms.get(name) == "byteLength"
+        {
+            let len = self.realm.buffers.get(bid as usize).map_or(0, Vec::len);
+            return Ok(Value::from_i32(len as i32));
+        }
+        if let ObjectKind::TypedArray { byte_offset, len, .. } = obj.kind {
+            match self.realm.atoms.get(name) {
+                "length" => return Ok(Value::from_i32(len as i32)),
+                "byteLength" => return Ok(Value::from_i32(len as i32)),
+                "byteOffset" => return Ok(Value::from_i32(byte_offset as i32)),
+                _ => {}
+            }
+        }
+        {
+            let mut cur = Some(obj);
+            while let Some(o) = cur {
+                if let Some(&(getter, _)) = o.accessors.get(&name) {
+                    if getter.is_undefined() {
+                        return Ok(Value::UNDEFINED);
+                    }
+                    return self.call_value(getter, recv, &[]);
+                }
+                cur = o.prototype;
+            }
+        }
         if let ObjectKind::Map(id) = obj.kind
             && self.realm.atoms.get(name) == "size"
         {
@@ -1099,6 +1125,12 @@ impl Vm {
             let _ = &mut cb;
         }
 
+        if let Some(&(_, setter)) = obj.accessors.get(&name) {
+            if !setter.is_undefined() {
+                let _ = self.call_value(setter, obj.as_value(), &[val]);
+            }
+            return;
+        }
         if let Some((slot, attrs)) = self.realm.shapes.lookup(obj.shape, name) {
             if attrs.contains(PropAttrs::WRITABLE) {
                 let idx = slot as usize;
@@ -1147,6 +1179,16 @@ impl Vm {
                             .copied()
                             .unwrap_or(Value::UNDEFINED));
                     }
+                    if let ObjectKind::TypedArray { buf_id, byte_offset, len, .. } = obj.kind {
+                        let u = idx as usize;
+                        if u < len
+                            && let Some(buf) = self.realm.buffers.get(buf_id as usize)
+                            && let Some(&b) = buf.get(byte_offset + u)
+                        {
+                            return Ok(Value::from_i32(i32::from(b)));
+                        }
+                        return Ok(Value::UNDEFINED);
+                    }
                 } else if let Some(s) = recv.as_string() {
                     let units: Vec<u16> = s.to_rust_string().encode_utf16().collect();
                     if let Some(&u) = units.get(idx as usize) {
@@ -1173,7 +1215,9 @@ impl Vm {
             return;
         };
         if let Some(idx) = key.as_i32()
-            && idx >= 0 && matches!(obj.kind, ObjectKind::Array) {
+            && idx >= 0
+        {
+            if matches!(obj.kind, ObjectKind::Array) {
                 let u = idx as usize;
                 if u >= obj.elements.len() {
                     obj.elements.resize(u + 1, Value::UNDEFINED);
@@ -1181,6 +1225,18 @@ impl Vm {
                 obj.elements[u] = val;
                 return;
             }
+            if let ObjectKind::TypedArray { buf_id, byte_offset, len, .. } = obj.kind {
+                let u = idx as usize;
+                let byte = (self.to_i32(val) & 0xFF) as u8;
+                if u < len
+                    && let Some(buf) = self.realm.buffers.get_mut(buf_id as usize)
+                    && byte_offset + u < buf.len()
+                {
+                    buf[byte_offset + u] = byte;
+                }
+                return;
+            }
+        }
         let name_str = self.format_value(key);
         let atom = self.realm.atoms.intern(&name_str);
         self.set_prop_by_atom(obj, atom, val, None, None);
@@ -1262,7 +1318,7 @@ impl Vm {
         }
     }
 
-    fn collect_gc(&mut self) {
+    pub fn collect_gc(&mut self) -> usize {
         let mut roots: Vec<Value> = Vec::with_capacity(self.regs.len() + self.frames.len() * 2 + 64);
         roots.extend_from_slice(&self.regs);
         for f in &self.frames {
@@ -1275,9 +1331,24 @@ impl Vm {
         for &uv in &self.open_upvalues {
             roots.push(uv.as_value());
         }
-        let mut tracer = crate::heap::Tracer::new();
-        self.realm.trace(&mut tracer);
         roots.push(self.realm.global.as_value());
+        roots.push(self.realm.object_proto.as_value());
+        roots.push(self.realm.array_proto.as_value());
+        roots.push(self.realm.function_proto.as_value());
+        roots.push(self.realm.string_proto.as_value());
+        roots.push(self.realm.error_proto.as_value());
+        roots.push(self.realm.promise_proto.as_value());
+        roots.push(self.realm.map_proto.as_value());
+        roots.push(self.realm.set_proto.as_value());
+        roots.push(self.realm.weakmap_proto.as_value());
+        roots.push(self.realm.weakset_proto.as_value());
+        roots.push(self.realm.regexp_proto.as_value());
+        roots.push(self.realm.date_proto.as_value());
+        roots.push(self.realm.arraybuffer_proto.as_value());
+        roots.push(self.realm.uint8array_proto.as_value());
+        for &cb in self.code_cache.values() {
+            roots.push(cb.as_value());
+        }
         for p in &self.realm.promises {
             if let PromiseState::Fulfilled(v) | PromiseState::Rejected(v) = p.state {
                 roots.push(v);
@@ -1301,7 +1372,7 @@ impl Vm {
         for ns in self.realm.modules.list_namespaces() {
             roots.push(ns.as_value());
         }
-        self.heap.collect(&roots);
+        self.heap.collect(&roots)
     }
 
     pub fn make_error(&mut self, msg: &str) -> Value {
@@ -1485,6 +1556,8 @@ impl Vm {
                 }
                 ObjectKind::Date(ms) => return format!("Date({ms})"),
                 ObjectKind::Proxy { target, .. } => return self.format_value(target),
+                ObjectKind::ArrayBuffer(_) => return "[object ArrayBuffer]".to_string(),
+                ObjectKind::TypedArray { .. } => return "[object Uint8Array]".to_string(),
                 ObjectKind::Ordinary => return "[object Object]".to_string(),
             }
         }
