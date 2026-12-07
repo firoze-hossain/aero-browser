@@ -9,7 +9,8 @@ use std::rc::Rc;
 
 use aero_js_api::{Runtime, Value};
 
-pub type SharedHttpCallback = Rc<dyn Fn(&str, &str) -> Result<(u16, String, Vec<u8>), String>>;
+pub type SharedHttpCallback =
+    Rc<dyn Fn(&str, &str, Option<&[u8]>, &[(String, String)]) -> Result<(u16, String, Vec<u8>), String>>;
 
 pub fn install_web_apis(rt: &mut Runtime, http_fn: Option<SharedHttpCallback>) {
     let custom_elems: Rc<RefCell<HashMap<String, Value>>> = Rc::new(RefCell::new(HashMap::new()));
@@ -49,8 +50,25 @@ pub fn install_web_apis(rt: &mut Runtime, http_fn: Option<SharedHttpCallback>) {
             .and_then(|v| v.as_string())
             .map(|s| s.to_rust_string())
             .unwrap_or_else(|| "GET".to_string());
+        let headers_raw = args
+            .get(2)
+            .and_then(|v| v.as_string())
+            .map(|s| s.to_rust_string())
+            .unwrap_or_default();
+        let headers: Vec<(String, String)> = headers_raw
+            .lines()
+            .filter_map(|line| {
+                let (k, v) = line.split_once(':')?;
+                Some((k.trim().to_string(), v.trim().to_string()))
+            })
+            .collect();
+        let body_opt = args
+            .get(3)
+            .filter(|v| !v.is_nullish())
+            .and_then(|v| v.as_string())
+            .map(|s| s.to_rust_string().into_bytes());
         if let Some(ref cb) = http_cb {
-            match cb(&method, &url) {
+            match cb(&method, &url, body_opt.as_deref(), &headers) {
                 Ok((status, _ct, body)) => {
                     let text = String::from_utf8_lossy(&body).into_owned();
                     Ok(format!("{status}\n{text}"))
@@ -62,7 +80,7 @@ pub fn install_web_apis(rt: &mut Runtime, http_fn: Option<SharedHttpCallback>) {
         }
     });
 
-    let _ = rt.eval(
+    rt.eval(
         r#"
         class Event {
             constructor(type, init) {
@@ -110,15 +128,144 @@ pub fn install_web_apis(rt: &mut Runtime, http_fn: Option<SharedHttpCallback>) {
             delete(k) { return this.__map.delete(('' + k).toLowerCase()); }
         }
 
+        class Blob {
+            constructor(parts, opts) {
+                let s = '';
+                if (parts) {
+                    for (let p of parts) {
+                        s += (p instanceof Blob) ? p.__data : ('' + p);
+                    }
+                }
+                this.__data = s;
+                this.size = s.length;
+                this.type = (opts && opts.type) ? ('' + opts.type) : '';
+            }
+            text() { return Promise.resolve(this.__data); }
+            arrayBuffer() {
+                let buf = new Uint8Array(this.__data.length);
+                for (let i = 0; i < this.__data.length; i++) buf[i] = this.__data.charCodeAt(i) & 0xff;
+                return Promise.resolve(buf);
+            }
+            slice(start, end, type) {
+                return new Blob([this.__data.slice(start || 0, end)], { type: type || this.type });
+            }
+        }
+
+        class FormData {
+            constructor() { this.__entries = []; }
+            append(k, v) { this.__entries.push(['' + k, v]); }
+            set(k, v) {
+                let key = '' + k;
+                this.__entries = this.__entries.filter(e => e[0] !== key);
+                this.__entries.push([key, v]);
+            }
+            get(k) {
+                let key = '' + k;
+                let found = this.__entries.find(e => e[0] === key);
+                return found ? found[1] : null;
+            }
+            has(k) { let key = '' + k; return this.__entries.some(e => e[0] === key); }
+            delete(k) { let key = '' + k; this.__entries = this.__entries.filter(e => e[0] !== key); }
+            entries() { return this.__entries.slice(); }
+            toString() {
+                return this.__entries.map(e => encodeURIComponent(e[0]) + '=' + encodeURIComponent('' + e[1])).join('&');
+            }
+        }
+
+        class ReadableStream {
+            constructor(underlyingSource) {
+                this.__chunks = [];
+                this.__closed = false;
+                let self = this;
+                if (underlyingSource && typeof underlyingSource.start === 'function') {
+                    let ctrl = {
+                        enqueue: (c) => { self.__chunks.push(c); },
+                        close: () => { self.__closed = true; },
+                        error: () => { self.__closed = true; }
+                    };
+                    underlyingSource.start(ctrl);
+                }
+            }
+            getReader() {
+                let self = this;
+                return {
+                    read() {
+                        if (self.__chunks.length > 0) {
+                            return Promise.resolve({ value: self.__chunks.shift(), done: false });
+                        }
+                        return Promise.resolve({ value: undefined, done: true });
+                    },
+                    releaseLock() {},
+                    cancel() { self.__chunks = []; self.__closed = true; return Promise.resolve(); }
+                };
+            }
+        }
+
+        class MessageChannel {
+            constructor() {
+                let q1 = [], q2 = [];
+                let makePort = (inQ, outQ, peer) => ({
+                    onmessage: null,
+                    __listeners: [],
+                    addEventListener(t, fn) { if (t === 'message') this.__listeners.push(fn); },
+                    removeEventListener(t, fn) { if (t === 'message') this.__listeners = this.__listeners.filter(f => f !== fn); },
+                    start() {},
+                    close() {},
+                    postMessage(data) {
+                        let cloned = structuredClone(data);
+                        Promise.resolve().then(() => {
+                            let ev = { data: cloned, type: 'message', target: peer };
+                            if (typeof peer.onmessage === 'function') peer.onmessage(ev);
+                            for (let fn of peer.__listeners) fn(ev);
+                        });
+                    }
+                });
+                this.port1 = makePort(q1, q2, null);
+                this.port2 = makePort(q2, q1, this.port1);
+                // Rebind port1's peer to port2
+                let p2 = this.port2;
+                this.port1.postMessage = function(data) {
+                    let cloned = structuredClone(data);
+                    Promise.resolve().then(() => {
+                        let ev = { data: cloned, type: 'message', target: p2 };
+                        if (typeof p2.onmessage === 'function') p2.onmessage(ev);
+                        for (let fn of p2.__listeners) fn(ev);
+                    });
+                };
+            }
+        }
+
+        function structuredClone(val) {
+            if (val === null || typeof val !== 'object') return val;
+            if (val instanceof Date) return new Date(val.getTime());
+            if (val instanceof Uint8Array) return val.slice();
+            if (Array.isArray(val)) return val.map(v => structuredClone(v));
+            let out = {};
+            for (let k of Object.keys(val)) out[k] = structuredClone(val[k]);
+            return out;
+        }
+
         class Response {
             constructor(body, init) {
                 this.__body = body === undefined || body === null ? '' : '' + body;
                 this.status = (init && init.status) ? init.status : 200;
                 this.ok = this.status >= 200 && this.status < 300;
                 this.headers = new Headers(init && init.headers);
+                let raw = this.__body;
+                this.body = new ReadableStream({
+                    start(ctrl) {
+                        if (raw.length > 0) {
+                            let u8 = new Uint8Array(raw.length);
+                            for (let i = 0; i < raw.length; i++) u8[i] = raw.charCodeAt(i) & 0xff;
+                            ctrl.enqueue(u8);
+                        }
+                        ctrl.close();
+                    }
+                });
             }
             text() { return Promise.resolve(this.__body); }
             json() { return Promise.resolve(JSON.parse(this.__body)); }
+            blob() { return Promise.resolve(new Blob([this.__body])); }
             arrayBuffer() {
                 let buf = new Uint8Array(this.__body.length);
                 for (let i = 0; i < this.__body.length; i++) {
@@ -130,28 +277,101 @@ pub fn install_web_apis(rt: &mut Runtime, http_fn: Option<SharedHttpCallback>) {
 
         function fetch(url, init) {
             let method = (init && init.method) ? ('' + init.method).toUpperCase() : 'GET';
-            let raw = __aeroFetchSync('' + url, method);
+            let hdrLines = '';
+            if (init && init.headers) {
+                if (init.headers instanceof Headers && init.headers.__map) {
+                    let parts = [];
+                    init.headers.__map.forEach((v, k) => parts.push(k + ': ' + v));
+                    hdrLines = parts.join('\n');
+                } else {
+                    hdrLines = Object.keys(init.headers).map(k => k + ': ' + init.headers[k]).join('\n');
+                }
+            }
+            let body = null;
+            if (init && init.body !== undefined && init.body !== null) {
+                body = (init.body instanceof FormData) ? init.body.toString() :
+                       (init.body instanceof Blob) ? init.body.__data : ('' + init.body);
+            }
+            let raw = __aeroFetchSync('' + url, method, hdrLines, body);
             let nl = raw.indexOf('\n');
             let status = parseInt(nl >= 0 ? raw.slice(0, nl) : raw, 10);
-            let body = nl >= 0 ? raw.slice(nl + 1) : '';
-            return Promise.resolve(new Response(body, { status: status }));
+            let respBody = nl >= 0 ? raw.slice(nl + 1) : '';
+            return Promise.resolve(new Response(respBody, { status: status }));
+        }
+
+        let __aeroMutationObservers = [];
+        function __aeroNotifyMutation(type, target, extra) {
+            let rec = { type: type, target: target, addedNodes: [], removedNodes: [], attributeName: null };
+            if (extra && extra.addedNodes) rec.addedNodes = extra.addedNodes;
+            if (extra && extra.removedNodes) rec.removedNodes = extra.removedNodes;
+            if (extra && extra.attributeName) rec.attributeName = extra.attributeName;
+            for (let oi = 0; oi < __aeroMutationObservers.length; oi++) {
+                let obs = __aeroMutationObservers[oi];
+                let matched = false;
+                for (let ti = 0; ti < obs.__targets.length; ti++) {
+                    let t = obs.__targets[ti];
+                    if (t.target === target || (t.opts && t.opts.subtree && t.target && t.target.contains && t.target.contains(target))) {
+                        matched = true;
+                        break;
+                    }
+                }
+                if (matched) {
+                    obs.__queue.push(rec);
+                    if (!obs.__scheduled) {
+                        obs.__scheduled = true;
+                        let cbObs = obs;
+                        Promise.resolve().then(() => {
+                            cbObs.__scheduled = false;
+                            let batch = cbObs.__queue.slice();
+                            cbObs.__queue = [];
+                            if (batch.length > 0 && typeof cbObs.__cb === 'function') cbObs.__cb(batch, cbObs);
+                        });
+                    }
+                }
+            }
         }
 
         class MutationObserver {
-            constructor(cb) { this.__cb = cb; this.__targets = []; }
-            observe(target, opts) { this.__targets.push({ target: target, opts: opts }); }
-            disconnect() { this.__targets = []; }
-            takeRecords() { return []; }
+            constructor(cb) {
+                this.__cb = cb;
+                this.__targets = [];
+                this.__queue = [];
+                this.__scheduled = false;
+                __aeroMutationObservers.push(this);
+            }
+            observe(target, opts) { this.__targets.push({ target: target, opts: opts || {} }); }
+            disconnect() { this.__targets = []; this.__queue = []; }
+            takeRecords() { return this.__queue.splice(0, this.__queue.length); }
         }
         class ResizeObserver {
             constructor(cb) { this.__cb = cb; this.__targets = []; }
-            observe(target) { this.__targets.push(target); }
+            observe(target) {
+                if (!this.__targets.includes(target)) this.__targets.push(target);
+                let self = this;
+                Promise.resolve().then(() => {
+                    if (!self.__targets.includes(target) || typeof self.__cb !== 'function') return;
+                    let rect = target && typeof target.getBoundingClientRect === 'function'
+                        ? target.getBoundingClientRect()
+                        : { x: 0, y: 0, width: 0, height: 0, top: 0, right: 0, bottom: 0, left: 0 };
+                    self.__cb([{ target: target, contentRect: rect }], self);
+                });
+            }
             unobserve(target) { this.__targets = this.__targets.filter(t => t !== target); }
             disconnect() { this.__targets = []; }
         }
         class IntersectionObserver {
-            constructor(cb) { this.__cb = cb; this.__targets = []; }
-            observe(target) { this.__targets.push(target); }
+            constructor(cb, opts) { this.__cb = cb; this.__targets = []; this.__opts = opts || {}; }
+            observe(target) {
+                if (!this.__targets.includes(target)) this.__targets.push(target);
+                let self = this;
+                Promise.resolve().then(() => {
+                    if (!self.__targets.includes(target) || typeof self.__cb !== 'function') return;
+                    let rect = target && typeof target.getBoundingClientRect === 'function'
+                        ? target.getBoundingClientRect()
+                        : { x: 0, y: 0, width: 0, height: 0, top: 0, right: 0, bottom: 0, left: 0 };
+                    self.__cb([{ target: target, boundingClientRect: rect, intersectionRect: rect, isIntersecting: true, intersectionRatio: 1.0 }], self);
+                });
+            }
             unobserve(target) { this.__targets = this.__targets.filter(t => t !== target); }
             disconnect() { this.__targets = []; }
             takeRecords() { return []; }
@@ -233,5 +453,6 @@ pub fn install_web_apis(rt: &mut Runtime, http_fn: Option<SharedHttpCallback>) {
             }
         }
         "#,
-    );
+    )
+    .expect("install_web_apis");
 }

@@ -1465,7 +1465,6 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                     self.ops.push(Op::LoadUndef { dst });
                 }
             }
-            _ => {}
         }
         Ok(dst)
     }

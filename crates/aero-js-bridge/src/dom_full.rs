@@ -66,13 +66,24 @@ pub fn install_full_dom_webidl(rt: &mut Runtime) {
             el.setAttribute = function(k, v) {
                 this.__attrs.set('' + k, '' + v);
                 if (origSetAttr) origSetAttr.call(this, k, v);
+                if (typeof __aeroNotifyMutation === 'function') __aeroNotifyMutation('attributes', this, { attributeName: '' + k });
             };
             el.getAttribute = function(k) {
                 let v = this.__attrs.get('' + k);
                 return v === undefined ? null : v;
             };
             el.hasAttribute = function(k) { return this.__attrs.has('' + k); };
-            el.removeAttribute = function(k) { this.__attrs.delete('' + k); };
+            el.removeAttribute = function(k) {
+                this.__attrs.delete('' + k);
+                if (typeof __aeroNotifyMutation === 'function') __aeroNotifyMutation('attributes', this, { attributeName: '' + k });
+            };
+            el.getBoundingClientRect = function() {
+                let w = parseFloat(this.style && this.style.getPropertyValue ? (this.style.getPropertyValue('width') || '0') : '0') || 0;
+                let h = parseFloat(this.style && this.style.getPropertyValue ? (this.style.getPropertyValue('height') || '0') : '0') || 0;
+                let l = parseFloat(this.style && this.style.getPropertyValue ? (this.style.getPropertyValue('left') || '0') : '0') || 0;
+                let t = parseFloat(this.style && this.style.getPropertyValue ? (this.style.getPropertyValue('top') || '0') : '0') || 0;
+                return { x: l, y: t, left: l, top: t, width: w, height: h, right: l + w, bottom: t + h };
+            };
 
             el.appendChild = function(child) {
                 if (!child) return child;
@@ -81,11 +92,13 @@ pub fn install_full_dom_webidl(rt: &mut Runtime) {
                 if (typeof __aeroLiveAppendChild === 'function' && this.__nid !== undefined && child.__nid !== undefined) {
                     __aeroLiveAppendChild(this.__nid, child.__nid);
                 }
+                if (typeof __aeroNotifyMutation === 'function') __aeroNotifyMutation('childList', this, { addedNodes: [child] });
                 return child;
             };
             el.removeChild = function(child) {
                 this.children = this.children.filter(c => c !== child);
                 if (child) child.parentNode = null;
+                if (typeof __aeroNotifyMutation === 'function') __aeroNotifyMutation('childList', this, { removedNodes: [child] });
                 return child;
             };
             el.insertBefore = function(newNode, refNode) {

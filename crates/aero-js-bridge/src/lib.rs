@@ -47,8 +47,8 @@ impl AeroJsBridge {
         cookie_jar: Option<SharedCookieJar>,
     ) -> Self {
         let http_fn_clone = http_fn.clone();
-        let http_cb: web_apis::SharedHttpCallback = Rc::new(move |method, url| {
-            match http_fn(method, url, None, &[]) {
+        let http_cb: web_apis::SharedHttpCallback = Rc::new(move |method, url, body, headers| {
+            match http_fn(method, url, body, headers) {
                 Some(resp) => Ok((resp.status, String::new(), resp.body)),
                 None => Err(format!("NetworkError: failed to fetch {url}")),
             }
@@ -496,5 +496,72 @@ mod tests {
             .map(|nid| dom.text_content(nid))
             .unwrap_or_default();
         assert_eq!(text, "Hydrated");
+    }
+
+    #[test]
+    fn t10_real_observers_fetch_body_and_web_apis() {
+        let http: crate::SharedHttpFn = std::sync::Arc::new(|method, url, body, headers| {
+            let b = body.map(|x| String::from_utf8_lossy(x).into_owned()).unwrap_or_default();
+            let h = headers
+                .iter()
+                .map(|(k, v)| format!("{k}={v}"))
+                .collect::<Vec<_>>()
+                .join(",");
+            Some(aero_engine::js::HttpFetchResponse {
+                status: 201,
+                body: format!("{method}:{url}:{b}:{h}").into_bytes(),
+                final_url: url.to_string(),
+                headers: Vec::new(),
+            })
+        });
+        let mut bridge = AeroJsBridge::with_page(
+            "https://example.com/",
+            "<!doctype html><html><body></body></html>",
+            http,
+            None,
+        );
+        let r0 = bridge
+            .eval_script(
+                "globalThis.__obs = [];
+                 let el = document.createElement('div');
+                 el.style.setProperty('width', '120px');
+                 el.style.setProperty('height', '40px');
+                 'OK0'",
+            )
+            .unwrap();
+        assert_eq!(r0, "OK0");
+        let r = bridge
+            .eval_script(
+                "let mo = new MutationObserver((recs) => { __obs.push('mo:' + recs.length + ':' + recs[0].type); });
+                 mo.observe(el, { attributes: true, childList: true });
+                 el.setAttribute('data-x', '1');
+                 'OK1'",
+            )
+            .unwrap();
+        assert_eq!(r, "OK1");
+        bridge
+            .eval_script(
+                "let ro = new ResizeObserver((entries) => { __obs.push('ro:' + entries[0].contentRect.width); });
+                 ro.observe(el);
+                 let io = new IntersectionObserver((entries) => { __obs.push('io:' + entries[0].isIntersecting); });
+                 io.observe(el);
+                 let mc = new MessageChannel();
+                 mc.port2.onmessage = (ev) => { __obs.push('mc:' + ev.data.ok); };
+                 mc.port1.postMessage({ ok: 42 });
+                 let blob = new Blob(['hi']);
+                 let fd = new FormData();
+                 fd.append('k', 'v');
+                 fetch('https://example.com/api', { method: 'POST', headers: { 'X-Test': '9' }, body: fd })
+                   .then(r => r.text())
+                   .then(t => { __obs.push('fetch:' + t); });",
+            )
+            .unwrap();
+        bridge.tick(16);
+        let out = bridge.eval_script("__obs.join('|')").unwrap();
+        assert!(out.contains("mo:1:attributes"), "got: {out}");
+        assert!(out.contains("ro:120"), "got: {out}");
+        assert!(out.contains("io:true"), "got: {out}");
+        assert!(out.contains("mc:42"), "got: {out}");
+        assert!(out.contains("fetch:POST:https://example.com/api:k=v:X-Test=9"), "got: {out}");
     }
 }

@@ -91,6 +91,7 @@ pub fn install_builtins(realm: &mut Realm, heap: &mut GcHeap) {
         ("findIndex", array_find_index),
         ("lastIndexOf", array_last_index_of),
         ("fill", array_fill),
+        ("splice", array_splice),
     ] {
         let f = realm.register_native(heap, func).as_value();
         realm.set_prop_on(arr_proto, name, f);
@@ -233,8 +234,12 @@ pub fn install_builtins(realm: &mut Realm, heap: &mut GcHeap) {
     realm.set_global("undefined", Value::UNDEFINED);
     let g_isnan = realm.register_native(heap, global_is_nan_fn).as_value();
     let g_isfin = realm.register_native(heap, global_is_finite_fn).as_value();
+    let g_enc_uri_comp = realm.register_native(heap, encode_uri_component_fn).as_value();
+    let g_dec_uri_comp = realm.register_native(heap, decode_uri_component_fn).as_value();
     realm.set_global("isNaN", g_isnan);
     realm.set_global("isFinite", g_isfin);
+    realm.set_global("encodeURIComponent", g_enc_uri_comp);
+    realm.set_global("decodeURIComponent", g_dec_uri_comp);
     let obj_proto = realm.object_proto;
     let op_ts = realm.register_native(heap, object_proto_to_string).as_value();
     let op_vo = realm.register_native(heap, object_proto_value_of).as_value();
@@ -486,7 +491,51 @@ fn global_parse_int(vm: &mut Vm, _this: Value, args: &[Value]) -> Result<Value, 
 
 fn global_parse_float(vm: &mut Vm, _this: Value, args: &[Value]) -> Result<Value, Value> {
     let s = vm.format_value(args.first().copied().unwrap_or(Value::UNDEFINED));
-    Ok(Value::from_f64(s.trim().parse::<f64>().unwrap_or(f64::NAN)))
+    let t = s.trim_start();
+    if t.starts_with("Infinity") || t.starts_with("+Infinity") {
+        return Ok(Value::from_f64(f64::INFINITY));
+    }
+    if t.starts_with("-Infinity") {
+        return Ok(Value::from_f64(f64::NEG_INFINITY));
+    }
+    let mut end = 0usize;
+    let bytes = t.as_bytes();
+    if end < bytes.len() && (bytes[end] == b'+' || bytes[end] == b'-') {
+        end += 1;
+    }
+    let mut saw_digit = false;
+    while end < bytes.len() && bytes[end].is_ascii_digit() {
+        saw_digit = true;
+        end += 1;
+    }
+    if end < bytes.len() && bytes[end] == b'.' {
+        end += 1;
+        while end < bytes.len() && bytes[end].is_ascii_digit() {
+            saw_digit = true;
+            end += 1;
+        }
+    }
+    if saw_digit && end < bytes.len() && (bytes[end] == b'e' || bytes[end] == b'E') {
+        let exp_start = end;
+        end += 1;
+        if end < bytes.len() && (bytes[end] == b'+' || bytes[end] == b'-') {
+            end += 1;
+        }
+        let mut exp_digits = false;
+        while end < bytes.len() && bytes[end].is_ascii_digit() {
+            exp_digits = true;
+            end += 1;
+        }
+        if !exp_digits {
+            end = exp_start;
+        }
+    }
+    let val = if saw_digit {
+        t[..end].parse::<f64>().unwrap_or(f64::NAN)
+    } else {
+        f64::NAN
+    };
+    Ok(Value::from_f64(val))
 }
 
 fn math_abs(vm: &mut Vm, _this: Value, args: &[Value]) -> Result<Value, Value> {
@@ -980,6 +1029,42 @@ fn global_is_nan_fn(vm: &mut Vm, _this: Value, args: &[Value]) -> Result<Value, 
 fn global_is_finite_fn(vm: &mut Vm, _this: Value, args: &[Value]) -> Result<Value, Value> {
     let n = vm.to_number(args.first().copied().unwrap_or(Value::UNDEFINED));
     Ok(Value::from_bool(n.is_finite()))
+}
+
+fn encode_uri_component_fn(vm: &mut Vm, _this: Value, args: &[Value]) -> Result<Value, Value> {
+    let s = vm.format_value(args.first().copied().unwrap_or(Value::UNDEFINED));
+    let mut out = String::with_capacity(s.len());
+    for b in s.as_bytes() {
+        let ch = *b;
+        if ch.is_ascii_alphanumeric() || matches!(ch, b'-' | b'_' | b'.' | b'!' | b'~' | b'*' | b'\'' | b'(' | b')') {
+            out.push(ch as char);
+        } else {
+            out.push_str(&format!("%{ch:02X}"));
+        }
+    }
+    Ok(JsString::from_str_alloc(&mut vm.heap, &out).as_value())
+}
+
+fn decode_uri_component_fn(vm: &mut Vm, _this: Value, args: &[Value]) -> Result<Value, Value> {
+    let s = vm.format_value(args.first().copied().unwrap_or(Value::UNDEFINED));
+    let bytes = s.as_bytes();
+    let mut raw = Vec::with_capacity(bytes.len());
+    let mut i = 0;
+    while i < bytes.len() {
+        if bytes[i] == b'%'
+            && i + 2 < bytes.len()
+            && let Ok(hx) = core::str::from_utf8(&bytes[i + 1..i + 3])
+            && let Ok(v) = u8::from_str_radix(hx, 16)
+        {
+            raw.push(v);
+            i += 3;
+            continue;
+        }
+        raw.push(bytes[i]);
+        i += 1;
+    }
+    let out = String::from_utf8_lossy(&raw).into_owned();
+    Ok(JsString::from_str_alloc(&mut vm.heap, &out).as_value())
 }
 
 fn boolean_ctor_fn(vm: &mut Vm, this: Value, args: &[Value]) -> Result<Value, Value> {
@@ -2680,6 +2765,30 @@ fn array_fill(vm: &mut Vm, this: Value, args: &[Value]) -> Result<Value, Value> 
         *slot = val;
     }
     Ok(this)
+}
+
+fn array_splice(vm: &mut Vm, this: Value, args: &[Value]) -> Result<Value, Value> {
+    let Some(mut obj) = this.as_object() else {
+        return Err(vm.make_type_error("Array.prototype.splice called on non-object"));
+    };
+    let len = obj.elements.len() as i32;
+    let start = args.first().map_or(0, |&v| {
+        let s = vm.to_i32(v);
+        if s < 0 { (len + s).max(0) } else { s.min(len) }
+    }) as usize;
+    let del_count = if args.len() >= 2 {
+        vm.to_i32(args[1]).max(0).min((len as usize - start) as i32) as usize
+    } else {
+        len as usize - start
+    };
+    let insert: Vec<Value> = if args.len() > 2 { args[2..].to_vec() } else { Vec::new() };
+    let removed: Vec<Value> = obj.elements.splice(start..start + del_count, insert).collect();
+    let mut out = vm.heap.alloc(
+        GcKind::Object,
+        JsObject::new(vm.realm.shapes.root(), Some(vm.realm.array_proto), ObjectKind::Array),
+    );
+    out.elements = removed;
+    Ok(out.as_value())
 }
 
 fn array_from(vm: &mut Vm, _this: Value, args: &[Value]) -> Result<Value, Value> {

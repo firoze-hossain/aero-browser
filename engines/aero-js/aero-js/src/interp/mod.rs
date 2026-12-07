@@ -1974,6 +1974,33 @@ impl Vm {
         self.realm.set_prop_on(obj, "message", s);
         let n = JsString::from_str_alloc(&mut self.heap, name).as_value();
         self.realm.set_prop_on(obj, "name", n);
+
+        // Build V8-format Error.stack
+        let mut stack = if msg.is_empty() {
+            name.to_string()
+        } else {
+            format!("{name}: {msg}")
+        };
+        if self.frames.is_empty() {
+            stack.push_str("\n    at <main> (eval:1:1)");
+        } else {
+            for frame in self.frames.iter().rev() {
+                let fn_name = if frame.code.name.is_empty() {
+                    "<anonymous>"
+                } else {
+                    frame.code.name.as_str()
+                };
+                let line = frame
+                    .code
+                    .line_table
+                    .get(frame.pc.saturating_sub(1))
+                    .copied()
+                    .unwrap_or(1);
+                stack.push_str(&format!("\n    at {fn_name} (eval:{line}:1)"));
+            }
+        }
+        let stack_v = JsString::from_str_alloc(&mut self.heap, &stack).as_value();
+        self.realm.set_prop_on(obj, "stack", stack_v);
         obj.as_value()
     }
 

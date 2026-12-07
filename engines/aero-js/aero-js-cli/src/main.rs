@@ -17,6 +17,7 @@ fn print_usage() {
     eprintln!("  aero-js-cli --dump-ast <file>    Dump parsed AST");
     eprintln!("  aero-js-cli --dump-bytecode <f>  Dump compiled register bytecode");
     eprintln!("  aero-js-cli --bench              Run built-in microbenchmarks");
+    eprintln!("  aero-js-cli --diff <file.js>     Differential check: Boa vs AeroJS");
     eprintln!("  aero-js-cli                      Interactive REPL");
 }
 
@@ -40,11 +41,28 @@ fn run_source(rt: &mut Runtime, src: &str, print_val: bool) -> i32 {
 
 fn run_bench() {
     let fib_src = "function fib(n){ if(n<2) return n; return fib(n-1)+fib(n-2); } fib(32);";
-    let mut rt = Runtime::new();
-    let t0 = Instant::now();
-    let res = rt.eval_formatted(fib_src).expect("fib(32)");
-    let fib_ms = t0.elapsed().as_secs_f64() * 1000.0;
-    println!("bench_fib32: {res} ({fib_ms:.2} ms)");
+    let t_p0 = Instant::now();
+    let ast = parser::parse_program(fib_src).expect("parse");
+    let parse_ms = t_p0.elapsed().as_secs_f64() * 1000.0;
+
+    let mut vm = aero_js::interp::Vm::new();
+    let t_c0 = Instant::now();
+    let cb = {
+        let mut ctx = compiler::CompileCtx {
+            heap: &mut vm.heap,
+            atoms: &mut vm.realm.atoms,
+        };
+        compiler::compile_program(&ast, &mut ctx).expect("compile")
+    };
+    let compile_ms = t_c0.elapsed().as_secs_f64() * 1000.0;
+
+    let t_e0 = Instant::now();
+    let res = vm.eval_code(cb).map(|v| vm.format_value(v)).expect("fib(32)");
+    let exec_ms = t_e0.elapsed().as_secs_f64() * 1000.0;
+    println!(
+        "bench_fib32: {res} (total={:.2} ms, parse_ms={parse_ms:.3}, compile_ms={compile_ms:.3}, exec_ms={exec_ms:.2}, cache_hit=false)",
+        parse_ms + compile_ms + exec_ms
+    );
 
     let rope_src = "let s = ''; for (let i = 0; i < 1000000; i++) { s += 'x'; } s.length;";
     let mut rt2 = Runtime::new();
@@ -52,6 +70,56 @@ fn run_bench() {
     let len = rt2.eval_formatted(rope_src).expect("rope 1M");
     let rope_ms = t1.elapsed().as_secs_f64() * 1000.0;
     println!("bench_rope_1m: {len} ({rope_ms:.2} ms)");
+
+    let gc_src = "let acc = 0; for (let i = 0; i < 20000; i++) { let o = { a: i, b: 'x' + i }; acc += o.a; } acc;";
+    let mut rt3 = Runtime::new();
+    let t2 = Instant::now();
+    let gc_res = rt3.eval_formatted(gc_src).expect("gc bench");
+    let gc_total_ms = t2.elapsed().as_secs_f64() * 1000.0;
+    println!("bench_gc_20k_objs: {gc_res} (total_ms={gc_total_ms:.2})");
+}
+
+fn run_diff(path: &str) -> i32 {
+    let src = match fs::read_to_string(path) {
+        Ok(s) => s,
+        Err(e) => {
+            eprintln!("Error reading {path}: {e}");
+            return 2;
+        }
+    };
+    let mut aero_rt = Runtime::new();
+    let aero_res = aero_rt.eval_formatted(&src);
+
+    #[cfg(feature = "diff")]
+    let boa_res: Result<String, String> = {
+        let mut ctx = boa_engine::Context::default();
+        match ctx.eval(boa_engine::Source::from_bytes(src.as_bytes())) {
+            Ok(v) => Ok(v
+                .to_string(&mut ctx)
+                .map(|s| s.to_std_string_escaped())
+                .unwrap_or_else(|_| "undefined".to_string())),
+            Err(e) => Err(e.to_string()),
+        }
+    };
+    #[cfg(not(feature = "diff"))]
+    let boa_res: Result<String, String> = Err("diff feature disabled".to_string());
+
+    println!("aero: {aero_res:?}");
+    println!("boa : {boa_res:?}");
+    match (&aero_res, &boa_res) {
+        (Ok(a), Ok(b)) if a == b => {
+            println!("DIFF: MATCH");
+            0
+        }
+        (Err(_), Err(_)) => {
+            println!("DIFF: BOTH_ERR");
+            0
+        }
+        _ => {
+            println!("DIFF: MISMATCH");
+            1
+        }
+    }
 }
 
 fn main() {
@@ -84,6 +152,13 @@ fn main() {
     match args[0].as_str() {
         "-h" | "--help" => print_usage(),
         "--bench" => run_bench(),
+        "--diff" => {
+            let Some(path) = args.get(1) else {
+                print_usage();
+                process::exit(2);
+            };
+            process::exit(run_diff(path));
+        }
         "-e" => {
             let code = args.get(1).map(|s| s.as_str()).unwrap_or("");
             let mut rt = Runtime::new();
