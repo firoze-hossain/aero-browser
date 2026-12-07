@@ -1,0 +1,192 @@
+//! Phase 2: Page Lifecycle, Script Scheduler & `JsTabSession`-Compatible API
+//! for `AeroJsBridge` (`new_deferred`, `step_scripts`, `DOMContentLoaded`/`load`,
+//! `dom_snapshot`, `document_title`, `take_pending_navigation`, `drain_issues`).
+
+use std::collections::VecDeque;
+
+use aero_engine::diagnostics::{BrowserIssue, IssueCategory, IssueSeverity};
+use aero_engine::dom::ArenaDom;
+use aero_engine::js::SharedHttpFn;
+
+use crate::AeroJsBridge;
+
+#[derive(Clone, Debug)]
+pub struct ScriptEntry {
+    pub script_type: String,
+    pub src: Option<String>,
+    pub inline_code: String,
+    pub is_defer: bool,
+}
+
+pub fn collect_scripts_from_arena(dom: &ArenaDom) -> Vec<ScriptEntry> {
+    let mut out = Vec::new();
+    for nid in dom.get_elements_by_tag_name("script") {
+        let Some(el) = dom.element_data(nid) else {
+            continue;
+        };
+        let script_type = el
+            .get_attr("type")
+            .unwrap_or("text/javascript")
+            .to_ascii_lowercase();
+        let src = el.get_attr("src").map(String::from);
+        let is_defer = el.has_attr("defer") || script_type == "module";
+        let inline_code = dom.text_content(nid);
+        out.push(ScriptEntry {
+            script_type,
+            src,
+            inline_code,
+            is_defer,
+        });
+    }
+    out
+}
+
+pub struct ScriptScheduler {
+    pub page_url: String,
+    pub http_fn: Option<SharedHttpFn>,
+    pub pending_scripts: VecDeque<ScriptEntry>,
+    pub lifecycle_done: bool,
+    pub issues: Vec<BrowserIssue>,
+    pub pending_navigation: Option<String>,
+}
+
+impl ScriptScheduler {
+    pub fn new(page_url: &str, html_dom: &ArenaDom, http_fn: Option<SharedHttpFn>) -> Self {
+        let mut immediate = Vec::new();
+        let mut deferred = Vec::new();
+        for s in collect_scripts_from_arena(html_dom) {
+            if s.is_defer {
+                deferred.push(s);
+            } else {
+                immediate.push(s);
+            }
+        }
+        let mut queue = VecDeque::with_capacity(immediate.len() + deferred.len());
+        queue.extend(immediate);
+        queue.extend(deferred);
+        Self {
+            page_url: page_url.to_string(),
+            http_fn,
+            pending_scripts: queue,
+            lifecycle_done: false,
+            issues: Vec::new(),
+            pending_navigation: None,
+        }
+    }
+}
+
+impl AeroJsBridge {
+    pub fn step_scripts(&mut self, max_steps: usize) -> usize {
+        let mut ran = 0usize;
+        while ran < max_steps {
+            let Some(entry) = self.scheduler.pending_scripts.pop_front() else {
+                break;
+            };
+            ran += 1;
+            if entry.script_type == "importmap" || entry.script_type == "application/json" {
+                continue;
+            }
+            let code = if let Some(ref src_url) = entry.src {
+                if let Some(ref http) = self.scheduler.http_fn {
+                    match http("GET", src_url, None, &[]) {
+                        Some(resp) if resp.status < 400 => {
+                            String::from_utf8_lossy(&resp.body).into_owned()
+                        }
+                        _ => {
+                            self.scheduler.issues.push(BrowserIssue {
+                                severity: IssueSeverity::Warning,
+                                category: IssueCategory::NetworkError,
+                                message: format!("Failed to load script: {src_url}"),
+                                url: src_url.clone(),
+                                line: 0,
+                            });
+                            continue;
+                        }
+                    }
+                } else {
+                    continue;
+                }
+            } else {
+                entry.inline_code
+            };
+
+            if code.trim().is_empty() {
+                continue;
+            }
+
+            let res = if entry.script_type == "module" {
+                let spec = entry
+                    .src
+                    .clone()
+                    .unwrap_or_else(|| format!("{}#inline-{ran}", self.scheduler.page_url));
+                self.runtime.register_module(&spec, &code);
+                self.runtime.eval_module(&spec).map(|_| String::new())
+            } else {
+                self.runtime.eval_formatted(&code)
+            };
+
+            if let Err(err) = res {
+                self.scheduler.issues.push(BrowserIssue {
+                    severity: IssueSeverity::Error,
+                    category: IssueCategory::JsException,
+                    message: err,
+                    url: entry.src.unwrap_or_else(|| self.scheduler.page_url.clone()),
+                    line: 0,
+                });
+            }
+            self.runtime.run_microtasks();
+        }
+
+        if self.scheduler.pending_scripts.is_empty() && !self.scheduler.lifecycle_done {
+            self.scheduler.lifecycle_done = true;
+            let _ = self.runtime.eval(
+                "document.readyState = 'interactive';
+                 if (typeof document.dispatchEvent === 'function') {
+                     document.dispatchEvent(new Event('DOMContentLoaded'));
+                 }
+                 document.readyState = 'complete';
+                 if (typeof window.dispatchEvent === 'function') {
+                     window.dispatchEvent(new Event('load'));
+                 }",
+            );
+            self.runtime.run_microtasks();
+        }
+
+        ran
+    }
+
+    pub fn has_pending_scripts(&self) -> bool {
+        !self.scheduler.pending_scripts.is_empty()
+    }
+
+    pub fn take_dom_dirty(&mut self) -> bool {
+        let mut st = self.live_arena.borrow_mut();
+        let d = st.dirty;
+        st.dirty = false;
+        d
+    }
+
+    pub fn dom_snapshot(&self) -> ArenaDom {
+        self.live_arena.borrow().dom.clone()
+    }
+
+    pub fn document_title(&self) -> Option<String> {
+        let dom = &self.live_arena.borrow().dom;
+        dom.get_elements_by_tag_name("title")
+            .first()
+            .map(|&id| dom.text_content(id))
+            .filter(|t| !t.trim().is_empty())
+    }
+
+    pub fn take_pending_navigation(&mut self) -> Option<String> {
+        self.scheduler.pending_navigation.take()
+    }
+
+    pub fn drain_issues(&mut self) -> Vec<BrowserIssue> {
+        core::mem::take(&mut self.scheduler.issues)
+    }
+
+    pub fn drain_console_logs(&self) -> Vec<String> {
+        self.runtime.console_output().to_vec()
+    }
+}

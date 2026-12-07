@@ -10,6 +10,7 @@ pub mod dom;
 pub mod extensions;
 pub mod extra_web_apis;
 pub mod live_dom;
+pub mod session;
 pub mod wasm;
 pub mod web_apis;
 pub mod webgl;
@@ -26,6 +27,7 @@ pub struct AeroJsBridge {
     runtime: Runtime,
     arena: Rc<RefCell<DomArena>>,
     live_arena: Rc<RefCell<live_dom::LiveArenaState>>,
+    scheduler: session::ScriptScheduler,
     mse_audio: Rc<RefCell<audio_media::MseAndAudioState>>,
     gl_state: Rc<RefCell<webgl::GlState>>,
 }
@@ -43,14 +45,16 @@ impl AeroJsBridge {
         http_fn: SharedHttpFn,
         cookie_jar: Option<SharedCookieJar>,
     ) -> Self {
+        let http_fn_clone = http_fn.clone();
         let http_cb: web_apis::SharedHttpCallback = Rc::new(move |method, url| {
             match http_fn(method, url, None, &[]) {
                 Some(resp) => Ok((resp.status, String::new(), resp.body)),
                 None => Err(format!("NetworkError: failed to fetch {url}")),
             }
         });
-        let mut bridge = Self::create_with_html(html, Some(http_cb));
+        let mut bridge = Self::create_with_html(html, Some(http_cb), Some(http_fn_clone));
         bridge.arena.borrow_mut().cookies = format!("url={page_url}");
+        bridge.scheduler.page_url = page_url.to_string();
 
         if let Some(jar) = cookie_jar {
             let jar_get = jar.clone();
@@ -88,10 +92,27 @@ impl AeroJsBridge {
         bridge
     }
 
-    fn create_with_html(html: &str, http_cb: Option<web_apis::SharedHttpCallback>) -> Self {
+    pub fn new_deferred(
+        page_url: &str,
+        html: &str,
+        _viewport_w: usize,
+        _viewport_h: usize,
+        _dpr: f64,
+        http_fn: SharedHttpFn,
+        cookie_jar: Option<SharedCookieJar>,
+    ) -> Self {
+        Self::with_page(page_url, html, http_fn, cookie_jar)
+    }
+
+    fn create_with_html(
+        html: &str,
+        http_cb: Option<web_apis::SharedHttpCallback>,
+        http_fn: Option<SharedHttpFn>,
+    ) -> Self {
         let mut runtime = Runtime::new();
         let arena = Rc::new(RefCell::new(DomArena::new()));
         let live_arena = Rc::new(RefCell::new(live_dom::LiveArenaState::from_html(html)));
+        let scheduler = session::ScriptScheduler::new("", &live_arena.borrow().dom, http_fn);
         install_webidl_runtime(&mut runtime, arena.clone());
         live_dom::install_live_arena(&mut runtime, live_arena.clone());
         crypto::install_web_crypto(&mut runtime);
@@ -104,13 +125,14 @@ impl AeroJsBridge {
             runtime,
             arena,
             live_arena,
+            scheduler,
             mse_audio,
             gl_state,
         }
     }
 
     fn create(http_cb: Option<web_apis::SharedHttpCallback>) -> Self {
-        Self::create_with_html("", http_cb)
+        Self::create_with_html("", http_cb, None)
     }
 
     pub fn live_arena(&self) -> &Rc<RefCell<live_dom::LiveArenaState>> {
@@ -395,5 +417,41 @@ mod tests {
             .run_isolated_script("ext-1", "chrome.runtime.id + ':' + (typeof document)")
             .unwrap();
         assert_eq!(ext_res, "ext-1:undefined");
+    }
+
+    #[test]
+    fn phase_2_deferred_script_scheduler_and_lifecycle() {
+        use std::sync::Arc;
+        let http: SharedHttpFn = Arc::new(|_, url, _, _| {
+            if url.ends_with("/app.js") {
+                Some(aero_engine::js::HttpFetchResponse::text(
+                    url,
+                    200,
+                    Vec::new(),
+                    "var extLoaded = 40;",
+                ))
+            } else {
+                None
+            }
+        });
+        let html = "<html><head><title>AeroTest</title></head><body>\
+                    <script src=\"https://example.test/app.js\"></script>\
+                    <script>var finalAns = extLoaded + 2;</script>\
+                    </body></html>";
+        let mut bridge = AeroJsBridge::new_deferred(
+            "https://example.test/",
+            html,
+            1280,
+            720,
+            1.0,
+            http,
+            None,
+        );
+        assert!(bridge.has_pending_scripts());
+        let ran = bridge.step_scripts(10);
+        assert_eq!(ran, 2);
+        assert!(!bridge.has_pending_scripts());
+        assert_eq!(bridge.document_title().as_deref(), Some("AeroTest"));
+        assert_eq!(bridge.eval_script("finalAns + ':' + document.readyState").unwrap(), "42:complete");
     }
 }
