@@ -59,6 +59,7 @@ struct FnCompiler<'a, 'b> {
     temp_top: u16,
     max_regs: u16,
     loop_stack: Vec<(Vec<usize>, usize)>,
+    finally_stack: Vec<Vec<Stmt>>,
 }
 
 impl<'a, 'b> FnCompiler<'a, 'b> {
@@ -86,6 +87,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             temp_top: locals_len,
             max_regs: locals_len.max(1),
             loop_stack: Vec::new(),
+            finally_stack: Vec::new(),
         }
     }
 
@@ -508,9 +510,18 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                     self.ops.push(Op::LoadUndef { dst: u });
                     u
                 };
+                let fin_blocks: Vec<Vec<Stmt>> = self.finally_stack.iter().rev().cloned().collect();
+                for fb in fin_blocks {
+                    for s in &fb {
+                        self.compile_stmt(s, is_fn)?;
+                    }
+                }
                 self.ops.push(Op::Ret { src: r });
             }
             Stmt::TryCatch(tb, cb, fb) => {
+                if let Some(fin_ss) = fb {
+                    self.finally_stack.push(fin_ss.clone());
+                }
                 let err_reg = self.alloc_temp();
                 let push_idx = self.ops.len();
                 self.ops.push(Op::PushTry {
@@ -541,10 +552,19 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                     for s in catch_ss {
                         self.compile_stmt(s, is_fn)?;
                     }
+                } else if let Some(fin_ss) = fb {
+                    let _ = self.finally_stack.pop();
+                    for s in fin_ss {
+                        self.compile_stmt(s, is_fn)?;
+                    }
+                    self.ops.push(Op::Throw { src: err_reg });
                 }
                 let after_pc = self.ops.len() as u32;
                 self.ops[j_after] = Op::Jump { target: after_pc };
                 if let Some(fin_ss) = fb {
+                    if cb.is_some() {
+                        let _ = self.finally_stack.pop();
+                    }
                     for s in fin_ss {
                         self.compile_stmt(s, is_fn)?;
                     }
@@ -1271,14 +1291,42 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             let m_r = self.alloc_temp();
             self.ops.push(Op::Closure { dst: m_r, fn_idx: m_idx });
             let target_r = if m.is_static { cls_r } else { proto_r };
-            let m_atom = self.ctx.atoms.intern(&m.name);
-            let m_ic = self.alloc_ic();
-            self.ops.push(Op::SetById {
-                obj: target_r,
-                name: m_atom,
-                val: m_r,
-                ic: m_ic,
-            });
+            if m.is_getter || m.is_setter {
+                let obj_atom = self.ctx.atoms.intern("Object");
+                let o_ic = self.alloc_ic();
+                let obj_r = self.alloc_temp();
+                self.ops.push(Op::GetGlobal { dst: obj_r, name: obj_atom, ic: o_ic });
+                let def_atom = self.ctx.atoms.intern("defineProperty");
+                let d_ic = self.alloc_ic();
+                let def_r = self.alloc_temp();
+                self.ops.push(Op::GetById { dst: def_r, obj: obj_r, name: def_atom, ic: d_ic });
+
+                let desc_r = self.alloc_temp();
+                self.ops.push(Op::NewObj { dst: desc_r });
+                let kind_atom = self.ctx.atoms.intern(if m.is_getter { "get" } else { "set" });
+                let k_ic = self.alloc_ic();
+                self.ops.push(Op::SetById { obj: desc_r, name: kind_atom, val: m_r, ic: k_ic });
+
+                let ks = JsString::from_str_alloc(self.ctx.heap, &m.name);
+                let kk = self.add_const(ks.as_value());
+                let arg0 = self.alloc_temp();
+                let arg1 = self.alloc_temp();
+                let arg2 = self.alloc_temp();
+                self.ops.push(Op::Move { dst: arg0, src: target_r });
+                self.ops.push(Op::LoadK { dst: arg1, k: kk });
+                self.ops.push(Op::Move { dst: arg2, src: desc_r });
+                let dummy = self.alloc_temp();
+                self.ops.push(Op::Call { dst: dummy, callee: def_r, this_reg: obj_r, arg_start: arg0, argc: 3 });
+            } else {
+                let m_atom = self.ctx.atoms.intern(&m.name);
+                let m_ic = self.alloc_ic();
+                self.ops.push(Op::SetById {
+                    obj: target_r,
+                    name: m_atom,
+                    val: m_r,
+                    ic: m_ic,
+                });
+            }
         }
 
         self.super_var = prev_super;

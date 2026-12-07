@@ -130,6 +130,7 @@ pub fn install_builtins(realm: &mut Realm, heap: &mut GcHeap) {
     let obj_get_proto = realm.register_native(heap, object_get_proto).as_value();
     let obj_set_proto = realm.register_native(heap, object_set_proto).as_value();
     let obj_def_prop = realm.register_native(heap, object_define_property).as_value();
+    let obj_gopd = realm.register_native(heap, object_get_own_property_descriptor).as_value();
     let obj_entries = realm.register_native(heap, object_entries).as_value();
     let obj_values = realm.register_native(heap, object_values).as_value();
     realm.set_prop_on(obj_ctor, "keys", obj_keys);
@@ -138,6 +139,7 @@ pub fn install_builtins(realm: &mut Realm, heap: &mut GcHeap) {
     realm.set_prop_on(obj_ctor, "getPrototypeOf", obj_get_proto);
     realm.set_prop_on(obj_ctor, "setPrototypeOf", obj_set_proto);
     realm.set_prop_on(obj_ctor, "defineProperty", obj_def_prop);
+    realm.set_prop_on(obj_ctor, "getOwnPropertyDescriptor", obj_gopd);
     realm.set_prop_on(obj_ctor, "entries", obj_entries);
     realm.set_prop_on(obj_ctor, "values", obj_values);
     realm.set_prop_on(obj_ctor, "prototype", realm.object_proto.as_value());
@@ -718,6 +720,18 @@ fn object_ctor_fn(vm: &mut Vm, _this: Value, _args: &[Value]) -> Result<Value, V
 }
 
 fn object_keys(vm: &mut Vm, _this: Value, args: &[Value]) -> Result<Value, Value> {
+    if let Some(obj) = args.first().and_then(|v| v.as_object())
+        && let ObjectKind::Proxy { target, handler } = obj.kind
+    {
+        let atom = vm.realm.atoms.intern("ownKeys");
+        if let Some(h_obj) = handler.as_object()
+            && let Some(trap) = vm.realm.get_prop_on(h_obj, atom)
+            && !trap.is_nullish()
+        {
+            return vm.call_value(trap, handler, &[target]);
+        }
+        return object_keys(vm, Value::UNDEFINED, &[target]);
+    }
     let mut arr = vm.heap.alloc(
         GcKind::Object,
         JsObject::new(vm.realm.shapes.root(), Some(vm.realm.array_proto), ObjectKind::Array),
@@ -1728,6 +1742,18 @@ fn object_define_property(vm: &mut Vm, _this: Value, args: &[Value]) -> Result<V
     let Some(obj) = target.as_object() else {
         return Err(vm.make_type_error("Object.defineProperty called on non-object"));
     };
+    if let ObjectKind::Proxy { target: inner_t, handler } = obj.kind {
+        let atom = vm.realm.atoms.intern("defineProperty");
+        if let Some(h_obj) = handler.as_object()
+            && let Some(trap) = vm.realm.get_prop_on(h_obj, atom)
+            && !trap.is_nullish()
+        {
+            let kv = JsString::from_str_alloc(&mut vm.heap, &key).as_value();
+            let desc = args.get(2).copied().unwrap_or(Value::UNDEFINED);
+            let _ = vm.call_value(trap, handler, &[inner_t, kv, desc])?;
+            return Ok(target);
+        }
+    }
     if let Some(desc) = args.get(2).and_then(|v| v.as_object()) {
         let get_atom = vm.realm.atoms.intern("get");
         let set_atom = vm.realm.atoms.intern("set");
@@ -1746,6 +1772,39 @@ fn object_define_property(vm: &mut Vm, _this: Value, args: &[Value]) -> Result<V
         }
     }
     Ok(target)
+}
+
+fn object_get_own_property_descriptor(vm: &mut Vm, _this: Value, args: &[Value]) -> Result<Value, Value> {
+    let target = args.first().copied().unwrap_or(Value::UNDEFINED);
+    let key = vm.format_value(args.get(1).copied().unwrap_or(Value::UNDEFINED));
+    let Some(obj) = target.as_object() else {
+        return Err(vm.make_type_error("Object.getOwnPropertyDescriptor called on non-object"));
+    };
+    let atom = vm.realm.atoms.intern(&key);
+    if let Some(&(getter, setter)) = obj.accessors.get(&atom) {
+        let desc = vm.heap.alloc(
+            GcKind::Object,
+            JsObject::new(vm.realm.shapes.root(), Some(vm.realm.object_proto), ObjectKind::Ordinary),
+        );
+        vm.realm.set_prop_on(desc, "get", getter);
+        vm.realm.set_prop_on(desc, "set", setter);
+        vm.realm.set_prop_on(desc, "enumerable", Value::TRUE);
+        vm.realm.set_prop_on(desc, "configurable", Value::TRUE);
+        return Ok(desc.as_value());
+    }
+    if let Some((slot, _)) = vm.realm.shapes.lookup(obj.shape, atom) {
+        let val = obj.slots.get(slot as usize).copied().unwrap_or(Value::UNDEFINED);
+        let desc = vm.heap.alloc(
+            GcKind::Object,
+            JsObject::new(vm.realm.shapes.root(), Some(vm.realm.object_proto), ObjectKind::Ordinary),
+        );
+        vm.realm.set_prop_on(desc, "value", val);
+        vm.realm.set_prop_on(desc, "writable", Value::TRUE);
+        vm.realm.set_prop_on(desc, "enumerable", Value::TRUE);
+        vm.realm.set_prop_on(desc, "configurable", Value::TRUE);
+        return Ok(desc.as_value());
+    }
+    Ok(Value::UNDEFINED)
 }
 
 fn object_entries(vm: &mut Vm, _this: Value, args: &[Value]) -> Result<Value, Value> {

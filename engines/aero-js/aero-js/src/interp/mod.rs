@@ -1271,11 +1271,17 @@ impl Vm {
             let _ = &mut cb;
         }
 
-        if let Some(&(_, setter)) = obj.accessors.get(&name) {
-            if !setter.is_undefined() {
-                let _ = self.call_value(setter, obj.as_value(), &[val]);
+        {
+            let mut cur = Some(obj);
+            while let Some(o) = cur {
+                if let Some(&(_, setter)) = o.accessors.get(&name) {
+                    if !setter.is_undefined() {
+                        let _ = self.call_value(setter, obj.as_value(), &[val]);
+                    }
+                    return;
+                }
+                cur = o.prototype;
             }
-            return;
         }
         if let Some((slot, attrs)) = self.realm.shapes.lookup(obj.shape, name) {
             if attrs.contains(PropAttrs::WRITABLE) {
@@ -1734,7 +1740,23 @@ impl Vm {
         for ns in self.realm.modules.list_namespaces() {
             roots.push(ns.as_value());
         }
-        self.heap.collect(&roots)
+        let freed = self.heap.collect(&roots);
+        // Prune dead ephemeron keys from WeakMap and WeakSet
+        for wm in &mut self.realm.weak_maps {
+            wm.retain(|(bits, _)| {
+                Value::from_raw_bits(*bits)
+                    .as_gc_ptr()
+                    .is_some_and(|p| self.heap.contains_ptr(p.as_ptr()))
+            });
+        }
+        for ws in &mut self.realm.weak_sets {
+            ws.retain(|bits| {
+                Value::from_raw_bits(*bits)
+                    .as_gc_ptr()
+                    .is_some_and(|p| self.heap.contains_ptr(p.as_ptr()))
+            });
+        }
+        freed
     }
 
     pub fn make_error(&mut self, msg: &str) -> Value {

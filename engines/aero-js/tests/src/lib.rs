@@ -345,4 +345,28 @@ mod tests {
         rt.downcast_host_mut::<Widget>(h).unwrap().id = 88;
         assert_eq!(rt.downcast_host::<Widget>(h).unwrap().id, 88);
     }
+
+    #[test]
+    fn class_accessors_finally_return_and_gopd() {
+        let mut rt = Runtime::new();
+        let res = rt
+            .eval_formatted(
+                "class Box {
+                     constructor(v) { this._v = v; }
+                     get val() { return this._v * 2; }
+                     set val(x) { this._v = x; }
+                 }
+                 let b = new Box(10);
+                 b.val = 21;
+                 let log = '';
+                 function testFinally() {
+                     try { return b.val; }
+                     finally { log = 'done'; }
+                 }
+                 let desc = Object.getOwnPropertyDescriptor(Box.prototype, 'val');
+                 testFinally() + ':' + log + ':' + (typeof desc.get);",
+            )
+            .unwrap();
+        assert_eq!(res, "42:done:function");
+    }
 }

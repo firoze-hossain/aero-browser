@@ -298,7 +298,14 @@ impl Realm {
         setter: Value,
     ) {
         let atom = self.atoms.intern(name);
-        obj.accessors.insert(atom, (getter, setter));
+        let (prev_g, prev_s) = obj
+            .accessors
+            .get(&atom)
+            .copied()
+            .unwrap_or((Value::UNDEFINED, Value::UNDEFINED));
+        let g = if getter.is_undefined() { prev_g } else { getter };
+        let s = if setter.is_undefined() { prev_s } else { setter };
+        obj.accessors.insert(atom, (g, s));
     }
 
     pub fn set_global(&mut self, name: &str, val: Value) {

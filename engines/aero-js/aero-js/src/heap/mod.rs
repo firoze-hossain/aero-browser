@@ -210,6 +210,20 @@ impl GcHeap {
         self.total_collections
     }
 
+    pub fn contains_ptr(&self, target: *mut GcHeader) -> bool {
+        let mut cur = self.head;
+        // SAFETY: Traversing intrusive linked list of live GcCells.
+        unsafe {
+            while !cur.is_null() {
+                if cur == target {
+                    return true;
+                }
+                cur = (*cur).next;
+            }
+        }
+        false
+    }
+
     pub fn collect(&mut self, extra_roots: &[Value]) -> usize {
         let mut tracer = Tracer::new();
         for &v in &self.roots {
