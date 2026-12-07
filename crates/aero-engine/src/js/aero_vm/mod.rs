@@ -224,16 +224,25 @@ impl TypedArrayInner {
 }
 
 #[derive(Clone)]
+pub struct BoundFnInner {
+    pub target: JsVal,
+    pub this_arg: JsVal,
+    pub bound_args: Vec<JsVal>,
+}
+
+#[derive(Clone)]
 pub enum JsVal {
     Undefined,
     Null,
     Bool(bool),
     Num(f64),
+    BigInt(i128),
     Str(String),
     Symbol(u64, Option<String>),
     Obj(Rc<RefCell<BTreeMap<String, JsVal>>>),
     Arr(Rc<RefCell<Vec<JsVal>>>),
     Fn(Rc<Closure>),
+    BoundFn(Rc<BoundFnInner>),
     Class(Rc<JsClass>),
     NativeFn(NativeMethodFn),
     Promise(Rc<RefCell<PromiseInner>>),
@@ -281,6 +290,7 @@ impl JsVal {
             Self::Undefined | Self::Null => false,
             Self::Bool(b) => *b,
             Self::Num(n) => *n != 0.0 && !n.is_nan(),
+            Self::BigInt(n) => *n != 0,
             Self::Str(s) => !s.is_empty(),
             _ => true,
         }
@@ -292,6 +302,7 @@ impl JsVal {
             Self::Null | Self::Bool(false) => 0.0,
             Self::Bool(true) => 1.0,
             Self::Num(n) => *n,
+            Self::BigInt(n) => *n as f64,
             Self::Str(s) => {
                 let t = s.trim();
                 if t.is_empty() {
@@ -327,6 +338,8 @@ impl JsVal {
                 }
             }
             Self::Str(s) => s.clone(),
+            Self::BigInt(n) => format!("{n}"),
+            Self::BoundFn(_) => "function () { [bound] }".to_string(),
             Self::Symbol(_, desc) => match desc {
                 Some(d) => format!("Symbol({d})"),
                 None => "Symbol()".to_string(),
@@ -366,9 +379,10 @@ impl JsVal {
             Self::Null => "object",
             Self::Bool(_) => "boolean",
             Self::Num(_) => "number",
+            Self::BigInt(_) => "bigint",
             Self::Str(_) => "string",
             Self::Symbol(_, _) => "symbol",
-            Self::Fn(_) | Self::Class(_) | Self::NativeFn(_) => "function",
+            Self::Fn(_) | Self::BoundFn(_) | Self::Class(_) | Self::NativeFn(_) => "function",
             Self::Proxy(p) => p.target.type_of(),
             _ => "object",
         }
@@ -379,6 +393,7 @@ impl JsVal {
             (Self::Undefined, Self::Undefined) | (Self::Null, Self::Null) => true,
             (Self::Bool(a), Self::Bool(b)) => a == b,
             (Self::Num(a), Self::Num(b)) => a == b,
+            (Self::BigInt(a), Self::BigInt(b)) => a == b,
             (Self::Str(a), Self::Str(b)) => a == b,
             (Self::Symbol(a, _), Self::Symbol(b, _)) => a == b,
             (Self::Obj(a), Self::Obj(b)) => Rc::ptr_eq(a, b),
@@ -435,6 +450,7 @@ impl core::fmt::Debug for JsVal {
 #[derive(Debug, Clone, PartialEq)]
 enum Tok {
     Num(f64),
+    BigInt(i128),
     Str(String),
     Template(Vec<String>, Vec<String>),
     RegExp(String, String),
@@ -756,6 +772,13 @@ fn tokenize(src: &str) -> Result<Vec<Tok>, String> {
                 while i < b.len() && b[i].is_ascii_hexdigit() {
                     i += 1;
                 }
+                if i < b.len() && b[i] == b'n' {
+                    let val = i128::from_str_radix(&src[hex_start..i], 16)
+                        .map_err(|_| "SyntaxError: invalid hex BigInt".to_string())?;
+                    i += 1;
+                    out.push(Tok::BigInt(val));
+                    continue;
+                }
                 let val = i64::from_str_radix(&src[hex_start..i], 16)
                     .map_err(|_| "SyntaxError: invalid hex literal".to_string())?;
                 out.push(Tok::Num(val as f64));
@@ -763,6 +786,14 @@ fn tokenize(src: &str) -> Result<Vec<Tok>, String> {
             }
             while i < b.len() && b[i].is_ascii_digit() {
                 i += 1;
+            }
+            if i < b.len() && b[i] == b'n' {
+                let val: i128 = src[start..i]
+                    .parse()
+                    .map_err(|_| "SyntaxError: invalid BigInt".to_string())?;
+                i += 1;
+                out.push(Tok::BigInt(val));
+                continue;
             }
             if i < b.len() && b[i] == b'.' && i + 1 < b.len() && b[i + 1].is_ascii_digit() {
                 i += 1;
@@ -923,6 +954,7 @@ enum Pat {
     Ident(String),
     Arr(Vec<(Pat, bool)>),
     Obj(Vec<(String, Pat, bool)>),
+    Default(Box<Pat>, Expr),
 }
 
 #[derive(Debug, Clone)]
@@ -930,11 +962,19 @@ enum ObjEntry {
     Prop(String, Expr),
     Computed(Expr, Expr),
     Spread(Expr),
+    Getter(String, FnSig, Vec<Stmt>),
+    Setter(String, FnSig, Vec<Stmt>),
+}
+
+#[derive(Debug, Clone)]
+struct ParamSpec {
+    pat: Pat,
+    default: Option<Expr>,
 }
 
 #[derive(Debug, Clone)]
 struct FnSig {
-    params: Vec<String>,
+    params: Vec<ParamSpec>,
     rest: Option<String>,
     is_async: bool,
     is_generator: bool,
@@ -986,6 +1026,7 @@ enum Stmt {
 #[derive(Debug, Clone)]
 enum Expr {
     Num(f64),
+    BigInt(i128),
     Str(String),
     Template(Vec<String>, Vec<Expr>),
     RegExp(String, String),
@@ -1132,7 +1173,7 @@ impl Parser {
         Ok(out)
     }
 
-    fn parse_params(&mut self) -> Result<(Vec<String>, Option<String>), String> {
+    fn parse_params(&mut self) -> Result<(Vec<ParamSpec>, Option<String>), String> {
         self.expect(&Tok::LParen)?;
         let mut params = Vec::new();
         let mut rest = None;
@@ -1142,7 +1183,13 @@ impl Parser {
                 self.eat(&Tok::Comma);
                 break;
             }
-            params.push(self.expect_ident()?);
+            let pat = self.parse_pat()?;
+            let default = if self.eat(&Tok::Assign) {
+                Some(self.parse_assign()?)
+            } else {
+                None
+            };
+            params.push(ParamSpec { pat, default });
             if !self.eat(&Tok::Comma) {
                 break;
             }
@@ -1172,7 +1219,11 @@ impl Parser {
                 let mut items = Vec::new();
                 while *self.cur() != Tok::RBracket && *self.cur() != Tok::Eof {
                     let rest = self.eat(&Tok::DotDotDot);
-                    let p = self.parse_pat()?;
+                    let mut p = self.parse_pat()?;
+                    if !rest && self.eat(&Tok::Assign) {
+                        let def = self.parse_assign()?;
+                        p = Pat::Default(Box::new(p), def);
+                    }
                     items.push((p, rest));
                     if !self.eat(&Tok::Comma) || rest {
                         break;
@@ -1192,11 +1243,15 @@ impl Parser {
                         break;
                     }
                     let key = self.expect_ident()?;
-                    let pat = if self.eat(&Tok::Colon) {
+                    let mut pat = if self.eat(&Tok::Colon) {
                         self.parse_pat()?
                     } else {
                         Pat::Ident(key.clone())
                     };
+                    if self.eat(&Tok::Assign) {
+                        let def = self.parse_assign()?;
+                        pat = Pat::Default(Box::new(pat), def);
+                    }
                     fields.push((key, pat, false));
                     if !self.eat(&Tok::Comma) {
                         break;
@@ -1302,7 +1357,20 @@ impl Parser {
                         continue;
                     }
                     let is_async = self.eat(&Tok::Kw(Kw::Async));
-                    let mname = self.expect_ident()?;
+                    let mut mname = self.expect_ident()?;
+                    if (mname == "get" || mname == "set")
+                        && matches!(self.cur(), Tok::Ident(_) | Tok::Str(_))
+                    {
+                        let prop = match self.bump() {
+                            Tok::Ident(s) | Tok::Str(s) => s,
+                            _ => unreachable!(),
+                        };
+                        mname = if mname == "get" {
+                            format!("__get_{prop}")
+                        } else {
+                            format!("__set_{prop}")
+                        };
+                    }
                     let (params, rest) = self.parse_params()?;
                     let body = self.parse_block()?;
                     methods.push((
@@ -1584,7 +1652,10 @@ impl Parser {
                     return Ok(Expr::Func(
                         None,
                         FnSig {
-                            params: vec![p],
+                            params: vec![ParamSpec {
+                                pat: Pat::Ident(p),
+                                default: None,
+                            }],
                             rest: None,
                             is_async: true,
                             is_generator: false,
@@ -1629,7 +1700,10 @@ impl Parser {
                 return Ok(Expr::Func(
                     None,
                     FnSig {
-                        params: vec![param],
+                        params: vec![ParamSpec {
+                            pat: Pat::Ident(param),
+                            default: None,
+                        }],
                         rest: None,
                         is_async: false,
                         is_generator: false,
@@ -1728,12 +1802,20 @@ impl Parser {
 
     fn is_arrow_params(&self) -> bool {
         let mut p = self.pos + 1;
+        let mut depth = 1usize;
         while p < self.toks.len() {
             match &self.toks[p] {
-                Tok::RParen => return self.toks.get(p + 1) == Some(&Tok::Arrow),
-                Tok::Ident(_) | Tok::Comma | Tok::DotDotDot => p += 1,
-                _ => return false,
+                Tok::LParen | Tok::LBrace | Tok::LBracket => depth += 1,
+                Tok::RParen | Tok::RBrace | Tok::RBracket => {
+                    depth = depth.saturating_sub(1);
+                    if depth == 0 {
+                        return self.toks.get(p + 1) == Some(&Tok::Arrow);
+                    }
+                }
+                Tok::Semi | Tok::Eof => return false,
+                _ => {}
             }
+            p += 1;
         }
         false
     }
@@ -2033,6 +2115,7 @@ impl Parser {
     fn parse_primary(&mut self) -> Result<Expr, String> {
         match self.bump() {
             Tok::Num(n) => Ok(Expr::Num(n)),
+            Tok::BigInt(n) => Ok(Expr::BigInt(n)),
             Tok::Str(s) => Ok(Expr::Str(s)),
             Tok::Template(parts, raw_exprs) => {
                 let mut parsed_exprs = Vec::with_capacity(raw_exprs.len());
@@ -2070,7 +2153,29 @@ impl Parser {
                 Ok(e)
             }
             Tok::Kw(Kw::New) => {
-                let callee = self.parse_primary()?;
+                let mut callee = self.parse_primary()?;
+                loop {
+                    if self.eat(&Tok::Dot) {
+                        let prop = match self.bump() {
+                            Tok::Ident(p) => p,
+                            Tok::PrivateIdent(p) => format!("__priv_{p}"),
+                            Tok::Kw(k) => k.as_str().to_string(),
+                            other => {
+                                return Err(format!(
+                                    "SyntaxError: expected property name, got {:?}",
+                                    other
+                                ))
+                            }
+                        };
+                        callee = Expr::Member(Box::new(callee), prop);
+                    } else if self.eat(&Tok::LBracket) {
+                        let idx = self.parse_expr()?;
+                        self.expect(&Tok::RBracket)?;
+                        callee = Expr::Index(Box::new(callee), Box::new(idx));
+                    } else {
+                        break;
+                    }
+                }
                 let args = if *self.cur() == Tok::LParen {
                     self.parse_args()?
                 } else {
@@ -2118,7 +2223,27 @@ impl Parser {
                             return Err(format!("SyntaxError: invalid object key {:?}", other))
                         }
                     };
-                    if self.eat(&Tok::Colon) {
+                    if (key == "get" || key == "set")
+                        && matches!(self.cur(), Tok::Ident(_) | Tok::Str(_))
+                    {
+                        let prop = match self.bump() {
+                            Tok::Ident(s) | Tok::Str(s) => s,
+                            _ => unreachable!(),
+                        };
+                        let (params, rest) = self.parse_params()?;
+                        let body = self.parse_block()?;
+                        let sig = FnSig {
+                            params,
+                            rest,
+                            is_async: false,
+                            is_generator: false,
+                        };
+                        entries.push(if key == "get" {
+                            ObjEntry::Getter(prop, sig, body)
+                        } else {
+                            ObjEntry::Setter(prop, sig, body)
+                        });
+                    } else if self.eat(&Tok::Colon) {
                         let val = self.parse_assign()?;
                         entries.push(ObjEntry::Prop(key, val));
                     } else if *self.cur() == Tok::LParen {
@@ -2402,6 +2527,7 @@ impl Compiler {
             Expr::Object(o) => o.iter().any(|ent| match ent {
                 ObjEntry::Prop(_, v) | ObjEntry::Spread(v) => Self::expr_has_fn(v),
                 ObjEntry::Computed(k, v) => Self::expr_has_fn(k) || Self::expr_has_fn(v),
+                ObjEntry::Getter(..) | ObjEntry::Setter(..) => true,
             }),
             Expr::Unary(_, x)
             | Expr::Await(x)
@@ -2452,18 +2578,58 @@ impl Compiler {
     }
 
     fn compile_fn_obj(name: String, sig: &FnSig, body: &[Stmt]) -> Result<CompiledFn, String> {
-        let mut all_params = sig.params.clone();
+        let mut param_names = Vec::with_capacity(sig.params.len());
+        let mut prelude: Vec<Stmt> = Vec::new();
+        for (idx, ps) in sig.params.iter().enumerate() {
+            let pname = match &ps.pat {
+                Pat::Ident(s) => s.clone(),
+                _ => format!("__arg_{idx}"),
+            };
+            if let Some(ref def) = ps.default {
+                prelude.push(Stmt::If(
+                    Expr::Binary(
+                        BinOp::StrictEq,
+                        Box::new(Expr::Ident(pname.clone())),
+                        Box::new(Expr::Undefined),
+                    ),
+                    Box::new(Stmt::Expr(Expr::Assign(
+                        pname.clone(),
+                        Box::new(def.clone()),
+                    ))),
+                    None,
+                ));
+            }
+            if !matches!(ps.pat, Pat::Ident(_)) {
+                prelude.push(Stmt::DeclPat(ps.pat.clone(), Expr::Ident(pname.clone())));
+            }
+            param_names.push(pname);
+        }
+        let mut all_params = param_names.clone();
         if let Some(ref r) = sig.rest {
             all_params.push(r.clone());
         }
-        let uses_env = Self::stmts_have_nested_fn(body) || sig.rest.is_some();
-        let pure_local = !Self::stmts_have_nested_fn(body)
+        let full_body_owned;
+        let effective_body: &[Stmt] = if prelude.is_empty() {
+            body
+        } else {
+            prelude.extend(body.iter().cloned());
+            full_body_owned = prelude;
+            &full_body_owned
+        };
+        let has_complex_params = sig
+            .params
+            .iter()
+            .any(|p| p.default.is_some() || !matches!(p.pat, Pat::Ident(_)));
+        let uses_env =
+            Self::stmts_have_nested_fn(effective_body) || sig.rest.is_some() || has_complex_params;
+        let pure_local = !Self::stmts_have_nested_fn(effective_body)
             && !sig.is_async
             && !sig.is_generator
             && sig.rest.is_none()
-            && !Self::stmts_use_free_vars(&all_params, body);
+            && !has_complex_params
+            && !Self::stmts_use_free_vars(&all_params, effective_body);
         let mut sub = Compiler::new(&all_params, uses_env || !pure_local);
-        sub.compile_stmts(body, true)?;
+        sub.compile_stmts(effective_body, true)?;
         Ok(CompiledFn {
             name,
             arity: sig.params.len(),
@@ -2578,6 +2744,7 @@ impl Compiler {
                 ObjEntry::Computed(k, v) => {
                     Self::scan_free_expr(bound, k) || Self::scan_free_expr(bound, v)
                 }
+                ObjEntry::Getter(..) | ObjEntry::Setter(..) => true,
             }),
             Expr::Template(_, es) => es.iter().any(|x| Self::scan_free_expr(bound, x)),
             Expr::Call(a, args)
@@ -2615,7 +2782,7 @@ impl Compiler {
             }
             Stmt::DeclPat(pat, init) => {
                 self.compile_expr(init)?;
-                self.compile_pat(pat, is_fn);
+                self.compile_pat(pat, is_fn)?;
             }
             Stmt::Expr(e) => {
                 self.compile_expr(e)?;
@@ -2949,6 +3116,10 @@ impl Compiler {
                 let c = self.add_const(JsVal::Num(*n));
                 self.ops.push(Op::LoadConst(c));
             }
+            Expr::BigInt(n) => {
+                let c = self.add_const(JsVal::BigInt(*n));
+                self.ops.push(Op::LoadConst(c));
+            }
             Expr::Str(s) => {
                 let c = self.add_const(JsVal::Str(s.clone()));
                 self.ops.push(Op::LoadConst(c));
@@ -3116,10 +3287,15 @@ impl Compiler {
                 }
             }
             Expr::Object(entries) => {
-                if entries
-                    .iter()
-                    .any(|e| matches!(e, ObjEntry::Spread(_) | ObjEntry::Computed(_, _)))
-                {
+                if entries.iter().any(|e| {
+                    matches!(
+                        e,
+                        ObjEntry::Spread(_)
+                            | ObjEntry::Computed(_, _)
+                            | ObjEntry::Getter(..)
+                            | ObjEntry::Setter(..)
+                    )
+                }) {
                     self.ops.push(Op::NewObj(0));
                     for ent in entries {
                         match ent {
@@ -3137,6 +3313,36 @@ impl Compiler {
                             ObjEntry::Spread(e) => {
                                 self.compile_expr(e)?;
                                 self.ops.push(Op::ObjMerge);
+                            }
+                            ObjEntry::Getter(prop, sig, body) => {
+                                let kc = self.add_const(JsVal::Str(format!("__get_{prop}")));
+                                self.ops.push(Op::LoadConst(kc));
+                                let cfn = Rc::new(Self::compile_fn_obj(
+                                    format!("get {prop}"),
+                                    sig,
+                                    body,
+                                )?);
+                                let ci = self.add_const(JsVal::Fn(Rc::new(Closure {
+                                    func: cfn,
+                                    env: None,
+                                })));
+                                self.ops.push(Op::MakeClosure(ci));
+                                self.ops.push(Op::ObjSet);
+                            }
+                            ObjEntry::Setter(prop, sig, body) => {
+                                let kc = self.add_const(JsVal::Str(format!("__set_{prop}")));
+                                self.ops.push(Op::LoadConst(kc));
+                                let cfn = Rc::new(Self::compile_fn_obj(
+                                    format!("set {prop}"),
+                                    sig,
+                                    body,
+                                )?);
+                                let ci = self.add_const(JsVal::Fn(Rc::new(Closure {
+                                    func: cfn,
+                                    env: None,
+                                })));
+                                self.ops.push(Op::MakeClosure(ci));
+                                self.ops.push(Op::ObjSet);
                             }
                         }
                     }
@@ -3372,9 +3578,22 @@ impl Compiler {
         self.ops.push(Op::DeclVar(ni));
     }
 
-    fn compile_pat(&mut self, pat: &Pat, is_fn: bool) {
+    fn compile_pat(&mut self, pat: &Pat, is_fn: bool) -> Result<(), String> {
         match pat {
             Pat::Ident(n) => self.bind_var(n, is_fn),
+            Pat::Default(inner, def) => {
+                self.ops.push(Op::Dup);
+                let uc = self.add_const(JsVal::Undefined);
+                self.ops.push(Op::LoadConst(uc));
+                self.ops.push(Op::StrictEq);
+                let jf = self.ops.len();
+                self.ops.push(Op::JumpIfFalse(0));
+                self.ops.push(Op::Pop);
+                self.compile_expr(def)?;
+                let end = self.ops.len();
+                self.ops[jf] = Op::JumpIfFalse(end);
+                self.compile_pat(inner, is_fn)?;
+            }
             Pat::Arr(items) => {
                 for (idx, (sub, is_rest)) in items.iter().enumerate() {
                     self.ops.push(Op::Dup);
@@ -3385,7 +3604,7 @@ impl Compiler {
                         self.ops.push(Op::LoadConst(ic));
                         self.ops.push(Op::GetProp);
                     }
-                    self.compile_pat(sub, is_fn);
+                    self.compile_pat(sub, is_fn)?;
                 }
                 self.ops.push(Op::Pop);
             }
@@ -3405,11 +3624,12 @@ impl Compiler {
                         self.ops.push(Op::LoadConst(kc));
                         self.ops.push(Op::GetProp);
                     }
-                    self.compile_pat(sub, is_fn);
+                    self.compile_pat(sub, is_fn)?;
                 }
                 self.ops.push(Op::Pop);
             }
         }
+        Ok(())
     }
 
     fn compile_for_iter(
@@ -3859,6 +4079,11 @@ impl AeroJsVm {
     ) -> Result<JsVal, String> {
         match callee {
             JsVal::Fn(cl) => self.exec_closure(&cl, this_val, args, depth),
+            JsVal::BoundFn(bf) => {
+                let mut full_args = bf.bound_args.clone();
+                full_args.extend_from_slice(args);
+                self.call_val(bf.target.clone(), &bf.this_arg, &full_args, depth + 1)
+            }
             JsVal::NativeFn(nf) => nf(self, this_val, args),
             JsVal::Obj(ref m) => {
                 if let Some(call_fn) = m.borrow().get("__call").cloned() {
@@ -4147,48 +4372,87 @@ impl AeroJsVm {
                             s.push_str(&b.to_js_string());
                             stack.push(JsVal::Str(s));
                         }
+                        (JsVal::BigInt(x), JsVal::BigInt(y)) => {
+                            stack.push(JsVal::BigInt(x.wrapping_add(*y)));
+                        }
                         _ => stack.push(JsVal::Num(a.to_num() + b.to_num())),
                     }
                 }
                 Op::Sub => {
                     let b = stack.pop().unwrap_or(JsVal::Undefined);
                     let a = stack.pop().unwrap_or(JsVal::Undefined);
-                    stack.push(JsVal::Num(a.to_num() - b.to_num()));
+                    match (&a, &b) {
+                        (JsVal::BigInt(x), JsVal::BigInt(y)) => {
+                            stack.push(JsVal::BigInt(x.wrapping_sub(*y)));
+                        }
+                        _ => stack.push(JsVal::Num(a.to_num() - b.to_num())),
+                    }
                 }
                 Op::Mul => {
                     let b = stack.pop().unwrap_or(JsVal::Undefined);
                     let a = stack.pop().unwrap_or(JsVal::Undefined);
-                    stack.push(JsVal::Num(a.to_num() * b.to_num()));
+                    match (&a, &b) {
+                        (JsVal::BigInt(x), JsVal::BigInt(y)) => {
+                            stack.push(JsVal::BigInt(x.wrapping_mul(*y)));
+                        }
+                        _ => stack.push(JsVal::Num(a.to_num() * b.to_num())),
+                    }
                 }
                 Op::Div => {
                     let b = stack.pop().unwrap_or(JsVal::Undefined);
                     let a = stack.pop().unwrap_or(JsVal::Undefined);
-                    stack.push(JsVal::Num(a.to_num() / b.to_num()));
+                    match (&a, &b) {
+                        (JsVal::BigInt(x), JsVal::BigInt(y)) if *y != 0 => {
+                            stack.push(JsVal::BigInt(x.wrapping_div(*y)));
+                        }
+                        _ => stack.push(JsVal::Num(a.to_num() / b.to_num())),
+                    }
                 }
                 Op::Mod => {
                     let b = stack.pop().unwrap_or(JsVal::Undefined);
                     let a = stack.pop().unwrap_or(JsVal::Undefined);
-                    stack.push(JsVal::Num(a.to_num() % b.to_num()));
+                    match (&a, &b) {
+                        (JsVal::BigInt(x), JsVal::BigInt(y)) if *y != 0 => {
+                            stack.push(JsVal::BigInt(x.wrapping_rem(*y)));
+                        }
+                        _ => stack.push(JsVal::Num(a.to_num() % b.to_num())),
+                    }
                 }
                 Op::Lt => {
                     let b = stack.pop().unwrap_or(JsVal::Undefined);
                     let a = stack.pop().unwrap_or(JsVal::Undefined);
-                    stack.push(JsVal::Bool(a.to_num() < b.to_num()));
+                    let res = match (&a, &b) {
+                        (JsVal::BigInt(x), JsVal::BigInt(y)) => x < y,
+                        _ => a.to_num() < b.to_num(),
+                    };
+                    stack.push(JsVal::Bool(res));
                 }
                 Op::Le => {
                     let b = stack.pop().unwrap_or(JsVal::Undefined);
                     let a = stack.pop().unwrap_or(JsVal::Undefined);
-                    stack.push(JsVal::Bool(a.to_num() <= b.to_num()));
+                    let res = match (&a, &b) {
+                        (JsVal::BigInt(x), JsVal::BigInt(y)) => x <= y,
+                        _ => a.to_num() <= b.to_num(),
+                    };
+                    stack.push(JsVal::Bool(res));
                 }
                 Op::Gt => {
                     let b = stack.pop().unwrap_or(JsVal::Undefined);
                     let a = stack.pop().unwrap_or(JsVal::Undefined);
-                    stack.push(JsVal::Bool(a.to_num() > b.to_num()));
+                    let res = match (&a, &b) {
+                        (JsVal::BigInt(x), JsVal::BigInt(y)) => x > y,
+                        _ => a.to_num() > b.to_num(),
+                    };
+                    stack.push(JsVal::Bool(res));
                 }
                 Op::Ge => {
                     let b = stack.pop().unwrap_or(JsVal::Undefined);
                     let a = stack.pop().unwrap_or(JsVal::Undefined);
-                    stack.push(JsVal::Bool(a.to_num() >= b.to_num()));
+                    let res = match (&a, &b) {
+                        (JsVal::BigInt(x), JsVal::BigInt(y)) => x >= y,
+                        _ => a.to_num() >= b.to_num(),
+                    };
+                    stack.push(JsVal::Bool(res));
                 }
                 Op::StrictEq => {
                     let b = stack.pop().unwrap_or(JsVal::Undefined);
@@ -4777,6 +5041,12 @@ impl AeroJsVm {
             }
             return self.get_prop_trapped(&px.target, key, depth);
         }
+        if let JsVal::Obj(m) = obj {
+            let getter = m.borrow().get(&format!("__get_{key}")).cloned();
+            if let Some(g) = getter {
+                return self.call_val(g, obj, &[], depth);
+            }
+        }
         Ok(self.get_prop(obj, key))
     }
 
@@ -4807,6 +5077,11 @@ impl AeroJsVm {
                 self.set_prop_trapped(&px.target, key, val, depth)
             }
             JsVal::Obj(m) => {
+                let setter = m.borrow().get(&format!("__set_{key}")).cloned();
+                if let Some(s) = setter {
+                    let _ = self.call_val(s, obj, &[val], depth)?;
+                    return Ok(());
+                }
                 m.borrow_mut().insert(key.to_string(), val);
                 Ok(())
             }
@@ -4900,6 +5175,36 @@ impl AeroJsVm {
         }
         if let Some(res) = builtins::call_es2022_method(self, receiver, method, args, depth) {
             return res;
+        }
+        if let JsVal::Fn(_) | JsVal::BoundFn(_) | JsVal::NativeFn(_) = receiver {
+            match method {
+                "call" => {
+                    let this_arg = args.first().cloned().unwrap_or(JsVal::Undefined);
+                    let rest = if args.len() > 1 { &args[1..] } else { &[] };
+                    return self.call_val(receiver.clone(), &this_arg, rest, depth + 1);
+                }
+                "apply" => {
+                    let this_arg = args.first().cloned().unwrap_or(JsVal::Undefined);
+                    let cargs = args
+                        .get(1)
+                        .map_or_else(Vec::new, |a| self.iter_values_vec(a));
+                    return self.call_val(receiver.clone(), &this_arg, &cargs, depth + 1);
+                }
+                "bind" => {
+                    let this_arg = args.first().cloned().unwrap_or(JsVal::Undefined);
+                    let bound_args = if args.len() > 1 {
+                        args[1..].to_vec()
+                    } else {
+                        Vec::new()
+                    };
+                    return Ok(JsVal::BoundFn(Rc::new(BoundFnInner {
+                        target: receiver.clone(),
+                        this_arg,
+                        bound_args,
+                    })));
+                }
+                _ => {}
+            }
         }
         if let JsVal::Generator(g) = receiver {
             if method == "next" {
@@ -5560,6 +5865,48 @@ mod tests {
         assert_eq!(
             vm.eval_script("fired + ':' + performance.now()").unwrap(),
             "99:60"
+        );
+    }
+
+    #[test]
+    fn test_aero_vm_bigint_getters_bind_date_intl() {
+        let mut vm = AeroJsVm::new();
+        let res = vm
+            .eval_script(
+                r#"
+                // BigInt
+                let big = 1000000000000n + BigInt("234");
+                // Default & destructured params
+                function calc({ x, y = 5 }, z = 10) { return x + y + z; }
+                let arrowDef = (a = 3, [b, c]) => a + b + c;
+                // Getters & setters in object literal + class
+                let box = {
+                    _v: 10,
+                    get val() { return this._v * 2; },
+                    set val(x) { this._v = x + 1; }
+                };
+                box.val = 20;
+                class Temp {
+                    constructor(c) { this._c = c; }
+                    get f() { return this._c * 2 + 30; }
+                }
+                let t = new Temp(10);
+                // Function.prototype.call / apply / bind
+                function greet(prefix, suffix) { return `${prefix}${this.name}${suffix}`; }
+                let ctx = { name: "Aero" };
+                let bound = greet.bind(ctx, "[");
+                // Date & Intl
+                let d = new Date(0);
+                let nf = new Intl.NumberFormat("en-US");
+                let parts = nf.formatToParts(12345.6);
+                let grp = parts.find(p => p.type === "group").value;
+                `${big}:${typeof big}:${calc({ x: 1 })}:${arrowDef(undefined, [2, 4])}:${box.val}:${t.f}:${greet.call(ctx, "<", ">")}:${greet.apply(ctx, ["(", ")"])}:${bound("]")}:${d.toISOString()}:${nf.format(12345.6)}:${grp}`
+                "#,
+            )
+            .unwrap();
+        assert_eq!(
+            res,
+            "1000000000234:bigint:16:9:42:50:<Aero>:(Aero):[Aero]:1970-01-01T00:00:00.000Z:12,345.6:,"
         );
     }
 }

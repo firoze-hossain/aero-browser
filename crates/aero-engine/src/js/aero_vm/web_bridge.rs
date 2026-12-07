@@ -127,8 +127,18 @@ pub fn install_web_bridge(vm: &mut AeroJsVm) {
                 let target = a.first().cloned().unwrap_or(JsVal::Undefined);
                 let prop = a.get(1).map_or_else(String::new, JsVal::to_prop_key);
                 if let (JsVal::Obj(ref tm), Some(JsVal::Obj(desc))) = (&target, a.get(2)) {
-                    if let Some(v) = desc.borrow().get("value").cloned() {
-                        tm.borrow_mut().insert(prop, v);
+                    let db = desc.borrow();
+                    let mut tmut = tm.borrow_mut();
+                    if let Some(g) = db.get("get").cloned() {
+                        tmut.insert(format!("__get_{prop}"), g);
+                    }
+                    if let Some(s) = db.get("set").cloned() {
+                        tmut.insert(format!("__set_{prop}"), s);
+                    }
+                    if let Some(v) = db.get("value").cloned() {
+                        tmut.remove(&format!("__get_{prop}"));
+                        tmut.remove(&format!("__set_{prop}"));
+                        tmut.insert(prop, v);
                     }
                 }
                 Ok(target)
@@ -279,7 +289,136 @@ pub fn install_web_bridge(vm: &mut AeroJsVm) {
         }),
     );
 
+    // BigInt
+    let bigint_fn = JsVal::NativeFn(|_, _, a| match a.first() {
+        Some(JsVal::BigInt(n)) => Ok(JsVal::BigInt(*n)),
+        Some(JsVal::Num(n)) => Ok(JsVal::BigInt(*n as i128)),
+        Some(JsVal::Bool(b)) => Ok(JsVal::BigInt(i128::from(*b))),
+        Some(JsVal::Str(s)) => {
+            let v = s
+                .trim()
+                .parse::<i128>()
+                .map_err(|_| format!("SyntaxError: Cannot convert {s} to a BigInt"))?;
+            Ok(JsVal::BigInt(v))
+        }
+        _ => Err("TypeError: Cannot convert value to a BigInt".to_string()),
+    });
+
+    // Date
+    let mut date_ns = BTreeMap::new();
+    date_ns.insert(
+        "__call".to_string(),
+        JsVal::NativeFn(|vm, _, a| {
+            let ms = a.first().map_or(vm.now_ms as f64, JsVal::to_num);
+            let mut d = BTreeMap::new();
+            d.insert("__ms".to_string(), JsVal::Num(ms));
+            d.insert(
+                "getTime".to_string(),
+                JsVal::NativeFn(|_, tv, _| {
+                    let v = match tv {
+                        JsVal::Obj(m) => m.borrow().get("__ms").cloned().unwrap_or(JsVal::Num(0.0)),
+                        _ => JsVal::Num(f64::NAN),
+                    };
+                    Ok(v)
+                }),
+            );
+            d.insert(
+                "valueOf".to_string(),
+                JsVal::NativeFn(|_, tv, _| {
+                    let v = match tv {
+                        JsVal::Obj(m) => m.borrow().get("__ms").cloned().unwrap_or(JsVal::Num(0.0)),
+                        _ => JsVal::Num(f64::NAN),
+                    };
+                    Ok(v)
+                }),
+            );
+            d.insert(
+                "toISOString".to_string(),
+                JsVal::NativeFn(|_, tv, _| {
+                    let ms = match tv {
+                        JsVal::Obj(m) => m.borrow().get("__ms").map_or(0.0, JsVal::to_num),
+                        _ => 0.0,
+                    };
+                    Ok(JsVal::Str(ms_to_iso8601(ms as i64)))
+                }),
+            );
+            Ok(JsVal::Obj(Rc::new(RefCell::new(d))))
+        }),
+    );
+    date_ns.insert(
+        "now".to_string(),
+        JsVal::NativeFn(|vm, _, _| Ok(JsVal::Num(vm.now_ms as f64))),
+    );
+
+    // Intl
+    let mut intl_ns = BTreeMap::new();
+    intl_ns.insert(
+        "NumberFormat".to_string(),
+        JsVal::NativeFn(|_, _, _| {
+            let mut nf = BTreeMap::new();
+            nf.insert(
+                "format".to_string(),
+                JsVal::NativeFn(|_, _, a| {
+                    let n = a.first().map_or(0.0, JsVal::to_num);
+                    Ok(JsVal::Str(format_num_grouped(n)))
+                }),
+            );
+            nf.insert(
+                "formatToParts".to_string(),
+                JsVal::NativeFn(|_, _, a| {
+                    let n = a.first().map_or(0.0, JsVal::to_num);
+                    Ok(JsVal::Arr(Rc::new(RefCell::new(number_format_parts(n)))))
+                }),
+            );
+            nf.insert(
+                "resolvedOptions".to_string(),
+                JsVal::NativeFn(|_, _, _| {
+                    let mut o = BTreeMap::new();
+                    o.insert("locale".to_string(), JsVal::Str("en-US".to_string()));
+                    Ok(JsVal::Obj(Rc::new(RefCell::new(o))))
+                }),
+            );
+            Ok(JsVal::Obj(Rc::new(RefCell::new(nf))))
+        }),
+    );
+    intl_ns.insert(
+        "DateTimeFormat".to_string(),
+        JsVal::NativeFn(|_, _, _| {
+            let mut df = BTreeMap::new();
+            df.insert(
+                "format".to_string(),
+                JsVal::NativeFn(|_, _, a| {
+                    let ms = match a.first() {
+                        Some(JsVal::Obj(m)) => m.borrow().get("__ms").map_or(0.0, JsVal::to_num),
+                        Some(v) => v.to_num(),
+                        None => 0.0,
+                    };
+                    Ok(JsVal::Str(ms_to_iso8601(ms as i64)))
+                }),
+            );
+            df.insert(
+                "resolvedOptions".to_string(),
+                JsVal::NativeFn(|_, _, _| {
+                    let mut o = BTreeMap::new();
+                    o.insert("locale".to_string(), JsVal::Str("en-US".to_string()));
+                    o.insert("timeZone".to_string(), JsVal::Str("UTC".to_string()));
+                    Ok(JsVal::Obj(Rc::new(RefCell::new(o))))
+                }),
+            );
+            Ok(JsVal::Obj(Rc::new(RefCell::new(df))))
+        }),
+    );
+
     let mut g = vm.global_env.borrow_mut();
+    g.vars.insert("BigInt".to_string(), bigint_fn);
+    g.vars.insert(
+        "Date".to_string(),
+        JsVal::Obj(Rc::new(RefCell::new(date_ns))),
+    );
+    g.vars.insert(
+        "Intl".to_string(),
+        JsVal::Obj(Rc::new(RefCell::new(intl_ns))),
+    );
     g.vars.insert(
         "Array".to_string(),
         JsVal::Obj(Rc::new(RefCell::new(arr_ns))),
@@ -330,4 +469,98 @@ pub fn tick_timers(vm: &mut AeroJsVm, delta_ms: u64) {
         let _ = vm.call_val(cb, &JsVal::Undefined, &[], 0);
     }
     vm.drain_microtasks();
+}
+
+fn format_num_grouped(n: f64) -> String {
+    if !n.is_finite() {
+        return format!("{n}");
+    }
+    let neg = n < 0.0;
+    let abs_s = if neg {
+        format!("{}", -n)
+    } else {
+        format!("{n}")
+    };
+    let (int_p, frac_p) = match abs_s.split_once('.') {
+        Some((i, f)) => (i, Some(f)),
+        None => (abs_s.as_str(), None),
+    };
+    let mut out = String::new();
+    if neg {
+        out.push('-');
+    }
+    for (idx, ch) in int_p.chars().enumerate() {
+        if idx > 0 && (int_p.len() - idx).is_multiple_of(3) {
+            out.push(',');
+        }
+        out.push(ch);
+    }
+    if let Some(f) = frac_p {
+        out.push('.');
+        out.push_str(f);
+    }
+    out
+}
+
+fn number_format_parts(n: f64) -> Vec<JsVal> {
+    let make_part = |ty: &str, val: String| -> JsVal {
+        let mut m = BTreeMap::new();
+        m.insert("type".to_string(), JsVal::Str(ty.to_string()));
+        m.insert("value".to_string(), JsVal::Str(val));
+        JsVal::Obj(Rc::new(RefCell::new(m)))
+    };
+    if !n.is_finite() {
+        return vec![make_part("nan", format!("{n}"))];
+    }
+    let formatted = format_num_grouped(n);
+    let mut parts = Vec::new();
+    let mut cur = String::new();
+    for ch in formatted.chars() {
+        if ch == '-' {
+            parts.push(make_part("minusSign", "-".to_string()));
+        } else if ch == ',' {
+            if !cur.is_empty() {
+                parts.push(make_part("integer", core::mem::take(&mut cur)));
+            }
+            parts.push(make_part("group", ",".to_string()));
+        } else if ch == '.' {
+            if !cur.is_empty() {
+                parts.push(make_part("integer", core::mem::take(&mut cur)));
+            }
+            parts.push(make_part("decimal", ".".to_string()));
+        } else {
+            cur.push(ch);
+        }
+    }
+    if !cur.is_empty() {
+        let ty = if formatted.contains('.') {
+            "fraction"
+        } else {
+            "integer"
+        };
+        parts.push(make_part(ty, cur));
+    }
+    parts
+}
+
+fn ms_to_iso8601(ms: i64) -> String {
+    let total_secs = ms.div_euclid(1000);
+    let millis = ms.rem_euclid(1000);
+    let days = total_secs.div_euclid(86_400);
+    let rem_secs = total_secs.rem_euclid(86_400);
+    let hour = rem_secs / 3600;
+    let min = (rem_secs % 3600) / 60;
+    let sec = rem_secs % 60;
+    // Civil from days since 1970-01-01 (Howard Hinnant's algorithm)
+    let z = days + 719_468;
+    let era = if z >= 0 { z } else { z - 146_096 } / 146_097;
+    let doe = (z - era * 146_097) as u64;
+    let yoe = (doe - doe / 1460 + doe / 36524 - doe / 146_096) / 365;
+    let y = (yoe as i64) + era * 400;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let d = doy - (153 * mp + 2) / 5 + 1;
+    let m = if mp < 10 { mp + 3 } else { mp - 9 };
+    let year = y + i64::from(m <= 2);
+    format!("{year:04}-{m:02}-{d:02}T{hour:02}:{min:02}:{sec:02}.{millis:03}Z")
 }
