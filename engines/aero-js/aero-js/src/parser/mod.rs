@@ -47,6 +47,16 @@ pub enum VarKind {
 }
 
 #[derive(Debug, Clone)]
+pub struct ClassMethod {
+    pub name: String,
+    pub sig: FnSig,
+    pub body: Vec<Stmt>,
+    pub is_static: bool,
+    pub is_getter: bool,
+    pub is_setter: bool,
+}
+
+#[derive(Debug, Clone)]
 pub enum Stmt {
     VarDecl(VarKind, String, Expr, Span),
     DeclPat(VarKind, Pat, Expr, Span),
@@ -74,6 +84,12 @@ pub enum Stmt {
     ExportDecl(Box<Stmt>),
     ExportDefault(Expr),
     ExportNamed(Vec<(String, String)>),
+    ClassDecl {
+        name: String,
+        super_class: Option<Expr>,
+        ctor: Option<(FnSig, Vec<Stmt>)>,
+        methods: Vec<ClassMethod>,
+    },
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -147,6 +163,14 @@ pub enum Expr {
     SetIndex(Box<Expr>, Box<Expr>, Box<Expr>),
     DeleteProp(Box<Expr>, Box<Expr>),
     Await(Box<Expr>),
+    SuperCall(Vec<(Expr, bool)>),
+    SuperMember(String),
+    ClassExpr {
+        name: Option<String>,
+        super_class: Option<Box<Expr>>,
+        ctor: Option<(FnSig, Vec<Stmt>)>,
+        methods: Vec<ClassMethod>,
+    },
 }
 
 pub fn parse_program(src: &str) -> Result<Vec<Stmt>, String> {
@@ -414,6 +438,7 @@ impl Parser {
             }
             TokKind::Kw(Kw::Import) => self.parse_import(),
             TokKind::Kw(Kw::Export) => self.parse_export(),
+            TokKind::Kw(Kw::Class) => self.parse_class_decl(),
             TokKind::Kw(Kw::Function) => {
                 self.bump();
                 let is_gen = self.eat(&TokKind::Star);
@@ -1137,6 +1162,25 @@ impl Parser {
                 self.expect(&TokKind::RParen)?;
                 Ok(e)
             }
+            TokKind::Kw(Kw::Super) => {
+                if *self.cur() == TokKind::LParen {
+                    let args = self.parse_args()?;
+                    Ok(Expr::SuperCall(args))
+                } else {
+                    self.expect(&TokKind::Dot)?;
+                    let prop = self.expect_ident()?;
+                    Ok(Expr::SuperMember(prop))
+                }
+            }
+            TokKind::Kw(Kw::Class) => {
+                let (name, super_class, ctor, methods) = self.parse_class_body(false)?;
+                Ok(Expr::ClassExpr {
+                    name,
+                    super_class: super_class.map(Box::new),
+                    ctor,
+                    methods,
+                })
+            }
             TokKind::Kw(Kw::New) => {
                 let mut callee = self.parse_primary()?;
                 loop {
@@ -1192,8 +1236,25 @@ impl Parser {
                     if self.eat(&TokKind::LBracket) {
                         let k = self.parse_expr()?;
                         self.expect(&TokKind::RBracket)?;
-                        self.expect(&TokKind::Colon)?;
-                        let v = self.parse_assign()?;
+                        let v = if *self.cur() == TokKind::LParen {
+                            let (params, rest) = self.parse_params()?;
+                            self.in_fn += 1;
+                            let body = self.parse_block()?;
+                            self.in_fn -= 1;
+                            Expr::Func(
+                                None,
+                                FnSig {
+                                    params,
+                                    rest,
+                                    is_async: false,
+                                    is_generator: false,
+                                },
+                                body,
+                            )
+                        } else {
+                            self.expect(&TokKind::Colon)?;
+                            self.parse_assign()?
+                        };
                         entries.push(ObjEntry::Computed(k, v));
                         if !self.eat(&TokKind::Comma) {
                             break;
@@ -1379,5 +1440,98 @@ impl Parser {
             TokKind::Ident(s) if s == expected => Ok(()),
             other => Err(format!("SyntaxError: expected '{expected}', got {other:?}")),
         }
+    }
+
+    fn parse_class_decl(&mut self) -> Result<Stmt, String> {
+        self.bump(); // consume `class`
+        let (name_opt, super_class, ctor, methods) = self.parse_class_body(true)?;
+        let name = name_opt.ok_or_else(|| String::from("SyntaxError: class declaration requires a name"))?;
+        Ok(Stmt::ClassDecl {
+            name,
+            super_class,
+            ctor,
+            methods,
+        })
+    }
+
+    #[allow(clippy::type_complexity)]
+    fn parse_class_body(
+        &mut self,
+        require_name: bool,
+    ) -> Result<(Option<String>, Option<Expr>, Option<(FnSig, Vec<Stmt>)>, Vec<ClassMethod>), String> {
+        let name = if let TokKind::Ident(n) = self.cur().clone() {
+            self.bump();
+            Some(n)
+        } else if require_name {
+            return Err(String::from("SyntaxError: expected class name"));
+        } else {
+            None
+        };
+        let super_class = if self.eat(&TokKind::Kw(Kw::Extends)) {
+            Some(self.parse_postfix()?)
+        } else {
+            None
+        };
+        self.expect(&TokKind::LBrace)?;
+        let mut ctor = None;
+        let mut methods = Vec::new();
+        while *self.cur() != TokKind::RBrace && *self.cur() != TokKind::Eof {
+            if self.eat(&TokKind::Semi) {
+                continue;
+            }
+            let is_static = matches!(self.cur(), TokKind::Ident(s) if s == "static");
+            if is_static {
+                self.bump();
+            }
+            let is_async = self.eat(&TokKind::Kw(Kw::Async));
+            let is_getter = !is_async
+                && matches!(self.cur(), TokKind::Ident(s) if s == "get")
+                && !matches!(self.peek(1), TokKind::LParen);
+            let is_setter = !is_async
+                && !is_getter
+                && matches!(self.cur(), TokKind::Ident(s) if s == "set")
+                && !matches!(self.peek(1), TokKind::LParen);
+            if is_getter || is_setter {
+                self.bump();
+            }
+            let mname = match self.bump().kind {
+                TokKind::Ident(s) => s,
+                TokKind::Kw(k) => k.as_str().to_string(),
+                TokKind::PrivateIdent(s) => format!("__priv_{s}"),
+                other => return Err(format!("SyntaxError: expected method name, got {other:?}")),
+            };
+            // Class field initializer (`x = 1;`)
+            if *self.cur() == TokKind::Assign || *self.cur() == TokKind::Semi {
+                if self.eat(&TokKind::Assign) {
+                    let _ = self.parse_assign()?;
+                }
+                self.eat(&TokKind::Semi);
+                continue;
+            }
+            let (params, rest) = self.parse_params()?;
+            self.in_fn += 1;
+            let body = self.parse_block()?;
+            self.in_fn -= 1;
+            let sig = FnSig {
+                params,
+                rest,
+                is_async,
+                is_generator: false,
+            };
+            if !is_static && mname == "constructor" {
+                ctor = Some((sig, body));
+            } else {
+                methods.push(ClassMethod {
+                    name: mname,
+                    sig,
+                    body,
+                    is_static,
+                    is_getter,
+                    is_setter,
+                });
+            }
+        }
+        self.expect(&TokKind::RBrace)?;
+        Ok((name, super_class, ctor, methods))
     }
 }

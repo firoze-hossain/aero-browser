@@ -160,6 +160,7 @@ pub struct JsObject {
     pub slots: Vec<Value>,
     pub elements: Vec<Value>,
     pub accessors: HashMap<AtomId, (Value, Value)>,
+    pub symbol_props: HashMap<u32, Value>,
     pub prototype: Option<GcPtr<JsObject>>,
     pub kind: ObjectKind,
 }
@@ -175,6 +176,9 @@ impl Trace for JsObject {
         for &(g, s) in self.accessors.values() {
             tracer.mark_value(g);
             tracer.mark_value(s);
+        }
+        for &v in self.symbol_props.values() {
+            tracer.mark_value(v);
         }
         if let Some(p) = self.prototype {
             tracer.mark_ptr(p);
@@ -201,6 +205,7 @@ impl JsObject {
             slots: Vec::new(),
             elements: Vec::new(),
             accessors: HashMap::new(),
+            symbol_props: HashMap::new(),
             prototype,
             kind,
         }

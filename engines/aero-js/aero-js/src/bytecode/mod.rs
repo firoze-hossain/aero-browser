@@ -77,6 +77,9 @@ pub enum Op {
 
     Await { dst: Reg, src: Reg },
     NewRegExp { dst: Reg, pat: u16, flags: u16 },
+    InstanceOf { dst: Reg, obj: Reg, ctor: Reg },
+    GetIter { dst: Reg, src: Reg },
+    IterNext { dst_val: Reg, dst_done: Reg, iter: Reg },
 }
 
 #[derive(Debug, Clone, Copy, Default)]

@@ -204,11 +204,12 @@ impl Vm {
         let mut actual_this = this_arg;
         let mut ctor_obj = None;
         if is_ctor {
+            let proto = this_arg.as_object().or(Some(self.realm.object_proto));
             let new_obj = self.heap.alloc(
                 GcKind::Object,
                 JsObject::new(
                     self.realm.shapes.root(),
-                    Some(self.realm.object_proto),
+                    proto,
                     ObjectKind::Ordinary,
                 ),
             );
@@ -698,6 +699,15 @@ impl Vm {
                             ObjectKind::Function(cl),
                         ),
                     );
+                    let proto_obj = self.heap.alloc(
+                        GcKind::Object,
+                        JsObject::new(
+                            self.realm.shapes.root(),
+                            Some(self.realm.object_proto),
+                            ObjectKind::Ordinary,
+                        ),
+                    );
+                    self.realm.set_prop_on(fn_obj, "prototype", proto_obj.as_value());
                     self.regs[base + dst as usize] = fn_obj.as_value();
                     Ok(())
                 }
@@ -788,7 +798,12 @@ impl Vm {
                     match ctor_val.as_object() {
                         Some(obj) => match obj.kind {
                             ObjectKind::Function(cl) => {
-                                self.push_frame(cl, Value::UNDEFINED, &args, dst, true)
+                                let proto_atom = self.realm.atoms.intern("prototype");
+                                let proto_val = self
+                                    .realm
+                                    .get_prop_on(obj, proto_atom)
+                                    .unwrap_or(Value::UNDEFINED);
+                                self.push_frame(cl, proto_val, &args, dst, true)
                             }
                             ObjectKind::Native(id) => {
                                 let new_obj = self.heap.alloc(
@@ -885,6 +900,61 @@ impl Vm {
                         }
                         Err(e) => Err(self.make_error(&e)),
                     }
+                }
+                Op::InstanceOf { dst, obj, ctor } => {
+                    let ov = self.regs[base + obj as usize];
+                    let cv = self.regs[base + ctor as usize];
+                    let mut is_inst = false;
+                    if let (Some(o), Some(c)) = (ov.as_object(), cv.as_object()) {
+                        let proto_atom = self.realm.atoms.intern("prototype");
+                        if let Some(target_proto) = self.realm.get_prop_on(c, proto_atom).and_then(|v| v.as_object()) {
+                            let mut cur = o.prototype;
+                            while let Some(p) = cur {
+                                if p == target_proto {
+                                    is_inst = true;
+                                    break;
+                                }
+                                cur = p.prototype;
+                            }
+                        }
+                    }
+                    self.regs[base + dst as usize] = Value::from_bool(is_inst);
+                    Ok(())
+                }
+                Op::GetIter { dst, src } => {
+                    let sv = self.regs[base + src as usize];
+                    let iter_obj = self.make_iterator(sv)?;
+                    self.regs[base + dst as usize] = iter_obj;
+                    Ok(())
+                }
+                Op::IterNext {
+                    dst_val,
+                    dst_done,
+                    iter,
+                } => {
+                    let iv = self.regs[base + iter as usize];
+                    let next_atom = self.realm.atoms.intern("next");
+                    let next_fn = if let Some(io) = iv.as_object() {
+                        self.realm.get_prop_on(io, next_atom).unwrap_or(Value::UNDEFINED)
+                    } else {
+                        Value::UNDEFINED
+                    };
+                    let res = self.call_value(next_fn, iv, &[])?;
+                    let val_atom = self.realm.atoms.intern("value");
+                    let done_atom = self.realm.atoms.intern("done");
+                    let (v, d) = if let Some(ro) = res.as_object() {
+                        (
+                            self.realm.get_prop_on(ro, val_atom).unwrap_or(Value::UNDEFINED),
+                            self.realm
+                                .get_prop_on(ro, done_atom)
+                                .is_some_and(|x| x.to_boolean()),
+                        )
+                    } else {
+                        (Value::UNDEFINED, true)
+                    };
+                    self.regs[base + dst_val as usize] = v;
+                    self.regs[base + dst_done as usize] = Value::from_bool(d);
+                    Ok(())
                 }
             };
 
@@ -1169,6 +1239,18 @@ impl Vm {
         if recv.is_nullish() {
             return Err(self.make_type_error("Cannot read properties of null or undefined"));
         }
+        if let Some(sid) = key.as_symbol()
+            && let Some(obj) = recv.as_object()
+        {
+            let mut cur = Some(obj);
+            while let Some(o) = cur {
+                if let Some(&v) = o.symbol_props.get(&sid) {
+                    return Ok(v);
+                }
+                cur = o.prototype;
+            }
+            return Ok(Value::UNDEFINED);
+        }
         if let Some(idx) = key.as_i32()
             && idx >= 0 {
                 if let Some(obj) = recv.as_object() {
@@ -1214,6 +1296,10 @@ impl Vm {
         let Some(mut obj) = recv.as_object() else {
             return;
         };
+        if let Some(sid) = key.as_symbol() {
+            obj.symbol_props.insert(sid, val);
+            return;
+        }
         if let Some(idx) = key.as_i32()
             && idx >= 0
         {
@@ -1316,6 +1402,93 @@ impl Vm {
                 }
             }
         }
+    }
+
+    fn make_iterator(&mut self, src: Value) -> Result<Value, Value> {
+        // 1. Check [Symbol.iterator]() on object/prototype chain
+        if let Some(obj) = src.as_object() {
+            let sym_atom = self.realm.atoms.intern("Symbol");
+            let iter_atom = self.realm.atoms.intern("iterator");
+            if let Some(sym_ctor) = self.realm.get_prop_on(self.realm.global, sym_atom).and_then(|v| v.as_object())
+                && let Some(sym_iter) = self.realm.get_prop_on(sym_ctor, iter_atom).and_then(|v| v.as_symbol())
+            {
+                let mut cur = Some(obj);
+                while let Some(o) = cur {
+                    if let Some(&iter_fn) = o.symbol_props.get(&sym_iter) {
+                        return self.call_value(iter_fn, src, &[]);
+                    }
+                    cur = o.prototype;
+                }
+            }
+        }
+
+        // 2. Built-in iterable extraction (Array, String, Set, Map, TypedArray)
+        let items: Vec<Value> = if let Some(s) = src.as_string() {
+            s.to_rust_string()
+                .chars()
+                .map(|c| {
+                    let mut buf = [0u8; 4];
+                    let cs = c.encode_utf8(&mut buf);
+                    JsString::from_str_alloc(&mut self.heap, cs).as_value()
+                })
+                .collect()
+        } else if let Some(obj) = src.as_object() {
+            match obj.kind {
+                ObjectKind::Array => obj.elements.clone(),
+                ObjectKind::Set(id) => self.realm.sets.get(id as usize).cloned().unwrap_or_default(),
+                ObjectKind::Map(id) => {
+                    let pairs = self.realm.maps.get(id as usize).cloned().unwrap_or_default();
+                    pairs
+                        .into_iter()
+                        .map(|(k, v)| {
+                            let mut pair = self.heap.alloc(
+                                GcKind::Object,
+                                JsObject::new(
+                                    self.realm.shapes.root(),
+                                    Some(self.realm.array_proto),
+                                    ObjectKind::Array,
+                                ),
+                            );
+                            pair.elements.push(k);
+                            pair.elements.push(v);
+                            pair.as_value()
+                        })
+                        .collect()
+                }
+                ObjectKind::TypedArray {
+                    buf_id,
+                    byte_offset,
+                    len,
+                    ..
+                } => {
+                    let mut out = Vec::with_capacity(len);
+                    if let Some(buf) = self.realm.buffers.get(buf_id as usize) {
+                        let end = (byte_offset + len).min(buf.len());
+                        for &b in &buf[byte_offset..end] {
+                            out.push(Value::from_i32(i32::from(b)));
+                        }
+                    }
+                    out
+                }
+                _ => return Err(self.make_type_error("value is not iterable")),
+            }
+        } else {
+            return Err(self.make_type_error("value is not iterable"));
+        };
+
+        let mut iter_obj = self.heap.alloc(
+            GcKind::Object,
+            JsObject::new(
+                self.realm.shapes.root(),
+                Some(self.realm.object_proto),
+                ObjectKind::Ordinary,
+            ),
+        );
+        iter_obj.elements = items;
+        self.realm.set_prop_on(iter_obj, "__idx", Value::from_i32(0));
+        let next_fn = self.realm.register_native(&mut self.heap, builtin_iter_next).as_value();
+        self.realm.set_prop_on(iter_obj, "next", next_fn);
+        Ok(iter_obj.as_value())
     }
 
     pub fn collect_gc(&mut self) -> usize {
@@ -1628,4 +1801,34 @@ impl Default for Vm {
     fn default() -> Self {
         Self::new()
     }
+}
+
+fn builtin_iter_next(vm: &mut Vm, this: Value, _args: &[Value]) -> Result<Value, Value> {
+    let Some(obj) = this.as_object() else {
+        return Err(vm.make_type_error("Iterator.next called on non-object"));
+    };
+    let idx_atom = vm.realm.atoms.intern("__idx");
+    let idx = vm
+        .realm
+        .get_prop_on(obj, idx_atom)
+        .and_then(|v| v.as_i32())
+        .unwrap_or(0) as usize;
+    let res = vm.heap.alloc(
+        GcKind::Object,
+        JsObject::new(
+            vm.realm.shapes.root(),
+            Some(vm.realm.object_proto),
+            ObjectKind::Ordinary,
+        ),
+    );
+    if idx < obj.elements.len() {
+        let val = obj.elements[idx];
+        vm.realm.set_prop_on(obj, "__idx", Value::from_i32((idx + 1) as i32));
+        vm.realm.set_prop_on(res, "value", val);
+        vm.realm.set_prop_on(res, "done", Value::FALSE);
+    } else {
+        vm.realm.set_prop_on(res, "value", Value::UNDEFINED);
+        vm.realm.set_prop_on(res, "done", Value::TRUE);
+    }
+    Ok(res.as_value())
 }

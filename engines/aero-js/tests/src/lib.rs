@@ -236,4 +236,64 @@ mod tests {
         assert_eq!(rt.eval_formatted("10 + 32").unwrap(), "42");
         assert_eq!(rt.code_cache_len(), 1);
     }
+
+    #[test]
+    fn class_extends_super_and_instanceof() {
+        let mut rt = Runtime::new();
+        let res = rt
+            .eval_formatted(
+                "class Animal {
+                     constructor(name) { this.name = name; }
+                     speak() { return this.name; }
+                     static kind() { return 'animal'; }
+                 }
+                 class Dog extends Animal {
+                     constructor(name) { super(name); }
+                     speak() { return super.speak() + '!'; }
+                 }
+                 let d = new Dog('Rex');
+                 d.speak() + ':' + (d instanceof Dog) + ':' + (d instanceof Animal) + ':' + Animal.kind();",
+            )
+            .unwrap();
+        assert_eq!(res, "Rex!:true:true:animal");
+    }
+
+    #[test]
+    fn for_of_and_symbol_iterator() {
+        let mut rt = Runtime::new();
+        let res = rt
+            .eval_formatted(
+                "let sum = 0;
+                 for (let x of [10, 20, 12]) { sum += x; }
+                 let custom = {
+                     [Symbol.iterator]() {
+                         let i = 0;
+                         return {
+                             next() {
+                                 i++;
+                                 return i <= 3 ? { value: i, done: false } : { value: undefined, done: true };
+                             }
+                         };
+                     }
+                 };
+                 for (let y of custom) { sum += y; }
+                 sum;",
+            )
+            .unwrap();
+        assert_eq!(res, "48");
+    }
+
+    #[test]
+    fn for_in_object_keys() {
+        let mut rt = Runtime::new();
+        let res = rt
+            .eval_formatted(
+                "let o = { a: 1, b: 2, c: 3 };
+                 let keys = '';
+                 for (let k in o) { keys += k; }
+                 keys;",
+            )
+            .unwrap();
+        assert_eq!(res, "abc");
+    }
 }

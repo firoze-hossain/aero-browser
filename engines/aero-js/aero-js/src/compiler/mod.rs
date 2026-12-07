@@ -8,7 +8,7 @@ use alloc::vec::Vec;
 
 use crate::bytecode::{CodeBlock, FeedbackSlot, FnTemplate, Op, Reg};
 use crate::heap::{GcHeap, GcKind, GcPtr};
-use crate::parser::{BinOp, Expr, FnSig, ObjEntry, Pat, Stmt, UnaryOp, VarKind};
+use crate::parser::{BinOp, ClassMethod, Expr, FnSig, ObjEntry, Pat, Stmt, UnaryOp, VarKind};
 use crate::scope::{resolve_upvalue, BindingKind, ScopeFrame};
 use crate::string::{AtomTable, JsString};
 use crate::value::Value;
@@ -50,6 +50,7 @@ struct FnCompiler<'a, 'b> {
     scope_idx: usize,
     ctx: &'a mut CompileCtx<'b>,
     is_async: bool,
+    super_var: Option<String>,
     ops: Vec<Op>,
     consts: Vec<Value>,
     nested_fns: Vec<FnTemplate>,
@@ -75,6 +76,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             scope_idx,
             ctx,
             is_async: false,
+            super_var: None,
             ops: Vec::new(),
             consts: Vec::new(),
             nested_fns: Vec::new(),
@@ -212,6 +214,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             self.ctx,
         );
         sub.is_async = sig.is_async;
+        sub.super_var = self.super_var.clone();
         for s in &prelude {
             sub.compile_stmt(s, true)?;
         }
@@ -364,8 +367,51 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                     self.ops[b] = Op::Jump { target: exit_pc };
                 }
             }
-            Stmt::ForOf(..) | Stmt::ForIn(..) => {
-                return Err("SyntaxError: for..of/for..in lowering in progress".to_string());
+            Stmt::ForOf(var_name, iter_expr, body) => {
+                let iter_src = self.compile_expr(iter_expr)?;
+                let it_r = self.alloc_temp();
+                self.ops.push(Op::GetIter { dst: it_r, src: iter_src });
+                let val_r = self.alloc_temp();
+                let done_r = self.alloc_temp();
+                let loop_pc = self.ops.len() as u32;
+                self.ops.push(Op::IterNext {
+                    dst_val: val_r,
+                    dst_done: done_r,
+                    iter: it_r,
+                });
+                let j_exit = self.ops.len();
+                self.ops.push(Op::JumpIfTrue {
+                    cond: done_r,
+                    target: 0,
+                });
+                self.compile_pat(VarKind::Let, &Pat::Ident(var_name.clone()), val_r, is_fn)?;
+                self.loop_stack.push((Vec::new(), loop_pc as usize));
+                self.compile_stmt(body, is_fn)?;
+                self.ops.push(Op::Jump { target: loop_pc });
+                let exit_pc = self.ops.len() as u32;
+                self.ops[j_exit] = Op::JumpIfTrue {
+                    cond: done_r,
+                    target: exit_pc,
+                };
+                if let Some((breaks, _)) = self.loop_stack.pop() {
+                    for bpc in breaks {
+                        self.ops[bpc] = Op::Jump { target: exit_pc };
+                    }
+                }
+            }
+            Stmt::ForIn(var_name, obj_expr, body) => {
+                let keys_expr = Expr::CallMethod(
+                    Box::new(Expr::Ident(
+                        "Object".to_string(),
+                        crate::lexer::Span { line: 1, col: 1 },
+                    )),
+                    "keys".to_string(),
+                    vec![(obj_expr.clone(), false)],
+                );
+                self.compile_stmt(
+                    &Stmt::ForOf(var_name.clone(), keys_expr, body.clone()),
+                    is_fn,
+                )?;
             }
             Stmt::Switch(disc, cases) => {
                 let dr = self.compile_expr(disc)?;
@@ -521,6 +567,15 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             }
             Stmt::ExportNamed(_) => {
                 // Handled by module::evaluate_module linker after execution.
+            }
+            Stmt::ClassDecl {
+                name,
+                super_class,
+                ctor,
+                methods,
+            } => {
+                let cls_r = self.compile_class(Some(name.clone()), super_class.as_ref(), ctor.as_ref(), methods)?;
+                self.compile_pat(VarKind::Let, &Pat::Ident(name.clone()), cls_r, is_fn)?;
             }
         }
         self.temp_top = saved_temp.max(self.scopes[self.scope_idx].locals.len() as u16);
@@ -959,7 +1014,11 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             Expr::Call(callee, args) => {
                 let cr = self.compile_expr(callee)?;
                 let this_reg = self.alloc_temp();
-                self.ops.push(Op::LoadUndef { dst: this_reg });
+                if matches!(callee.as_ref(), Expr::SuperMember(_)) {
+                    self.ops.push(Op::Move { dst: this_reg, src: 0 });
+                } else {
+                    self.ops.push(Op::LoadUndef { dst: this_reg });
+                }
                 let mut arg_regs = Vec::with_capacity(args.len());
                 for (a, _) in args {
                     arg_regs.push(self.compile_expr(a)?);
@@ -1039,9 +1098,166 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                 self.nested_fns.push(tmpl);
                 self.ops.push(Op::Closure { dst, fn_idx });
             }
+            Expr::ClassExpr {
+                name,
+                super_class,
+                ctor,
+                methods,
+            } => {
+                let r = self.compile_class(name.clone(), super_class.as_deref(), ctor.as_ref(), methods)?;
+                self.ops.push(Op::Move { dst, src: r });
+            }
+            Expr::SuperCall(args) => {
+                if let Some(sup_name) = self.super_var.clone() {
+                    let call_expr = Expr::CallMethod(
+                        Box::new(Expr::Ident(sup_name, crate::lexer::Span { line: 1, col: 1 })),
+                        "call".to_string(),
+                        core::iter::once((Expr::This, false))
+                            .chain(args.iter().cloned())
+                            .collect(),
+                    );
+                    let r = self.compile_expr(&call_expr)?;
+                    self.ops.push(Op::Move { dst, src: r });
+                } else {
+                    self.ops.push(Op::LoadUndef { dst });
+                }
+            }
+            Expr::SuperMember(prop) => {
+                if let Some(sup_name) = self.super_var.clone() {
+                    let mem_expr = Expr::Member(
+                        Box::new(Expr::Member(
+                            Box::new(Expr::Ident(sup_name, crate::lexer::Span { line: 1, col: 1 })),
+                            "prototype".to_string(),
+                        )),
+                        prop.clone(),
+                    );
+                    let r = self.compile_expr(&mem_expr)?;
+                    self.ops.push(Op::Move { dst, src: r });
+                } else {
+                    self.ops.push(Op::LoadUndef { dst });
+                }
+            }
             _ => return Err("SyntaxError: unsupported expression in compiler".to_string()),
         }
         Ok(dst)
+    }
+
+    fn compile_class(
+        &mut self,
+        name: Option<String>,
+        super_class: Option<&Expr>,
+        ctor: Option<&(FnSig, Vec<Stmt>)>,
+        methods: &[ClassMethod],
+    ) -> Result<Reg, String> {
+        let sp = crate::lexer::Span { line: 1, col: 1 };
+        let sup_var_name = if let Some(sc) = super_class {
+            let vn = format!("__aero_super_{}", self.ops.len());
+            let sr = self.compile_expr(sc)?;
+            let atom = self.ctx.atoms.intern(&vn);
+            let ic = self.alloc_ic();
+            self.ops.push(Op::SetGlobal { src: sr, name: atom, ic });
+            Some(vn)
+        } else {
+            None
+        };
+
+        let prev_super = self.super_var.clone();
+        self.super_var = sup_var_name.clone();
+
+        let (ctor_sig, ctor_body) = match ctor {
+            Some((s, b)) => (s.clone(), b.clone()),
+            None => {
+                let s = FnSig {
+                    params: Vec::new(),
+                    rest: None,
+                    is_async: false,
+                    is_generator: false,
+                };
+                let b = if let Some(ref sv) = sup_var_name {
+                    vec![Stmt::Expr(Expr::CallMethod(
+                        Box::new(Expr::Ident(sv.clone(), sp)),
+                        "call".to_string(),
+                        vec![(Expr::This, false)],
+                    ))]
+                } else {
+                    Vec::new()
+                };
+                (s, b)
+            }
+        };
+
+        let ctor_tmpl = self.compile_fn_template(
+            name.unwrap_or_else(|| "<class>".to_string()),
+            &ctor_sig,
+            &ctor_body,
+        )?;
+        let fn_idx = self.nested_fns.len() as u16;
+        self.nested_fns.push(ctor_tmpl);
+        let cls_r = self.alloc_temp();
+        self.ops.push(Op::Closure { dst: cls_r, fn_idx });
+
+        let proto_atom = self.ctx.atoms.intern("prototype");
+        let ic_p = self.alloc_ic();
+        let proto_r = self.alloc_temp();
+        self.ops.push(Op::GetById {
+            dst: proto_r,
+            obj: cls_r,
+            name: proto_atom,
+            ic: ic_p,
+        });
+
+        if let Some(ref sv) = sup_var_name {
+            let sup_r = self.alloc_temp();
+            let s_atom = self.ctx.atoms.intern(sv);
+            let s_ic = self.alloc_ic();
+            self.ops.push(Op::GetGlobal { dst: sup_r, name: s_atom, ic: s_ic });
+            let sup_proto_r = self.alloc_temp();
+            let sp_ic = self.alloc_ic();
+            self.ops.push(Op::GetById { dst: sup_proto_r, obj: sup_r, name: proto_atom, ic: sp_ic });
+
+            // Object.setPrototypeOf(cls.prototype, sup.prototype) & Object.setPrototypeOf(cls, sup)
+            let obj_atom = self.ctx.atoms.intern("Object");
+            let o_ic = self.alloc_ic();
+            let obj_r = self.alloc_temp();
+            self.ops.push(Op::GetGlobal { dst: obj_r, name: obj_atom, ic: o_ic });
+            let set_proto_atom = self.ctx.atoms.intern("setPrototypeOf");
+            let spf_ic = self.alloc_ic();
+            let spf_r = self.alloc_temp();
+            self.ops.push(Op::GetById { dst: spf_r, obj: obj_r, name: set_proto_atom, ic: spf_ic });
+
+            let arg0 = self.alloc_temp();
+            let arg1 = self.alloc_temp();
+            self.ops.push(Op::Move { dst: arg0, src: proto_r });
+            self.ops.push(Op::Move { dst: arg1, src: sup_proto_r });
+            let dummy = self.alloc_temp();
+            self.ops.push(Op::Call { dst: dummy, callee: spf_r, this_reg: obj_r, arg_start: arg0, argc: 2 });
+
+            let arg2 = self.alloc_temp();
+            let arg3 = self.alloc_temp();
+            self.ops.push(Op::Move { dst: arg2, src: cls_r });
+            self.ops.push(Op::Move { dst: arg3, src: sup_r });
+            self.ops.push(Op::Call { dst: dummy, callee: spf_r, this_reg: obj_r, arg_start: arg2, argc: 2 });
+        }
+
+        for m in methods {
+            let m_tmpl = self.compile_fn_template(m.name.clone(), &m.sig, &m.body)?;
+            let m_idx = self.nested_fns.len() as u16;
+            self.nested_fns.push(m_tmpl);
+            let m_r = self.alloc_temp();
+            self.ops.push(Op::Closure { dst: m_r, fn_idx: m_idx });
+            let target_r = if m.is_static { cls_r } else { proto_r };
+            let m_atom = self.ctx.atoms.intern(&m.name);
+            let m_ic = self.alloc_ic();
+            self.ops.push(Op::SetById {
+                obj: target_r,
+                name: m_atom,
+                val: m_r,
+                ic: m_ic,
+            });
+        }
+
+        self.super_var = prev_super;
+        Ok(cls_r)
     }
 
     fn emit_binop(&mut self, op: BinOp, dst: Reg, a: Reg, b: Reg) {
@@ -1066,6 +1282,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             BinOp::Ne => Op::Ne { dst, a, b },
             BinOp::StrictEq => Op::StrictEq { dst, a, b },
             BinOp::StrictNe => Op::StrictNe { dst, a, b },
+            BinOp::Instanceof => Op::InstanceOf { dst, obj: a, ctor: b },
             _ => Op::StrictEq { dst, a, b },
         };
         self.ops.push(inst);

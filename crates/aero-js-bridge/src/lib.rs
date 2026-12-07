@@ -7,6 +7,7 @@
 pub mod crypto;
 pub mod dom;
 pub mod wasm;
+pub mod webgl;
 
 use std::cell::RefCell;
 use std::rc::Rc;
@@ -19,6 +20,7 @@ use crate::dom::{install_webidl_runtime, DomArena};
 pub struct AeroJsBridge {
     runtime: Runtime,
     arena: Rc<RefCell<DomArena>>,
+    gl_state: Rc<RefCell<webgl::GlState>>,
 }
 
 impl AeroJsBridge {
@@ -28,7 +30,16 @@ impl AeroJsBridge {
         install_webidl_runtime(&mut runtime, arena.clone());
         crypto::install_web_crypto(&mut runtime);
         wasm::install_wasm(&mut runtime);
-        Self { runtime, arena }
+        let gl_state = webgl::install_webgl_and_canvas(&mut runtime);
+        Self {
+            runtime,
+            arena,
+            gl_state,
+        }
+    }
+
+    pub fn gl_state(&self) -> &Rc<RefCell<webgl::GlState>> {
+        &self.gl_state
     }
 
     pub fn runtime(&mut self) -> &mut Runtime {
@@ -157,5 +168,27 @@ mod tests {
             .eval_script("wasmRes + ':' + hashLen + ':' + crypto.randomUUID().length")
             .unwrap();
         assert_eq!(res, "42:32:36");
+    }
+
+    #[test]
+    fn bridge_webgl_and_canvas_2d() {
+        let mut bridge = AeroJsBridge::new();
+        bridge
+            .eval_script(
+                "let c = document.createElement('canvas');
+                 let gl = c.getContext('webgl');
+                 let prog = gl.createProgram();
+                 gl.useProgram(prog);
+                 gl.clearColor(0.1, 0.2, 0.3, 1.0);
+                 gl.clear(gl.COLOR_BUFFER_BIT);
+                 gl.drawArrays(gl.TRIANGLES, 0, 3);
+                 let ctx2d = c.getContext('2d');
+                 ctx2d.fillRect(0, 0, 100, 100);",
+            )
+            .unwrap();
+        let st = bridge.gl_state().borrow();
+        assert_eq!(st.draw_calls, 1);
+        assert_eq!(st.rect_calls, 1);
+        assert!(st.active_program > 0);
     }
 }
