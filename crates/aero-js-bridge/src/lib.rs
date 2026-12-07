@@ -6,6 +6,7 @@
 
 pub mod crypto;
 pub mod dom;
+pub mod extra_web_apis;
 pub mod wasm;
 pub mod web_apis;
 pub mod webgl;
@@ -32,6 +33,7 @@ impl AeroJsBridge {
         crypto::install_web_crypto(&mut runtime);
         wasm::install_wasm(&mut runtime);
         web_apis::install_web_apis(&mut runtime, None);
+        extra_web_apis::install_extra_web_apis(&mut runtime);
         let gl_state = webgl::install_webgl_and_canvas(&mut runtime);
         Self {
             runtime,
@@ -217,5 +219,28 @@ mod tests {
             )
             .unwrap();
         assert_eq!(res, "abc:hi:99:true:{}");
+    }
+
+    #[test]
+    fn bridge_xhr_idb_broadcast_base64_and_media() {
+        let mut bridge = AeroJsBridge::new();
+        let res = bridge
+            .eval_script(
+                "let b64 = btoa('AeroJS');
+                 let raw = atob(b64);
+                 let xhr = new XMLHttpRequest();
+                 xhr.open('GET', 'https://example.com/data');
+                 xhr.send();
+                 let got = '';
+                 let c1 = new BroadcastChannel('bus');
+                 let c2 = new BroadcastChannel('bus');
+                 c2.onmessage = (e) => { got = e.data; };
+                 c1.postMessage('ping');
+                 let ac = new AudioContext();
+                 let ms = new MediaSource();
+                 raw + ':' + xhr.status + ':' + got + ':' + ac.sampleRate + ':' + MediaSource.isTypeSupported('video/mp4');",
+            )
+            .unwrap();
+        assert_eq!(res, "AeroJS:200:ping:48000:true");
     }
 }
