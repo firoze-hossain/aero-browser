@@ -4,9 +4,12 @@
 //! pure-Rust WebIDL DOM / Timer / Storage / Crypto bindings to `aero-engine`'s
 //! `JsEngineBackend` trait.
 
+pub mod audio_media;
 pub mod crypto;
 pub mod dom;
+pub mod extensions;
 pub mod extra_web_apis;
+pub mod live_dom;
 pub mod wasm;
 pub mod web_apis;
 pub mod webgl;
@@ -15,7 +18,6 @@ use std::cell::RefCell;
 use std::rc::Rc;
 
 use aero_engine::js::{JsEngineBackend, SharedCookieJar, SharedHttpFn};
-use aero_engine::HtmlParser;
 use aero_js_api::{Runtime, Value};
 
 use crate::dom::{install_webidl_runtime, DomArena};
@@ -23,6 +25,8 @@ use crate::dom::{install_webidl_runtime, DomArena};
 pub struct AeroJsBridge {
     runtime: Runtime,
     arena: Rc<RefCell<DomArena>>,
+    live_arena: Rc<RefCell<live_dom::LiveArenaState>>,
+    mse_audio: Rc<RefCell<audio_media::MseAndAudioState>>,
     gl_state: Rc<RefCell<webgl::GlState>>,
 }
 
@@ -45,9 +49,8 @@ impl AeroJsBridge {
                 None => Err(format!("NetworkError: failed to fetch {url}")),
             }
         });
-        let mut bridge = Self::create(Some(http_cb));
-        let parsed = HtmlParser::parse(html);
-        bridge.arena.borrow_mut().cookies = format!("url={page_url}; nodes={}", parsed.nodes.len());
+        let mut bridge = Self::create_with_html(html, Some(http_cb));
+        bridge.arena.borrow_mut().cookies = format!("url={page_url}");
 
         if let Some(jar) = cookie_jar {
             let jar_get = jar.clone();
@@ -85,20 +88,37 @@ impl AeroJsBridge {
         bridge
     }
 
-    fn create(http_cb: Option<web_apis::SharedHttpCallback>) -> Self {
+    fn create_with_html(html: &str, http_cb: Option<web_apis::SharedHttpCallback>) -> Self {
         let mut runtime = Runtime::new();
         let arena = Rc::new(RefCell::new(DomArena::new()));
+        let live_arena = Rc::new(RefCell::new(live_dom::LiveArenaState::from_html(html)));
         install_webidl_runtime(&mut runtime, arena.clone());
+        live_dom::install_live_arena(&mut runtime, live_arena.clone());
         crypto::install_web_crypto(&mut runtime);
         wasm::install_wasm(&mut runtime);
         web_apis::install_web_apis(&mut runtime, http_cb);
         extra_web_apis::install_extra_web_apis(&mut runtime);
+        let mse_audio = audio_media::install_mse_and_webaudio(&mut runtime);
         let gl_state = webgl::install_webgl_and_canvas(&mut runtime);
         Self {
             runtime,
             arena,
+            live_arena,
+            mse_audio,
             gl_state,
         }
+    }
+
+    fn create(http_cb: Option<web_apis::SharedHttpCallback>) -> Self {
+        Self::create_with_html("", http_cb)
+    }
+
+    pub fn live_arena(&self) -> &Rc<RefCell<live_dom::LiveArenaState>> {
+        &self.live_arena
+    }
+
+    pub fn mse_audio(&self) -> &Rc<RefCell<audio_media::MseAndAudioState>> {
+        &self.mse_audio
     }
 
     pub fn gl_state(&self) -> &Rc<RefCell<webgl::GlState>> {
@@ -332,5 +352,48 @@ mod tests {
             .eval_script("document.cookie + ':' + f + ':' + location.hostname")
             .unwrap();
         assert_eq!(res, "theme=dark:true:example.test");
+    }
+
+    #[test]
+    fn phases_1_to_4_live_arena_mse_webaudio_and_mv3_extensions() {
+        use std::sync::Arc;
+        let http: SharedHttpFn = Arc::new(|_, _, _, _| None);
+        let mut bridge = AeroJsBridge::with_page(
+            "https://example.test/",
+            "<html><body><div id=\"root\">Hello</div></body></html>",
+            http,
+            None,
+        );
+        // Phase 1: Live ArenaDom + Layout
+        let root_id = bridge.eval_script("__aeroLiveGetById('root')").unwrap();
+        assert!(root_id != "null");
+        assert!(bridge.live_arena().borrow().build_layout_box_count() >= 1);
+
+        // Phase 2 & 3: MSE ISO-BMFF demuxer + WebAudio oscillator mixer
+        bridge
+            .eval_script(
+                "let ms = new MediaSource();
+                 let sb = ms.addSourceBuffer('video/mp4');
+                 sb.appendBuffer(new Uint8Array([0,0,0,8, 0x66,0x74,0x79,0x70]));
+                 let ac = new AudioContext();
+                 let osc = ac.createOscillator();
+                 osc.frequency.value = 440;
+                 osc.start();",
+            )
+            .unwrap();
+        {
+            let st = bridge.mse_audio().borrow();
+            assert_eq!(st.parsed_boxes, vec!["ftyp".to_string()]);
+            let pcm = st.render_audio_mix(64);
+            assert_eq!(pcm.len(), 64);
+            assert!(pcm.iter().any(|&s| s.abs() > 0.01));
+        }
+
+        // Phase 4: Isolated MV3 Extension runner
+        let mut runner = extensions::IsolatedExtensionRunner::new();
+        let ext_res = runner
+            .run_isolated_script("ext-1", "chrome.runtime.id + ':' + (typeof document)")
+            .unwrap();
+        assert_eq!(ext_res, "ext-1:undefined");
     }
 }
