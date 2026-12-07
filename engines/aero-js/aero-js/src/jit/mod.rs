@@ -28,14 +28,16 @@ impl CompiledJit {
     /// # Safety
     /// `self.ptr` must point to valid executable x86_64 code following System V AMD64 ABI.
     #[cfg(all(feature = "std", target_arch = "x86_64", target_os = "linux"))]
-    pub unsafe fn call_i32(&self, arg0: i32) -> i32 {
-        let f: extern "C" fn(i32) -> i32 = unsafe { core::mem::transmute(self.ptr) };
-        f(arg0)
+    pub unsafe fn call_i32(&self, arg0: i32) -> Result<i32, ()> {
+        let mut overflow = 0u8;
+        let f: extern "C" fn(i32, i32, *mut u8) -> i32 = unsafe { core::mem::transmute(self.ptr) };
+        let res = f(arg0, 0, &mut overflow as *mut u8);
+        if overflow != 0 { Err(()) } else { Ok(res) }
     }
 
     #[cfg(not(all(feature = "std", target_arch = "x86_64", target_os = "linux")))]
-    pub unsafe fn call_i32(&self, _arg0: i32) -> i32 {
-        0
+    pub unsafe fn call_i32(&self, _arg0: i32) -> Result<i32, ()> {
+        Ok(0)
     }
 }
 
@@ -79,17 +81,29 @@ pub fn try_compile_i32(code: &CodeBlock) -> Option<CompiledJit> {
         }
     }
 
-    if code.max_regs > 32 {
+    if code.max_regs > 15 {
         return None;
     }
 
-    // Emit System V AMD64 ABI function: `extern "C" fn(edi: i32) -> eax: i32`
+    // Emit System V AMD64 ABI function: `extern "C" fn(edi: i32, esi: i32, rdx: *mut u8) -> eax: i32`
     // Stack frame: `[rbp - 8*(r+1)]` holds 32-bit register `r` (in 64-bit slot).
+    // `[rbp - 264]` holds recursion `depth`, `[rbp - 272]` holds `overflow_ptr`.
     let mut buf: alloc::vec::Vec<u8> = alloc::vec::Vec::with_capacity(256);
-    // push rbp; mov rbp, rsp; sub rsp, 256
-    buf.extend_from_slice(&[0x55, 0x48, 0x89, 0xE5, 0x48, 0x81, 0xEC, 0x00, 0x01, 0x00, 0x00]);
+    // push rbp; mov rbp, rsp; sub rsp, 288
+    buf.extend_from_slice(&[0x55, 0x48, 0x89, 0xE5, 0x48, 0x81, 0xEC, 0x20, 0x01, 0x00, 0x00]);
+    // cmp esi, 1024; jl +7; mov byte ptr [rdx], 1; xor eax, eax; leave; ret
+    buf.extend_from_slice(&[
+        0x81, 0xFE, 0x00, 0x04, 0x00, 0x00,
+        0x7C, 0x07,
+        0xC6, 0x02, 0x01,
+        0x31, 0xC0,
+        0xC9, 0xC3,
+    ]);
     // Store arg0 (edi) into reg 1 (`[rbp - 16]`): mov [rbp - 16], edi
     buf.extend_from_slice(&[0x89, 0x7D, 0xF0]);
+    // mov [rbp - 264], esi; mov [rbp - 272], rdx
+    buf.extend_from_slice(&[0x89, 0xB5, 0xF8, 0xFE, 0xFF, 0xFF]);
+    buf.extend_from_slice(&[0x48, 0x89, 0x95, 0xF0, 0xFE, 0xFF, 0xFF]);
 
     let reg_disp = |r: u16| -> i8 { -(((r as i32) + 1) * 8) as i8 };
     let mut op_offsets = alloc::vec![0usize; code.ops.len() + 1];
@@ -168,12 +182,20 @@ pub fn try_compile_i32(code: &CodeBlock) -> Option<CompiledJit> {
                 // Self-reference; resolved by Call below.
             }
             Op::Call { dst, arg_start, .. } => {
-                // mov edi, [rbp + arg_start]; call rel32 (fn start = offset 0); mov [rbp + dst], eax
+                // mov edi, [rbp + arg_start]; mov esi, [rbp - 264]; inc esi; mov rdx, [rbp - 272]
                 buf.extend_from_slice(&[0x8B, 0x7D, reg_disp(arg_start) as u8]);
+                buf.extend_from_slice(&[0x8B, 0xB5, 0xF8, 0xFE, 0xFF, 0xFF]);
+                buf.extend_from_slice(&[0xFF, 0xC6]);
+                buf.extend_from_slice(&[0x48, 0x8B, 0x95, 0xF0, 0xFE, 0xFF, 0xFF]);
+                // call rel32 (fn start = offset 0)
                 buf.push(0xE8);
                 let next_ip = (buf.len() + 4) as i32;
                 let rel = -next_ip;
                 buf.extend_from_slice(&rel.to_le_bytes());
+                // mov rdx, [rbp - 272]; cmp byte ptr [rdx], 0; je +2; leave; ret
+                buf.extend_from_slice(&[0x48, 0x8B, 0x95, 0xF0, 0xFE, 0xFF, 0xFF]);
+                buf.extend_from_slice(&[0x80, 0x3A, 0x00, 0x74, 0x02, 0xC9, 0xC3]);
+                // mov [rbp + dst], eax
                 buf.extend_from_slice(&[0x89, 0x45, reg_disp(dst) as u8]);
             }
             Op::Ret { src } => {
@@ -225,7 +247,7 @@ pub fn try_compile_i32(_code: &CodeBlock) -> Option<CompiledJit> {
     None
 }
 
-pub fn invoke_jit_i32(jit: CompiledJit, arg0: i32) -> i32 {
+pub fn invoke_jit_i32(jit: CompiledJit, arg0: i32) -> Result<i32, ()> {
     // SAFETY: `jit` was produced by `try_compile_i32` and follows System V AMD64 ABI.
     unsafe { jit.call_i32(arg0) }
 }

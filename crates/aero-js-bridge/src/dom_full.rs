@@ -178,6 +178,9 @@ pub fn install_full_dom_webidl(rt: &mut Runtime) {
                 set(v) {
                     this.__text = '' + v;
                     this.children = [];
+                    if (typeof __aeroLiveSetText === 'function' && this.__nid !== undefined) {
+                        __aeroLiveSetText(this.__nid, this.__text);
+                    }
                 }
             });
             Object.defineProperty(el, 'innerHTML', {
@@ -212,6 +215,25 @@ pub fn install_full_dom_webidl(rt: &mut Runtime) {
                 return __aeroEnhanceNode({ tagName: '#document-fragment', children: [], setAttribute() {} });
             };
             document.createEvent = function() { return new Event('custom'); };
+            let prevGEBI = document.getElementById;
+            document.getElementById = function(id) {
+                let found = typeof prevGEBI === 'function' ? prevGEBI(id) : null;
+                if (found) return found;
+                if (typeof __aeroLiveGetById === 'function') {
+                    let nid = __aeroLiveGetById('' + id);
+                    if (nid !== null && nid !== undefined) {
+                        let el = __aeroEnhanceNode({ __nid: nid, id: '' + id, tagName: 'DIV', children: [] });
+                        return el;
+                    }
+                }
+                return null;
+            };
+            if (typeof __aeroLiveGetTitle === 'function' && typeof __aeroLiveSetTitle === 'function') {
+                Object.defineProperty(document, 'title', {
+                    get() { return __aeroLiveGetTitle(); },
+                    set(v) { __aeroLiveSetTitle('' + v); }
+                });
+            }
         }
         if (typeof window !== 'undefined' && !window.dispatchEvent) {
             let winListeners = new Map();

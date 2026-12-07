@@ -159,13 +159,17 @@ impl Vm {
             && let Some(arg0) = args[0].as_i32()
         {
             if let Some(jit) = code.jit_code {
-                return Ok(Value::from_i32(crate::jit::invoke_jit_i32(jit, arg0)));
+                return crate::jit::invoke_jit_i32(jit, arg0)
+                    .map(Value::from_i32)
+                    .map_err(|()| self.make_range_error("Maximum call stack size exceeded"));
             }
             code.hot_count = code.hot_count.saturating_add(1);
             if code.hot_count >= 16 {
                 code.jit_code = crate::jit::try_compile_i32(&code);
                 if let Some(jit) = code.jit_code {
-                    return Ok(Value::from_i32(crate::jit::invoke_jit_i32(jit, arg0)));
+                    return crate::jit::invoke_jit_i32(jit, arg0)
+                        .map(Value::from_i32)
+                        .map_err(|()| self.make_range_error("Maximum call stack size exceeded"));
                 }
             }
         }
@@ -774,17 +778,34 @@ impl Vm {
                                     && let Some(arg0) = args[0].as_i32()
                                 {
                                     if let Some(jit) = cl_code.jit_code {
-                                        self.regs[base + dst as usize] =
-                                            Value::from_i32(crate::jit::invoke_jit_i32(jit, arg0));
-                                        continue;
+                                        match crate::jit::invoke_jit_i32(jit, arg0) {
+                                            Ok(v) => {
+                                                self.regs[base + dst as usize] = Value::from_i32(v);
+                                                continue;
+                                            }
+                                            Err(()) => {
+                                                return Err(self.make_range_error(
+                                                    "Maximum call stack size exceeded",
+                                                ));
+                                            }
+                                        }
                                     }
                                     cl_code.hot_count = cl_code.hot_count.saturating_add(1);
                                     if cl_code.hot_count >= 16 {
                                         cl_code.jit_code = crate::jit::try_compile_i32(&cl_code);
                                         if let Some(jit) = cl_code.jit_code {
-                                            self.regs[base + dst as usize] =
-                                                Value::from_i32(crate::jit::invoke_jit_i32(jit, arg0));
-                                            continue;
+                                            match crate::jit::invoke_jit_i32(jit, arg0) {
+                                                Ok(v) => {
+                                                    self.regs[base + dst as usize] =
+                                                        Value::from_i32(v);
+                                                    continue;
+                                                }
+                                                Err(()) => {
+                                                    return Err(self.make_range_error(
+                                                        "Maximum call stack size exceeded",
+                                                    ));
+                                                }
+                                            }
                                         }
                                     }
                                 }

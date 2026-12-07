@@ -189,4 +189,37 @@ impl AeroJsBridge {
     pub fn drain_console_logs(&self) -> Vec<String> {
         self.runtime.console_output().to_vec()
     }
+
+    pub fn eval(&mut self, code: &str) -> Result<String, String> {
+        let out = self.runtime.eval_formatted(code)?;
+        self.runtime.run_microtasks();
+        Ok(out)
+    }
+
+    pub fn dom_mutations(&self) -> usize {
+        self.live_arena.borrow().mutations
+    }
+
+    pub fn issues(&self) -> Vec<BrowserIssue> {
+        self.scheduler.issues.clone()
+    }
+
+    pub fn export_dom_tree(&self) -> ArenaDom {
+        self.live_arena.borrow().dom.clone()
+    }
+}
+
+/// Pure-Rust `AeroJS` replacement for `aero_engine::js::hydrate_html_with_js`.
+pub fn hydrate_html_with_js(page_url: &str, html: &str, http_fn: SharedHttpFn) -> ArenaDom {
+    let mut bridge = AeroJsBridge::new_deferred(page_url, html, 1280, 720, 1.0, http_fn, None);
+    let _ = bridge.step_scripts(512);
+    bridge.export_dom_tree()
+}
+
+/// Pure-Rust `AeroJS` replacement for `aero_engine::js::eval_test262_case`.
+pub fn eval_test262_case(source: &str) -> Result<String, String> {
+    let mut rt = aero_js_api::Runtime::new();
+    let out = rt.eval_formatted(source)?;
+    rt.run_microtasks();
+    Ok(out)
 }

@@ -95,6 +95,60 @@ impl JsWorkerHandle {
             .name("aero-js-tab".to_owned())
             .stack_size(64 * 1024 * 1024)
             .spawn(move || {
+                if use_aero_js_engine() {
+                    let mut sess = aero_js_bridge::AeroJsBridge::new_deferred(
+                        &effective_url,
+                        &html_source,
+                        vp_w,
+                        vp_h,
+                        dpr,
+                        http_fn,
+                        cookie_jar,
+                    );
+                    if !scriptlet_js.is_empty() {
+                        let _ = sess.eval(&scriptlet_js);
+                    }
+                    let mut last_mut = usize::MAX;
+                    let mut last_issue_len = usize::MAX;
+                    loop {
+                        while let Ok(cmd) = cmd_rx.try_recv() {
+                            match cmd {
+                                JsWorkerCmd::Eval(js) => {
+                                    let _ = sess.eval(&js);
+                                }
+                                JsWorkerCmd::Shutdown => return,
+                            }
+                        }
+                        let ran = sess.step_scripts(32);
+                        aero_engine::js::JsEngineBackend::tick(&mut sess, 16);
+                        let cur_mut = sess.dom_mutations();
+                        let issues = sess.issues();
+                        let pending_nav = sess.take_pending_navigation();
+                        if cur_mut != last_mut
+                            || issues.len() != last_issue_len
+                            || pending_nav.is_some()
+                        {
+                            last_mut = cur_mut;
+                            last_issue_len = issues.len();
+                            let dom = sess.export_dom_tree();
+                            let title = dom.title().filter(|t| !t.is_empty());
+                            if snap_tx
+                                .send(JsWorkerSnapshot {
+                                    dom,
+                                    title,
+                                    issues,
+                                    pending_nav,
+                                })
+                                .is_err()
+                            {
+                                return;
+                            }
+                        }
+                        if ran == 0 {
+                            std::thread::sleep(std::time::Duration::from_millis(12));
+                        }
+                    }
+                }
                 let mut sess = aero_engine::js::JsTabSession::new_deferred(
                     &effective_url,
                     &html_source,

@@ -480,4 +480,21 @@ mod tests {
             .unwrap();
         assert_eq!(res, "CP:true:color:red:DIV:Click");
     }
+
+    #[test]
+    fn phase_4_hydrate_html_and_eval_test262_facade() {
+        let out = crate::session::eval_test262_case("1 + 2 * 3").unwrap();
+        assert_eq!(out, "7");
+
+        let html = "<!doctype html><html><head><title>Before</title></head><body><div id='app'></div><script>document.title = 'After'; const d = document.getElementById('app'); if (d) { d.textContent = 'Hydrated'; }</script></body></html>";
+        let http: crate::SharedHttpFn =
+            std::sync::Arc::new(|_url, _method, _headers, _body| None);
+        let dom = crate::session::hydrate_html_with_js("https://example.com/", html, http);
+        assert_eq!(dom.title().as_deref(), Some("After"));
+        let text = dom
+            .query_selector("#app")
+            .map(|nid| dom.text_content(nid))
+            .unwrap_or_default();
+        assert_eq!(text, "Hydrated");
+    }
 }

@@ -335,7 +335,7 @@ pub struct RuntimeLimits {
 impl Default for RuntimeLimits {
     fn default() -> Self {
         Self {
-            max_frames: 4096,
+            max_frames: 1024,
             max_regs: 1_048_576,
             max_heap_bytes: 256 * 1024 * 1024,
             interrupt: AtomicBool::new(false),
