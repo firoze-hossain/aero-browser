@@ -7,6 +7,7 @@
 pub mod audio_media;
 pub mod crypto;
 pub mod dom;
+pub mod dom_full;
 pub mod extensions;
 pub mod extra_web_apis;
 pub mod live_dom;
@@ -121,6 +122,7 @@ impl AeroJsBridge {
         extra_web_apis::install_extra_web_apis(&mut runtime);
         let mse_audio = audio_media::install_mse_and_webaudio(&mut runtime);
         let gl_state = webgl::install_webgl_and_canvas(&mut runtime);
+        dom_full::install_full_dom_webidl(&mut runtime);
         Self {
             runtime,
             arena,
@@ -453,5 +455,29 @@ mod tests {
         assert!(!bridge.has_pending_scripts());
         assert_eq!(bridge.document_title().as_deref(), Some("AeroTest"));
         assert_eq!(bridge.eval_script("finalAns + ':' + document.readyState").unwrap(), "42:complete");
+    }
+
+    #[test]
+    fn phase_3_full_dom_shadow_events_classlist_and_cssom() {
+        let mut bridge = AeroJsBridge::new();
+        let res = bridge
+            .eval_script(
+                "let parent = document.createElement('div');
+                 let child = document.createElement('span');
+                 child.classList.add('btn');
+                 child.classList.add('active');
+                 child.style.setProperty('color', 'red');
+                 child.textContent = 'Click';
+                 parent.appendChild(child);
+                 document.body.appendChild(parent);
+                 let sr = parent.attachShadow({ mode: 'open' });
+                 let order = '';
+                 parent.addEventListener('tap', () => { order += 'P'; });
+                 child.addEventListener('tap', () => { order += 'C'; });
+                 child.dispatchEvent(new CustomEvent('tap', { bubbles: true }));
+                 order + ':' + child.classList.contains('btn') + ':' + child.style.cssText + ':' + sr.host.tagName + ':' + child.textContent;",
+            )
+            .unwrap();
+        assert_eq!(res, "CP:true:color:red:DIV:Click");
     }
 }
