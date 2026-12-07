@@ -1592,10 +1592,13 @@ impl Parser {
                 self.bump();
             }
             let is_async = self.eat(&TokKind::Kw(Kw::Async));
+            let is_generator = self.eat(&TokKind::Star);
             let is_getter = !is_async
+                && !is_generator
                 && matches!(self.cur(), TokKind::Ident(s) if s == "get")
                 && !matches!(self.peek(1), TokKind::LParen);
             let is_setter = !is_async
+                && !is_generator
                 && !is_getter
                 && matches!(self.cur(), TokKind::Ident(s) if s == "set")
                 && !matches!(self.peek(1), TokKind::LParen);
@@ -1631,7 +1634,7 @@ impl Parser {
                 params,
                 rest,
                 is_async,
-                is_generator: false,
+                is_generator,
             };
             if !is_static && mname == "constructor" {
                 ctor = Some((sig, body));

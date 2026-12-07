@@ -62,6 +62,12 @@ pub fn try_compile_i32(code: &CodeBlock) -> Option<CompiledJit> {
             | Op::AddImm { .. }
             | Op::Sub { .. }
             | Op::SubImm { .. }
+            | Op::Mul { .. }
+            | Op::BitAnd { .. }
+            | Op::BitOr { .. }
+            | Op::BitXor { .. }
+            | Op::Eq { .. }
+            | Op::StrictEq { .. }
             | Op::Lt { .. }
             | Op::LtImm { .. }
             | Op::Le { .. }
@@ -155,6 +161,33 @@ pub fn try_compile_i32(code: &CodeBlock) -> Option<CompiledJit> {
             Op::Sub { dst, a, b } => {
                 buf.extend_from_slice(&[0x8B, 0x45, reg_disp(a) as u8]);
                 buf.extend_from_slice(&[0x2B, 0x45, reg_disp(b) as u8]);
+                buf.extend_from_slice(&[0x89, 0x45, reg_disp(dst) as u8]);
+            }
+            Op::Mul { dst, a, b } => {
+                // mov eax, [rbp+a]; imul eax, [rbp+b]; mov [rbp+dst], eax
+                buf.extend_from_slice(&[0x8B, 0x45, reg_disp(a) as u8]);
+                buf.extend_from_slice(&[0x0F, 0xAF, 0x45, reg_disp(b) as u8]);
+                buf.extend_from_slice(&[0x89, 0x45, reg_disp(dst) as u8]);
+            }
+            Op::BitAnd { dst, a, b } => {
+                buf.extend_from_slice(&[0x8B, 0x45, reg_disp(a) as u8]);
+                buf.extend_from_slice(&[0x23, 0x45, reg_disp(b) as u8]);
+                buf.extend_from_slice(&[0x89, 0x45, reg_disp(dst) as u8]);
+            }
+            Op::BitOr { dst, a, b } => {
+                buf.extend_from_slice(&[0x8B, 0x45, reg_disp(a) as u8]);
+                buf.extend_from_slice(&[0x0B, 0x45, reg_disp(b) as u8]);
+                buf.extend_from_slice(&[0x89, 0x45, reg_disp(dst) as u8]);
+            }
+            Op::BitXor { dst, a, b } => {
+                buf.extend_from_slice(&[0x8B, 0x45, reg_disp(a) as u8]);
+                buf.extend_from_slice(&[0x33, 0x45, reg_disp(b) as u8]);
+                buf.extend_from_slice(&[0x89, 0x45, reg_disp(dst) as u8]);
+            }
+            Op::Eq { dst, a, b } | Op::StrictEq { dst, a, b } => {
+                buf.extend_from_slice(&[0x8B, 0x45, reg_disp(a) as u8]);
+                buf.extend_from_slice(&[0x3B, 0x45, reg_disp(b) as u8]);
+                buf.extend_from_slice(&[0x0F, 0x94, 0xC0, 0x0F, 0xB6, 0xC0]);
                 buf.extend_from_slice(&[0x89, 0x45, reg_disp(dst) as u8]);
             }
             Op::Lt { dst, a, b } => {

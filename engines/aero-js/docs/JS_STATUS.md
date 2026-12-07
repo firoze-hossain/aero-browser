@@ -19,34 +19,34 @@
 ## Real TC39 test262 Baseline
 
 <!-- TEST262_START -->
-Last measured: `2026-12-07 15:31 UTC` (`tools/test262_aero.py`, `--sample 150 --seed 42`, 8 workers, 10s timeout)
+Last measured: `2026-12-07 15:39 UTC` (`tools/test262_aero.py`, `--sample 150 --seed 42`, 8 workers, 10s timeout)
 
-**Overall (sampled): 1092/2944 (37.1%)**
+**Overall (sampled): 1134/2944 (38.5%)**
 
 | Directory | Passed | Ran | Skipped | Pass % |
 |---|---:|---:|---:|---:|
 | `language/literals` | 73 | 150 | 0 | 48.7% |
 | `language/function-code` | 99 | 150 | 0 | 66.0% |
-| `language/expressions` | 64 | 149 | 1 | 43.0% |
-| `language/statements` | 28 | 146 | 4 | 19.2% |
-| `built-ins/Object` | 112 | 150 | 0 | 74.7% |
-| `built-ins/Function` | 44 | 150 | 0 | 29.3% |
-| `built-ins/Array` | 82 | 144 | 6 | 56.9% |
-| `built-ins/String` | 46 | 149 | 1 | 30.9% |
-| `built-ins/Number` | 63 | 150 | 0 | 42.0% |
-| `built-ins/Math` | 45 | 149 | 1 | 30.2% |
-| `built-ins/Symbol` | 8 | 92 | 6 | 8.7% |
+| `language/expressions` | 65 | 149 | 1 | 43.6% |
+| `language/statements` | 33 | 146 | 4 | 22.6% |
+| `built-ins/Object` | 113 | 150 | 0 | 75.3% |
+| `built-ins/Function` | 42 | 150 | 0 | 28.0% |
+| `built-ins/Array` | 83 | 144 | 6 | 57.6% |
+| `built-ins/String` | 49 | 149 | 1 | 32.9% |
+| `built-ins/Number` | 71 | 150 | 0 | 47.3% |
+| `built-ins/Math` | 67 | 149 | 1 | 45.0% |
+| `built-ins/Symbol` | 9 | 92 | 6 | 9.8% |
 | `built-ins/Map` | 64 | 150 | 0 | 42.7% |
 | `built-ins/Set` | 49 | 82 | 68 | 59.8% |
-| `built-ins/Reflect` | 59 | 150 | 0 | 39.3% |
-| `built-ins/Proxy` | 32 | 150 | 0 | 21.3% |
+| `built-ins/Reflect` | 60 | 150 | 0 | 40.0% |
+| `built-ins/Proxy` | 31 | 150 | 0 | 20.7% |
 | `built-ins/JSON` | 74 | 130 | 20 | 56.9% |
-| `built-ins/RegExp` | 29 | 139 | 11 | 20.9% |
+| `built-ins/RegExp` | 31 | 139 | 11 | 22.3% |
 | `built-ins/Date` | 34 | 147 | 3 | 23.1% |
 | `built-ins/TypedArray` | 14 | 127 | 23 | 11.0% |
 | `built-ins/BigInt` | 22 | 77 | 0 | 28.6% |
 | `built-ins/Promise` | 48 | 150 | 0 | 32.0% |
 | `intl402` | 3 | 63 | 87 | 4.8% |
 
-Interpreter microbenchmark (`aero-js-cli --bench`, JIT disabled by default): `bench_fib32: 2178309 (total=1018.49 ms, parse_ms=0.060, compile_ms=6.133, exec_ms=1012.30, cache_hit=false)`
+Interpreter microbenchmark (`aero-js-cli --bench`, JIT disabled by default): `bench_fib32: 2178309 (total=3383.20 ms, parse_ms=0.187, compile_ms=0.026, exec_ms=3382.99, cache_hit=false)`
 <!-- TEST262_END -->

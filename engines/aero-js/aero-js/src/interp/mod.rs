@@ -146,6 +146,28 @@ impl Vm {
                 Ok(if v.is_object() { v } else { new_obj.as_value() })
             }
             ObjectKind::BoundFunction { target, .. } => self.construct_value(target, args),
+            ObjectKind::Proxy { target, handler } => {
+                if handler.is_null() {
+                    return Err(self.make_type_error("Cannot perform 'construct' on a proxy that has been revoked"));
+                }
+                let ctor_atom = self.realm.atoms.intern("construct");
+                if let Some(h_obj) = handler.as_object()
+                    && let Some(trap) = self.realm.get_prop_on(h_obj, ctor_atom)
+                    && !trap.is_nullish()
+                {
+                    let mut arg_arr = self.heap.alloc(
+                        GcKind::Object,
+                        JsObject::new(
+                            self.realm.shapes.root(),
+                            Some(self.realm.array_proto),
+                            ObjectKind::Array,
+                        ),
+                    );
+                    arg_arr.elements = args.to_vec();
+                    return self.call_value(trap, handler, &[target, arg_arr.as_value(), ctor]);
+                }
+                self.construct_value(target, args)
+            }
             _ => Err(self.make_type_error("value is not a constructor")),
         }
     }
@@ -1240,6 +1262,11 @@ impl Vm {
                             }
                             ObjectKind::BoundFunction { target, .. } => {
                                 let v = self.construct_value(target, &args)?;
+                                self.regs[base + dst as usize] = v;
+                                Ok(())
+                            }
+                            ObjectKind::Proxy { .. } => {
+                                let v = self.construct_value(ctor_val, &args)?;
                                 self.regs[base + dst as usize] = v;
                                 Ok(())
                             }

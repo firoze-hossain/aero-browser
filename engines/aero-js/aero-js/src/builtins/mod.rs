@@ -70,9 +70,22 @@ pub fn install_builtins(realm: &mut Realm, heap: &mut GcHeap) {
         ("clz32", math_clz32),
         ("imul", math_imul),
         ("fround", math_fround),
+        ("acosh", math_acosh),
+        ("asinh", math_asinh),
+        ("atanh", math_atanh),
+        ("cosh", math_cosh),
+        ("sinh", math_sinh),
+        ("tanh", math_tanh),
+        ("expm1", math_expm1),
+        ("log1p", math_log1p),
     ] {
-        let f = realm.register_native(heap, func).as_value();
-        realm.set_prop_on(math, name, f);
+        let arity = match name {
+            "pow" | "imul" => 2,
+            "min" | "max" | "hypot" => 2,
+            _ => 1,
+        };
+        let f = realm.register_native_fn(heap, func, name, arity).as_value();
+        realm.define_prop_with_attrs(math, name, Some(f), PropAttrs::WRITABLE | PropAttrs::CONFIGURABLE);
     }
     realm.set_prop_on(math, "PI", Value::from_f64(core::f64::consts::PI));
     realm.set_prop_on(math, "E", Value::from_f64(core::f64::consts::E));
@@ -340,14 +353,20 @@ pub fn install_builtins(realm: &mut Realm, heap: &mut GcHeap) {
     realm.set_prop_on(num_ctor, "MIN_SAFE_INTEGER", Value::from_f64(-9007199254740991.0));
     let n_isnan = realm.register_native(heap, number_is_nan_fn).as_value();
     let n_isfin = realm.register_native(heap, number_is_finite_fn).as_value();
-    let n_isint = realm.register_native(heap, number_is_integer_fn).as_value();
+    let n_isint = realm.register_native_fn(heap, number_is_integer_fn, "isInteger", 1).as_value();
+    let n_issafe = realm.register_native_fn(heap, number_is_safe_integer_fn, "isSafeInteger", 1).as_value();
     realm.set_prop_on(num_ctor, "isNaN", n_isnan);
     realm.set_prop_on(num_ctor, "isFinite", n_isfin);
     realm.set_prop_on(num_ctor, "isInteger", n_isint);
+    realm.set_prop_on(num_ctor, "isSafeInteger", n_issafe);
     let num_proto = realm.number_proto;
-    let num_ts = realm.register_native(heap, number_to_string).as_value();
-    let num_tf = realm.register_native(heap, number_to_fixed).as_value();
-    let num_vo = realm.register_native(heap, box_prim_value_of).as_value();
+    let num_ts = realm.register_native_fn(heap, number_to_string, "toString", 1).as_value();
+    let num_tf = realm.register_native_fn(heap, number_to_fixed, "toFixed", 1).as_value();
+    let num_te = realm.register_native_fn(heap, number_to_exponential, "toExponential", 1).as_value();
+    let num_tp = realm.register_native_fn(heap, number_to_precision, "toPrecision", 1).as_value();
+    let num_vo = realm.register_native_fn(heap, box_prim_value_of, "valueOf", 0).as_value();
+    realm.define_prop_with_attrs(num_proto, "toExponential", Some(num_te), PropAttrs::WRITABLE | PropAttrs::CONFIGURABLE);
+    realm.define_prop_with_attrs(num_proto, "toPrecision", Some(num_tp), PropAttrs::WRITABLE | PropAttrs::CONFIGURABLE);
     realm.set_prop_on(num_proto, "toString", num_ts);
     realm.set_prop_on(num_proto, "toFixed", num_tf);
     realm.set_prop_on(num_proto, "valueOf", num_vo);
@@ -473,7 +492,9 @@ pub fn install_builtins(realm: &mut Realm, heap: &mut GcHeap) {
     let re_exec = realm.register_native(heap, regexp_exec).as_value();
     realm.set_prop_on(re_proto, "test", re_test);
     realm.set_prop_on(re_proto, "exec", re_exec);
-    let re_ctor = realm.register_native(heap, regexp_ctor_fn);
+    let re_ctor = realm.register_native_fn(heap, regexp_ctor_fn, "RegExp", 2);
+    let re_escape = realm.register_native_fn(heap, regexp_escape_fn, "escape", 1).as_value();
+    realm.define_prop_with_attrs(re_ctor, "escape", Some(re_escape), PropAttrs::WRITABLE | PropAttrs::CONFIGURABLE);
     realm.set_prop_on(re_ctor, "prototype", re_proto.as_value());
     realm.set_global("RegExp", re_ctor.as_value());
 
@@ -1293,7 +1314,11 @@ fn object_ctor_fn(vm: &mut Vm, _this: Value, args: &[Value]) -> Result<Value, Va
         return Ok(val);
     }
     if !val.is_nullish() {
-        return Ok(wrap_primitive(vm, Value::UNDEFINED, val));
+        let obj = vm.heap.alloc(
+            GcKind::Object,
+            JsObject::new(vm.realm.shapes.root(), Some(vm.realm.object_proto), ObjectKind::Ordinary),
+        );
+        return Ok(wrap_primitive(vm, obj.as_value(), val));
     }
     let obj = vm.heap.alloc(
         GcKind::Object,
@@ -1389,15 +1414,30 @@ fn box_prim_to_string(vm: &mut Vm, this: Value, _args: &[Value]) -> Result<Value
 }
 
 fn wrap_primitive(vm: &mut Vm, this: Value, prim: Value) -> Value {
-    if let Some(obj) = this.as_object()
+    if let Some(mut obj) = this.as_object()
         && !this.is_undefined()
         && this != vm.realm.global.as_value()
     {
-        vm.realm.set_prop_on(obj, "__prim__", prim);
-        let vo = vm.realm.register_native(&mut vm.heap, box_prim_value_of).as_value();
-        let ts = vm.realm.register_native(&mut vm.heap, box_prim_to_string).as_value();
-        vm.realm.set_prop_on(obj, "valueOf", vo);
-        vm.realm.set_prop_on(obj, "toString", ts);
+        if prim.is_string() {
+            obj.prototype = Some(vm.realm.string_proto);
+            if let Some(s) = prim.as_string() {
+                let units: Vec<u16> = s.to_rust_string().encode_utf16().collect();
+                vm.realm.define_prop_with_attrs(obj, "length", Some(Value::from_i32(units.len() as i32)), PropAttrs::empty());
+                for (idx, u) in units.iter().enumerate() {
+                    let ch = String::from_utf16_lossy(&[*u]);
+                    let v = JsString::from_str_alloc(&mut vm.heap, &ch).as_value();
+                    let k = format!("{idx}");
+                    vm.realm.define_prop_with_attrs(obj, &k, Some(v), PropAttrs::ENUMERABLE);
+                }
+            }
+        } else if prim.as_i32().is_some() || prim.as_f64().is_some() {
+            obj.prototype = Some(vm.realm.number_proto);
+        } else if prim.as_bool().is_some() {
+            obj.prototype = Some(vm.realm.boolean_proto);
+        } else if prim.as_bigint().is_some() {
+            obj.prototype = Some(vm.realm.bigint_proto);
+        }
+        vm.realm.define_prop_with_attrs(obj, "__prim__", Some(prim), PropAttrs::empty());
         return this;
     }
     prim
@@ -5414,4 +5454,89 @@ fn typedarray_copy_within(vm: &mut Vm, this: Value, args: &[Value]) -> Result<Va
         buf.copy_within(byte_offset + from as usize..byte_offset + (from + count) as usize, byte_offset + to as usize);
     }
     Ok(this)
+}
+
+fn math_acosh(vm: &mut Vm, _this: Value, args: &[Value]) -> Result<Value, Value> {
+    Ok(Value::from_f64(libm::acosh(vm.to_number(args.first().copied().unwrap_or(Value::UNDEFINED)))))
+}
+fn math_asinh(vm: &mut Vm, _this: Value, args: &[Value]) -> Result<Value, Value> {
+    Ok(Value::from_f64(libm::asinh(vm.to_number(args.first().copied().unwrap_or(Value::UNDEFINED)))))
+}
+fn math_atanh(vm: &mut Vm, _this: Value, args: &[Value]) -> Result<Value, Value> {
+    Ok(Value::from_f64(libm::atanh(vm.to_number(args.first().copied().unwrap_or(Value::UNDEFINED)))))
+}
+fn math_cosh(vm: &mut Vm, _this: Value, args: &[Value]) -> Result<Value, Value> {
+    Ok(Value::from_f64(libm::cosh(vm.to_number(args.first().copied().unwrap_or(Value::UNDEFINED)))))
+}
+fn math_sinh(vm: &mut Vm, _this: Value, args: &[Value]) -> Result<Value, Value> {
+    Ok(Value::from_f64(libm::sinh(vm.to_number(args.first().copied().unwrap_or(Value::UNDEFINED)))))
+}
+fn math_tanh(vm: &mut Vm, _this: Value, args: &[Value]) -> Result<Value, Value> {
+    Ok(Value::from_f64(libm::tanh(vm.to_number(args.first().copied().unwrap_or(Value::UNDEFINED)))))
+}
+fn math_expm1(vm: &mut Vm, _this: Value, args: &[Value]) -> Result<Value, Value> {
+    Ok(Value::from_f64(libm::expm1(vm.to_number(args.first().copied().unwrap_or(Value::UNDEFINED)))))
+}
+fn math_log1p(vm: &mut Vm, _this: Value, args: &[Value]) -> Result<Value, Value> {
+    Ok(Value::from_f64(libm::log1p(vm.to_number(args.first().copied().unwrap_or(Value::UNDEFINED)))))
+}
+
+fn number_is_safe_integer_fn(_vm: &mut Vm, _this: Value, args: &[Value]) -> Result<Value, Value> {
+    let v = args.first().copied().unwrap_or(Value::UNDEFINED);
+    let ok = if v.as_i32().is_some() {
+        true
+    } else if let Some(f) = v.as_f64() {
+        f.is_finite() && libm::trunc(f) == f && f.abs() <= 9007199254740991.0
+    } else {
+        false
+    };
+    Ok(Value::from_bool(ok))
+}
+
+fn number_to_exponential(vm: &mut Vm, this: Value, args: &[Value]) -> Result<Value, Value> {
+    let n = vm.to_number(this);
+    if !n.is_finite() {
+        let s = vm.format_value(Value::from_f64(n));
+        return Ok(JsString::from_str_alloc(&mut vm.heap, &s).as_value());
+    }
+    let s = if let Some(&d) = args.first().filter(|v| !v.is_undefined()) {
+        let p = vm.to_i32(d).clamp(0, 100) as usize;
+        format!("{n:.p$e}")
+    } else {
+        format!("{n:e}")
+    };
+    Ok(JsString::from_str_alloc(&mut vm.heap, &s).as_value())
+}
+
+fn number_to_precision(vm: &mut Vm, this: Value, args: &[Value]) -> Result<Value, Value> {
+    let n = vm.to_number(this);
+    if args.first().is_none_or(|v| v.is_undefined()) || !n.is_finite() {
+        let s = vm.format_value(Value::from_f64(n));
+        return Ok(JsString::from_str_alloc(&mut vm.heap, &s).as_value());
+    }
+    let p = vm.to_i32(args[0]);
+    if !(1..=100).contains(&p) {
+        return Err(vm.make_range_error("toPrecision() argument must be between 1 and 100"));
+    }
+    let s = format!("{n:.*}", (p as usize).saturating_sub(1));
+    Ok(JsString::from_str_alloc(&mut vm.heap, &s).as_value())
+}
+
+fn regexp_escape_fn(vm: &mut Vm, _this: Value, args: &[Value]) -> Result<Value, Value> {
+    let Some(s) = args.first().and_then(|v| v.as_string()) else {
+        return Err(vm.make_type_error("RegExp.escape requires a string argument"));
+    };
+    let raw = s.to_rust_string();
+    let mut out = String::with_capacity(raw.len() * 2);
+    for (i, ch) in raw.chars().enumerate() {
+        if i == 0 && ch.is_ascii_alphanumeric() {
+            out.push_str(&format!("\\x{:02x}", ch as u32));
+        } else if matches!(ch, '^' | '$' | '\\' | '.' | '*' | '+' | '?' | '(' | ')' | '[' | ']' | '{' | '}' | '|' | '/') {
+            out.push('\\');
+            out.push(ch);
+        } else {
+            out.push(ch);
+        }
+    }
+    Ok(JsString::from_str_alloc(&mut vm.heap, &out).as_value())
 }
