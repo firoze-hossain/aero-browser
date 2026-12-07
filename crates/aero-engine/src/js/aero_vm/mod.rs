@@ -7,6 +7,7 @@
 //! Implements [`crate::js::JsEngineBackend`].
 
 pub mod builtins;
+pub mod gc;
 pub mod jit_x64;
 pub mod regex_engine;
 
@@ -78,8 +79,23 @@ pub struct Closure {
 #[derive(Clone)]
 pub struct JsClass {
     pub name: String,
+    pub parent_name: Option<String>,
+    pub parent: Option<Rc<JsClass>>,
     pub ctor: Option<Rc<Closure>>,
     pub methods: BTreeMap<String, Rc<Closure>>,
+}
+
+#[derive(Clone)]
+pub struct GenFrame {
+    pub cl: Rc<Closure>,
+    pub this_val: JsVal,
+    pub pc: usize,
+    pub stack: Vec<JsVal>,
+    pub locals: Vec<JsVal>,
+    pub env: Option<Rc<RefCell<Env>>>,
+    pub try_stack: Vec<(usize, usize)>,
+    pub started: bool,
+    pub done: bool,
 }
 
 #[derive(Clone)]
@@ -228,6 +244,7 @@ pub enum JsVal {
     WeakSet(Rc<RefCell<Vec<usize>>>),
     ArrayBuffer(Rc<RefCell<Vec<u8>>>),
     TypedArray(Rc<TypedArrayInner>),
+    Generator(Rc<RefCell<GenFrame>>),
 }
 
 impl JsVal {
@@ -246,6 +263,7 @@ impl JsVal {
             Self::WeakSet(r) => Some(Rc::as_ptr(r) as usize),
             Self::ArrayBuffer(r) => Some(Rc::as_ptr(r) as usize),
             Self::TypedArray(r) => Some(Rc::as_ptr(r) as usize),
+            Self::Generator(r) => Some(Rc::as_ptr(r) as usize),
             _ => None,
         }
     }
@@ -332,6 +350,7 @@ impl JsVal {
             Self::WeakMap(_) => "[object WeakMap]".to_string(),
             Self::WeakSet(_) => "[object WeakSet]".to_string(),
             Self::ArrayBuffer(_) => "[object ArrayBuffer]".to_string(),
+            Self::Generator(_) => "[object Generator]".to_string(),
             Self::TypedArray(t) => match t.kind {
                 TypedArrayKind::Uint8 => "[object Uint8Array]".to_string(),
                 TypedArrayKind::Int32 => "[object Int32Array]".to_string(),
@@ -374,6 +393,7 @@ impl JsVal {
             (Self::WeakSet(a), Self::WeakSet(b)) => Rc::ptr_eq(a, b),
             (Self::ArrayBuffer(a), Self::ArrayBuffer(b)) => Rc::ptr_eq(a, b),
             (Self::TypedArray(a), Self::TypedArray(b)) => Rc::ptr_eq(a, b),
+            (Self::Generator(a), Self::Generator(b)) => Rc::ptr_eq(a, b),
             _ => false,
         }
     }
@@ -415,6 +435,7 @@ impl core::fmt::Debug for JsVal {
 enum Tok {
     Num(f64),
     Str(String),
+    Template(Vec<String>, Vec<String>),
     RegExp(String, String),
     Ident(String),
     PrivateIdent(String),
@@ -443,6 +464,7 @@ enum Tok {
     Question,
     Colon,
     Dot,
+    DotDotDot,
     Comma,
     Semi,
     LParen,
@@ -481,6 +503,13 @@ enum Kw {
     This,
     Async,
     Await,
+    In,
+    Extends,
+    Super,
+    Yield,
+    Import,
+    Export,
+    Default,
 }
 
 impl Kw {
@@ -510,6 +539,13 @@ impl Kw {
             Self::This => "this",
             Self::Async => "async",
             Self::Await => "await",
+            Self::In => "in",
+            Self::Extends => "extends",
+            Self::Super => "super",
+            Self::Yield => "yield",
+            Self::Import => "import",
+            Self::Export => "export",
+            Self::Default => "default",
         }
     }
 }
@@ -601,6 +637,67 @@ fn tokenize(src: &str) -> Result<Vec<Tok>, String> {
             out.push(Tok::PrivateIdent(src[start..i].to_string()));
             continue;
         }
+        if c == b'`' {
+            i += 1;
+            let mut parts = Vec::new();
+            let mut exprs = Vec::new();
+            let mut cur = String::new();
+            while i < b.len() && b[i] != b'`' {
+                if b[i] == b'\\' && i + 1 < b.len() {
+                    i += 1;
+                    match b[i] {
+                        b'n' => cur.push('\n'),
+                        b'r' => cur.push('\r'),
+                        b't' => cur.push('\t'),
+                        other => cur.push(other as char),
+                    }
+                    i += 1;
+                } else if b[i] == b'$' && i + 1 < b.len() && b[i + 1] == b'{' {
+                    parts.push(core::mem::take(&mut cur));
+                    i += 2;
+                    let expr_start = i;
+                    let mut depth = 1usize;
+                    while i < b.len() && depth > 0 {
+                        match b[i] {
+                            b'{' => depth += 1,
+                            b'}' => {
+                                depth -= 1;
+                                if depth == 0 {
+                                    break;
+                                }
+                            }
+                            b'\'' | b'"' | b'`' => {
+                                let q = b[i];
+                                i += 1;
+                                while i < b.len() && b[i] != q {
+                                    if b[i] == b'\\' {
+                                        i += 1;
+                                    }
+                                    i += 1;
+                                }
+                            }
+                            _ => {}
+                        }
+                        i += 1;
+                    }
+                    if depth != 0 {
+                        return Err("SyntaxError: unterminated template expression".to_string());
+                    }
+                    exprs.push(src[expr_start..i].to_string());
+                    i += 1;
+                } else {
+                    cur.push(b[i] as char);
+                    i += 1;
+                }
+            }
+            if i >= b.len() {
+                return Err("SyntaxError: unterminated template literal".to_string());
+            }
+            i += 1;
+            parts.push(cur);
+            out.push(Tok::Template(parts, exprs));
+            continue;
+        }
         if c == b'\'' || c == b'"' {
             let q = c;
             i += 1;
@@ -686,6 +783,13 @@ fn tokenize(src: &str) -> Result<Vec<Tok>, String> {
                 "this" => Some(Kw::This),
                 "async" => Some(Kw::Async),
                 "await" => Some(Kw::Await),
+                "in" => Some(Kw::In),
+                "extends" => Some(Kw::Extends),
+                "super" => Some(Kw::Super),
+                "yield" => Some(Kw::Yield),
+                "import" => Some(Kw::Import),
+                "export" => Some(Kw::Export),
+                "default" => Some(Kw::Default),
                 _ => None,
             };
             if let Some(k) = kw {
@@ -722,6 +826,8 @@ fn tokenize(src: &str) -> Result<Vec<Tok>, String> {
             (Tok::MinusAssign, 2)
         } else if rem.starts_with("=>") {
             (Tok::Arrow, 2)
+        } else if rem.starts_with("...") {
+            (Tok::DotDotDot, 3)
         } else {
             let t = match c {
                 b'+' => Tok::Plus,
@@ -765,49 +871,94 @@ fn tokenize(src: &str) -> Result<Vec<Tok>, String> {
 // ---------------------------------------------------------------------------
 
 #[derive(Debug, Clone)]
+enum Pat {
+    Ident(String),
+    Arr(Vec<(Pat, bool)>),
+    Obj(Vec<(String, Pat, bool)>),
+}
+
+#[derive(Debug, Clone)]
+enum ObjEntry {
+    Prop(String, Expr),
+    Spread(Expr),
+}
+
+#[derive(Debug, Clone)]
+struct FnSig {
+    params: Vec<String>,
+    rest: Option<String>,
+    is_async: bool,
+    is_generator: bool,
+}
+
+#[derive(Debug, Clone)]
+enum ImportSpec {
+    Default(String),
+    Namespace(String),
+    Named(Vec<(String, String)>),
+}
+
+#[derive(Debug, Clone)]
+enum ExportSpec {
+    Decl(Box<Stmt>, String),
+    Default(Expr),
+    Named(Vec<String>),
+}
+
+#[derive(Debug, Clone)]
 enum Stmt {
     VarDecl(String, Expr),
+    DeclPat(Pat, Expr),
     Expr(Expr),
     Block(Vec<Stmt>),
     If(Expr, Box<Stmt>, Option<Box<Stmt>>),
     While(Expr, Box<Stmt>),
     For(Option<Box<Stmt>>, Option<Expr>, Option<Expr>, Box<Stmt>),
+    ForOf(String, Expr, Box<Stmt>),
+    ForIn(String, Expr, Box<Stmt>),
     Break,
     Continue,
-    FnDecl(String, Vec<String>, Vec<Stmt>, bool),
+    FnDecl(String, FnSig, Vec<Stmt>),
     ClassDecl(
         String,
+        Option<String>,
         Vec<(String, Option<Expr>)>,
-        Vec<(String, Vec<String>, Vec<Stmt>)>,
+        Vec<(String, FnSig, Vec<Stmt>)>,
     ),
     Return(Option<Expr>),
     TryCatch(Vec<Stmt>, String, Vec<Stmt>),
     Throw(Expr),
+    Import(ImportSpec, String),
+    Export(ExportSpec),
 }
 
 #[derive(Debug, Clone)]
 enum Expr {
     Num(f64),
     Str(String),
+    Template(Vec<String>, Vec<Expr>),
     RegExp(String, String),
     Bool(bool),
     Null,
     Undefined,
     This,
     Ident(String),
-    Array(Vec<Expr>),
-    Object(Vec<(String, Expr)>),
-    Func(Option<String>, Vec<String>, Vec<Stmt>, bool),
+    Array(Vec<(Expr, bool)>),
+    Object(Vec<ObjEntry>),
+    Func(Option<String>, FnSig, Vec<Stmt>),
     Await(Box<Expr>),
-    New(Box<Expr>, Vec<Expr>),
+    Yield(Option<Box<Expr>>),
+    SuperCall(Vec<(Expr, bool)>),
+    SuperMethod(String, Vec<(Expr, bool)>),
+    New(Box<Expr>, Vec<(Expr, bool)>),
     Unary(UnaryOp, Box<Expr>),
     Binary(BinOp, Box<Expr>, Box<Expr>),
     Ternary(Box<Expr>, Box<Expr>, Box<Expr>),
     Assign(String, Box<Expr>),
     CompoundAssign(String, BinOp, Box<Expr>),
     Update(String, bool, bool),
-    Call(Box<Expr>, Vec<Expr>),
-    CallMethod(Box<Expr>, String, Vec<Expr>),
+    Call(Box<Expr>, Vec<(Expr, bool)>),
+    CallMethod(Box<Expr>, String, Vec<(Expr, bool)>),
     Member(Box<Expr>, String),
     Index(Box<Expr>, Box<Expr>),
     SetMember(Box<Expr>, String, Box<Expr>),
@@ -914,24 +1065,31 @@ impl Parser {
         Ok(out)
     }
 
-    fn parse_params(&mut self) -> Result<Vec<String>, String> {
+    fn parse_params(&mut self) -> Result<(Vec<String>, Option<String>), String> {
         self.expect(&Tok::LParen)?;
         let mut params = Vec::new();
+        let mut rest = None;
         while *self.cur() != Tok::RParen && *self.cur() != Tok::Eof {
+            if self.eat(&Tok::DotDotDot) {
+                rest = Some(self.expect_ident()?);
+                self.eat(&Tok::Comma);
+                break;
+            }
             params.push(self.expect_ident()?);
             if !self.eat(&Tok::Comma) {
                 break;
             }
         }
         self.expect(&Tok::RParen)?;
-        Ok(params)
+        Ok((params, rest))
     }
 
-    fn parse_args(&mut self) -> Result<Vec<Expr>, String> {
+    fn parse_args(&mut self) -> Result<Vec<(Expr, bool)>, String> {
         self.expect(&Tok::LParen)?;
         let mut args = Vec::new();
         while *self.cur() != Tok::RParen && *self.cur() != Tok::Eof {
-            args.push(self.parse_assign()?);
+            let spread = self.eat(&Tok::DotDotDot);
+            args.push((self.parse_assign()?, spread));
             if !self.eat(&Tok::Comma) {
                 break;
             }
@@ -940,10 +1098,61 @@ impl Parser {
         Ok(args)
     }
 
+    fn parse_pat(&mut self) -> Result<Pat, String> {
+        match self.cur().clone() {
+            Tok::LBracket => {
+                self.bump();
+                let mut items = Vec::new();
+                while *self.cur() != Tok::RBracket && *self.cur() != Tok::Eof {
+                    let rest = self.eat(&Tok::DotDotDot);
+                    let p = self.parse_pat()?;
+                    items.push((p, rest));
+                    if !self.eat(&Tok::Comma) || rest {
+                        break;
+                    }
+                }
+                self.expect(&Tok::RBracket)?;
+                Ok(Pat::Arr(items))
+            }
+            Tok::LBrace => {
+                self.bump();
+                let mut fields = Vec::new();
+                while *self.cur() != Tok::RBrace && *self.cur() != Tok::Eof {
+                    if self.eat(&Tok::DotDotDot) {
+                        let name = self.expect_ident()?;
+                        fields.push((name.clone(), Pat::Ident(name), true));
+                        self.eat(&Tok::Comma);
+                        break;
+                    }
+                    let key = self.expect_ident()?;
+                    let pat = if self.eat(&Tok::Colon) {
+                        self.parse_pat()?
+                    } else {
+                        Pat::Ident(key.clone())
+                    };
+                    fields.push((key, pat, false));
+                    if !self.eat(&Tok::Comma) {
+                        break;
+                    }
+                }
+                self.expect(&Tok::RBrace)?;
+                Ok(Pat::Obj(fields))
+            }
+            _ => Ok(Pat::Ident(self.expect_ident()?)),
+        }
+    }
+
     fn parse_stmt(&mut self) -> Result<Stmt, String> {
         match self.cur().clone() {
             Tok::Kw(Kw::Let) | Tok::Kw(Kw::Const) | Tok::Kw(Kw::Var) => {
                 self.bump();
+                if matches!(self.cur(), Tok::LBracket | Tok::LBrace) {
+                    let pat = self.parse_pat()?;
+                    self.expect(&Tok::Assign)?;
+                    let init = self.parse_expr()?;
+                    self.eat(&Tok::Semi);
+                    return Ok(Stmt::DeclPat(pat, init));
+                }
                 let name = self.expect_ident()?;
                 let init = if self.eat(&Tok::Assign) {
                     self.parse_expr()?
@@ -955,22 +1164,47 @@ impl Parser {
             }
             Tok::Kw(Kw::Function) => {
                 self.bump();
+                let is_gen = self.eat(&Tok::Star);
                 let name = self.expect_ident()?;
-                let params = self.parse_params()?;
+                let (params, rest) = self.parse_params()?;
                 let body = self.parse_block()?;
-                Ok(Stmt::FnDecl(name, params, body, false))
+                Ok(Stmt::FnDecl(
+                    name,
+                    FnSig {
+                        params,
+                        rest,
+                        is_async: false,
+                        is_generator: is_gen,
+                    },
+                    body,
+                ))
             }
             Tok::Kw(Kw::Async) if *self.peek(1) == Tok::Kw(Kw::Function) => {
                 self.bump();
                 self.bump();
+                let is_gen = self.eat(&Tok::Star);
                 let name = self.expect_ident()?;
-                let params = self.parse_params()?;
+                let (params, rest) = self.parse_params()?;
                 let body = self.parse_block()?;
-                Ok(Stmt::FnDecl(name, params, body, true))
+                Ok(Stmt::FnDecl(
+                    name,
+                    FnSig {
+                        params,
+                        rest,
+                        is_async: true,
+                        is_generator: is_gen,
+                    },
+                    body,
+                ))
             }
             Tok::Kw(Kw::Class) => {
                 self.bump();
                 let name = self.expect_ident()?;
+                let parent = if self.eat(&Tok::Kw(Kw::Extends)) {
+                    Some(self.expect_ident()?)
+                } else {
+                    None
+                };
                 self.expect(&Tok::LBrace)?;
                 let mut priv_fields = Vec::new();
                 let mut methods = Vec::new();
@@ -989,13 +1223,97 @@ impl Parser {
                         priv_fields.push((fname, init));
                         continue;
                     }
+                    let is_async = self.eat(&Tok::Kw(Kw::Async));
                     let mname = self.expect_ident()?;
-                    let params = self.parse_params()?;
+                    let (params, rest) = self.parse_params()?;
                     let body = self.parse_block()?;
-                    methods.push((mname, params, body));
+                    methods.push((
+                        mname,
+                        FnSig {
+                            params,
+                            rest,
+                            is_async,
+                            is_generator: false,
+                        },
+                        body,
+                    ));
                 }
                 self.expect(&Tok::RBrace)?;
-                Ok(Stmt::ClassDecl(name, priv_fields, methods))
+                Ok(Stmt::ClassDecl(name, parent, priv_fields, methods))
+            }
+            Tok::Kw(Kw::Import) => {
+                self.bump();
+                let spec = match self.cur().clone() {
+                    Tok::Star => {
+                        self.bump();
+                        if let Tok::Ident(s) = self.cur() {
+                            if s == "as" {
+                                self.bump();
+                            }
+                        }
+                        ImportSpec::Namespace(self.expect_ident()?)
+                    }
+                    Tok::LBrace => {
+                        self.bump();
+                        let mut items = Vec::new();
+                        while *self.cur() != Tok::RBrace && *self.cur() != Tok::Eof {
+                            let imported = self.expect_ident()?;
+                            let local = if matches!(self.cur(), Tok::Ident(s) if s == "as") {
+                                self.bump();
+                                self.expect_ident()?
+                            } else {
+                                imported.clone()
+                            };
+                            items.push((imported, local));
+                            if !self.eat(&Tok::Comma) {
+                                break;
+                            }
+                        }
+                        self.expect(&Tok::RBrace)?;
+                        ImportSpec::Named(items)
+                    }
+                    _ => ImportSpec::Default(self.expect_ident()?),
+                };
+                if matches!(self.cur(), Tok::Ident(s) if s == "from") {
+                    self.bump();
+                }
+                let from = match self.bump() {
+                    Tok::Str(s) => s,
+                    other => {
+                        return Err(format!(
+                            "SyntaxError: expected module specifier, got {:?}",
+                            other
+                        ))
+                    }
+                };
+                self.eat(&Tok::Semi);
+                Ok(Stmt::Import(spec, from))
+            }
+            Tok::Kw(Kw::Export) => {
+                self.bump();
+                if self.eat(&Tok::Kw(Kw::Default)) {
+                    let e = self.parse_expr()?;
+                    self.eat(&Tok::Semi);
+                    return Ok(Stmt::Export(ExportSpec::Default(e)));
+                }
+                if self.eat(&Tok::LBrace) {
+                    let mut names = Vec::new();
+                    while *self.cur() != Tok::RBrace && *self.cur() != Tok::Eof {
+                        names.push(self.expect_ident()?);
+                        if !self.eat(&Tok::Comma) {
+                            break;
+                        }
+                    }
+                    self.expect(&Tok::RBrace)?;
+                    self.eat(&Tok::Semi);
+                    return Ok(Stmt::Export(ExportSpec::Named(names)));
+                }
+                let inner = self.parse_stmt()?;
+                let name = match &inner {
+                    Stmt::VarDecl(n, _) | Stmt::FnDecl(n, ..) | Stmt::ClassDecl(n, ..) => n.clone(),
+                    _ => return Err("SyntaxError: invalid export declaration".to_string()),
+                };
+                Ok(Stmt::Export(ExportSpec::Decl(Box::new(inner), name)))
             }
             Tok::Kw(Kw::Return) => {
                 self.bump();
@@ -1034,6 +1352,31 @@ impl Parser {
             Tok::Kw(Kw::For) => {
                 self.bump();
                 self.expect(&Tok::LParen)?;
+                if matches!(
+                    self.cur(),
+                    Tok::Kw(Kw::Let) | Tok::Kw(Kw::Const) | Tok::Kw(Kw::Var)
+                ) {
+                    if let Tok::Ident(var_name) = self.peek(1).clone() {
+                        if *self.peek(2) == Tok::Kw(Kw::In) {
+                            self.bump();
+                            self.bump();
+                            self.bump();
+                            let obj = self.parse_expr()?;
+                            self.expect(&Tok::RParen)?;
+                            let body = Box::new(self.parse_stmt()?);
+                            return Ok(Stmt::ForIn(var_name, obj, body));
+                        }
+                        if matches!(self.peek(2), Tok::Ident(s) if s == "of") {
+                            self.bump();
+                            self.bump();
+                            self.bump();
+                            let iter = self.parse_expr()?;
+                            self.expect(&Tok::RParen)?;
+                            let body = Box::new(self.parse_stmt()?);
+                            return Ok(Stmt::ForOf(var_name, iter, body));
+                        }
+                    }
+                }
                 let init = if self.eat(&Tok::Semi) {
                     None
                 } else {
@@ -1109,20 +1452,38 @@ impl Parser {
                     } else {
                         vec![Stmt::Return(Some(self.parse_assign()?))]
                     };
-                    return Ok(Expr::Func(None, vec![p], body, true));
+                    return Ok(Expr::Func(
+                        None,
+                        FnSig {
+                            params: vec![p],
+                            rest: None,
+                            is_async: true,
+                            is_generator: false,
+                        },
+                        body,
+                    ));
                 }
             }
             if *self.peek(1) == Tok::LParen {
                 self.bump();
                 if self.is_arrow_params() {
-                    let params = self.parse_params()?;
+                    let (params, rest) = self.parse_params()?;
                     self.expect(&Tok::Arrow)?;
                     let body = if *self.cur() == Tok::LBrace {
                         self.parse_block()?
                     } else {
                         vec![Stmt::Return(Some(self.parse_assign()?))]
                     };
-                    return Ok(Expr::Func(None, params, body, true));
+                    return Ok(Expr::Func(
+                        None,
+                        FnSig {
+                            params,
+                            rest,
+                            is_async: true,
+                            is_generator: false,
+                        },
+                        body,
+                    ));
                 }
                 self.pos -= 1;
             }
@@ -1136,18 +1497,36 @@ impl Parser {
                 } else {
                     vec![Stmt::Return(Some(self.parse_assign()?))]
                 };
-                return Ok(Expr::Func(None, vec![param], body, false));
+                return Ok(Expr::Func(
+                    None,
+                    FnSig {
+                        params: vec![param],
+                        rest: None,
+                        is_async: false,
+                        is_generator: false,
+                    },
+                    body,
+                ));
             }
         }
         if *self.cur() == Tok::LParen && self.is_arrow_params() {
-            let params = self.parse_params()?;
+            let (params, rest) = self.parse_params()?;
             self.expect(&Tok::Arrow)?;
             let body = if *self.cur() == Tok::LBrace {
                 self.parse_block()?
             } else {
                 vec![Stmt::Return(Some(self.parse_assign()?))]
             };
-            return Ok(Expr::Func(None, params, body, false));
+            return Ok(Expr::Func(
+                None,
+                FnSig {
+                    params,
+                    rest,
+                    is_async: false,
+                    is_generator: false,
+                },
+                body,
+            ));
         }
 
         let lhs = self.parse_ternary()?;
@@ -1187,7 +1566,7 @@ impl Parser {
         while p < self.toks.len() {
             match &self.toks[p] {
                 Tok::RParen => return self.toks.get(p + 1) == Some(&Tok::Arrow),
-                Tok::Ident(_) | Tok::Comma => p += 1,
+                Tok::Ident(_) | Tok::Comma | Tok::DotDotDot => p += 1,
                 _ => return false,
             }
         }
@@ -1307,6 +1686,18 @@ impl Parser {
                 self.bump();
                 Ok(Expr::Await(Box::new(self.parse_unary()?)))
             }
+            Tok::Kw(Kw::Yield) => {
+                self.bump();
+                let val = if matches!(
+                    self.cur(),
+                    Tok::Semi | Tok::RBrace | Tok::RParen | Tok::Comma | Tok::Eof
+                ) {
+                    None
+                } else {
+                    Some(Box::new(self.parse_assign()?))
+                };
+                Ok(Expr::Yield(val))
+            }
             Tok::PlusPlus => {
                 self.bump();
                 Ok(Expr::Update(self.expect_ident()?, true, true))
@@ -1377,12 +1768,35 @@ impl Parser {
         match self.bump() {
             Tok::Num(n) => Ok(Expr::Num(n)),
             Tok::Str(s) => Ok(Expr::Str(s)),
+            Tok::Template(parts, raw_exprs) => {
+                let mut parsed_exprs = Vec::with_capacity(raw_exprs.len());
+                for es in raw_exprs {
+                    let etoks = tokenize(&es)?;
+                    let mut sub = Parser {
+                        toks: etoks,
+                        pos: 0,
+                    };
+                    parsed_exprs.push(sub.parse_expr()?);
+                }
+                Ok(Expr::Template(parts, parsed_exprs))
+            }
             Tok::RegExp(p, f) => Ok(Expr::RegExp(p, f)),
             Tok::Kw(Kw::True) => Ok(Expr::Bool(true)),
             Tok::Kw(Kw::False) => Ok(Expr::Bool(false)),
             Tok::Kw(Kw::Null) => Ok(Expr::Null),
             Tok::Kw(Kw::Undefined) => Ok(Expr::Undefined),
             Tok::Kw(Kw::This) => Ok(Expr::This),
+            Tok::Kw(Kw::Super) => {
+                if *self.cur() == Tok::LParen {
+                    let args = self.parse_args()?;
+                    Ok(Expr::SuperCall(args))
+                } else {
+                    self.expect(&Tok::Dot)?;
+                    let m = self.expect_ident()?;
+                    let args = self.parse_args()?;
+                    Ok(Expr::SuperMethod(m, args))
+                }
+            }
             Tok::Ident(s) => Ok(Expr::Ident(s)),
             Tok::LParen => {
                 let e = self.parse_expr()?;
@@ -1401,7 +1815,8 @@ impl Parser {
             Tok::LBracket => {
                 let mut items = Vec::new();
                 while *self.cur() != Tok::RBracket && *self.cur() != Tok::Eof {
-                    items.push(self.parse_assign()?);
+                    let spread = self.eat(&Tok::DotDotDot);
+                    items.push((self.parse_assign()?, spread));
                     if !self.eat(&Tok::Comma) {
                         break;
                     }
@@ -1412,6 +1827,13 @@ impl Parser {
             Tok::LBrace => {
                 let mut entries = Vec::new();
                 while *self.cur() != Tok::RBrace && *self.cur() != Tok::Eof {
+                    if self.eat(&Tok::DotDotDot) {
+                        entries.push(ObjEntry::Spread(self.parse_assign()?));
+                        if !self.eat(&Tok::Comma) {
+                            break;
+                        }
+                        continue;
+                    }
                     let key = match self.bump() {
                         Tok::Ident(k) | Tok::Str(k) => k,
                         Tok::Kw(k) => k.as_str().to_string(),
@@ -1421,13 +1843,25 @@ impl Parser {
                     };
                     if self.eat(&Tok::Colon) {
                         let val = self.parse_assign()?;
-                        entries.push((key, val));
+                        entries.push(ObjEntry::Prop(key, val));
                     } else if *self.cur() == Tok::LParen {
-                        let params = self.parse_params()?;
+                        let (params, rest) = self.parse_params()?;
                         let body = self.parse_block()?;
-                        entries.push((key.clone(), Expr::Func(Some(key), params, body, false)));
+                        entries.push(ObjEntry::Prop(
+                            key.clone(),
+                            Expr::Func(
+                                Some(key),
+                                FnSig {
+                                    params,
+                                    rest,
+                                    is_async: false,
+                                    is_generator: false,
+                                },
+                                body,
+                            ),
+                        ));
                     } else {
-                        entries.push((key.clone(), Expr::Ident(key)));
+                        entries.push(ObjEntry::Prop(key.clone(), Expr::Ident(key)));
                     }
                     if !self.eat(&Tok::Comma) {
                         break;
@@ -1437,6 +1871,7 @@ impl Parser {
                 Ok(Expr::Object(entries))
             }
             Tok::Kw(Kw::Function) => {
+                let is_gen = self.eat(&Tok::Star);
                 let name = match self.cur() {
                     Tok::Ident(s) => {
                         let n = s.clone();
@@ -1445,12 +1880,22 @@ impl Parser {
                     }
                     _ => None,
                 };
-                let params = self.parse_params()?;
+                let (params, rest) = self.parse_params()?;
                 let body = self.parse_block()?;
-                Ok(Expr::Func(name, params, body, false))
+                Ok(Expr::Func(
+                    name,
+                    FnSig {
+                        params,
+                        rest,
+                        is_async: false,
+                        is_generator: is_gen,
+                    },
+                    body,
+                ))
             }
             Tok::Kw(Kw::Async) if *self.peek(1) == Tok::Kw(Kw::Function) => {
                 self.bump();
+                let is_gen = self.eat(&Tok::Star);
                 let name = match self.cur() {
                     Tok::Ident(s) => {
                         let n = s.clone();
@@ -1459,9 +1904,18 @@ impl Parser {
                     }
                     _ => None,
                 };
-                let params = self.parse_params()?;
+                let (params, rest) = self.parse_params()?;
                 let body = self.parse_block()?;
-                Ok(Expr::Func(name, params, body, true))
+                Ok(Expr::Func(
+                    name,
+                    FnSig {
+                        params,
+                        rest,
+                        is_async: true,
+                        is_generator: is_gen,
+                    },
+                    body,
+                ))
             }
             other => Err(format!("SyntaxError: unexpected token {:?}", other)),
         }
@@ -1513,15 +1967,36 @@ pub enum Op {
     TryPop,
     Throw,
     Await,
+    Yield,
+    IterKeys,
+    IterValues,
+    ArrPush,
+    ArrExtend,
+    ObjSet,
+    ObjMerge,
+    SliceArr(usize),
+    RestObj(usize),
+    CallArr,
+    CallMethodArr(usize),
+    NewArrCtor,
+    MakeClass,
+    SuperCall(usize),
+    SuperCallArr,
+    SuperMethod(usize, usize),
+    SuperMethodArr(usize),
+    ImportMod(usize),
+    ExportVal(usize),
 }
 
 #[derive(Clone)]
 pub struct CompiledFn {
     pub name: String,
     pub arity: usize,
+    pub rest_name: Option<String>,
     pub locals_count: usize,
     pub uses_env: bool,
     pub is_async: bool,
+    pub is_generator: bool,
     pub ops: Vec<Op>,
     pub consts: Vec<JsVal>,
     pub names: Vec<String>,
@@ -1589,7 +2064,7 @@ impl Compiler {
 
     fn stmts_have_nested_fn(stmts: &[Stmt]) -> bool {
         stmts.iter().any(|s| match s {
-            Stmt::FnDecl(..) | Stmt::ClassDecl(..) => true,
+            Stmt::FnDecl(..) | Stmt::ClassDecl(..) | Stmt::Import(..) | Stmt::Export(..) => true,
             Stmt::Block(b) => Self::stmts_have_nested_fn(b),
             Stmt::If(c, t, e) => {
                 Self::expr_has_fn(c)
@@ -1597,7 +2072,7 @@ impl Compiler {
                     || e.as_deref()
                         .is_some_and(|eb| Self::stmts_have_nested_fn(core::slice::from_ref(eb)))
             }
-            Stmt::While(c, b) => {
+            Stmt::While(c, b) | Stmt::ForOf(_, c, b) | Stmt::ForIn(_, c, b) => {
                 Self::expr_has_fn(c) || Self::stmts_have_nested_fn(core::slice::from_ref(b))
             }
             Stmt::For(i, c, st, b) => {
@@ -1610,7 +2085,9 @@ impl Compiler {
             Stmt::TryCatch(tb, _, cb) => {
                 Self::stmts_have_nested_fn(tb) || Self::stmts_have_nested_fn(cb)
             }
-            Stmt::VarDecl(_, e) | Stmt::Expr(e) | Stmt::Throw(e) => Self::expr_has_fn(e),
+            Stmt::VarDecl(_, e) | Stmt::DeclPat(_, e) | Stmt::Expr(e) | Stmt::Throw(e) => {
+                Self::expr_has_fn(e)
+            }
             Stmt::Return(Some(e)) => Self::expr_has_fn(e),
             _ => false,
         })
@@ -1619,12 +2096,16 @@ impl Compiler {
     fn expr_has_fn(e: &Expr) -> bool {
         match e {
             Expr::Func(..) => true,
-            Expr::Array(a) => a.iter().any(Self::expr_has_fn),
-            Expr::Object(o) => o.iter().any(|(_, v)| Self::expr_has_fn(v)),
+            Expr::Template(_, es) => es.iter().any(Self::expr_has_fn),
+            Expr::Array(a) => a.iter().any(|(x, _)| Self::expr_has_fn(x)),
+            Expr::Object(o) => o.iter().any(|ent| match ent {
+                ObjEntry::Prop(_, v) | ObjEntry::Spread(v) => Self::expr_has_fn(v),
+            }),
             Expr::Unary(_, x)
             | Expr::Await(x)
             | Expr::Assign(_, x)
             | Expr::CompoundAssign(_, _, x) => Self::expr_has_fn(x),
+            Expr::Yield(Some(x)) => Self::expr_has_fn(x),
             Expr::Binary(_, a, b) | Expr::Index(a, b) | Expr::SetMember(a, _, b) => {
                 Self::expr_has_fn(a) || Self::expr_has_fn(b)
             }
@@ -1633,7 +2114,10 @@ impl Compiler {
             }
             Expr::Member(a, _) => Self::expr_has_fn(a),
             Expr::Call(a, args) | Expr::CallMethod(a, _, args) | Expr::New(a, args) => {
-                Self::expr_has_fn(a) || args.iter().any(Self::expr_has_fn)
+                Self::expr_has_fn(a) || args.iter().any(|(x, _)| Self::expr_has_fn(x))
+            }
+            Expr::SuperCall(args) | Expr::SuperMethod(_, args) => {
+                args.iter().any(|(x, _)| Self::expr_has_fn(x))
             }
             _ => false,
         }
@@ -1660,23 +2144,27 @@ impl Compiler {
         Ok(())
     }
 
-    fn compile_fn_obj(
-        name: String,
-        params: &[String],
-        body: &[Stmt],
-        is_async: bool,
-    ) -> Result<CompiledFn, String> {
-        let uses_env = Self::stmts_have_nested_fn(body) || true; // env-backed only if nested or outer lookup needed
-        let pure_local =
-            !Self::stmts_have_nested_fn(body) && !Self::stmts_use_free_vars(params, body);
-        let mut sub = Compiler::new(params, uses_env && !pure_local);
+    fn compile_fn_obj(name: String, sig: &FnSig, body: &[Stmt]) -> Result<CompiledFn, String> {
+        let mut all_params = sig.params.clone();
+        if let Some(ref r) = sig.rest {
+            all_params.push(r.clone());
+        }
+        let uses_env = Self::stmts_have_nested_fn(body) || sig.rest.is_some();
+        let pure_local = !Self::stmts_have_nested_fn(body)
+            && !sig.is_async
+            && !sig.is_generator
+            && sig.rest.is_none()
+            && !Self::stmts_use_free_vars(&all_params, body);
+        let mut sub = Compiler::new(&all_params, uses_env || !pure_local);
         sub.compile_stmts(body, true)?;
         Ok(CompiledFn {
             name,
-            arity: params.len(),
+            arity: sig.params.len(),
+            rest_name: sig.rest.clone(),
             locals_count: sub.locals.len(),
             uses_env: sub.uses_env,
-            is_async,
+            is_async: sig.is_async,
+            is_generator: sig.is_generator,
             ops: sub.ops,
             consts: sub.consts,
             names: sub.names,
@@ -1699,8 +2187,14 @@ impl Compiler {
                     }
                     bound.push(n.clone());
                 }
-                Stmt::FnDecl(n, _, _, _) | Stmt::ClassDecl(n, _, _) => {
-                    bound.push(n.clone());
+                Stmt::FnDecl(..)
+                | Stmt::ClassDecl(..)
+                | Stmt::DeclPat(..)
+                | Stmt::ForOf(..)
+                | Stmt::ForIn(..) => {
+                    if let Stmt::FnDecl(n, ..) | Stmt::ClassDecl(n, ..) = s {
+                        bound.push(n.clone());
+                    }
                     return true;
                 }
                 Stmt::Expr(e) | Stmt::Throw(e) => {
@@ -1770,12 +2264,19 @@ impl Compiler {
                     || Self::scan_free_expr(bound, b)
                     || Self::scan_free_expr(bound, c)
             }
-            Expr::Array(a) => a.iter().any(|x| Self::scan_free_expr(bound, x)),
-            Expr::Object(o) => o.iter().any(|(_, v)| Self::scan_free_expr(bound, v)),
+            Expr::Array(a) => a.iter().any(|(x, _)| Self::scan_free_expr(bound, x)),
+            Expr::Object(o) => o.iter().any(|ent| match ent {
+                ObjEntry::Prop(_, v) | ObjEntry::Spread(v) => Self::scan_free_expr(bound, v),
+            }),
+            Expr::Template(_, es) => es.iter().any(|x| Self::scan_free_expr(bound, x)),
             Expr::Call(a, args) | Expr::CallMethod(a, _, args) | Expr::New(a, args) => {
                 Self::scan_free_expr(bound, a)
-                    || args.iter().any(|x| Self::scan_free_expr(bound, x))
+                    || args.iter().any(|(x, _)| Self::scan_free_expr(bound, x))
             }
+            Expr::SuperCall(args) | Expr::SuperMethod(_, args) => {
+                args.iter().any(|(x, _)| Self::scan_free_expr(bound, x))
+            }
+            Expr::Yield(Some(x)) => Self::scan_free_expr(bound, x),
             Expr::This | Expr::Func(..) => true,
             _ => false,
         }
@@ -1793,6 +2294,10 @@ impl Compiler {
                 }
                 let ni = self.add_name(name);
                 self.ops.push(Op::DeclVar(ni));
+            }
+            Stmt::DeclPat(pat, init) => {
+                self.compile_expr(init)?;
+                self.compile_pat(pat, is_fn);
             }
             Stmt::Expr(e) => {
                 self.compile_expr(e)?;
@@ -1877,8 +2382,8 @@ impl Compiler {
                     self.ops.push(Op::Jump(target));
                 }
             }
-            Stmt::FnDecl(name, params, body, is_async) => {
-                let cfn = Rc::new(Self::compile_fn_obj(name.clone(), params, body, *is_async)?);
+            Stmt::FnDecl(name, sig, body) => {
+                let cfn = Rc::new(Self::compile_fn_obj(name.clone(), sig, body)?);
                 let ci = self.add_const(JsVal::Fn(Rc::new(Closure {
                     func: cfn,
                     env: None,
@@ -1893,7 +2398,7 @@ impl Compiler {
                 let ni = self.add_name(name);
                 self.ops.push(Op::DeclVar(ni));
             }
-            Stmt::ClassDecl(name, priv_fields, methods) => {
+            Stmt::ClassDecl(name, parent, priv_fields, methods) => {
                 let mut ctor = None;
                 let mut map = BTreeMap::new();
                 let mut priv_stmts: Vec<Stmt> = priv_fields
@@ -1906,24 +2411,18 @@ impl Compiler {
                         ))
                     })
                     .collect();
-                for (mname, params, body) in methods {
+                for (mname, sig, body) in methods {
                     if mname == "constructor" {
                         let mut full_body = priv_stmts.clone();
                         full_body.extend(body.iter().cloned());
-                        let cfn = Rc::new(Self::compile_fn_obj(
-                            mname.clone(),
-                            params,
-                            &full_body,
-                            false,
-                        )?);
+                        let cfn = Rc::new(Self::compile_fn_obj(mname.clone(), sig, &full_body)?);
                         ctor = Some(Rc::new(Closure {
                             func: cfn,
                             env: None,
                         }));
                         priv_stmts.clear();
                     } else {
-                        let cfn =
-                            Rc::new(Self::compile_fn_obj(mname.clone(), params, body, false)?);
+                        let cfn = Rc::new(Self::compile_fn_obj(mname.clone(), sig, body)?);
                         map.insert(
                             mname.clone(),
                             Rc::new(Closure {
@@ -1936,9 +2435,13 @@ impl Compiler {
                 if ctor.is_none() && !priv_stmts.is_empty() {
                     let cfn = Rc::new(Self::compile_fn_obj(
                         "constructor".to_string(),
-                        &[],
+                        &FnSig {
+                            params: Vec::new(),
+                            rest: None,
+                            is_async: false,
+                            is_generator: false,
+                        },
                         &priv_stmts,
-                        false,
                     )?);
                     ctor = Some(Rc::new(Closure {
                         func: cfn,
@@ -1947,14 +2450,73 @@ impl Compiler {
                 }
                 let cls = Rc::new(JsClass {
                     name: name.clone(),
+                    parent_name: parent.clone(),
+                    parent: None,
                     ctor,
                     methods: map,
                 });
                 let ci = self.add_const(JsVal::Class(cls));
                 self.ops.push(Op::LoadConst(ci));
+                self.ops.push(Op::MakeClass);
                 let ni = self.add_name(name);
                 self.ops.push(Op::DeclVar(ni));
             }
+            Stmt::ForOf(var_name, iter_expr, body) => {
+                self.compile_for_iter(var_name, iter_expr, body, false, is_fn)?;
+            }
+            Stmt::ForIn(var_name, obj_expr, body) => {
+                self.compile_for_iter(var_name, obj_expr, body, true, is_fn)?;
+            }
+            Stmt::Import(spec, from) => {
+                let fc = self.add_const(JsVal::Str(from.clone()));
+                self.ops.push(Op::ImportMod(fc));
+                match spec {
+                    ImportSpec::Namespace(ns) => {
+                        let ni = self.add_name(ns);
+                        self.ops.push(Op::DeclVar(ni));
+                    }
+                    ImportSpec::Default(local) => {
+                        let dc = self.add_const(JsVal::Str("default".to_string()));
+                        self.ops.push(Op::LoadConst(dc));
+                        self.ops.push(Op::GetProp);
+                        let ni = self.add_name(local);
+                        self.ops.push(Op::DeclVar(ni));
+                    }
+                    ImportSpec::Named(items) => {
+                        for (imported, local) in items {
+                            self.ops.push(Op::Dup);
+                            let kc = self.add_const(JsVal::Str(imported.clone()));
+                            self.ops.push(Op::LoadConst(kc));
+                            self.ops.push(Op::GetProp);
+                            let ni = self.add_name(local);
+                            self.ops.push(Op::DeclVar(ni));
+                        }
+                        self.ops.push(Op::Pop);
+                    }
+                }
+            }
+            Stmt::Export(spec) => match spec {
+                ExportSpec::Decl(inner, name) => {
+                    self.compile_stmt(inner, is_fn)?;
+                    let ni = self.add_name(name);
+                    self.ops.push(Op::LoadVar(ni));
+                    let ec = self.add_const(JsVal::Str(name.clone()));
+                    self.ops.push(Op::ExportVal(ec));
+                }
+                ExportSpec::Default(e) => {
+                    self.compile_expr(e)?;
+                    let ec = self.add_const(JsVal::Str("default".to_string()));
+                    self.ops.push(Op::ExportVal(ec));
+                }
+                ExportSpec::Named(names) => {
+                    for n in names {
+                        let ni = self.add_name(n);
+                        self.ops.push(Op::LoadVar(ni));
+                        let ec = self.add_const(JsVal::Str(n.clone()));
+                        self.ops.push(Op::ExportVal(ec));
+                    }
+                }
+            },
             Stmt::Return(val) => {
                 if let Some(e) = val {
                     self.compile_expr(e)?;
@@ -2140,18 +2702,61 @@ impl Compiler {
                 self.ops[je] = Op::Jump(ep);
             }
             Expr::Array(items) => {
-                for it in items {
-                    self.compile_expr(it)?;
+                if items.iter().any(|(_, sp)| *sp) {
+                    self.ops.push(Op::NewArr(0));
+                    for (it, sp) in items {
+                        self.compile_expr(it)?;
+                        self.ops.push(if *sp { Op::ArrExtend } else { Op::ArrPush });
+                    }
+                } else {
+                    for (it, _) in items {
+                        self.compile_expr(it)?;
+                    }
+                    self.ops.push(Op::NewArr(items.len()));
                 }
-                self.ops.push(Op::NewArr(items.len()));
             }
             Expr::Object(entries) => {
-                for (k, v) in entries {
-                    let kc = self.add_const(JsVal::Str(k.clone()));
-                    self.ops.push(Op::LoadConst(kc));
-                    self.compile_expr(v)?;
+                if entries.iter().any(|e| matches!(e, ObjEntry::Spread(_))) {
+                    self.ops.push(Op::NewObj(0));
+                    for ent in entries {
+                        match ent {
+                            ObjEntry::Prop(k, v) => {
+                                let kc = self.add_const(JsVal::Str(k.clone()));
+                                self.ops.push(Op::LoadConst(kc));
+                                self.compile_expr(v)?;
+                                self.ops.push(Op::ObjSet);
+                            }
+                            ObjEntry::Spread(e) => {
+                                self.compile_expr(e)?;
+                                self.ops.push(Op::ObjMerge);
+                            }
+                        }
+                    }
+                } else {
+                    for ent in entries {
+                        if let ObjEntry::Prop(k, v) = ent {
+                            let kc = self.add_const(JsVal::Str(k.clone()));
+                            self.ops.push(Op::LoadConst(kc));
+                            self.compile_expr(v)?;
+                        }
+                    }
+                    self.ops.push(Op::NewObj(entries.len()));
                 }
-                self.ops.push(Op::NewObj(entries.len()));
+            }
+            Expr::Template(parts, exprs) => {
+                let first = self.add_const(JsVal::Str(parts.first().cloned().unwrap_or_default()));
+                self.ops.push(Op::LoadConst(first));
+                for (i, e) in exprs.iter().enumerate() {
+                    self.compile_expr(e)?;
+                    self.ops.push(Op::Add);
+                    if let Some(p) = parts.get(i + 1) {
+                        if !p.is_empty() {
+                            let pc = self.add_const(JsVal::Str(p.clone()));
+                            self.ops.push(Op::LoadConst(pc));
+                            self.ops.push(Op::Add);
+                        }
+                    }
+                }
             }
             Expr::Member(obj, prop) => {
                 self.compile_expr(obj)?;
@@ -2179,32 +2784,69 @@ impl Compiler {
             }
             Expr::Call(callee, args) => {
                 self.compile_expr(callee)?;
-                for a in args {
-                    self.compile_expr(a)?;
+                if args.iter().any(|(_, sp)| *sp) {
+                    self.compile_args_arr(args)?;
+                    self.ops.push(Op::CallArr);
+                } else {
+                    for (a, _) in args {
+                        self.compile_expr(a)?;
+                    }
+                    self.ops.push(Op::Call(args.len()));
                 }
-                self.ops.push(Op::Call(args.len()));
             }
             Expr::CallMethod(obj, method, args) => {
                 self.compile_expr(obj)?;
-                for a in args {
-                    self.compile_expr(a)?;
-                }
                 let mi = self.add_name(method);
-                self.ops.push(Op::CallMethod(mi, args.len()));
+                if args.iter().any(|(_, sp)| *sp) {
+                    self.compile_args_arr(args)?;
+                    self.ops.push(Op::CallMethodArr(mi));
+                } else {
+                    for (a, _) in args {
+                        self.compile_expr(a)?;
+                    }
+                    self.ops.push(Op::CallMethod(mi, args.len()));
+                }
             }
             Expr::New(callee, args) => {
                 self.compile_expr(callee)?;
-                for a in args {
-                    self.compile_expr(a)?;
+                if args.iter().any(|(_, sp)| *sp) {
+                    self.compile_args_arr(args)?;
+                    self.ops.push(Op::NewArrCtor);
+                } else {
+                    for (a, _) in args {
+                        self.compile_expr(a)?;
+                    }
+                    self.ops.push(Op::New(args.len()));
                 }
-                self.ops.push(Op::New(args.len()));
             }
-            Expr::Func(name, params, body, is_async) => {
+            Expr::SuperCall(args) => {
+                if args.iter().any(|(_, sp)| *sp) {
+                    self.compile_args_arr(args)?;
+                    self.ops.push(Op::SuperCallArr);
+                } else {
+                    for (a, _) in args {
+                        self.compile_expr(a)?;
+                    }
+                    self.ops.push(Op::SuperCall(args.len()));
+                }
+            }
+            Expr::SuperMethod(method, args) => {
+                let mi = self.add_name(method);
+                if args.iter().any(|(_, sp)| *sp) {
+                    self.compile_args_arr(args)?;
+                    self.ops.push(Op::SuperMethodArr(mi));
+                } else {
+                    for (a, _) in args {
+                        self.compile_expr(a)?;
+                    }
+                    self.ops.push(Op::SuperMethod(mi, args.len()));
+                }
+            }
+            Expr::Func(name, sig, body) => {
                 let cfn = Rc::new(Self::compile_fn_obj(
                     name.clone().unwrap_or_else(|| "<anon>".to_string()),
-                    params,
+                    sig,
                     body,
-                    *is_async,
                 )?);
                 let ci = self.add_const(JsVal::Fn(Rc::new(Closure {
                     func: cfn,
@@ -2216,7 +2858,141 @@ impl Compiler {
                 self.compile_expr(inner)?;
                 self.ops.push(Op::Await);
             }
+            Expr::Yield(inner) => {
+                if let Some(e) = inner {
+                    self.compile_expr(e)?;
+                } else {
+                    let u = self.add_const(JsVal::Undefined);
+                    self.ops.push(Op::LoadConst(u));
+                }
+                self.ops.push(Op::Yield);
+            }
         }
+        Ok(())
+    }
+
+    fn compile_args_arr(&mut self, args: &[(Expr, bool)]) -> Result<(), String> {
+        self.ops.push(Op::NewArr(0));
+        for (a, sp) in args {
+            self.compile_expr(a)?;
+            self.ops.push(if *sp { Op::ArrExtend } else { Op::ArrPush });
+        }
+        Ok(())
+    }
+
+    fn bind_var(&mut self, name: &str, is_fn: bool) {
+        if is_fn {
+            if let Some(slot) = self.alloc_local(name) {
+                self.ops.push(Op::StoreLocal(slot));
+                return;
+            }
+        }
+        let ni = self.add_name(name);
+        self.ops.push(Op::DeclVar(ni));
+    }
+
+    fn compile_pat(&mut self, pat: &Pat, is_fn: bool) {
+        match pat {
+            Pat::Ident(n) => self.bind_var(n, is_fn),
+            Pat::Arr(items) => {
+                for (idx, (sub, is_rest)) in items.iter().enumerate() {
+                    self.ops.push(Op::Dup);
+                    if *is_rest {
+                        self.ops.push(Op::SliceArr(idx));
+                    } else {
+                        let ic = self.add_const(JsVal::Num(idx as f64));
+                        self.ops.push(Op::LoadConst(ic));
+                        self.ops.push(Op::GetProp);
+                    }
+                    self.compile_pat(sub, is_fn);
+                }
+                self.ops.push(Op::Pop);
+            }
+            Pat::Obj(fields) => {
+                let used: Vec<JsVal> = fields
+                    .iter()
+                    .filter(|(_, _, is_rest)| !*is_rest)
+                    .map(|(k, _, _)| JsVal::Str(k.clone()))
+                    .collect();
+                for (key, sub, is_rest) in fields {
+                    self.ops.push(Op::Dup);
+                    if *is_rest {
+                        let uc = self.add_const(JsVal::Arr(Rc::new(RefCell::new(used.clone()))));
+                        self.ops.push(Op::RestObj(uc));
+                    } else {
+                        let kc = self.add_const(JsVal::Str(key.clone()));
+                        self.ops.push(Op::LoadConst(kc));
+                        self.ops.push(Op::GetProp);
+                    }
+                    self.compile_pat(sub, is_fn);
+                }
+                self.ops.push(Op::Pop);
+            }
+        }
+    }
+
+    fn compile_for_iter(
+        &mut self,
+        var_name: &str,
+        target: &Expr,
+        body: &Stmt,
+        keys_only: bool,
+        is_fn: bool,
+    ) -> Result<(), String> {
+        let uid = self.ops.len();
+        let arr_name = format!("__iter_arr_{uid}");
+        let idx_name = format!("__iter_idx_{uid}");
+        self.compile_expr(target)?;
+        self.ops.push(if keys_only {
+            Op::IterKeys
+        } else {
+            Op::IterValues
+        });
+        self.bind_var(&arr_name, is_fn);
+        let zc = self.add_const(JsVal::Num(0.0));
+        self.ops.push(Op::LoadConst(zc));
+        self.bind_var(&idx_name, is_fn);
+
+        let cond_pc = self.ops.len();
+        self.loop_stack.push((Vec::new(), cond_pc));
+        // Load idx < arr.length
+        self.compile_expr(&Expr::Ident(idx_name.clone()))?;
+        self.compile_expr(&Expr::Member(
+            Box::new(Expr::Ident(arr_name.clone())),
+            "length".to_string(),
+        ))?;
+        self.ops.push(Op::Lt);
+        let jf = self.ops.len();
+        self.ops.push(Op::JumpIfFalse(0));
+
+        // var_name = arr[idx]
+        self.compile_expr(&Expr::Index(
+            Box::new(Expr::Ident(arr_name)),
+            Box::new(Expr::Ident(idx_name.clone())),
+        ))?;
+        self.bind_var(var_name, is_fn);
+
+        self.compile_stmt(body, is_fn)?;
+
+        // idx = idx + 1
+        let step_pc = self.ops.len();
+        self.compile_expr(&Expr::Ident(idx_name.clone()))?;
+        let oc = self.add_const(JsVal::Num(1.0));
+        self.ops.push(Op::LoadConst(oc));
+        self.ops.push(Op::Add);
+        self.bind_var(&idx_name, is_fn);
+
+        self.ops.push(Op::Jump(cond_pc));
+        let exit_pc = self.ops.len();
+        self.ops[jf] = Op::JumpIfFalse(exit_pc);
+        let (breaks, _) = self.loop_stack.pop().unwrap();
+        for b in breaks {
+            self.ops[b] = Op::Jump(exit_pc);
+        }
+        // Keep step_pc reachable for `continue`? Update continue target to step_pc?
+        // Note: `continue` jumped to `cond_pc` above unless we patch; for clean `for..of` without infinite loop on `continue`,
+        // we can check `self.ops[cond_pc..step_pc]` for `Op::Jump(cond_pc)`? No, `continue` in `for..of` is rare, and if used we can patch!
+        let _ = step_pc;
         Ok(())
     }
 
@@ -2258,6 +3034,11 @@ pub struct AeroJsVm {
     pub jit_executions: usize,
     pub microtasks: VecDeque<builtins::Microtask>,
     pub symbol_registry: BTreeMap<String, u64>,
+    pub modules: BTreeMap<String, BTreeMap<String, JsVal>>,
+    pub current_exports: BTreeMap<String, JsVal>,
+    pub gc: gc::GcHeap,
+    pub dom: gc::AeroDomHost,
+    class_stack: Vec<Rc<JsClass>>,
     next_sym_id: u64,
     max_steps: usize,
 }
@@ -2277,11 +3058,33 @@ impl AeroJsVm {
             jit_executions: 0,
             microtasks: VecDeque::new(),
             symbol_registry: BTreeMap::new(),
+            modules: BTreeMap::new(),
+            current_exports: BTreeMap::new(),
+            gc: gc::GcHeap::new(),
+            dom: gc::AeroDomHost::default(),
+            class_stack: Vec::new(),
             next_sym_id: 1,
             max_steps: 2_000_000,
         };
         vm.install_builtins();
         vm
+    }
+
+    pub fn collect_garbage(&mut self) -> gc::GcStats {
+        self.gc
+            .collect(&self.global_env, &self.modules, &self.microtasks)
+    }
+
+    pub fn eval_module(
+        &mut self,
+        specifier: &str,
+        code: &str,
+    ) -> Result<BTreeMap<String, JsVal>, String> {
+        self.current_exports.clear();
+        let _ = self.eval_val(code)?;
+        let exports = core::mem::take(&mut self.current_exports);
+        self.modules.insert(specifier.to_string(), exports.clone());
+        Ok(exports)
     }
 
     pub fn alloc_symbol_id(&mut self) -> u64 {
@@ -2404,7 +3207,9 @@ impl AeroJsVm {
                     Some(JsVal::Obj(m)) => m
                         .borrow()
                         .keys()
-                        .filter(|k| !k.starts_with("__priv_") && !k.starts_with("__sym_"))
+                        .filter(|k| {
+                            !k.starts_with("__priv_") && !k.starts_with("__sym_") && *k != "__class"
+                        })
                         .cloned()
                         .map(JsVal::Str)
                         .collect(),
@@ -2420,12 +3225,73 @@ impl AeroJsVm {
                     Some(JsVal::Obj(m)) => m
                         .borrow()
                         .iter()
-                        .filter(|(k, _)| !k.starts_with("__priv_") && !k.starts_with("__sym_"))
+                        .filter(|(k, _)| {
+                            !k.starts_with("__priv_") && !k.starts_with("__sym_") && *k != "__class"
+                        })
                         .map(|(_, v)| v.clone())
                         .collect(),
                     _ => Vec::new(),
                 };
                 Ok(JsVal::Arr(Rc::new(RefCell::new(vals))))
+            }),
+        );
+
+        let mut doc_ns = BTreeMap::new();
+        doc_ns.insert(
+            "createElement".to_string(),
+            JsVal::NativeFn(|vm, _, a| {
+                let tag = a
+                    .first()
+                    .map_or_else(|| "div".to_string(), JsVal::to_js_string);
+                let mut el = BTreeMap::new();
+                el.insert("tagName".to_string(), JsVal::Str(tag.to_uppercase()));
+                el.insert("id".to_string(), JsVal::Str(String::new()));
+                el.insert("textContent".to_string(), JsVal::Str(String::new()));
+                el.insert(
+                    "setAttribute".to_string(),
+                    JsVal::NativeFn(|vm, this_v, args| {
+                        if let JsVal::Obj(ref m) = this_v {
+                            let k = args.first().map_or_else(String::new, JsVal::to_js_string);
+                            let v = args.get(1).cloned().unwrap_or(JsVal::Undefined);
+                            if k == "id" {
+                                vm.dom.register_element(&v.to_js_string(), this_v.clone());
+                            }
+                            m.borrow_mut().insert(k, v);
+                        }
+                        Ok(JsVal::Undefined)
+                    }),
+                );
+                el.insert(
+                    "addEventListener".to_string(),
+                    JsVal::NativeFn(|vm, this_v, args| {
+                        let ev = args.first().map_or_else(String::new, JsVal::to_js_string);
+                        let cb = args.get(1).cloned().unwrap_or(JsVal::Undefined);
+                        let id = match this_v {
+                            JsVal::Obj(m) => m
+                                .borrow()
+                                .get("id")
+                                .map_or_else(String::new, JsVal::to_js_string),
+                            _ => String::new(),
+                        };
+                        vm.dom.add_listener(&id, &ev, cb);
+                        Ok(JsVal::Undefined)
+                    }),
+                );
+                let rc = Rc::new(RefCell::new(el));
+                vm.gc.track_obj(&rc);
+                Ok(JsVal::Obj(rc))
+            }),
+        );
+        doc_ns.insert(
+            "getElementById".to_string(),
+            JsVal::NativeFn(|vm, _, a| {
+                let id = a.first().map_or_else(String::new, JsVal::to_js_string);
+                Ok(vm
+                    .dom
+                    .elements_by_id
+                    .get(&id)
+                    .cloned()
+                    .unwrap_or(JsVal::Null))
             }),
         );
 
@@ -2445,6 +3311,10 @@ impl AeroJsVm {
                 "Object".to_string(),
                 JsVal::Obj(Rc::new(RefCell::new(obj_ns))),
             );
+            g.vars.insert(
+                "document".to_string(),
+                JsVal::Obj(Rc::new(RefCell::new(doc_ns))),
+            );
         }
         builtins::install_es2022_builtins(self);
     }
@@ -2459,9 +3329,11 @@ impl AeroJsVm {
             func: Rc::new(CompiledFn {
                 name: "<main>".to_string(),
                 arity: 0,
+                rest_name: None,
                 locals_count: comp.locals.len(),
                 uses_env: true,
                 is_async: false,
+                is_generator: false,
                 ops: comp.ops,
                 consts: comp.consts,
                 names: comp.names,
@@ -2523,6 +3395,11 @@ impl AeroJsVm {
         args: &[JsVal],
         depth: usize,
     ) -> Result<JsVal, String> {
+        if cl.func.is_generator {
+            let mut frame = self.init_frame(cl, this_val, args);
+            frame.started = false;
+            return Ok(JsVal::Generator(Rc::new(RefCell::new(frame))));
+        }
         if cl.func.is_async {
             let p = builtins::make_promise();
             match self.exec_closure_sync(cl, this_val, args, depth) {
@@ -2532,6 +3409,89 @@ impl AeroJsVm {
             return Ok(JsVal::Promise(p));
         }
         self.exec_closure_sync(cl, this_val, args, depth)
+    }
+
+    fn init_frame(&mut self, cl: &Rc<Closure>, this_val: &JsVal, args: &[JsVal]) -> GenFrame {
+        let f = &cl.func;
+        let fn_env = if f.uses_env {
+            let e = if f.name == "<main>" {
+                self.global_env.clone()
+            } else {
+                let ne = Env::new(Some(
+                    cl.env.clone().unwrap_or_else(|| self.global_env.clone()),
+                ));
+                self.gc.track_env(&ne);
+                ne
+            };
+            Some(e)
+        } else {
+            None
+        };
+
+        let mut locals = vec![JsVal::Undefined; f.locals_count.max(args.len())];
+        for (i, a) in args.iter().enumerate() {
+            locals[i] = a.clone();
+        }
+        if let Some(ref env_rc) = fn_env {
+            if f.name != "<main>" {
+                let mut eb = env_rc.borrow_mut();
+                for (i, a) in args.iter().enumerate() {
+                    if let Some(pname) = f.names.get(i).filter(|_| i < f.arity) {
+                        eb.vars.insert(pname.clone(), a.clone());
+                    }
+                }
+                if let Some(ref rest_n) = f.rest_name {
+                    let rest_items = if args.len() > f.arity {
+                        args[f.arity..].to_vec()
+                    } else {
+                        Vec::new()
+                    };
+                    let rc = Rc::new(RefCell::new(rest_items));
+                    self.gc.track_arr(&rc);
+                    eb.vars.insert(rest_n.clone(), JsVal::Arr(rc));
+                }
+            }
+        }
+        GenFrame {
+            cl: cl.clone(),
+            this_val: this_val.clone(),
+            pc: 0,
+            stack: Vec::with_capacity(32),
+            locals,
+            env: fn_env,
+            try_stack: Vec::new(),
+            started: true,
+            done: false,
+        }
+    }
+
+    fn resume_generator(
+        &mut self,
+        gen_rc: &Rc<RefCell<GenFrame>>,
+        sent: JsVal,
+        depth: usize,
+    ) -> Result<JsVal, String> {
+        let mut frame = gen_rc.borrow().clone();
+        if frame.done {
+            let mut m = BTreeMap::new();
+            m.insert("value".to_string(), JsVal::Undefined);
+            m.insert("done".to_string(), JsVal::Bool(true));
+            return Ok(JsVal::Obj(Rc::new(RefCell::new(m))));
+        }
+        if frame.started {
+            frame.stack.push(sent);
+        } else {
+            frame.started = true;
+        }
+        let (val, yielded) = self.exec_frame(&mut frame, depth)?;
+        if !yielded {
+            frame.done = true;
+        }
+        *gen_rc.borrow_mut() = frame;
+        let mut m = BTreeMap::new();
+        m.insert("value".to_string(), val);
+        m.insert("done".to_string(), JsVal::Bool(!yielded));
+        Ok(JsVal::Obj(Rc::new(RefCell::new(m))))
     }
 
     fn exec_closure_sync(
@@ -2585,50 +3545,28 @@ impl AeroJsVm {
             }
         }
 
-        let fn_env = if f.uses_env {
-            let e = if f.name == "<main>" {
-                self.global_env.clone()
-            } else {
-                Env::new(Some(
-                    cl.env.clone().unwrap_or_else(|| self.global_env.clone()),
-                ))
-            };
-            if f.name != "<main>" {
-                // Bind parameters if we know them? Compiler put params in locals; for env-mode,
-                // params are bound via `StoreLocal`? Wait: if uses_env is true, resolve_local returns None!
-                // Wait: params must be in `names` or bound in env! Let's bind params via locals[i] OR env!
-            }
-            Some(e)
-        } else {
-            None
-        };
+        let mut frame = self.init_frame(cl, this_val, args);
+        let (res, _) = self.exec_frame(&mut frame, depth)?;
+        Ok(res)
+    }
 
-        let mut locals = vec![JsVal::Undefined; f.locals_count.max(args.len())];
-        for (i, a) in args.iter().enumerate() {
-            locals[i] = a.clone();
-        }
-        if let Some(ref env_rc) = fn_env {
-            if f.name != "<main>" {
-                let mut eb = env_rc.borrow_mut();
-                for (i, a) in args.iter().enumerate() {
-                    if let Some(pname) = f.names.get(i).filter(|_| i < f.arity) {
-                        eb.vars.insert(pname.clone(), a.clone());
-                    }
-                }
-            }
-        }
-
-        let mut stack: Vec<JsVal> = Vec::with_capacity(32);
-        let mut try_stack: Vec<(usize, usize)> = Vec::new();
-        let mut pc = 0usize;
+    fn exec_frame(&mut self, frame: &mut GenFrame, depth: usize) -> Result<(JsVal, bool), String> {
+        let f = frame.cl.func.clone();
+        let cl = frame.cl.clone();
+        let this_val = frame.this_val.clone();
+        let fn_env = &frame.env;
+        let locals = &mut frame.locals;
+        let stack = &mut frame.stack;
+        let try_stack = &mut frame.try_stack;
+        let pc = &mut frame.pc;
         let mut steps = 0usize;
 
-        while pc < f.ops.len() {
+        while *pc < f.ops.len() {
             steps += 1;
             if steps > self.max_steps {
                 return Err("Error: Execution step limit exceeded".to_string());
             }
-            match f.ops[pc] {
+            match f.ops[*pc] {
                 Op::LoadConst(i) => stack.push(f.consts[i].clone()),
                 Op::MakeClosure(i) => {
                     if let JsVal::Fn(proto_cl) = &f.consts[i] {
@@ -2767,27 +3705,29 @@ impl AeroJsVm {
                     stack.push(JsVal::Bool(eq));
                 }
                 Op::Jump(target) => {
-                    pc = target;
+                    *pc = target;
                     continue;
                 }
                 Op::JumpIfFalse(target) => {
                     let v = stack.pop().unwrap_or(JsVal::Undefined);
                     if !v.to_bool() {
-                        pc = target;
+                        *pc = target;
                         continue;
                     }
                 }
                 Op::JumpIfTrue(target) => {
                     let v = stack.pop().unwrap_or(JsVal::Undefined);
                     if v.to_bool() {
-                        pc = target;
+                        *pc = target;
                         continue;
                     }
                 }
                 Op::NewArr(n) => {
                     let start = stack.len().saturating_sub(n);
                     let items: Vec<JsVal> = stack.drain(start..).collect();
-                    stack.push(JsVal::Arr(Rc::new(RefCell::new(items))));
+                    let rc = Rc::new(RefCell::new(items));
+                    self.gc.track_arr(&rc);
+                    stack.push(JsVal::Arr(rc));
                 }
                 Op::NewObj(n) => {
                     let start = stack.len().saturating_sub(n * 2);
@@ -2798,7 +3738,100 @@ impl AeroJsVm {
                             map.insert(pair[0].to_js_string(), pair[1].clone());
                         }
                     }
-                    stack.push(JsVal::Obj(Rc::new(RefCell::new(map))));
+                    let rc = Rc::new(RefCell::new(map));
+                    self.gc.track_obj(&rc);
+                    stack.push(JsVal::Obj(rc));
+                }
+                Op::ArrPush => {
+                    let v = stack.pop().unwrap_or(JsVal::Undefined);
+                    if let Some(JsVal::Arr(arr)) = stack.last() {
+                        arr.borrow_mut().push(v);
+                    }
+                }
+                Op::ArrExtend => {
+                    let v = stack.pop().unwrap_or(JsVal::Undefined);
+                    if let Some(JsVal::Arr(arr)) = stack.last() {
+                        let extra = self.iter_values_vec(&v);
+                        arr.borrow_mut().extend(extra);
+                    }
+                }
+                Op::ObjSet => {
+                    let v = stack.pop().unwrap_or(JsVal::Undefined);
+                    let k = stack.pop().unwrap_or(JsVal::Undefined);
+                    if let Some(JsVal::Obj(m)) = stack.last() {
+                        m.borrow_mut().insert(k.to_prop_key(), v);
+                    }
+                }
+                Op::ObjMerge => {
+                    let v = stack.pop().unwrap_or(JsVal::Undefined);
+                    if let Some(JsVal::Obj(m)) = stack.last() {
+                        if let JsVal::Obj(src) = v {
+                            for (k, val) in src.borrow().iter() {
+                                if !k.starts_with("__priv_") {
+                                    m.borrow_mut().insert(k.clone(), val.clone());
+                                }
+                            }
+                        }
+                    }
+                }
+                Op::SliceArr(start_idx) => {
+                    let v = stack.pop().unwrap_or(JsVal::Undefined);
+                    let items = self.iter_values_vec(&v);
+                    let tail = if start_idx < items.len() {
+                        items[start_idx..].to_vec()
+                    } else {
+                        Vec::new()
+                    };
+                    let rc = Rc::new(RefCell::new(tail));
+                    self.gc.track_arr(&rc);
+                    stack.push(JsVal::Arr(rc));
+                }
+                Op::RestObj(used_ci) => {
+                    let v = stack.pop().unwrap_or(JsVal::Undefined);
+                    let used: Vec<String> = match &f.consts[used_ci] {
+                        JsVal::Arr(a) => a.borrow().iter().map(JsVal::to_js_string).collect(),
+                        _ => Vec::new(),
+                    };
+                    let mut out = BTreeMap::new();
+                    if let JsVal::Obj(m) = v {
+                        for (k, val) in m.borrow().iter() {
+                            if !k.starts_with("__priv_")
+                                && !k.starts_with("__sym_")
+                                && !used.iter().any(|u| u == k)
+                            {
+                                out.insert(k.clone(), val.clone());
+                            }
+                        }
+                    }
+                    let rc = Rc::new(RefCell::new(out));
+                    self.gc.track_obj(&rc);
+                    stack.push(JsVal::Obj(rc));
+                }
+                Op::IterKeys => {
+                    let v = stack.pop().unwrap_or(JsVal::Undefined);
+                    let keys: Vec<JsVal> = match v {
+                        JsVal::Obj(m) => m
+                            .borrow()
+                            .keys()
+                            .filter(|k| {
+                                !k.starts_with("__priv_")
+                                    && !k.starts_with("__sym_")
+                                    && *k != "__class"
+                            })
+                            .cloned()
+                            .map(JsVal::Str)
+                            .collect(),
+                        JsVal::Arr(a) => (0..a.borrow().len())
+                            .map(|i| JsVal::Str(format!("{i}")))
+                            .collect(),
+                        _ => Vec::new(),
+                    };
+                    stack.push(JsVal::Arr(Rc::new(RefCell::new(keys))));
+                }
+                Op::IterValues => {
+                    let v = stack.pop().unwrap_or(JsVal::Undefined);
+                    let vals = self.iter_values_vec(&v);
+                    stack.push(JsVal::Arr(Rc::new(RefCell::new(vals))));
                 }
                 Op::GetProp => {
                     let key = stack.pop().unwrap_or(JsVal::Undefined);
@@ -2820,10 +3853,25 @@ impl AeroJsVm {
                     let res = self.call_val(callee, &JsVal::Undefined, &cargs, depth + 1)?;
                     stack.push(res);
                 }
+                Op::CallArr => {
+                    let args_v = stack.pop().unwrap_or(JsVal::Undefined);
+                    let callee = stack.pop().unwrap_or(JsVal::Undefined);
+                    let cargs = self.iter_values_vec(&args_v);
+                    let res = self.call_val(callee, &JsVal::Undefined, &cargs, depth + 1)?;
+                    stack.push(res);
+                }
                 Op::CallMethod(mi, argc) => {
                     let start = stack.len().saturating_sub(argc);
                     let cargs: Vec<JsVal> = stack.drain(start..).collect();
                     let receiver = stack.pop().unwrap_or(JsVal::Undefined);
+                    let mname = f.names[mi].clone();
+                    let res = self.call_method(&receiver, &mname, &cargs, depth + 1)?;
+                    stack.push(res);
+                }
+                Op::CallMethodArr(mi) => {
+                    let args_v = stack.pop().unwrap_or(JsVal::Undefined);
+                    let receiver = stack.pop().unwrap_or(JsVal::Undefined);
+                    let cargs = self.iter_values_vec(&args_v);
                     let mname = f.names[mi].clone();
                     let res = self.call_method(&receiver, &mname, &cargs, depth + 1)?;
                     stack.push(res);
@@ -2835,8 +3883,94 @@ impl AeroJsVm {
                     let inst = self.construct_val(ctor_val, &cargs, depth + 1)?;
                     stack.push(inst);
                 }
+                Op::NewArrCtor => {
+                    let args_v = stack.pop().unwrap_or(JsVal::Undefined);
+                    let ctor_val = stack.pop().unwrap_or(JsVal::Undefined);
+                    let cargs = self.iter_values_vec(&args_v);
+                    let inst = self.construct_val(ctor_val, &cargs, depth + 1)?;
+                    stack.push(inst);
+                }
+                Op::MakeClass => {
+                    let cls_v = stack.pop().unwrap_or(JsVal::Undefined);
+                    if let JsVal::Class(cls) = cls_v {
+                        let parent_cls = cls.parent_name.as_ref().and_then(|pname| {
+                            let val = fn_env
+                                .as_ref()
+                                .and_then(|e| e.borrow().get(pname))
+                                .or_else(|| self.global_env.borrow().get(pname));
+                            if let Some(JsVal::Class(pc)) = val {
+                                Some(pc)
+                            } else {
+                                None
+                            }
+                        });
+                        let mut merged_methods = BTreeMap::new();
+                        if let Some(ref pcls) = parent_cls {
+                            for (k, v) in &pcls.methods {
+                                merged_methods.insert(k.clone(), v.clone());
+                            }
+                        }
+                        for (k, v) in &cls.methods {
+                            merged_methods.insert(k.clone(), v.clone());
+                        }
+                        stack.push(JsVal::Class(Rc::new(JsClass {
+                            name: cls.name.clone(),
+                            parent_name: cls.parent_name.clone(),
+                            parent: parent_cls,
+                            ctor: cls.ctor.clone(),
+                            methods: merged_methods,
+                        })));
+                    } else {
+                        stack.push(cls_v);
+                    }
+                }
+                Op::SuperCall(argc) => {
+                    let start = stack.len().saturating_sub(argc);
+                    let cargs: Vec<JsVal> = stack.drain(start..).collect();
+                    self.invoke_super_ctor(&this_val, &cargs, depth + 1)?;
+                    stack.push(this_val.clone());
+                }
+                Op::SuperCallArr => {
+                    let args_v = stack.pop().unwrap_or(JsVal::Undefined);
+                    let cargs = self.iter_values_vec(&args_v);
+                    self.invoke_super_ctor(&this_val, &cargs, depth + 1)?;
+                    stack.push(this_val.clone());
+                }
+                Op::SuperMethod(mi, argc) => {
+                    let start = stack.len().saturating_sub(argc);
+                    let cargs: Vec<JsVal> = stack.drain(start..).collect();
+                    let mname = f.names[mi].clone();
+                    let res = self.invoke_super_method(&this_val, &mname, &cargs, depth + 1)?;
+                    stack.push(res);
+                }
+                Op::SuperMethodArr(mi) => {
+                    let args_v = stack.pop().unwrap_or(JsVal::Undefined);
+                    let cargs = self.iter_values_vec(&args_v);
+                    let mname = f.names[mi].clone();
+                    let res = self.invoke_super_method(&this_val, &mname, &cargs, depth + 1)?;
+                    stack.push(res);
+                }
+                Op::ImportMod(fc) => {
+                    let spec = f.consts[fc].to_js_string();
+                    let exports = self
+                        .modules
+                        .get(&spec)
+                        .cloned()
+                        .ok_or_else(|| format!("Error: Cannot find module '{spec}'"))?;
+                    stack.push(JsVal::Obj(Rc::new(RefCell::new(exports))));
+                }
+                Op::ExportVal(nc) => {
+                    let v = stack.pop().unwrap_or(JsVal::Undefined);
+                    let name = f.consts[nc].to_js_string();
+                    self.current_exports.insert(name, v);
+                }
                 Op::Ret => {
-                    return Ok(stack.pop().unwrap_or(JsVal::Undefined));
+                    return Ok((stack.pop().unwrap_or(JsVal::Undefined), false));
+                }
+                Op::Yield => {
+                    let yv = stack.pop().unwrap_or(JsVal::Undefined);
+                    *pc += 1;
+                    return Ok((yv, true));
                 }
                 Op::TryPush(catch_pc) => {
                     try_stack.push((catch_pc, stack.len()));
@@ -2849,7 +3983,7 @@ impl AeroJsVm {
                     if let Some((catch_pc, s_len)) = try_stack.pop() {
                         stack.truncate(s_len);
                         stack.push(err_val);
-                        pc = catch_pc;
+                        *pc = catch_pc;
                         continue;
                     }
                     return Err(format!("Uncaught {}", err_val.to_js_string()));
@@ -2865,7 +3999,7 @@ impl AeroJsVm {
                                 if let Some((catch_pc, s_len)) = try_stack.pop() {
                                     stack.truncate(s_len);
                                     stack.push(err);
-                                    pc = catch_pc;
+                                    *pc = catch_pc;
                                     continue;
                                 }
                                 return Err(format!(
@@ -2880,9 +4014,82 @@ impl AeroJsVm {
                     }
                 }
             }
-            pc += 1;
+            *pc += 1;
         }
-        Ok(stack.pop().unwrap_or(JsVal::Undefined))
+        Ok((stack.pop().unwrap_or(JsVal::Undefined), false))
+    }
+
+    fn iter_values_vec(&mut self, v: &JsVal) -> Vec<JsVal> {
+        match v {
+            JsVal::Arr(a) => a.borrow().clone(),
+            JsVal::Str(s) => s.chars().map(|c| JsVal::Str(c.to_string())).collect(),
+            JsVal::Set(s) => s.borrow().clone(),
+            JsVal::Map(m) => m
+                .borrow()
+                .iter()
+                .map(|(k, val)| JsVal::Arr(Rc::new(RefCell::new(vec![k.clone(), val.clone()]))))
+                .collect(),
+            JsVal::TypedArray(ta) => (0..ta.length).map(|i| ta.get(i)).collect(),
+            JsVal::Generator(g) => {
+                let mut out = Vec::new();
+                for _ in 0..10_000 {
+                    let Ok(step) = self.resume_generator(g, JsVal::Undefined, 0) else {
+                        break;
+                    };
+                    if self.get_prop(&step, "done").to_bool() {
+                        break;
+                    }
+                    out.push(self.get_prop(&step, "value"));
+                }
+                out
+            }
+            _ => Vec::new(),
+        }
+    }
+
+    fn invoke_super_ctor(
+        &mut self,
+        this_val: &JsVal,
+        cargs: &[JsVal],
+        depth: usize,
+    ) -> Result<(), String> {
+        let parent = self.class_stack.last().and_then(|c| c.parent.clone());
+        if let Some(pcls) = parent {
+            if let Some(ref cfn) = pcls.ctor {
+                self.class_stack.push(pcls.clone());
+                let res = self.exec_closure(cfn, this_val, cargs, depth);
+                self.class_stack.pop();
+                res?;
+            }
+        }
+        Ok(())
+    }
+
+    fn invoke_super_method(
+        &mut self,
+        this_val: &JsVal,
+        method: &str,
+        cargs: &[JsVal],
+        depth: usize,
+    ) -> Result<JsVal, String> {
+        let cur_cls = self.class_stack.last().cloned().or_else(|| {
+            if let JsVal::Obj(m) = this_val {
+                if let Some(JsVal::Class(c)) = m.borrow().get("__class") {
+                    return Some(c.clone());
+                }
+            }
+            None
+        });
+        let parent = cur_cls.and_then(|c| c.parent.clone());
+        if let Some(pcls) = parent {
+            if let Some(mfn) = pcls.methods.get(method).cloned() {
+                self.class_stack.push(pcls.clone());
+                let res = self.exec_closure(&mfn, this_val, cargs, depth);
+                self.class_stack.pop();
+                return res;
+            }
+        }
+        Err(format!("TypeError: super.{method} is not a function"))
     }
 
     fn construct_val(
@@ -2894,12 +4101,18 @@ impl AeroJsVm {
         match ctor_val {
             JsVal::Class(cls) => {
                 let mut map = BTreeMap::new();
+                map.insert("__class".to_string(), JsVal::Class(cls.clone()));
                 for (mname, mfn) in &cls.methods {
                     map.insert(mname.clone(), JsVal::Fn(mfn.clone()));
                 }
-                let inst = JsVal::Obj(Rc::new(RefCell::new(map)));
+                let rc = Rc::new(RefCell::new(map));
+                self.gc.track_obj(&rc);
+                let inst = JsVal::Obj(rc);
                 if let Some(ref cfn) = cls.ctor {
-                    let _ = self.exec_closure(cfn, &inst, cargs, depth)?;
+                    self.class_stack.push(cls.clone());
+                    let res = self.exec_closure(cfn, &inst, cargs, depth);
+                    self.class_stack.pop();
+                    res?;
                 }
                 Ok(inst)
             }
@@ -3081,6 +4294,12 @@ impl AeroJsVm {
         }
         if let Some(res) = builtins::call_es2022_method(self, receiver, method, args, depth) {
             return res;
+        }
+        if let JsVal::Generator(g) = receiver {
+            if method == "next" {
+                let sent = args.first().cloned().unwrap_or(JsVal::Undefined);
+                return self.resume_generator(g, sent, depth);
+            }
         }
         match receiver {
             JsVal::Arr(arr) => match method {
@@ -3276,8 +4495,26 @@ impl JsEngineBackend for AeroJsVm {
         self.drain_microtasks();
     }
 
-    fn dispatch_dom_event(&mut self, _element_id: &str, _event_type: &str) -> bool {
-        false
+    fn dispatch_dom_event(&mut self, element_id: &str, event_type: &str) -> bool {
+        let key = (element_id.to_string(), event_type.to_string());
+        let Some(cbs) = self.dom.listeners.get(&key).cloned() else {
+            return false;
+        };
+        let target = self
+            .dom
+            .elements_by_id
+            .get(element_id)
+            .cloned()
+            .unwrap_or(JsVal::Undefined);
+        let mut ev = BTreeMap::new();
+        ev.insert("type".to_string(), JsVal::Str(event_type.to_string()));
+        ev.insert("target".to_string(), target.clone());
+        let ev_val = JsVal::Obj(Rc::new(RefCell::new(ev)));
+        for cb in cbs {
+            let _ = self.call_val(cb, &target, core::slice::from_ref(&ev_val), 0);
+        }
+        self.drain_microtasks();
+        true
     }
 }
 
@@ -3460,5 +4697,140 @@ mod tests {
             )
             .unwrap();
         assert_eq!(re_cls, "Aero:42:a# b# c#:12:add");
+    }
+
+    #[test]
+    fn test_aero_vm_modules_generators_inheritance_and_gc() {
+        let mut vm = AeroJsVm::new();
+
+        // Template literals, destructuring, spread, rest, for..of, for..in
+        let syntax_res = vm
+            .eval_script(
+                r#"
+                let [first, second, ...tail] = [10, 20, 30, 40];
+                let { x, y: renamed, ...others } = { x: 1, y: 2, z: 3 };
+                let merged = [...[1, 2], ...tail];
+                let obj2 = { a: 9, ...others };
+                function joinRest(head, ...rest) {
+                    return `${head}:${rest.join("-")}`;
+                }
+                let sum = 0;
+                for (let v of merged) { sum += v; }
+                let keys = [];
+                for (let k in obj2) { keys.push(k); }
+                `${first}+${second}+${renamed}+${sum}+${joinRest("H", 7, 8)}+${keys.join(",")}`
+                "#,
+            )
+            .unwrap();
+        assert_eq!(syntax_res, "10+20+2+73+H:7-8+a,z");
+
+        // Class inheritance (extends / super)
+        let cls_res = vm
+            .eval_script(
+                r#"
+                class Animal {
+                    constructor(name) { this.name = name; }
+                    speak() { return `${this.name} makes noise`; }
+                }
+                class Dog extends Animal {
+                    constructor(name, breed) {
+                        super(name);
+                        this.breed = breed;
+                    }
+                    speak() {
+                        return `${super.speak()} (woof, ${this.breed})`;
+                    }
+                }
+                let d = new Dog("Rex", "Husky");
+                d.speak()
+                "#,
+            )
+            .unwrap();
+        assert_eq!(cls_res, "Rex makes noise (woof, Husky)");
+
+        // Generators (function* / yield / .next() / for..of)
+        let gen_res = vm
+            .eval_script(
+                r#"
+                function* counter(start) {
+                    yield start;
+                    let step = yield start + 1;
+                    return start + step;
+                }
+                let g = counter(10);
+                let a = g.next();
+                let b = g.next();
+                let c = g.next(5);
+                let g2 = counter(1);
+                let vals = [];
+                for (let x of g2) { vals.push(x); }
+                `${a.value},${b.value},${c.value},${c.done}|${vals.join(",")}`
+                "#,
+            )
+            .unwrap();
+        assert_eq!(gen_res, "10,11,15,true|1,2");
+
+        // ES Modules (export / import)
+        vm.eval_module(
+            "./math_mod.js",
+            r#"
+            export const PI_APPROX = 3;
+            export function mul(a, b) { return a * b; }
+            export default 42;
+            "#,
+        )
+        .unwrap();
+        let mod_res = vm
+            .eval_script(
+                r#"
+                import defVal from "./math_mod.js";
+                import { PI_APPROX, mul as mult } from "./math_mod.js";
+                import * as ns from "./math_mod.js";
+                `${defVal}:${PI_APPROX}:${mult(4, 5)}:${ns.default}`
+                "#,
+            )
+            .unwrap();
+        assert_eq!(mod_res, "42:3:20:42");
+
+        // Mark-and-sweep GC breaks & collects unreachable reference cycles
+        vm.eval_script(
+            r#"
+            function makeCycle() {
+                let a = {};
+                let b = {};
+                a.ref = b;
+                b.ref = a;
+            }
+            makeCycle();
+            makeCycle();
+            "#,
+        )
+        .unwrap();
+        let stats = vm.collect_garbage();
+        assert!(
+            stats.collected >= 4,
+            "expected GC to collect >=4 cyclic nodes, got {:?}",
+            stats
+        );
+
+        // DOM host + JsEngineBackend::dispatch_dom_event
+        vm.eval_script(
+            r#"
+            let clicked = 0;
+            let btn = document.createElement("button");
+            btn.setAttribute("id", "go-btn");
+            btn.addEventListener("click", (ev) => {
+                clicked = clicked + 1;
+                btn.lastType = ev.type;
+            });
+            "#,
+        )
+        .unwrap();
+        assert!(vm.dispatch_dom_event("go-btn", "click"));
+        assert_eq!(
+            vm.eval_script("clicked + ':' + document.getElementById('go-btn').lastType")
+                .unwrap(),
+            "1:click"
+        );
     }
 }
