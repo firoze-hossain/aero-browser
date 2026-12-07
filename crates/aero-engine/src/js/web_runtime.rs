@@ -6907,6 +6907,51 @@ fn install_browser_globals(
             }}
             g.FormData = FormData; g.Blob = Blob;
 
+            // Work around Boa 0.22 GetPropertyByName IC bug when a getter redefines itself to a data property.
+            (() => {{
+                const origDefProp = Object.defineProperty;
+                const origGetDesc = Object.getOwnPropertyDescriptor;
+                Object.defineProperty = function(target, prop, desc) {{
+                    if (target && (typeof target === 'object' || typeof target === 'function') && desc && typeof desc === 'object') {{
+                        const cur = origGetDesc(target, prop);
+                        if (cur && cur.configurable) {{
+                            const curIsAccessor = ('get' in cur) || ('set' in cur);
+                            const newIsData = ('value' in desc) || ('writable' in desc);
+                            const newIsAccessor = ('get' in desc) || ('set' in desc);
+                            if (curIsAccessor && newIsData && !newIsAccessor) {{
+                                const val = 'value' in desc ? desc.value : undefined;
+                                const cfg = 'configurable' in desc ? !!desc.configurable : !!cur.configurable;
+                                const enm = 'enumerable' in desc ? !!desc.enumerable : !!cur.enumerable;
+                                const wrt = 'writable' in desc ? !!desc.writable : false;
+                                const tmpGet = function() {{ return val; }};
+                                tmpGet.raw = val;
+                                origDefProp.call(Object, target, prop, {{
+                                    get: tmpGet,
+                                    configurable: true,
+                                    enumerable: enm
+                                }});
+                                if (typeof g.queueMicrotask === 'function') {{
+                                    g.queueMicrotask(() => {{
+                                        const dNow = origGetDesc(target, prop);
+                                        if (dNow && dNow.get === tmpGet) {{
+                                            try {{ delete target[prop]; }} catch (_) {{}}
+                                            origDefProp.call(Object, target, prop, {{
+                                                value: val,
+                                                writable: wrt,
+                                                configurable: cfg,
+                                                enumerable: enm
+                                            }});
+                                        }}
+                                    }});
+                                }}
+                                return target;
+                            }}
+                        }}
+                    }}
+                    return origDefProp.call(Object, target, prop, desc);
+                }};
+            }})();
+
             g.Intl = g.Intl || {{
                 DateTimeFormat: class {{
                     format(d = new Date()) {{ return new Date(d).toDateString(); }}
@@ -6915,6 +6960,32 @@ fn install_browser_globals(
                 }},
                 NumberFormat: class {{
                     format(n) {{ return Number(n).toLocaleString(); }}
+                    formatToParts(n) {{
+                        const num = Number(n);
+                        if (!Number.isFinite(num)) return [{{ type: 'nan', value: String(num) }}];
+                        const parts = [];
+                        const neg = num < 0;
+                        if (neg) parts.push({{ type: 'minusSign', value: '-' }});
+                        const absStr = String(neg ? -num : num);
+                        const dot = absStr.indexOf('.');
+                        const intPart = dot >= 0 ? absStr.slice(0, dot) : absStr;
+                        const fracPart = dot >= 0 ? absStr.slice(dot + 1) : '';
+                        let i = intPart.length % 3 || 3;
+                        if (intPart.length <= 3) {{
+                            parts.push({{ type: 'integer', value: intPart }});
+                        }} else {{
+                            parts.push({{ type: 'integer', value: intPart.slice(0, i) }});
+                            for (; i < intPart.length; i += 3) {{
+                                parts.push({{ type: 'group', value: ',' }});
+                                parts.push({{ type: 'integer', value: intPart.slice(i, i + 3) }});
+                            }}
+                        }}
+                        if (fracPart.length > 0) {{
+                            parts.push({{ type: 'decimal', value: '.' }});
+                            parts.push({{ type: 'fraction', value: fracPart }});
+                        }}
+                        return parts;
+                    }}
                     resolvedOptions() {{ return {{ locale: 'en-US' }}; }}
                 }},
                 Collator: class {{ compare(a, b) {{ return String(a).localeCompare(String(b)); }} }},
