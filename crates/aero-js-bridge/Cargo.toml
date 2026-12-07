@@ -7,3 +7,4 @@ license = "MIT OR Apache-2.0"
 [dependencies]
 aero-js-api = { path = "../../engines/aero-js/aero-js-api" }
 aero-engine = { path = "../aero-engine" }
+wasmi = "0.40"

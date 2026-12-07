@@ -67,6 +67,17 @@ impl Runtime {
         self.vm.realm.set_global(name, obj.as_value());
     }
 
+    pub fn register_host_str_fn<F>(&mut self, name: &str, mut func: F)
+    where
+        F: FnMut(&[Value]) -> Result<String, String> + 'static,
+    {
+        let obj = self.vm.realm.register_host(&mut self.vm.heap, move |vm, _this, args| {
+            let s = func(args).map_err(|msg| vm.make_error(&msg))?;
+            Ok(JsString::from_str_alloc(&mut vm.heap, &s).as_value())
+        });
+        self.vm.realm.set_global(name, obj.as_value());
+    }
+
     pub fn new_host_fn<F>(&mut self, mut func: F) -> Value
     where
         F: FnMut(Value, &[Value]) -> Result<Value, String> + 'static,

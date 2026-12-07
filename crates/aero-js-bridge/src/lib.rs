@@ -4,7 +4,9 @@
 //! pure-Rust WebIDL DOM / Timer / Storage / Crypto bindings to `aero-engine`'s
 //! `JsEngineBackend` trait.
 
+pub mod crypto;
 pub mod dom;
+pub mod wasm;
 
 use std::cell::RefCell;
 use std::rc::Rc;
@@ -24,6 +26,8 @@ impl AeroJsBridge {
         let mut runtime = Runtime::new();
         let arena = Rc::new(RefCell::new(DomArena::new()));
         install_webidl_runtime(&mut runtime, arena.clone());
+        crypto::install_web_crypto(&mut runtime);
+        wasm::install_wasm(&mut runtime);
         Self { runtime, arena }
     }
 
@@ -124,5 +128,34 @@ mod tests {
             )
             .unwrap();
         assert_eq!(res, "4:42");
+    }
+
+    #[test]
+    fn bridge_wasm_and_web_crypto() {
+        let mut bridge = AeroJsBridge::new();
+        // Minimal valid Wasm module exporting `add(i32, i32) -> i32`
+        bridge
+            .eval_script(
+                "let wasmBytes = new Uint8Array([
+                     0x00,0x61,0x73,0x6d, 0x01,0x00,0x00,0x00,
+                     0x01,0x07,0x01,0x60,0x02,0x7f,0x7f,0x01,0x7f,
+                     0x03,0x02,0x01,0x00,
+                     0x07,0x07,0x01,0x03,0x61,0x64,0x64,0x00,0x00,
+                     0x0a,0x09,0x01,0x07,0x00,0x20,0x00,0x20,0x01,0x6a,0x0b
+                 ]);
+                 let wasmRes = 0;
+                 WebAssembly.instantiate(wasmBytes).then(r => {
+                     wasmRes = r.instance.exports.add(19, 23);
+                 });
+                 let hashLen = 0;
+                 crypto.subtle.digest('SHA-256', new Uint8Array([1, 2, 3])).then(d => {
+                     hashLen = d.length;
+                 });",
+            )
+            .unwrap();
+        let res = bridge
+            .eval_script("wasmRes + ':' + hashLen + ':' + crypto.randomUUID().length")
+            .unwrap();
+        assert_eq!(res, "42:32:36");
     }
 }
