@@ -56,6 +56,9 @@ pub struct Realm {
     pub array_proto: GcPtr<JsObject>,
     pub function_proto: GcPtr<JsObject>,
     pub string_proto: GcPtr<JsObject>,
+    pub number_proto: GcPtr<JsObject>,
+    pub boolean_proto: GcPtr<JsObject>,
+    pub bigint_proto: GcPtr<JsObject>,
     pub error_proto: GcPtr<JsObject>,
     pub type_error_proto: GcPtr<JsObject>,
     pub range_error_proto: GcPtr<JsObject>,
@@ -80,7 +83,9 @@ pub struct Realm {
     pub buffers: Vec<Vec<u8>>,
     pub promises: Vec<PromiseRecord>,
     pub maps: Vec<Vec<(Value, Value)>>,
+    pub map_buckets: Vec<HashMap<u64, Vec<usize>>>,
     pub sets: Vec<Vec<Value>>,
+    pub set_buckets: Vec<HashMap<u64, Vec<usize>>>,
     pub weak_maps: Vec<Vec<(u64, Value)>>,
     pub weak_sets: Vec<Vec<u64>>,
     pub regexps: Vec<CompiledRegExp>,
@@ -100,6 +105,9 @@ impl Trace for Realm {
         tracer.mark_ptr(self.array_proto);
         tracer.mark_ptr(self.function_proto);
         tracer.mark_ptr(self.string_proto);
+        tracer.mark_ptr(self.number_proto);
+        tracer.mark_ptr(self.boolean_proto);
+        tracer.mark_ptr(self.bigint_proto);
         tracer.mark_ptr(self.error_proto);
         tracer.mark_ptr(self.type_error_proto);
         tracer.mark_ptr(self.range_error_proto);
@@ -160,6 +168,18 @@ impl Realm {
             JsObject::new(root_shape, Some(object_proto), ObjectKind::Ordinary),
         );
         let string_proto = heap.alloc(
+            GcKind::Object,
+            JsObject::new(root_shape, Some(object_proto), ObjectKind::Ordinary),
+        );
+        let number_proto = heap.alloc(
+            GcKind::Object,
+            JsObject::new(root_shape, Some(object_proto), ObjectKind::Ordinary),
+        );
+        let boolean_proto = heap.alloc(
+            GcKind::Object,
+            JsObject::new(root_shape, Some(object_proto), ObjectKind::Ordinary),
+        );
+        let bigint_proto = heap.alloc(
             GcKind::Object,
             JsObject::new(root_shape, Some(object_proto), ObjectKind::Ordinary),
         );
@@ -238,6 +258,9 @@ impl Realm {
             array_proto,
             function_proto,
             string_proto,
+            number_proto,
+            boolean_proto,
+            bigint_proto,
             error_proto,
             type_error_proto,
             range_error_proto,
@@ -262,7 +285,9 @@ impl Realm {
             buffers: Vec::new(),
             promises: Vec::new(),
             maps: Vec::new(),
+            map_buckets: Vec::new(),
             sets: Vec::new(),
+            set_buckets: Vec::new(),
             weak_maps: Vec::new(),
             weak_sets: Vec::new(),
             regexps: Vec::new(),

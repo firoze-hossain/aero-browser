@@ -40,6 +40,7 @@ pub struct CompiledRegExp {
     pub multiline: bool,
     pub dot_all: bool,
     pub num_groups: usize,
+    pub group_names: Vec<Option<String>>,
     pub last_index: usize,
     root: Node,
 }
@@ -65,6 +66,7 @@ impl CompiledRegExp {
             chars: &chars,
             pos: 0,
             group_count: 0,
+            group_names: Vec::new(),
         };
         let root = p.parse_alt()?;
         if p.pos < chars.len() {
@@ -78,6 +80,7 @@ impl CompiledRegExp {
             multiline,
             dot_all,
             num_groups: p.group_count,
+            group_names: p.group_names,
             last_index: 0,
             root,
         })
@@ -384,6 +387,7 @@ struct ReParser<'a> {
     chars: &'a [char],
     pos: usize,
     group_count: usize,
+    group_names: Vec<Option<String>>,
 }
 
 impl<'a> ReParser<'a> {
@@ -501,11 +505,27 @@ impl<'a> ReParser<'a> {
                     self.bump();
                     if self.peek() == Some(':') {
                         self.bump();
+                        None
+                    } else if self.peek() == Some('<') {
+                        self.bump();
+                        let mut gname = String::new();
+                        while let Some(ch) = self.bump() {
+                            if ch == '>' {
+                                break;
+                            }
+                            gname.push(ch);
+                        }
+                        let idx = self.group_count;
+                        self.group_count += 1;
+                        self.group_names.push(Some(gname));
+                        Some(idx)
+                    } else {
+                        None
                     }
-                    None
                 } else {
                     let idx = self.group_count;
                     self.group_count += 1;
+                    self.group_names.push(None);
                     Some(idx)
                 };
                 let inner = self.parse_alt()?;

@@ -533,8 +533,23 @@ impl Vm {
                     Ok(())
                 }
                 Op::Pow { dst, a, b } => {
-                    let fa = self.to_number(self.regs[base + a as usize]);
-                    let fb = self.to_number(self.regs[base + b as usize]);
+                    let va = self.regs[base + a as usize];
+                    let vb = self.regs[base + b as usize];
+                    if let (Some(ba), Some(bb)) = (va.as_bigint(), vb.as_bigint()) {
+                        if bb.0 < 0 {
+                            let err = self.make_range_error("Exponent must be positive");
+                            if !self.unwind_exception(err, target_depth) {
+                                return Err(err);
+                            }
+                            continue;
+                        }
+                        let exp = (bb.0 as u128).min(u32::MAX as u128) as u32;
+                        let bi = self.heap.alloc(GcKind::BigInt, JsBigInt(ba.0.wrapping_pow(exp)));
+                        self.regs[base + dst as usize] = bi.as_value();
+                        continue;
+                    }
+                    let fa = self.to_number(va);
+                    let fb = self.to_number(vb);
                     self.regs[base + dst as usize] = Value::from_f64(libm::pow(fa, fb));
                     Ok(())
                 }
@@ -1297,6 +1312,24 @@ impl Vm {
             return Ok(self
                 .realm
                 .get_prop_on(self.realm.string_proto, name)
+                .unwrap_or(Value::UNDEFINED));
+        }
+        if recv.as_i32().is_some() || recv.as_f64().is_some() {
+            return Ok(self
+                .realm
+                .get_prop_on(self.realm.number_proto, name)
+                .unwrap_or(Value::UNDEFINED));
+        }
+        if recv.as_bool().is_some() {
+            return Ok(self
+                .realm
+                .get_prop_on(self.realm.boolean_proto, name)
+                .unwrap_or(Value::UNDEFINED));
+        }
+        if recv.as_bigint().is_some() {
+            return Ok(self
+                .realm
+                .get_prop_on(self.realm.bigint_proto, name)
                 .unwrap_or(Value::UNDEFINED));
         }
         let Some(obj) = recv.as_object() else {

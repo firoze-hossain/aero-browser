@@ -226,7 +226,7 @@ mod tests {
                  Symbol.keyFor(sym) + '|' + bi + '|' + d.toISOString() + '|' + nf.format(7);",
             )
             .unwrap();
-        assert_eq!(res, "app.id|1000000000042n|1970-01-01T00:00:00.000Z|7");
+        assert_eq!(res, "app.id|1000000000042|1970-01-01T00:00:00.000Z|7");
     }
 
     #[test]
