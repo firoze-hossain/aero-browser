@@ -10,6 +10,7 @@ pub mod builtins;
 pub mod gc;
 pub mod jit_x64;
 pub mod regex_engine;
+pub mod web_bridge;
 
 #[cfg(not(feature = "std"))]
 use alloc as alloc_crate;
@@ -443,6 +444,7 @@ enum Tok {
     Plus,
     Minus,
     Star,
+    StarStar,
     Slash,
     Percent,
     PlusPlus,
@@ -458,8 +460,17 @@ enum Tok {
     Le,
     Gt,
     Ge,
+    Shl,
+    Shr,
+    UShr,
+    BitAnd,
+    BitOr,
+    BitXor,
+    BitNot,
     AndAnd,
     OrOr,
+    Nullish,
+    OptChain,
     Bang,
     Question,
     Colon,
@@ -510,6 +521,13 @@ enum Kw {
     Import,
     Export,
     Default,
+    Switch,
+    Case,
+    Do,
+    Finally,
+    Delete,
+    Void,
+    Instanceof,
 }
 
 impl Kw {
@@ -546,6 +564,13 @@ impl Kw {
             Self::Import => "import",
             Self::Export => "export",
             Self::Default => "default",
+            Self::Switch => "switch",
+            Self::Case => "case",
+            Self::Do => "do",
+            Self::Finally => "finally",
+            Self::Delete => "delete",
+            Self::Void => "void",
+            Self::Instanceof => "instanceof",
         }
     }
 }
@@ -790,6 +815,13 @@ fn tokenize(src: &str) -> Result<Vec<Tok>, String> {
                 "import" => Some(Kw::Import),
                 "export" => Some(Kw::Export),
                 "default" => Some(Kw::Default),
+                "switch" => Some(Kw::Switch),
+                "case" => Some(Kw::Case),
+                "do" => Some(Kw::Do),
+                "finally" => Some(Kw::Finally),
+                "delete" => Some(Kw::Delete),
+                "void" => Some(Kw::Void),
+                "instanceof" => Some(Kw::Instanceof),
                 _ => None,
             };
             if let Some(k) = kw {
@@ -804,6 +836,10 @@ fn tokenize(src: &str) -> Result<Vec<Tok>, String> {
             (Tok::EqEqEq, 3)
         } else if rem.starts_with("!==") {
             (Tok::BangEqEq, 3)
+        } else if rem.starts_with(">>>") {
+            (Tok::UShr, 3)
+        } else if rem.starts_with("...") {
+            (Tok::DotDotDot, 3)
         } else if rem.starts_with("==") {
             (Tok::EqEq, 2)
         } else if rem.starts_with("!=") {
@@ -812,6 +848,16 @@ fn tokenize(src: &str) -> Result<Vec<Tok>, String> {
             (Tok::Le, 2)
         } else if rem.starts_with(">=") {
             (Tok::Ge, 2)
+        } else if rem.starts_with("<<") {
+            (Tok::Shl, 2)
+        } else if rem.starts_with(">>") {
+            (Tok::Shr, 2)
+        } else if rem.starts_with("**") {
+            (Tok::StarStar, 2)
+        } else if rem.starts_with("??") {
+            (Tok::Nullish, 2)
+        } else if rem.starts_with("?.") {
+            (Tok::OptChain, 2)
         } else if rem.starts_with("&&") {
             (Tok::AndAnd, 2)
         } else if rem.starts_with("||") {
@@ -826,8 +872,6 @@ fn tokenize(src: &str) -> Result<Vec<Tok>, String> {
             (Tok::MinusAssign, 2)
         } else if rem.starts_with("=>") {
             (Tok::Arrow, 2)
-        } else if rem.starts_with("...") {
-            (Tok::DotDotDot, 3)
         } else {
             let t = match c {
                 b'+' => Tok::Plus,
@@ -838,6 +882,10 @@ fn tokenize(src: &str) -> Result<Vec<Tok>, String> {
                 b'=' => Tok::Assign,
                 b'<' => Tok::Lt,
                 b'>' => Tok::Gt,
+                b'&' => Tok::BitAnd,
+                b'|' => Tok::BitOr,
+                b'^' => Tok::BitXor,
+                b'~' => Tok::BitNot,
                 b'!' => Tok::Bang,
                 b'?' => Tok::Question,
                 b':' => Tok::Colon,
@@ -880,6 +928,7 @@ enum Pat {
 #[derive(Debug, Clone)]
 enum ObjEntry {
     Prop(String, Expr),
+    Computed(Expr, Expr),
     Spread(Expr),
 }
 
@@ -913,6 +962,8 @@ enum Stmt {
     Block(Vec<Stmt>),
     If(Expr, Box<Stmt>, Option<Box<Stmt>>),
     While(Expr, Box<Stmt>),
+    DoWhile(Box<Stmt>, Expr),
+    Switch(Expr, Vec<(Option<Expr>, Vec<Stmt>)>),
     For(Option<Box<Stmt>>, Option<Expr>, Option<Expr>, Box<Stmt>),
     ForOf(String, Expr, Box<Stmt>),
     ForIn(String, Expr, Box<Stmt>),
@@ -926,7 +977,7 @@ enum Stmt {
         Vec<(String, FnSig, Vec<Stmt>)>,
     ),
     Return(Option<Expr>),
-    TryCatch(Vec<Stmt>, String, Vec<Stmt>),
+    TryCatch(Vec<Stmt>, Option<(String, Vec<Stmt>)>, Option<Vec<Stmt>>),
     Throw(Expr),
     Import(ImportSpec, String),
     Export(ExportSpec),
@@ -961,6 +1012,10 @@ enum Expr {
     CallMethod(Box<Expr>, String, Vec<(Expr, bool)>),
     Member(Box<Expr>, String),
     Index(Box<Expr>, Box<Expr>),
+    OptMember(Box<Expr>, String),
+    OptIndex(Box<Expr>, Box<Expr>),
+    OptCall(Box<Expr>, Vec<(Expr, bool)>),
+    DeleteProp(Box<Expr>, Box<Expr>),
     SetMember(Box<Expr>, String, Box<Expr>),
     SetIndex(Box<Expr>, Box<Expr>, Box<Expr>),
 }
@@ -970,6 +1025,8 @@ enum UnaryOp {
     Neg,
     Not,
     Typeof,
+    BitNot,
+    Void,
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -979,16 +1036,26 @@ enum BinOp {
     Mul,
     Div,
     Mod,
+    Pow,
+    Shl,
+    Shr,
+    UShr,
+    BitAnd,
+    BitOr,
+    BitXor,
     Lt,
     Le,
     Gt,
     Ge,
+    In,
+    Instanceof,
     Eq,
     Ne,
     StrictEq,
     StrictNe,
     And,
     Or,
+    Nullish,
 }
 
 struct Parser {
@@ -1153,14 +1220,25 @@ impl Parser {
                     self.eat(&Tok::Semi);
                     return Ok(Stmt::DeclPat(pat, init));
                 }
-                let name = self.expect_ident()?;
-                let init = if self.eat(&Tok::Assign) {
-                    self.parse_expr()?
-                } else {
-                    Expr::Undefined
-                };
+                let mut decls = Vec::new();
+                loop {
+                    let name = self.expect_ident()?;
+                    let init = if self.eat(&Tok::Assign) {
+                        self.parse_assign()?
+                    } else {
+                        Expr::Undefined
+                    };
+                    decls.push(Stmt::VarDecl(name, init));
+                    if !self.eat(&Tok::Comma) {
+                        break;
+                    }
+                }
                 self.eat(&Tok::Semi);
-                Ok(Stmt::VarDecl(name, init))
+                if decls.len() == 1 {
+                    Ok(decls.pop().unwrap())
+                } else {
+                    Ok(Stmt::Block(decls))
+                }
             }
             Tok::Kw(Kw::Function) => {
                 self.bump();
@@ -1410,16 +1488,67 @@ impl Parser {
             Tok::Kw(Kw::Try) => {
                 self.bump();
                 let try_b = self.parse_block()?;
-                self.expect(&Tok::Kw(Kw::Catch))?;
-                let err_name = if self.eat(&Tok::LParen) {
-                    let id = self.expect_ident()?;
-                    self.expect(&Tok::RParen)?;
-                    id
+                let catch_b = if self.eat(&Tok::Kw(Kw::Catch)) {
+                    let err_name = if self.eat(&Tok::LParen) {
+                        let id = self.expect_ident()?;
+                        self.expect(&Tok::RParen)?;
+                        id
+                    } else {
+                        "_e".to_string()
+                    };
+                    Some((err_name, self.parse_block()?))
                 } else {
-                    "_e".to_string()
+                    None
                 };
-                let catch_b = self.parse_block()?;
-                Ok(Stmt::TryCatch(try_b, err_name, catch_b))
+                let finally_b = if self.eat(&Tok::Kw(Kw::Finally)) {
+                    Some(self.parse_block()?)
+                } else {
+                    None
+                };
+                Ok(Stmt::TryCatch(try_b, catch_b, finally_b))
+            }
+            Tok::Kw(Kw::Do) => {
+                self.bump();
+                let body = Box::new(self.parse_stmt()?);
+                self.expect(&Tok::Kw(Kw::While))?;
+                self.expect(&Tok::LParen)?;
+                let cond = self.parse_expr()?;
+                self.expect(&Tok::RParen)?;
+                self.eat(&Tok::Semi);
+                Ok(Stmt::DoWhile(body, cond))
+            }
+            Tok::Kw(Kw::Switch) => {
+                self.bump();
+                self.expect(&Tok::LParen)?;
+                let disc = self.parse_expr()?;
+                self.expect(&Tok::RParen)?;
+                self.expect(&Tok::LBrace)?;
+                let mut cases = Vec::new();
+                while *self.cur() != Tok::RBrace && *self.cur() != Tok::Eof {
+                    let test = if self.eat(&Tok::Kw(Kw::Case)) {
+                        let e = self.parse_expr()?;
+                        self.expect(&Tok::Colon)?;
+                        Some(e)
+                    } else if self.eat(&Tok::Kw(Kw::Default)) {
+                        self.expect(&Tok::Colon)?;
+                        None
+                    } else {
+                        break;
+                    };
+                    let mut stmts = Vec::new();
+                    while !matches!(
+                        self.cur(),
+                        Tok::Kw(Kw::Case | Kw::Default) | Tok::RBrace | Tok::Eof
+                    ) {
+                        if self.eat(&Tok::Semi) {
+                            continue;
+                        }
+                        stmts.push(self.parse_stmt()?);
+                    }
+                    cases.push((test, stmts));
+                }
+                self.expect(&Tok::RBrace)?;
+                Ok(Stmt::Switch(disc, cases))
             }
             Tok::Kw(Kw::Throw) => {
                 self.bump();
@@ -1546,6 +1675,24 @@ impl Parser {
                 let rhs = self.parse_assign()?;
                 match lhs {
                     Expr::Ident(n) => Ok(Expr::CompoundAssign(n, BinOp::Add, Box::new(rhs))),
+                    Expr::Member(obj, prop) => Ok(Expr::SetMember(
+                        obj.clone(),
+                        prop.clone(),
+                        Box::new(Expr::Binary(
+                            BinOp::Add,
+                            Box::new(Expr::Member(obj, prop)),
+                            Box::new(rhs),
+                        )),
+                    )),
+                    Expr::Index(obj, idx) => Ok(Expr::SetIndex(
+                        obj.clone(),
+                        idx.clone(),
+                        Box::new(Expr::Binary(
+                            BinOp::Add,
+                            Box::new(Expr::Index(obj, idx)),
+                            Box::new(rhs),
+                        )),
+                    )),
                     _ => Err("SyntaxError: invalid compound assignment target".to_string()),
                 }
             }
@@ -1554,6 +1701,24 @@ impl Parser {
                 let rhs = self.parse_assign()?;
                 match lhs {
                     Expr::Ident(n) => Ok(Expr::CompoundAssign(n, BinOp::Sub, Box::new(rhs))),
+                    Expr::Member(obj, prop) => Ok(Expr::SetMember(
+                        obj.clone(),
+                        prop.clone(),
+                        Box::new(Expr::Binary(
+                            BinOp::Sub,
+                            Box::new(Expr::Member(obj, prop)),
+                            Box::new(rhs),
+                        )),
+                    )),
+                    Expr::Index(obj, idx) => Ok(Expr::SetIndex(
+                        obj.clone(),
+                        idx.clone(),
+                        Box::new(Expr::Binary(
+                            BinOp::Sub,
+                            Box::new(Expr::Index(obj, idx)),
+                            Box::new(rhs),
+                        )),
+                    )),
                     _ => Err("SyntaxError: invalid compound assignment target".to_string()),
                 }
             }
@@ -1587,18 +1752,51 @@ impl Parser {
 
     fn parse_or(&mut self) -> Result<Expr, String> {
         let mut lhs = self.parse_and()?;
-        while self.eat(&Tok::OrOr) {
+        loop {
+            let op = match self.cur() {
+                Tok::OrOr => BinOp::Or,
+                Tok::Nullish => BinOp::Nullish,
+                _ => break,
+            };
+            self.bump();
             let rhs = self.parse_and()?;
-            lhs = Expr::Binary(BinOp::Or, Box::new(lhs), Box::new(rhs));
+            lhs = Expr::Binary(op, Box::new(lhs), Box::new(rhs));
         }
         Ok(lhs)
     }
 
     fn parse_and(&mut self) -> Result<Expr, String> {
-        let mut lhs = self.parse_eq()?;
+        let mut lhs = self.parse_bitor()?;
         while self.eat(&Tok::AndAnd) {
-            let rhs = self.parse_eq()?;
+            let rhs = self.parse_bitor()?;
             lhs = Expr::Binary(BinOp::And, Box::new(lhs), Box::new(rhs));
+        }
+        Ok(lhs)
+    }
+
+    fn parse_bitor(&mut self) -> Result<Expr, String> {
+        let mut lhs = self.parse_bitxor()?;
+        while self.eat(&Tok::BitOr) {
+            let rhs = self.parse_bitxor()?;
+            lhs = Expr::Binary(BinOp::BitOr, Box::new(lhs), Box::new(rhs));
+        }
+        Ok(lhs)
+    }
+
+    fn parse_bitxor(&mut self) -> Result<Expr, String> {
+        let mut lhs = self.parse_bitand()?;
+        while self.eat(&Tok::BitXor) {
+            let rhs = self.parse_bitand()?;
+            lhs = Expr::Binary(BinOp::BitXor, Box::new(lhs), Box::new(rhs));
+        }
+        Ok(lhs)
+    }
+
+    fn parse_bitand(&mut self) -> Result<Expr, String> {
+        let mut lhs = self.parse_eq()?;
+        while self.eat(&Tok::BitAnd) {
+            let rhs = self.parse_eq()?;
+            lhs = Expr::Binary(BinOp::BitAnd, Box::new(lhs), Box::new(rhs));
         }
         Ok(lhs)
     }
@@ -1621,13 +1819,31 @@ impl Parser {
     }
 
     fn parse_cmp(&mut self) -> Result<Expr, String> {
-        let mut lhs = self.parse_add()?;
+        let mut lhs = self.parse_shift()?;
         loop {
             let op = match self.cur() {
                 Tok::Lt => BinOp::Lt,
                 Tok::Le => BinOp::Le,
                 Tok::Gt => BinOp::Gt,
                 Tok::Ge => BinOp::Ge,
+                Tok::Kw(Kw::In) => BinOp::In,
+                Tok::Kw(Kw::Instanceof) => BinOp::Instanceof,
+                _ => break,
+            };
+            self.bump();
+            let rhs = self.parse_shift()?;
+            lhs = Expr::Binary(op, Box::new(lhs), Box::new(rhs));
+        }
+        Ok(lhs)
+    }
+
+    fn parse_shift(&mut self) -> Result<Expr, String> {
+        let mut lhs = self.parse_add()?;
+        loop {
+            let op = match self.cur() {
+                Tok::Shl => BinOp::Shl,
+                Tok::Shr => BinOp::Shr,
+                Tok::UShr => BinOp::UShr,
                 _ => break,
             };
             self.bump();
@@ -1653,7 +1869,7 @@ impl Parser {
     }
 
     fn parse_mul(&mut self) -> Result<Expr, String> {
-        let mut lhs = self.parse_unary()?;
+        let mut lhs = self.parse_pow()?;
         loop {
             let op = match self.cur() {
                 Tok::Star => BinOp::Mul,
@@ -1662,8 +1878,17 @@ impl Parser {
                 _ => break,
             };
             self.bump();
-            let rhs = self.parse_unary()?;
+            let rhs = self.parse_pow()?;
             lhs = Expr::Binary(op, Box::new(lhs), Box::new(rhs));
+        }
+        Ok(lhs)
+    }
+
+    fn parse_pow(&mut self) -> Result<Expr, String> {
+        let lhs = self.parse_unary()?;
+        if self.eat(&Tok::StarStar) {
+            let rhs = self.parse_pow()?;
+            return Ok(Expr::Binary(BinOp::Pow, Box::new(lhs), Box::new(rhs)));
         }
         Ok(lhs)
     }
@@ -1677,6 +1902,23 @@ impl Parser {
             Tok::Bang => {
                 self.bump();
                 Ok(Expr::Unary(UnaryOp::Not, Box::new(self.parse_unary()?)))
+            }
+            Tok::BitNot => {
+                self.bump();
+                Ok(Expr::Unary(UnaryOp::BitNot, Box::new(self.parse_unary()?)))
+            }
+            Tok::Kw(Kw::Void) => {
+                self.bump();
+                Ok(Expr::Unary(UnaryOp::Void, Box::new(self.parse_unary()?)))
+            }
+            Tok::Kw(Kw::Delete) => {
+                self.bump();
+                let target = self.parse_unary()?;
+                match target {
+                    Expr::Member(obj, prop) => Ok(Expr::DeleteProp(obj, Box::new(Expr::Str(prop)))),
+                    Expr::Index(obj, idx) => Ok(Expr::DeleteProp(obj, idx)),
+                    _ => Ok(Expr::Bool(true)),
+                }
             }
             Tok::Kw(Kw::Typeof) => {
                 self.bump();
@@ -1741,6 +1983,30 @@ impl Parser {
                     let idx = self.parse_expr()?;
                     self.expect(&Tok::RBracket)?;
                     expr = Expr::Index(Box::new(expr), Box::new(idx));
+                }
+                Tok::OptChain => {
+                    self.bump();
+                    if *self.cur() == Tok::LParen {
+                        let args = self.parse_args()?;
+                        expr = Expr::OptCall(Box::new(expr), args);
+                    } else if self.eat(&Tok::LBracket) {
+                        let idx = self.parse_expr()?;
+                        self.expect(&Tok::RBracket)?;
+                        expr = Expr::OptIndex(Box::new(expr), Box::new(idx));
+                    } else {
+                        let prop = match self.bump() {
+                            Tok::Ident(p) => p,
+                            Tok::PrivateIdent(p) => format!("__priv_{p}"),
+                            Tok::Kw(k) => k.as_str().to_string(),
+                            other => {
+                                return Err(format!(
+                                    "SyntaxError: expected property name after ?., got {:?}",
+                                    other
+                                ))
+                            }
+                        };
+                        expr = Expr::OptMember(Box::new(expr), prop);
+                    }
                 }
                 Tok::PlusPlus => {
                     if let Expr::Ident(n) = expr {
@@ -1829,6 +2095,17 @@ impl Parser {
                 while *self.cur() != Tok::RBrace && *self.cur() != Tok::Eof {
                     if self.eat(&Tok::DotDotDot) {
                         entries.push(ObjEntry::Spread(self.parse_assign()?));
+                        if !self.eat(&Tok::Comma) {
+                            break;
+                        }
+                        continue;
+                    }
+                    if self.eat(&Tok::LBracket) {
+                        let kexpr = self.parse_expr()?;
+                        self.expect(&Tok::RBracket)?;
+                        self.expect(&Tok::Colon)?;
+                        let vexpr = self.parse_assign()?;
+                        entries.push(ObjEntry::Computed(kexpr, vexpr));
                         if !self.eat(&Tok::Comma) {
                             break;
                         }
@@ -1952,6 +2229,17 @@ pub enum Op {
     Not,
     Neg,
     Typeof,
+    BitNot,
+    Pow,
+    Shl,
+    Shr,
+    UShr,
+    BitAnd,
+    BitOr,
+    BitXor,
+    In,
+    Instanceof,
+    DeleteProp,
     Jump(usize),
     JumpIfFalse(usize),
     JumpIfTrue(usize),
@@ -2072,8 +2360,17 @@ impl Compiler {
                     || e.as_deref()
                         .is_some_and(|eb| Self::stmts_have_nested_fn(core::slice::from_ref(eb)))
             }
-            Stmt::While(c, b) | Stmt::ForOf(_, c, b) | Stmt::ForIn(_, c, b) => {
+            Stmt::While(c, b)
+            | Stmt::DoWhile(b, c)
+            | Stmt::ForOf(_, c, b)
+            | Stmt::ForIn(_, c, b) => {
                 Self::expr_has_fn(c) || Self::stmts_have_nested_fn(core::slice::from_ref(b))
+            }
+            Stmt::Switch(d, cases) => {
+                Self::expr_has_fn(d)
+                    || cases.iter().any(|(t, ss)| {
+                        t.as_ref().is_some_and(Self::expr_has_fn) || Self::stmts_have_nested_fn(ss)
+                    })
             }
             Stmt::For(i, c, st, b) => {
                 i.as_deref()
@@ -2082,8 +2379,12 @@ impl Compiler {
                     || st.as_ref().is_some_and(Self::expr_has_fn)
                     || Self::stmts_have_nested_fn(core::slice::from_ref(b))
             }
-            Stmt::TryCatch(tb, _, cb) => {
-                Self::stmts_have_nested_fn(tb) || Self::stmts_have_nested_fn(cb)
+            Stmt::TryCatch(tb, cb, fb) => {
+                Self::stmts_have_nested_fn(tb)
+                    || cb
+                        .as_ref()
+                        .is_some_and(|(_, s)| Self::stmts_have_nested_fn(s))
+                    || fb.as_ref().is_some_and(|s| Self::stmts_have_nested_fn(s))
             }
             Stmt::VarDecl(_, e) | Stmt::DeclPat(_, e) | Stmt::Expr(e) | Stmt::Throw(e) => {
                 Self::expr_has_fn(e)
@@ -2100,20 +2401,26 @@ impl Compiler {
             Expr::Array(a) => a.iter().any(|(x, _)| Self::expr_has_fn(x)),
             Expr::Object(o) => o.iter().any(|ent| match ent {
                 ObjEntry::Prop(_, v) | ObjEntry::Spread(v) => Self::expr_has_fn(v),
+                ObjEntry::Computed(k, v) => Self::expr_has_fn(k) || Self::expr_has_fn(v),
             }),
             Expr::Unary(_, x)
             | Expr::Await(x)
             | Expr::Assign(_, x)
             | Expr::CompoundAssign(_, _, x) => Self::expr_has_fn(x),
             Expr::Yield(Some(x)) => Self::expr_has_fn(x),
-            Expr::Binary(_, a, b) | Expr::Index(a, b) | Expr::SetMember(a, _, b) => {
-                Self::expr_has_fn(a) || Self::expr_has_fn(b)
-            }
+            Expr::Binary(_, a, b)
+            | Expr::Index(a, b)
+            | Expr::OptIndex(a, b)
+            | Expr::DeleteProp(a, b)
+            | Expr::SetMember(a, _, b) => Self::expr_has_fn(a) || Self::expr_has_fn(b),
             Expr::Ternary(a, b, c) | Expr::SetIndex(a, b, c) => {
                 Self::expr_has_fn(a) || Self::expr_has_fn(b) || Self::expr_has_fn(c)
             }
-            Expr::Member(a, _) => Self::expr_has_fn(a),
-            Expr::Call(a, args) | Expr::CallMethod(a, _, args) | Expr::New(a, args) => {
+            Expr::Member(a, _) | Expr::OptMember(a, _) => Self::expr_has_fn(a),
+            Expr::Call(a, args)
+            | Expr::CallMethod(a, _, args)
+            | Expr::OptCall(a, args)
+            | Expr::New(a, args) => {
                 Self::expr_has_fn(a) || args.iter().any(|(x, _)| Self::expr_has_fn(x))
             }
             Expr::SuperCall(args) | Expr::SuperMethod(_, args) => {
@@ -2222,13 +2529,14 @@ impl Compiler {
                         return true;
                     }
                 }
-                Stmt::While(c, b) => {
+                Stmt::While(c, b) | Stmt::DoWhile(b, c) => {
                     if Self::scan_free_expr(bound, c)
                         || Self::scan_free_stmts(bound, core::slice::from_ref(b))
                     {
                         return true;
                     }
                 }
+                Stmt::Switch(..) | Stmt::TryCatch(..) => return true,
                 Stmt::For(i, c, st, b)
                     if i.as_deref().is_some_and(|is| {
                         Self::scan_free_stmts(bound, core::slice::from_ref(is))
@@ -2267,11 +2575,21 @@ impl Compiler {
             Expr::Array(a) => a.iter().any(|(x, _)| Self::scan_free_expr(bound, x)),
             Expr::Object(o) => o.iter().any(|ent| match ent {
                 ObjEntry::Prop(_, v) | ObjEntry::Spread(v) => Self::scan_free_expr(bound, v),
+                ObjEntry::Computed(k, v) => {
+                    Self::scan_free_expr(bound, k) || Self::scan_free_expr(bound, v)
+                }
             }),
             Expr::Template(_, es) => es.iter().any(|x| Self::scan_free_expr(bound, x)),
-            Expr::Call(a, args) | Expr::CallMethod(a, _, args) | Expr::New(a, args) => {
+            Expr::Call(a, args)
+            | Expr::CallMethod(a, _, args)
+            | Expr::OptCall(a, args)
+            | Expr::New(a, args) => {
                 Self::scan_free_expr(bound, a)
                     || args.iter().any(|(x, _)| Self::scan_free_expr(bound, x))
+            }
+            Expr::OptMember(a, _) => Self::scan_free_expr(bound, a),
+            Expr::OptIndex(a, b) | Expr::DeleteProp(a, b) => {
+                Self::scan_free_expr(bound, a) || Self::scan_free_expr(bound, b)
             }
             Expr::SuperCall(args) | Expr::SuperMethod(_, args) => {
                 args.iter().any(|(x, _)| Self::scan_free_expr(bound, x))
@@ -2526,33 +2844,96 @@ impl Compiler {
                 }
                 self.ops.push(Op::Ret);
             }
-            Stmt::TryCatch(try_b, err_name, catch_b) => {
+            Stmt::DoWhile(body, cond) => {
+                let start_pc = self.ops.len();
+                self.loop_stack.push((Vec::new(), start_pc));
+                self.compile_stmt(body, is_fn)?;
+                self.compile_expr(cond)?;
+                self.ops.push(Op::JumpIfTrue(start_pc));
+                let exit_pc = self.ops.len();
+                let (breaks, _) = self.loop_stack.pop().unwrap();
+                for b in breaks {
+                    self.ops[b] = Op::Jump(exit_pc);
+                }
+            }
+            Stmt::Switch(disc, cases) => {
+                self.compile_expr(disc)?;
+                let disc_name = format!("__sw_{}", self.ops.len());
+                self.bind_var(&disc_name, is_fn);
+                self.loop_stack.push((Vec::new(), 0));
+                let mut case_jumps = Vec::with_capacity(cases.len());
+                let mut default_idx = None;
+                for (i, (test, _)) in cases.iter().enumerate() {
+                    if let Some(te) = test {
+                        self.compile_expr(&Expr::Ident(disc_name.clone()))?;
+                        self.compile_expr(te)?;
+                        self.ops.push(Op::StrictEq);
+                        let j = self.ops.len();
+                        self.ops.push(Op::JumpIfTrue(0));
+                        case_jumps.push((i, j));
+                    } else {
+                        default_idx = Some(i);
+                    }
+                }
+                let j_def = self.ops.len();
+                self.ops.push(Op::Jump(0));
+                let mut body_pcs = vec![0usize; cases.len()];
+                for (i, (_, stmts)) in cases.iter().enumerate() {
+                    body_pcs[i] = self.ops.len();
+                    for s in stmts {
+                        self.compile_stmt(s, is_fn)?;
+                    }
+                }
+                let exit_pc = self.ops.len();
+                for (ci, jpc) in case_jumps {
+                    self.ops[jpc] = Op::JumpIfTrue(body_pcs[ci]);
+                }
+                self.ops[j_def] = Op::Jump(default_idx.map_or(exit_pc, |di| body_pcs[di]));
+                let (breaks, _) = self.loop_stack.pop().unwrap();
+                for b in breaks {
+                    self.ops[b] = Op::Jump(exit_pc);
+                }
+            }
+            Stmt::TryCatch(try_b, catch_opt, finally_opt) => {
                 let push_idx = self.ops.len();
                 self.ops.push(Op::TryPush(0));
                 for s in try_b {
                     self.compile_stmt(s, is_fn)?;
                 }
                 self.ops.push(Op::TryPop);
-                let j_end = self.ops.len();
+                let j_after_try = self.ops.len();
                 self.ops.push(Op::Jump(0));
                 let catch_pc = self.ops.len();
                 self.ops[push_idx] = Op::TryPush(catch_pc);
-                if is_fn {
-                    if let Some(slot) = self.alloc_local(err_name) {
-                        self.ops.push(Op::StoreLocal(slot));
-                    } else {
-                        let ni = self.add_name(err_name);
-                        self.ops.push(Op::DeclVar(ni));
+                if let Some((err_name, catch_b)) = catch_opt {
+                    self.bind_var(err_name, is_fn);
+                    for s in catch_b {
+                        self.compile_stmt(s, is_fn)?;
+                    }
+                    let normal_pc = self.ops.len();
+                    self.ops[j_after_try] = Op::Jump(normal_pc);
+                    if let Some(fb) = finally_opt {
+                        for s in fb {
+                            self.compile_stmt(s, is_fn)?;
+                        }
+                    }
+                } else if let Some(fb) = finally_opt {
+                    let err_tmp = format!("__fin_err_{}", self.ops.len());
+                    self.bind_var(&err_tmp, is_fn);
+                    for s in fb {
+                        self.compile_stmt(s, is_fn)?;
+                    }
+                    self.compile_expr(&Expr::Ident(err_tmp))?;
+                    self.ops.push(Op::Throw);
+                    let normal_pc = self.ops.len();
+                    self.ops[j_after_try] = Op::Jump(normal_pc);
+                    for s in fb {
+                        self.compile_stmt(s, is_fn)?;
                     }
                 } else {
-                    let ni = self.add_name(err_name);
-                    self.ops.push(Op::DeclVar(ni));
+                    let normal_pc = self.ops.len();
+                    self.ops[j_after_try] = Op::Jump(normal_pc);
                 }
-                for s in catch_b {
-                    self.compile_stmt(s, is_fn)?;
-                }
-                let end_pc = self.ops.len();
-                self.ops[j_end] = Op::Jump(end_pc);
             }
             Stmt::Throw(e) => {
                 self.compile_expr(e)?;
@@ -2661,7 +3042,26 @@ impl Compiler {
                     UnaryOp::Neg => self.ops.push(Op::Neg),
                     UnaryOp::Not => self.ops.push(Op::Not),
                     UnaryOp::Typeof => self.ops.push(Op::Typeof),
+                    UnaryOp::BitNot => self.ops.push(Op::BitNot),
+                    UnaryOp::Void => {
+                        self.ops.push(Op::Pop);
+                        let u = self.add_const(JsVal::Undefined);
+                        self.ops.push(Op::LoadConst(u));
+                    }
                 }
+            }
+            Expr::Binary(BinOp::Nullish, l, r) => {
+                self.compile_expr(l)?;
+                self.ops.push(Op::Dup);
+                let nc = self.add_const(JsVal::Null);
+                self.ops.push(Op::LoadConst(nc));
+                self.ops.push(Op::Eq);
+                let jf = self.ops.len();
+                self.ops.push(Op::JumpIfFalse(0));
+                self.ops.push(Op::Pop);
+                self.compile_expr(r)?;
+                let end = self.ops.len();
+                self.ops[jf] = Op::JumpIfFalse(end);
             }
             Expr::Binary(BinOp::And, l, r) => {
                 self.compile_expr(l)?;
@@ -2716,13 +3116,21 @@ impl Compiler {
                 }
             }
             Expr::Object(entries) => {
-                if entries.iter().any(|e| matches!(e, ObjEntry::Spread(_))) {
+                if entries
+                    .iter()
+                    .any(|e| matches!(e, ObjEntry::Spread(_) | ObjEntry::Computed(_, _)))
+                {
                     self.ops.push(Op::NewObj(0));
                     for ent in entries {
                         match ent {
                             ObjEntry::Prop(k, v) => {
                                 let kc = self.add_const(JsVal::Str(k.clone()));
                                 self.ops.push(Op::LoadConst(kc));
+                                self.compile_expr(v)?;
+                                self.ops.push(Op::ObjSet);
+                            }
+                            ObjEntry::Computed(k, v) => {
+                                self.compile_expr(k)?;
                                 self.compile_expr(v)?;
                                 self.ops.push(Op::ObjSet);
                             }
@@ -2768,6 +3176,79 @@ impl Compiler {
                 self.compile_expr(obj)?;
                 self.compile_expr(idx)?;
                 self.ops.push(Op::GetProp);
+            }
+            Expr::OptMember(obj, prop) => {
+                self.compile_expr(obj)?;
+                self.ops.push(Op::Dup);
+                let nc = self.add_const(JsVal::Null);
+                self.ops.push(Op::LoadConst(nc));
+                self.ops.push(Op::Eq);
+                let jt = self.ops.len();
+                self.ops.push(Op::JumpIfTrue(0));
+                let kc = self.add_const(JsVal::Str(prop.clone()));
+                self.ops.push(Op::LoadConst(kc));
+                self.ops.push(Op::GetProp);
+                let jend = self.ops.len();
+                self.ops.push(Op::Jump(0));
+                let null_pc = self.ops.len();
+                self.ops[jt] = Op::JumpIfTrue(null_pc);
+                self.ops.push(Op::Pop);
+                let uc = self.add_const(JsVal::Undefined);
+                self.ops.push(Op::LoadConst(uc));
+                let end_pc = self.ops.len();
+                self.ops[jend] = Op::Jump(end_pc);
+            }
+            Expr::OptIndex(obj, idx) => {
+                self.compile_expr(obj)?;
+                self.ops.push(Op::Dup);
+                let nc = self.add_const(JsVal::Null);
+                self.ops.push(Op::LoadConst(nc));
+                self.ops.push(Op::Eq);
+                let jt = self.ops.len();
+                self.ops.push(Op::JumpIfTrue(0));
+                self.compile_expr(idx)?;
+                self.ops.push(Op::GetProp);
+                let jend = self.ops.len();
+                self.ops.push(Op::Jump(0));
+                let null_pc = self.ops.len();
+                self.ops[jt] = Op::JumpIfTrue(null_pc);
+                self.ops.push(Op::Pop);
+                let uc = self.add_const(JsVal::Undefined);
+                self.ops.push(Op::LoadConst(uc));
+                let end_pc = self.ops.len();
+                self.ops[jend] = Op::Jump(end_pc);
+            }
+            Expr::OptCall(callee, args) => {
+                self.compile_expr(callee)?;
+                self.ops.push(Op::Dup);
+                let nc = self.add_const(JsVal::Null);
+                self.ops.push(Op::LoadConst(nc));
+                self.ops.push(Op::Eq);
+                let jt = self.ops.len();
+                self.ops.push(Op::JumpIfTrue(0));
+                if args.iter().any(|(_, sp)| *sp) {
+                    self.compile_args_arr(args)?;
+                    self.ops.push(Op::CallArr);
+                } else {
+                    for (a, _) in args {
+                        self.compile_expr(a)?;
+                    }
+                    self.ops.push(Op::Call(args.len()));
+                }
+                let jend = self.ops.len();
+                self.ops.push(Op::Jump(0));
+                let null_pc = self.ops.len();
+                self.ops[jt] = Op::JumpIfTrue(null_pc);
+                self.ops.push(Op::Pop);
+                let uc = self.add_const(JsVal::Undefined);
+                self.ops.push(Op::LoadConst(uc));
+                let end_pc = self.ops.len();
+                self.ops[jend] = Op::Jump(end_pc);
+            }
+            Expr::DeleteProp(obj, key) => {
+                self.compile_expr(obj)?;
+                self.compile_expr(key)?;
+                self.ops.push(Op::DeleteProp);
             }
             Expr::SetMember(obj, prop, val) => {
                 self.compile_expr(obj)?;
@@ -3003,10 +3484,19 @@ impl Compiler {
             BinOp::Mul => self.ops.push(Op::Mul),
             BinOp::Div => self.ops.push(Op::Div),
             BinOp::Mod => self.ops.push(Op::Mod),
+            BinOp::Pow => self.ops.push(Op::Pow),
+            BinOp::Shl => self.ops.push(Op::Shl),
+            BinOp::Shr => self.ops.push(Op::Shr),
+            BinOp::UShr => self.ops.push(Op::UShr),
+            BinOp::BitAnd => self.ops.push(Op::BitAnd),
+            BinOp::BitOr => self.ops.push(Op::BitOr),
+            BinOp::BitXor => self.ops.push(Op::BitXor),
             BinOp::Lt => self.ops.push(Op::Lt),
             BinOp::Le => self.ops.push(Op::Le),
             BinOp::Gt => self.ops.push(Op::Gt),
             BinOp::Ge => self.ops.push(Op::Ge),
+            BinOp::In => self.ops.push(Op::In),
+            BinOp::Instanceof => self.ops.push(Op::Instanceof),
             BinOp::Eq => self.ops.push(Op::Eq),
             BinOp::Ne => {
                 self.ops.push(Op::Eq);
@@ -3017,7 +3507,7 @@ impl Compiler {
                 self.ops.push(Op::StrictEq);
                 self.ops.push(Op::Not);
             }
-            BinOp::And | BinOp::Or => {}
+            BinOp::And | BinOp::Or | BinOp::Nullish => {}
         }
     }
 }
@@ -3038,6 +3528,9 @@ pub struct AeroJsVm {
     pub current_exports: BTreeMap<String, JsVal>,
     pub gc: gc::GcHeap,
     pub dom: gc::AeroDomHost,
+    pub timers: Vec<web_bridge::TimerEntry>,
+    pub now_ms: u64,
+    next_timer_id: u64,
     class_stack: Vec<Rc<JsClass>>,
     next_sym_id: u64,
     max_steps: usize,
@@ -3062,6 +3555,9 @@ impl AeroJsVm {
             current_exports: BTreeMap::new(),
             gc: gc::GcHeap::new(),
             dom: gc::AeroDomHost::default(),
+            timers: Vec::new(),
+            now_ms: 0,
+            next_timer_id: 1,
             class_stack: Vec::new(),
             next_sym_id: 1,
             max_steps: 2_000_000,
@@ -3090,6 +3586,12 @@ impl AeroJsVm {
     pub fn alloc_symbol_id(&mut self) -> u64 {
         let id = self.next_sym_id;
         self.next_sym_id += 1;
+        id
+    }
+
+    pub fn alloc_timer_id(&mut self) -> u64 {
+        let id = self.next_timer_id;
+        self.next_timer_id += 1;
         id
     }
 
@@ -3317,6 +3819,7 @@ impl AeroJsVm {
             );
         }
         builtins::install_es2022_builtins(self);
+        web_bridge::install_web_bridge(self);
     }
 
     pub fn eval_val(&mut self, code: &str) -> Result<JsVal, String> {
@@ -3691,6 +4194,109 @@ impl AeroJsVm {
                     let b = stack.pop().unwrap_or(JsVal::Undefined);
                     let a = stack.pop().unwrap_or(JsVal::Undefined);
                     stack.push(JsVal::Bool(a.strict_eq(&b)));
+                }
+                Op::BitNot => {
+                    let v = stack.pop().unwrap_or(JsVal::Undefined);
+                    stack.push(JsVal::Num(!(v.to_num() as i32) as f64));
+                }
+                Op::Pow => {
+                    let b = stack.pop().unwrap_or(JsVal::Undefined).to_num();
+                    let a = stack.pop().unwrap_or(JsVal::Undefined).to_num();
+                    #[cfg(feature = "std")]
+                    let res = a.powf(b);
+                    #[cfg(not(feature = "std"))]
+                    let res = {
+                        let mut acc = 1.0f64;
+                        let exp = b as i32;
+                        for _ in 0..exp.abs() {
+                            acc *= a;
+                        }
+                        if exp < 0 {
+                            1.0 / acc
+                        } else {
+                            acc
+                        }
+                    };
+                    stack.push(JsVal::Num(res));
+                }
+                Op::Shl => {
+                    let b = stack.pop().unwrap_or(JsVal::Undefined).to_num() as i32;
+                    let a = stack.pop().unwrap_or(JsVal::Undefined).to_num() as i32;
+                    stack.push(JsVal::Num(a.wrapping_shl((b & 0x1f) as u32) as f64));
+                }
+                Op::Shr => {
+                    let b = stack.pop().unwrap_or(JsVal::Undefined).to_num() as i32;
+                    let a = stack.pop().unwrap_or(JsVal::Undefined).to_num() as i32;
+                    stack.push(JsVal::Num(a.wrapping_shr((b & 0x1f) as u32) as f64));
+                }
+                Op::UShr => {
+                    let b = stack.pop().unwrap_or(JsVal::Undefined).to_num() as i32;
+                    let a = stack.pop().unwrap_or(JsVal::Undefined).to_num() as i32 as u32;
+                    stack.push(JsVal::Num(a.wrapping_shr((b & 0x1f) as u32) as f64));
+                }
+                Op::BitAnd => {
+                    let b = stack.pop().unwrap_or(JsVal::Undefined).to_num() as i32;
+                    let a = stack.pop().unwrap_or(JsVal::Undefined).to_num() as i32;
+                    stack.push(JsVal::Num((a & b) as f64));
+                }
+                Op::BitOr => {
+                    let b = stack.pop().unwrap_or(JsVal::Undefined).to_num() as i32;
+                    let a = stack.pop().unwrap_or(JsVal::Undefined).to_num() as i32;
+                    stack.push(JsVal::Num((a | b) as f64));
+                }
+                Op::BitXor => {
+                    let b = stack.pop().unwrap_or(JsVal::Undefined).to_num() as i32;
+                    let a = stack.pop().unwrap_or(JsVal::Undefined).to_num() as i32;
+                    stack.push(JsVal::Num((a ^ b) as f64));
+                }
+                Op::In => {
+                    let obj = stack.pop().unwrap_or(JsVal::Undefined);
+                    let key = stack.pop().unwrap_or(JsVal::Undefined).to_prop_key();
+                    let has = match obj {
+                        JsVal::Obj(m) => m.borrow().contains_key(&key),
+                        JsVal::Arr(a) => key.parse::<usize>().is_ok_and(|i| i < a.borrow().len()),
+                        _ => false,
+                    };
+                    stack.push(JsVal::Bool(has));
+                }
+                Op::Instanceof => {
+                    let rhs = stack.pop().unwrap_or(JsVal::Undefined);
+                    let lhs = stack.pop().unwrap_or(JsVal::Undefined);
+                    let is_inst = match (&lhs, &rhs) {
+                        (JsVal::Obj(m), JsVal::Class(target_cls)) => {
+                            if let Some(JsVal::Class(mut cur)) = m.borrow().get("__class").cloned()
+                            {
+                                let mut matched =
+                                    Rc::ptr_eq(&cur, target_cls) || cur.name == target_cls.name;
+                                while !matched {
+                                    if let Some(ref p) = cur.parent {
+                                        matched =
+                                            Rc::ptr_eq(p, target_cls) || p.name == target_cls.name;
+                                        cur = p.clone();
+                                    } else {
+                                        break;
+                                    }
+                                }
+                                matched
+                            } else {
+                                false
+                            }
+                        }
+                        _ => false,
+                    };
+                    stack.push(JsVal::Bool(is_inst));
+                }
+                Op::DeleteProp => {
+                    let key = stack.pop().unwrap_or(JsVal::Undefined).to_prop_key();
+                    let obj = stack.pop().unwrap_or(JsVal::Undefined);
+                    let ok = match obj {
+                        JsVal::Obj(m) => {
+                            m.borrow_mut().remove(&key);
+                            true
+                        }
+                        _ => true,
+                    };
+                    stack.push(JsVal::Bool(ok));
                 }
                 Op::Eq => {
                     let b = stack.pop().unwrap_or(JsVal::Undefined);
@@ -4378,6 +4984,60 @@ impl AeroJsVm {
                     }
                     Ok(acc)
                 }
+                "slice" => {
+                    let a = arr.borrow();
+                    let len = a.len() as isize;
+                    let mut start = args.first().map_or(0, |v| v.to_num() as isize);
+                    let mut end = args.get(1).map_or(len, |v| v.to_num() as isize);
+                    if start < 0 {
+                        start = (len + start).max(0);
+                    }
+                    if end < 0 {
+                        end = (len + end).max(0);
+                    }
+                    let s = (start.min(len) as usize).min(a.len());
+                    let e = (end.min(len) as usize).min(a.len());
+                    let sub = if s < e { a[s..e].to_vec() } else { Vec::new() };
+                    Ok(JsVal::Arr(Rc::new(RefCell::new(sub))))
+                }
+                "indexOf" => {
+                    let needle = args.first().cloned().unwrap_or(JsVal::Undefined);
+                    let idx = arr
+                        .borrow()
+                        .iter()
+                        .position(|x| x.strict_eq(&needle))
+                        .map_or(-1.0, |i| i as f64);
+                    Ok(JsVal::Num(idx))
+                }
+                "find" => {
+                    let cb = args.first().cloned().unwrap_or(JsVal::Undefined);
+                    let items = arr.borrow().clone();
+                    for (idx, it) in items.into_iter().enumerate() {
+                        let r = self.call_val(
+                            cb.clone(),
+                            &JsVal::Undefined,
+                            &[it.clone(), JsVal::Num(idx as f64)],
+                            depth,
+                        )?;
+                        if r.to_bool() {
+                            return Ok(it);
+                        }
+                    }
+                    Ok(JsVal::Undefined)
+                }
+                "forEach" => {
+                    let cb = args.first().cloned().unwrap_or(JsVal::Undefined);
+                    let items = arr.borrow().clone();
+                    for (idx, it) in items.into_iter().enumerate() {
+                        self.call_val(
+                            cb.clone(),
+                            &JsVal::Undefined,
+                            &[it, JsVal::Num(idx as f64)],
+                            depth,
+                        )?;
+                    }
+                    Ok(JsVal::Undefined)
+                }
                 _ => Err(format!("TypeError: Array.{} is not a function", method)),
             },
             JsVal::Str(s) => match method {
@@ -4424,6 +5084,19 @@ impl AeroJsVm {
                         String::new()
                     };
                     Ok(JsVal::Str(sub))
+                }
+                "indexOf" => {
+                    let sub = args.first().map_or_else(String::new, JsVal::to_js_string);
+                    let idx = s.find(&sub).map_or(-1.0, |b| s[..b].chars().count() as f64);
+                    Ok(JsVal::Num(idx))
+                }
+                "charAt" => {
+                    let idx = args.first().map_or(0.0, JsVal::to_num) as usize;
+                    let ch = s
+                        .chars()
+                        .nth(idx)
+                        .map_or_else(String::new, |c| c.to_string());
+                    Ok(JsVal::Str(ch))
                 }
                 _ => Err(format!("TypeError: String.{} is not a function", method)),
             },
@@ -4491,8 +5164,8 @@ impl JsEngineBackend for AeroJsVm {
         self.eval_val(code).map(|v| v.to_js_string())
     }
 
-    fn tick(&mut self, _delta_ms: u64) {
-        self.drain_microtasks();
+    fn tick(&mut self, delta_ms: u64) {
+        web_bridge::tick_timers(self, delta_ms);
     }
 
     fn dispatch_dom_event(&mut self, element_id: &str, event_type: &str) -> bool {
@@ -4831,6 +5504,62 @@ mod tests {
             vm.eval_script("clicked + ':' + document.getElementById('go-btn').lastType")
                 .unwrap(),
             "1:click"
+        );
+    }
+
+    #[test]
+    fn test_aero_vm_es2024_syntax_and_web_bridge() {
+        let mut vm = AeroJsVm::new();
+
+        // switch/case, do..while, try..finally, multi-decl, optional chaining, ??, bitwise, **, in, instanceof, delete
+        let syn = vm
+            .eval_script(
+                r#"
+                let a = 1, b = 2, fin = 0;
+                do { a += 1; } while (a < 3);
+                let sw = "";
+                switch (b) {
+                    case 1: sw = "one"; break;
+                    case 2: sw = "two"; break;
+                    default: sw = "other";
+                }
+                try { fin = 10; } finally { fin += 5; }
+                let obj = { nested: { v: 7 }, rm: 99 };
+                delete obj.rm;
+                let k = "dyn";
+                let dynObj = { [k]: 42 };
+                dynObj.dyn += 8;
+                class Base {}
+                class Sub extends Base {}
+                let sub = new Sub();
+                let opt = obj?.missing?.x ?? "fallback";
+                let bits = (1 << 4) | (3 & 1) ^ 2;
+                let powv = 2 ** 5;
+                `${a}:${sw}:${fin}:${"rm" in obj}:${dynObj.dyn}:${sub instanceof Base}:${opt}:${bits}:${powv}`
+                "#,
+            )
+            .unwrap();
+        assert_eq!(syn, "3:two:15:false:50:true:fallback:19:32");
+
+        // Web bridge: URL, localStorage, Object.assign/entries, Array.isArray/from/slice/find, setTimeout/tick, performance.now
+        let web = vm
+            .eval_script(
+                r#"
+                let u = new URL("https://example.com/a/b?x=1#top");
+                localStorage.setItem("tok", "abc");
+                let merged = Object.assign({ a: 1 }, { b: 2 });
+                let arr = Array.from("xyz");
+                let fired = 0;
+                setTimeout(() => { fired = 99; }, 50);
+                `${u.host}:${u.pathname}:${localStorage.getItem("tok")}:${merged.b}:${Array.isArray(arr)}:${arr.slice(1).join("")}:${fired}`
+                "#,
+            )
+            .unwrap();
+        assert_eq!(web, "example.com:/a/b:abc:2:true:yz:0");
+        vm.tick(60);
+        assert_eq!(
+            vm.eval_script("fired + ':' + performance.now()").unwrap(),
+            "99:60"
         );
     }
 }
