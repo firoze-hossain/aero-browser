@@ -27,6 +27,7 @@ struct TryHandler {
 
 struct CallFrame {
     closure: GcPtr<Closure>,
+    callee_obj: Option<GcPtr<JsObject>>,
     code: GcPtr<CodeBlock>,
     pc: usize,
     base: usize,
@@ -34,7 +35,8 @@ struct CallFrame {
     is_ctor: bool,
     ctor_obj: Option<GcPtr<JsObject>>,
     try_stack: Vec<TryHandler>,
-    args: Vec<Value>,
+    argc: u16,
+    saved_args: Option<Vec<Value>>,
 }
 
 pub struct Vm {
@@ -47,6 +49,7 @@ pub struct Vm {
     open_upvalues: Vec<GcPtr<Upvalue>>,
     steps: u64,
     yielded: Option<(Value, u16)>,
+    pub last_source: Option<String>,
 }
 
 impl Vm {
@@ -63,6 +66,7 @@ impl Vm {
             open_upvalues: Vec::new(),
             steps: 0,
             yielded: None,
+            last_source: None,
         }
     }
 
@@ -117,6 +121,28 @@ impl Vm {
                 self.call_value(target, this_arg, args)
             }
             _ => Err(self.make_type_error("value is not a function")),
+        }
+    }
+
+    pub fn construct_value(&mut self, ctor: Value, args: &[Value]) -> Result<Value, Value> {
+        let Some(obj) = ctor.as_object() else {
+            return Err(self.make_type_error("value is not a constructor"));
+        };
+        match obj.kind {
+            ObjectKind::Function(cl) => {
+                let proto_atom = self.realm.atoms.intern("prototype");
+                let proto_val = self.realm.get_prop_on(obj, proto_atom).unwrap_or(Value::UNDEFINED);
+                self.call_closure(cl, proto_val, args, true)
+            }
+            ObjectKind::Native(id) => {
+                let new_obj = self.heap.alloc(
+                    GcKind::Object,
+                    JsObject::new(self.realm.shapes.root(), Some(self.realm.object_proto), ObjectKind::Ordinary),
+                );
+                let v = self.call_native(id, new_obj.as_value(), args)?;
+                Ok(if v.is_object() { v } else { new_obj.as_value() })
+            }
+            _ => Err(self.make_type_error("value is not a constructor")),
         }
     }
 
@@ -203,7 +229,7 @@ impl Vm {
             return Ok(gen_obj.as_value());
         }
         let entry_depth = self.frames.len();
-        self.push_frame(closure, this_arg, args, 0, is_ctor)?;
+        self.push_frame(closure, None, this_arg, args, 0, is_ctor)?;
         let res = self.run_until_depth(entry_depth);
         if is_async && !is_ctor {
             let (pid, p_val) = self.create_promise();
@@ -219,6 +245,7 @@ impl Vm {
     fn push_frame(
         &mut self,
         closure: GcPtr<Closure>,
+        callee_obj: Option<GcPtr<JsObject>>,
         this_arg: Value,
         args: &[Value],
         ret_dst: u16,
@@ -261,6 +288,7 @@ impl Vm {
 
         self.frames.push(CallFrame {
             closure,
+            callee_obj,
             code,
             pc: 0,
             base,
@@ -268,7 +296,68 @@ impl Vm {
             is_ctor,
             ctor_obj,
             try_stack: Vec::new(),
-            args: args.to_vec(),
+            argc: args.len() as u16,
+            saved_args: Some(args.to_vec()),
+        });
+        Ok(())
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn push_frame_from_regs(
+        &mut self,
+        closure: GcPtr<Closure>,
+        callee_obj: Option<GcPtr<JsObject>>,
+        this_arg: Value,
+        src_start: usize,
+        argc: usize,
+        ret_dst: u16,
+        is_ctor: bool,
+    ) -> Result<(), Value> {
+        if self.frames.len() >= self.limits.max_frames {
+            return Err(self.make_range_error("Maximum call stack size exceeded"));
+        }
+        let code = closure.code;
+        let base = self.regs.len();
+        let needed = (code.max_regs as usize).max(argc + 2);
+        if base + needed > self.limits.max_regs {
+            return Err(self.make_range_error("Maximum register stack size exceeded"));
+        }
+        self.regs.resize(base + needed, Value::UNDEFINED);
+
+        let mut actual_this = this_arg;
+        let mut ctor_obj = None;
+        if is_ctor {
+            let proto = this_arg.as_object().or(Some(self.realm.object_proto));
+            let new_obj = self.heap.alloc(
+                GcKind::Object,
+                JsObject::new(
+                    self.realm.shapes.root(),
+                    proto,
+                    ObjectKind::Ordinary,
+                ),
+            );
+            actual_this = new_obj.as_value();
+            ctor_obj = Some(new_obj);
+        }
+
+        self.regs[base] = actual_this;
+        let copy_n = argc.min(needed.saturating_sub(1));
+        if copy_n > 0 {
+            self.regs.copy_within(src_start..src_start + copy_n, base + 1);
+        }
+
+        self.frames.push(CallFrame {
+            closure,
+            callee_obj,
+            code,
+            pc: 0,
+            base,
+            ret_dst,
+            is_ctor,
+            ctor_obj,
+            try_stack: Vec::new(),
+            argc: argc as u16,
+            saved_args: None,
         });
         Ok(())
     }
@@ -325,8 +414,31 @@ impl Vm {
                     self.regs[base + dst as usize] = self.regs[base + src as usize];
                     Ok(())
                 }
-                Op::GetGlobal { dst, name, .. } => {
-                    let Some(val) = self.realm.get_prop_on(self.realm.global, name) else {
+                Op::GetGlobal { dst, name, ic } => {
+                    let ic_idx = ic as usize;
+                    let mut code_mut = code;
+                    let g = self.realm.global;
+                    if ic_idx < code_mut.feedback.len()
+                        && let FeedbackSlot::Monomorphic { shape, slot } = code_mut.feedback[ic_idx]
+                        && g.shape == shape
+                    {
+                        let val = g.slots.get(slot as usize).copied().unwrap_or(Value::UNDEFINED);
+                        if !val.is_tdz() {
+                            self.regs[base + dst as usize] = val;
+                            continue;
+                        }
+                    }
+                    let val = if let Some((slot, _)) = self.realm.shapes.lookup(g.shape, name) {
+                        if ic_idx < code_mut.feedback.len() {
+                            code_mut.feedback[ic_idx] = FeedbackSlot::Monomorphic {
+                                shape: g.shape,
+                                slot,
+                            };
+                        }
+                        g.slots.get(slot as usize).copied().unwrap_or(Value::UNDEFINED)
+                    } else if let Some(v) = self.realm.get_prop_on(g, name) {
+                        v
+                    } else {
                         let n = self.realm.atoms.get(name).to_string();
                         self.regs[base + dst as usize] = Value::UNDEFINED;
                         let err = self.make_reference_error(&format!("{n} is not defined"));
@@ -800,14 +912,75 @@ impl Vm {
                                 continue;
                             }
                         }
-                        if let Some((slot, attrs)) = self.realm.shapes.lookup(o.shape, name) {
+                        if let Some((_, attrs)) = self.realm.shapes.lookup(o.shape, name) {
                             if attrs.contains(PropAttrs::CONFIGURABLE) {
-                                o.slots[slot as usize] = Value::UNDEFINED;
+                                if let Some((new_shape, slot)) = self.realm.shapes.remove_prop(o.shape, name) {
+                                    o.shape = new_shape;
+                                    if slot < o.slots.len() {
+                                        o.slots.remove(slot);
+                                    }
+                                }
+                                o.accessors.remove(&name);
+                                self.regs[base + dst as usize] = Value::TRUE;
+                            } else {
+                                self.regs[base + dst as usize] = Value::FALSE;
+                            }
+                        } else if o.accessors.contains_key(&name) {
+                            o.accessors.remove(&name);
+                            self.regs[base + dst as usize] = Value::TRUE;
+                        } else {
+                            self.regs[base + dst as usize] = Value::TRUE;
+                        }
+                    } else {
+                        self.regs[base + dst as usize] = Value::TRUE;
+                    }
+                    Ok(())
+                }
+                Op::DeleteByVal { dst, obj, key } => {
+                    let recv = self.regs[base + obj as usize];
+                    let kv = self.regs[base + key as usize];
+                    if let Some(mut o) = recv.as_object() {
+                        if let ObjectKind::Proxy { target, handler } = o.kind {
+                            let del_atom = self.realm.atoms.intern("deleteProperty");
+                            if let Some(h_obj) = handler.as_object()
+                                && let Some(trap) = self.realm.get_prop_on(h_obj, del_atom)
+                                && !trap.is_nullish()
+                            {
+                                let res = self.call_value(trap, handler, &[target, kv])?;
+                                self.regs[base + dst as usize] = Value::from_bool(res.to_boolean());
+                                continue;
+                            }
+                        }
+                        if let Some(sid) = kv.as_symbol() {
+                            o.symbol_props.remove(&sid);
+                            self.regs[base + dst as usize] = Value::TRUE;
+                            continue;
+                        }
+                        let ks = self.format_value(kv);
+                        if matches!(o.kind, ObjectKind::Array)
+                            && let Ok(idx) = ks.parse::<usize>()
+                            && idx < o.elements.len()
+                        {
+                            o.elements[idx] = Value::UNDEFINED;
+                            self.regs[base + dst as usize] = Value::TRUE;
+                            continue;
+                        }
+                        let name = self.realm.atoms.intern(&ks);
+                        if let Some((_, attrs)) = self.realm.shapes.lookup(o.shape, name) {
+                            if attrs.contains(PropAttrs::CONFIGURABLE) {
+                                if let Some((new_shape, slot)) = self.realm.shapes.remove_prop(o.shape, name) {
+                                    o.shape = new_shape;
+                                    if slot < o.slots.len() {
+                                        o.slots.remove(slot);
+                                    }
+                                }
+                                o.accessors.remove(&name);
                                 self.regs[base + dst as usize] = Value::TRUE;
                             } else {
                                 self.regs[base + dst as usize] = Value::FALSE;
                             }
                         } else {
+                            o.accessors.remove(&name);
                             self.regs[base + dst as usize] = Value::TRUE;
                         }
                     } else {
@@ -830,7 +1003,8 @@ impl Vm {
                             upvalues: tmpl.upvalues.clone(),
                             nested_fns: tmpl.nested_fns.clone(),
                             feedback: vec![FeedbackSlot::Uninitialized; tmpl.ic_count as usize],
-                            line_table: Vec::new(),
+                            line_table: tmpl.line_table.clone(),
+                            col_table: tmpl.col_table.clone(),
                             hot_count: 0,
                             jit_code: None,
                         },
@@ -879,15 +1053,14 @@ impl Vm {
                 } => {
                     let callee_val = self.regs[base + callee as usize];
                     let this_val = self.regs[base + this_reg as usize];
-                    let args: Vec<Value> = (0..argc as usize)
-                        .map(|i| self.regs[base + arg_start as usize + i])
-                        .collect();
+                    let src_start = base + arg_start as usize;
+                    let argc_usize = argc as usize;
                     match callee_val.as_object() {
                         Some(obj) => match obj.kind {
                             ObjectKind::Function(cl) if !cl.code.is_async && !cl.code.is_generator => {
                                 let mut cl_code = cl.code;
-                                if args.len() == 1
-                                    && let Some(arg0) = args[0].as_i32()
+                                if argc_usize == 1
+                                    && let Some(arg0) = self.regs[src_start].as_i32()
                                 {
                                     if let Some(jit) = cl_code.jit_code {
                                         match crate::jit::invoke_jit_i32(jit, arg0) {
@@ -921,33 +1094,50 @@ impl Vm {
                                         }
                                     }
                                 }
-                                self.push_frame(cl, this_val, &args, dst, false)
+                                self.push_frame_from_regs(cl, Some(obj), this_val, src_start, argc_usize, dst, false)
                             }
-                            ObjectKind::Function(cl) => match self.call_closure(cl, this_val, &args, false) {
-                                Ok(v) => {
-                                    self.regs[base + dst as usize] = v;
-                                    Ok(())
+                            ObjectKind::Function(cl) => {
+                                let args: Vec<Value> = (0..argc_usize).map(|i| self.regs[src_start + i]).collect();
+                                match self.call_closure(cl, this_val, &args, false) {
+                                    Ok(v) => {
+                                        self.regs[base + dst as usize] = v;
+                                        Ok(())
+                                    }
+                                    Err(e) => Err(e),
                                 }
-                                Err(e) => Err(e),
-                            },
-                            ObjectKind::Native(id) => match self.call_native(id, this_val, &args) {
-                                Ok(v) => {
-                                    self.regs[base + dst as usize] = v;
-                                    Ok(())
+                            }
+                            ObjectKind::Native(id) => {
+                                let mut stack_buf = [Value::UNDEFINED; 8];
+                                let res = if argc_usize <= 8 {
+                                    stack_buf[..argc_usize].copy_from_slice(&self.regs[src_start..src_start + argc_usize]);
+                                    self.call_native(id, this_val, &stack_buf[..argc_usize])
+                                } else {
+                                    let args: Vec<Value> = (0..argc_usize).map(|i| self.regs[src_start + i]).collect();
+                                    self.call_native(id, this_val, &args)
+                                };
+                                match res {
+                                    Ok(v) => {
+                                        self.regs[base + dst as usize] = v;
+                                        Ok(())
+                                    }
+                                    Err(e) => Err(e),
                                 }
-                                Err(e) => Err(e),
-                            },
+                            }
                             ObjectKind::BoundFunction {
                                 target,
                                 this_arg: bound_this,
-                            } => match self.call_value(target, bound_this, &args) {
-                                Ok(v) => {
-                                    self.regs[base + dst as usize] = v;
-                                    Ok(())
+                            } => {
+                                let args: Vec<Value> = (0..argc_usize).map(|i| self.regs[src_start + i]).collect();
+                                match self.call_value(target, bound_this, &args) {
+                                    Ok(v) => {
+                                        self.regs[base + dst as usize] = v;
+                                        Ok(())
+                                    }
+                                    Err(e) => Err(e),
                                 }
-                                Err(e) => Err(e),
-                            },
+                            }
                             ObjectKind::Proxy { .. } => {
+                                let args: Vec<Value> = (0..argc_usize).map(|i| self.regs[src_start + i]).collect();
                                 match self.call_value(callee_val, this_val, &args) {
                                     Ok(v) => {
                                         self.regs[base + dst as usize] = v;
@@ -979,7 +1169,7 @@ impl Vm {
                                     .realm
                                     .get_prop_on(obj, proto_atom)
                                     .unwrap_or(Value::UNDEFINED);
-                                self.push_frame(cl, proto_val, &args, dst, true)
+                                self.push_frame(cl, Some(obj), proto_val, &args, dst, true)
                             }
                             ObjectKind::Native(id) => {
                                 let new_obj = self.heap.alloc(
@@ -1183,7 +1373,14 @@ impl Vm {
                     Ok(())
                 }
                 Op::LoadArguments { dst } => {
-                    let args_vec = self.frames[frame_idx].args.clone();
+                    let args_vec = if let Some(ref sa) = self.frames[frame_idx].saved_args {
+                        sa.clone()
+                    } else {
+                        let ac = self.frames[frame_idx].argc as usize;
+                        let avail = self.regs.len().saturating_sub(base + 1);
+                        let n = ac.min(avail);
+                        self.regs[base + 1..base + 1 + n].to_vec()
+                    };
                     let mut obj = self.heap.alloc(
                         GcKind::Object,
                         JsObject::new(
@@ -1220,17 +1417,22 @@ impl Vm {
                     Ok(())
                 }
                 Op::LoadSelf { dst } => {
-                    let cl = self.frames[frame_idx].closure;
-                    let fn_obj = self.heap.alloc(
-                        GcKind::Object,
-                        JsObject::new(
-                            self.realm.shapes.root(),
-                            Some(self.realm.function_proto),
-                            ObjectKind::Function(cl),
-                        ),
-                    );
-                    self.regs[base + dst as usize] = fn_obj.as_value();
-                    Ok(())
+                    if let Some(callee_obj) = self.frames[frame_idx].callee_obj {
+                        self.regs[base + dst as usize] = callee_obj.as_value();
+                        Ok(())
+                    } else {
+                        let cl = self.frames[frame_idx].closure;
+                        let fn_obj = self.heap.alloc(
+                            GcKind::Object,
+                            JsObject::new(
+                                self.realm.shapes.root(),
+                                Some(self.realm.function_proto),
+                                ObjectKind::Function(cl),
+                            ),
+                        );
+                        self.regs[base + dst as usize] = fn_obj.as_value();
+                        Ok(())
+                    }
                 }
                 Op::TailCall {
                     callee,
@@ -1271,7 +1473,8 @@ impl Vm {
                         f.is_ctor = false;
                         f.ctor_obj = None;
                         f.try_stack.clear();
-                        f.args = args;
+                        f.argc = args.len() as u16;
+                        f.saved_args = Some(args);
                         continue;
                     }
                     match self.call_value(callee_val, this_val, &args) {
@@ -1476,11 +1679,21 @@ impl Vm {
         }
 
         let ic_idx = ic as usize;
-        if ic_idx < code.feedback.len()
-            && let FeedbackSlot::Monomorphic { shape, slot } = code.feedback[ic_idx]
-                && obj.shape == shape {
+        if ic_idx < code.feedback.len() {
+            match code.feedback[ic_idx] {
+                FeedbackSlot::Monomorphic { shape, slot } if obj.shape == shape => {
                     return Ok(obj.slots.get(slot as usize).copied().unwrap_or(Value::UNDEFINED));
                 }
+                FeedbackSlot::Polymorphic { entries, len } => {
+                    for &(shape, slot) in &entries[..len as usize] {
+                        if obj.shape == shape {
+                            return Ok(obj.slots.get(slot as usize).copied().unwrap_or(Value::UNDEFINED));
+                        }
+                    }
+                }
+                _ => {}
+            }
+        }
 
         // Slow path: lookup on own shape then prototype chain.
         if let Some((slot, _)) = self.realm.shapes.lookup(obj.shape, name) {
@@ -1492,13 +1705,50 @@ impl Vm {
                             slot,
                         };
                     }
-                    FeedbackSlot::Monomorphic { shape, .. } if shape != obj.shape => {
-                        code.feedback[ic_idx] = FeedbackSlot::Megamorphic;
+                    FeedbackSlot::Monomorphic { shape: s0, slot: sl0 } if s0 != obj.shape => {
+                        let mut entries = [(s0, sl0); 4];
+                        entries[1] = (obj.shape, slot);
+                        code.feedback[ic_idx] = FeedbackSlot::Polymorphic { entries, len: 2 };
+                    }
+                    FeedbackSlot::Polymorphic { mut entries, len } => {
+                        if !entries[..len as usize].iter().any(|&(s, _)| s == obj.shape) {
+                            if (len as usize) < 4 {
+                                entries[len as usize] = (obj.shape, slot);
+                                code.feedback[ic_idx] = FeedbackSlot::Polymorphic {
+                                    entries,
+                                    len: len + 1,
+                                };
+                            } else {
+                                code.feedback[ic_idx] = FeedbackSlot::Megamorphic;
+                            }
+                        }
                     }
                     _ => {}
                 }
             }
             return Ok(obj.slots.get(slot as usize).copied().unwrap_or(Value::UNDEFINED));
+        }
+        match obj.kind {
+            ObjectKind::Function(cl) => match self.realm.atoms.get(name) {
+                "length" => return Ok(Value::from_i32(cl.code.arity as i32)),
+                "name" => {
+                    let n = if cl.code.name == "<anon>" { "" } else { cl.code.name.as_str() };
+                    return Ok(JsString::from_str_alloc(&mut self.heap, n).as_value());
+                }
+                _ => {}
+            },
+            ObjectKind::Native(id) => match self.realm.atoms.get(name) {
+                "length" => {
+                    let arity = self.realm.native_meta.get(id as usize).map_or(0, |m| m.0);
+                    return Ok(Value::from_i32(arity as i32));
+                }
+                "name" => {
+                    let n = self.realm.native_meta.get(id as usize).map_or("", |m| m.1);
+                    return Ok(JsString::from_str_alloc(&mut self.heap, n).as_value());
+                }
+                _ => {}
+            },
+            _ => {}
         }
         Ok(self
             .realm
@@ -1898,6 +2148,7 @@ impl Vm {
         }
         self.frames.push(CallFrame {
             closure,
+            callee_obj: None,
             code: closure.code,
             pc: saved_pc,
             base,
@@ -1905,7 +2156,8 @@ impl Vm {
             is_ctor: false,
             ctor_obj: None,
             try_stack: Vec::new(),
-            args: Vec::new(),
+            argc: 0,
+            saved_args: None,
         });
         self.yielded = None;
         let run_res = self.run_until_depth(entry_depth);
@@ -2061,7 +2313,20 @@ impl Vm {
                     .get(frame.pc.saturating_sub(1))
                     .copied()
                     .unwrap_or(1);
-                stack.push_str(&format!("\n    at {fn_name} (eval:{line}:1)"));
+                let col = frame
+                    .code
+                    .col_table
+                    .get(frame.pc.saturating_sub(1))
+                    .copied()
+                    .unwrap_or(1);
+                stack.push_str(&format!("\n    at {fn_name} (eval:{line}:{col})"));
+                if let Some(ref src) = self.last_source
+                    && let Some(src_line) = src.lines().nth(line.saturating_sub(1) as usize)
+                {
+                    let trimmed = src_line.trim_end();
+                    let caret_col = (col as usize).saturating_sub(1).min(trimmed.len());
+                    stack.push_str(&format!("\n    | {trimmed}\n    | {}^", " ".repeat(caret_col)));
+                }
             }
         }
         let stack_v = JsString::from_str_alloc(&mut self.heap, &stack).as_value();
@@ -2200,6 +2465,17 @@ impl Vm {
             }
             if f == 0.0 {
                 return "0".to_string();
+            }
+            let abs = f.abs();
+            if abs < 1e-6 || abs >= 1e21 {
+                let s = format!("{f:e}");
+                if let Some(pos) = s.find('e') {
+                    let (mant, exp) = s.split_at(pos + 1);
+                    if !exp.starts_with('-') && !exp.starts_with('+') {
+                        return format!("{mant}+{exp}");
+                    }
+                }
+                return s;
             }
             return format!("{f}");
         }

@@ -65,6 +65,7 @@ pub enum Op {
     GetByVal { dst: Reg, obj: Reg, key: Reg },
     SetByVal { obj: Reg, key: Reg, val: Reg },
     DeleteById { dst: Reg, obj: Reg, name: AtomId },
+    DeleteByVal { dst: Reg, obj: Reg, key: Reg },
 
     Closure { dst: Reg, fn_idx: u16 },
     Call { dst: Reg, callee: Reg, this_reg: Reg, arg_start: Reg, argc: u16 },
@@ -100,6 +101,10 @@ pub enum FeedbackSlot {
         shape: ShapeId,
         slot: u32,
     },
+    Polymorphic {
+        entries: [(ShapeId, u32); 4],
+        len: u8,
+    },
     Megamorphic,
 }
 
@@ -115,6 +120,8 @@ pub struct FnTemplate {
     pub upvalues: Vec<UpvalueDesc>,
     pub nested_fns: Vec<FnTemplate>,
     pub ic_count: u16,
+    pub line_table: Vec<u32>,
+    pub col_table: Vec<u32>,
 }
 
 pub struct CodeBlock {
@@ -129,6 +136,7 @@ pub struct CodeBlock {
     pub nested_fns: Vec<FnTemplate>,
     pub feedback: Vec<FeedbackSlot>,
     pub line_table: Vec<u32>,
+    pub col_table: Vec<u32>,
     pub hot_count: u32,
     pub jit_code: Option<crate::jit::CompiledJit>,
 }

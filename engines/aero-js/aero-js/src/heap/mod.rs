@@ -28,6 +28,7 @@ pub enum GcKind {
 #[repr(C)]
 pub struct GcHeader {
     pub marked: bool,
+    pub generation: u8,
     pub kind: GcKind,
     pub next: *mut GcHeader,
     pub drop_fn: unsafe fn(*mut GcHeader),
@@ -148,10 +149,13 @@ impl Default for Tracer {
 pub struct GcHeap {
     head: *mut GcHeader,
     pub alloc_count: usize,
+    pub nursery_count: usize,
     pub total_collections: usize,
     pub threshold: usize,
     pub stress_mode: bool,
     pub roots: Vec<Value>,
+    #[cfg(feature = "std")]
+    pub pause_us: Vec<u64>,
 }
 
 impl GcHeap {
@@ -159,10 +163,13 @@ impl GcHeap {
         Self {
             head: core::ptr::null_mut(),
             alloc_count: 0,
+            nursery_count: 0,
             total_collections: 0,
             threshold: 4096,
             stress_mode: false,
             roots: Vec::new(),
+            #[cfg(feature = "std")]
+            pause_us: Vec::new(),
         }
     }
 
@@ -181,6 +188,7 @@ impl GcHeap {
         let cell = Box::new(GcCell {
             header: GcHeader {
                 marked: false,
+                generation: 0,
                 kind,
                 next: self.head,
                 drop_fn: drop_impl::<T>,
@@ -191,6 +199,7 @@ impl GcHeap {
         let raw = Box::into_raw(cell);
         self.head = raw.cast::<GcHeader>();
         self.alloc_count += 1;
+        self.nursery_count += 1;
         // SAFETY: Box::into_raw is non-null.
         GcPtr {
             ptr: unsafe { NonNull::new_unchecked(raw) },
@@ -225,6 +234,8 @@ impl GcHeap {
     }
 
     pub fn collect(&mut self, extra_roots: &[Value]) -> usize {
+        #[cfg(feature = "std")]
+        let t0 = std::time::Instant::now();
         let mut tracer = Tracer::new();
         for &v in &self.roots {
             tracer.mark_value(v);
@@ -254,7 +265,79 @@ impl GcHeap {
         }
         self.total_collections += 1;
         self.threshold = (self.alloc_count * 2).max(4096);
+        #[cfg(feature = "std")]
+        self.pause_us.push(t0.elapsed().as_micros() as u64);
         freed
+    }
+
+    /// Minor nursery collection: sweeps unmarked young objects and promotes survivors to tenured (`generation = 1`).
+    pub fn collect_minor(&mut self, extra_roots: &[Value]) -> usize {
+        #[cfg(feature = "std")]
+        let t0 = std::time::Instant::now();
+        let mut tracer = Tracer::new();
+        for &v in &self.roots {
+            tracer.mark_value(v);
+        }
+        for &v in extra_roots {
+            tracer.mark_value(v);
+        }
+        tracer.drain();
+
+        let mut freed = 0usize;
+        let mut prev: *mut *mut GcHeader = &mut self.head;
+        // SAFETY: Traversing intrusive linked list of live GcCells.
+        unsafe {
+            while !(*prev).is_null() {
+                let cur = *prev;
+                if (*cur).generation == 0 && !(*cur).marked {
+                    *prev = (*cur).next;
+                    let drop_fn = (*cur).drop_fn;
+                    drop_fn(cur);
+                    freed += 1;
+                    self.alloc_count = self.alloc_count.saturating_sub(1);
+                } else {
+                    (*cur).marked = false;
+                    (*cur).generation = 1;
+                    prev = &mut (*cur).next;
+                }
+            }
+        }
+        self.nursery_count = 0;
+        self.total_collections += 1;
+        #[cfg(feature = "std")]
+        self.pause_us.push(t0.elapsed().as_micros() as u64);
+        freed
+    }
+
+    /// Incremental mark step: drains up to `budget` worklist items from `tracer` and returns `true` when marking is complete.
+    pub fn incremental_mark_step(&self, tracer: &mut Tracer, budget: usize) -> bool {
+        let mut steps = 0usize;
+        while steps < budget {
+            let Some(h) = tracer.worklist.pop() else {
+                return true;
+            };
+            // SAFETY: `h` is a live marked GcHeader.
+            unsafe {
+                let trace_fn = (*h.as_ptr()).trace_fn;
+                trace_fn(h.as_ptr(), tracer);
+            }
+            steps += 1;
+        }
+        tracer.worklist.is_empty()
+    }
+
+    #[cfg(feature = "std")]
+    pub fn pause_histogram(&self) -> (usize, u64, u64, u64) {
+        if self.pause_us.is_empty() {
+            return (0, 0, 0, 0);
+        }
+        let mut sorted = self.pause_us.clone();
+        sorted.sort_unstable();
+        let n = sorted.len();
+        let p50 = sorted[n / 2];
+        let p95 = sorted[((n * 95) / 100).min(n - 1)];
+        let max = sorted[n - 1];
+        (n, p50, p95, max)
     }
 }
 

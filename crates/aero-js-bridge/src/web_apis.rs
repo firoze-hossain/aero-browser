@@ -254,9 +254,11 @@ pub fn install_web_apis(rt: &mut Runtime, http_fn: Option<SharedHttpCallback>) {
                 let raw = this.__body;
                 this.body = new ReadableStream({
                     start(ctrl) {
-                        if (raw.length > 0) {
-                            let u8 = new Uint8Array(raw.length);
-                            for (let i = 0; i < raw.length; i++) u8[i] = raw.charCodeAt(i) & 0xff;
+                        const CHUNK = 65536;
+                        for (let off = 0; off < raw.length; off += CHUNK) {
+                            let end = Math.min(off + CHUNK, raw.length);
+                            let u8 = new Uint8Array(end - off);
+                            for (let i = off; i < end; i++) u8[i - off] = raw.charCodeAt(i) & 0xff;
                             ctrl.enqueue(u8);
                         }
                         ctrl.close();
@@ -343,8 +345,10 @@ pub fn install_web_apis(rt: &mut Runtime, http_fn: Option<SharedHttpCallback>) {
             disconnect() { this.__targets = []; this.__queue = []; }
             takeRecords() { return this.__queue.splice(0, this.__queue.length); }
         }
+        let __aeroResizeObservers = [];
+        let __aeroIntersectionObservers = [];
         class ResizeObserver {
-            constructor(cb) { this.__cb = cb; this.__targets = []; }
+            constructor(cb) { this.__cb = cb; this.__targets = []; __aeroResizeObservers.push(this); }
             observe(target) {
                 if (!this.__targets.includes(target)) this.__targets.push(target);
                 let self = this;
@@ -360,7 +364,7 @@ pub fn install_web_apis(rt: &mut Runtime, http_fn: Option<SharedHttpCallback>) {
             disconnect() { this.__targets = []; }
         }
         class IntersectionObserver {
-            constructor(cb, opts) { this.__cb = cb; this.__targets = []; this.__opts = opts || {}; }
+            constructor(cb, opts) { this.__cb = cb; this.__targets = []; this.__opts = opts || {}; __aeroIntersectionObservers.push(this); }
             observe(target) {
                 if (!this.__targets.includes(target)) this.__targets.push(target);
                 let self = this;
@@ -375,6 +379,29 @@ pub fn install_web_apis(rt: &mut Runtime, http_fn: Option<SharedHttpCallback>) {
             unobserve(target) { this.__targets = this.__targets.filter(t => t !== target); }
             disconnect() { this.__targets = []; }
             takeRecords() { return []; }
+        }
+        function __aeroNotifyLayoutReflow(vpW, vpH) {
+            for (let ro of __aeroResizeObservers) {
+                if (ro.__targets.length === 0 || typeof ro.__cb !== 'function') continue;
+                let entries = ro.__targets.map(t => ({
+                    target: t,
+                    contentRect: t && typeof t.getBoundingClientRect === 'function'
+                        ? t.getBoundingClientRect()
+                        : { x: 0, y: 0, width: vpW, height: vpH, top: 0, right: vpW, bottom: vpH, left: 0 }
+                }));
+                ro.__cb(entries, ro);
+            }
+            for (let io of __aeroIntersectionObservers) {
+                if (io.__targets.length === 0 || typeof io.__cb !== 'function') continue;
+                let entries = io.__targets.map(t => {
+                    let rect = t && typeof t.getBoundingClientRect === 'function'
+                        ? t.getBoundingClientRect()
+                        : { x: 0, y: 0, width: 0, height: 0, top: 0, right: 0, bottom: 0, left: 0 };
+                    let inter = rect.right > 0 && rect.bottom > 0 && rect.left < vpW && rect.top < vpH;
+                    return { target: t, boundingClientRect: rect, intersectionRect: rect, isIntersecting: inter, intersectionRatio: inter ? 1.0 : 0.0 };
+                });
+                io.__cb(entries, io);
+            }
         }
 
         var customElements = {
@@ -535,6 +562,32 @@ pub fn install_web_apis(rt: &mut Runtime, http_fn: Option<SharedHttpCallback>) {
                 return req;
             }
         };
+        function __aeroIdbSnapshot() {
+            let out = {};
+            __aeroIdbDbs.forEach((db, name) => {
+                let stores = {};
+                db.stores.forEach((m, sname) => {
+                    let entries = {};
+                    m.forEach((v, k) => { entries[k] = v; });
+                    stores[sname] = entries;
+                });
+                out[name] = { version: db.version, stores: stores };
+            });
+            return JSON.stringify(out);
+        }
+        function __aeroIdbRestore(json) {
+            let data = JSON.parse(json);
+            for (let name of Object.keys(data)) {
+                let rec = { name: name, version: data[name].version || 1, stores: new Map() };
+                for (let sname of Object.keys(data[name].stores || {})) {
+                    let m = new Map();
+                    let entries = data[name].stores[sname];
+                    for (let k of Object.keys(entries)) m.set(k, entries[k]);
+                    rec.stores.set(sname, m);
+                }
+                __aeroIdbDbs.set(name, rec);
+            }
+        }
         "#,
     )
     .expect("install_web_apis");

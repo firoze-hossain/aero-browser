@@ -1704,3 +1704,79 @@ impl Parser {
         Ok((name, super_class, ctor, methods))
     }
 }
+
+/// Fast single-pass preparser (`T7`): validates balanced delimiters outside strings/comments
+/// and extracts top-level `function <name>` offsets for lazy compilation & cache indexing.
+pub fn preparse_summary(src: &str) -> Result<Vec<(String, usize)>, String> {
+    let bytes = src.as_bytes();
+    let mut i = 0usize;
+    let mut depth = 0i32;
+    let mut fns = Vec::new();
+    while i < bytes.len() {
+        let b = bytes[i];
+        if b == b'/' && bytes.get(i + 1) == Some(&b'/') {
+            i += 2;
+            while i < bytes.len() && bytes[i] != b'\n' {
+                i += 1;
+            }
+            continue;
+        }
+        if b == b'/' && bytes.get(i + 1) == Some(&b'*') {
+            i += 2;
+            while i + 1 < bytes.len() && !(bytes[i] == b'*' && bytes[i + 1] == b'/') {
+                i += 1;
+            }
+            i = (i + 2).min(bytes.len());
+            continue;
+        }
+        if b == b'"' || b == b'\'' || b == b'`' {
+            let q = b;
+            i += 1;
+            while i < bytes.len() {
+                if bytes[i] == b'\\' {
+                    i += 2;
+                    continue;
+                }
+                if bytes[i] == q {
+                    i += 1;
+                    break;
+                }
+                i += 1;
+            }
+            continue;
+        }
+        match b {
+            b'{' | b'(' | b'[' => depth += 1,
+            b'}' | b')' | b']' => {
+                depth -= 1;
+                if depth < 0 {
+                    return Err(String::from("SyntaxError: Unmatched closing delimiter"));
+                }
+            }
+            b'f' if depth == 0 && bytes[i..].starts_with(b"function") => {
+                let after = i + 8;
+                if bytes.get(after).is_some_and(|c| c.is_ascii_whitespace()) {
+                    let mut j = after;
+                    while j < bytes.len() && bytes[j].is_ascii_whitespace() {
+                        j += 1;
+                    }
+                    let start = j;
+                    while j < bytes.len() && (bytes[j].is_ascii_alphanumeric() || bytes[j] == b'_' || bytes[j] == b'$') {
+                        j += 1;
+                    }
+                    if j > start {
+                        if let Ok(name) = core::str::from_utf8(&bytes[start..j]) {
+                            fns.push((String::from(name), i));
+                        }
+                    }
+                }
+            }
+            _ => {}
+        }
+        i += 1;
+    }
+    if depth != 0 {
+        return Err(String::from("SyntaxError: Unclosed delimiter"));
+    }
+    Ok(fns)
+}

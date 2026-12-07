@@ -274,6 +274,38 @@ impl Runtime {
     pub fn code_cache_len(&self) -> usize {
         self.vm.code_cache.len()
     }
+
+    pub fn preparse(&self, source: &str) -> Result<Vec<(String, usize)>, String> {
+        aero_js::parser::preparse_summary(source)
+    }
+
+    pub fn source_cache_key(&self, url: &str, source: &str) -> u64 {
+        let h_url = aero_js::bytecode::CodeBlock::hash_source(url);
+        let h_src = aero_js::bytecode::CodeBlock::hash_source(source);
+        h_url ^ h_src.rotate_left(17)
+    }
+
+    /// Evaluate a script with URL+hash cache lookup and `code_cache` reuse (`T7`).
+    pub fn eval_cached(&mut self, url: &str, source: &str) -> Result<(Value, bool), String> {
+        let key = self.source_cache_key(url, source);
+        let hit = self.vm.code_cache.contains_key(&key);
+        self.vm.last_source = Some(String::from(source));
+        if let Some(&cb) = self.vm.code_cache.get(&key) {
+            let val = self.vm.eval_code(cb)?;
+            return Ok((val, true));
+        }
+        let stmts = aero_js::parser::parse_program(source)?;
+        let cb = {
+            let mut ctx = aero_js::compiler::CompileCtx {
+                heap: &mut self.vm.heap,
+                atoms: &mut self.vm.realm.atoms,
+            };
+            aero_js::compiler::compile_program(&stmts, &mut ctx)?
+        };
+        self.vm.code_cache.insert(key, cb);
+        let val = self.vm.eval_code(cb)?;
+        Ok((val, hit))
+    }
 }
 
 impl Default for Runtime {

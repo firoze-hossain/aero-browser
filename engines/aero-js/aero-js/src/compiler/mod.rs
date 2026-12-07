@@ -65,6 +65,10 @@ struct FnCompiler<'a, 'b> {
     in_strict: bool,
     super_var: Option<String>,
     ops: Vec<Op>,
+    line_table: Vec<u32>,
+    col_table: Vec<u32>,
+    cur_line: u32,
+    cur_col: u32,
     consts: Vec<Value>,
     nested_fns: Vec<FnTemplate>,
     ic_count: u16,
@@ -96,6 +100,10 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             in_strict: false,
             super_var: None,
             ops: Vec::new(),
+            line_table: Vec::new(),
+            col_table: Vec::new(),
+            cur_line: 1,
+            cur_col: 1,
             consts: Vec::new(),
             nested_fns: Vec::new(),
             ic_count: 0,
@@ -143,7 +151,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                     }
                 }
                 Stmt::FnDecl(name, sig, body, _) => {
-                    if let Ok(tmpl) = self.compile_fn_template(name.clone(), sig, body) {
+                    if let Ok(tmpl) = self.compile_fn_template(name.clone(), sig, body, false) {
                         let fn_idx = self.nested_fns.len() as u16;
                         self.nested_fns.push(tmpl);
                         let dst = if is_fn || self.scope_idx > 0 {
@@ -197,7 +205,17 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         idx
     }
 
-    fn finish(self) -> GcPtr<CodeBlock> {
+    fn sync_span(&mut self, span: crate::lexer::Span) {
+        if self.line_table.len() < self.ops.len() {
+            self.line_table.resize(self.ops.len(), self.cur_line);
+            self.col_table.resize(self.ops.len(), self.cur_col);
+        }
+        self.cur_line = span.line;
+        self.cur_col = span.col;
+    }
+
+    fn finish(mut self) -> GcPtr<CodeBlock> {
+        self.sync_span(crate::lexer::Span { line: self.cur_line, col: self.cur_col });
         let feedback = vec![FeedbackSlot::Uninitialized; self.ic_count as usize];
         let upvalues = self.scopes[self.scope_idx].upvalues.clone();
         self.ctx.heap.alloc(
@@ -213,14 +231,16 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                 upvalues,
                 nested_fns: self.nested_fns,
                 feedback,
-                line_table: Vec::new(),
+                line_table: self.line_table,
+                col_table: self.col_table,
                 hot_count: 0,
                 jit_code: None,
             },
         )
     }
 
-    fn finish_template(self) -> FnTemplate {
+    fn finish_template(mut self) -> FnTemplate {
+        self.sync_span(crate::lexer::Span { line: self.cur_line, col: self.cur_col });
         let upvalues = self.scopes[self.scope_idx].upvalues.clone();
         FnTemplate {
             name: self.name,
@@ -233,6 +253,8 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             upvalues,
             nested_fns: self.nested_fns,
             ic_count: self.ic_count,
+            line_table: self.line_table,
+            col_table: self.col_table,
         }
     }
 
@@ -241,6 +263,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         name: String,
         sig: &FnSig,
         body: &[Stmt],
+        is_fn_expr: bool,
     ) -> Result<FnTemplate, String> {
         let child_idx = self.scopes.len();
         self.scopes.push(ScopeFrame::new(true));
@@ -297,7 +320,8 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         sub.in_strict = self.in_strict
             || matches!(body.first(), Some(Stmt::Expr(Expr::Str(s))) if s == "use strict");
         sub.super_var = self.super_var.clone();
-        if sub.name != "<anon>"
+        if is_fn_expr
+            && sub.name != "<anon>"
             && sub.name != "<class>"
             && !sub.name.starts_with("get ")
             && !sub.name.starts_with("set ")
@@ -644,7 +668,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                 self.pending_label = None;
             }
             Stmt::FnDecl(name, sig, body, _) => {
-                let tmpl = self.compile_fn_template(name.clone(), sig, body)?;
+                let tmpl = self.compile_fn_template(name.clone(), sig, body, false)?;
                 let fn_idx = self.nested_fns.len() as u16;
                 self.nested_fns.push(tmpl);
                 let dst = if is_fn || self.scope_idx > 0 {
@@ -923,8 +947,8 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                     let atom = self.ctx.atoms.intern(prop);
                     self.ops.push(Op::DeleteById { dst, obj: or, name: atom });
                 } else {
-                    let _ = self.compile_expr(key)?;
-                    self.ops.push(Op::LoadBool { dst, val: true });
+                    let kr = self.compile_expr(key)?;
+                    self.ops.push(Op::DeleteByVal { dst, obj: or, key: kr });
                 }
             }
             Expr::Await(inner) => {
@@ -997,7 +1021,8 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             Expr::Null => self.ops.push(Op::LoadNull { dst }),
             Expr::Undefined => self.ops.push(Op::LoadUndef { dst }),
             Expr::This => self.ops.push(Op::Move { dst, src: 0 }),
-            Expr::Ident(name, _) => {
+            Expr::Ident(name, span) => {
+                self.sync_span(*span);
                 if let Some(local) = self.scopes[self.scope_idx].lookup_local(name) {
                     if self.tdz_locals.contains(&local) {
                         self.ops.push(Op::CheckTdz { reg: local });
@@ -1274,7 +1299,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                             });
                         }
                         ObjEntry::Getter(prop, sig, body) => {
-                            let tmpl = self.compile_fn_template(format!("get {prop}"), sig, body)?;
+                            let tmpl = self.compile_fn_template(format!("get {prop}"), sig, body, false)?;
                             let fn_idx = self.nested_fns.len() as u16;
                             self.nested_fns.push(tmpl);
                             let fn_r = self.alloc_temp();
@@ -1282,7 +1307,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                             self.emit_define_accessor(dst, prop, fn_r, true);
                         }
                         ObjEntry::Setter(prop, sig, body) => {
-                            let tmpl = self.compile_fn_template(format!("set {prop}"), sig, body)?;
+                            let tmpl = self.compile_fn_template(format!("set {prop}"), sig, body, false)?;
                             let fn_idx = self.nested_fns.len() as u16;
                             self.nested_fns.push(tmpl);
                             let fn_r = self.alloc_temp();
@@ -1494,6 +1519,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                     name.clone().unwrap_or_else(|| "<anon>".to_string()),
                     sig,
                     body,
+                    true,
                 )?;
                 let fn_idx = self.nested_fns.len() as u16;
                 self.nested_fns.push(tmpl);
@@ -1590,6 +1616,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             name.unwrap_or_else(|| "<class>".to_string()),
             &ctor_sig,
             &ctor_body,
+            false,
         )?;
         let fn_idx = self.nested_fns.len() as u16;
         self.nested_fns.push(ctor_tmpl);
@@ -1641,7 +1668,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
 
         let mut has_static_init = false;
         for m in methods {
-            let m_tmpl = self.compile_fn_template(m.name.clone(), &m.sig, &m.body)?;
+            let m_tmpl = self.compile_fn_template(m.name.clone(), &m.sig, &m.body, false)?;
             let m_idx = self.nested_fns.len() as u16;
             self.nested_fns.push(m_tmpl);
             let m_r = self.alloc_temp();

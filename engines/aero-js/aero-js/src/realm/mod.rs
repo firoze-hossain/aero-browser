@@ -64,6 +64,8 @@ pub struct Realm {
     pub range_error_proto: GcPtr<JsObject>,
     pub reference_error_proto: GcPtr<JsObject>,
     pub syntax_error_proto: GcPtr<JsObject>,
+    pub eval_error_proto: GcPtr<JsObject>,
+    pub uri_error_proto: GcPtr<JsObject>,
     pub promise_proto: GcPtr<JsObject>,
     pub map_proto: GcPtr<JsObject>,
     pub set_proto: GcPtr<JsObject>,
@@ -72,12 +74,14 @@ pub struct Realm {
     pub regexp_proto: GcPtr<JsObject>,
     pub date_proto: GcPtr<JsObject>,
     pub arraybuffer_proto: GcPtr<JsObject>,
+    pub typedarray_proto: GcPtr<JsObject>,
     pub uint8array_proto: GcPtr<JsObject>,
     pub generator_proto: GcPtr<JsObject>,
     pub weakref_proto: GcPtr<JsObject>,
     pub shapes: ShapeTable,
     pub atoms: AtomTable,
     pub natives: Vec<NativeCallable>,
+    pub native_meta: Vec<(u16, &'static str)>,
     pub host_data: Vec<Box<dyn core::any::Any>>,
     pub generators: Vec<GeneratorState>,
     pub buffers: Vec<Vec<u8>>,
@@ -235,9 +239,21 @@ impl Realm {
             GcKind::Object,
             JsObject::new(root_shape, Some(object_proto), ObjectKind::Ordinary),
         );
-        let uint8array_proto = heap.alloc(
+        let typedarray_proto = heap.alloc(
             GcKind::Object,
             JsObject::new(root_shape, Some(object_proto), ObjectKind::Ordinary),
+        );
+        let uint8array_proto = heap.alloc(
+            GcKind::Object,
+            JsObject::new(root_shape, Some(typedarray_proto), ObjectKind::Ordinary),
+        );
+        let eval_error_proto = heap.alloc(
+            GcKind::Object,
+            JsObject::new(root_shape, Some(error_proto), ObjectKind::Ordinary),
+        );
+        let uri_error_proto = heap.alloc(
+            GcKind::Object,
+            JsObject::new(root_shape, Some(error_proto), ObjectKind::Ordinary),
         );
         let generator_proto = heap.alloc(
             GcKind::Object,
@@ -266,6 +282,8 @@ impl Realm {
             range_error_proto,
             reference_error_proto,
             syntax_error_proto,
+            eval_error_proto,
+            uri_error_proto,
             promise_proto,
             map_proto,
             set_proto,
@@ -274,12 +292,14 @@ impl Realm {
             regexp_proto,
             date_proto,
             arraybuffer_proto,
+            typedarray_proto,
             uint8array_proto,
             generator_proto,
             weakref_proto,
             shapes,
             atoms,
             natives: Vec::new(),
+            native_meta: Vec::new(),
             host_data: Vec::new(),
             generators: Vec::new(),
             buffers: Vec::new(),
@@ -307,6 +327,23 @@ impl Realm {
     pub fn register_native(&mut self, heap: &mut GcHeap, f: NativeFnPtr) -> GcPtr<JsObject> {
         let id = self.natives.len() as u32;
         self.natives.push(NativeCallable::Static(f));
+        self.native_meta.push((0, ""));
+        heap.alloc(
+            GcKind::Object,
+            JsObject::new(self.shapes.root(), Some(self.function_proto), ObjectKind::Native(id)),
+        )
+    }
+
+    pub fn register_native_fn(
+        &mut self,
+        heap: &mut GcHeap,
+        f: NativeFnPtr,
+        name: &'static str,
+        arity: u16,
+    ) -> GcPtr<JsObject> {
+        let id = self.natives.len() as u32;
+        self.natives.push(NativeCallable::Static(f));
+        self.native_meta.push((arity, name));
         heap.alloc(
             GcKind::Object,
             JsObject::new(self.shapes.root(), Some(self.function_proto), ObjectKind::Native(id)),
@@ -319,6 +356,7 @@ impl Realm {
     {
         let id = self.natives.len() as u32;
         self.natives.push(NativeCallable::Host(Box::new(f)));
+        self.native_meta.push((0, ""));
         heap.alloc(
             GcKind::Object,
             JsObject::new(self.shapes.root(), Some(self.function_proto), ObjectKind::Native(id)),

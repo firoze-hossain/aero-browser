@@ -118,6 +118,27 @@ impl ShapeTable {
         }
         self.transition_add(id, name, attrs)
     }
+
+    /// Remove a property from a shape, returning the new shape and the removed slot index.
+    pub fn remove_prop(&mut self, id: ShapeId, name: AtomId) -> Option<(ShapeId, usize)> {
+        let (removed_slot, _) = self.get(id).slots.get(&name).copied()?;
+        let next_id = ShapeId(self.shapes.len() as u32);
+        let mut slot_order = self.get(id).slot_order.clone();
+        slot_order.remove(removed_slot as usize);
+        let mut slots = HashMap::new();
+        for (idx, &atom) in slot_order.iter().enumerate() {
+            let (_, attrs) = self.get(id).slots[&atom];
+            slots.insert(atom, (idx as u32, attrs));
+        }
+        self.shapes.push(Shape {
+            id: next_id,
+            parent: Some(id),
+            slots,
+            slot_order,
+            transitions: HashMap::new(),
+        });
+        Some((next_id, removed_slot as usize))
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -194,6 +215,7 @@ pub struct JsObject {
     pub symbol_props: HashMap<u32, Value>,
     pub prototype: Option<GcPtr<JsObject>>,
     pub kind: ObjectKind,
+    pub extensible: bool,
 }
 
 impl Trace for JsObject {
@@ -239,6 +261,7 @@ impl JsObject {
             symbol_props: HashMap::new(),
             prototype,
             kind,
+            extensible: true,
         }
     }
 }

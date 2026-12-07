@@ -73,11 +73,22 @@ fn run_bench() {
     println!("bench_rope_1m: {len} ({rope_ms:.2} ms)");
 
     let gc_src = "let acc = 0; for (let i = 0; i < 20000; i++) { let o = { a: i, b: 'x' + i }; acc += o.a; } acc;";
-    let mut rt3 = Runtime::new();
+    let mut vm3 = aero_js::interp::Vm::new();
+    let gc_ast = parser::parse_program(gc_src).expect("parse gc");
+    let gc_cb = {
+        let mut ctx = compiler::CompileCtx {
+            heap: &mut vm3.heap,
+            atoms: &mut vm3.realm.atoms,
+        };
+        compiler::compile_program(&gc_ast, &mut ctx).expect("compile gc")
+    };
     let t2 = Instant::now();
-    let gc_res = rt3.eval_formatted(gc_src).expect("gc bench");
+    let gc_res = vm3.eval_code(gc_cb).map(|v| vm3.format_value(v)).expect("gc bench");
     let gc_total_ms = t2.elapsed().as_secs_f64() * 1000.0;
-    println!("bench_gc_20k_objs: {gc_res} (total_ms={gc_total_ms:.2})");
+    let (gc_count, p50_us, p95_us, max_us) = vm3.heap.pause_histogram();
+    println!(
+        "bench_gc_20k_objs: {gc_res} (total_ms={gc_total_ms:.2}, gc_pauses={gc_count}, p50_us={p50_us}, p95_us={p95_us}, max_us={max_us})"
+    );
 }
 
 fn run_diff(path: &str) -> i32 {

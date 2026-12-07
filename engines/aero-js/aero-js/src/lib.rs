@@ -4,6 +4,8 @@
 //! AeroJS — Independent ECMAScript 2025 Engine Core (`no_std + alloc`).
 
 extern crate alloc;
+#[cfg(feature = "std")]
+extern crate std;
 
 pub mod builtins;
 pub mod bytecode;
@@ -29,6 +31,7 @@ use alloc::string::String;
 
 /// Evaluate a source script in a fresh or existing `Vm` (with bytecode cache).
 pub fn eval_in_vm(vm: &mut interp::Vm, source: &str) -> Result<value::Value, String> {
+    vm.last_source = Some(String::from(source));
     let hash = bytecode::CodeBlock::hash_source(source);
     let code = if let Some(&cached) = vm.code_cache.get(&hash) {
         cached
