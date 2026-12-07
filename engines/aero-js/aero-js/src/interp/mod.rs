@@ -1219,6 +1219,71 @@ impl Vm {
                     }
                     Ok(())
                 }
+                Op::LoadSelf { dst } => {
+                    let cl = self.frames[frame_idx].closure;
+                    let fn_obj = self.heap.alloc(
+                        GcKind::Object,
+                        JsObject::new(
+                            self.realm.shapes.root(),
+                            Some(self.realm.function_proto),
+                            ObjectKind::Function(cl),
+                        ),
+                    );
+                    self.regs[base + dst as usize] = fn_obj.as_value();
+                    Ok(())
+                }
+                Op::TailCall {
+                    callee,
+                    this_reg,
+                    arg_start,
+                    argc,
+                } => {
+                    let callee_val = self.regs[base + callee as usize];
+                    let this_val = self.regs[base + this_reg as usize];
+                    let args: Vec<Value> = (0..argc as usize)
+                        .map(|i| self.regs[base + arg_start as usize + i])
+                        .collect();
+                    if let Some(obj) = callee_val.as_object()
+                        && let ObjectKind::Function(cl) = obj.kind
+                        && !cl.code.is_async
+                        && !cl.code.is_generator
+                    {
+                        self.close_upvalues_from(base);
+                        let new_code = cl.code;
+                        let needed = (new_code.max_regs as usize).max(args.len() + 2);
+                        if base + needed > self.limits.max_regs {
+                            return Err(self.make_range_error("Maximum register stack size exceeded"));
+                        }
+                        self.regs.resize(base + needed, Value::UNDEFINED);
+                        for slot in &mut self.regs[base..base + needed] {
+                            *slot = Value::UNDEFINED;
+                        }
+                        self.regs[base] = this_val;
+                        for (i, &a) in args.iter().enumerate() {
+                            if i + 1 < needed {
+                                self.regs[base + 1 + i] = a;
+                            }
+                        }
+                        let f = &mut self.frames[frame_idx];
+                        f.closure = cl;
+                        f.code = new_code;
+                        f.pc = 0;
+                        f.is_ctor = false;
+                        f.ctor_obj = None;
+                        f.try_stack.clear();
+                        f.args = args;
+                        continue;
+                    }
+                    match self.call_value(callee_val, this_val, &args) {
+                        Ok(ret_val) => {
+                            if let Some(done) = self.pop_frame(ret_val, target_depth) {
+                                return Ok(done);
+                            }
+                            continue;
+                        }
+                        Err(e) => Err(e),
+                    }
+                }
             };
 
             if let Err(err_val) = step_res

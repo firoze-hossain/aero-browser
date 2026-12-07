@@ -13,6 +13,7 @@ fn print_usage() {
     eprintln!("aero-js-cli — AeroJS standalone runner & REPL");
     eprintln!("Usage:");
     eprintln!("  aero-js-cli <file.js>            Run JS file");
+    eprintln!("  aero-js-cli --module <file.js>   Run ES module file");
     eprintln!("  aero-js-cli -e <code>            Evaluate inline JS");
     eprintln!("  aero-js-cli --dump-ast <file>    Dump parsed AST");
     eprintln!("  aero-js-cli --dump-bytecode <f>  Dump compiled register bytecode");
@@ -158,6 +159,33 @@ fn main() {
                 process::exit(2);
             };
             process::exit(run_diff(path));
+        }
+        "--module" => {
+            let Some(path) = args.get(1) else {
+                print_usage();
+                process::exit(2);
+            };
+            let src = match fs::read_to_string(path) {
+                Ok(s) => s,
+                Err(e) => {
+                    eprintln!("Error reading {path}: {e}");
+                    process::exit(1);
+                }
+            };
+            let mut rt = Runtime::new();
+            rt.register_module(path, &src);
+            match rt.eval_module(path) {
+                Ok(_) => {
+                    for line in rt.console_output() {
+                        println!("{line}");
+                    }
+                    process::exit(0);
+                }
+                Err(e) => {
+                    eprintln!("Uncaught {e}");
+                    process::exit(1);
+                }
+            }
         }
         "-e" => {
             let code = args.get(1).map(|s| s.as_str()).unwrap_or("");

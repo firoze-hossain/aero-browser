@@ -88,6 +88,8 @@ pub enum Op {
     CheckTdz { reg: Reg },
     TypeOfGlobal { dst: Reg, name: AtomId },
     ArrPush { arr: Reg, val: Reg },
+    LoadSelf { dst: Reg },
+    TailCall { callee: Reg, this_reg: Reg, arg_start: Reg, argc: u16 },
 }
 
 #[derive(Debug, Clone, Copy, Default)]

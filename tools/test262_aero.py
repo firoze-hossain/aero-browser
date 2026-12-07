@@ -104,8 +104,6 @@ def run_one(args):
     flags = set(fm.get("flags") or [])
     features = set(fm.get("features") or [])
 
-    if "module" in flags:
-        return ("skip", "module")
     if features & SKIP_FEATURES:
         return ("skip", "feature")
 
@@ -136,8 +134,9 @@ def run_one(args):
             tf.write(full_src)
             tf_path = tf.name
 
+        cmd = [cli, "--module", tf_path] if "module" in flags else [cli, tf_path]
         proc = subprocess.run(
-            [cli, tf_path],
+            cmd,
             capture_output=True,
             text=True,
             timeout=10,

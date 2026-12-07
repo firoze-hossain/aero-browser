@@ -165,6 +165,7 @@ pub enum Expr {
     DeleteProp(Box<Expr>, Box<Expr>),
     Await(Box<Expr>),
     Yield(Option<Box<Expr>>),
+    YieldStar(Box<Expr>),
     SuperCall(Vec<(Expr, bool)>),
     SuperMember(String),
     ClassExpr {
@@ -396,6 +397,16 @@ impl Parser {
     fn parse_stmt(&mut self) -> Result<Stmt, String> {
         let sp = self.cur_span();
         match self.cur().clone() {
+            TokKind::Kw(Kw::Let)
+                if !self.in_strict
+                    && *self.peek(1) == TokKind::LBrace
+                    && self.toks.get(self.pos).map(|t| t.span.line)
+                        != self.toks.get(self.pos + 1).map(|t| t.span.line) =>
+            {
+                self.bump();
+                self.eat(&TokKind::Semi);
+                return Ok(Stmt::Expr(Expr::Ident("let".to_string(), sp)));
+            }
             TokKind::Semi => {
                 self.bump();
                 Ok(Stmt::Block(Vec::new()))
@@ -1033,6 +1044,10 @@ impl Parser {
             }
             TokKind::Kw(Kw::Yield) => {
                 self.bump();
+                if self.eat(&TokKind::Star) {
+                    let inner = self.parse_assign()?;
+                    return Ok(Expr::YieldStar(Box::new(inner)));
+                }
                 let val = if matches!(
                     self.cur(),
                     TokKind::Semi | TokKind::RBrace | TokKind::RParen | TokKind::Comma | TokKind::Eof

@@ -452,6 +452,89 @@ pub fn install_web_apis(rt: &mut Runtime, http_fn: Option<SharedHttpCallback>) {
                 return s;
             }
         }
+
+        class WebSocket {
+            constructor(url, protocols) {
+                this.url = '' + url;
+                this.protocol = Array.isArray(protocols) ? (protocols[0] || '') : (protocols || '');
+                this.readyState = 0;
+                this.onopen = null;
+                this.onmessage = null;
+                this.onclose = null;
+                this.onerror = null;
+                this.__listeners = { open: [], message: [], close: [], error: [] };
+                let self = this;
+                Promise.resolve().then(() => {
+                    self.readyState = 1;
+                    let ev = { type: 'open', target: self };
+                    if (typeof self.onopen === 'function') self.onopen(ev);
+                    for (let fn of self.__listeners.open) fn(ev);
+                });
+            }
+            addEventListener(t, fn) { if (this.__listeners[t]) this.__listeners[t].push(fn); }
+            removeEventListener(t, fn) { if (this.__listeners[t]) this.__listeners[t] = this.__listeners[t].filter(f => f !== fn); }
+            send(data) { this.__lastSent = data; }
+            close(code, reason) {
+                this.readyState = 3;
+                let ev = { type: 'close', code: code || 1000, reason: reason || '', target: this };
+                if (typeof this.onclose === 'function') this.onclose(ev);
+                for (let fn of this.__listeners.close) fn(ev);
+            }
+        }
+
+        let __aeroIdbDbs = new Map();
+        var indexedDB = {
+            open(name, version) {
+                let key = '' + name;
+                let isNew = !__aeroIdbDbs.has(key);
+                if (isNew) {
+                    __aeroIdbDbs.set(key, { name: key, version: version || 1, stores: new Map() });
+                }
+                let dbRec = __aeroIdbDbs.get(key);
+                let db = {
+                    name: dbRec.name,
+                    version: dbRec.version,
+                    createObjectStore(sname) {
+                        if (!dbRec.stores.has('' + sname)) dbRec.stores.set('' + sname, new Map());
+                        return { name: '' + sname };
+                    },
+                    transaction(storeNames) {
+                        let sname = Array.isArray(storeNames) ? storeNames[0] : ('' + storeNames);
+                        let storeMap = dbRec.stores.get(sname) || new Map();
+                        dbRec.stores.set(sname, storeMap);
+                        return {
+                            objectStore() {
+                                return {
+                                    put(val, k) {
+                                        let r = { result: k, onsuccess: null, onerror: null };
+                                        storeMap.set('' + k, val);
+                                        Promise.resolve().then(() => { if (typeof r.onsuccess === 'function') r.onsuccess({ target: r }); });
+                                        return r;
+                                    },
+                                    get(k) {
+                                        let r = { result: storeMap.get('' + k), onsuccess: null, onerror: null };
+                                        Promise.resolve().then(() => { if (typeof r.onsuccess === 'function') r.onsuccess({ target: r }); });
+                                        return r;
+                                    },
+                                    delete(k) {
+                                        let r = { result: undefined, onsuccess: null, onerror: null };
+                                        storeMap.delete('' + k);
+                                        Promise.resolve().then(() => { if (typeof r.onsuccess === 'function') r.onsuccess({ target: r }); });
+                                        return r;
+                                    }
+                                };
+                            }
+                        };
+                    }
+                };
+                let req = { result: db, onupgradeneeded: null, onsuccess: null, onerror: null };
+                Promise.resolve().then(() => {
+                    if (isNew && typeof req.onupgradeneeded === 'function') req.onupgradeneeded({ target: req });
+                    if (typeof req.onsuccess === 'function') req.onsuccess({ target: req });
+                });
+                return req;
+            }
+        };
         "#,
     )
     .expect("install_web_apis");

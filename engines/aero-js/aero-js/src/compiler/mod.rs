@@ -26,6 +26,9 @@ pub fn compile_program(
     // Reg 0 = this
     scopes[0].declare("this", BindingKind::Param);
     let mut c = FnCompiler::new("<main>".to_string(), 0, &mut scopes, 0, ctx);
+    if matches!(stmts.first(), Some(Stmt::Expr(Expr::Str(s))) if s == "use strict") {
+        c.in_strict = true;
+    }
     c.predeclare_tdz(stmts, false);
     // Top-level statements: last ExprStmt becomes return value
     for (idx, s) in stmts.iter().enumerate() {
@@ -59,6 +62,7 @@ struct FnCompiler<'a, 'b> {
     ctx: &'a mut CompileCtx<'b>,
     is_async: bool,
     is_generator: bool,
+    in_strict: bool,
     super_var: Option<String>,
     ops: Vec<Op>,
     consts: Vec<Value>,
@@ -89,6 +93,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             ctx,
             is_async: false,
             is_generator: false,
+            in_strict: false,
             super_var: None,
             ops: Vec::new(),
             consts: Vec::new(),
@@ -289,7 +294,20 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         );
         sub.is_async = sig.is_async;
         sub.is_generator = sig.is_generator;
+        sub.in_strict = self.in_strict
+            || matches!(body.first(), Some(Stmt::Expr(Expr::Str(s))) if s == "use strict");
         sub.super_var = self.super_var.clone();
+        if sub.name != "<anon>"
+            && sub.name != "<class>"
+            && !sub.name.starts_with("get ")
+            && !sub.name.starts_with("set ")
+            && sub.scopes[sub.scope_idx].lookup_local(&sub.name).is_none()
+            && stmts_mention_ident(body, &sub.name)
+        {
+            let fname = sub.name.clone();
+            let self_r = sub.declare_local(&fname, BindingKind::Var);
+            sub.ops.push(Op::LoadSelf { dst: self_r });
+        }
         if stmts_mention_ident(body, "arguments") {
             let arg_r = sub.declare_local("arguments", BindingKind::Var);
             sub.ops.push(Op::LoadArguments { dst: arg_r });
@@ -646,6 +664,34 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                 }
             }
             Stmt::Return(val) => {
+                if self.in_strict
+                    && self.finally_stack.is_empty()
+                    && !self.is_async
+                    && !self.is_generator
+                    && let Some(Expr::Call(callee, args)) = val
+                    && args.iter().all(|(_, sp)| !sp)
+                {
+                    let cr = self.compile_expr(callee)?;
+                    let this_r = self.alloc_temp();
+                    self.ops.push(Op::LoadUndef { dst: this_r });
+                    let mut arg_regs = Vec::with_capacity(args.len());
+                    for (a, _) in args {
+                        arg_regs.push(self.compile_expr(a)?);
+                    }
+                    let arg_start = self.temp_top;
+                    for r in arg_regs {
+                        let slot = self.alloc_temp();
+                        self.ops.push(Op::Move { dst: slot, src: r });
+                    }
+                    self.ops.push(Op::TailCall {
+                        callee: cr,
+                        this_reg: this_r,
+                        arg_start,
+                        argc: args.len() as u16,
+                    });
+                    self.temp_top = saved_temp;
+                    return Ok(());
+                }
                 let r = if let Some(e) = val {
                     self.compile_expr(e)?
                 } else {
@@ -894,6 +940,33 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                     u
                 };
                 self.ops.push(Op::Yield { dst, src });
+            }
+            Expr::YieldStar(inner) => {
+                let ir = self.compile_expr(inner)?;
+                let it_r = self.alloc_temp();
+                self.ops.push(Op::GetIter { dst: it_r, src: ir });
+                let val_r = self.alloc_temp();
+                let done_r = self.alloc_temp();
+                let loop_pc = self.ops.len() as u32;
+                self.ops.push(Op::IterNext {
+                    dst_val: val_r,
+                    dst_done: done_r,
+                    iter: it_r,
+                });
+                let j_exit = self.ops.len();
+                self.ops.push(Op::JumpIfTrue {
+                    cond: done_r,
+                    target: 0,
+                });
+                let y_dst = self.alloc_temp();
+                self.ops.push(Op::Yield { dst: y_dst, src: val_r });
+                self.ops.push(Op::Move { dst, src: y_dst });
+                self.ops.push(Op::Jump { target: loop_pc });
+                let exit_pc = self.ops.len() as u32;
+                self.ops[j_exit] = Op::JumpIfTrue {
+                    cond: done_r,
+                    target: exit_pc,
+                };
             }
             Expr::Str(s) => {
                 let js_s = JsString::from_str_alloc(self.ctx.heap, s);
@@ -1722,6 +1795,7 @@ fn expr_mentions_ident(expr: &Expr, target: &str) -> bool {
         Expr::Unary(_, e)
         | Expr::Await(e)
         | Expr::Yield(Some(e))
+        | Expr::YieldStar(e)
         | Expr::DeleteProp(e, _)
         | Expr::Member(e, _)
         | Expr::OptMember(e, _)
