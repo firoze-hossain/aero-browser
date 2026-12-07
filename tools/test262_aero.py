@@ -66,7 +66,7 @@ DEFAULT_DIRS = [
     "built-ins/TypedArray",
     "built-ins/BigInt",
     "built-ins/Promise",
-    "built-ins/Intl",
+    "intl402",
 ]
 
 FM_RE = re.compile(r"/\*---(.*?)---\*/", re.DOTALL)

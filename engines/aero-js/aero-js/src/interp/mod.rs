@@ -303,6 +303,7 @@ impl Vm {
         Ok(())
     }
 
+    #[inline(always)]
     #[allow(clippy::too_many_arguments)]
     fn push_frame_from_regs(
         &mut self,
@@ -409,11 +410,11 @@ impl Vm {
                 }
                 Op::LoadI32 { dst, val } => {
                     self.regs[base + dst as usize] = Value::from_i32(val);
-                    Ok(())
+                    continue;
                 }
                 Op::Move { dst, src } => {
                     self.regs[base + dst as usize] = self.regs[base + src as usize];
-                    Ok(())
+                    continue;
                 }
                 Op::GetGlobal { dst, name, ic } => {
                     let ic_idx = ic as usize;
@@ -860,19 +861,19 @@ impl Vm {
                 }
                 Op::Jump { target } => {
                     self.frames[frame_idx].pc = target as usize;
-                    Ok(())
+                    continue;
                 }
                 Op::JumpIfFalse { cond, target } => {
                     if !self.regs[base + cond as usize].to_boolean() {
                         self.frames[frame_idx].pc = target as usize;
                     }
-                    Ok(())
+                    continue;
                 }
                 Op::JumpIfTrue { cond, target } => {
                     if self.regs[base + cond as usize].to_boolean() {
                         self.frames[frame_idx].pc = target as usize;
                     }
-                    Ok(())
+                    continue;
                 }
                 Op::JumpIfNullish { cond, target } => {
                     if self.regs[base + cond as usize].is_nullish() {
@@ -1545,9 +1546,12 @@ impl Vm {
         }
     }
 
+    #[inline(always)]
     fn pop_frame(&mut self, mut ret_val: Value, target_depth: usize) -> Option<Value> {
         let frame = self.frames.pop().expect("pop_frame on empty stack");
-        self.close_upvalues_from(frame.base);
+        if !self.open_upvalues.is_empty() {
+            self.close_upvalues_from(frame.base);
+        }
         self.regs.truncate(frame.base);
 
         if frame.is_ctor && !ret_val.is_object()
