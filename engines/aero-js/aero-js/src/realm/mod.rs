@@ -57,6 +57,10 @@ pub struct Realm {
     pub function_proto: GcPtr<JsObject>,
     pub string_proto: GcPtr<JsObject>,
     pub error_proto: GcPtr<JsObject>,
+    pub type_error_proto: GcPtr<JsObject>,
+    pub range_error_proto: GcPtr<JsObject>,
+    pub reference_error_proto: GcPtr<JsObject>,
+    pub syntax_error_proto: GcPtr<JsObject>,
     pub promise_proto: GcPtr<JsObject>,
     pub map_proto: GcPtr<JsObject>,
     pub set_proto: GcPtr<JsObject>,
@@ -83,6 +87,7 @@ pub struct Realm {
     pub jobs: JobQueue,
     pub modules: ModuleRegistry,
     pub next_symbol_id: u32,
+    pub sym_to_primitive: Value,
     pub symbol_registry: HashMap<String, u32>,
     pub symbol_descriptions: HashMap<u32, String>,
     pub console_output: Vec<String>,
@@ -96,6 +101,10 @@ impl Trace for Realm {
         tracer.mark_ptr(self.function_proto);
         tracer.mark_ptr(self.string_proto);
         tracer.mark_ptr(self.error_proto);
+        tracer.mark_ptr(self.type_error_proto);
+        tracer.mark_ptr(self.range_error_proto);
+        tracer.mark_ptr(self.reference_error_proto);
+        tracer.mark_ptr(self.syntax_error_proto);
         tracer.mark_ptr(self.promise_proto);
         tracer.mark_ptr(self.map_proto);
         tracer.mark_ptr(self.set_proto);
@@ -158,6 +167,22 @@ impl Realm {
             GcKind::Object,
             JsObject::new(root_shape, Some(object_proto), ObjectKind::Ordinary),
         );
+        let type_error_proto = heap.alloc(
+            GcKind::Object,
+            JsObject::new(root_shape, Some(error_proto), ObjectKind::Ordinary),
+        );
+        let range_error_proto = heap.alloc(
+            GcKind::Object,
+            JsObject::new(root_shape, Some(error_proto), ObjectKind::Ordinary),
+        );
+        let reference_error_proto = heap.alloc(
+            GcKind::Object,
+            JsObject::new(root_shape, Some(error_proto), ObjectKind::Ordinary),
+        );
+        let syntax_error_proto = heap.alloc(
+            GcKind::Object,
+            JsObject::new(root_shape, Some(error_proto), ObjectKind::Ordinary),
+        );
         let promise_proto = heap.alloc(
             GcKind::Object,
             JsObject::new(root_shape, Some(object_proto), ObjectKind::Ordinary),
@@ -214,6 +239,10 @@ impl Realm {
             function_proto,
             string_proto,
             error_proto,
+            type_error_proto,
+            range_error_proto,
+            reference_error_proto,
+            syntax_error_proto,
             promise_proto,
             map_proto,
             set_proto,
@@ -240,6 +269,7 @@ impl Realm {
             jobs: JobQueue::new(),
             modules: ModuleRegistry::new(),
             next_symbol_id: 1,
+            sym_to_primitive: Value::UNDEFINED,
             symbol_registry: HashMap::new(),
             symbol_descriptions: HashMap::new(),
             console_output: Vec::new(),
@@ -288,6 +318,25 @@ impl Realm {
             obj.slots.resize(idx + 1, Value::UNDEFINED);
         }
         obj.slots[idx] = val;
+    }
+
+    pub fn define_prop_with_attrs(
+        &mut self,
+        mut obj: GcPtr<JsObject>,
+        name: &str,
+        val: Option<Value>,
+        attrs: PropAttrs,
+    ) {
+        let atom = self.atoms.intern(name);
+        let (new_shape, slot) = self.shapes.define_prop(obj.shape, atom, attrs);
+        obj.shape = new_shape;
+        let idx = slot as usize;
+        if idx >= obj.slots.len() {
+            obj.slots.resize(idx + 1, Value::UNDEFINED);
+        }
+        if let Some(v) = val {
+            obj.slots[idx] = v;
+        }
     }
 
     pub fn define_accessor_on(

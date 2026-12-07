@@ -30,6 +30,7 @@ const VAL_UNDEFINED: u64 = TAG_SPECIAL | 1;
 const VAL_NULL: u64 = TAG_SPECIAL | 2;
 const VAL_FALSE: u64 = TAG_SPECIAL | 3;
 const VAL_TRUE: u64 = TAG_SPECIAL | 4;
+const VAL_TDZ: u64 = TAG_SPECIAL | 5;
 const TAG_SYMBOL_BIT: u64 = 0x0000_8000_0000_0000;
 
 impl Value {
@@ -37,6 +38,7 @@ impl Value {
     pub const NULL: Self = Self(VAL_NULL);
     pub const FALSE: Self = Self(VAL_FALSE);
     pub const TRUE: Self = Self(VAL_TRUE);
+    pub const TDZ: Self = Self(VAL_TDZ);
 
     #[inline(always)]
     pub const fn from_bool(b: bool) -> Self {
@@ -82,6 +84,11 @@ impl Value {
     #[inline(always)]
     pub const fn is_undefined(self) -> bool {
         self.0 == VAL_UNDEFINED
+    }
+
+    #[inline(always)]
+    pub const fn is_tdz(self) -> bool {
+        self.0 == VAL_TDZ
     }
 
     #[inline(always)]

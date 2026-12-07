@@ -34,6 +34,7 @@ struct CallFrame {
     is_ctor: bool,
     ctor_obj: Option<GcPtr<JsObject>>,
     try_stack: Vec<TryHandler>,
+    args: Vec<Value>,
 }
 
 pub struct Vm {
@@ -267,6 +268,7 @@ impl Vm {
             is_ctor,
             ctor_obj,
             try_stack: Vec::new(),
+            args: args.to_vec(),
         });
         Ok(())
     }
@@ -324,11 +326,41 @@ impl Vm {
                     Ok(())
                 }
                 Op::GetGlobal { dst, name, .. } => {
-                    let val = self
-                        .realm
-                        .get_prop_on(self.realm.global, name)
-                        .unwrap_or(Value::UNDEFINED);
+                    let Some(val) = self.realm.get_prop_on(self.realm.global, name) else {
+                        let n = self.realm.atoms.get(name).to_string();
+                        self.regs[base + dst as usize] = Value::UNDEFINED;
+                        let err = self.make_reference_error(&format!("{n} is not defined"));
+                        if !self.unwind_exception(err, target_depth) {
+                            return Err(err);
+                        }
+                        continue;
+                    };
+                    if val.is_tdz() {
+                        let err = self.make_reference_error("Cannot access variable before initialization");
+                        if !self.unwind_exception(err, target_depth) {
+                            return Err(err);
+                        }
+                        continue;
+                    }
                     self.regs[base + dst as usize] = val;
+                    Ok(())
+                }
+                Op::TypeOfGlobal { dst, name } => {
+                    let s = match self.realm.get_prop_on(self.realm.global, name) {
+                        None => "undefined",
+                        Some(val) => {
+                            if val.is_tdz() {
+                                let err = self.make_reference_error("Cannot access variable before initialization");
+                                if !self.unwind_exception(err, target_depth) {
+                                    return Err(err);
+                                }
+                                continue;
+                            }
+                            self.typeof_str(val)
+                        }
+                    };
+                    let js_s = JsString::from_str_alloc(&mut self.heap, s).as_value();
+                    self.regs[base + dst as usize] = js_s;
                     Ok(())
                 }
                 Op::SetGlobal { src, name, .. } => {
@@ -343,6 +375,9 @@ impl Vm {
                         Some(slot) => self.regs[slot],
                         None => uv_ptr.closed,
                     };
+                    if val.is_tdz() {
+                        return Err(self.make_reference_error("Cannot access variable before initialization"));
+                    }
                     self.regs[base + dst as usize] = val;
                     Ok(())
                 }
@@ -356,21 +391,62 @@ impl Vm {
                     Ok(())
                 }
                 Op::Add { dst, a, b } => {
-                    let va = self.regs[base + a as usize];
-                    let vb = self.regs[base + b as usize];
+                    let mut va = self.regs[base + a as usize];
+                    let mut vb = self.regs[base + b as usize];
                     if let (Some(ia), Some(ib)) = (va.as_i32(), vb.as_i32())
                         && let Some(sum) = ia.checked_add(ib) {
                             self.regs[base + dst as usize] = Value::from_i32(sum);
                             continue;
                         }
+                    if va.is_object() {
+                        match self.to_primitive(va, false) {
+                            Ok(p) => va = p,
+                            Err(err) => {
+                                if !self.unwind_exception(err, target_depth) {
+                                    return Err(err);
+                                }
+                                continue;
+                            }
+                        }
+                    }
+                    if vb.is_object() {
+                        match self.to_primitive(vb, false) {
+                            Ok(p) => vb = p,
+                            Err(err) => {
+                                if !self.unwind_exception(err, target_depth) {
+                                    return Err(err);
+                                }
+                                continue;
+                            }
+                        }
+                    }
                     if let (Some(ba), Some(bb)) = (va.as_bigint(), vb.as_bigint()) {
                         let bi = self.heap.alloc(GcKind::BigInt, JsBigInt(ba.0.wrapping_add(bb.0)));
                         self.regs[base + dst as usize] = bi.as_value();
                     } else if va.is_string() || vb.is_string() {
+                        if va.is_symbol() || vb.is_symbol() {
+                            let err = self.make_type_error("Cannot convert a Symbol value to a string");
+                            if !self.unwind_exception(err, target_depth) {
+                                return Err(err);
+                            }
+                            continue;
+                        }
                         let sa = self.to_js_string(va);
                         let sb = self.to_js_string(vb);
                         let rope = JsString::concat_rope(&mut self.heap, sa, sb);
                         self.regs[base + dst as usize] = rope.as_value();
+                    } else if va.is_symbol() || vb.is_symbol() {
+                        let err = self.make_type_error("Cannot convert a Symbol value to a number");
+                        if !self.unwind_exception(err, target_depth) {
+                            return Err(err);
+                        }
+                        continue;
+                    } else if va.as_bigint().is_some() || vb.as_bigint().is_some() {
+                        let err = self.make_type_error("Cannot mix BigInt and other types");
+                        if !self.unwind_exception(err, target_depth) {
+                            return Err(err);
+                        }
+                        continue;
                     } else {
                         let fa = self.to_number(va);
                         let fb = self.to_number(vb);
@@ -379,13 +455,15 @@ impl Vm {
                     Ok(())
                 }
                 Op::Sub { dst, a, b } => {
-                    let va = self.regs[base + a as usize];
-                    let vb = self.regs[base + b as usize];
+                    let mut va = self.regs[base + a as usize];
+                    let mut vb = self.regs[base + b as usize];
                     if let (Some(ia), Some(ib)) = (va.as_i32(), vb.as_i32())
                         && let Some(d) = ia.checked_sub(ib) {
                             self.regs[base + dst as usize] = Value::from_i32(d);
                             continue;
                         }
+                    if va.is_object() { va = self.to_primitive(va, false)?; }
+                    if vb.is_object() { vb = self.to_primitive(vb, false)?; }
                     if let (Some(ba), Some(bb)) = (va.as_bigint(), vb.as_bigint()) {
                         let bi = self.heap.alloc(GcKind::BigInt, JsBigInt(ba.0.wrapping_sub(bb.0)));
                         self.regs[base + dst as usize] = bi.as_value();
@@ -396,13 +474,15 @@ impl Vm {
                     Ok(())
                 }
                 Op::Mul { dst, a, b } => {
-                    let va = self.regs[base + a as usize];
-                    let vb = self.regs[base + b as usize];
+                    let mut va = self.regs[base + a as usize];
+                    let mut vb = self.regs[base + b as usize];
                     if let (Some(ia), Some(ib)) = (va.as_i32(), vb.as_i32())
                         && let Some(p) = ia.checked_mul(ib) {
                             self.regs[base + dst as usize] = Value::from_i32(p);
                             continue;
                         }
+                    if va.is_object() { va = self.to_primitive(va, false)?; }
+                    if vb.is_object() { vb = self.to_primitive(vb, false)?; }
                     if let (Some(ba), Some(bb)) = (va.as_bigint(), vb.as_bigint()) {
                         let bi = self.heap.alloc(GcKind::BigInt, JsBigInt(ba.0.wrapping_mul(bb.0)));
                         self.regs[base + dst as usize] = bi.as_value();
@@ -413,8 +493,10 @@ impl Vm {
                     Ok(())
                 }
                 Op::Div { dst, a, b } => {
-                    let va = self.regs[base + a as usize];
-                    let vb = self.regs[base + b as usize];
+                    let mut va = self.regs[base + a as usize];
+                    let mut vb = self.regs[base + b as usize];
+                    if va.is_object() { va = self.to_primitive(va, false)?; }
+                    if vb.is_object() { vb = self.to_primitive(vb, false)?; }
                     if let (Some(ba), Some(bb)) = (va.as_bigint(), vb.as_bigint()) {
                         if bb.0 == 0 {
                             return Err(self.make_range_error("Division by zero"));
@@ -428,14 +510,16 @@ impl Vm {
                     Ok(())
                 }
                 Op::Mod { dst, a, b } => {
-                    let va = self.regs[base + a as usize];
-                    let vb = self.regs[base + b as usize];
+                    let mut va = self.regs[base + a as usize];
+                    let mut vb = self.regs[base + b as usize];
                     if let (Some(ia), Some(ib)) = (va.as_i32(), vb.as_i32())
                         && ib != 0
                             && let Some(r) = ia.checked_rem(ib) {
                                 self.regs[base + dst as usize] = Value::from_i32(r);
                                 continue;
                             }
+                    if va.is_object() { va = self.to_primitive(va, false)?; }
+                    if vb.is_object() { vb = self.to_primitive(vb, false)?; }
                     if let (Some(ba), Some(bb)) = (va.as_bigint(), vb.as_bigint()) {
                         if bb.0 == 0 {
                             return Err(self.make_range_error("Division by zero"));
@@ -455,12 +539,25 @@ impl Vm {
                     Ok(())
                 }
                 Op::Neg { dst, src } => {
-                    let v = self.regs[base + src as usize];
+                    let mut v = self.regs[base + src as usize];
+                    if v.is_object() {
+                        v = self.to_primitive(v, false)?;
+                    }
                     if let Some(i) = v.as_i32()
-                        && i != 0 && i != i32::MIN {
+                        && i != i32::MIN
+                    {
+                        if i == 0 {
+                            self.regs[base + dst as usize] = Value::from_f64(-0.0);
+                        } else {
                             self.regs[base + dst as usize] = Value::from_i32(-i);
-                            continue;
                         }
+                        continue;
+                    }
+                    if let Some(bi) = v.as_bigint() {
+                        let nb = self.heap.alloc(GcKind::BigInt, JsBigInt(bi.0.wrapping_neg()));
+                        self.regs[base + dst as usize] = nb.as_value();
+                        continue;
+                    }
                     self.regs[base + dst as usize] = Value::from_f64(-self.to_number(v));
                     Ok(())
                 }
@@ -1051,6 +1148,60 @@ impl Vm {
                     };
                     self.regs[base + dst_val as usize] = v;
                     self.regs[base + dst_done as usize] = Value::from_bool(d);
+                    Ok(())
+                }
+                Op::CloseUpval { reg } => {
+                    let slot = base + reg as usize;
+                    let mut i = 0;
+                    while i < self.open_upvalues.len() {
+                        let mut uv = self.open_upvalues[i];
+                        if let Some(s) = uv.location
+                            && s == slot
+                        {
+                            uv.closed = self.regs[s];
+                            uv.location = None;
+                            self.open_upvalues.swap_remove(i);
+                            continue;
+                        }
+                        i += 1;
+                    }
+                    Ok(())
+                }
+                Op::LoadArguments { dst } => {
+                    let args_vec = self.frames[frame_idx].args.clone();
+                    let mut obj = self.heap.alloc(
+                        GcKind::Object,
+                        JsObject::new(
+                            self.realm.shapes.root(),
+                            Some(self.realm.object_proto),
+                            ObjectKind::Ordinary,
+                        ),
+                    );
+                    for (idx, v) in args_vec.iter().enumerate() {
+                        let k = alloc::format!("{idx}");
+                        self.realm.set_prop_on(obj, &k, *v);
+                    }
+                    self.realm.set_prop_on(obj, "length", Value::from_i32(args_vec.len() as i32));
+                    let _ = &mut obj;
+                    self.regs[base + dst as usize] = obj.as_value();
+                    Ok(())
+                }
+                Op::LoadTdz { dst } => {
+                    self.regs[base + dst as usize] = Value::TDZ;
+                    Ok(())
+                }
+                Op::CheckTdz { reg } => {
+                    if self.regs[base + reg as usize].is_tdz() {
+                        return Err(self.make_reference_error("Cannot access variable before initialization"));
+                    }
+                    Ok(())
+                }
+                Op::ArrPush { arr, val } => {
+                    let av = self.regs[base + arr as usize];
+                    let vv = self.regs[base + val as usize];
+                    if let Some(mut ao) = av.as_object() {
+                        ao.elements.push(vv);
+                    }
                     Ok(())
                 }
             };
@@ -1656,6 +1807,7 @@ impl Vm {
             is_ctor: false,
             ctor_obj: None,
             try_stack: Vec::new(),
+            args: Vec::new(),
         });
         self.yielded = None;
         let run_res = self.run_until_depth(entry_depth);
@@ -1780,52 +1932,76 @@ impl Vm {
         freed
     }
 
-    pub fn make_error(&mut self, msg: &str) -> Value {
+    fn make_named_error(&mut self, name: &str, msg: &str, proto: GcPtr<JsObject>) -> Value {
         let obj = self.heap.alloc(
             GcKind::Object,
-            JsObject::new(
-                self.realm.shapes.root(),
-                Some(self.realm.error_proto),
-                ObjectKind::Error,
-            ),
+            JsObject::new(self.realm.shapes.root(), Some(proto), ObjectKind::Error),
         );
         let s = JsString::from_str_alloc(&mut self.heap, msg).as_value();
         self.realm.set_prop_on(obj, "message", s);
-        let n = JsString::from_str_alloc(&mut self.heap, "Error").as_value();
+        let n = JsString::from_str_alloc(&mut self.heap, name).as_value();
         self.realm.set_prop_on(obj, "name", n);
         obj.as_value()
+    }
+
+    pub fn make_error(&mut self, msg: &str) -> Value {
+        let proto = self.realm.error_proto;
+        self.make_named_error("Error", msg, proto)
     }
 
     pub fn make_type_error(&mut self, msg: &str) -> Value {
-        let obj = self.heap.alloc(
-            GcKind::Object,
-            JsObject::new(
-                self.realm.shapes.root(),
-                Some(self.realm.error_proto),
-                ObjectKind::Error,
-            ),
-        );
-        let s = JsString::from_str_alloc(&mut self.heap, msg).as_value();
-        self.realm.set_prop_on(obj, "message", s);
-        let n = JsString::from_str_alloc(&mut self.heap, "TypeError").as_value();
-        self.realm.set_prop_on(obj, "name", n);
-        obj.as_value()
+        let proto = self.realm.type_error_proto;
+        self.make_named_error("TypeError", msg, proto)
     }
 
     pub fn make_range_error(&mut self, msg: &str) -> Value {
-        let obj = self.heap.alloc(
-            GcKind::Object,
-            JsObject::new(
-                self.realm.shapes.root(),
-                Some(self.realm.error_proto),
-                ObjectKind::Error,
-            ),
-        );
-        let s = JsString::from_str_alloc(&mut self.heap, msg).as_value();
-        self.realm.set_prop_on(obj, "message", s);
-        let n = JsString::from_str_alloc(&mut self.heap, "RangeError").as_value();
-        self.realm.set_prop_on(obj, "name", n);
-        obj.as_value()
+        let proto = self.realm.range_error_proto;
+        self.make_named_error("RangeError", msg, proto)
+    }
+
+    pub fn make_reference_error(&mut self, msg: &str) -> Value {
+        let proto = self.realm.reference_error_proto;
+        self.make_named_error("ReferenceError", msg, proto)
+    }
+
+    pub fn make_syntax_error(&mut self, msg: &str) -> Value {
+        let proto = self.realm.syntax_error_proto;
+        self.make_named_error("SyntaxError", msg, proto)
+    }
+
+    pub fn to_primitive(&mut self, v: Value, prefer_string: bool) -> Result<Value, Value> {
+        let Some(obj) = v.as_object() else {
+            return Ok(v);
+        };
+        if let Some(sid) = self.realm.sym_to_primitive.as_symbol()
+            && let Some(&exotic) = obj.symbol_props.get(&sid)
+            && !exotic.is_nullish()
+        {
+            let hint_s = if prefer_string { "string" } else { "default" };
+            let hint_v = JsString::from_str_alloc(&mut self.heap, hint_s).as_value();
+            let res = self.call_value(exotic, v, &[hint_v])?;
+            if res.is_object() {
+                return Err(self.make_type_error("Cannot convert object to primitive value"));
+            }
+            return Ok(res);
+        }
+        let order = if prefer_string {
+            ["toString", "valueOf"]
+        } else {
+            ["valueOf", "toString"]
+        };
+        for m in order {
+            let atom = self.realm.atoms.intern(m);
+            if let Some(f) = self.realm.get_prop_on(obj, atom)
+                && f.as_object().is_some()
+            {
+                let res = self.call_value(f, v, &[])?;
+                if !res.is_object() {
+                    return Ok(res);
+                }
+            }
+        }
+        Err(self.make_type_error("Cannot convert object to primitive value"))
     }
 
     pub fn to_number(&self, v: Value) -> f64 {
@@ -1863,6 +2039,10 @@ impl Vm {
     pub fn to_js_string(&mut self, v: Value) -> GcPtr<JsString> {
         if let Some(s) = v.as_string() {
             return s;
+        }
+        if let Some(bi) = v.as_bigint() {
+            let s = format!("{}", bi.0);
+            return JsString::from_str_alloc(&mut self.heap, &s);
         }
         let formatted = self.format_value(v);
         JsString::from_str_alloc(&mut self.heap, &formatted)

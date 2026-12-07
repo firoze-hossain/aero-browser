@@ -90,6 +90,34 @@ impl ShapeTable {
             .insert((name, attrs), next_id);
         (next_id, slot)
     }
+
+    /// Define or reconfigure a property with explicit attributes, creating a new shape if attributes changed.
+    pub fn define_prop(&mut self, id: ShapeId, name: AtomId, attrs: PropAttrs) -> (ShapeId, u32) {
+        if let Some((slot, existing_attrs)) = self.get(id).slots.get(&name).copied() {
+            if existing_attrs == attrs {
+                return (id, slot);
+            }
+            if let Some(&next_id) = self.get(id).transitions.get(&(name, attrs)) {
+                return (next_id, slot);
+            }
+            let next_id = ShapeId(self.shapes.len() as u32);
+            let mut slots = self.get(id).slots.clone();
+            let slot_order = self.get(id).slot_order.clone();
+            slots.insert(name, (slot, attrs));
+            self.shapes.push(Shape {
+                id: next_id,
+                parent: Some(id),
+                slots,
+                slot_order,
+                transitions: HashMap::new(),
+            });
+            self.shapes[id.0 as usize]
+                .transitions
+                .insert((name, attrs), next_id);
+            return (next_id, slot);
+        }
+        self.transition_add(id, name, attrs)
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

@@ -177,8 +177,19 @@ pub fn tokenize(src: &str) -> Result<Vec<Token>, String> {
             line_start = i;
             continue;
         }
-        if c.is_ascii_whitespace() {
+        if c.is_ascii_whitespace() || c == 0x0B || c == 0x0C {
             i += 1;
+            continue;
+        }
+        if !c.is_ascii()
+            && let Some(ch) = src[i..].chars().next()
+            && (ch.is_whitespace() || ch == '\u{FEFF}')
+        {
+            if ch == '\u{2028}' || ch == '\u{2029}' {
+                line += 1;
+                line_start = i + ch.len_utf8();
+            }
+            i += ch.len_utf8();
             continue;
         }
         // Single-line comment or Annex B `<!--`
@@ -353,12 +364,51 @@ pub fn tokenize(src: &str) -> Result<Vec<Token>, String> {
                 if b[i] == b'\\' && i + 1 < b.len() {
                     i += 1;
                     match b[i] {
-                        b'n' => s.push('\n'),
-                        b'r' => s.push('\r'),
-                        b't' => s.push('\t'),
-                        other => s.push(other as char),
+                        b'n' => { s.push('\n'); i += 1; }
+                        b'r' => { s.push('\r'); i += 1; }
+                        b't' => { s.push('\t'); i += 1; }
+                        b'b' => { s.push('\x08'); i += 1; }
+                        b'f' => { s.push('\x0C'); i += 1; }
+                        b'v' => { s.push('\x0B'); i += 1; }
+                        b'0' => { s.push('\0'); i += 1; }
+                        b'x' if i + 2 < b.len() => {
+                            if let Ok(hex) = core::str::from_utf8(&b[i + 1..i + 3])
+                                && let Ok(v) = u8::from_str_radix(hex, 16)
+                            {
+                                s.push(v as char);
+                                i += 3;
+                            } else {
+                                s.push('x');
+                                i += 1;
+                            }
+                        }
+                        b'u' => {
+                            if i + 1 < b.len() && b[i + 1] == b'{' {
+                                if let Some(end) = b[i + 2..].iter().position(|&ch| ch == b'}')
+                                    && let Ok(hex) = core::str::from_utf8(&b[i + 2..i + 2 + end])
+                                    && let Ok(cp) = u32::from_str_radix(hex, 16)
+                                    && let Some(ch) = char::from_u32(cp)
+                                {
+                                    s.push(ch);
+                                    i += 3 + end;
+                                } else {
+                                    s.push('u');
+                                    i += 1;
+                                }
+                            } else if i + 4 < b.len()
+                                && let Ok(hex) = core::str::from_utf8(&b[i + 1..i + 5])
+                                && let Ok(cp) = u32::from_str_radix(hex, 16)
+                                && let Some(ch) = char::from_u32(cp)
+                            {
+                                s.push(ch);
+                                i += 5;
+                            } else {
+                                s.push('u');
+                                i += 1;
+                            }
+                        }
+                        other => { s.push(other as char); i += 1; }
                     }
-                    i += 1;
                 } else {
                     let ch = src[i..].chars().next().unwrap();
                     s.push(ch);
