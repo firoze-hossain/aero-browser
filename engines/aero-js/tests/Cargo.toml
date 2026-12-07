@@ -1,0 +1,9 @@
+[package]
+name = "aero-js-tests"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+aero-js = { path = "../aero-js" }
+aero-js-api = { path = "../aero-js-api" }

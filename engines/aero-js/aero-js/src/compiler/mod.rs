@@ -1,0 +1,1020 @@
+//! AST -> Register Bytecode Compiler with compile-time slot/upvalue resolution.
+
+use alloc::boxed::Box;
+use alloc::format;
+use alloc::string::{String, ToString};
+use alloc::vec;
+use alloc::vec::Vec;
+
+use crate::bytecode::{CodeBlock, FeedbackSlot, FnTemplate, Op, Reg};
+use crate::heap::{GcHeap, GcKind, GcPtr};
+use crate::parser::{BinOp, Expr, FnSig, ObjEntry, Pat, Stmt, UnaryOp, VarKind};
+use crate::scope::{resolve_upvalue, BindingKind, ScopeFrame};
+use crate::string::{AtomTable, JsString};
+use crate::value::Value;
+
+pub struct CompileCtx<'a> {
+    pub heap: &'a mut GcHeap,
+    pub atoms: &'a mut AtomTable,
+}
+
+pub fn compile_program(
+    stmts: &[Stmt],
+    ctx: &mut CompileCtx<'_>,
+) -> Result<GcPtr<CodeBlock>, String> {
+    let mut scopes = vec![ScopeFrame::new(true)];
+    // Reg 0 = this
+    scopes[0].declare("this", BindingKind::Param);
+    let mut c = FnCompiler::new("<main>".to_string(), 0, &mut scopes, 0, ctx);
+    // Top-level statements: last ExprStmt becomes return value
+    for (idx, s) in stmts.iter().enumerate() {
+        let is_last = idx + 1 == stmts.len();
+        if is_last
+            && let Stmt::Expr(e) = s {
+                let r = c.compile_expr(e)?;
+                c.ops.push(Op::Ret { src: r });
+                return Ok(c.finish());
+            }
+        c.compile_stmt(s, false)?;
+    }
+    let ret_r = c.alloc_temp();
+    c.ops.push(Op::LoadUndef { dst: ret_r });
+    c.ops.push(Op::Ret { src: ret_r });
+    Ok(c.finish())
+}
+
+struct FnCompiler<'a, 'b> {
+    name: String,
+    arity: u16,
+    scopes: &'a mut Vec<ScopeFrame>,
+    scope_idx: usize,
+    ctx: &'a mut CompileCtx<'b>,
+    ops: Vec<Op>,
+    consts: Vec<Value>,
+    nested_fns: Vec<FnTemplate>,
+    ic_count: u16,
+    temp_top: u16,
+    max_regs: u16,
+    loop_stack: Vec<(Vec<usize>, usize)>,
+}
+
+impl<'a, 'b> FnCompiler<'a, 'b> {
+    fn new(
+        name: String,
+        arity: u16,
+        scopes: &'a mut Vec<ScopeFrame>,
+        scope_idx: usize,
+        ctx: &'a mut CompileCtx<'b>,
+    ) -> Self {
+        let locals_len = scopes[scope_idx].locals.len() as u16;
+        Self {
+            name,
+            arity,
+            scopes,
+            scope_idx,
+            ctx,
+            ops: Vec::new(),
+            consts: Vec::new(),
+            nested_fns: Vec::new(),
+            ic_count: 0,
+            temp_top: locals_len,
+            max_regs: locals_len.max(1),
+            loop_stack: Vec::new(),
+        }
+    }
+
+    fn alloc_temp(&mut self) -> Reg {
+        let r = self.temp_top;
+        self.temp_top += 1;
+        if self.temp_top > self.max_regs {
+            self.max_regs = self.temp_top;
+        }
+        r
+    }
+
+    fn declare_local(&mut self, name: &str, kind: BindingKind) -> Reg {
+        let r = self.scopes[self.scope_idx].declare(name, kind);
+        let new_len = self.scopes[self.scope_idx].locals.len() as u16;
+        if self.temp_top < new_len {
+            self.temp_top = new_len;
+        }
+        if self.temp_top > self.max_regs {
+            self.max_regs = self.temp_top;
+        }
+        r
+    }
+
+    fn alloc_ic(&mut self) -> u16 {
+        let id = self.ic_count;
+        self.ic_count += 1;
+        id
+    }
+
+    fn add_const(&mut self, v: Value) -> u16 {
+        let idx = self.consts.len() as u16;
+        self.consts.push(v);
+        idx
+    }
+
+    fn finish(self) -> GcPtr<CodeBlock> {
+        let feedback = vec![FeedbackSlot::Uninitialized; self.ic_count as usize];
+        let upvalues = self.scopes[self.scope_idx].upvalues.clone();
+        self.ctx.heap.alloc(
+            GcKind::CodeBlock,
+            CodeBlock {
+                name: self.name,
+                arity: self.arity,
+                max_regs: self.max_regs,
+                ops: self.ops,
+                consts: self.consts,
+                upvalues,
+                nested_fns: self.nested_fns,
+                feedback,
+                line_table: Vec::new(),
+            },
+        )
+    }
+
+    fn finish_template(self) -> FnTemplate {
+        let upvalues = self.scopes[self.scope_idx].upvalues.clone();
+        FnTemplate {
+            name: self.name,
+            arity: self.arity,
+            max_regs: self.max_regs,
+            ops: self.ops,
+            consts: self.consts,
+            upvalues,
+            nested_fns: self.nested_fns,
+            ic_count: self.ic_count,
+        }
+    }
+
+    fn compile_fn_template(
+        &mut self,
+        name: String,
+        sig: &FnSig,
+        body: &[Stmt],
+    ) -> Result<FnTemplate, String> {
+        let child_idx = self.scopes.len();
+        self.scopes.push(ScopeFrame::new(true));
+        self.scopes[child_idx].declare("this", BindingKind::Param);
+
+        let mut param_names = Vec::with_capacity(sig.params.len());
+        let mut prelude = Vec::new();
+        for (i, ps) in sig.params.iter().enumerate() {
+            let pname = match &ps.pat {
+                Pat::Ident(s) => s.clone(),
+                _ => format!("__arg_{i}"),
+            };
+            self.scopes[child_idx].declare(&pname, BindingKind::Param);
+            if let Some(ref def) = ps.default {
+                prelude.push(Stmt::If(
+                    Expr::Binary(
+                        BinOp::StrictEq,
+                        Box::new(Expr::Ident(
+                            pname.clone(),
+                            crate::lexer::Span { line: 1, col: 1 },
+                        )),
+                        Box::new(Expr::Undefined),
+                    ),
+                    Box::new(Stmt::Expr(Expr::Assign(
+                        pname.clone(),
+                        Box::new(def.clone()),
+                    ))),
+                    None,
+                ));
+            }
+            if !matches!(ps.pat, Pat::Ident(_)) {
+                prelude.push(Stmt::DeclPat(
+                    VarKind::Let,
+                    ps.pat.clone(),
+                    Expr::Ident(pname.clone(), crate::lexer::Span { line: 1, col: 1 }),
+                    crate::lexer::Span { line: 1, col: 1 },
+                ));
+            }
+            param_names.push(pname);
+        }
+        if let Some(ref rest_n) = sig.rest {
+            self.scopes[child_idx].declare(rest_n, BindingKind::Param);
+        }
+
+        let mut sub = FnCompiler::new(
+            name,
+            sig.params.len() as u16,
+            self.scopes,
+            child_idx,
+            self.ctx,
+        );
+        for s in &prelude {
+            sub.compile_stmt(s, true)?;
+        }
+        for s in body {
+            sub.compile_stmt(s, true)?;
+        }
+        let u = sub.alloc_temp();
+        sub.ops.push(Op::LoadUndef { dst: u });
+        sub.ops.push(Op::Ret { src: u });
+        let tmpl = sub.finish_template();
+        self.scopes.pop();
+        Ok(tmpl)
+    }
+
+    fn compile_stmt(&mut self, stmt: &Stmt, is_fn: bool) -> Result<(), String> {
+        let saved_temp = self.temp_top;
+        match stmt {
+            Stmt::VarDecl(kind, name, init, _) => {
+                let r = self.compile_expr(init)?;
+                if is_fn || self.scope_idx > 0 {
+                    let bk = match kind {
+                        VarKind::Let => BindingKind::Let,
+                        VarKind::Const => BindingKind::Const,
+                        VarKind::Var => BindingKind::Var,
+                    };
+                    let dst = self.declare_local(name, bk);
+                    if r != dst {
+                        self.ops.push(Op::Move { dst, src: r });
+                    }
+                } else {
+                    let atom = self.ctx.atoms.intern(name);
+                    let ic = self.alloc_ic();
+                    self.ops.push(Op::SetGlobal {
+                        src: r,
+                        name: atom,
+                        ic,
+                    });
+                }
+            }
+            Stmt::DeclPat(kind, pat, init, _) => {
+                let r = self.compile_expr(init)?;
+                self.compile_pat(*kind, pat, r, is_fn)?;
+            }
+            Stmt::Expr(e) => {
+                let _ = self.compile_expr(e)?;
+            }
+            Stmt::Block(ss) => {
+                for s in ss {
+                    self.compile_stmt(s, is_fn)?;
+                }
+            }
+            Stmt::If(cond, tb, eb) => {
+                let cr = self.compile_expr(cond)?;
+                let jf = self.ops.len();
+                self.ops.push(Op::JumpIfFalse {
+                    cond: cr,
+                    target: 0,
+                });
+                self.compile_stmt(tb, is_fn)?;
+                if let Some(else_s) = eb {
+                    let je = self.ops.len();
+                    self.ops.push(Op::Jump { target: 0 });
+                    let else_pc = self.ops.len() as u32;
+                    self.ops[jf] = Op::JumpIfFalse {
+                        cond: cr,
+                        target: else_pc,
+                    };
+                    self.compile_stmt(else_s, is_fn)?;
+                    let end_pc = self.ops.len() as u32;
+                    self.ops[je] = Op::Jump { target: end_pc };
+                } else {
+                    let end_pc = self.ops.len() as u32;
+                    self.ops[jf] = Op::JumpIfFalse {
+                        cond: cr,
+                        target: end_pc,
+                    };
+                }
+            }
+            Stmt::While(cond, body) => {
+                let start_pc = self.ops.len();
+                self.loop_stack.push((Vec::new(), start_pc));
+                let cr = self.compile_expr(cond)?;
+                let jf = self.ops.len();
+                self.ops.push(Op::JumpIfFalse {
+                    cond: cr,
+                    target: 0,
+                });
+                self.compile_stmt(body, is_fn)?;
+                self.ops.push(Op::Jump {
+                    target: start_pc as u32,
+                });
+                let exit_pc = self.ops.len() as u32;
+                self.ops[jf] = Op::JumpIfFalse {
+                    cond: cr,
+                    target: exit_pc,
+                };
+                let (breaks, _) = self.loop_stack.pop().unwrap();
+                for b in breaks {
+                    self.ops[b] = Op::Jump { target: exit_pc };
+                }
+            }
+            Stmt::DoWhile(body, cond) => {
+                let start_pc = self.ops.len();
+                self.loop_stack.push((Vec::new(), start_pc));
+                self.compile_stmt(body, is_fn)?;
+                let cr = self.compile_expr(cond)?;
+                self.ops.push(Op::JumpIfTrue {
+                    cond: cr,
+                    target: start_pc as u32,
+                });
+                let exit_pc = self.ops.len() as u32;
+                let (breaks, _) = self.loop_stack.pop().unwrap();
+                for b in breaks {
+                    self.ops[b] = Op::Jump { target: exit_pc };
+                }
+            }
+            Stmt::For(init, cond, step, body) => {
+                if let Some(i) = init {
+                    self.compile_stmt(i, is_fn)?;
+                }
+                let cond_pc = self.ops.len();
+                let jf = if let Some(c) = cond {
+                    let cr = self.compile_expr(c)?;
+                    let j = self.ops.len();
+                    self.ops.push(Op::JumpIfFalse {
+                        cond: cr,
+                        target: 0,
+                    });
+                    Some((j, cr))
+                } else {
+                    None
+                };
+                self.loop_stack.push((Vec::new(), cond_pc));
+                self.compile_stmt(body, is_fn)?;
+                if let Some(st) = step {
+                    let _ = self.compile_expr(st)?;
+                }
+                self.ops.push(Op::Jump {
+                    target: cond_pc as u32,
+                });
+                let exit_pc = self.ops.len() as u32;
+                if let Some((j, cr)) = jf {
+                    self.ops[j] = Op::JumpIfFalse {
+                        cond: cr,
+                        target: exit_pc,
+                    };
+                }
+                let (breaks, _) = self.loop_stack.pop().unwrap();
+                for b in breaks {
+                    self.ops[b] = Op::Jump { target: exit_pc };
+                }
+            }
+            Stmt::ForOf(..) | Stmt::ForIn(..) => {
+                return Err("SyntaxError: for..of/for..in lowering in progress".to_string());
+            }
+            Stmt::Switch(disc, cases) => {
+                let dr = self.compile_expr(disc)?;
+                self.loop_stack.push((Vec::new(), 0));
+                let mut case_jumps = Vec::new();
+                let mut def_idx = None;
+                for (i, (test, _)) in cases.iter().enumerate() {
+                    if let Some(te) = test {
+                        let tr = self.compile_expr(te)?;
+                        let eq_r = self.alloc_temp();
+                        self.ops.push(Op::StrictEq {
+                            dst: eq_r,
+                            a: dr,
+                            b: tr,
+                        });
+                        let j = self.ops.len();
+                        self.ops.push(Op::JumpIfTrue {
+                            cond: eq_r,
+                            target: 0,
+                        });
+                        case_jumps.push((i, j, eq_r));
+                    } else {
+                        def_idx = Some(i);
+                    }
+                }
+                let j_def = self.ops.len();
+                self.ops.push(Op::Jump { target: 0 });
+                let mut body_pcs = vec![0u32; cases.len()];
+                for (i, (_, ss)) in cases.iter().enumerate() {
+                    body_pcs[i] = self.ops.len() as u32;
+                    for s in ss {
+                        self.compile_stmt(s, is_fn)?;
+                    }
+                }
+                let exit_pc = self.ops.len() as u32;
+                for (ci, jpc, cond) in case_jumps {
+                    self.ops[jpc] = Op::JumpIfTrue {
+                        cond,
+                        target: body_pcs[ci],
+                    };
+                }
+                self.ops[j_def] = Op::Jump {
+                    target: def_idx.map_or(exit_pc, |di| body_pcs[di]),
+                };
+                let (breaks, _) = self.loop_stack.pop().unwrap();
+                for b in breaks {
+                    self.ops[b] = Op::Jump { target: exit_pc };
+                }
+            }
+            Stmt::Break => {
+                let j = self.ops.len();
+                self.ops.push(Op::Jump { target: 0 });
+                if let Some((breaks, _)) = self.loop_stack.last_mut() {
+                    breaks.push(j);
+                }
+            }
+            Stmt::Continue => {
+                if let Some(&(_, target)) = self.loop_stack.last() {
+                    self.ops.push(Op::Jump {
+                        target: target as u32,
+                    });
+                }
+            }
+            Stmt::FnDecl(name, sig, body, _) => {
+                let tmpl = self.compile_fn_template(name.clone(), sig, body)?;
+                let fn_idx = self.nested_fns.len() as u16;
+                self.nested_fns.push(tmpl);
+                let dst = if is_fn || self.scope_idx > 0 {
+                    self.declare_local(name, BindingKind::Var)
+                } else {
+                    self.alloc_temp()
+                };
+                self.ops.push(Op::Closure { dst, fn_idx });
+                if !(is_fn || self.scope_idx > 0) {
+                    let atom = self.ctx.atoms.intern(name);
+                    let ic = self.alloc_ic();
+                    self.ops.push(Op::SetGlobal {
+                        src: dst,
+                        name: atom,
+                        ic,
+                    });
+                }
+            }
+            Stmt::Return(val) => {
+                let r = if let Some(e) = val {
+                    self.compile_expr(e)?
+                } else {
+                    let u = self.alloc_temp();
+                    self.ops.push(Op::LoadUndef { dst: u });
+                    u
+                };
+                self.ops.push(Op::Ret { src: r });
+            }
+            Stmt::TryCatch(tb, cb, fb) => {
+                let err_reg = self.alloc_temp();
+                let push_idx = self.ops.len();
+                self.ops.push(Op::PushTry {
+                    catch_pc: 0,
+                    err_reg,
+                });
+                for s in tb {
+                    self.compile_stmt(s, is_fn)?;
+                }
+                self.ops.push(Op::PopTry);
+                let j_after = self.ops.len();
+                self.ops.push(Op::Jump { target: 0 });
+                let catch_pc = self.ops.len() as u32;
+                self.ops[push_idx] = Op::PushTry { catch_pc, err_reg };
+                if let Some((ename, catch_ss)) = cb {
+                    if is_fn || self.scope_idx > 0 {
+                        let dst = self.declare_local(ename, BindingKind::Let);
+                        self.ops.push(Op::Move { dst, src: err_reg });
+                    } else {
+                        let atom = self.ctx.atoms.intern(ename);
+                        let ic = self.alloc_ic();
+                        self.ops.push(Op::SetGlobal {
+                            src: err_reg,
+                            name: atom,
+                            ic,
+                        });
+                    }
+                    for s in catch_ss {
+                        self.compile_stmt(s, is_fn)?;
+                    }
+                }
+                let after_pc = self.ops.len() as u32;
+                self.ops[j_after] = Op::Jump { target: after_pc };
+                if let Some(fin_ss) = fb {
+                    for s in fin_ss {
+                        self.compile_stmt(s, is_fn)?;
+                    }
+                }
+            }
+            Stmt::Throw(e) => {
+                let r = self.compile_expr(e)?;
+                self.ops.push(Op::Throw { src: r });
+            }
+        }
+        self.temp_top = saved_temp.max(self.scopes[self.scope_idx].locals.len() as u16);
+        Ok(())
+    }
+
+    fn compile_pat(
+        &mut self,
+        kind: VarKind,
+        pat: &Pat,
+        val_reg: Reg,
+        is_fn: bool,
+    ) -> Result<(), String> {
+        match pat {
+            Pat::Ident(n) => {
+                if is_fn || self.scope_idx > 0 {
+                    let bk = match kind {
+                        VarKind::Let => BindingKind::Let,
+                        VarKind::Const => BindingKind::Const,
+                        VarKind::Var => BindingKind::Var,
+                    };
+                    let dst = self.declare_local(n, bk);
+                    if dst != val_reg {
+                        self.ops.push(Op::Move { dst, src: val_reg });
+                    }
+                } else {
+                    let atom = self.ctx.atoms.intern(n);
+                    let ic = self.alloc_ic();
+                    self.ops.push(Op::SetGlobal {
+                        src: val_reg,
+                        name: atom,
+                        ic,
+                    });
+                }
+            }
+            Pat::Default(inner, def) => {
+                let ur = self.alloc_temp();
+                self.ops.push(Op::LoadUndef { dst: ur });
+                let eq = self.alloc_temp();
+                self.ops.push(Op::StrictEq {
+                    dst: eq,
+                    a: val_reg,
+                    b: ur,
+                });
+                let jf = self.ops.len();
+                self.ops.push(Op::JumpIfFalse {
+                    cond: eq,
+                    target: 0,
+                });
+                let dr = self.compile_expr(def)?;
+                self.ops.push(Op::Move {
+                    dst: val_reg,
+                    src: dr,
+                });
+                let end_pc = self.ops.len() as u32;
+                self.ops[jf] = Op::JumpIfFalse {
+                    cond: eq,
+                    target: end_pc,
+                };
+                self.compile_pat(kind, inner, val_reg, is_fn)?;
+            }
+            Pat::Arr(items) => {
+                for (i, (sub, _)) in items.iter().enumerate() {
+                    let kr = self.alloc_temp();
+                    self.ops.push(Op::LoadI32 {
+                        dst: kr,
+                        val: i as i32,
+                    });
+                    let elem = self.alloc_temp();
+                    self.ops.push(Op::GetByVal {
+                        dst: elem,
+                        obj: val_reg,
+                        key: kr,
+                    });
+                    self.compile_pat(kind, sub, elem, is_fn)?;
+                }
+            }
+            Pat::Obj(fields) => {
+                for (key, sub, _) in fields {
+                    let atom = self.ctx.atoms.intern(key);
+                    let ic = self.alloc_ic();
+                    let prop = self.alloc_temp();
+                    self.ops.push(Op::GetById {
+                        dst: prop,
+                        obj: val_reg,
+                        name: atom,
+                        ic,
+                    });
+                    self.compile_pat(kind, sub, prop, is_fn)?;
+                }
+            }
+        }
+        Ok(())
+    }
+
+    fn compile_expr(&mut self, expr: &Expr) -> Result<Reg, String> {
+        let dst = self.alloc_temp();
+        match expr {
+            Expr::Num(n) => {
+                let v = Value::from_f64(*n);
+                if let Some(i) = v.as_i32() {
+                    self.ops.push(Op::LoadI32 { dst, val: i });
+                } else {
+                    let k = self.add_const(v);
+                    self.ops.push(Op::LoadK { dst, k });
+                }
+            }
+            Expr::Str(s) => {
+                let js_s = JsString::from_str_alloc(self.ctx.heap, s);
+                let k = self.add_const(js_s.as_value());
+                self.ops.push(Op::LoadK { dst, k });
+            }
+            Expr::Template(parts, exprs) => {
+                let first = JsString::from_str_alloc(
+                    self.ctx.heap,
+                    parts.first().map_or("", String::as_str),
+                );
+                let k = self.add_const(first.as_value());
+                self.ops.push(Op::LoadK { dst, k });
+                for (i, e) in exprs.iter().enumerate() {
+                    let er = self.compile_expr(e)?;
+                    self.ops.push(Op::Add { dst, a: dst, b: er });
+                    if let Some(p) = parts.get(i + 1)
+                        && !p.is_empty() {
+                            let ps = JsString::from_str_alloc(self.ctx.heap, p);
+                            let pk = self.add_const(ps.as_value());
+                            let pr = self.alloc_temp();
+                            self.ops.push(Op::LoadK { dst: pr, k: pk });
+                            self.ops.push(Op::Add { dst, a: dst, b: pr });
+                        }
+                }
+            }
+            Expr::Bool(b) => self.ops.push(Op::LoadBool { dst, val: *b }),
+            Expr::Null => self.ops.push(Op::LoadNull { dst }),
+            Expr::Undefined => self.ops.push(Op::LoadUndef { dst }),
+            Expr::This => self.ops.push(Op::Move { dst, src: 0 }),
+            Expr::Ident(name, _) => {
+                if let Some(local) = self.scopes[self.scope_idx].lookup_local(name) {
+                    return Ok(local);
+                } else if let Some(uv) = resolve_upvalue(self.scopes, self.scope_idx, name) {
+                    self.ops.push(Op::GetUpval { dst, uv });
+                } else {
+                    let atom = self.ctx.atoms.intern(name);
+                    let ic = self.alloc_ic();
+                    self.ops.push(Op::GetGlobal { dst, name: atom, ic });
+                }
+            }
+            Expr::Assign(name, rhs) => {
+                let r = self.compile_expr(rhs)?;
+                if let Some(local) = self.scopes[self.scope_idx].lookup_local(name) {
+                    self.ops.push(Op::Move { dst: local, src: r });
+                    self.ops.push(Op::Move { dst, src: local });
+                } else if let Some(uv) = resolve_upvalue(self.scopes, self.scope_idx, name) {
+                    self.ops.push(Op::SetUpval { src: r, uv });
+                    self.ops.push(Op::Move { dst, src: r });
+                } else {
+                    let atom = self.ctx.atoms.intern(name);
+                    let ic = self.alloc_ic();
+                    self.ops.push(Op::SetGlobal {
+                        src: r,
+                        name: atom,
+                        ic,
+                    });
+                    self.ops.push(Op::Move { dst, src: r });
+                }
+            }
+            Expr::CompoundAssign(name, op, rhs) => {
+                let cur = self.compile_expr(&Expr::Ident(
+                    name.clone(),
+                    crate::lexer::Span { line: 1, col: 1 },
+                ))?;
+                let rv = self.compile_expr(rhs)?;
+                self.emit_binop(*op, dst, cur, rv);
+                if let Some(local) = self.scopes[self.scope_idx].lookup_local(name) {
+                    self.ops.push(Op::Move {
+                        dst: local,
+                        src: dst,
+                    });
+                } else if let Some(uv) = resolve_upvalue(self.scopes, self.scope_idx, name) {
+                    self.ops.push(Op::SetUpval { src: dst, uv });
+                } else {
+                    let atom = self.ctx.atoms.intern(name);
+                    let ic = self.alloc_ic();
+                    self.ops.push(Op::SetGlobal {
+                        src: dst,
+                        name: atom,
+                        ic,
+                    });
+                }
+            }
+            Expr::Update(name, is_inc, is_prefix) => {
+                let cur = self.compile_expr(&Expr::Ident(
+                    name.clone(),
+                    crate::lexer::Span { line: 1, col: 1 },
+                ))?;
+                let one = self.alloc_temp();
+                self.ops.push(Op::LoadI32 { dst: one, val: 1 });
+                let next_v = self.alloc_temp();
+                self.ops.push(if *is_inc {
+                    Op::Add {
+                        dst: next_v,
+                        a: cur,
+                        b: one,
+                    }
+                } else {
+                    Op::Sub {
+                        dst: next_v,
+                        a: cur,
+                        b: one,
+                    }
+                });
+                if !is_prefix {
+                    self.ops.push(Op::Move { dst, src: cur });
+                } else {
+                    self.ops.push(Op::Move { dst, src: next_v });
+                }
+                if let Some(local) = self.scopes[self.scope_idx].lookup_local(name) {
+                    self.ops.push(Op::Move {
+                        dst: local,
+                        src: next_v,
+                    });
+                } else if let Some(uv) = resolve_upvalue(self.scopes, self.scope_idx, name) {
+                    self.ops.push(Op::SetUpval { src: next_v, uv });
+                } else {
+                    let atom = self.ctx.atoms.intern(name);
+                    let ic = self.alloc_ic();
+                    self.ops.push(Op::SetGlobal {
+                        src: next_v,
+                        name: atom,
+                        ic,
+                    });
+                }
+            }
+            Expr::Unary(op, inner) => {
+                let r = self.compile_expr(inner)?;
+                match op {
+                    UnaryOp::Neg => self.ops.push(Op::Neg { dst, src: r }),
+                    UnaryOp::Not => self.ops.push(Op::Not { dst, src: r }),
+                    UnaryOp::BitNot => self.ops.push(Op::BitNot { dst, src: r }),
+                    UnaryOp::Typeof => self.ops.push(Op::TypeOf { dst, src: r }),
+                    UnaryOp::Void => self.ops.push(Op::LoadUndef { dst }),
+                }
+            }
+            Expr::Binary(BinOp::And, l, r) => {
+                let lr = self.compile_expr(l)?;
+                self.ops.push(Op::Move { dst, src: lr });
+                let jf = self.ops.len();
+                self.ops.push(Op::JumpIfFalse {
+                    cond: dst,
+                    target: 0,
+                });
+                let rr = self.compile_expr(r)?;
+                self.ops.push(Op::Move { dst, src: rr });
+                let end = self.ops.len() as u32;
+                self.ops[jf] = Op::JumpIfFalse {
+                    cond: dst,
+                    target: end,
+                };
+            }
+            Expr::Binary(BinOp::Or, l, r) => {
+                let lr = self.compile_expr(l)?;
+                self.ops.push(Op::Move { dst, src: lr });
+                let jt = self.ops.len();
+                self.ops.push(Op::JumpIfTrue {
+                    cond: dst,
+                    target: 0,
+                });
+                let rr = self.compile_expr(r)?;
+                self.ops.push(Op::Move { dst, src: rr });
+                let end = self.ops.len() as u32;
+                self.ops[jt] = Op::JumpIfTrue {
+                    cond: dst,
+                    target: end,
+                };
+            }
+            Expr::Binary(BinOp::Nullish, l, r) => {
+                let lr = self.compile_expr(l)?;
+                self.ops.push(Op::Move { dst, src: lr });
+                let jn = self.ops.len();
+                self.ops.push(Op::JumpIfNullish {
+                    cond: dst,
+                    target: 0,
+                });
+                let jend = self.ops.len();
+                self.ops.push(Op::Jump { target: 0 });
+                let null_pc = self.ops.len() as u32;
+                self.ops[jn] = Op::JumpIfNullish {
+                    cond: dst,
+                    target: null_pc,
+                };
+                let rr = self.compile_expr(r)?;
+                self.ops.push(Op::Move { dst, src: rr });
+                let end = self.ops.len() as u32;
+                self.ops[jend] = Op::Jump { target: end };
+            }
+            Expr::Binary(op, l, r) => {
+                let lr = self.compile_expr(l)?;
+                let rr = self.compile_expr(r)?;
+                self.emit_binop(*op, dst, lr, rr);
+            }
+            Expr::Ternary(c, t, f) => {
+                let cr = self.compile_expr(c)?;
+                let jf = self.ops.len();
+                self.ops.push(Op::JumpIfFalse {
+                    cond: cr,
+                    target: 0,
+                });
+                let tr = self.compile_expr(t)?;
+                self.ops.push(Op::Move { dst, src: tr });
+                let je = self.ops.len();
+                self.ops.push(Op::Jump { target: 0 });
+                let f_pc = self.ops.len() as u32;
+                self.ops[jf] = Op::JumpIfFalse {
+                    cond: cr,
+                    target: f_pc,
+                };
+                let fr = self.compile_expr(f)?;
+                self.ops.push(Op::Move { dst, src: fr });
+                let end = self.ops.len() as u32;
+                self.ops[je] = Op::Jump { target: end };
+            }
+            Expr::Array(items) => {
+                let start = self.temp_top;
+                for (it, _) in items {
+                    let r = self.compile_expr(it)?;
+                    let slot = self.alloc_temp();
+                    if r != slot {
+                        self.ops.push(Op::Move { dst: slot, src: r });
+                    }
+                }
+                self.ops.push(Op::NewArr {
+                    dst,
+                    start,
+                    count: items.len() as u16,
+                });
+            }
+            Expr::Object(entries) => {
+                self.ops.push(Op::NewObj { dst });
+                for ent in entries {
+                    match ent {
+                        ObjEntry::Prop(k, v) => {
+                            let vr = self.compile_expr(v)?;
+                            let atom = self.ctx.atoms.intern(k);
+                            let ic = self.alloc_ic();
+                            self.ops.push(Op::SetById {
+                                obj: dst,
+                                name: atom,
+                                val: vr,
+                                ic,
+                            });
+                        }
+                        ObjEntry::Computed(k, v) => {
+                            let kr = self.compile_expr(k)?;
+                            let vr = self.compile_expr(v)?;
+                            self.ops.push(Op::SetByVal {
+                                obj: dst,
+                                key: kr,
+                                val: vr,
+                            });
+                        }
+                        _ => {}
+                    }
+                }
+            }
+            Expr::Member(obj, prop) => {
+                let or = self.compile_expr(obj)?;
+                let atom = self.ctx.atoms.intern(prop);
+                let ic = self.alloc_ic();
+                self.ops.push(Op::GetById {
+                    dst,
+                    obj: or,
+                    name: atom,
+                    ic,
+                });
+            }
+            Expr::Index(obj, idx) => {
+                let or = self.compile_expr(obj)?;
+                let kr = self.compile_expr(idx)?;
+                self.ops.push(Op::GetByVal {
+                    dst,
+                    obj: or,
+                    key: kr,
+                });
+            }
+            Expr::SetMember(obj, prop, val) => {
+                let or = self.compile_expr(obj)?;
+                let vr = self.compile_expr(val)?;
+                let atom = self.ctx.atoms.intern(prop);
+                let ic = self.alloc_ic();
+                self.ops.push(Op::SetById {
+                    obj: or,
+                    name: atom,
+                    val: vr,
+                    ic,
+                });
+                self.ops.push(Op::Move { dst, src: vr });
+            }
+            Expr::SetIndex(obj, idx, val) => {
+                let or = self.compile_expr(obj)?;
+                let kr = self.compile_expr(idx)?;
+                let vr = self.compile_expr(val)?;
+                self.ops.push(Op::SetByVal {
+                    obj: or,
+                    key: kr,
+                    val: vr,
+                });
+                self.ops.push(Op::Move { dst, src: vr });
+            }
+            Expr::Call(callee, args) => {
+                let cr = self.compile_expr(callee)?;
+                let this_reg = self.alloc_temp();
+                self.ops.push(Op::LoadUndef { dst: this_reg });
+                let mut arg_regs = Vec::with_capacity(args.len());
+                for (a, _) in args {
+                    arg_regs.push(self.compile_expr(a)?);
+                }
+                let arg_start = self.temp_top;
+                for ar in arg_regs {
+                    let slot = self.alloc_temp();
+                    if ar != slot {
+                        self.ops.push(Op::Move { dst: slot, src: ar });
+                    }
+                }
+                self.ops.push(Op::Call {
+                    dst,
+                    callee: cr,
+                    this_reg,
+                    arg_start,
+                    argc: args.len() as u16,
+                });
+            }
+            Expr::CallMethod(obj, method, args) => {
+                let or = self.compile_expr(obj)?;
+                let atom = self.ctx.atoms.intern(method);
+                let ic = self.alloc_ic();
+                let callee = self.alloc_temp();
+                self.ops.push(Op::GetById {
+                    dst: callee,
+                    obj: or,
+                    name: atom,
+                    ic,
+                });
+                let mut arg_regs = Vec::with_capacity(args.len());
+                for (a, _) in args {
+                    arg_regs.push(self.compile_expr(a)?);
+                }
+                let arg_start = self.temp_top;
+                for ar in arg_regs {
+                    let slot = self.alloc_temp();
+                    if ar != slot {
+                        self.ops.push(Op::Move { dst: slot, src: ar });
+                    }
+                }
+                self.ops.push(Op::Call {
+                    dst,
+                    callee,
+                    this_reg: or,
+                    arg_start,
+                    argc: args.len() as u16,
+                });
+            }
+            Expr::New(ctor, args) => {
+                let cr = self.compile_expr(ctor)?;
+                let mut arg_regs = Vec::with_capacity(args.len());
+                for (a, _) in args {
+                    arg_regs.push(self.compile_expr(a)?);
+                }
+                let arg_start = self.temp_top;
+                for ar in arg_regs {
+                    let slot = self.alloc_temp();
+                    if ar != slot {
+                        self.ops.push(Op::Move { dst: slot, src: ar });
+                    }
+                }
+                self.ops.push(Op::New {
+                    dst,
+                    ctor: cr,
+                    arg_start,
+                    argc: args.len() as u16,
+                });
+            }
+            Expr::Func(name, sig, body) => {
+                let tmpl = self.compile_fn_template(
+                    name.clone().unwrap_or_else(|| "<anon>".to_string()),
+                    sig,
+                    body,
+                )?;
+                let fn_idx = self.nested_fns.len() as u16;
+                self.nested_fns.push(tmpl);
+                self.ops.push(Op::Closure { dst, fn_idx });
+            }
+            _ => return Err("SyntaxError: unsupported expression in compiler".to_string()),
+        }
+        Ok(dst)
+    }
+
+    fn emit_binop(&mut self, op: BinOp, dst: Reg, a: Reg, b: Reg) {
+        let inst = match op {
+            BinOp::Add => Op::Add { dst, a, b },
+            BinOp::Sub => Op::Sub { dst, a, b },
+            BinOp::Mul => Op::Mul { dst, a, b },
+            BinOp::Div => Op::Div { dst, a, b },
+            BinOp::Mod => Op::Mod { dst, a, b },
+            BinOp::Pow => Op::Pow { dst, a, b },
+            BinOp::Shl => Op::Shl { dst, a, b },
+            BinOp::Shr => Op::Shr { dst, a, b },
+            BinOp::UShr => Op::UShr { dst, a, b },
+            BinOp::BitAnd => Op::BitAnd { dst, a, b },
+            BinOp::BitOr => Op::BitOr { dst, a, b },
+            BinOp::BitXor => Op::BitXor { dst, a, b },
+            BinOp::Lt => Op::Lt { dst, a, b },
+            BinOp::Le => Op::Le { dst, a, b },
+            BinOp::Gt => Op::Gt { dst, a, b },
+            BinOp::Ge => Op::Ge { dst, a, b },
+            BinOp::Eq => Op::Eq { dst, a, b },
+            BinOp::Ne => Op::Ne { dst, a, b },
+            BinOp::StrictEq => Op::StrictEq { dst, a, b },
+            BinOp::StrictNe => Op::StrictNe { dst, a, b },
+            _ => Op::StrictEq { dst, a, b },
+        };
+        self.ops.push(inst);
+    }
+}

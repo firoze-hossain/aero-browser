@@ -1,0 +1,631 @@
+//! ES2025 Lexer with line:col spans, template literals, regex context, BigInt, and `#private`.
+
+use alloc::format;
+use alloc::string::{String, ToString};
+use alloc::vec::Vec;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Span {
+    pub line: u32,
+    pub col: u32,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub enum TokKind {
+    Num(f64),
+    BigInt(String),
+    Str(String),
+    Template(Vec<String>, Vec<String>),
+    RegExp(String, String),
+    Ident(String),
+    PrivateIdent(String),
+    Kw(Kw),
+    Plus,
+    Minus,
+    Star,
+    StarStar,
+    Slash,
+    Percent,
+    PlusPlus,
+    MinusMinus,
+    Assign,
+    PlusAssign,
+    MinusAssign,
+    StarAssign,
+    SlashAssign,
+    EqEq,
+    EqEqEq,
+    BangEq,
+    BangEqEq,
+    Lt,
+    Le,
+    Gt,
+    Ge,
+    Shl,
+    Shr,
+    UShr,
+    BitAnd,
+    BitOr,
+    BitXor,
+    BitNot,
+    AndAnd,
+    OrOr,
+    Nullish,
+    OptChain,
+    Bang,
+    Question,
+    Colon,
+    Dot,
+    DotDotDot,
+    Comma,
+    Semi,
+    LParen,
+    RParen,
+    LBrace,
+    RBrace,
+    LBracket,
+    RBracket,
+    Arrow,
+    Eof,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Kw {
+    Let,
+    Const,
+    Var,
+    Function,
+    Return,
+    If,
+    Else,
+    While,
+    Do,
+    For,
+    Switch,
+    Case,
+    Default,
+    Break,
+    Continue,
+    True,
+    False,
+    Null,
+    Undefined,
+    Try,
+    Catch,
+    Finally,
+    Throw,
+    Typeof,
+    Void,
+    Delete,
+    Instanceof,
+    In,
+    Class,
+    Extends,
+    Super,
+    New,
+    This,
+    Async,
+    Await,
+    Yield,
+    Import,
+    Export,
+}
+
+impl Kw {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Let => "let",
+            Self::Const => "const",
+            Self::Var => "var",
+            Self::Function => "function",
+            Self::Return => "return",
+            Self::If => "if",
+            Self::Else => "else",
+            Self::While => "while",
+            Self::Do => "do",
+            Self::For => "for",
+            Self::Switch => "switch",
+            Self::Case => "case",
+            Self::Default => "default",
+            Self::Break => "break",
+            Self::Continue => "continue",
+            Self::True => "true",
+            Self::False => "false",
+            Self::Null => "null",
+            Self::Undefined => "undefined",
+            Self::Try => "try",
+            Self::Catch => "catch",
+            Self::Finally => "finally",
+            Self::Throw => "throw",
+            Self::Typeof => "typeof",
+            Self::Void => "void",
+            Self::Delete => "delete",
+            Self::Instanceof => "instanceof",
+            Self::In => "in",
+            Self::Class => "class",
+            Self::Extends => "extends",
+            Self::Super => "super",
+            Self::New => "new",
+            Self::This => "this",
+            Self::Async => "async",
+            Self::Await => "await",
+            Self::Yield => "yield",
+            Self::Import => "import",
+            Self::Export => "export",
+        }
+    }
+}
+
+#[derive(Debug, Clone)]
+pub struct Token {
+    pub kind: TokKind,
+    pub span: Span,
+}
+
+pub fn tokenize(src: &str) -> Result<Vec<Token>, String> {
+    let b = src.as_bytes();
+    let mut i = 0usize;
+    let mut line = 1u32;
+    let mut line_start = 0usize;
+    let mut out: Vec<Token> = Vec::new();
+
+    while i < b.len() {
+        let c = b[i];
+        if c == b'\n' {
+            i += 1;
+            line += 1;
+            line_start = i;
+            continue;
+        }
+        if c.is_ascii_whitespace() {
+            i += 1;
+            continue;
+        }
+        // Single-line comment or Annex B `<!--`
+        if (c == b'/' && i + 1 < b.len() && b[i + 1] == b'/')
+            || (src[i..].starts_with("<!--"))
+        {
+            while i < b.len() && b[i] != b'\n' {
+                i += 1;
+            }
+            continue;
+        }
+        // Multi-line comment
+        if c == b'/' && i + 1 < b.len() && b[i + 1] == b'*' {
+            i += 2;
+            while i + 1 < b.len() && !(b[i] == b'*' && b[i + 1] == b'/') {
+                if b[i] == b'\n' {
+                    line += 1;
+                    line_start = i + 1;
+                }
+                i += 1;
+            }
+            i = (i + 2).min(b.len());
+            continue;
+        }
+
+        let span = Span {
+            line,
+            col: (i - line_start + 1) as u32,
+        };
+
+        // Regex literal context
+        if c == b'/'
+            && !matches!(
+                out.last().map(|t| &t.kind),
+                Some(
+                    TokKind::Num(_)
+                        | TokKind::BigInt(_)
+                        | TokKind::Str(_)
+                        | TokKind::RegExp(_, _)
+                        | TokKind::Ident(_)
+                        | TokKind::PrivateIdent(_)
+                        | TokKind::RParen
+                        | TokKind::RBracket
+                        | TokKind::PlusPlus
+                        | TokKind::MinusMinus
+                        | TokKind::Kw(
+                            Kw::True | Kw::False | Kw::Null | Kw::Undefined | Kw::This
+                        )
+                )
+            )
+        {
+            i += 1;
+            let mut pat = String::new();
+            let mut in_class = false;
+            while i < b.len() {
+                let rc = b[i];
+                if rc == b'\\' && i + 1 < b.len() {
+                    pat.push(rc as char);
+                    pat.push(b[i + 1] as char);
+                    i += 2;
+                    continue;
+                }
+                if rc == b'[' {
+                    in_class = true;
+                } else if rc == b']' {
+                    in_class = false;
+                } else if rc == b'/' && !in_class {
+                    break;
+                }
+                pat.push(rc as char);
+                i += 1;
+            }
+            if i >= b.len() || b[i] != b'/' {
+                return Err(format!("SyntaxError ({}:{}): unterminated regex", span.line, span.col));
+            }
+            i += 1;
+            let mut flags = String::new();
+            while i < b.len() && b[i].is_ascii_alphabetic() {
+                flags.push(b[i] as char);
+                i += 1;
+            }
+            out.push(Token {
+                kind: TokKind::RegExp(pat, flags),
+                span,
+            });
+            continue;
+        }
+
+        // Template literal
+        if c == b'`' {
+            i += 1;
+            let mut parts = Vec::new();
+            let mut exprs = Vec::new();
+            let mut cur = String::new();
+            while i < b.len() && b[i] != b'`' {
+                if b[i] == b'\n' {
+                    line += 1;
+                    line_start = i + 1;
+                }
+                if b[i] == b'\\' && i + 1 < b.len() {
+                    i += 1;
+                    match b[i] {
+                        b'n' => cur.push('\n'),
+                        b'r' => cur.push('\r'),
+                        b't' => cur.push('\t'),
+                        other => cur.push(other as char),
+                    }
+                    i += 1;
+                } else if b[i] == b'$' && i + 1 < b.len() && b[i + 1] == b'{' {
+                    parts.push(core::mem::take(&mut cur));
+                    i += 2;
+                    let expr_start = i;
+                    let mut depth = 1usize;
+                    while i < b.len() && depth > 0 {
+                        match b[i] {
+                            b'{' => depth += 1,
+                            b'}' => {
+                                depth -= 1;
+                                if depth == 0 {
+                                    break;
+                                }
+                            }
+                            b'\'' | b'"' | b'`' => {
+                                let q = b[i];
+                                i += 1;
+                                while i < b.len() && b[i] != q {
+                                    if b[i] == b'\\' {
+                                        i += 1;
+                                    }
+                                    i += 1;
+                                }
+                            }
+                            _ => {}
+                        }
+                        i += 1;
+                    }
+                    if depth != 0 {
+                        return Err(format!(
+                            "SyntaxError ({}:{}): unterminated template expression",
+                            span.line, span.col
+                        ));
+                    }
+                    exprs.push(src[expr_start..i].to_string());
+                    i += 1;
+                } else {
+                    let ch = src[i..].chars().next().unwrap();
+                    cur.push(ch);
+                    i += ch.len_utf8();
+                }
+            }
+            if i >= b.len() {
+                return Err(format!(
+                    "SyntaxError ({}:{}): unterminated template literal",
+                    span.line, span.col
+                ));
+            }
+            i += 1;
+            parts.push(cur);
+            out.push(Token {
+                kind: TokKind::Template(parts, exprs),
+                span,
+            });
+            continue;
+        }
+
+        // String literal
+        if c == b'\'' || c == b'"' {
+            let q = c;
+            i += 1;
+            let mut s = String::new();
+            while i < b.len() && b[i] != q {
+                if b[i] == b'\\' && i + 1 < b.len() {
+                    i += 1;
+                    match b[i] {
+                        b'n' => s.push('\n'),
+                        b'r' => s.push('\r'),
+                        b't' => s.push('\t'),
+                        other => s.push(other as char),
+                    }
+                    i += 1;
+                } else {
+                    let ch = src[i..].chars().next().unwrap();
+                    s.push(ch);
+                    i += ch.len_utf8();
+                }
+            }
+            if i >= b.len() {
+                return Err(format!(
+                    "SyntaxError ({}:{}): unterminated string",
+                    span.line, span.col
+                ));
+            }
+            i += 1;
+            out.push(Token {
+                kind: TokKind::Str(s),
+                span,
+            });
+            continue;
+        }
+
+        // Numbers & BigInt (with `_` numeric separators)
+        if c.is_ascii_digit() {
+            let start = i;
+            if c == b'0' && i + 1 < b.len() && (b[i + 1] == b'x' || b[i + 1] == b'X') {
+                i += 2;
+                let mut clean = String::new();
+                while i < b.len() && (b[i].is_ascii_hexdigit() || b[i] == b'_') {
+                    if b[i] != b'_' {
+                        clean.push(b[i] as char);
+                    }
+                    i += 1;
+                }
+                if i < b.len() && b[i] == b'n' {
+                    i += 1;
+                    out.push(Token {
+                        kind: TokKind::BigInt(format!("0x{clean}")),
+                        span,
+                    });
+                    continue;
+                }
+                let val = i64::from_str_radix(&clean, 16)
+                    .map_err(|_| format!("SyntaxError ({}:{}): invalid hex literal", span.line, span.col))?;
+                out.push(Token {
+                    kind: TokKind::Num(val as f64),
+                    span,
+                });
+                continue;
+            }
+            let mut clean = String::new();
+            while i < b.len() && (b[i].is_ascii_digit() || b[i] == b'_') {
+                if b[i] != b'_' {
+                    clean.push(b[i] as char);
+                }
+                i += 1;
+            }
+            if i < b.len() && b[i] == b'n' {
+                i += 1;
+                out.push(Token {
+                    kind: TokKind::BigInt(clean),
+                    span,
+                });
+                continue;
+            }
+            if i < b.len() && b[i] == b'.' && i + 1 < b.len() && b[i + 1].is_ascii_digit() {
+                clean.push('.');
+                i += 1;
+                while i < b.len() && (b[i].is_ascii_digit() || b[i] == b'_') {
+                    if b[i] != b'_' {
+                        clean.push(b[i] as char);
+                    }
+                    i += 1;
+                }
+            }
+            if i < b.len() && (b[i] == b'e' || b[i] == b'E') {
+                clean.push('e');
+                i += 1;
+                if i < b.len() && (b[i] == b'+' || b[i] == b'-') {
+                    clean.push(b[i] as char);
+                    i += 1;
+                }
+                while i < b.len() && b[i].is_ascii_digit() {
+                    clean.push(b[i] as char);
+                    i += 1;
+                }
+            }
+            let _ = start;
+            let n: f64 = clean
+                .parse()
+                .map_err(|_| format!("SyntaxError ({}:{}): invalid number", span.line, span.col))?;
+            out.push(Token {
+                kind: TokKind::Num(n),
+                span,
+            });
+            continue;
+        }
+
+        // Private identifier
+        if c == b'#'
+            && i + 1 < b.len()
+            && (b[i + 1].is_ascii_alphabetic() || b[i + 1] == b'_' || b[i + 1] == b'$')
+        {
+            i += 1;
+            let start = i;
+            while i < b.len() && (b[i].is_ascii_alphanumeric() || b[i] == b'_' || b[i] == b'$') {
+                i += 1;
+            }
+            out.push(Token {
+                kind: TokKind::PrivateIdent(src[start..i].to_string()),
+                span,
+            });
+            continue;
+        }
+
+        // Identifiers & Keywords (including UTF-8 non-ASCII identifier starts)
+        if c.is_ascii_alphabetic() || c == b'_' || c == b'$' || c >= 0x80 {
+            let start = i;
+            let rest = &src[i..];
+            let mut ch_len = 0usize;
+            for ch in rest.chars() {
+                if ch_len == 0 || ch.is_alphanumeric() || ch == '_' || ch == '$' {
+                    ch_len += ch.len_utf8();
+                } else {
+                    break;
+                }
+            }
+            i += ch_len;
+            let word = &src[start..i];
+            let kw = match word {
+                "let" => Some(Kw::Let),
+                "const" => Some(Kw::Const),
+                "var" => Some(Kw::Var),
+                "function" => Some(Kw::Function),
+                "return" => Some(Kw::Return),
+                "if" => Some(Kw::If),
+                "else" => Some(Kw::Else),
+                "while" => Some(Kw::While),
+                "do" => Some(Kw::Do),
+                "for" => Some(Kw::For),
+                "switch" => Some(Kw::Switch),
+                "case" => Some(Kw::Case),
+                "default" => Some(Kw::Default),
+                "break" => Some(Kw::Break),
+                "continue" => Some(Kw::Continue),
+                "true" => Some(Kw::True),
+                "false" => Some(Kw::False),
+                "null" => Some(Kw::Null),
+                "undefined" => Some(Kw::Undefined),
+                "try" => Some(Kw::Try),
+                "catch" => Some(Kw::Catch),
+                "finally" => Some(Kw::Finally),
+                "throw" => Some(Kw::Throw),
+                "typeof" => Some(Kw::Typeof),
+                "void" => Some(Kw::Void),
+                "delete" => Some(Kw::Delete),
+                "instanceof" => Some(Kw::Instanceof),
+                "in" => Some(Kw::In),
+                "class" => Some(Kw::Class),
+                "extends" => Some(Kw::Extends),
+                "super" => Some(Kw::Super),
+                "new" => Some(Kw::New),
+                "this" => Some(Kw::This),
+                "async" => Some(Kw::Async),
+                "await" => Some(Kw::Await),
+                "yield" => Some(Kw::Yield),
+                "import" => Some(Kw::Import),
+                "export" => Some(Kw::Export),
+                _ => None,
+            };
+            out.push(Token {
+                kind: match kw {
+                    Some(k) => TokKind::Kw(k),
+                    None => TokKind::Ident(word.to_string()),
+                },
+                span,
+            });
+            continue;
+        }
+
+        let rem = &src[i..];
+        let (kind, len) = if rem.starts_with("===") {
+            (TokKind::EqEqEq, 3)
+        } else if rem.starts_with("!==") {
+            (TokKind::BangEqEq, 3)
+        } else if rem.starts_with(">>>") {
+            (TokKind::UShr, 3)
+        } else if rem.starts_with("...") {
+            (TokKind::DotDotDot, 3)
+        } else if rem.starts_with("==") {
+            (TokKind::EqEq, 2)
+        } else if rem.starts_with("!=") {
+            (TokKind::BangEq, 2)
+        } else if rem.starts_with("<=") {
+            (TokKind::Le, 2)
+        } else if rem.starts_with(">=") {
+            (TokKind::Ge, 2)
+        } else if rem.starts_with("<<") {
+            (TokKind::Shl, 2)
+        } else if rem.starts_with(">>") {
+            (TokKind::Shr, 2)
+        } else if rem.starts_with("**") {
+            (TokKind::StarStar, 2)
+        } else if rem.starts_with("??") {
+            (TokKind::Nullish, 2)
+        } else if rem.starts_with("?.") {
+            (TokKind::OptChain, 2)
+        } else if rem.starts_with("&&") {
+            (TokKind::AndAnd, 2)
+        } else if rem.starts_with("||") {
+            (TokKind::OrOr, 2)
+        } else if rem.starts_with("++") {
+            (TokKind::PlusPlus, 2)
+        } else if rem.starts_with("--") {
+            (TokKind::MinusMinus, 2)
+        } else if rem.starts_with("+=") {
+            (TokKind::PlusAssign, 2)
+        } else if rem.starts_with("-=") {
+            (TokKind::MinusAssign, 2)
+        } else if rem.starts_with("*=") {
+            (TokKind::StarAssign, 2)
+        } else if rem.starts_with("/=") {
+            (TokKind::SlashAssign, 2)
+        } else if rem.starts_with("=>") {
+            (TokKind::Arrow, 2)
+        } else {
+            let k = match c {
+                b'+' => TokKind::Plus,
+                b'-' => TokKind::Minus,
+                b'*' => TokKind::Star,
+                b'/' => TokKind::Slash,
+                b'%' => TokKind::Percent,
+                b'=' => TokKind::Assign,
+                b'<' => TokKind::Lt,
+                b'>' => TokKind::Gt,
+                b'&' => TokKind::BitAnd,
+                b'|' => TokKind::BitOr,
+                b'^' => TokKind::BitXor,
+                b'~' => TokKind::BitNot,
+                b'!' => TokKind::Bang,
+                b'?' => TokKind::Question,
+                b':' => TokKind::Colon,
+                b'.' => TokKind::Dot,
+                b',' => TokKind::Comma,
+                b';' => TokKind::Semi,
+                b'(' => TokKind::LParen,
+                b')' => TokKind::RParen,
+                b'{' => TokKind::LBrace,
+                b'}' => TokKind::RBrace,
+                b'[' => TokKind::LBracket,
+                b']' => TokKind::RBracket,
+                other => {
+                    return Err(format!(
+                        "SyntaxError ({}:{}): unexpected character '{}'",
+                        span.line, span.col, other as char
+                    ))
+                }
+            };
+            (k, 1)
+        };
+        i += len;
+        out.push(Token { kind, span });
+    }
+    out.push(Token {
+        kind: TokKind::Eof,
+        span: Span {
+            line,
+            col: (i - line_start + 1) as u32,
+        },
+    });
+    Ok(out)
+}

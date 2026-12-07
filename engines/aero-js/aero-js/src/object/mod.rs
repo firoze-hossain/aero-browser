@@ -1,0 +1,173 @@
+//! Shapes (Hidden Classes), Property Attributes, and `JsObject`.
+
+use alloc::vec::Vec;
+use bitflags::bitflags;
+use hashbrown::HashMap;
+
+use crate::heap::{GcPtr, Trace, Tracer};
+use crate::string::AtomId;
+use crate::value::Value;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ShapeId(pub u32);
+
+bitflags! {
+    #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+    pub struct PropAttrs: u8 {
+        const WRITABLE     = 0b0001;
+        const ENUMERABLE   = 0b0010;
+        const CONFIGURABLE = 0b0100;
+        const ACCESSOR     = 0b1000;
+        const DEFAULT      = Self::WRITABLE.bits() | Self::ENUMERABLE.bits() | Self::CONFIGURABLE.bits();
+    }
+}
+
+pub struct Shape {
+    pub id: ShapeId,
+    pub parent: Option<ShapeId>,
+    pub slots: HashMap<AtomId, (u32, PropAttrs)>,
+    pub slot_order: Vec<AtomId>,
+    pub transitions: HashMap<(AtomId, PropAttrs), ShapeId>,
+}
+
+pub struct ShapeTable {
+    shapes: Vec<Shape>,
+}
+
+impl Default for ShapeTable {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl ShapeTable {
+    pub fn new() -> Self {
+        let root = Shape {
+            id: ShapeId(0),
+            parent: None,
+            slots: HashMap::new(),
+            slot_order: Vec::new(),
+            transitions: HashMap::new(),
+        };
+        Self { shapes: alloc::vec![root] }
+    }
+
+    pub fn root(&self) -> ShapeId {
+        ShapeId(0)
+    }
+
+    pub fn get(&self, id: ShapeId) -> &Shape {
+        &self.shapes[id.0 as usize]
+    }
+
+    pub fn lookup(&self, id: ShapeId, name: AtomId) -> Option<(u32, PropAttrs)> {
+        self.get(id).slots.get(&name).copied()
+    }
+
+    pub fn transition_add(&mut self, id: ShapeId, name: AtomId, attrs: PropAttrs) -> (ShapeId, u32) {
+        if let Some((slot, _)) = self.get(id).slots.get(&name).copied() {
+            return (id, slot);
+        }
+        if let Some(&next_id) = self.get(id).transitions.get(&(name, attrs)) {
+            let slot = self.get(next_id).slots[&name].0;
+            return (next_id, slot);
+        }
+        let next_id = ShapeId(self.shapes.len() as u32);
+        let mut slots = self.get(id).slots.clone();
+        let mut slot_order = self.get(id).slot_order.clone();
+        let slot = slot_order.len() as u32;
+        slots.insert(name, (slot, attrs));
+        slot_order.push(name);
+        self.shapes.push(Shape {
+            id: next_id,
+            parent: Some(id),
+            slots,
+            slot_order,
+            transitions: HashMap::new(),
+        });
+        self.shapes[id.0 as usize]
+            .transitions
+            .insert((name, attrs), next_id);
+        (next_id, slot)
+    }
+}
+
+#[derive(Clone, Copy)]
+pub enum ObjectKind {
+    Ordinary,
+    Array,
+    Function(GcPtr<Closure>),
+    Native(u32),
+    BoundFunction {
+        target: Value,
+        this_arg: Value,
+    },
+    Error,
+}
+
+pub struct Upvalue {
+    pub location: Option<usize>,
+    pub closed: Value,
+}
+
+impl Trace for Upvalue {
+    fn trace(&self, tracer: &mut Tracer) {
+        tracer.mark_value(self.closed);
+    }
+}
+
+pub struct Closure {
+    pub code: GcPtr<crate::bytecode::CodeBlock>,
+    pub upvalues: Vec<GcPtr<Upvalue>>,
+}
+
+impl Trace for Closure {
+    fn trace(&self, tracer: &mut Tracer) {
+        tracer.mark_ptr(self.code);
+        for &uv in &self.upvalues {
+            tracer.mark_ptr(uv);
+        }
+    }
+}
+
+pub struct JsObject {
+    pub shape: ShapeId,
+    pub slots: Vec<Value>,
+    pub elements: Vec<Value>,
+    pub prototype: Option<GcPtr<JsObject>>,
+    pub kind: ObjectKind,
+}
+
+impl Trace for JsObject {
+    fn trace(&self, tracer: &mut Tracer) {
+        for &v in &self.slots {
+            tracer.mark_value(v);
+        }
+        for &v in &self.elements {
+            tracer.mark_value(v);
+        }
+        if let Some(p) = self.prototype {
+            tracer.mark_ptr(p);
+        }
+        match self.kind {
+            ObjectKind::Function(cl) => tracer.mark_ptr(cl),
+            ObjectKind::BoundFunction { target, this_arg } => {
+                tracer.mark_value(target);
+                tracer.mark_value(this_arg);
+            }
+            _ => {}
+        }
+    }
+}
+
+impl JsObject {
+    pub fn new(shape: ShapeId, prototype: Option<GcPtr<JsObject>>, kind: ObjectKind) -> Self {
+        Self {
+            shape,
+            slots: Vec::new(),
+            elements: Vec::new(),
+            prototype,
+            kind,
+        }
+    }
+}

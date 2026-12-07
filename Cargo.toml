@@ -8,6 +8,7 @@ members = [
     "crates/aero-embed",
     "crates/aero-app",
 ]
+exclude = ["engines/aero-js"]
 resolver = "2"
 
 # Compile Boa JS parser/compiler/VM with optimizations even in `cargo run` (`dev`),

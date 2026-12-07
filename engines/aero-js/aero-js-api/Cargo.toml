@@ -1,0 +1,12 @@
+[package]
+name = "aero-js-api"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[features]
+default = ["std"]
+std = ["aero-js/std"]
+
+[dependencies]
+aero-js = { path = "../aero-js", default-features = false }

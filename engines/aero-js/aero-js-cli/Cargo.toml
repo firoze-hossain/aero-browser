@@ -1,0 +1,12 @@
+[package]
+name = "aero-js-cli"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+aero-js = { path = "../aero-js" }
+aero-js-api = { path = "../aero-js-api" }
+
+[dev-dependencies]
+boa_engine = "0.22"

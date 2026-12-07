@@ -1,0 +1,15 @@
+[package]
+name = "aero-js"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[features]
+default = ["std"]
+std = []
+
+[dependencies]
+hashbrown = { version = "0.15", default-features = false, features = ["default-hasher"] }
+smallvec = { version = "1.13", default-features = false }
+bitflags = { version = "2.6", default-features = false }
+libm = "0.2"

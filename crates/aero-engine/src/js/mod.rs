@@ -3,7 +3,8 @@
 //! Consolidated single JavaScript engine for Aero Browser under `std`, with a
 //! `JsEngineBackend` abstraction safe under `no_std`.
 
-pub mod aero_vm;
+#[deprecated(note = "Prototype VM; replaced by engines/aero-js")]
+pub mod legacy_aero_vm;
 #[cfg(feature = "std")]
 pub mod wasm_runtime;
 #[cfg(feature = "std")]
