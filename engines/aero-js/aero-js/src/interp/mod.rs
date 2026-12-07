@@ -25,6 +25,7 @@ struct TryHandler {
     err_reg: u16,
 }
 
+#[derive(Clone, Copy)]
 struct CallFrame {
     closure: GcPtr<Closure>,
     callee_obj: Option<GcPtr<JsObject>>,
@@ -34,9 +35,7 @@ struct CallFrame {
     ret_dst: u16,
     is_ctor: bool,
     ctor_obj: Option<GcPtr<JsObject>>,
-    try_stack: Vec<TryHandler>,
     argc: u16,
-    saved_args: Option<Vec<Value>>,
 }
 
 pub struct Vm {
@@ -46,6 +45,8 @@ pub struct Vm {
     pub code_cache: hashbrown::HashMap<u64, GcPtr<CodeBlock>>,
     regs: Vec<Value>,
     frames: Vec<CallFrame>,
+    try_handlers: Vec<(usize, TryHandler)>,
+    args_spill: Vec<(usize, Vec<Value>)>,
     open_upvalues: Vec<GcPtr<Upvalue>>,
     steps: u64,
     yielded: Option<(Value, u16)>,
@@ -63,6 +64,8 @@ impl Vm {
             code_cache: hashbrown::HashMap::new(),
             regs: Vec::with_capacity(4096),
             frames: Vec::with_capacity(64),
+            try_handlers: Vec::new(),
+            args_spill: Vec::new(),
             open_upvalues: Vec::new(),
             steps: 0,
             yielded: None,
@@ -287,6 +290,7 @@ impl Vm {
             }
         }
 
+        let frame_idx = self.frames.len();
         self.frames.push(CallFrame {
             closure,
             callee_obj,
@@ -296,10 +300,9 @@ impl Vm {
             ret_dst,
             is_ctor,
             ctor_obj,
-            try_stack: Vec::new(),
             argc: args.len() as u16,
-            saved_args: Some(args.to_vec()),
         });
+        self.args_spill.push((frame_idx, args.to_vec()));
         Ok(())
     }
 
@@ -357,9 +360,7 @@ impl Vm {
             ret_dst,
             is_ctor,
             ctor_obj,
-            try_stack: Vec::new(),
             argc: argc as u16,
-            saved_args: None,
         });
         Ok(())
     }
@@ -1255,14 +1256,16 @@ impl Vm {
                     continue;
                 }
                 Op::PushTry { catch_pc, err_reg } => {
-                    self.frames[frame_idx]
-                        .try_stack
-                        .push(TryHandler { catch_pc, err_reg });
-                    Ok(())
+                    self.try_handlers.push((frame_idx, TryHandler { catch_pc, err_reg }));
+                    continue;
                 }
                 Op::PopTry => {
-                    self.frames[frame_idx].try_stack.pop();
-                    Ok(())
+                    if let Some(&(fi, _)) = self.try_handlers.last()
+                        && fi == frame_idx
+                    {
+                        self.try_handlers.pop();
+                    }
+                    continue;
                 }
                 Op::Throw { src } => {
                     let err_val = self.regs[base + src as usize];
@@ -1423,7 +1426,7 @@ impl Vm {
                     Ok(())
                 }
                 Op::LoadArguments { dst } => {
-                    let args_vec = if let Some(ref sa) = self.frames[frame_idx].saved_args {
+                    let args_vec = if let Some((_, sa)) = self.args_spill.iter().rev().find(|(fi, _)| *fi == frame_idx) {
                         sa.clone()
                     } else {
                         let ac = self.frames[frame_idx].argc as usize;
@@ -1522,9 +1525,15 @@ impl Vm {
                         f.pc = 0;
                         f.is_ctor = false;
                         f.ctor_obj = None;
-                        f.try_stack.clear();
                         f.argc = args.len() as u16;
-                        f.saved_args = Some(args);
+                        while self.try_handlers.last().is_some_and(|(fi, _)| *fi == frame_idx) {
+                            self.try_handlers.pop();
+                        }
+                        if let Some((_, sa)) = self.args_spill.iter_mut().rev().find(|(fi, _)| *fi == frame_idx) {
+                            *sa = args;
+                        } else {
+                            self.args_spill.push((frame_idx, args));
+                        }
                         continue;
                     }
                     match self.call_value(callee_val, this_val, &args) {
@@ -1548,9 +1557,20 @@ impl Vm {
 
     #[inline(always)]
     fn pop_frame(&mut self, mut ret_val: Value, target_depth: usize) -> Option<Value> {
+        let f_idx = self.frames.len() - 1;
         let frame = self.frames.pop().expect("pop_frame on empty stack");
         if !self.open_upvalues.is_empty() {
             self.close_upvalues_from(frame.base);
+        }
+        if !self.try_handlers.is_empty() {
+            while self.try_handlers.last().is_some_and(|(fi, _)| *fi >= f_idx) {
+                self.try_handlers.pop();
+            }
+        }
+        if !self.args_spill.is_empty() {
+            while self.args_spill.last().is_some_and(|(fi, _)| *fi >= f_idx) {
+                self.args_spill.pop();
+            }
         }
         self.regs.truncate(frame.base);
 
@@ -1570,14 +1590,21 @@ impl Vm {
 
     fn unwind_exception(&mut self, err_val: Value, target_depth: usize) -> bool {
         while self.frames.len() > target_depth {
-            let top = self.frames.last_mut().unwrap();
-            if let Some(handler) = top.try_stack.pop() {
+            let f_idx = self.frames.len() - 1;
+            if let Some(&(fi, handler)) = self.try_handlers.last()
+                && fi == f_idx
+            {
+                self.try_handlers.pop();
+                let top = &mut self.frames[f_idx];
                 let base = top.base;
                 top.pc = handler.catch_pc as usize;
                 self.regs[base + handler.err_reg as usize] = err_val;
                 return true;
             }
             let frame = self.frames.pop().unwrap();
+            while self.args_spill.last().is_some_and(|(fi, _)| *fi >= f_idx) {
+                self.args_spill.pop();
+            }
             self.close_upvalues_from(frame.base);
             self.regs.truncate(frame.base);
         }
@@ -2208,9 +2235,7 @@ impl Vm {
             ret_dst: 0,
             is_ctor: false,
             ctor_obj: None,
-            try_stack: Vec::new(),
             argc: 0,
-            saved_args: None,
         });
         self.yielded = None;
         let run_res = self.run_until_depth(entry_depth);

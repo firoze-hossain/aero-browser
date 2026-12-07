@@ -279,9 +279,22 @@ pub fn install_builtins(realm: &mut Realm, heap: &mut GcHeap) {
         ("indexOf", typedarray_index_of),
         ("includes", typedarray_includes),
         ("set", typedarray_set),
+        ("at", typedarray_at),
+        ("every", typedarray_every),
+        ("some", typedarray_some),
+        ("find", typedarray_find),
+        ("findIndex", typedarray_find_index),
+        ("copyWithin", typedarray_copy_within),
     ] {
-        let f = realm.register_native(heap, func).as_value();
-        realm.set_prop_on(u8_proto, name, f);
+        let arity = match name {
+            "at" | "every" | "some" | "find" | "findIndex" | "map" | "filter" | "forEach"
+            | "reduce" | "indexOf" | "includes" | "set" | "fill" | "join" => 1,
+            "slice" | "copyWithin" => 2,
+            _ => 0,
+        };
+        let f = realm.register_native_fn(heap, func, name, arity).as_value();
+        realm.define_prop_with_attrs(ta_proto, name, Some(f), PropAttrs::WRITABLE | PropAttrs::CONFIGURABLE);
+        realm.define_prop_with_attrs(u8_proto, name, Some(f), PropAttrs::WRITABLE | PropAttrs::CONFIGURABLE);
     }
     let u8_ctor = realm.register_native(heap, uint8array_ctor_fn);
     realm.set_prop_on(u8_ctor, "prototype", u8_proto.as_value());
@@ -465,32 +478,51 @@ pub fn install_builtins(realm: &mut Realm, heap: &mut GcHeap) {
     realm.set_global("RegExp", re_ctor.as_value());
 
     // Map & Set
-    let m_proto = realm.map_proto;
+    let mut m_proto = realm.map_proto;
     for (name, func) in [
         ("get", map_get as fn(&mut Vm, Value, &[Value]) -> Result<Value, Value>),
         ("set", map_set),
         ("has", map_has),
         ("delete", map_delete),
         ("clear", map_clear),
+        ("forEach", map_for_each),
+        ("keys", map_keys),
+        ("values", map_values),
+        ("entries", map_entries),
     ] {
-        let f = realm.register_native(heap, func).as_value();
-        realm.set_prop_on(m_proto, name, f);
+        let arity = match name {
+            "get" | "has" | "delete" | "forEach" => 1,
+            "set" => 2,
+            _ => 0,
+        };
+        let f = realm.register_native_fn(heap, func, name, arity).as_value();
+        realm.define_prop_with_attrs(m_proto, name, Some(f), PropAttrs::WRITABLE | PropAttrs::CONFIGURABLE);
     }
-    let map_ctor = realm.register_native(heap, map_ctor_fn);
+    let map_ctor = realm.register_native_fn(heap, map_ctor_fn, "Map", 0);
+    let map_gb = realm.register_native_fn(heap, map_group_by, "groupBy", 2).as_value();
+    realm.define_prop_with_attrs(map_ctor, "groupBy", Some(map_gb), PropAttrs::WRITABLE | PropAttrs::CONFIGURABLE);
     realm.set_prop_on(map_ctor, "prototype", m_proto.as_value());
     realm.set_global("Map", map_ctor.as_value());
 
-    let s_proto = realm.set_proto;
+    let mut s_proto = realm.set_proto;
     for (name, func) in [
         ("add", set_add as fn(&mut Vm, Value, &[Value]) -> Result<Value, Value>),
         ("has", set_has),
         ("delete", set_delete),
         ("clear", set_clear),
+        ("forEach", set_for_each),
+        ("keys", set_values),
+        ("values", set_values),
+        ("entries", set_entries),
     ] {
-        let f = realm.register_native(heap, func).as_value();
-        realm.set_prop_on(s_proto, name, f);
+        let arity = match name {
+            "add" | "has" | "delete" | "forEach" => 1,
+            _ => 0,
+        };
+        let f = realm.register_native_fn(heap, func, name, arity).as_value();
+        realm.define_prop_with_attrs(s_proto, name, Some(f), PropAttrs::WRITABLE | PropAttrs::CONFIGURABLE);
     }
-    let set_ctor = realm.register_native(heap, set_ctor_fn);
+    let set_ctor = realm.register_native_fn(heap, set_ctor_fn, "Set", 0);
     realm.set_prop_on(set_ctor, "prototype", s_proto.as_value());
     realm.set_global("Set", set_ctor.as_value());
 
@@ -536,9 +568,23 @@ pub fn install_builtins(realm: &mut Realm, heap: &mut GcHeap) {
         ("has", reflect_has),
         ("apply", reflect_apply),
         ("ownKeys", reflect_own_keys),
+        ("construct", reflect_construct),
+        ("deleteProperty", reflect_delete_property),
+        ("defineProperty", reflect_define_property),
+        ("getOwnPropertyDescriptor", reflect_get_own_property_descriptor),
+        ("getPrototypeOf", reflect_get_prototype_of),
+        ("setPrototypeOf", reflect_set_prototype_of),
+        ("isExtensible", reflect_is_extensible),
+        ("preventExtensions", reflect_prevent_extensions),
     ] {
-        let f = realm.register_native(heap, func).as_value();
-        realm.set_prop_on(reflect, name, f);
+        let arity = match name {
+            "getOwnPropertyDescriptor" | "has" | "deleteProperty" | "setPrototypeOf" | "construct" => 2,
+            "set" | "apply" | "defineProperty" => 3,
+            "get" => 2,
+            _ => 1,
+        };
+        let f = realm.register_native_fn(heap, func, name, arity).as_value();
+        realm.define_prop_with_attrs(reflect, name, Some(f), PropAttrs::WRITABLE | PropAttrs::CONFIGURABLE);
     }
     realm.set_global("Reflect", reflect.as_value());
 
@@ -595,6 +641,14 @@ pub fn install_builtins(realm: &mut Realm, heap: &mut GcHeap) {
         .unwrap_or(Value::UNDEFINED);
     if let Some(sid) = sym_iter.as_symbol() {
         realm.array_proto.symbol_props.insert(sid, arr_values_val);
+        let map_ent_atom = realm.atoms.intern("entries");
+        if let Some(mv) = realm.get_prop_on(m_proto, map_ent_atom) {
+            m_proto.symbol_props.insert(sid, mv);
+        }
+        let set_val_atom = realm.atoms.intern("values");
+        if let Some(sv) = realm.get_prop_on(s_proto, set_val_atom) {
+            s_proto.symbol_props.insert(sid, sv);
+        }
     }
 
     // BigInt
@@ -609,13 +663,37 @@ pub fn install_builtins(realm: &mut Realm, heap: &mut GcHeap) {
 
     // Date
     let d_proto = realm.date_proto;
-    let d_get_time = realm.register_native(heap, date_get_time).as_value();
-    let d_to_iso = realm.register_native(heap, date_to_iso_string).as_value();
-    realm.set_prop_on(d_proto, "getTime", d_get_time);
-    realm.set_prop_on(d_proto, "toISOString", d_to_iso);
-    let date_ctor = realm.register_native(heap, date_ctor_fn);
-    let date_now = realm.register_native(heap, date_now_fn).as_value();
-    realm.set_prop_on(date_ctor, "now", date_now);
+    for (name, func) in [
+        ("getTime", date_get_time as fn(&mut Vm, Value, &[Value]) -> Result<Value, Value>),
+        ("valueOf", date_get_time),
+        ("setTime", date_set_time),
+        ("toISOString", date_to_iso_string),
+        ("getUTCFullYear", date_get_utc_full_year),
+        ("getFullYear", date_get_utc_full_year),
+        ("getUTCMonth", date_get_utc_month),
+        ("getMonth", date_get_utc_month),
+        ("getUTCDate", date_get_utc_date),
+        ("getDate", date_get_utc_date),
+        ("getUTCDay", date_get_utc_day),
+        ("getDay", date_get_utc_day),
+        ("getUTCHours", date_get_utc_hours),
+        ("getHours", date_get_utc_hours),
+        ("getUTCMinutes", date_get_utc_minutes),
+        ("getMinutes", date_get_utc_minutes),
+        ("getUTCSeconds", date_get_utc_seconds),
+        ("getSeconds", date_get_utc_seconds),
+        ("getUTCMilliseconds", date_get_utc_ms),
+        ("getMilliseconds", date_get_utc_ms),
+    ] {
+        let arity = if name == "setTime" { 1 } else { 0 };
+        let f = realm.register_native_fn(heap, func, name, arity).as_value();
+        realm.define_prop_with_attrs(d_proto, name, Some(f), PropAttrs::WRITABLE | PropAttrs::CONFIGURABLE);
+    }
+    let date_ctor = realm.register_native_fn(heap, date_ctor_fn, "Date", 7);
+    let date_now = realm.register_native_fn(heap, date_now_fn, "now", 0).as_value();
+    let date_utc = realm.register_native_fn(heap, date_utc_fn, "UTC", 7).as_value();
+    realm.define_prop_with_attrs(date_ctor, "now", Some(date_now), PropAttrs::WRITABLE | PropAttrs::CONFIGURABLE);
+    realm.define_prop_with_attrs(date_ctor, "UTC", Some(date_utc), PropAttrs::WRITABLE | PropAttrs::CONFIGURABLE);
     realm.set_prop_on(date_ctor, "prototype", d_proto.as_value());
     realm.set_global("Date", date_ctor.as_value());
 
@@ -4898,4 +4976,442 @@ fn promise_all_keyed_static(vm: &mut Vm, this: Value, args: &[Value]) -> Result<
     }
     let _ = vm.call_value(res_fn, Value::UNDEFINED, &[out.as_value()]);
     Ok(p_val)
+}
+
+fn make_array_iter(vm: &mut Vm, items: Vec<Value>) -> Value {
+    let idx = alloc::rc::Rc::new(core::cell::Cell::new(0usize));
+    let iter = vm.heap.alloc(
+        GcKind::Object,
+        JsObject::new(vm.realm.shapes.root(), Some(vm.realm.object_proto), ObjectKind::Ordinary),
+    );
+    let next_fn = vm.realm.register_host(&mut vm.heap, move |vm, _this, _args| {
+        let i = idx.get();
+        let res = vm.heap.alloc(
+            GcKind::Object,
+            JsObject::new(vm.realm.shapes.root(), Some(vm.realm.object_proto), ObjectKind::Ordinary),
+        );
+        if i < items.len() {
+            idx.set(i + 1);
+            vm.realm.set_prop_on(res, "value", items[i]);
+            vm.realm.set_prop_on(res, "done", Value::FALSE);
+        } else {
+            vm.realm.set_prop_on(res, "value", Value::UNDEFINED);
+            vm.realm.set_prop_on(res, "done", Value::TRUE);
+        }
+        Ok(res.as_value())
+    });
+    vm.realm.set_prop_on(iter, "next", next_fn.as_value());
+    iter.as_value()
+}
+
+fn map_for_each(vm: &mut Vm, this: Value, args: &[Value]) -> Result<Value, Value> {
+    let Some(obj) = this.as_object() else { return Err(vm.make_type_error("Not a Map")); };
+    let ObjectKind::Map(id) = obj.kind else { return Err(vm.make_type_error("Not a Map")); };
+    let cb = args.first().copied().unwrap_or(Value::UNDEFINED);
+    if !is_callable(cb) { return Err(vm.make_type_error("Callback must be a function")); }
+    let this_arg = args.get(1).copied().unwrap_or(Value::UNDEFINED);
+    let pairs = vm.realm.maps.get(id as usize).cloned().unwrap_or_default();
+    for (k, v) in pairs {
+        vm.call_value(cb, this_arg, &[v, k, this])?;
+    }
+    Ok(Value::UNDEFINED)
+}
+
+fn map_keys(vm: &mut Vm, this: Value, _args: &[Value]) -> Result<Value, Value> {
+    let Some(obj) = this.as_object() else { return Err(vm.make_type_error("Not a Map")); };
+    let ObjectKind::Map(id) = obj.kind else { return Err(vm.make_type_error("Not a Map")); };
+    let keys: Vec<Value> = vm.realm.maps.get(id as usize).map_or_default(|m| m.iter().map(|&(k, _)| k).collect());
+    Ok(make_array_iter(vm, keys))
+}
+
+fn map_values(vm: &mut Vm, this: Value, _args: &[Value]) -> Result<Value, Value> {
+    let Some(obj) = this.as_object() else { return Err(vm.make_type_error("Not a Map")); };
+    let ObjectKind::Map(id) = obj.kind else { return Err(vm.make_type_error("Not a Map")); };
+    let vals: Vec<Value> = vm.realm.maps.get(id as usize).map_or_default(|m| m.iter().map(|&(_, v)| v).collect());
+    Ok(make_array_iter(vm, vals))
+}
+
+fn map_entries(vm: &mut Vm, this: Value, _args: &[Value]) -> Result<Value, Value> {
+    let Some(obj) = this.as_object() else { return Err(vm.make_type_error("Not a Map")); };
+    let ObjectKind::Map(id) = obj.kind else { return Err(vm.make_type_error("Not a Map")); };
+    let pairs = vm.realm.maps.get(id as usize).cloned().unwrap_or_default();
+    let mut items = Vec::with_capacity(pairs.len());
+    for (k, v) in pairs {
+        let mut arr = vm.heap.alloc(
+            GcKind::Object,
+            JsObject::new(vm.realm.shapes.root(), Some(vm.realm.array_proto), ObjectKind::Array),
+        );
+        arr.elements.push(k);
+        arr.elements.push(v);
+        items.push(arr.as_value());
+    }
+    Ok(make_array_iter(vm, items))
+}
+
+fn map_group_by(vm: &mut Vm, _this: Value, args: &[Value]) -> Result<Value, Value> {
+    let items_val = args.first().copied().unwrap_or(Value::UNDEFINED);
+    let cb = args.get(1).copied().unwrap_or(Value::UNDEFINED);
+    if !is_callable(cb) { return Err(vm.make_type_error("Map.groupBy callback must be a function")); }
+    let items = collect_iterable(vm, items_val)?;
+    let mid = vm.realm.maps.len() as u32;
+    vm.realm.maps.push(Vec::new());
+    vm.realm.map_buckets.push(hashbrown::HashMap::new());
+    let map_obj = vm.heap.alloc(
+        GcKind::Object,
+        JsObject::new(vm.realm.shapes.root(), Some(vm.realm.map_proto), ObjectKind::Map(mid)),
+    );
+    for (i, item) in items.into_iter().enumerate() {
+        let key = vm.call_value(cb, Value::UNDEFINED, &[item, Value::from_i32(i as i32)])?;
+        let existing = map_get(vm, map_obj.as_value(), &[key])?;
+        if let Some(mut arr) = existing.as_object() {
+            arr.elements.push(item);
+        } else {
+            let mut arr = vm.heap.alloc(
+                GcKind::Object,
+                JsObject::new(vm.realm.shapes.root(), Some(vm.realm.array_proto), ObjectKind::Array),
+            );
+            arr.elements.push(item);
+            map_set(vm, map_obj.as_value(), &[key, arr.as_value()])?;
+        }
+    }
+    Ok(map_obj.as_value())
+}
+
+fn set_for_each(vm: &mut Vm, this: Value, args: &[Value]) -> Result<Value, Value> {
+    let Some(obj) = this.as_object() else { return Err(vm.make_type_error("Not a Set")); };
+    let ObjectKind::Set(id) = obj.kind else { return Err(vm.make_type_error("Not a Set")); };
+    let cb = args.first().copied().unwrap_or(Value::UNDEFINED);
+    if !is_callable(cb) { return Err(vm.make_type_error("Callback must be a function")); }
+    let this_arg = args.get(1).copied().unwrap_or(Value::UNDEFINED);
+    let vals = vm.realm.sets.get(id as usize).cloned().unwrap_or_default();
+    for v in vals {
+        vm.call_value(cb, this_arg, &[v, v, this])?;
+    }
+    Ok(Value::UNDEFINED)
+}
+
+fn set_values(vm: &mut Vm, this: Value, _args: &[Value]) -> Result<Value, Value> {
+    let Some(obj) = this.as_object() else { return Err(vm.make_type_error("Not a Set")); };
+    let ObjectKind::Set(id) = obj.kind else { return Err(vm.make_type_error("Not a Set")); };
+    let vals = vm.realm.sets.get(id as usize).cloned().unwrap_or_default();
+    Ok(make_array_iter(vm, vals))
+}
+
+fn set_entries(vm: &mut Vm, this: Value, _args: &[Value]) -> Result<Value, Value> {
+    let Some(obj) = this.as_object() else { return Err(vm.make_type_error("Not a Set")); };
+    let ObjectKind::Set(id) = obj.kind else { return Err(vm.make_type_error("Not a Set")); };
+    let vals = vm.realm.sets.get(id as usize).cloned().unwrap_or_default();
+    let mut items = Vec::with_capacity(vals.len());
+    for v in vals {
+        let mut arr = vm.heap.alloc(
+            GcKind::Object,
+            JsObject::new(vm.realm.shapes.root(), Some(vm.realm.array_proto), ObjectKind::Array),
+        );
+        arr.elements.push(v);
+        arr.elements.push(v);
+        items.push(arr.as_value());
+    }
+    Ok(make_array_iter(vm, items))
+}
+
+fn reflect_construct(vm: &mut Vm, _this: Value, args: &[Value]) -> Result<Value, Value> {
+    let target = args.first().copied().unwrap_or(Value::UNDEFINED);
+    let list = args.get(1).copied().unwrap_or(Value::UNDEFINED);
+    let call_args = list.as_object().map(|o| o.elements.clone()).unwrap_or_default();
+    let res = vm.construct_value(target, &call_args)?;
+    if let Some(new_target) = args.get(2).and_then(|v| v.as_object())
+        && let Some(mut res_obj) = res.as_object()
+    {
+        let proto_atom = vm.realm.atoms.intern("prototype");
+        if let Some(p) = vm.realm.get_prop_on(new_target, proto_atom).and_then(|v| v.as_object()) {
+            res_obj.prototype = Some(p);
+        }
+    }
+    Ok(res)
+}
+
+fn reflect_delete_property(vm: &mut Vm, _this: Value, args: &[Value]) -> Result<Value, Value> {
+    let target = args.first().copied().unwrap_or(Value::UNDEFINED);
+    let Some(mut obj) = target.as_object() else {
+        return Err(vm.make_type_error("Reflect.deleteProperty called on non-object"));
+    };
+    let key_val = args.get(1).copied().unwrap_or(Value::UNDEFINED);
+    if let Some(sid) = key_val.as_symbol() {
+        obj.symbol_props.remove(&sid);
+        return Ok(Value::TRUE);
+    }
+    let key = vm.format_value(key_val);
+    let atom = vm.realm.atoms.intern(&key);
+    if let Some((_, attrs)) = vm.realm.shapes.lookup(obj.shape, atom) {
+        if !attrs.contains(PropAttrs::CONFIGURABLE) {
+            return Ok(Value::FALSE);
+        }
+        if let Some((ns, slot)) = vm.realm.shapes.remove_prop(obj.shape, atom) {
+            obj.shape = ns;
+            if slot < obj.slots.len() { obj.slots.remove(slot); }
+        }
+    }
+    obj.accessors.remove(&atom);
+    Ok(Value::TRUE)
+}
+
+fn reflect_define_property(vm: &mut Vm, _this: Value, args: &[Value]) -> Result<Value, Value> {
+    match object_define_property(vm, Value::UNDEFINED, args) {
+        Ok(_) => Ok(Value::TRUE),
+        Err(_) => Ok(Value::FALSE),
+    }
+}
+
+fn reflect_get_own_property_descriptor(vm: &mut Vm, _this: Value, args: &[Value]) -> Result<Value, Value> {
+    let target = args.first().copied().unwrap_or(Value::UNDEFINED);
+    if !target.is_object() {
+        return Err(vm.make_type_error("Reflect.getOwnPropertyDescriptor called on non-object"));
+    }
+    object_get_own_property_descriptor(vm, Value::UNDEFINED, args)
+}
+
+fn reflect_get_prototype_of(vm: &mut Vm, _this: Value, args: &[Value]) -> Result<Value, Value> {
+    let target = args.first().copied().unwrap_or(Value::UNDEFINED);
+    if !target.is_object() {
+        return Err(vm.make_type_error("Reflect.getPrototypeOf called on non-object"));
+    }
+    object_get_proto(vm, Value::UNDEFINED, args)
+}
+
+fn reflect_set_prototype_of(vm: &mut Vm, _this: Value, args: &[Value]) -> Result<Value, Value> {
+    let target = args.first().copied().unwrap_or(Value::UNDEFINED);
+    let Some(mut obj) = target.as_object() else {
+        return Err(vm.make_type_error("Reflect.setPrototypeOf called on non-object"));
+    };
+    let proto_v = args.get(1).copied().unwrap_or(Value::UNDEFINED);
+    if !proto_v.is_null() && !proto_v.is_object() {
+        return Err(vm.make_type_error("Object prototype may only be an Object or null"));
+    }
+    if !obj.extensible {
+        return Ok(Value::FALSE);
+    }
+    obj.prototype = proto_v.as_object();
+    Ok(Value::TRUE)
+}
+
+fn reflect_is_extensible(vm: &mut Vm, _this: Value, args: &[Value]) -> Result<Value, Value> {
+    let target = args.first().copied().unwrap_or(Value::UNDEFINED);
+    let Some(obj) = target.as_object() else {
+        return Err(vm.make_type_error("Reflect.isExtensible called on non-object"));
+    };
+    Ok(Value::from_bool(obj.extensible))
+}
+
+fn reflect_prevent_extensions(vm: &mut Vm, _this: Value, args: &[Value]) -> Result<Value, Value> {
+    let target = args.first().copied().unwrap_or(Value::UNDEFINED);
+    let Some(mut obj) = target.as_object() else {
+        return Err(vm.make_type_error("Reflect.preventExtensions called on non-object"));
+    };
+    obj.extensible = false;
+    Ok(Value::TRUE)
+}
+
+fn date_ms(vm: &mut Vm, this: Value) -> Result<f64, Value> {
+    let Some(obj) = this.as_object() else {
+        return Err(vm.make_type_error("this is not a Date object"));
+    };
+    let ObjectKind::Date(ms) = obj.kind else {
+        return Err(vm.make_type_error("this is not a Date object"));
+    };
+    Ok(ms)
+}
+
+fn date_civil_from_days(z: i64) -> (i64, u32, u32) {
+    let z = z + 719_468;
+    let era = if z >= 0 { z } else { z - 146_096 } / 146_097;
+    let doe = (z - era * 146_097) as u64;
+    let yoe = (doe - doe / 1460 + doe / 36524 - doe / 146_096) / 365;
+    let y = yoe as i64 + era * 400;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let d = doy - (153 * mp + 2) / 5 + 1;
+    let m = if mp < 10 { mp + 3 } else { mp - 9 };
+    (y + i64::from(m <= 2), m as u32, d as u32)
+}
+
+fn date_days_from_civil(y: i64, m: i64, d: i64) -> i64 {
+    let y = y - i64::from(m <= 2);
+    let era = if y >= 0 { y } else { y - 399 } / 400;
+    let yoe = (y - era * 400) as u64;
+    let m_adj = if m > 2 { m - 3 } else { m + 9 } as u64;
+    let doy = (153 * m_adj + 2) / 5 + (d as u64) - 1;
+    let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
+    era * 146_097 + doe as i64 - 719_468
+}
+
+fn date_utc_fn(vm: &mut Vm, _this: Value, args: &[Value]) -> Result<Value, Value> {
+    let y_raw = args.first().map_or(f64::NAN, |&v| vm.to_number(v));
+    let m_raw = args.get(1).map_or(0.0, |&v| vm.to_number(v));
+    let d_raw = args.get(2).map_or(1.0, |&v| vm.to_number(v));
+    let h_raw = args.get(3).map_or(0.0, |&v| vm.to_number(v));
+    let min_raw = args.get(4).map_or(0.0, |&v| vm.to_number(v));
+    let sec_raw = args.get(5).map_or(0.0, |&v| vm.to_number(v));
+    let ms_raw = args.get(6).map_or(0.0, |&v| vm.to_number(v));
+    if y_raw.is_nan() || m_raw.is_nan() || d_raw.is_nan() || h_raw.is_nan() || min_raw.is_nan() || sec_raw.is_nan() || ms_raw.is_nan() {
+        return Ok(Value::from_f64(f64::NAN));
+    }
+    let yi = y_raw as i64;
+    let yr = if (0..=99).contains(&yi) { 1900 + yi } else { yi };
+    let mi = m_raw as i64;
+    let y_adj = yr + mi.div_euclid(12);
+    let m_adj = mi.rem_euclid(12) + 1;
+    let days = date_days_from_civil(y_adj, m_adj, 1) + (d_raw as i64 - 1);
+    let total = (days as f64) * 86_400_000.0
+        + (h_raw as i64 as f64) * 3_600_000.0
+        + (min_raw as i64 as f64) * 60_000.0
+        + (sec_raw as i64 as f64) * 1_000.0
+        + (ms_raw as i64 as f64);
+    Ok(Value::from_f64(total))
+}
+
+fn date_set_time(vm: &mut Vm, this: Value, args: &[Value]) -> Result<Value, Value> {
+    let Some(mut obj) = this.as_object() else { return Err(vm.make_type_error("Not a Date")); };
+    let ms = args.first().map_or(f64::NAN, |&v| vm.to_number(v));
+    obj.kind = ObjectKind::Date(ms);
+    Ok(Value::from_f64(ms))
+}
+
+fn date_get_utc_full_year(vm: &mut Vm, this: Value, _args: &[Value]) -> Result<Value, Value> {
+    let ms = date_ms(vm, this)?;
+    if ms.is_nan() { return Ok(Value::from_f64(f64::NAN)); }
+    let days = (ms / 86_400_000.0).floor() as i64;
+    Ok(Value::from_f64(date_civil_from_days(days).0 as f64))
+}
+
+fn date_get_utc_month(vm: &mut Vm, this: Value, _args: &[Value]) -> Result<Value, Value> {
+    let ms = date_ms(vm, this)?;
+    if ms.is_nan() { return Ok(Value::from_f64(f64::NAN)); }
+    let days = (ms / 86_400_000.0).floor() as i64;
+    Ok(Value::from_i32((date_civil_from_days(days).1 - 1) as i32))
+}
+
+fn date_get_utc_date(vm: &mut Vm, this: Value, _args: &[Value]) -> Result<Value, Value> {
+    let ms = date_ms(vm, this)?;
+    if ms.is_nan() { return Ok(Value::from_f64(f64::NAN)); }
+    let days = (ms / 86_400_000.0).floor() as i64;
+    Ok(Value::from_i32(date_civil_from_days(days).2 as i32))
+}
+
+fn date_get_utc_day(vm: &mut Vm, this: Value, _args: &[Value]) -> Result<Value, Value> {
+    let ms = date_ms(vm, this)?;
+    if ms.is_nan() { return Ok(Value::from_f64(f64::NAN)); }
+    let days = (ms / 86_400_000.0).floor() as i64;
+    Ok(Value::from_i32((days + 4).rem_euclid(7) as i32))
+}
+
+fn date_get_utc_hours(vm: &mut Vm, this: Value, _args: &[Value]) -> Result<Value, Value> {
+    let ms = date_ms(vm, this)?;
+    if ms.is_nan() { return Ok(Value::from_f64(f64::NAN)); }
+    let tod = (ms as i64).rem_euclid(86_400_000);
+    Ok(Value::from_i32((tod / 3_600_000) as i32))
+}
+
+fn date_get_utc_minutes(vm: &mut Vm, this: Value, _args: &[Value]) -> Result<Value, Value> {
+    let ms = date_ms(vm, this)?;
+    if ms.is_nan() { return Ok(Value::from_f64(f64::NAN)); }
+    let tod = (ms as i64).rem_euclid(86_400_000);
+    Ok(Value::from_i32(((tod / 60_000) % 60) as i32))
+}
+
+fn date_get_utc_seconds(vm: &mut Vm, this: Value, _args: &[Value]) -> Result<Value, Value> {
+    let ms = date_ms(vm, this)?;
+    if ms.is_nan() { return Ok(Value::from_f64(f64::NAN)); }
+    let tod = (ms as i64).rem_euclid(86_400_000);
+    Ok(Value::from_i32(((tod / 1_000) % 60) as i32))
+}
+
+fn date_get_utc_ms(vm: &mut Vm, this: Value, _args: &[Value]) -> Result<Value, Value> {
+    let ms = date_ms(vm, this)?;
+    if ms.is_nan() { return Ok(Value::from_f64(f64::NAN)); }
+    let tod = (ms as i64).rem_euclid(86_400_000);
+    Ok(Value::from_i32((tod % 1_000) as i32))
+}
+
+fn typedarray_at(vm: &mut Vm, this: Value, args: &[Value]) -> Result<Value, Value> {
+    let (buf_id, byte_offset, len) = typedarray_bytes(vm, this)?;
+    let ilen = len as isize;
+    let mut k = args.first().map_or(0, |&v| vm.to_i32(v) as isize);
+    if k < 0 { k += ilen; }
+    if k < 0 || k >= ilen { return Ok(Value::UNDEFINED); }
+    Ok(Value::from_i32(i32::from(vm.realm.buffers[buf_id as usize][byte_offset + k as usize])))
+}
+
+fn typedarray_every(vm: &mut Vm, this: Value, args: &[Value]) -> Result<Value, Value> {
+    let (buf_id, byte_offset, len) = typedarray_bytes(vm, this)?;
+    let cb = args.first().copied().unwrap_or(Value::UNDEFINED);
+    if !is_callable(cb) { return Err(vm.make_type_error("Callback must be a function")); }
+    let this_arg = args.get(1).copied().unwrap_or(Value::UNDEFINED);
+    for i in 0..len {
+        let el = Value::from_i32(i32::from(vm.realm.buffers[buf_id as usize][byte_offset + i]));
+        if !vm.call_value(cb, this_arg, &[el, Value::from_i32(i as i32), this])?.to_boolean() {
+            return Ok(Value::FALSE);
+        }
+    }
+    Ok(Value::TRUE)
+}
+
+fn typedarray_some(vm: &mut Vm, this: Value, args: &[Value]) -> Result<Value, Value> {
+    let (buf_id, byte_offset, len) = typedarray_bytes(vm, this)?;
+    let cb = args.first().copied().unwrap_or(Value::UNDEFINED);
+    if !is_callable(cb) { return Err(vm.make_type_error("Callback must be a function")); }
+    let this_arg = args.get(1).copied().unwrap_or(Value::UNDEFINED);
+    for i in 0..len {
+        let el = Value::from_i32(i32::from(vm.realm.buffers[buf_id as usize][byte_offset + i]));
+        if vm.call_value(cb, this_arg, &[el, Value::from_i32(i as i32), this])?.to_boolean() {
+            return Ok(Value::TRUE);
+        }
+    }
+    Ok(Value::FALSE)
+}
+
+fn typedarray_find(vm: &mut Vm, this: Value, args: &[Value]) -> Result<Value, Value> {
+    let (buf_id, byte_offset, len) = typedarray_bytes(vm, this)?;
+    let cb = args.first().copied().unwrap_or(Value::UNDEFINED);
+    if !is_callable(cb) { return Err(vm.make_type_error("Callback must be a function")); }
+    let this_arg = args.get(1).copied().unwrap_or(Value::UNDEFINED);
+    for i in 0..len {
+        let el = Value::from_i32(i32::from(vm.realm.buffers[buf_id as usize][byte_offset + i]));
+        if vm.call_value(cb, this_arg, &[el, Value::from_i32(i as i32), this])?.to_boolean() {
+            return Ok(el);
+        }
+    }
+    Ok(Value::UNDEFINED)
+}
+
+fn typedarray_find_index(vm: &mut Vm, this: Value, args: &[Value]) -> Result<Value, Value> {
+    let (buf_id, byte_offset, len) = typedarray_bytes(vm, this)?;
+    let cb = args.first().copied().unwrap_or(Value::UNDEFINED);
+    if !is_callable(cb) { return Err(vm.make_type_error("Callback must be a function")); }
+    let this_arg = args.get(1).copied().unwrap_or(Value::UNDEFINED);
+    for i in 0..len {
+        let el = Value::from_i32(i32::from(vm.realm.buffers[buf_id as usize][byte_offset + i]));
+        if vm.call_value(cb, this_arg, &[el, Value::from_i32(i as i32), this])?.to_boolean() {
+            return Ok(Value::from_i32(i as i32));
+        }
+    }
+    Ok(Value::from_i32(-1))
+}
+
+fn typedarray_copy_within(vm: &mut Vm, this: Value, args: &[Value]) -> Result<Value, Value> {
+    let (buf_id, byte_offset, len) = typedarray_bytes(vm, this)?;
+    let ilen = len as isize;
+    let rel = |v: Value, def: isize| -> isize {
+        if v.is_undefined() { return def; }
+        let n = vm.to_i32(v) as isize;
+        if n < 0 { (ilen + n).max(0) } else { n.min(ilen) }
+    };
+    let to = rel(args.first().copied().unwrap_or(Value::UNDEFINED), 0);
+    let from = rel(args.get(1).copied().unwrap_or(Value::UNDEFINED), 0);
+    let fin = rel(args.get(2).copied().unwrap_or(Value::UNDEFINED), ilen);
+    let count = (fin - from).min(ilen - to);
+    if count > 0 {
+        let buf = &mut vm.realm.buffers[buf_id as usize];
+        buf.copy_within(byte_offset + from as usize..byte_offset + (from + count) as usize, byte_offset + to as usize);
+    }
+    Ok(this)
 }
