@@ -7,6 +7,7 @@ members = [
     "crates/aero-ui",
     "crates/aero-embed",
     "crates/aero-app",
+    "crates/aero-js-bridge",
 ]
 exclude = ["engines/aero-js"]
 resolver = "2"

@@ -27,13 +27,20 @@ pub mod value;
 
 use alloc::string::String;
 
-/// Evaluate a source script in a fresh or existing `Vm` and return the formatted result.
+/// Evaluate a source script in a fresh or existing `Vm` (with bytecode cache).
 pub fn eval_in_vm(vm: &mut interp::Vm, source: &str) -> Result<value::Value, String> {
-    let stmts = parser::parse_program(source)?;
-    let mut ctx = compiler::CompileCtx {
-        heap: &mut vm.heap,
-        atoms: &mut vm.realm.atoms,
+    let hash = bytecode::CodeBlock::hash_source(source);
+    let code = if let Some(&cached) = vm.code_cache.get(&hash) {
+        cached
+    } else {
+        let stmts = parser::parse_program(source)?;
+        let mut ctx = compiler::CompileCtx {
+            heap: &mut vm.heap,
+            atoms: &mut vm.realm.atoms,
+        };
+        let compiled = compiler::compile_program(&stmts, &mut ctx)?;
+        vm.code_cache.insert(hash, compiled);
+        compiled
     };
-    let code = compiler::compile_program(&stmts, &mut ctx)?;
     vm.eval_code(code)
 }

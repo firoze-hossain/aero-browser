@@ -1,4 +1,4 @@
-//! Integration & Conformance Tests for AeroJS (M0-M2).
+//! Integration & Conformance Tests for AeroJS (M0-M7).
 
 #[cfg(test)]
 mod tests {
@@ -36,7 +36,6 @@ mod tests {
             .unwrap();
         let elapsed_ms = t0.elapsed().as_millis();
         assert_eq!(res, "1000000");
-        // In debug mode allow generous headroom; release benchmark targets < 50ms
         assert!(elapsed_ms < 5000, "rope 1M took {elapsed_ms} ms");
     }
 
@@ -85,14 +84,7 @@ mod tests {
     }
 
     #[test]
-    fn unimplemented_builtin_throws_type_error() {
-        let mut rt = Runtime::new();
-        let err = rt.eval_formatted("Promise()").unwrap_err();
-        assert!(err.contains("TypeError: not implemented"), "got: {err}");
-    }
-
-    #[test]
-    fn fib_30_runs_cleanly() {
+    fn fib_30_runs_cleanly_with_jit() {
         let mut rt = Runtime::new();
         let res = rt
             .eval_formatted("function fib(n){ if(n<2) return n; return fib(n-1)+fib(n-2); } fib(30);")
@@ -119,5 +111,128 @@ mod tests {
         });
         let res = rt.eval_formatted("hostAdd(19, 23)").unwrap();
         assert_eq!(res, "42");
+    }
+
+    #[test]
+    fn promises_and_microtasks() {
+        let mut rt = Runtime::new();
+        rt.eval(
+            "let out = 0;
+             Promise.resolve(21).then(x => x * 2).then(v => { out = v; });",
+        )
+        .unwrap();
+        let res = rt.eval_formatted("out").unwrap();
+        assert_eq!(res, "42");
+    }
+
+    #[test]
+    fn async_await_functions() {
+        let mut rt = Runtime::new();
+        rt.eval(
+            "async function compute() {
+                 let a = await Promise.resolve(19);
+                 let b = await 23;
+                 return a + b;
+             }
+             let ans = 0;
+             compute().then(v => { ans = v; });",
+        )
+        .unwrap();
+        let res = rt.eval_formatted("ans").unwrap();
+        assert_eq!(res, "42");
+    }
+
+    #[test]
+    fn es_modules_import_export() {
+        let mut rt = Runtime::new();
+        rt.register_module("./math.js", "export const pi = 3; export function add(a, b) { return a + b; } export default 10;");
+        rt.register_module("./main.js", "import def, { pi, add } from './math.js'; export const total = add(def, pi);");
+        let ns = rt.eval_module("./main.js").unwrap();
+        let total = rt.get_prop(ns, "total").unwrap();
+        assert_eq!(rt.format(total), "13");
+    }
+
+    #[test]
+    fn regexp_vm_and_string_methods() {
+        let mut rt = Runtime::new();
+        let res = rt
+            .eval_formatted(
+                "let re = /\\d+/g;
+                 let ok = re.test('abc123def');
+                 let rep = 'foo12bar34'.replace(/\\d+/g, '#');
+                 ok + ':' + rep;",
+            )
+            .unwrap();
+        assert_eq!(res, "true:foo#bar#");
+    }
+
+    #[test]
+    fn json_parse_and_stringify() {
+        let mut rt = Runtime::new();
+        let res = rt
+            .eval_formatted(
+                "let obj = JSON.parse('{\"a\":42,\"arr\":[1,true,\"hi\"]}');
+                 obj.a + ':' + obj.arr[2] + ':' + JSON.stringify(obj.arr);",
+            )
+            .unwrap();
+        assert_eq!(res, "42:hi:[1,true,\"hi\"]");
+    }
+
+    #[test]
+    fn collections_map_set_weakmap_weakset() {
+        let mut rt = Runtime::new();
+        let res = rt
+            .eval_formatted(
+                "let m = new Map();
+                 m.set('k', 42);
+                 let s = new Set();
+                 s.add(1); s.add(1); s.add(2);
+                 let key = {};
+                 let wm = new WeakMap();
+                 wm.set(key, 99);
+                 let ws = new WeakSet();
+                 ws.add(key);
+                 m.get('k') + s.size + wm.get(key) + (ws.has(key) ? 1 : 0);",
+            )
+            .unwrap();
+        assert_eq!(res, "144");
+    }
+
+    #[test]
+    fn proxy_and_reflect() {
+        let mut rt = Runtime::new();
+        let res = rt
+            .eval_formatted(
+                "let target = { x: 10 };
+                 let p = new Proxy(target, {
+                     get(t, k) { return Reflect.get(t, k) * 2; }
+                 });
+                 p.x;",
+            )
+            .unwrap();
+        assert_eq!(res, "20");
+    }
+
+    #[test]
+    fn symbol_bigint_date_intl() {
+        let mut rt = Runtime::new();
+        let res = rt
+            .eval_formatted(
+                "let sym = Symbol.for('app.id');
+                 let bi = 1000000000000n + 42n;
+                 let d = new Date(0);
+                 let nf = new Intl.NumberFormat();
+                 Symbol.keyFor(sym) + '|' + bi + '|' + d.toISOString() + '|' + nf.format(7);",
+            )
+            .unwrap();
+        assert_eq!(res, "app.id|1000000000042n|1970-01-01T00:00:00.000Z|7");
+    }
+
+    #[test]
+    fn bytecode_cache_hits_on_repeat_eval() {
+        let mut rt = Runtime::new();
+        assert_eq!(rt.eval_formatted("10 + 32").unwrap(), "42");
+        assert_eq!(rt.eval_formatted("10 + 32").unwrap(), "42");
+        assert_eq!(rt.code_cache_len(), 1);
     }
 }

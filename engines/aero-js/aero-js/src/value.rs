@@ -240,6 +240,27 @@ impl Value {
     pub const fn from_raw_bits(bits: u64) -> Self {
         Self(bits)
     }
+
+    #[inline(always)]
+    pub fn is_bigint(self) -> bool {
+        self.gc_kind() == Some(crate::heap::GcKind::BigInt)
+    }
+
+    #[inline(always)]
+    pub fn as_bigint(self) -> Option<crate::heap::GcPtr<JsBigInt>> {
+        let p = self.as_gc_ptr()?;
+        if unsafe { p.as_ref().kind } == crate::heap::GcKind::BigInt {
+            Some(crate::heap::GcPtr::from_header(p))
+        } else {
+            None
+        }
+    }
+}
+
+pub struct JsBigInt(pub i128);
+
+impl crate::heap::Trace for JsBigInt {
+    fn trace(&self, _tracer: &mut crate::heap::Tracer) {}
 }
 
 impl Default for Value {

@@ -49,6 +49,7 @@ struct FnCompiler<'a, 'b> {
     scopes: &'a mut Vec<ScopeFrame>,
     scope_idx: usize,
     ctx: &'a mut CompileCtx<'b>,
+    is_async: bool,
     ops: Vec<Op>,
     consts: Vec<Value>,
     nested_fns: Vec<FnTemplate>,
@@ -73,6 +74,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             scopes,
             scope_idx,
             ctx,
+            is_async: false,
             ops: Vec::new(),
             consts: Vec::new(),
             nested_fns: Vec::new(),
@@ -125,12 +127,15 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                 name: self.name,
                 arity: self.arity,
                 max_regs: self.max_regs,
+                is_async: self.is_async,
                 ops: self.ops,
                 consts: self.consts,
                 upvalues,
                 nested_fns: self.nested_fns,
                 feedback,
                 line_table: Vec::new(),
+                hot_count: 0,
+                jit_code: None,
             },
         )
     }
@@ -141,6 +146,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             name: self.name,
             arity: self.arity,
             max_regs: self.max_regs,
+            is_async: self.is_async,
             ops: self.ops,
             consts: self.consts,
             upvalues,
@@ -205,6 +211,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             child_idx,
             self.ctx,
         );
+        sub.is_async = sig.is_async;
         for s in &prelude {
             sub.compile_stmt(s, true)?;
         }
@@ -496,6 +503,25 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                 let r = self.compile_expr(e)?;
                 self.ops.push(Op::Throw { src: r });
             }
+            Stmt::Import { .. } => {
+                // Handled by module::evaluate_module linker before execution.
+            }
+            Stmt::ExportDecl(inner) => {
+                self.compile_stmt(inner, is_fn)?;
+            }
+            Stmt::ExportDefault(expr) => {
+                let r = self.compile_expr(expr)?;
+                let atom = self.ctx.atoms.intern("__export_default__");
+                let ic = self.alloc_ic();
+                self.ops.push(Op::SetGlobal {
+                    src: r,
+                    name: atom,
+                    ic,
+                });
+            }
+            Stmt::ExportNamed(_) => {
+                // Handled by module::evaluate_module linker after execution.
+            }
         }
         self.temp_top = saved_temp.max(self.scopes[self.scope_idx].locals.len() as u16);
         Ok(())
@@ -601,6 +627,30 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                     let k = self.add_const(v);
                     self.ops.push(Op::LoadK { dst, k });
                 }
+            }
+            Expr::BigInt(s) => {
+                let parsed = s.trim_end_matches('n').parse::<i128>().unwrap_or(0);
+                let bi = self
+                    .ctx
+                    .heap
+                    .alloc(GcKind::BigInt, crate::value::JsBigInt(parsed));
+                let k = self.add_const(bi.as_value());
+                self.ops.push(Op::LoadK { dst, k });
+            }
+            Expr::RegExp(pat, flags) => {
+                let ps = JsString::from_str_alloc(self.ctx.heap, pat);
+                let fs = JsString::from_str_alloc(self.ctx.heap, flags);
+                let pk = self.add_const(ps.as_value());
+                let fk = self.add_const(fs.as_value());
+                self.ops.push(Op::NewRegExp {
+                    dst,
+                    pat: pk,
+                    flags: fk,
+                });
+            }
+            Expr::Await(inner) => {
+                let src = self.compile_expr(inner)?;
+                self.ops.push(Op::Await { dst, src });
             }
             Expr::Str(s) => {
                 let js_s = JsString::from_str_alloc(self.ctx.heap, s);

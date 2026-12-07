@@ -74,6 +74,9 @@ pub enum Op {
     PushTry { catch_pc: u32, err_reg: Reg },
     PopTry,
     Throw { src: Reg },
+
+    Await { dst: Reg, src: Reg },
+    NewRegExp { dst: Reg, pat: u16, flags: u16 },
 }
 
 #[derive(Debug, Clone, Copy, Default)]
@@ -92,6 +95,7 @@ pub struct FnTemplate {
     pub name: String,
     pub arity: u16,
     pub max_regs: u16,
+    pub is_async: bool,
     pub ops: Vec<Op>,
     pub consts: Vec<Value>,
     pub upvalues: Vec<UpvalueDesc>,
@@ -103,12 +107,15 @@ pub struct CodeBlock {
     pub name: String,
     pub arity: u16,
     pub max_regs: u16,
+    pub is_async: bool,
     pub ops: Vec<Op>,
     pub consts: Vec<Value>,
     pub upvalues: Vec<UpvalueDesc>,
     pub nested_fns: Vec<FnTemplate>,
     pub feedback: Vec<FeedbackSlot>,
     pub line_table: Vec<u32>,
+    pub hot_count: u32,
+    pub jit_code: Option<crate::jit::CompiledJit>,
 }
 
 impl Trace for CodeBlock {
@@ -147,5 +154,23 @@ impl CodeBlock {
         buf.extend_from_slice(&(self.ops.len() as u32).to_le_bytes());
         buf.extend_from_slice(self.name.as_bytes());
         buf
+    }
+
+    pub fn hash_source(src: &str) -> u64 {
+        let mut h: u64 = 0xcbf2_9ce4_8422_2325;
+        for &b in src.as_bytes() {
+            h ^= u64::from(b);
+            h = h.wrapping_mul(0x0100_0000_01b3);
+        }
+        h
+    }
+
+    /// Snapshot/serialize bytecode metadata + op count + constants count for disk cache verification.
+    pub fn serialize_snapshot(&self) -> Vec<u8> {
+        let mut out = self.serialize_header();
+        out.push(u8::from(self.is_async));
+        out.extend_from_slice(&(self.consts.len() as u32).to_le_bytes());
+        out.extend_from_slice(&(self.nested_fns.len() as u32).to_le_bytes());
+        out
     }
 }

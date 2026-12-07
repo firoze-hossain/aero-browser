@@ -74,6 +74,33 @@ impl Runtime {
     pub fn heap_collections(&self) -> usize {
         self.vm.heap.collections()
     }
+
+    pub fn register_module(&mut self, specifier: &str, source: &str) {
+        self.vm.realm.modules.register(specifier, source);
+    }
+
+    pub fn eval_module(&mut self, specifier: &str) -> Result<Value, String> {
+        let ns = aero_js::module::evaluate_module(&mut self.vm, specifier)?;
+        Ok(ns.as_value())
+    }
+
+    pub fn get_prop(&mut self, obj: Value, name: &str) -> Option<Value> {
+        let o = obj.as_object()?;
+        let atom = self.vm.realm.atoms.intern(name);
+        self.vm.realm.get_prop_on(o, atom)
+    }
+
+    pub fn set_global(&mut self, name: &str, val: Value) {
+        self.vm.realm.set_global(name, val);
+    }
+
+    pub fn run_microtasks(&mut self) {
+        self.vm.run_microtasks();
+    }
+
+    pub fn code_cache_len(&self) -> usize {
+        self.vm.code_cache.len()
+    }
 }
 
 impl Default for Runtime {

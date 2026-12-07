@@ -1,0 +1,9 @@
+[package]
+name = "aero-js-bridge"
+version = "0.1.0"
+edition = "2024"
+license = "MIT OR Apache-2.0"
+
+[dependencies]
+aero-js-api = { path = "../../engines/aero-js/aero-js-api" }
+aero-engine = { path = "../aero-engine" }

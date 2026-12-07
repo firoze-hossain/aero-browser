@@ -103,6 +103,17 @@ pub enum ObjectKind {
         this_arg: Value,
     },
     Error,
+    Promise(u32),
+    Map(u32),
+    Set(u32),
+    WeakMap(u32),
+    WeakSet(u32),
+    RegExp(u32),
+    Date(f64),
+    Proxy {
+        target: Value,
+        handler: Value,
+    },
 }
 
 pub struct Upvalue {
@@ -154,6 +165,10 @@ impl Trace for JsObject {
             ObjectKind::BoundFunction { target, this_arg } => {
                 tracer.mark_value(target);
                 tracer.mark_value(this_arg);
+            }
+            ObjectKind::Proxy { target, handler } => {
+                tracer.mark_value(target);
+                tracer.mark_value(handler);
             }
             _ => {}
         }

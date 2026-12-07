@@ -1,11 +1,14 @@
 //! Microtask / Job Queue (M4).
 
 use alloc::collections::VecDeque;
+use alloc::vec::Vec;
 use crate::value::Value;
 
 pub struct Job {
     pub callback: Value,
-    pub args: alloc::vec::Vec<Value>,
+    pub this_arg: Value,
+    pub args: Vec<Value>,
+    pub resolve_promise: Option<u32>,
 }
 
 #[derive(Default)]
@@ -30,5 +33,9 @@ impl JobQueue {
 
     pub fn is_empty(&self) -> bool {
         self.queue.is_empty()
+    }
+
+    pub fn len(&self) -> usize {
+        self.queue.len()
     }
 }

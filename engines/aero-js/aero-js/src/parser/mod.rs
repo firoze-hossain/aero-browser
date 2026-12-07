@@ -65,6 +65,15 @@ pub enum Stmt {
     Return(Option<Expr>),
     TryCatch(Vec<Stmt>, Option<(String, Vec<Stmt>)>, Option<Vec<Stmt>>),
     Throw(Expr),
+    Import {
+        specifiers: Vec<(String, String)>,
+        default_local: Option<String>,
+        ns_local: Option<String>,
+        source: String,
+    },
+    ExportDecl(Box<Stmt>),
+    ExportDefault(Expr),
+    ExportNamed(Vec<(String, String)>),
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -137,6 +146,7 @@ pub enum Expr {
     SetMember(Box<Expr>, String, Box<Expr>),
     SetIndex(Box<Expr>, Box<Expr>, Box<Expr>),
     DeleteProp(Box<Expr>, Box<Expr>),
+    Await(Box<Expr>),
 }
 
 pub fn parse_program(src: &str) -> Result<Vec<Stmt>, String> {
@@ -381,6 +391,29 @@ impl Parser {
                     Ok(Stmt::Block(decls))
                 }
             }
+            TokKind::Kw(Kw::Async) if *self.peek(1) == TokKind::Kw(Kw::Function) => {
+                self.bump();
+                self.bump();
+                let is_gen = self.eat(&TokKind::Star);
+                let name = self.expect_ident()?;
+                let (params, rest) = self.parse_params()?;
+                self.in_fn += 1;
+                let body = self.parse_block()?;
+                self.in_fn -= 1;
+                Ok(Stmt::FnDecl(
+                    name,
+                    FnSig {
+                        params,
+                        rest,
+                        is_async: true,
+                        is_generator: is_gen,
+                    },
+                    body,
+                    sp,
+                ))
+            }
+            TokKind::Kw(Kw::Import) => self.parse_import(),
+            TokKind::Kw(Kw::Export) => self.parse_export(),
             TokKind::Kw(Kw::Function) => {
                 self.bump();
                 let is_gen = self.eat(&TokKind::Star);
@@ -900,6 +933,10 @@ impl Parser {
                 self.bump();
                 Ok(Expr::Unary(UnaryOp::Void, Box::new(self.parse_unary()?)))
             }
+            TokKind::Kw(Kw::Await) => {
+                self.bump();
+                Ok(Expr::Await(Box::new(self.parse_unary()?)))
+            }
             TokKind::Kw(Kw::Delete) => {
                 self.bump();
                 let target = self.parse_unary()?;
@@ -1026,6 +1063,75 @@ impl Parser {
             TokKind::Kw(Kw::Undefined) => Ok(Expr::Undefined),
             TokKind::Kw(Kw::This) => Ok(Expr::This),
             TokKind::Ident(s) => Ok(Expr::Ident(s, sp)),
+            TokKind::Kw(Kw::Async) => {
+                if self.eat(&TokKind::Kw(Kw::Function)) {
+                    let name = if let TokKind::Ident(n) = self.cur().clone() {
+                        self.bump();
+                        Some(n)
+                    } else {
+                        None
+                    };
+                    let (params, rest) = self.parse_params()?;
+                    self.in_fn += 1;
+                    let body = self.parse_block()?;
+                    self.in_fn -= 1;
+                    Ok(Expr::Func(
+                        name,
+                        FnSig {
+                            params,
+                            rest,
+                            is_async: true,
+                            is_generator: false,
+                        },
+                        body,
+                    ))
+                } else if *self.cur() == TokKind::LParen {
+                    let (params, rest) = self.parse_params()?;
+                    self.expect(&TokKind::Arrow)?;
+                    let body = if *self.cur() == TokKind::LBrace {
+                        self.in_fn += 1;
+                        let b = self.parse_block()?;
+                        self.in_fn -= 1;
+                        b
+                    } else {
+                        vec![Stmt::Return(Some(self.parse_assign()?))]
+                    };
+                    Ok(Expr::Func(
+                        None,
+                        FnSig {
+                            params,
+                            rest,
+                            is_async: true,
+                            is_generator: false,
+                        },
+                        body,
+                    ))
+                } else {
+                    let param = self.expect_ident()?;
+                    self.expect(&TokKind::Arrow)?;
+                    let body = if *self.cur() == TokKind::LBrace {
+                        self.in_fn += 1;
+                        let b = self.parse_block()?;
+                        self.in_fn -= 1;
+                        b
+                    } else {
+                        vec![Stmt::Return(Some(self.parse_assign()?))]
+                    };
+                    Ok(Expr::Func(
+                        None,
+                        FnSig {
+                            params: vec![ParamSpec {
+                                pat: Pat::Ident(param),
+                                default: None,
+                            }],
+                            rest: None,
+                            is_async: true,
+                            is_generator: false,
+                        },
+                        body,
+                    ))
+                }
+            }
             TokKind::LParen => {
                 let e = self.parse_expr()?;
                 self.expect(&TokKind::RParen)?;
@@ -1179,6 +1285,99 @@ impl Parser {
                 "SyntaxError ({}:{}): unexpected token {:?}",
                 sp.line, sp.col, other
             )),
+        }
+    }
+
+    fn parse_import(&mut self) -> Result<Stmt, String> {
+        self.bump(); // consume `import`
+        let mut default_local = None;
+        let mut ns_local = None;
+        let mut specifiers = Vec::new();
+
+        if let TokKind::Str(src) = self.cur().clone() {
+            self.bump();
+            self.eat(&TokKind::Semi);
+            return Ok(Stmt::Import {
+                specifiers,
+                default_local,
+                ns_local,
+                source: src,
+            });
+        }
+
+        if let TokKind::Ident(def_name) = self.cur().clone() {
+            self.bump();
+            default_local = Some(def_name);
+            let _ = self.eat(&TokKind::Comma);
+        }
+        if self.eat(&TokKind::Star) {
+            self.expect_kw_or_ident("as")?;
+            ns_local = Some(self.expect_ident()?);
+        } else if self.eat(&TokKind::LBrace) {
+            while *self.cur() != TokKind::RBrace && *self.cur() != TokKind::Eof {
+                let imported = self.expect_ident()?;
+                let local = if matches!(self.cur(), TokKind::Ident(s) if s == "as") {
+                    self.bump();
+                    self.expect_ident()?
+                } else {
+                    imported.clone()
+                };
+                specifiers.push((imported, local));
+                if !self.eat(&TokKind::Comma) {
+                    break;
+                }
+            }
+            self.expect(&TokKind::RBrace)?;
+        }
+
+        self.expect_kw_or_ident("from")?;
+        let source = match self.bump().kind {
+            TokKind::Str(s) => s,
+            other => return Err(format!("SyntaxError: expected module specifier string, got {other:?}")),
+        };
+        self.eat(&TokKind::Semi);
+        Ok(Stmt::Import {
+            specifiers,
+            default_local,
+            ns_local,
+            source,
+        })
+    }
+
+    fn parse_export(&mut self) -> Result<Stmt, String> {
+        self.bump(); // consume `export`
+        if self.eat(&TokKind::Kw(Kw::Default)) {
+            let expr = self.parse_assign()?;
+            self.eat(&TokKind::Semi);
+            return Ok(Stmt::ExportDefault(expr));
+        }
+        if self.eat(&TokKind::LBrace) {
+            let mut pairs = Vec::new();
+            while *self.cur() != TokKind::RBrace && *self.cur() != TokKind::Eof {
+                let local = self.expect_ident()?;
+                let exported = if matches!(self.cur(), TokKind::Ident(s) if s == "as") {
+                    self.bump();
+                    self.expect_ident()?
+                } else {
+                    local.clone()
+                };
+                pairs.push((local, exported));
+                if !self.eat(&TokKind::Comma) {
+                    break;
+                }
+            }
+            self.expect(&TokKind::RBrace)?;
+            self.eat(&TokKind::Semi);
+            return Ok(Stmt::ExportNamed(pairs));
+        }
+        let decl = self.parse_stmt()?;
+        Ok(Stmt::ExportDecl(Box::new(decl)))
+    }
+
+    fn expect_kw_or_ident(&mut self, expected: &str) -> Result<(), String> {
+        match self.bump().kind {
+            TokKind::Ident(s) if s == expected => Ok(()),
+            other => Err(format!("SyntaxError: expected '{expected}', got {other:?}")),
         }
     }
 }

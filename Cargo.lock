@@ -89,6 +89,31 @@ dependencies = [
 ]
 
 [[package]]
+name = "aero-js"
+version = "0.1.0"
+dependencies = [
+ "bitflags 2.13.2",
+ "hashbrown 0.15.5",
+ "libm",
+ "smallvec",
+]
+
+[[package]]
+name = "aero-js-api"
+version = "0.1.0"
+dependencies = [
+ "aero-js",
+]
+
+[[package]]
+name = "aero-js-bridge"
+version = "0.1.0"
+dependencies = [
+ "aero-engine",
+ "aero-js-api",
+]
+
+[[package]]
 name = "aero-ui"
 version = "0.1.0"
 dependencies = [

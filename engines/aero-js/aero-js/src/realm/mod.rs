@@ -1,13 +1,17 @@
-//! Realm: Global Object, Intrinsics, ShapeTable, AtomTable, and Native Registry.
+//! Realm: Global Object, Intrinsics, ShapeTable, AtomTable, Promises, Collections, and Native Registry.
 
 use alloc::boxed::Box;
 use alloc::string::String;
 use alloc::vec::Vec;
 use core::sync::atomic::AtomicBool;
+use hashbrown::HashMap;
 
 use crate::heap::{GcHeap, GcKind, GcPtr, Trace, Tracer};
 use crate::interp::Vm;
+use crate::job::JobQueue;
+use crate::module::ModuleRegistry;
 use crate::object::{JsObject, ObjectKind, PropAttrs, ShapeTable};
+use crate::regexp::CompiledRegExp;
 use crate::string::AtomTable;
 use crate::value::Value;
 
@@ -19,6 +23,25 @@ pub enum NativeCallable {
     Host(HostFnBox),
 }
 
+#[derive(Clone)]
+pub struct PromiseReaction {
+    pub on_fulfilled: Value,
+    pub on_rejected: Value,
+    pub child_promise: u32,
+}
+
+#[derive(Clone)]
+pub enum PromiseState {
+    Pending,
+    Fulfilled(Value),
+    Rejected(Value),
+}
+
+pub struct PromiseRecord {
+    pub state: PromiseState,
+    pub reactions: Vec<PromiseReaction>,
+}
+
 pub struct Realm {
     pub global: GcPtr<JsObject>,
     pub object_proto: GcPtr<JsObject>,
@@ -26,9 +49,27 @@ pub struct Realm {
     pub function_proto: GcPtr<JsObject>,
     pub string_proto: GcPtr<JsObject>,
     pub error_proto: GcPtr<JsObject>,
+    pub promise_proto: GcPtr<JsObject>,
+    pub map_proto: GcPtr<JsObject>,
+    pub set_proto: GcPtr<JsObject>,
+    pub weakmap_proto: GcPtr<JsObject>,
+    pub weakset_proto: GcPtr<JsObject>,
+    pub regexp_proto: GcPtr<JsObject>,
+    pub date_proto: GcPtr<JsObject>,
     pub shapes: ShapeTable,
     pub atoms: AtomTable,
     pub natives: Vec<NativeCallable>,
+    pub promises: Vec<PromiseRecord>,
+    pub maps: Vec<Vec<(Value, Value)>>,
+    pub sets: Vec<Vec<Value>>,
+    pub weak_maps: Vec<Vec<(u64, Value)>>,
+    pub weak_sets: Vec<Vec<u64>>,
+    pub regexps: Vec<CompiledRegExp>,
+    pub jobs: JobQueue,
+    pub modules: ModuleRegistry,
+    pub next_symbol_id: u32,
+    pub symbol_registry: HashMap<String, u32>,
+    pub symbol_descriptions: HashMap<u32, String>,
     pub console_output: Vec<String>,
 }
 
@@ -40,6 +81,42 @@ impl Trace for Realm {
         tracer.mark_ptr(self.function_proto);
         tracer.mark_ptr(self.string_proto);
         tracer.mark_ptr(self.error_proto);
+        tracer.mark_ptr(self.promise_proto);
+        tracer.mark_ptr(self.map_proto);
+        tracer.mark_ptr(self.set_proto);
+        tracer.mark_ptr(self.weakmap_proto);
+        tracer.mark_ptr(self.weakset_proto);
+        tracer.mark_ptr(self.regexp_proto);
+        tracer.mark_ptr(self.date_proto);
+        for p in &self.promises {
+            match p.state {
+                PromiseState::Fulfilled(v) | PromiseState::Rejected(v) => tracer.mark_value(v),
+                PromiseState::Pending => {}
+            }
+            for r in &p.reactions {
+                tracer.mark_value(r.on_fulfilled);
+                tracer.mark_value(r.on_rejected);
+            }
+        }
+        for m in &self.maps {
+            for &(k, v) in m {
+                tracer.mark_value(k);
+                tracer.mark_value(v);
+            }
+        }
+        for s in &self.sets {
+            for &v in s {
+                tracer.mark_value(v);
+            }
+        }
+        for wm in &self.weak_maps {
+            for &(_, v) in wm {
+                tracer.mark_value(v);
+            }
+        }
+        for ns in self.modules.list_namespaces() {
+            tracer.mark_ptr(ns);
+        }
     }
 }
 
@@ -66,6 +143,34 @@ impl Realm {
             GcKind::Object,
             JsObject::new(root_shape, Some(object_proto), ObjectKind::Ordinary),
         );
+        let promise_proto = heap.alloc(
+            GcKind::Object,
+            JsObject::new(root_shape, Some(object_proto), ObjectKind::Ordinary),
+        );
+        let map_proto = heap.alloc(
+            GcKind::Object,
+            JsObject::new(root_shape, Some(object_proto), ObjectKind::Ordinary),
+        );
+        let set_proto = heap.alloc(
+            GcKind::Object,
+            JsObject::new(root_shape, Some(object_proto), ObjectKind::Ordinary),
+        );
+        let weakmap_proto = heap.alloc(
+            GcKind::Object,
+            JsObject::new(root_shape, Some(object_proto), ObjectKind::Ordinary),
+        );
+        let weakset_proto = heap.alloc(
+            GcKind::Object,
+            JsObject::new(root_shape, Some(object_proto), ObjectKind::Ordinary),
+        );
+        let regexp_proto = heap.alloc(
+            GcKind::Object,
+            JsObject::new(root_shape, Some(object_proto), ObjectKind::Ordinary),
+        );
+        let date_proto = heap.alloc(
+            GcKind::Object,
+            JsObject::new(root_shape, Some(object_proto), ObjectKind::Ordinary),
+        );
         let global = heap.alloc(
             GcKind::Object,
             JsObject::new(root_shape, Some(object_proto), ObjectKind::Ordinary),
@@ -78,9 +183,27 @@ impl Realm {
             function_proto,
             string_proto,
             error_proto,
+            promise_proto,
+            map_proto,
+            set_proto,
+            weakmap_proto,
+            weakset_proto,
+            regexp_proto,
+            date_proto,
             shapes,
             atoms,
             natives: Vec::new(),
+            promises: Vec::new(),
+            maps: Vec::new(),
+            sets: Vec::new(),
+            weak_maps: Vec::new(),
+            weak_sets: Vec::new(),
+            regexps: Vec::new(),
+            jobs: JobQueue::new(),
+            modules: ModuleRegistry::new(),
+            next_symbol_id: 1,
+            symbol_registry: HashMap::new(),
+            symbol_descriptions: HashMap::new(),
             console_output: Vec::new(),
         };
 
@@ -107,6 +230,15 @@ impl Realm {
             GcKind::Object,
             JsObject::new(self.shapes.root(), Some(self.function_proto), ObjectKind::Native(id)),
         )
+    }
+
+    pub fn alloc_symbol(&mut self, desc: Option<&str>) -> Value {
+        let id = self.next_symbol_id;
+        self.next_symbol_id += 1;
+        if let Some(d) = desc {
+            self.symbol_descriptions.insert(id, String::from(d));
+        }
+        Value::from_symbol(id)
     }
 
     pub fn set_prop_on(&mut self, mut obj: GcPtr<JsObject>, name: &str, val: Value) {
