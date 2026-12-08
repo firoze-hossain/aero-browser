@@ -166,7 +166,7 @@ pub fn dispatch_cdp_method(browser: &mut AeroBrowser, method: &str, params_json:
             let expr = get_str("expression").unwrap_or_default();
             #[cfg(feature = "std")]
             let res_str = if let Some(ref js) = browser.active_tab().js_session {
-                js.0.borrow_mut().eval(&expr).unwrap_or_default()
+                js.0.borrow_mut().eval_script(&expr).unwrap_or_default()
             } else {
                 let mock_http: aero_engine::js::SharedHttpFn =
                     std::sync::Arc::new(|_, _, _, _| None);

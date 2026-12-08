@@ -1422,7 +1422,7 @@ impl AeroBrowser {
                 return false;
             };
             let prev_mut = s.dom_mutations();
-            let handled = s.dispatch_event(element_id, event_type);
+            let handled = s.dispatch_dom_event(element_id, event_type);
             s.tick(16);
             let dom = if s.dom_mutations() != prev_mut {
                 Some(s.export_dom_tree())
@@ -3911,7 +3911,7 @@ impl AeroBrowser {
                             {
                                 let updated_dom = if let Ok(mut s) = js_sess.0.try_borrow_mut() {
                                     let prev_mut = s.dom_mutations();
-                                    let _ = s.eval("document.activeElement && document.activeElement.click && document.activeElement.click()");
+                                    let _ = s.eval_script("document.activeElement && document.activeElement.click && document.activeElement.click()");
                                     s.tick(16);
                                     if s.dom_mutations() != prev_mut {
                                         Some(s.export_dom_tree())
@@ -3966,7 +3966,7 @@ impl AeroBrowser {
         };
         let (ok, updated_dom) = if let Ok(mut s) = js_sess.0.try_borrow_mut() {
             let prev_mut = s.dom_mutations();
-            let res = s.eval(script);
+            let res = s.eval_script(script);
             s.tick(16);
             let dom = if s.dom_mutations() != prev_mut {
                 Some(s.export_dom_tree())

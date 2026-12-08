@@ -31,6 +31,20 @@ pub trait JsEngineBackend {
     fn eval_script(&mut self, code: &str) -> Result<String, String>;
     fn tick(&mut self, delta_ms: u64);
     fn dispatch_dom_event(&mut self, element_id: &str, event_type: &str) -> bool;
+    fn step_scripts(&mut self, _budget_ms: u64) -> bool {
+        false
+    }
+    fn set_viewport(&mut self, _viewport_w: usize, _viewport_h: usize, _dpr: f64) {}
+    #[cfg(feature = "std")]
+    fn export_dom_tree(&self) -> crate::dom::ArenaDom {
+        crate::dom::ArenaDom::new()
+    }
+    fn has_pending_work(&self) -> bool {
+        false
+    }
+    fn dom_mutations(&self) -> usize {
+        0
+    }
 }
 
 #[cfg(feature = "std")]
@@ -45,5 +59,25 @@ impl JsEngineBackend for JsTabSession {
 
     fn dispatch_dom_event(&mut self, element_id: &str, event_type: &str) -> bool {
         self.dispatch_event(element_id, event_type)
+    }
+
+    fn step_scripts(&mut self, budget_ms: u64) -> bool {
+        JsTabSession::step_scripts(self, budget_ms)
+    }
+
+    fn set_viewport(&mut self, viewport_w: usize, viewport_h: usize, dpr: f64) {
+        JsTabSession::set_viewport(self, viewport_w, viewport_h, dpr);
+    }
+
+    fn export_dom_tree(&self) -> crate::dom::ArenaDom {
+        JsTabSession::export_dom_tree(self)
+    }
+
+    fn has_pending_work(&self) -> bool {
+        JsTabSession::has_pending_work(self)
+    }
+
+    fn dom_mutations(&self) -> usize {
+        JsTabSession::dom_mutations(self)
     }
 }

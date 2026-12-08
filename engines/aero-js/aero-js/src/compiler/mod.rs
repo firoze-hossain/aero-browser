@@ -1244,6 +1244,15 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                 let end = self.ops.len() as u32;
                 self.ops[je] = Op::Jump { target: end };
             }
+            Expr::Seq(items) => {
+                let mut last = dst;
+                for item in items {
+                    last = self.compile_expr(item)?;
+                }
+                if last != dst {
+                    self.ops.push(Op::Move { dst, src: last });
+                }
+            }
             Expr::Array(items) => {
                 if items.iter().any(|(_, spread)| *spread) {
                     self.ops.push(Op::NewArr {
@@ -1338,6 +1347,45 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                             let fn_r = self.alloc_temp();
                             self.ops.push(Op::Closure { dst: fn_r, fn_idx });
                             self.emit_define_accessor(dst, prop, fn_r, false);
+                        }
+                        ObjEntry::ComputedGetter(kexpr, sig, body) | ObjEntry::ComputedSetter(kexpr, sig, body) => {
+                            let is_get = matches!(ent, ObjEntry::ComputedGetter(..));
+                            let kr = self.compile_expr(kexpr)?;
+                            let label = if is_get { "get" } else { "set" };
+                            let tmpl = self.compile_fn_template(label.to_string(), sig, body, false)?;
+                            let fn_idx = self.nested_fns.len() as u16;
+                            self.nested_fns.push(tmpl);
+                            let fn_r = self.alloc_temp();
+                            self.ops.push(Op::Closure { dst: fn_r, fn_idx });
+                            let desc_r = self.alloc_temp();
+                            self.ops.push(Op::NewObj { dst: desc_r });
+                            let acc_atom = self.ctx.atoms.intern(label);
+                            let ic1 = self.alloc_ic();
+                            self.ops.push(Op::SetById { obj: desc_r, name: acc_atom, val: fn_r, ic: ic1 });
+                            let true_r = self.alloc_temp();
+                            self.ops.push(Op::LoadBool { dst: true_r, val: true });
+                            let enum_atom = self.ctx.atoms.intern("enumerable");
+                            let ic2 = self.alloc_ic();
+                            self.ops.push(Op::SetById { obj: desc_r, name: enum_atom, val: true_r, ic: ic2 });
+                            let cfg_atom = self.ctx.atoms.intern("configurable");
+                            let ic3 = self.alloc_ic();
+                            self.ops.push(Op::SetById { obj: desc_r, name: cfg_atom, val: true_r, ic: ic3 });
+                            let obj_atom = self.ctx.atoms.intern("Object");
+                            let o_ic = self.alloc_ic();
+                            let obj_r = self.alloc_temp();
+                            self.ops.push(Op::GetGlobal { dst: obj_r, name: obj_atom, ic: o_ic });
+                            let dp_atom = self.ctx.atoms.intern("defineProperty");
+                            let dp_ic = self.alloc_ic();
+                            let dp_r = self.alloc_temp();
+                            self.ops.push(Op::GetById { dst: dp_r, obj: obj_r, name: dp_atom, ic: dp_ic });
+                            let args_base = self.alloc_temp();
+                            let a1 = self.alloc_temp();
+                            let a2 = self.alloc_temp();
+                            self.ops.push(Op::Move { dst: args_base, src: dst });
+                            self.ops.push(Op::Move { dst: a1, src: kr });
+                            self.ops.push(Op::Move { dst: a2, src: desc_r });
+                            let ignored = self.alloc_temp();
+                            self.ops.push(Op::Call { dst: ignored, callee: dp_r, this_reg: obj_r, arg_start: args_base, argc: 3 });
                         }
                         ObjEntry::Spread(expr) => {
                             let sr = self.compile_expr(expr)?;
@@ -1873,11 +1921,15 @@ fn expr_mentions_ident(expr: &Expr, target: &str) -> bool {
                 || args.iter().any(|(a, _)| expr_mentions_ident(a, target))
         }
         Expr::Array(items) => items.iter().any(|(e, _)| expr_mentions_ident(e, target)),
+        Expr::Seq(items) => items.iter().any(|e| expr_mentions_ident(e, target)),
         Expr::Template(_, es) => es.iter().any(|e| expr_mentions_ident(e, target)),
         Expr::Object(ents) => ents.iter().any(|ent| match ent {
             ObjEntry::Prop(_, e) | ObjEntry::Spread(e) => expr_mentions_ident(e, target),
             ObjEntry::Computed(k, v) => {
                 expr_mentions_ident(k, target) || expr_mentions_ident(v, target)
+            }
+            ObjEntry::ComputedGetter(k, _, _) | ObjEntry::ComputedSetter(k, _, _) => {
+                expr_mentions_ident(k, target)
             }
             _ => false,
         }),

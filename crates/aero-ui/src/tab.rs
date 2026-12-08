@@ -18,12 +18,16 @@ use aero_engine::shields::ShieldStats;
 
 #[cfg(feature = "std")]
 #[derive(Clone)]
-pub struct SharedJsSession(pub std::rc::Rc<std::cell::RefCell<aero_engine::js::JsTabSession>>);
+pub struct SharedJsSession(pub std::rc::Rc<std::cell::RefCell<Box<dyn aero_engine::js::JsEngineBackend>>>);
 
 #[cfg(feature = "std")]
 impl SharedJsSession {
     pub fn new(session: aero_engine::js::JsTabSession) -> Self {
-        Self(std::rc::Rc::new(std::cell::RefCell::new(session)))
+        Self(std::rc::Rc::new(std::cell::RefCell::new(Box::new(session))))
+    }
+
+    pub fn from_backend(backend: Box<dyn aero_engine::js::JsEngineBackend>) -> Self {
+        Self(std::rc::Rc::new(std::cell::RefCell::new(backend)))
     }
 }
 
@@ -3003,8 +3007,8 @@ impl Tab {
             if body.to_ascii_lowercase().contains("<script") || !scriptlet_js.is_empty() {
                 let http_fn =
                     Self::build_tab_http_fn(eff_host, cookie_jar.clone(), cookies_path.clone());
-                let session = if progressive_js {
-                    let mut s = aero_engine::js::JsTabSession::new_deferred(
+                if use_aero_js_engine() {
+                    let mut s = aero_js_bridge::AeroJsBridge::new_deferred(
                         &effective_url,
                         &body,
                         viewport_w,
@@ -3013,31 +3017,56 @@ impl Tab {
                         http_fn,
                         cookie_jar,
                     );
+                    aero_engine::js::JsEngineBackend::set_viewport(&mut s, viewport_w, viewport_h, dpr);
                     if !scriptlet_js.is_empty() {
-                        let _ = s.eval(&scriptlet_js);
+                        let _ = aero_engine::js::JsEngineBackend::eval_script(&mut s, &scriptlet_js);
                     }
-                    s.step_scripts(50);
-                    s.tick(16);
-                    s
+                    if progressive_js {
+                        aero_engine::js::JsEngineBackend::step_scripts(&mut s, 50);
+                        aero_engine::js::JsEngineBackend::tick(&mut s, 16);
+                    } else {
+                        aero_engine::js::JsEngineBackend::tick(&mut s, 200);
+                    }
+                    let dom_title = aero_engine::js::JsEngineBackend::export_dom_tree(&s).title();
+                    let logs = s.console_output().to_vec();
+                    (dom_title, logs, Some(SharedJsSession::from_backend(Box::new(s))))
                 } else {
-                    let mut s = aero_engine::js::JsTabSession::new_with_cookies(
-                        &effective_url,
-                        &body,
-                        viewport_w,
-                        viewport_h,
-                        http_fn,
-                        cookie_jar,
-                    );
-                    s.set_viewport(viewport_w, viewport_h, dpr);
-                    if !scriptlet_js.is_empty() {
-                        let _ = s.eval(&scriptlet_js);
-                    }
-                    s.tick(200);
-                    s
-                };
-                let dom_title = session.export_dom_tree().title();
-                let logs = session.logs();
-                (dom_title, logs, Some(SharedJsSession::new(session)))
+                    let session = if progressive_js {
+                        let mut s = aero_engine::js::JsTabSession::new_deferred(
+                            &effective_url,
+                            &body,
+                            viewport_w,
+                            viewport_h,
+                            dpr,
+                            http_fn,
+                            cookie_jar,
+                        );
+                        if !scriptlet_js.is_empty() {
+                            let _ = s.eval(&scriptlet_js);
+                        }
+                        s.step_scripts(50);
+                        s.tick(16);
+                        s
+                    } else {
+                        let mut s = aero_engine::js::JsTabSession::new_with_cookies(
+                            &effective_url,
+                            &body,
+                            viewport_w,
+                            viewport_h,
+                            http_fn,
+                            cookie_jar,
+                        );
+                        aero_engine::js::JsEngineBackend::set_viewport(&mut s, viewport_w, viewport_h, dpr);
+                        if !scriptlet_js.is_empty() {
+                            let _ = s.eval(&scriptlet_js);
+                        }
+                        s.tick(200);
+                        s
+                    };
+                    let dom_title = session.export_dom_tree().title();
+                    let logs = session.logs();
+                    (dom_title, logs, Some(SharedJsSession::new(session)))
+                }
             } else {
                 (None, Vec::new(), None)
             };

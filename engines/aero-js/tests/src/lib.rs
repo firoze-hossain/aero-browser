@@ -215,6 +215,27 @@ mod tests {
     }
 
     #[test]
+    fn jit_multi_arg_functions() {
+        let mut rt = Runtime::new();
+        let res = rt
+            .eval_formatted(
+                "function sum4(a, b, c, d) { return (a + b) * (c - d); }
+                 function ack_like(m, n) {
+                     if (m === 0) return n + 1;
+                     if (n === 0) return ack_like(m - 1, 1);
+                     return ack_like(m - 1, ack_like(m, n - 1));
+                 }
+                 let acc = 0;
+                 for (let i = 0; i < 30; i = i + 1) {
+                     acc = acc + sum4(i, 1, 5, 2);
+                 }
+                 acc + ':' + ack_like(2, 5);",
+            )
+            .unwrap();
+        assert_eq!(res, "1395:13");
+    }
+
+    #[test]
     fn symbol_bigint_date_intl() {
         let mut rt = Runtime::new();
         let res = rt

@@ -206,6 +206,31 @@ impl JsEngineBackend for AeroJsBridge {
             .map(|r| r == "true")
             .unwrap_or(false)
     }
+
+    fn step_scripts(&mut self, budget_ms: u64) -> bool {
+        let max_steps = (budget_ms.max(1) / 4).max(1) as usize;
+        let ran = AeroJsBridge::step_scripts(self, max_steps);
+        self.runtime.run_microtasks();
+        ran > 0 || AeroJsBridge::has_pending_scripts(self)
+    }
+
+    fn set_viewport(&mut self, viewport_w: usize, viewport_h: usize, dpr: f64) {
+        let _ = self.runtime.eval(&format!(
+            "globalThis.innerWidth = {viewport_w}; globalThis.innerHeight = {viewport_h}; globalThis.devicePixelRatio = {dpr};"
+        ));
+    }
+
+    fn export_dom_tree(&self) -> aero_engine::dom::ArenaDom {
+        self.live_arena.borrow().dom.clone()
+    }
+
+    fn has_pending_work(&self) -> bool {
+        !self.arena.borrow().timers.is_empty() || AeroJsBridge::has_pending_scripts(self)
+    }
+
+    fn dom_mutations(&self) -> usize {
+        self.live_arena.borrow().mutations
+    }
 }
 
 #[cfg(test)]

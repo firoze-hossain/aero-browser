@@ -37,6 +37,8 @@ pub enum ObjEntry {
     Spread(Expr),
     Getter(String, FnSig, Vec<Stmt>),
     Setter(String, FnSig, Vec<Stmt>),
+    ComputedGetter(Expr, FnSig, Vec<Stmt>),
+    ComputedSetter(Expr, FnSig, Vec<Stmt>),
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -149,6 +151,7 @@ pub enum Expr {
     Unary(UnaryOp, Box<Expr>),
     Binary(BinOp, Box<Expr>, Box<Expr>),
     Ternary(Box<Expr>, Box<Expr>, Box<Expr>),
+    Seq(Vec<Expr>),
     Assign(String, Box<Expr>),
     CompoundAssign(String, BinOp, Box<Expr>),
     Update(String, bool, bool),
@@ -567,6 +570,47 @@ impl Parser {
                 if matches!(
                     self.cur(),
                     TokKind::Kw(Kw::Let) | TokKind::Kw(Kw::Const) | TokKind::Kw(Kw::Var)
+                ) && matches!(self.peek(1), TokKind::LBrace | TokKind::LBracket)
+                {
+                    let save_pos = self.pos;
+                    let kind = match self.bump().kind {
+                        TokKind::Kw(Kw::Let) => VarKind::Let,
+                        TokKind::Kw(Kw::Const) => VarKind::Const,
+                        _ => VarKind::Var,
+                    };
+                    if let Ok(pat) = self.parse_pat() {
+                        if *self.cur() == TokKind::Kw(Kw::In) {
+                            self.bump();
+                            let obj = self.parse_expr()?;
+                            self.expect(&TokKind::RParen)?;
+                            self.in_loop += 1;
+                            let body = self.parse_stmt()?;
+                            self.in_loop -= 1;
+                            let tmp = format!("__for_in_pat_{save_pos}");
+                            let sp = Span { line: 0, col: 0 };
+                            let decl = Stmt::DeclPat(kind, pat, Expr::Ident(tmp.clone(), sp), sp);
+                            let wrapped = Stmt::Block(vec![decl, body]);
+                            return Ok(Stmt::ForIn(tmp, obj, Box::new(wrapped)));
+                        }
+                        if matches!(self.cur(), TokKind::Ident(s) if s == "of") {
+                            self.bump();
+                            let iter = self.parse_expr()?;
+                            self.expect(&TokKind::RParen)?;
+                            self.in_loop += 1;
+                            let body = self.parse_stmt()?;
+                            self.in_loop -= 1;
+                            let tmp = format!("__for_of_pat_{save_pos}");
+                            let sp = Span { line: 0, col: 0 };
+                            let decl = Stmt::DeclPat(kind, pat, Expr::Ident(tmp.clone(), sp), sp);
+                            let wrapped = Stmt::Block(vec![decl, body]);
+                            return Ok(Stmt::ForOf(tmp, iter, Box::new(wrapped)));
+                        }
+                    }
+                    self.pos = save_pos;
+                }
+                if matches!(
+                    self.cur(),
+                    TokKind::Kw(Kw::Let) | TokKind::Kw(Kw::Const) | TokKind::Kw(Kw::Var)
                 )
                     && let TokKind::Ident(var_name) = self.peek(1).clone() {
                         if *self.peek(2) == TokKind::Kw(Kw::In) {
@@ -592,14 +636,39 @@ impl Parser {
                             return Ok(Stmt::ForOf(var_name, iter, body));
                         }
                     }
+                if let TokKind::Ident(var_name) = self.cur().clone() {
+                    if *self.peek(1) == TokKind::Kw(Kw::In) {
+                        self.bump();
+                        self.bump();
+                        let obj = self.parse_expr()?;
+                        self.expect(&TokKind::RParen)?;
+                        self.in_loop += 1;
+                        let body = Box::new(self.parse_stmt()?);
+                        self.in_loop -= 1;
+                        return Ok(Stmt::ForIn(var_name, obj, body));
+                    }
+                    if matches!(self.peek(1), TokKind::Ident(s) if s == "of") {
+                        self.bump();
+                        self.bump();
+                        let iter = self.parse_expr()?;
+                        self.expect(&TokKind::RParen)?;
+                        self.in_loop += 1;
+                        let body = Box::new(self.parse_stmt()?);
+                        self.in_loop -= 1;
+                        return Ok(Stmt::ForOf(var_name, iter, body));
+                    }
+                }
                 let init = if self.eat(&TokKind::Semi) {
                     None
+                } else if matches!(
+                    self.cur(),
+                    TokKind::Kw(Kw::Let) | TokKind::Kw(Kw::Const) | TokKind::Kw(Kw::Var)
+                ) {
+                    Some(Box::new(self.parse_stmt()?))
                 } else {
-                    let s = self.parse_stmt()?;
-                    if !matches!(s, Stmt::VarDecl(..) | Stmt::DeclPat(..) | Stmt::Block(..)) {
-                        self.expect(&TokKind::Semi)?;
-                    }
-                    Some(Box::new(s))
+                    let e = self.parse_expr()?;
+                    self.expect(&TokKind::Semi)?;
+                    Some(Box::new(Stmt::Expr(e)))
                 };
                 let cond = if *self.cur() == TokKind::Semi {
                     None
@@ -743,7 +812,15 @@ impl Parser {
     }
 
     fn parse_expr(&mut self) -> Result<Expr, String> {
-        self.parse_assign()
+        let first = self.parse_assign()?;
+        if *self.cur() != TokKind::Comma {
+            return Ok(first);
+        }
+        let mut items = vec![first];
+        while self.eat(&TokKind::Comma) {
+            items.push(self.parse_assign()?);
+        }
+        Ok(Expr::Seq(items))
     }
 
     fn parse_assign(&mut self) -> Result<Expr, String> {
@@ -1373,27 +1450,47 @@ impl Parser {
                     };
                     if !is_gen
                         && (key == "get" || key == "set")
-                        && matches!(self.cur(), TokKind::Ident(_) | TokKind::Str(_))
+                        && matches!(self.cur(), TokKind::Ident(_) | TokKind::Str(_) | TokKind::LBracket)
                     {
-                        let prop = match self.bump().kind {
-                            TokKind::Ident(s) | TokKind::Str(s) => s,
-                            _ => unreachable!(),
-                        };
-                        let (params, rest) = self.parse_params()?;
-                        self.in_fn += 1;
-                        let body = self.parse_block()?;
-                        self.in_fn -= 1;
-                        let sig = FnSig {
-                            params,
-                            rest,
-                            is_async: false,
-                            is_generator: false,
-                        };
-                        entries.push(if key == "get" {
-                            ObjEntry::Getter(prop, sig, body)
+                        if self.eat(&TokKind::LBracket) {
+                            let kexpr = self.parse_assign()?;
+                            self.expect(&TokKind::RBracket)?;
+                            let (params, rest) = self.parse_params()?;
+                            self.in_fn += 1;
+                            let body = self.parse_block()?;
+                            self.in_fn -= 1;
+                            let sig = FnSig {
+                                params,
+                                rest,
+                                is_async: false,
+                                is_generator: false,
+                            };
+                            entries.push(if key == "get" {
+                                ObjEntry::ComputedGetter(kexpr, sig, body)
+                            } else {
+                                ObjEntry::ComputedSetter(kexpr, sig, body)
+                            });
                         } else {
-                            ObjEntry::Setter(prop, sig, body)
-                        });
+                            let prop = match self.bump().kind {
+                                TokKind::Ident(s) | TokKind::Str(s) => s,
+                                _ => unreachable!(),
+                            };
+                            let (params, rest) = self.parse_params()?;
+                            self.in_fn += 1;
+                            let body = self.parse_block()?;
+                            self.in_fn -= 1;
+                            let sig = FnSig {
+                                params,
+                                rest,
+                                is_async: false,
+                                is_generator: false,
+                            };
+                            entries.push(if key == "get" {
+                                ObjEntry::Getter(prop, sig, body)
+                            } else {
+                                ObjEntry::Setter(prop, sig, body)
+                            });
+                        }
                     } else if !is_gen && self.eat(&TokKind::Colon) {
                         let val = self.parse_assign()?;
                         entries.push(ObjEntry::Prop(key, val));

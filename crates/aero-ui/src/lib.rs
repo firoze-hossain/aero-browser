@@ -211,7 +211,7 @@ mod tests {
             .unwrap()
             .0
             .borrow_mut()
-            .eval("window.innerWidth + 'x' + window.innerHeight + '@' + window.devicePixelRatio")
+            .eval_script("window.innerWidth + 'x' + window.innerHeight + '@' + window.devicePixelRatio")
             .unwrap();
         assert_eq!(js_dims, format!("{}x{}@1.5", geo.vp_w, geo.vp_h));
     }

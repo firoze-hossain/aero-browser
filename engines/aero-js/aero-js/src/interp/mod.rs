@@ -44,6 +44,7 @@ pub struct Vm {
     pub limits: RuntimeLimits,
     pub code_cache: hashbrown::HashMap<u64, GcPtr<CodeBlock>>,
     regs: Vec<Value>,
+    reg_top: usize,
     frames: Vec<CallFrame>,
     try_handlers: Vec<(usize, TryHandler)>,
     args_spill: Vec<(usize, Vec<Value>)>,
@@ -62,7 +63,8 @@ impl Vm {
             realm,
             limits: RuntimeLimits::default(),
             code_cache: hashbrown::HashMap::new(),
-            regs: Vec::with_capacity(4096),
+            regs: vec![Value::UNDEFINED; 4096],
+            reg_top: 0,
             frames: Vec::with_capacity(64),
             try_handlers: Vec::new(),
             args_spill: Vec::new(),
@@ -208,21 +210,31 @@ impl Vm {
         is_ctor: bool,
     ) -> Result<Value, Value> {
         let mut code = closure.code;
-        if !is_ctor && args.len() == 1
-            && let Some(arg0) = args[0].as_i32()
-        {
-            if let Some(jit) = code.jit_code {
-                return crate::jit::invoke_jit_i32(jit, arg0)
-                    .map(Value::from_i32)
-                    .map_err(|()| self.make_range_error("Maximum call stack size exceeded"));
+        if !is_ctor && args.len() <= 4 && args.len() >= code.arity as usize {
+            let mut i32_args = [0i32; 4];
+            let mut all_i32 = true;
+            for (i, a) in args.iter().enumerate() {
+                if let Some(iv) = a.as_i32() {
+                    i32_args[i] = iv;
+                } else {
+                    all_i32 = false;
+                    break;
+                }
             }
-            code.hot_count = code.hot_count.saturating_add(1);
-            if code.hot_count >= 16 {
-                code.jit_code = crate::jit::try_compile_i32(&code);
+            if all_i32 {
                 if let Some(jit) = code.jit_code {
-                    return crate::jit::invoke_jit_i32(jit, arg0)
+                    return crate::jit::invoke_jit_i32_args(jit, &i32_args[..args.len()])
                         .map(Value::from_i32)
                         .map_err(|()| self.make_range_error("Maximum call stack size exceeded"));
+                }
+                code.hot_count = code.hot_count.saturating_add(1);
+                if code.hot_count >= 16 {
+                    code.jit_code = crate::jit::try_compile_i32(&code);
+                    if let Some(jit) = code.jit_code {
+                        return crate::jit::invoke_jit_i32_args(jit, &i32_args[..args.len()])
+                            .map(Value::from_i32)
+                            .map_err(|()| self.make_range_error("Maximum call stack size exceeded"));
+                    }
                 }
             }
         }
@@ -281,12 +293,19 @@ impl Vm {
             return Err(self.make_range_error("Maximum call stack size exceeded"));
         }
         let code = closure.code;
-        let base = self.regs.len();
+        let base = self.reg_top;
         let needed = (code.max_regs as usize).max(args.len() + 2);
         if base + needed > self.limits.max_regs {
             return Err(self.make_range_error("Maximum register stack size exceeded"));
         }
-        self.regs.resize(base + needed, Value::UNDEFINED);
+        if base + needed > self.regs.len() {
+            self.regs.resize((base + needed).max(self.regs.len() * 2), Value::UNDEFINED);
+        }
+        self.reg_top = base + needed;
+        let copy_n = args.len().min(needed.saturating_sub(1));
+        if 1 + copy_n < needed {
+            self.regs[base + 1 + copy_n..base + needed].fill(Value::UNDEFINED);
+        }
 
         let mut actual_this = this_arg;
         let mut ctor_obj = None;
@@ -328,91 +347,66 @@ impl Vm {
         Ok(())
     }
 
-    #[inline(always)]
-    #[allow(clippy::too_many_arguments)]
-    fn push_frame_from_regs(
-        &mut self,
-        closure: GcPtr<Closure>,
-        callee_obj: Option<GcPtr<JsObject>>,
-        this_arg: Value,
-        src_start: usize,
-        argc: usize,
-        ret_dst: u16,
-        is_ctor: bool,
-    ) -> Result<(), Value> {
-        if self.frames.len() >= self.limits.max_frames {
-            return Err(self.make_range_error("Maximum call stack size exceeded"));
-        }
-        let code = closure.code;
-        let base = self.regs.len();
-        let needed = (code.max_regs as usize).max(argc + 2);
-        if base + needed > self.limits.max_regs {
-            return Err(self.make_range_error("Maximum register stack size exceeded"));
-        }
-        self.regs.resize(base + needed, Value::UNDEFINED);
-
-        let mut actual_this = this_arg;
-        let mut ctor_obj = None;
-        if is_ctor {
-            let proto = this_arg.as_object().or(Some(self.realm.object_proto));
-            let new_obj = self.heap.alloc(
-                GcKind::Object,
-                JsObject::new(
-                    self.realm.shapes.root(),
-                    proto,
-                    ObjectKind::Ordinary,
-                ),
-            );
-            actual_this = new_obj.as_value();
-            ctor_obj = Some(new_obj);
-        }
-
-        self.regs[base] = actual_this;
-        let copy_n = argc.min(needed.saturating_sub(1));
-        if copy_n > 0 {
-            self.regs.copy_within(src_start..src_start + copy_n, base + 1);
-        }
-
-        self.frames.push(CallFrame {
-            closure,
-            callee_obj,
-            code,
-            pc: 0,
-            base,
-            ret_dst,
-            is_ctor,
-            ctor_obj,
-            argc: argc as u16,
-        });
-        Ok(())
-    }
-
     fn run_until_depth(&mut self, target_depth: usize) -> Result<Value, Value> {
-        loop {
-            self.steps = self.steps.wrapping_add(1);
-            if (self.steps & 0xFFF) == 0 {
-                if self.limits.interrupt.load(Ordering::Relaxed) {
-                    return Err(self.make_error("Execution interrupted"));
-                }
-                if self.heap.should_collect() {
-                    self.collect_gc();
-                }
-            }
+        let mut frame_idx = self.frames.len() - 1;
+        let mut pc = self.frames[frame_idx].pc;
+        let mut code = self.frames[frame_idx].code;
+        let mut base = self.frames[frame_idx].base;
 
-            let frame_idx = self.frames.len() - 1;
-            let pc = self.frames[frame_idx].pc;
-            let code = self.frames[frame_idx].code;
+        macro_rules! reload_frame {
+            () => {{
+                frame_idx = self.frames.len() - 1;
+                let f = self.frames[frame_idx];
+                pc = f.pc;
+                code = f.code;
+                base = f.base;
+            }};
+        }
+
+        macro_rules! check_steps {
+            () => {{
+                self.steps = self.steps.wrapping_add(1);
+                if (self.steps & 0xFFF) == 0 {
+                    if self.limits.interrupt.load(Ordering::Relaxed) {
+                        self.frames[frame_idx].pc = pc;
+                        return Err(self.make_error("Execution interrupted"));
+                    }
+                    if self.heap.should_collect() {
+                        self.frames[frame_idx].pc = pc;
+                        self.collect_gc();
+                    }
+                }
+            }};
+        }
+
+        loop {
             if pc >= code.ops.len() {
                 let ret_val = Value::UNDEFINED;
                 if let Some(done) = self.pop_frame(ret_val, target_depth) {
                     return Ok(done);
                 }
+                reload_frame!();
                 continue;
             }
 
             let op = code.ops[pc];
-            self.frames[frame_idx].pc = pc + 1;
-            let base = self.frames[frame_idx].base;
+            pc += 1;
+
+            macro_rules! try_op {
+                ($e:expr) => {{
+                    self.frames[frame_idx].pc = pc;
+                    match $e {
+                        Ok(v) => v,
+                        Err(e) => {
+                            if !self.unwind_exception(e, target_depth) {
+                                return Err(e);
+                            }
+                            reload_frame!();
+                            continue;
+                        }
+                    }
+                }};
+            }
 
             let step_res: Result<(), Value> = match op {
                 Op::LoadK { dst, k } => {
@@ -639,8 +633,8 @@ impl Vm {
                             self.regs[base + dst as usize] = Value::from_i32(d);
                             continue;
                         }
-                    if va.is_object() { va = self.to_primitive(va, false)?; }
-                    if vb.is_object() { vb = self.to_primitive(vb, false)?; }
+                    if va.is_object() { va = try_op!(self.to_primitive(va, false)); }
+                    if vb.is_object() { vb = try_op!(self.to_primitive(vb, false)); }
                     if let (Some(ba), Some(bb)) = (va.as_bigint(), vb.as_bigint()) {
                         let bi = self.heap.alloc(GcKind::BigInt, JsBigInt(ba.0.wrapping_sub(bb.0)));
                         self.regs[base + dst as usize] = bi.as_value();
@@ -658,8 +652,8 @@ impl Vm {
                             self.regs[base + dst as usize] = Value::from_i32(p);
                             continue;
                         }
-                    if va.is_object() { va = self.to_primitive(va, false)?; }
-                    if vb.is_object() { vb = self.to_primitive(vb, false)?; }
+                    if va.is_object() { va = try_op!(self.to_primitive(va, false)); }
+                    if vb.is_object() { vb = try_op!(self.to_primitive(vb, false)); }
                     if let (Some(ba), Some(bb)) = (va.as_bigint(), vb.as_bigint()) {
                         let bi = self.heap.alloc(GcKind::BigInt, JsBigInt(ba.0.wrapping_mul(bb.0)));
                         self.regs[base + dst as usize] = bi.as_value();
@@ -672,11 +666,15 @@ impl Vm {
                 Op::Div { dst, a, b } => {
                     let mut va = self.regs[base + a as usize];
                     let mut vb = self.regs[base + b as usize];
-                    if va.is_object() { va = self.to_primitive(va, false)?; }
-                    if vb.is_object() { vb = self.to_primitive(vb, false)?; }
+                    if va.is_object() { va = try_op!(self.to_primitive(va, false)); }
+                    if vb.is_object() { vb = try_op!(self.to_primitive(vb, false)); }
                     if let (Some(ba), Some(bb)) = (va.as_bigint(), vb.as_bigint()) {
                         if bb.0 == 0 {
-                            return Err(self.make_range_error("Division by zero"));
+                            let err = self.make_range_error("Division by zero");
+                            if !self.unwind_exception(err, target_depth) {
+                                return Err(err);
+                            }
+                            continue;
                         }
                         let bi = self.heap.alloc(GcKind::BigInt, JsBigInt(ba.0.wrapping_div(bb.0)));
                         self.regs[base + dst as usize] = bi.as_value();
@@ -695,11 +693,15 @@ impl Vm {
                                 self.regs[base + dst as usize] = Value::from_i32(r);
                                 continue;
                             }
-                    if va.is_object() { va = self.to_primitive(va, false)?; }
-                    if vb.is_object() { vb = self.to_primitive(vb, false)?; }
+                    if va.is_object() { va = try_op!(self.to_primitive(va, false)); }
+                    if vb.is_object() { vb = try_op!(self.to_primitive(vb, false)); }
                     if let (Some(ba), Some(bb)) = (va.as_bigint(), vb.as_bigint()) {
                         if bb.0 == 0 {
-                            return Err(self.make_range_error("Division by zero"));
+                            let err = self.make_range_error("Division by zero");
+                            if !self.unwind_exception(err, target_depth) {
+                                return Err(err);
+                            }
+                            continue;
                         }
                         let bi = self.heap.alloc(GcKind::BigInt, JsBigInt(ba.0.wrapping_rem(bb.0)));
                         self.regs[base + dst as usize] = bi.as_value();
@@ -733,7 +735,7 @@ impl Vm {
                 Op::Neg { dst, src } => {
                     let mut v = self.regs[base + src as usize];
                     if v.is_object() {
-                        v = self.to_primitive(v, false)?;
+                        v = try_op!(self.to_primitive(v, false));
                     }
                     if let Some(i) = v.as_i32()
                         && i != i32::MIN
@@ -883,26 +885,29 @@ impl Vm {
                     Ok(())
                 }
                 Op::Jump { target } => {
-                    self.frames[frame_idx].pc = target as usize;
+                    check_steps!();
+                    pc = target as usize;
                     continue;
                 }
                 Op::JumpIfFalse { cond, target } => {
+                    check_steps!();
                     if !self.regs[base + cond as usize].to_boolean() {
-                        self.frames[frame_idx].pc = target as usize;
+                        pc = target as usize;
                     }
                     continue;
                 }
                 Op::JumpIfTrue { cond, target } => {
+                    check_steps!();
                     if self.regs[base + cond as usize].to_boolean() {
-                        self.frames[frame_idx].pc = target as usize;
+                        pc = target as usize;
                     }
                     continue;
                 }
                 Op::JumpIfNullish { cond, target } => {
                     if self.regs[base + cond as usize].is_nullish() {
-                        self.frames[frame_idx].pc = target as usize;
+                        pc = target as usize;
                     }
-                    Ok(())
+                    continue;
                 }
                 Op::NewObj { dst } => {
                     let obj = self.heap.alloc(
@@ -934,7 +939,7 @@ impl Vm {
                 }
                 Op::GetById { dst, obj, name, ic } => {
                     let recv = self.regs[base + obj as usize];
-                    let val = self.get_prop_with_ic(recv, name, code, ic)?;
+                    let val = try_op!(self.get_prop_with_ic(recv, name, code, ic));
                     self.regs[base + dst as usize] = val;
                     Ok(())
                 }
@@ -950,7 +955,7 @@ impl Vm {
                 Op::GetByVal { dst, obj, key } => {
                     let recv = self.regs[base + obj as usize];
                     let kv = self.regs[base + key as usize];
-                    let val = self.get_by_val(recv, kv)?;
+                    let val = try_op!(self.get_by_val(recv, kv));
                     self.regs[base + dst as usize] = val;
                     Ok(())
                 }
@@ -972,7 +977,7 @@ impl Vm {
                             {
                                 let ks = self.realm.atoms.get(name).to_string();
                                 let kv = JsString::from_str_alloc(&mut self.heap, &ks).as_value();
-                                let res = self.call_value(trap, handler, &[target, kv])?;
+                                let res = try_op!(self.call_value(trap, handler, &[target, kv]));
                                 self.regs[base + dst as usize] = Value::from_bool(res.to_boolean());
                                 continue;
                             }
@@ -1011,7 +1016,7 @@ impl Vm {
                                 && let Some(trap) = self.realm.get_prop_on(h_obj, del_atom)
                                 && !trap.is_nullish()
                             {
-                                let res = self.call_value(trap, handler, &[target, kv])?;
+                                let res = try_op!(self.call_value(trap, handler, &[target, kv]));
                                 self.regs[base + dst as usize] = Value::from_bool(res.to_boolean());
                                 continue;
                             }
@@ -1126,30 +1131,22 @@ impl Vm {
                                 #[cfg(feature = "experimental-jit")]
                                 {
                                     let mut cl_code = cl.code;
-                                    if argc_usize == 1
-                                        && let Some(arg0) = self.regs[src_start].as_i32()
-                                    {
-                                        if let Some(jit) = cl_code.jit_code {
-                                            match crate::jit::invoke_jit_i32(jit, arg0) {
-                                                Ok(v) => {
-                                                    self.regs[base + dst as usize] = Value::from_i32(v);
-                                                    continue;
-                                                }
-                                                Err(()) => {
-                                                    return Err(self.make_range_error(
-                                                        "Maximum call stack size exceeded",
-                                                    ));
-                                                }
+                                    if argc_usize <= 4 && argc_usize >= cl_code.arity as usize {
+                                        let mut i32_args = [0i32; 4];
+                                        let mut all_i32 = true;
+                                        for (i, slot) in i32_args.iter_mut().enumerate().take(argc_usize) {
+                                            if let Some(iv) = self.regs[src_start + i].as_i32() {
+                                                *slot = iv;
+                                            } else {
+                                                all_i32 = false;
+                                                break;
                                             }
                                         }
-                                        cl_code.hot_count = cl_code.hot_count.saturating_add(1);
-                                        if cl_code.hot_count >= 16 {
-                                            cl_code.jit_code = crate::jit::try_compile_i32(&cl_code);
+                                        if all_i32 {
                                             if let Some(jit) = cl_code.jit_code {
-                                                match crate::jit::invoke_jit_i32(jit, arg0) {
+                                                match crate::jit::invoke_jit_i32_args(jit, &i32_args[..argc_usize]) {
                                                     Ok(v) => {
-                                                        self.regs[base + dst as usize] =
-                                                            Value::from_i32(v);
+                                                        self.regs[base + dst as usize] = Value::from_i32(v);
                                                         continue;
                                                     }
                                                     Err(()) => {
@@ -1159,12 +1156,79 @@ impl Vm {
                                                     }
                                                 }
                                             }
+                                            cl_code.hot_count = cl_code.hot_count.saturating_add(1);
+                                            if cl_code.hot_count >= 16 {
+                                                cl_code.jit_code = crate::jit::try_compile_i32(&cl_code);
+                                                if let Some(jit) = cl_code.jit_code {
+                                                    match crate::jit::invoke_jit_i32_args(jit, &i32_args[..argc_usize]) {
+                                                        Ok(v) => {
+                                                            self.regs[base + dst as usize] =
+                                                                Value::from_i32(v);
+                                                            continue;
+                                                        }
+                                                        Err(()) => {
+                                                            return Err(self.make_range_error(
+                                                                "Maximum call stack size exceeded",
+                                                            ));
+                                                        }
+                                                    }
+                                                }
+                                            }
                                         }
                                     }
                                 }
-                                self.push_frame_from_regs(cl, Some(obj), this_val, src_start, argc_usize, dst, false)
+                                check_steps!();
+                                self.frames[frame_idx].pc = pc;
+                                if self.frames.len() >= self.limits.max_frames {
+                                    let err = self.make_range_error("Maximum call stack size exceeded");
+                                    if !self.unwind_exception(err, target_depth) {
+                                        return Err(err);
+                                    }
+                                    reload_frame!();
+                                    continue;
+                                }
+                                let new_code = cl.code;
+                                let new_base = self.reg_top;
+                                let needed = (new_code.max_regs as usize).max(argc_usize + 2);
+                                if new_base + needed > self.limits.max_regs {
+                                    let err = self.make_range_error("Maximum register stack size exceeded");
+                                    if !self.unwind_exception(err, target_depth) {
+                                        return Err(err);
+                                    }
+                                    reload_frame!();
+                                    continue;
+                                }
+                                if new_base + needed > self.regs.len() {
+                                    self.regs.resize((new_base + needed).max(self.regs.len() * 2), Value::UNDEFINED);
+                                }
+                                self.reg_top = new_base + needed;
+                                self.regs[new_base] = this_val;
+                                let copy_n = argc_usize.min(needed.saturating_sub(1));
+                                if copy_n > 0 {
+                                    self.regs.copy_within(src_start..src_start + copy_n, new_base + 1);
+                                }
+                                if 1 + copy_n < needed {
+                                    self.regs[new_base + 1 + copy_n..new_base + needed].fill(Value::UNDEFINED);
+                                }
+                                self.frames.push(CallFrame {
+                                    closure: cl,
+                                    callee_obj: Some(obj),
+                                    code: new_code,
+                                    pc: 0,
+                                    base: new_base,
+                                    ret_dst: dst,
+                                    is_ctor: false,
+                                    ctor_obj: None,
+                                    argc: argc,
+                                });
+                                frame_idx = self.frames.len() - 1;
+                                pc = 0;
+                                code = new_code;
+                                base = new_base;
+                                continue;
                             }
                             ObjectKind::Function(cl) => {
+                                self.frames[frame_idx].pc = pc;
                                 let args: Vec<Value> = (0..argc_usize).map(|i| self.regs[src_start + i]).collect();
                                 match self.call_closure(cl, this_val, &args, false) {
                                     Ok(v) => {
@@ -1175,6 +1239,7 @@ impl Vm {
                                 }
                             }
                             ObjectKind::Native(id) => {
+                                self.frames[frame_idx].pc = pc;
                                 let mut stack_buf = [Value::UNDEFINED; 8];
                                 let res = if argc_usize <= 8 {
                                     stack_buf[..argc_usize].copy_from_slice(&self.regs[src_start..src_start + argc_usize]);
@@ -1232,12 +1297,15 @@ impl Vm {
                     match ctor_val.as_object() {
                         Some(obj) => match obj.kind {
                             ObjectKind::Function(cl) => {
+                                self.frames[frame_idx].pc = pc;
                                 let proto_atom = self.realm.atoms.intern("prototype");
                                 let proto_val = self
                                     .realm
                                     .get_prop_on(obj, proto_atom)
                                     .unwrap_or(Value::UNDEFINED);
-                                self.push_frame(cl, Some(obj), proto_val, &args, dst, true)
+                                try_op!(self.push_frame(cl, Some(obj), proto_val, &args, dst, true));
+                                reload_frame!();
+                                continue;
                             }
                             ObjectKind::Native(id) => {
                                 let new_obj = self.heap.alloc(
@@ -1261,12 +1329,12 @@ impl Vm {
                                 }
                             }
                             ObjectKind::BoundFunction { target, .. } => {
-                                let v = self.construct_value(target, &args)?;
+                                let v = try_op!(self.construct_value(target, &args));
                                 self.regs[base + dst as usize] = v;
                                 Ok(())
                             }
                             ObjectKind::Proxy { .. } => {
-                                let v = self.construct_value(ctor_val, &args)?;
+                                let v = try_op!(self.construct_value(ctor_val, &args));
                                 self.regs[base + dst as usize] = v;
                                 Ok(())
                             }
@@ -1277,9 +1345,27 @@ impl Vm {
                 }
                 Op::Ret { src } => {
                     let ret_val = self.regs[base + src as usize];
+                    if frame_idx > target_depth
+                        && self.open_upvalues.is_empty()
+                        && self.try_handlers.is_empty()
+                        && self.args_spill.is_empty()
+                        && !self.frames[frame_idx].is_ctor
+                    {
+                        let ret_dst = self.frames[frame_idx].ret_dst as usize;
+                        self.reg_top = base;
+                        self.frames.pop();
+                        frame_idx -= 1;
+                        let caller = self.frames[frame_idx];
+                        pc = caller.pc;
+                        code = caller.code;
+                        base = caller.base;
+                        self.regs[base + ret_dst] = ret_val;
+                        continue;
+                    }
                     if let Some(done) = self.pop_frame(ret_val, target_depth) {
                         return Ok(done);
                     }
+                    reload_frame!();
                     continue;
                 }
                 Op::PushTry { catch_pc, err_reg } => {
@@ -1344,7 +1430,7 @@ impl Vm {
                             self.regs[base + dst as usize] = obj.as_value();
                             Ok(())
                         }
-                        Err(e) => Err(self.make_error(&e)),
+                        Err(e) => Err(self.make_syntax_error(&e)),
                     }
                 }
                 Op::InstanceOf { dst, obj, ctor } => {
@@ -1380,7 +1466,7 @@ impl Vm {
                                 && !trap.is_nullish()
                             {
                                 let ks = JsString::from_str_alloc(&mut self.heap, &key_s).as_value();
-                                self.call_value(trap, handler, &[target, ks])?.to_boolean()
+                                try_op!(self.call_value(trap, handler, &[target, ks])).to_boolean()
                             } else if let Some(t_obj) = target.as_object() {
                                 self.realm.get_prop_on(t_obj, atom).is_some()
                             } else {
@@ -1396,13 +1482,14 @@ impl Vm {
                     Ok(())
                 }
                 Op::Yield { dst, src } => {
+                    self.frames[frame_idx].pc = pc;
                     let val = self.regs[base + src as usize];
                     self.yielded = Some((val, dst));
                     return Ok(val);
                 }
                 Op::GetIter { dst, src } => {
                     let sv = self.regs[base + src as usize];
-                    let iter_obj = self.make_iterator(sv)?;
+                    let iter_obj = try_op!(self.make_iterator(sv));
                     self.regs[base + dst as usize] = iter_obj;
                     Ok(())
                 }
@@ -1418,7 +1505,7 @@ impl Vm {
                     } else {
                         Value::UNDEFINED
                     };
-                    let res = self.call_value(next_fn, iv, &[])?;
+                    let res = try_op!(self.call_value(next_fn, iv, &[]));
                     let val_atom = self.realm.atoms.intern("value");
                     let done_atom = self.realm.atoms.intern("done");
                     let (v, d) = if let Some(ro) = res.as_object() {
@@ -1457,7 +1544,7 @@ impl Vm {
                         sa.clone()
                     } else {
                         let ac = self.frames[frame_idx].argc as usize;
-                        let avail = self.regs.len().saturating_sub(base + 1);
+                        let avail = self.reg_top.saturating_sub(base + 1);
                         let n = ac.min(avail);
                         self.regs[base + 1..base + 1 + n].to_vec()
                     };
@@ -1536,7 +1623,10 @@ impl Vm {
                         if base + needed > self.limits.max_regs {
                             return Err(self.make_range_error("Maximum register stack size exceeded"));
                         }
-                        self.regs.resize(base + needed, Value::UNDEFINED);
+                        if base + needed > self.regs.len() {
+                            self.regs.resize((base + needed).max(self.regs.len() * 2), Value::UNDEFINED);
+                        }
+                        self.reg_top = base + needed;
                         for slot in &mut self.regs[base..base + needed] {
                             *slot = Value::UNDEFINED;
                         }
@@ -1561,13 +1651,16 @@ impl Vm {
                         } else {
                             self.args_spill.push((frame_idx, args));
                         }
+                        reload_frame!();
                         continue;
                     }
+                    self.frames[frame_idx].pc = pc;
                     match self.call_value(callee_val, this_val, &args) {
                         Ok(ret_val) => {
                             if let Some(done) = self.pop_frame(ret_val, target_depth) {
                                 return Ok(done);
                             }
+                            reload_frame!();
                             continue;
                         }
                         Err(e) => Err(e),
@@ -1575,10 +1668,13 @@ impl Vm {
                 }
             };
 
-            if let Err(err_val) = step_res
-                && !self.unwind_exception(err_val, target_depth) {
+            if let Err(err_val) = step_res {
+                self.frames[frame_idx].pc = pc;
+                if !self.unwind_exception(err_val, target_depth) {
                     return Err(err_val);
                 }
+                reload_frame!();
+            }
         }
     }
 
@@ -1599,7 +1695,7 @@ impl Vm {
                 self.args_spill.pop();
             }
         }
-        self.regs.truncate(frame.base);
+        self.reg_top = frame.base;
 
         if frame.is_ctor && !ret_val.is_object()
             && let Some(obj) = frame.ctor_obj {
@@ -1633,7 +1729,7 @@ impl Vm {
                 self.args_spill.pop();
             }
             self.close_upvalues_from(frame.base);
-            self.regs.truncate(frame.base);
+            self.reg_top = frame.base;
         }
         false
     }
@@ -2248,8 +2344,12 @@ impl Vm {
         let resume_dst = g.resume_dst;
 
         let entry_depth = self.frames.len();
-        let base = self.regs.len();
-        self.regs.extend_from_slice(&saved_regs);
+        let base = self.reg_top;
+        if base + saved_regs.len() > self.regs.len() {
+            self.regs.resize((base + saved_regs.len()).max(self.regs.len() * 2), Value::UNDEFINED);
+        }
+        self.regs[base..base + saved_regs.len()].copy_from_slice(&saved_regs);
+        self.reg_top = base + saved_regs.len();
         if let Some(dst) = resume_dst {
             self.regs[base + dst as usize] = sent;
         }
@@ -2269,8 +2369,8 @@ impl Vm {
         if let Some((yval, ydst)) = self.yielded.take() {
             let frame = self.frames.pop().unwrap();
             let new_pc = frame.pc;
-            let new_regs = self.regs[frame.base..].to_vec();
-            self.regs.truncate(frame.base);
+            let new_regs = self.regs[frame.base..self.reg_top].to_vec();
+            self.reg_top = frame.base;
             if let Some(gs) = self.realm.generators.get_mut(gid as usize) {
                 gs.pc = new_pc;
                 gs.regs = new_regs;
@@ -2307,8 +2407,8 @@ impl Vm {
     }
 
     pub fn collect_gc(&mut self) -> usize {
-        let mut roots: Vec<Value> = Vec::with_capacity(self.regs.len() + self.frames.len() * 2 + 64);
-        roots.extend_from_slice(&self.regs);
+        let mut roots: Vec<Value> = Vec::with_capacity(self.reg_top + self.frames.len() * 2 + 64);
+        roots.extend_from_slice(&self.regs[..self.reg_top]);
         for f in &self.frames {
             roots.push(f.closure.as_value());
             roots.push(f.code.as_value());

@@ -24,36 +24,40 @@ pub struct CompiledJit {
 }
 
 impl CompiledJit {
-    /// Invoke compiled unary `i32 -> i32` native function.
+    /// Invoke compiled `i32` native function with 0..=4 arguments.
     /// # Safety
-    /// `self.ptr` must point to valid executable x86_64 code following System V AMD64 ABI.
-    #[cfg(all(feature = "experimental-jit", feature = "std", target_arch = "x86_64", target_os = "linux"))]
-    pub unsafe fn call_i32(&self, arg0: i32) -> Result<i32, ()> {
+    /// `self.ptr` must point to valid executable machine code following the platform C ABI.
+    #[cfg(all(feature = "experimental-jit", feature = "std", any(target_arch = "x86_64", target_arch = "aarch64"), target_os = "linux"))]
+    pub unsafe fn call_i32_args(&self, args: &[i32]) -> Result<i32, ()> {
         let mut overflow = 0u8;
-        let f: extern "C" fn(i32, i32, *mut u8) -> i32 = unsafe { core::mem::transmute(self.ptr) };
-        let res = f(arg0, 0, &mut overflow as *mut u8);
-        if overflow != 0 { Err(()) } else { Ok(res) }
-    }
-
-    #[cfg(all(feature = "experimental-jit", feature = "std", target_arch = "aarch64", target_os = "linux"))]
-    pub unsafe fn call_i32(&self, arg0: i32) -> Result<i32, ()> {
-        let mut overflow = 0u8;
-        let f: extern "C" fn(i32, i32, *mut u8) -> i32 = unsafe { core::mem::transmute(self.ptr) };
-        let res = f(arg0, 0, &mut overflow as *mut u8);
+        let f: extern "C" fn(i32, i32, i32, i32, i32, *mut u8) -> i32 =
+            unsafe { core::mem::transmute(self.ptr) };
+        let a0 = args.first().copied().unwrap_or(0);
+        let a1 = args.get(1).copied().unwrap_or(0);
+        let a2 = args.get(2).copied().unwrap_or(0);
+        let a3 = args.get(3).copied().unwrap_or(0);
+        let res = f(a0, a1, a2, a3, 0, &mut overflow as *mut u8);
         if overflow != 0 { Err(()) } else { Ok(res) }
     }
 
     #[cfg(not(all(feature = "experimental-jit", feature = "std", any(target_arch = "x86_64", target_arch = "aarch64"), target_os = "linux")))]
-    pub unsafe fn call_i32(&self, _arg0: i32) -> Result<i32, ()> {
+    pub unsafe fn call_i32_args(&self, _args: &[i32]) -> Result<i32, ()> {
         Ok(0)
+    }
+
+    /// Invoke compiled unary `i32 -> i32` native function.
+    /// # Safety
+    /// `self.ptr` must point to valid executable machine code following the platform C ABI.
+    pub unsafe fn call_i32(&self, arg0: i32) -> Result<i32, ()> {
+        unsafe { self.call_i32_args(&[arg0]) }
     }
 }
 
 /// Compile a hot `CodeBlock` into native x86_64 machine code if it matches
-/// an eligible pure integer-arithmetic leaf/recursive pattern (e.g. `fib(n)`).
+/// an eligible pure integer-arithmetic leaf/recursive pattern (0..=4 `i32` args).
 #[cfg(all(feature = "experimental-jit", feature = "std", target_arch = "x86_64", target_os = "linux"))]
 pub fn try_compile_i32(code: &CodeBlock) -> Option<CompiledJit> {
-    if code.arity != 1 || code.is_async || !code.upvalues.is_empty() {
+    if code.arity > 4 || code.is_async || !code.upvalues.is_empty() {
         return None;
     }
     // Verify all ops are pure integer/control-flow/self-recursive ops and detect `fib(n)` pattern
@@ -92,7 +96,7 @@ pub fn try_compile_i32(code: &CodeBlock) -> Option<CompiledJit> {
                     return None;
                 }
             }
-            Op::Call { argc: 1, .. } => {}
+            Op::Call { argc, .. } if argc <= 4 => {}
             Op::LoadUndef { .. } => {}
             _ => return None,
         }
@@ -102,25 +106,29 @@ pub fn try_compile_i32(code: &CodeBlock) -> Option<CompiledJit> {
         return None;
     }
 
-    // Emit System V AMD64 ABI function: `extern "C" fn(edi: i32, esi: i32, rdx: *mut u8) -> eax: i32`
+    // Emit System V AMD64 ABI function:
+    // `extern "C" fn(edi: a0, esi: a1, edx: a2, ecx: a3, r8d: depth, r9: *mut u8) -> eax: i32`
     // Stack frame: `[rbp - 8*(r+1)]` holds 32-bit register `r` (in 64-bit slot).
     // `[rbp - 264]` holds recursion `depth`, `[rbp - 272]` holds `overflow_ptr`.
     let mut buf: alloc::vec::Vec<u8> = alloc::vec::Vec::with_capacity(256);
     // push rbp; mov rbp, rsp; sub rsp, 288
     buf.extend_from_slice(&[0x55, 0x48, 0x89, 0xE5, 0x48, 0x81, 0xEC, 0x20, 0x01, 0x00, 0x00]);
-    // cmp esi, 1024; jl +7; mov byte ptr [rdx], 1; xor eax, eax; leave; ret
+    // cmp r8d, 1024; jl +8; mov byte ptr [r9], 1; xor eax, eax; leave; ret
     buf.extend_from_slice(&[
-        0x81, 0xFE, 0x00, 0x04, 0x00, 0x00,
-        0x7C, 0x07,
-        0xC6, 0x02, 0x01,
+        0x41, 0x81, 0xF8, 0x00, 0x04, 0x00, 0x00,
+        0x7C, 0x08,
+        0x41, 0xC6, 0x01, 0x01,
         0x31, 0xC0,
         0xC9, 0xC3,
     ]);
-    // Store arg0 (edi) into reg 1 (`[rbp - 16]`): mov [rbp - 16], edi
-    buf.extend_from_slice(&[0x89, 0x7D, 0xF0]);
-    // mov [rbp - 264], esi; mov [rbp - 272], rdx
-    buf.extend_from_slice(&[0x89, 0xB5, 0xF8, 0xFE, 0xFF, 0xFF]);
-    buf.extend_from_slice(&[0x48, 0x89, 0x95, 0xF0, 0xFE, 0xFF, 0xFF]);
+    // Store args 0..arity into reg 1..=arity (`[rbp - 16], [rbp - 24], [rbp - 32], [rbp - 40]`):
+    if code.arity >= 1 { buf.extend_from_slice(&[0x89, 0x7D, 0xF0]); } // mov [rbp-16], edi
+    if code.arity >= 2 { buf.extend_from_slice(&[0x89, 0x75, 0xE8]); } // mov [rbp-24], esi
+    if code.arity >= 3 { buf.extend_from_slice(&[0x89, 0x55, 0xE0]); } // mov [rbp-32], edx
+    if code.arity >= 4 { buf.extend_from_slice(&[0x89, 0x4D, 0xD8]); } // mov [rbp-40], ecx
+    // mov [rbp - 264], r8d; mov [rbp - 272], r9
+    buf.extend_from_slice(&[0x44, 0x89, 0x85, 0xF8, 0xFE, 0xFF, 0xFF]);
+    buf.extend_from_slice(&[0x4C, 0x89, 0x8D, 0xF0, 0xFE, 0xFF, 0xFF]);
 
     let reg_disp = |r: u16| -> i8 { -(((r as i32) + 1) * 8) as i8 };
     let mut op_offsets = alloc::vec![0usize; code.ops.len() + 1];
@@ -244,20 +252,24 @@ pub fn try_compile_i32(code: &CodeBlock) -> Option<CompiledJit> {
             Op::GetGlobal { .. } => {
                 // Self-reference; resolved by Call below.
             }
-            Op::Call { dst, arg_start, .. } => {
-                // mov edi, [rbp + arg_start]; mov esi, [rbp - 264]; inc esi; mov rdx, [rbp - 272]
-                buf.extend_from_slice(&[0x8B, 0x7D, reg_disp(arg_start) as u8]);
-                buf.extend_from_slice(&[0x8B, 0xB5, 0xF8, 0xFE, 0xFF, 0xFF]);
-                buf.extend_from_slice(&[0xFF, 0xC6]);
-                buf.extend_from_slice(&[0x48, 0x8B, 0x95, 0xF0, 0xFE, 0xFF, 0xFF]);
+            Op::Call { dst, arg_start, argc, .. } => {
+                // Load args 0..argc into edi, esi, edx, ecx
+                if argc >= 1 { buf.extend_from_slice(&[0x8B, 0x7D, reg_disp(arg_start) as u8]); }
+                if argc >= 2 { buf.extend_from_slice(&[0x8B, 0x75, reg_disp(arg_start + 1) as u8]); }
+                if argc >= 3 { buf.extend_from_slice(&[0x8B, 0x55, reg_disp(arg_start + 2) as u8]); }
+                if argc >= 4 { buf.extend_from_slice(&[0x8B, 0x4D, reg_disp(arg_start + 3) as u8]); }
+                // mov r8d, [rbp - 264]; inc r8d; mov r9, [rbp - 272]
+                buf.extend_from_slice(&[0x44, 0x8B, 0x85, 0xF8, 0xFE, 0xFF, 0xFF]);
+                buf.extend_from_slice(&[0x41, 0xFF, 0xC0]);
+                buf.extend_from_slice(&[0x4C, 0x8B, 0x8D, 0xF0, 0xFE, 0xFF, 0xFF]);
                 // call rel32 (fn start = offset 0)
                 buf.push(0xE8);
                 let next_ip = (buf.len() + 4) as i32;
                 let rel = -next_ip;
                 buf.extend_from_slice(&rel.to_le_bytes());
-                // mov rdx, [rbp - 272]; cmp byte ptr [rdx], 0; je +2; leave; ret
-                buf.extend_from_slice(&[0x48, 0x8B, 0x95, 0xF0, 0xFE, 0xFF, 0xFF]);
-                buf.extend_from_slice(&[0x80, 0x3A, 0x00, 0x74, 0x02, 0xC9, 0xC3]);
+                // mov r9, [rbp - 272]; cmp byte ptr [r9], 0; je +2; leave; ret
+                buf.extend_from_slice(&[0x4C, 0x8B, 0x8D, 0xF0, 0xFE, 0xFF, 0xFF]);
+                buf.extend_from_slice(&[0x41, 0x80, 0x39, 0x00, 0x74, 0x02, 0xC9, 0xC3]);
                 // mov [rbp + dst], eax
                 buf.extend_from_slice(&[0x89, 0x45, reg_disp(dst) as u8]);
             }
@@ -307,7 +319,7 @@ pub fn try_compile_i32(code: &CodeBlock) -> Option<CompiledJit> {
 
 #[cfg(all(feature = "experimental-jit", feature = "std", target_arch = "aarch64", target_os = "linux"))]
 pub fn try_compile_i32(code: &CodeBlock) -> Option<CompiledJit> {
-    if code.arity != 1 || code.is_async || !code.upvalues.is_empty() || code.max_regs > 15 {
+    if code.arity > 4 || code.is_async || !code.upvalues.is_empty() || code.max_regs > 15 {
         return None;
     }
     let mut self_global = None;
@@ -334,28 +346,32 @@ pub fn try_compile_i32(code: &CodeBlock) -> Option<CompiledJit> {
                     return None;
                 }
             }
-            Op::Call { argc: 1, .. } => {}
+            Op::Call { argc, .. } if argc <= 4 => {}
             _ => return None,
         }
     }
-    // ARM64 AAPCS64 emitter: `extern "C" fn(w0: i32, w1: i32, x2: *mut u8) -> w0: i32`
+    // ARM64 AAPCS64 emitter:
+    // `extern "C" fn(w0: a0, w1: a1, w2: a2, w3: a3, w4: depth, x5: *mut u8) -> w0: i32`
     let mut words: alloc::vec::Vec<u32> = alloc::vec::Vec::with_capacity(128);
     let emit = |buf: &mut alloc::vec::Vec<u32>, insn: u32| buf.push(insn);
     // stp x29, x30, [sp, #-160]! ; mov x29, sp
     emit(&mut words, 0xA9B67BFD);
     emit(&mut words, 0x910003FD);
-    // cmp w1, #1024 ; b.lt +16 ; mov w9, #1 ; strb w9, [x2] ; mov w0, #0 ; ldp x29, x30, [sp], #160 ; ret
-    emit(&mut words, 0x7110003F);
+    // cmp w4, #1024 ; b.lt +5 insns ; mov w9, #1 ; strb w9, [x5] ; mov w0, #0 ; ldp x29, x30, [sp], #160 ; ret
+    emit(&mut words, 0x7110009F); // cmp w4, #1024
     emit(&mut words, 0x540000A4); // b.lt +5 insns
     emit(&mut words, 0x52800029); // mov w9, #1
-    emit(&mut words, 0x39000049); // strb w9, [x2]
+    emit(&mut words, 0x390000A9); // strb w9, [x5]
     emit(&mut words, 0x52800000); // mov w0, #0
     emit(&mut words, 0xA8CA7BFD); // ldp x29, x30, [sp], #160
     emit(&mut words, 0xD65F03C0); // ret
-    // str w0, [x29, #24] (reg1); str w1, [x29, #136]; str x2, [x29, #144]
-    emit(&mut words, 0xB9001BA0);
-    emit(&mut words, 0xB9008BA1);
-    emit(&mut words, 0xF9004BA2);
+    // str w0..w3 into reg1..=4 ([x29, #24], #32, #40, #48); str w4, [x29, #136]; str x5, [x29, #144]
+    if code.arity >= 1 { emit(&mut words, 0xB9001BA0); }
+    if code.arity >= 2 { emit(&mut words, 0xB90023A1); }
+    if code.arity >= 3 { emit(&mut words, 0xB9002BA2); }
+    if code.arity >= 4 { emit(&mut words, 0xB90033A3); }
+    emit(&mut words, 0xB9008BA4);
+    emit(&mut words, 0xF9004BA5);
 
     let reg_off = |r: u16| -> u32 { ((r as u32) + 2) * 8 };
     let mut op_offsets = alloc::vec![0usize; code.ops.len() + 1];
@@ -436,15 +452,18 @@ pub fn try_compile_i32(code: &CodeBlock) -> Option<CompiledJit> {
                 emit(&mut words, 0x35000009); // cbnz w9, rel
             }
             Op::GetGlobal { .. } => {}
-            Op::Call { dst, arg_start, .. } => {
-                emit(&mut words, 0xB94003A0 | ((reg_off(arg_start) / 4) << 10)); // ldr w0, [x29, #arg]
-                emit(&mut words, 0xB9408BA1); // ldr w1, [x29, #136]
-                emit(&mut words, 0x11000421); // add w1, w1, #1
-                emit(&mut words, 0xF9404BA2); // ldr x2, [x29, #144]
+            Op::Call { dst, arg_start, argc, .. } => {
+                if argc >= 1 { emit(&mut words, 0xB94003A0 | ((reg_off(arg_start) / 4) << 10)); }
+                if argc >= 2 { emit(&mut words, 0xB94003A1 | ((reg_off(arg_start + 1) / 4) << 10)); }
+                if argc >= 3 { emit(&mut words, 0xB94003A2 | ((reg_off(arg_start + 2) / 4) << 10)); }
+                if argc >= 4 { emit(&mut words, 0xB94003A3 | ((reg_off(arg_start + 3) / 4) << 10)); }
+                emit(&mut words, 0xB9408BA4); // ldr w4, [x29, #136]
+                emit(&mut words, 0x11000484); // add w4, w4, #1
+                emit(&mut words, 0xF9404BA5); // ldr x5, [x29, #144]
                 let bl_off = -(words.len() as i32);
                 emit(&mut words, 0x94000000 | ((bl_off as u32) & 0x03FF_FFFF)); // bl 0
-                emit(&mut words, 0xF9404BA2); // ldr x2, [x29, #144]
-                emit(&mut words, 0x39400049); // ldrb w9, [x2]
+                emit(&mut words, 0xF9404BA5); // ldr x5, [x29, #144]
+                emit(&mut words, 0x394000A9); // ldrb w9, [x5]
                 emit(&mut words, 0x34000069); // cbz w9, +3 insns
                 emit(&mut words, 0xA8CA7BFD); // ldp x29, x30, [sp], #160
                 emit(&mut words, 0xD65F03C0); // ret
@@ -499,7 +518,12 @@ pub fn try_compile_i32(_code: &CodeBlock) -> Option<CompiledJit> {
     None
 }
 
+pub fn invoke_jit_i32_args(jit: CompiledJit, args: &[i32]) -> Result<i32, ()> {
+    // SAFETY: `jit` was produced by `try_compile_i32` and follows the platform C ABI.
+    unsafe { jit.call_i32_args(args) }
+}
+
 pub fn invoke_jit_i32(jit: CompiledJit, arg0: i32) -> Result<i32, ()> {
-    // SAFETY: `jit` was produced by `try_compile_i32` and follows System V AMD64 ABI.
+    // SAFETY: `jit` was produced by `try_compile_i32` and follows the platform C ABI.
     unsafe { jit.call_i32(arg0) }
 }
