@@ -143,9 +143,48 @@ impl ShapeTable {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum TypedArrayKind {
+    Int8,
     Uint8,
+    Uint8Clamped,
+    Int16,
+    Uint16,
     Int32,
+    Uint32,
     Float32,
+    Float64,
+    BigInt64,
+    BigUint64,
+}
+
+impl TypedArrayKind {
+    pub const fn elem_size(self) -> usize {
+        match self {
+            Self::Int8 | Self::Uint8 | Self::Uint8Clamped => 1,
+            Self::Int16 | Self::Uint16 => 2,
+            Self::Int32 | Self::Uint32 | Self::Float32 => 4,
+            Self::Float64 | Self::BigInt64 | Self::BigUint64 => 8,
+        }
+    }
+
+    pub const fn name(self) -> &'static str {
+        match self {
+            Self::Int8 => "Int8Array",
+            Self::Uint8 => "Uint8Array",
+            Self::Uint8Clamped => "Uint8ClampedArray",
+            Self::Int16 => "Int16Array",
+            Self::Uint16 => "Uint16Array",
+            Self::Int32 => "Int32Array",
+            Self::Uint32 => "Uint32Array",
+            Self::Float32 => "Float32Array",
+            Self::Float64 => "Float64Array",
+            Self::BigInt64 => "BigInt64Array",
+            Self::BigUint64 => "BigUint64Array",
+        }
+    }
+
+    pub const fn is_bigint(self) -> bool {
+        matches!(self, Self::BigInt64 | Self::BigUint64)
+    }
 }
 
 #[derive(Clone, Copy)]
@@ -216,6 +255,7 @@ pub struct JsObject {
     pub prototype: Option<GcPtr<JsObject>>,
     pub kind: ObjectKind,
     pub extensible: bool,
+    pub deleted_virtual: u8,
 }
 
 impl Trace for JsObject {
@@ -262,6 +302,7 @@ impl JsObject {
             prototype,
             kind,
             extensible: true,
+            deleted_virtual: 0,
         }
     }
 }

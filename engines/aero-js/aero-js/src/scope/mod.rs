@@ -60,6 +60,30 @@ impl ScopeFrame {
         reg
     }
 
+    pub fn declare_min_reg(&mut self, name: &str, kind: BindingKind, min_reg: u16) -> u16 {
+        if let Some(&r) = self.name_to_reg.get(name) {
+            return r;
+        }
+        while (self.locals.len() as u16) < min_reg {
+            let idx = self.locals.len() as u16;
+            self.locals.push(LocalSlot {
+                name: String::new(),
+                reg: idx,
+                kind: BindingKind::Var,
+                is_captured: false,
+            });
+        }
+        let reg = self.locals.len() as u16;
+        self.locals.push(LocalSlot {
+            name: name.to_string(),
+            reg,
+            kind,
+            is_captured: false,
+        });
+        self.name_to_reg.insert(name.to_string(), reg);
+        reg
+    }
+
     pub fn lookup_local(&self, name: &str) -> Option<u16> {
         self.name_to_reg.get(name).copied()
     }

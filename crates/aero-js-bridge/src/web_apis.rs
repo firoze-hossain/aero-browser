@@ -363,22 +363,97 @@ pub fn install_web_apis(rt: &mut Runtime, http_fn: Option<SharedHttpCallback>) {
             unobserve(target) { this.__targets = this.__targets.filter(t => t !== target); }
             disconnect() { this.__targets = []; }
         }
+        function __aeroComputeIntersectionEntry(io, target, vpW, vpH) {
+            let zeroRect = { x: 0, y: 0, width: 0, height: 0, top: 0, right: 0, bottom: 0, left: 0 };
+            let rect = (target && typeof target.getBoundingClientRect === 'function')
+                ? target.getBoundingClientRect()
+                : zeroRect;
+            let root = io.__opts && io.__opts.root;
+            let rb = (root && typeof root.getBoundingClientRect === 'function')
+                ? root.getBoundingClientRect()
+                : { x: 0, y: 0, width: vpW, height: vpH, top: 0, right: vpW, bottom: vpH, left: 0 };
+            let hidden = false;
+            if (typeof getComputedStyle === 'function' && target && target.nodeType === 1) {
+                try {
+                    let cs = getComputedStyle(target);
+                    if (cs && cs.display === 'none') hidden = true;
+                } catch (_) {}
+            }
+            if (hidden) {
+                return {
+                    target: target,
+                    boundingClientRect: rect,
+                    intersectionRect: zeroRect,
+                    rootBounds: rb,
+                    isIntersecting: false,
+                    intersectionRatio: 0.0,
+                    time: Date.now()
+                };
+            }
+            let ix0 = Math.max(rect.left, rb.left);
+            let iy0 = Math.max(rect.top, rb.top);
+            let ix1 = Math.min(rect.right, rb.right);
+            let iy1 = Math.min(rect.bottom, rb.bottom);
+            let iw = Math.max(0, ix1 - ix0);
+            let ih = Math.max(0, iy1 - iy0);
+            let hasOverlap = rect.right > rb.left && rect.left < rb.right && rect.bottom > rb.top && rect.top < rb.bottom;
+            let area = rect.width * rect.height;
+            let interArea = iw * ih;
+            let ratio = area > 0 ? Math.min(1.0, interArea / area) : (hasOverlap ? 1.0 : 0.0);
+            let thresholds = Array.isArray(io.__opts && io.__opts.threshold)
+                ? io.__opts.threshold
+                : [typeof (io.__opts && io.__opts.threshold) === 'number' ? io.__opts.threshold : 0];
+            let minT = Math.min.apply(null, thresholds);
+            let isInter = hasOverlap && (minT === 0 ? true : ratio >= minT);
+            let interRect = isInter
+                ? { x: ix0, y: iy0, width: iw, height: ih, top: iy0, right: ix0 + iw, bottom: iy0 + ih, left: ix0 }
+                : zeroRect;
+            return {
+                target: target,
+                boundingClientRect: rect,
+                intersectionRect: interRect,
+                rootBounds: rb,
+                isIntersecting: isInter,
+                intersectionRatio: isInter ? ratio : 0.0,
+                time: Date.now()
+            };
+        }
+
         class IntersectionObserver {
-            constructor(cb, opts) { this.__cb = cb; this.__targets = []; this.__opts = opts || {}; __aeroIntersectionObservers.push(this); }
+            constructor(cb, opts) {
+                this.__cb = cb;
+                this.__targets = [];
+                this.__opts = opts || {};
+                this.__records = [];
+                this.__lastState = new Map();
+                __aeroIntersectionObservers.push(this);
+            }
             observe(target) {
                 if (!this.__targets.includes(target)) this.__targets.push(target);
                 let self = this;
                 Promise.resolve().then(() => {
                     if (!self.__targets.includes(target) || typeof self.__cb !== 'function') return;
-                    let rect = target && typeof target.getBoundingClientRect === 'function'
-                        ? target.getBoundingClientRect()
-                        : { x: 0, y: 0, width: 0, height: 0, top: 0, right: 0, bottom: 0, left: 0 };
-                    self.__cb([{ target: target, boundingClientRect: rect, intersectionRect: rect, isIntersecting: true, intersectionRatio: 1.0 }], self);
+                    let vpW = (typeof window !== 'undefined' && window.innerWidth) ? window.innerWidth : 1280;
+                    let vpH = (typeof window !== 'undefined' && window.innerHeight) ? window.innerHeight : 720;
+                    let entry = __aeroComputeIntersectionEntry(self, target, vpW, vpH);
+                    self.__lastState.set(target, entry.isIntersecting + ':' + entry.intersectionRatio);
+                    self.__cb([entry], self);
                 });
             }
-            unobserve(target) { this.__targets = this.__targets.filter(t => t !== target); }
-            disconnect() { this.__targets = []; }
-            takeRecords() { return []; }
+            unobserve(target) {
+                this.__targets = this.__targets.filter(t => t !== target);
+                this.__lastState.delete(target);
+            }
+            disconnect() {
+                this.__targets = [];
+                this.__records = [];
+                this.__lastState.clear();
+            }
+            takeRecords() {
+                let r = this.__records.slice();
+                this.__records.length = 0;
+                return r;
+            }
         }
         function __aeroNotifyLayoutReflow(vpW, vpH) {
             for (let ro of __aeroResizeObservers) {
@@ -393,14 +468,18 @@ pub fn install_web_apis(rt: &mut Runtime, http_fn: Option<SharedHttpCallback>) {
             }
             for (let io of __aeroIntersectionObservers) {
                 if (io.__targets.length === 0 || typeof io.__cb !== 'function') continue;
-                let entries = io.__targets.map(t => {
-                    let rect = t && typeof t.getBoundingClientRect === 'function'
-                        ? t.getBoundingClientRect()
-                        : { x: 0, y: 0, width: 0, height: 0, top: 0, right: 0, bottom: 0, left: 0 };
-                    let inter = rect.right > 0 && rect.bottom > 0 && rect.left < vpW && rect.top < vpH;
-                    return { target: t, boundingClientRect: rect, intersectionRect: rect, isIntersecting: inter, intersectionRatio: inter ? 1.0 : 0.0 };
-                });
-                io.__cb(entries, io);
+                let changed = [];
+                for (let t of io.__targets) {
+                    let entry = __aeroComputeIntersectionEntry(io, t, vpW, vpH);
+                    let sig = entry.isIntersecting + ':' + entry.intersectionRatio;
+                    if (io.__lastState.get(t) !== sig) {
+                        io.__lastState.set(t, sig);
+                        changed.push(entry);
+                    }
+                }
+                if (changed.length > 0) {
+                    io.__cb(changed, io);
+                }
             }
         }
 

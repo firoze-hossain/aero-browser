@@ -72,7 +72,9 @@ pub enum Op {
 
     Closure { dst: Reg, fn_idx: u16 },
     Call { dst: Reg, callee: Reg, this_reg: Reg, arg_start: Reg, argc: u16 },
+    CallSpread { dst: Reg, callee: Reg, this_reg: Reg, args_arr: Reg },
     New { dst: Reg, ctor: Reg, arg_start: Reg, argc: u16 },
+    NewSpread { dst: Reg, ctor: Reg, args_arr: Reg },
     Ret { src: Reg },
 
     PushTry { catch_pc: u32, err_reg: Reg },
@@ -93,6 +95,8 @@ pub enum Op {
     TypeOfGlobal { dst: Reg, name: AtomId },
     ArrPush { arr: Reg, val: Reg },
     LoadSelf { dst: Reg },
+    LoadNewTarget { dst: Reg },
+    RequireObj { src: Reg },
     TailCall { callee: Reg, this_reg: Reg, arg_start: Reg, argc: u16 },
 }
 
@@ -118,6 +122,7 @@ pub struct FnTemplate {
     pub max_regs: u16,
     pub is_async: bool,
     pub is_generator: bool,
+    pub is_strict: bool,
     pub ops: Vec<Op>,
     pub consts: Vec<Value>,
     pub upvalues: Vec<UpvalueDesc>,
@@ -133,6 +138,7 @@ pub struct CodeBlock {
     pub max_regs: u16,
     pub is_async: bool,
     pub is_generator: bool,
+    pub is_strict: bool,
     pub ops: Vec<Op>,
     pub consts: Vec<Value>,
     pub upvalues: Vec<UpvalueDesc>,

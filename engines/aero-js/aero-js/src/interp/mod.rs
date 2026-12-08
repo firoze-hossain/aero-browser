@@ -105,7 +105,15 @@ impl Vm {
             ObjectKind::BoundFunction {
                 target,
                 this_arg: bound_this,
-            } => self.call_value(target, bound_this, args),
+            } => {
+                if obj.elements.is_empty() {
+                    self.call_value(target, bound_this, args)
+                } else {
+                    let mut combined = obj.elements.clone();
+                    combined.extend_from_slice(args);
+                    self.call_value(target, bound_this, &combined)
+                }
+            }
             ObjectKind::Proxy { target, handler } => {
                 let apply_atom = self.realm.atoms.intern("apply");
                 if let Some(h_obj) = handler.as_object()
@@ -137,9 +145,16 @@ impl Vm {
             ObjectKind::Function(cl) => {
                 let proto_atom = self.realm.atoms.intern("prototype");
                 let proto_val = self.realm.get_prop_on(obj, proto_atom).unwrap_or(Value::UNDEFINED);
-                self.call_closure(cl, proto_val, args, true)
+                let res = self.push_frame(cl, Some(obj), proto_val, args, 0, true);
+                match res {
+                    Ok(()) => self.run_until_depth(self.frames.len() - 1),
+                    Err(e) => Err(e),
+                }
             }
             ObjectKind::Native(id) => {
+                if !self.realm.native_is_ctor.get(id as usize).copied().unwrap_or(false) {
+                    return Err(self.make_type_error("value is not a constructor"));
+                }
                 let new_obj = self.heap.alloc(
                     GcKind::Object,
                     JsObject::new(self.realm.shapes.root(), Some(self.realm.object_proto), ObjectKind::Ordinary),
@@ -147,7 +162,15 @@ impl Vm {
                 let v = self.call_native(id, new_obj.as_value(), args)?;
                 Ok(if v.is_object() { v } else { new_obj.as_value() })
             }
-            ObjectKind::BoundFunction { target, .. } => self.construct_value(target, args),
+            ObjectKind::BoundFunction { target, .. } => {
+                if obj.elements.is_empty() {
+                    self.construct_value(target, args)
+                } else {
+                    let mut combined = obj.elements.clone();
+                    combined.extend_from_slice(args);
+                    self.construct_value(target, &combined)
+                }
+            }
             ObjectKind::Proxy { target, handler } => {
                 if handler.is_null() {
                     return Err(self.make_type_error("Cannot perform 'construct' on a proxy that has been revoked"));
@@ -264,6 +287,8 @@ impl Vm {
                     ObjectKind::Generator(gid),
                 ),
             );
+            // Synchronously evaluate parameter destructuring/defaults before returning generator
+            let _ = self.resume_generator(gid, Value::UNDEFINED)?;
             return Ok(gen_obj.as_value());
         }
         let entry_depth = self.frames.len();
@@ -307,7 +332,11 @@ impl Vm {
             self.regs[base + 1 + copy_n..base + needed].fill(Value::UNDEFINED);
         }
 
-        let mut actual_this = this_arg;
+        let mut actual_this = if !code.is_strict && !is_ctor && this_arg.is_nullish() {
+            self.realm.global.as_value()
+        } else {
+            this_arg
+        };
         let mut ctor_obj = None;
         if is_ctor {
             let proto = this_arg.as_object().or(Some(self.realm.object_proto));
@@ -461,20 +490,25 @@ impl Vm {
                         let n = self.realm.atoms.get(name).to_string();
                         self.regs[base + dst as usize] = Value::UNDEFINED;
                         let err = self.make_reference_error(&format!("{n} is not defined"));
+                        self.frames[frame_idx].pc = pc;
                         if !self.unwind_exception(err, target_depth) {
                             return Err(err);
                         }
+                        reload_frame!();
                         continue;
                     };
                     if val.is_tdz() {
                         let err = self.make_reference_error("Cannot access variable before initialization");
+                        self.frames[frame_idx].pc = pc;
                         if !self.unwind_exception(err, target_depth) {
                             return Err(err);
                         }
+                        reload_frame!();
                         continue;
+                    } else {
+                        self.regs[base + dst as usize] = val;
+                        Ok(())
                     }
-                    self.regs[base + dst as usize] = val;
-                    Ok(())
                 }
                 Op::TypeOfGlobal { dst, name } => {
                     let s = match self.realm.get_prop_on(self.realm.global, name) {
@@ -482,9 +516,11 @@ impl Vm {
                         Some(val) => {
                             if val.is_tdz() {
                                 let err = self.make_reference_error("Cannot access variable before initialization");
+                                self.frames[frame_idx].pc = pc;
                                 if !self.unwind_exception(err, target_depth) {
                                     return Err(err);
                                 }
+                                reload_frame!();
                                 continue;
                             }
                             self.typeof_str(val)
@@ -497,7 +533,7 @@ impl Vm {
                 Op::SetGlobal { src, name, .. } => {
                     let v = self.regs[base + src as usize];
                     let g = self.realm.global;
-                    self.set_prop_by_atom(g, name, v, None, None);
+                    try_op!(self.set_prop_by_atom(g, name, v, None, None));
                     Ok(())
                 }
                 Op::GetUpval { dst, uv } => {
@@ -818,7 +854,7 @@ impl Vm {
                     let res = if let (Some(ia), Some(ib)) = (va.as_i32(), vb.as_i32()) {
                         ia < ib
                     } else {
-                        self.to_number(va) < self.to_number(vb)
+                        try_op!(self.rel_cmp(va, vb)) == Some(core::cmp::Ordering::Less)
                     };
                     self.regs[base + dst as usize] = Value::from_bool(res);
                     Ok(())
@@ -829,7 +865,7 @@ impl Vm {
                     let res = if let (Some(ia), Some(ib)) = (va.as_i32(), vb.as_i32()) {
                         ia <= ib
                     } else {
-                        self.to_number(va) <= self.to_number(vb)
+                        matches!(try_op!(self.rel_cmp(va, vb)), Some(core::cmp::Ordering::Less | core::cmp::Ordering::Equal))
                     };
                     self.regs[base + dst as usize] = Value::from_bool(res);
                     Ok(())
@@ -840,7 +876,7 @@ impl Vm {
                     let res = if let (Some(ia), Some(ib)) = (va.as_i32(), vb.as_i32()) {
                         ia > ib
                     } else {
-                        self.to_number(va) > self.to_number(vb)
+                        try_op!(self.rel_cmp(va, vb)) == Some(core::cmp::Ordering::Greater)
                     };
                     self.regs[base + dst as usize] = Value::from_bool(res);
                     Ok(())
@@ -851,7 +887,7 @@ impl Vm {
                     let res = if let (Some(ia), Some(ib)) = (va.as_i32(), vb.as_i32()) {
                         ia >= ib
                     } else {
-                        self.to_number(va) >= self.to_number(vb)
+                        matches!(try_op!(self.rel_cmp(va, vb)), Some(core::cmp::Ordering::Greater | core::cmp::Ordering::Equal))
                     };
                     self.regs[base + dst as usize] = Value::from_bool(res);
                     Ok(())
@@ -947,7 +983,7 @@ impl Vm {
                     let recv = self.regs[base + obj as usize];
                     let v = self.regs[base + val as usize];
                     if let Some(mut o) = recv.as_object() {
-                        self.set_prop_by_atom(o, name, v, Some(code), Some(ic));
+                        try_op!(self.set_prop_by_atom(o, name, v, Some(code), Some(ic)));
                         let _ = &mut o;
                     }
                     Ok(())
@@ -963,13 +999,17 @@ impl Vm {
                     let recv = self.regs[base + obj as usize];
                     let kv = self.regs[base + key as usize];
                     let v = self.regs[base + val as usize];
-                    self.set_by_val(recv, kv, v);
+                    try_op!(self.set_by_val(recv, kv, v));
                     Ok(())
                 }
                 Op::DeleteById { dst, obj, name } => {
                     let recv = self.regs[base + obj as usize];
-                    if let Some(mut o) = recv.as_object() {
+                    let mut cur_recv = recv;
+                    while let Some(mut o) = cur_recv.as_object() {
                         if let ObjectKind::Proxy { target, handler } = o.kind {
+                            if handler.is_null() {
+                                try_op!(Err(self.make_type_error("Cannot perform 'deleteProperty' on a proxy that has been revoked")));
+                            }
                             let del_atom = self.realm.atoms.intern("deleteProperty");
                             if let Some(h_obj) = handler.as_object()
                                 && let Some(trap) = self.realm.get_prop_on(h_obj, del_atom)
@@ -979,8 +1019,11 @@ impl Vm {
                                 let kv = JsString::from_str_alloc(&mut self.heap, &ks).as_value();
                                 let res = try_op!(self.call_value(trap, handler, &[target, kv]));
                                 self.regs[base + dst as usize] = Value::from_bool(res.to_boolean());
-                                continue;
+                                cur_recv = Value::UNDEFINED;
+                                break;
                             }
+                            cur_recv = target;
+                            continue;
                         }
                         if let Some((_, attrs)) = self.realm.shapes.lookup(o.shape, name) {
                             if attrs.contains(PropAttrs::CONFIGURABLE) {
@@ -999,9 +1042,23 @@ impl Vm {
                             o.accessors.remove(&name);
                             self.regs[base + dst as usize] = Value::TRUE;
                         } else {
+                            if matches!(
+                                o.kind,
+                                ObjectKind::Function(_) | ObjectKind::Native(_) | ObjectKind::BoundFunction { .. }
+                            ) {
+                                let ns = self.realm.atoms.get(name);
+                                if ns == "length" {
+                                    o.deleted_virtual |= 1;
+                                } else if ns == "name" {
+                                    o.deleted_virtual |= 2;
+                                }
+                            }
                             self.regs[base + dst as usize] = Value::TRUE;
                         }
-                    } else {
+                        cur_recv = Value::UNDEFINED;
+                        break;
+                    }
+                    if !cur_recv.is_object() && recv.as_object().is_none() {
                         self.regs[base + dst as usize] = Value::TRUE;
                     }
                     Ok(())
@@ -1009,8 +1066,12 @@ impl Vm {
                 Op::DeleteByVal { dst, obj, key } => {
                     let recv = self.regs[base + obj as usize];
                     let kv = self.regs[base + key as usize];
-                    if let Some(mut o) = recv.as_object() {
+                    let mut cur_recv = recv;
+                    while let Some(mut o) = cur_recv.as_object() {
                         if let ObjectKind::Proxy { target, handler } = o.kind {
+                            if handler.is_null() {
+                                try_op!(Err(self.make_type_error("Cannot perform 'deleteProperty' on a proxy that has been revoked")));
+                            }
                             let del_atom = self.realm.atoms.intern("deleteProperty");
                             if let Some(h_obj) = handler.as_object()
                                 && let Some(trap) = self.realm.get_prop_on(h_obj, del_atom)
@@ -1018,13 +1079,17 @@ impl Vm {
                             {
                                 let res = try_op!(self.call_value(trap, handler, &[target, kv]));
                                 self.regs[base + dst as usize] = Value::from_bool(res.to_boolean());
-                                continue;
+                                cur_recv = Value::UNDEFINED;
+                                break;
                             }
+                            cur_recv = target;
+                            continue;
                         }
                         if let Some(sid) = kv.as_symbol() {
                             o.symbol_props.remove(&sid);
                             self.regs[base + dst as usize] = Value::TRUE;
-                            continue;
+                            cur_recv = Value::UNDEFINED;
+                            break;
                         }
                         let ks = self.format_value(kv);
                         if matches!(o.kind, ObjectKind::Array)
@@ -1033,7 +1098,8 @@ impl Vm {
                         {
                             o.elements[idx] = Value::UNDEFINED;
                             self.regs[base + dst as usize] = Value::TRUE;
-                            continue;
+                            cur_recv = Value::UNDEFINED;
+                            break;
                         }
                         let name = self.realm.atoms.intern(&ks);
                         if let Some((_, attrs)) = self.realm.shapes.lookup(o.shape, name) {
@@ -1050,10 +1116,23 @@ impl Vm {
                                 self.regs[base + dst as usize] = Value::FALSE;
                             }
                         } else {
+                            if matches!(
+                                o.kind,
+                                ObjectKind::Function(_) | ObjectKind::Native(_) | ObjectKind::BoundFunction { .. }
+                            ) {
+                                if ks == "length" {
+                                    o.deleted_virtual |= 1;
+                                } else if ks == "name" {
+                                    o.deleted_virtual |= 2;
+                                }
+                            }
                             o.accessors.remove(&name);
                             self.regs[base + dst as usize] = Value::TRUE;
                         }
-                    } else {
+                        cur_recv = Value::UNDEFINED;
+                        break;
+                    }
+                    if !cur_recv.is_object() && recv.as_object().is_none() {
                         self.regs[base + dst as usize] = Value::TRUE;
                     }
                     Ok(())
@@ -1068,6 +1147,7 @@ impl Vm {
                             max_regs: tmpl.max_regs,
                             is_async: tmpl.is_async,
                             is_generator: tmpl.is_generator,
+                            is_strict: tmpl.is_strict,
                             ops: tmpl.ops.clone(),
                             consts: tmpl.consts.clone(),
                             upvalues: tmpl.upvalues.clone(),
@@ -1260,8 +1340,11 @@ impl Vm {
                                 target,
                                 this_arg: bound_this,
                             } => {
-                                let args: Vec<Value> = (0..argc_usize).map(|i| self.regs[src_start + i]).collect();
-                                match self.call_value(target, bound_this, &args) {
+                                let mut combined = obj.elements.clone();
+                                for i in 0..argc_usize {
+                                    combined.push(self.regs[src_start + i]);
+                                }
+                                match self.call_value(target, bound_this, &combined) {
                                     Ok(v) => {
                                         self.regs[base + dst as usize] = v;
                                         Ok(())
@@ -1283,6 +1366,22 @@ impl Vm {
                         },
                         None => Err(self.make_type_error("value is not a function")),
                     }
+                }
+                Op::CallSpread {
+                    dst,
+                    callee,
+                    this_reg,
+                    args_arr,
+                } => {
+                    let callee_val = self.regs[base + callee as usize];
+                    let this_val = self.regs[base + this_reg as usize];
+                    let args: Vec<Value> = self.regs[base + args_arr as usize]
+                        .as_object()
+                        .map(|o| o.elements.clone())
+                        .unwrap_or_default();
+                    let v = try_op!(self.call_value(callee_val, this_val, &args));
+                    self.regs[base + dst as usize] = v;
+                    Ok(())
                 }
                 Op::New {
                     dst,
@@ -1308,24 +1407,28 @@ impl Vm {
                                 continue;
                             }
                             ObjectKind::Native(id) => {
-                                let new_obj = self.heap.alloc(
-                                    GcKind::Object,
-                                    JsObject::new(
-                                        self.realm.shapes.root(),
-                                        Some(self.realm.object_proto),
-                                        ObjectKind::Ordinary,
-                                    ),
-                                );
-                                match self.call_native(id, new_obj.as_value(), &args) {
-                                    Ok(v) => {
-                                        self.regs[base + dst as usize] = if v.is_object() {
-                                            v
-                                        } else {
-                                            new_obj.as_value()
-                                        };
-                                        Ok(())
+                                if !self.realm.native_is_ctor.get(id as usize).copied().unwrap_or(false) {
+                                    Err(self.make_type_error("value is not a constructor"))
+                                } else {
+                                    let new_obj = self.heap.alloc(
+                                        GcKind::Object,
+                                        JsObject::new(
+                                            self.realm.shapes.root(),
+                                            Some(self.realm.object_proto),
+                                            ObjectKind::Ordinary,
+                                        ),
+                                    );
+                                    match self.call_native(id, new_obj.as_value(), &args) {
+                                        Ok(v) => {
+                                            self.regs[base + dst as usize] = if v.is_object() {
+                                                v
+                                            } else {
+                                                new_obj.as_value()
+                                            };
+                                            Ok(())
+                                        }
+                                        Err(e) => Err(e),
                                     }
-                                    Err(e) => Err(e),
                                 }
                             }
                             ObjectKind::BoundFunction { target, .. } => {
@@ -1342,6 +1445,20 @@ impl Vm {
                         },
                         None => Err(self.make_type_error("value is not a constructor")),
                     }
+                }
+                Op::NewSpread {
+                    dst,
+                    ctor,
+                    args_arr,
+                } => {
+                    let ctor_val = self.regs[base + ctor as usize];
+                    let args: Vec<Value> = self.regs[base + args_arr as usize]
+                        .as_object()
+                        .map(|o| o.elements.clone())
+                        .unwrap_or_default();
+                    let v = try_op!(self.construct_value(ctor_val, &args));
+                    self.regs[base + dst as usize] = v;
+                    Ok(())
                 }
                 Op::Ret { src } => {
                     let ret_val = self.regs[base + src as usize];
@@ -1456,28 +1573,11 @@ impl Vm {
                 Op::HasProp { dst, key, obj } => {
                     let kv = self.regs[base + key as usize];
                     let ov = self.regs[base + obj as usize];
-                    let key_s = self.format_value(kv);
-                    let atom = self.realm.atoms.intern(&key_s);
-                    let has = if let Some(o) = ov.as_object() {
-                        if let ObjectKind::Proxy { target, handler } = o.kind {
-                            let has_atom = self.realm.atoms.intern("has");
-                            if let Some(h_obj) = handler.as_object()
-                                && let Some(trap) = self.realm.get_prop_on(h_obj, has_atom)
-                                && !trap.is_nullish()
-                            {
-                                let ks = JsString::from_str_alloc(&mut self.heap, &key_s).as_value();
-                                try_op!(self.call_value(trap, handler, &[target, ks])).to_boolean()
-                            } else if let Some(t_obj) = target.as_object() {
-                                self.realm.get_prop_on(t_obj, atom).is_some()
-                            } else {
-                                false
-                            }
-                        } else {
-                            self.realm.get_prop_on(o, atom).is_some()
-                        }
-                    } else {
-                        false
+                    let Some(o) = ov.as_object() else {
+                        try_op!(Err(self.make_type_error("Cannot use 'in' operator to search for property in non-object")));
+                        unreachable!();
                     };
+                    let has = try_op!(self.has_prop_val(o, kv));
                     self.regs[base + dst as usize] = Value::from_bool(has);
                     Ok(())
                 }
@@ -1571,9 +1671,10 @@ impl Vm {
                 }
                 Op::CheckTdz { reg } => {
                     if self.regs[base + reg as usize].is_tdz() {
-                        return Err(self.make_reference_error("Cannot access variable before initialization"));
+                        Err(self.make_reference_error("Cannot access variable before initialization"))
+                    } else {
+                        Ok(())
                     }
-                    Ok(())
                 }
                 Op::ArrPush { arr, val } => {
                     let av = self.regs[base + arr as usize];
@@ -1598,6 +1699,25 @@ impl Vm {
                             ),
                         );
                         self.regs[base + dst as usize] = fn_obj.as_value();
+                        Ok(())
+                    }
+                }
+                Op::LoadNewTarget { dst } => {
+                    let nt = if self.frames[frame_idx].is_ctor {
+                        self.frames[frame_idx]
+                            .ctor_obj
+                            .map(|o| o.as_value())
+                            .unwrap_or(Value::UNDEFINED)
+                    } else {
+                        Value::UNDEFINED
+                    };
+                    self.regs[base + dst as usize] = nt;
+                    Ok(())
+                }
+                Op::RequireObj { src } => {
+                    if self.regs[base + src as usize].is_nullish() {
+                        Err(self.make_type_error("Cannot destructure 'undefined' or 'null'."))
+                    } else {
                         Ok(())
                     }
                 }
@@ -1797,6 +1917,17 @@ impl Vm {
                 .get_prop_on(self.realm.boolean_proto, name)
                 .unwrap_or(Value::UNDEFINED));
         }
+        if recv.is_symbol() {
+            if let Some(&(getter, _)) = self.realm.symbol_proto.accessors.get(&name)
+                && !getter.is_undefined()
+            {
+                return self.call_value(getter, recv, &[]);
+            }
+            return Ok(self
+                .realm
+                .get_prop_on(self.realm.symbol_proto, name)
+                .unwrap_or(Value::UNDEFINED));
+        }
         if recv.as_bigint().is_some() {
             return Ok(self
                 .realm
@@ -1816,10 +1947,10 @@ impl Vm {
             let len = self.realm.buffers.get(bid as usize).map_or(0, Vec::len);
             return Ok(Value::from_i32(len as i32));
         }
-        if let ObjectKind::TypedArray { byte_offset, len, .. } = obj.kind {
+        if let ObjectKind::TypedArray { byte_offset, len, kind, .. } = obj.kind {
             match self.realm.atoms.get(name) {
                 "length" => return Ok(Value::from_i32(len as i32)),
-                "byteLength" => return Ok(Value::from_i32(len as i32)),
+                "byteLength" => return Ok(Value::from_i32((len * kind.elem_size()) as i32)),
                 "byteOffset" => return Ok(Value::from_i32(byte_offset as i32)),
                 _ => {}
             }
@@ -1869,6 +2000,9 @@ impl Vm {
             }
         }
         if let ObjectKind::Proxy { target, handler } = obj.kind {
+            if handler.is_null() {
+                return Err(self.make_type_error("Cannot perform 'get' on a proxy that has been revoked"));
+            }
             let get_atom = self.realm.atoms.intern("get");
             if let Some(h_obj) = handler.as_object()
                 && let Some(trap) = self.realm.get_prop_on(h_obj, get_atom)
@@ -1876,7 +2010,9 @@ impl Vm {
             {
                 let key_s = self.realm.atoms.get(name).to_string();
                 let key_v = JsString::from_str_alloc(&mut self.heap, &key_s).as_value();
-                return self.call_value(trap, handler, &[target, key_v, recv]);
+                let res = self.call_value(trap, handler, &[target, key_v, recv])?;
+                self.check_proxy_get_invariant(target, name, res)?;
+                return Ok(res);
             }
             return self.get_prop_with_ic(target, name, code, ic);
         }
@@ -1933,19 +2069,21 @@ impl Vm {
         }
         match obj.kind {
             ObjectKind::Function(cl) => match self.realm.atoms.get(name) {
-                "length" => return Ok(Value::from_i32(cl.code.arity as i32)),
-                "name" => {
+                "length" if (obj.deleted_virtual & 1) == 0 => {
+                    return Ok(Value::from_i32(cl.code.arity as i32));
+                }
+                "name" if (obj.deleted_virtual & 2) == 0 => {
                     let n = if cl.code.name == "<anon>" { "" } else { cl.code.name.as_str() };
                     return Ok(JsString::from_str_alloc(&mut self.heap, n).as_value());
                 }
                 _ => {}
             },
             ObjectKind::Native(id) => match self.realm.atoms.get(name) {
-                "length" => {
+                "length" if (obj.deleted_virtual & 1) == 0 => {
                     let arity = self.realm.native_meta.get(id as usize).map_or(0, |m| m.0);
                     return Ok(Value::from_i32(arity as i32));
                 }
-                "name" => {
+                "name" if (obj.deleted_virtual & 2) == 0 => {
                     let n = self.realm.native_meta.get(id as usize).map_or("", |m| m.1);
                     return Ok(JsString::from_str_alloc(&mut self.heap, n).as_value());
                 }
@@ -1959,6 +2097,49 @@ impl Vm {
             .unwrap_or(Value::UNDEFINED))
     }
 
+    fn check_proxy_set_invariant(
+        &mut self,
+        target: Value,
+        atom: crate::string::AtomId,
+        val: Value,
+    ) -> Result<(), Value> {
+        let Some(t_obj) = target.as_object() else {
+            return Ok(());
+        };
+        if let Some(&(_, setter)) = t_obj.accessors.get(&atom) {
+            let configurable = self
+                .realm
+                .shapes
+                .lookup(t_obj.shape, atom)
+                .is_none_or(|(_, a)| a.contains(PropAttrs::CONFIGURABLE));
+            if !configurable && setter.is_undefined() {
+                return Err(self.make_type_error(
+                    "'set' on proxy: trap returned truish for setting a non-configurable accessor property without a setter",
+                ));
+            }
+        } else if let Some((slot, attrs)) = self.realm.shapes.lookup(t_obj.shape, atom)
+            && !attrs.contains(PropAttrs::CONFIGURABLE)
+            && !attrs.contains(PropAttrs::WRITABLE)
+        {
+            let target_val = t_obj.slots.get(slot as usize).copied().unwrap_or(Value::UNDEFINED);
+            let same = if target_val.raw_bits() == val.raw_bits() {
+                true
+            } else if target_val.as_f64().is_some_and(f64::is_nan) && val.as_f64().is_some_and(f64::is_nan) {
+                true
+            } else if target_val.is_string() && val.is_string() {
+                self.format_value(target_val) == self.format_value(val)
+            } else {
+                false
+            };
+            if !same {
+                return Err(self.make_type_error(
+                    "'set' on proxy: trap returned truish for property which exists in the proxy target as a non-configurable and non-writable data property with a different value",
+                ));
+            }
+        }
+        Ok(())
+    }
+
     fn set_prop_by_atom(
         &mut self,
         mut obj: GcPtr<JsObject>,
@@ -1966,8 +2147,11 @@ impl Vm {
         val: Value,
         code: Option<GcPtr<CodeBlock>>,
         ic: Option<u16>,
-    ) {
+    ) -> Result<(), Value> {
         if let ObjectKind::Proxy { target, handler } = obj.kind {
+            if handler.is_null() {
+                return Err(self.make_type_error("Cannot perform 'set' on a proxy that has been revoked"));
+            }
             let set_atom = self.realm.atoms.intern("set");
             if let Some(h_obj) = handler.as_object()
                 && let Some(trap) = self.realm.get_prop_on(h_obj, set_atom)
@@ -1975,13 +2159,18 @@ impl Vm {
             {
                 let key_s = self.realm.atoms.get(name).to_string();
                 let key_v = JsString::from_str_alloc(&mut self.heap, &key_s).as_value();
-                let _ = self.call_value(trap, handler, &[target, key_v, val, obj.as_value()]);
-                return;
+                let ok = self.call_value(trap, handler, &[target, key_v, val, obj.as_value()])?.to_boolean();
+                if ok {
+                    self.check_proxy_set_invariant(target, name, val)?;
+                } else if self.frames.last().is_some_and(|f| f.closure.code.is_strict) {
+                    return Err(self.make_type_error("'set' on proxy: trap returned falsish"));
+                }
+                return Ok(());
             }
             if let Some(t_obj) = target.as_object() {
-                self.set_prop_by_atom(t_obj, name, val, None, None);
+                return self.set_prop_by_atom(t_obj, name, val, None, None);
             }
-            return;
+            return Ok(());
         }
         if let (Some(mut cb), Some(ic_id)) = (code, ic) {
             let ic_idx = ic_id as usize;
@@ -1989,7 +2178,7 @@ impl Vm {
                 && let FeedbackSlot::Monomorphic { shape, slot } = cb.feedback[ic_idx]
                     && obj.shape == shape && (slot as usize) < obj.slots.len() {
                         obj.slots[slot as usize] = val;
-                        return;
+                        return Ok(());
                     }
             let _ = &mut cb;
         }
@@ -1999,9 +2188,11 @@ impl Vm {
             while let Some(o) = cur {
                 if let Some(&(_, setter)) = o.accessors.get(&name) {
                     if !setter.is_undefined() {
-                        let _ = self.call_value(setter, obj.as_value(), &[val]);
+                        self.call_value(setter, obj.as_value(), &[val])?;
+                    } else if self.frames.last().is_some_and(|f| f.closure.code.is_strict) {
+                        return Err(self.make_type_error("Cannot set property which has only a getter"));
                     }
-                    return;
+                    return Ok(());
                 }
                 cur = o.prototype;
             }
@@ -2013,8 +2204,40 @@ impl Vm {
                     obj.slots.resize(idx + 1, Value::UNDEFINED);
                 }
                 obj.slots[idx] = val;
+            } else if self.frames.last().is_some_and(|f| f.closure.code.is_strict) {
+                return Err(self.make_type_error("Cannot assign to read only property"));
             }
-            return;
+            return Ok(());
+        }
+        if matches!(
+            obj.kind,
+            ObjectKind::Function(_) | ObjectKind::Native(_) | ObjectKind::BoundFunction { .. }
+        ) {
+            let ns = self.realm.atoms.get(name);
+            if ns == "name" || ns == "length" {
+                return Ok(());
+            }
+        }
+        {
+            let mut cur = obj.prototype;
+            while let Some(o) = cur {
+                if let Some((_, attrs)) = self.realm.shapes.lookup(o.shape, name) {
+                    if !attrs.contains(PropAttrs::WRITABLE) {
+                        if self.frames.last().is_some_and(|f| f.closure.code.is_strict) {
+                            return Err(self.make_type_error("Cannot assign to read only property"));
+                        }
+                        return Ok(());
+                    }
+                    break;
+                }
+                cur = o.prototype;
+            }
+        }
+        if !obj.extensible {
+            if self.frames.last().is_some_and(|f| f.closure.code.is_strict) {
+                return Err(self.make_type_error("Cannot add property, object is not extensible"));
+            }
+            return Ok(());
         }
 
         let (new_shape, slot) = self
@@ -2038,6 +2261,45 @@ impl Vm {
                     };
                 }
         }
+        Ok(())
+    }
+
+    fn check_proxy_get_invariant(&mut self, target: Value, atom: crate::string::AtomId, res: Value) -> Result<(), Value> {
+        let Some(t_obj) = target.as_object() else {
+            return Ok(());
+        };
+        if let Some(&(getter, _)) = t_obj.accessors.get(&atom) {
+            let configurable = self
+                .realm
+                .shapes
+                .lookup(t_obj.shape, atom)
+                .is_none_or(|(_, a)| a.contains(PropAttrs::CONFIGURABLE));
+            if !configurable && getter.is_undefined() && !res.is_undefined() {
+                return Err(self.make_type_error(
+                    "'get' on proxy: property is a read-only and non-configurable accessor without a getter",
+                ));
+            }
+        } else if let Some((slot, attrs)) = self.realm.shapes.lookup(t_obj.shape, atom)
+            && !attrs.contains(PropAttrs::CONFIGURABLE)
+            && !attrs.contains(PropAttrs::WRITABLE)
+        {
+            let target_val = t_obj.slots.get(slot as usize).copied().unwrap_or(Value::UNDEFINED);
+            let same = if target_val.raw_bits() == res.raw_bits() {
+                true
+            } else if target_val.as_f64().is_some_and(f64::is_nan) && res.as_f64().is_some_and(f64::is_nan) {
+                true
+            } else if target_val.is_string() && res.is_string() {
+                self.format_value(target_val) == self.format_value(res)
+            } else {
+                false
+            };
+            if !same {
+                return Err(self.make_type_error(
+                    "'get' on proxy: property is a read-only and non-configurable data property on the proxy target but the proxy did not return its actual value",
+                ));
+            }
+        }
+        Ok(())
     }
 
     fn get_by_val(&mut self, recv: Value, key: Value) -> Result<Value, Value> {
@@ -2066,13 +2328,15 @@ impl Vm {
                             .copied()
                             .unwrap_or(Value::UNDEFINED));
                     }
-                    if let ObjectKind::TypedArray { buf_id, byte_offset, len, .. } = obj.kind {
+                    if let ObjectKind::TypedArray { buf_id, byte_offset, len, kind } = obj.kind {
                         let u = idx as usize;
+                        let es = kind.elem_size();
+                        let off = byte_offset + u * es;
                         if u < len
                             && let Some(buf) = self.realm.buffers.get(buf_id as usize)
-                            && let Some(&b) = buf.get(byte_offset + u)
+                            && off + es <= buf.len()
                         {
-                            return Ok(Value::from_i32(i32::from(b)));
+                            return Ok(crate::builtins::read_typed_array_elem(kind, &buf[off..off + es], &mut self.heap));
                         }
                         return Ok(Value::UNDEFINED);
                     }
@@ -2088,22 +2352,117 @@ impl Vm {
         let name_str = self.format_value(key);
         let atom = self.realm.atoms.intern(&name_str);
         if let Some(obj) = recv.as_object() {
+            if let ObjectKind::Proxy { target, handler } = obj.kind {
+                if handler.is_null() {
+                    return Err(self.make_type_error("Cannot perform 'get' on a proxy that has been revoked"));
+                }
+                let get_atom = self.realm.atoms.intern("get");
+                if let Some(h_obj) = handler.as_object()
+                    && let Some(trap) = self.realm.get_prop_on(h_obj, get_atom)
+                    && !trap.is_nullish()
+                {
+                    let key_v = JsString::from_str_alloc(&mut self.heap, &name_str).as_value();
+                    let res = self.call_value(trap, handler, &[target, key_v, recv])?;
+                    self.check_proxy_get_invariant(target, atom, res)?;
+                    return Ok(res);
+                }
+                return self.get_by_val(target, key);
+            }
+            let mut cur = Some(obj);
+            while let Some(o) = cur {
+                if let Some(&(getter, _)) = o.accessors.get(&atom) {
+                    if getter.is_undefined() {
+                        return Ok(Value::UNDEFINED);
+                    }
+                    return self.call_value(getter, recv, &[]);
+                }
+                cur = o.prototype;
+            }
+            if let Some((slot, _)) = self.realm.shapes.lookup(obj.shape, atom) {
+                return Ok(obj.slots.get(slot as usize).copied().unwrap_or(Value::UNDEFINED));
+            }
+            match obj.kind {
+                ObjectKind::Function(cl) => match name_str.as_str() {
+                    "length" if (obj.deleted_virtual & 1) == 0 => {
+                        return Ok(Value::from_i32(cl.code.arity as i32));
+                    }
+                    "name" if (obj.deleted_virtual & 2) == 0 => {
+                        let n = if cl.code.name == "<anon>" { "" } else { cl.code.name.as_str() };
+                        return Ok(JsString::from_str_alloc(&mut self.heap, n).as_value());
+                    }
+                    _ => {}
+                },
+                ObjectKind::Native(id) => match name_str.as_str() {
+                    "length" if (obj.deleted_virtual & 1) == 0 => {
+                        let arity = self.realm.native_meta.get(id as usize).map_or(0, |m| m.0);
+                        return Ok(Value::from_i32(arity as i32));
+                    }
+                    "name" if (obj.deleted_virtual & 2) == 0 => {
+                        let n = self.realm.native_meta.get(id as usize).map_or("", |m| m.1);
+                        return Ok(JsString::from_str_alloc(&mut self.heap, n).as_value());
+                    }
+                    _ => {}
+                },
+                _ => {}
+            }
             Ok(self
                 .realm
                 .get_prop_on(obj, atom)
                 .unwrap_or(Value::UNDEFINED))
+        } else if recv.is_symbol() {
+            if let Some(sid) = key.as_symbol()
+                && let Some(&v) = self.realm.symbol_proto.symbol_props.get(&sid)
+            {
+                return Ok(v);
+            }
+            if let Some(&(getter, _)) = self.realm.symbol_proto.accessors.get(&atom)
+                && !getter.is_undefined()
+            {
+                return self.call_value(getter, recv, &[]);
+            }
+            return Ok(self
+                .realm
+                .get_prop_on(self.realm.symbol_proto, atom)
+                .unwrap_or(Value::UNDEFINED));
         } else {
             Ok(Value::UNDEFINED)
         }
     }
 
-    fn set_by_val(&mut self, recv: Value, key: Value, val: Value) {
+    fn set_by_val(&mut self, recv: Value, key: Value, val: Value) -> Result<(), Value> {
         let Some(mut obj) = recv.as_object() else {
-            return;
+            return Ok(());
         };
+        if let ObjectKind::Proxy { target, handler } = obj.kind {
+            if handler.is_null() {
+                return Err(self.make_type_error("Cannot perform 'set' on a proxy that has been revoked"));
+            }
+            let set_atom = self.realm.atoms.intern("set");
+            if let Some(h_obj) = handler.as_object()
+                && let Some(trap) = self.realm.get_prop_on(h_obj, set_atom)
+                && !trap.is_nullish()
+            {
+                let key_v = if key.is_symbol() {
+                    key
+                } else {
+                    let ks = self.format_value(key);
+                    JsString::from_str_alloc(&mut self.heap, &ks).as_value()
+                };
+                let ok = self.call_value(trap, handler, &[target, key_v, val, recv])?.to_boolean();
+                if ok && !key.is_symbol() {
+                    let ks = self.format_value(key_v);
+                    let atom = self.realm.atoms.intern(&ks);
+                    self.check_proxy_set_invariant(target, atom, val)?;
+                } else if !ok && self.frames.last().is_some_and(|f| f.closure.code.is_strict) {
+                    return Err(self.make_type_error("'set' on proxy: trap returned falsish"));
+                }
+                return Ok(());
+            }
+            return self.set_by_val(target, key, val);
+        }
         if let Some(sid) = key.as_symbol() {
             obj.symbol_props.insert(sid, val);
-            return;
+            return Ok(());
         }
         if let Some(idx) = key.as_i32()
             && idx >= 0
@@ -2114,23 +2473,23 @@ impl Vm {
                     obj.elements.resize(u + 1, Value::UNDEFINED);
                 }
                 obj.elements[u] = val;
-                return;
+                return Ok(());
             }
-            if let ObjectKind::TypedArray { buf_id, byte_offset, len, .. } = obj.kind {
+            if let ObjectKind::TypedArray { buf_id, byte_offset, len, kind } = obj.kind {
                 let u = idx as usize;
-                let byte = (self.to_i32(val) & 0xFF) as u8;
+                let es = kind.elem_size();
+                let off = byte_offset + u * es;
                 if u < len
-                    && let Some(buf) = self.realm.buffers.get_mut(buf_id as usize)
-                    && byte_offset + u < buf.len()
+                    && off + es <= self.realm.buffers.get(buf_id as usize).map_or(0, Vec::len)
                 {
-                    buf[byte_offset + u] = byte;
+                    crate::builtins::write_typed_array_elem(self, buf_id, off, kind, val);
                 }
-                return;
+                return Ok(());
             }
         }
         let name_str = self.format_value(key);
         let atom = self.realm.atoms.intern(&name_str);
-        self.set_prop_by_atom(obj, atom, val, None, None);
+        self.set_prop_by_atom(obj, atom, val, None, None)
     }
 
     pub fn create_promise(&mut self) -> (u32, Value) {
@@ -2209,7 +2568,83 @@ impl Vm {
         }
     }
 
-    fn make_iterator(&mut self, src: Value) -> Result<Value, Value> {
+    pub fn has_prop_val(&mut self, obj: GcPtr<JsObject>, key: Value) -> Result<bool, Value> {
+        if let ObjectKind::Proxy { target, handler } = obj.kind {
+            if handler.is_null() {
+                return Err(self.make_type_error("Cannot perform 'has' on a proxy that has been revoked"));
+            }
+            let has_atom = self.realm.atoms.intern("has");
+            if let Some(h_obj) = handler.as_object()
+                && let Some(trap) = self.realm.get_prop_on(h_obj, has_atom)
+                && !trap.is_nullish()
+            {
+                let kv = if key.is_symbol() {
+                    key
+                } else {
+                    let ks = self.format_value(key);
+                    JsString::from_str_alloc(&mut self.heap, &ks).as_value()
+                };
+                let res = self.call_value(trap, handler, &[target, kv])?.to_boolean();
+                if !res
+                    && let Some(t_obj) = target.as_object()
+                {
+                    let key_s = self.format_value(kv);
+                    let atom = self.realm.atoms.intern(&key_s);
+                    let is_own_non_conf = self
+                        .realm
+                        .shapes
+                        .lookup(t_obj.shape, atom)
+                        .is_some_and(|(_, attrs)| !attrs.contains(PropAttrs::CONFIGURABLE));
+                    if is_own_non_conf || (!t_obj.extensible && self.has_prop_val(t_obj, kv)?) {
+                        return Err(self.make_type_error("'has' on proxy: trap returned falsish for non-configurable or non-extensible property"));
+                    }
+                }
+                return Ok(res);
+            }
+            if let Some(t_obj) = target.as_object() {
+                return self.has_prop_val(t_obj, key);
+            }
+            return Ok(false);
+        }
+        if let Some(sid) = key.as_symbol() {
+            let mut cur = Some(obj);
+            while let Some(o) = cur {
+                if o.symbol_props.contains_key(&sid) {
+                    return Ok(true);
+                }
+                cur = o.prototype;
+            }
+            return Ok(false);
+        }
+        let key_s = self.format_value(key);
+        let atom = self.realm.atoms.intern(&key_s);
+        let mut cur = Some(obj);
+        while let Some(o) = cur {
+            if matches!(o.kind, ObjectKind::Array)
+                && (key_s == "length" || key_s.parse::<usize>().is_ok_and(|i| i < o.elements.len()))
+            {
+                return Ok(true);
+            }
+            if let ObjectKind::TypedArray { len, .. } = o.kind
+                && key_s.parse::<usize>().is_ok_and(|i| i < len)
+            {
+                return Ok(true);
+            }
+            if matches!(o.kind, ObjectKind::Function(_) | ObjectKind::Native(_) | ObjectKind::BoundFunction { .. })
+                && ((key_s == "length" && (o.deleted_virtual & 1) == 0)
+                    || (key_s == "name" && (o.deleted_virtual & 2) == 0))
+            {
+                return Ok(true);
+            }
+            if self.realm.shapes.lookup(o.shape, atom).is_some() || o.accessors.contains_key(&atom) {
+                return Ok(true);
+            }
+            cur = o.prototype;
+        }
+        Ok(false)
+    }
+
+    pub fn make_iterator(&mut self, src: Value) -> Result<Value, Value> {
         // 1. Check [Symbol.iterator]() on object/prototype chain
         if let Some(obj) = src.as_object() {
             let sym_atom = self.realm.atoms.intern("Symbol");
@@ -2287,16 +2722,22 @@ impl Vm {
                 }
                 ObjectKind::TypedArray {
                     buf_id,
+                    kind,
                     byte_offset,
                     len,
-                    ..
                 } => {
                     let mut out = Vec::with_capacity(len);
-                    if let Some(buf) = self.realm.buffers.get(buf_id as usize) {
-                        let end = (byte_offset + len).min(buf.len());
-                        for &b in &buf[byte_offset..end] {
-                            out.push(Value::from_i32(i32::from(b)));
-                        }
+                    let es = kind.elem_size();
+                    for i in 0..len {
+                        let off = byte_offset + i * es;
+                        let v = if let Some(buf) = self.realm.buffers.get(buf_id as usize)
+                            && off + es <= buf.len()
+                        {
+                            crate::builtins::read_typed_array_elem(kind, &buf[off..off + es], &mut self.heap)
+                        } else {
+                            Value::UNDEFINED
+                        };
+                        out.push(v);
                     }
                     out
                 }
@@ -2564,21 +3005,47 @@ impl Vm {
         self.make_named_error("SyntaxError", msg, proto)
     }
 
+    fn rel_cmp(&mut self, va: Value, vb: Value) -> Result<Option<core::cmp::Ordering>, Value> {
+        let pa = if va.is_object() { self.to_primitive(va, false)? } else { va };
+        let pb = if vb.is_object() { self.to_primitive(vb, false)? } else { vb };
+        if let (Some(sa), Some(sb)) = (pa.as_string(), pb.as_string()) {
+            return Ok(Some(sa.to_rust_string().encode_utf16().cmp(sb.to_rust_string().encode_utf16())));
+        }
+        if let (Some(ba), Some(bb)) = (pa.as_bigint(), pb.as_bigint()) {
+            return Ok(Some(ba.0.cmp(&bb.0)));
+        }
+        if pa.is_symbol() || pb.is_symbol() {
+            return Err(self.make_type_error("Cannot convert a Symbol value to a number"));
+        }
+        let na = self.to_number(pa);
+        let nb = self.to_number(pb);
+        if na.is_nan() || nb.is_nan() {
+            return Ok(None);
+        }
+        Ok(na.partial_cmp(&nb))
+    }
+
     pub fn to_primitive(&mut self, v: Value, prefer_string: bool) -> Result<Value, Value> {
         let Some(obj) = v.as_object() else {
             return Ok(v);
         };
-        if let Some(sid) = self.realm.sym_to_primitive.as_symbol()
-            && let Some(&exotic) = obj.symbol_props.get(&sid)
-            && !exotic.is_nullish()
-        {
-            let hint_s = if prefer_string { "string" } else { "default" };
-            let hint_v = JsString::from_str_alloc(&mut self.heap, hint_s).as_value();
-            let res = self.call_value(exotic, v, &[hint_v])?;
-            if res.is_object() {
-                return Err(self.make_type_error("Cannot convert object to primitive value"));
+        if let Some(sid) = self.realm.sym_to_primitive.as_symbol() {
+            let mut cur = Some(obj);
+            while let Some(o) = cur {
+                if let Some(&exotic) = o.symbol_props.get(&sid) {
+                    if !exotic.is_nullish() {
+                        let hint_s = if prefer_string { "string" } else { "number" };
+                        let hint_v = JsString::from_str_alloc(&mut self.heap, hint_s).as_value();
+                        let res = self.call_value(exotic, v, &[hint_v])?;
+                        if res.is_object() {
+                            return Err(self.make_type_error("Cannot convert object to primitive value"));
+                        }
+                        return Ok(res);
+                    }
+                    break;
+                }
+                cur = o.prototype;
             }
-            return Ok(res);
         }
         let order = if prefer_string {
             ["toString", "valueOf"]
@@ -2587,7 +3054,22 @@ impl Vm {
         };
         for m in order {
             let atom = self.realm.atoms.intern(m);
-            if let Some(f) = self.realm.get_prop_on(obj, atom)
+            let mut f_opt = None;
+            let mut cur = Some(obj);
+            while let Some(o) = cur {
+                if let Some(&(getter, _)) = o.accessors.get(&atom) {
+                    if !getter.is_undefined() {
+                        f_opt = Some(self.call_value(getter, v, &[])?);
+                    }
+                    break;
+                }
+                if let Some((slot, _)) = self.realm.shapes.lookup(o.shape, atom) {
+                    f_opt = Some(o.slots.get(slot as usize).copied().unwrap_or(Value::UNDEFINED));
+                    break;
+                }
+                cur = o.prototype;
+            }
+            if let Some(f) = f_opt
                 && f.as_object().is_some()
             {
                 let res = self.call_value(f, v, &[])?;
@@ -2614,6 +3096,27 @@ impl Vm {
             let trimmed = rust.trim();
             if trimmed.is_empty() {
                 return 0.0;
+            }
+            if trimmed == "Infinity" || trimmed == "+Infinity" {
+                return f64::INFINITY;
+            }
+            if trimmed == "-Infinity" {
+                return f64::NEG_INFINITY;
+            }
+            if trimmed.eq_ignore_ascii_case("inf") || trimmed.eq_ignore_ascii_case("infinity") || trimmed.eq_ignore_ascii_case("+inf") || trimmed.eq_ignore_ascii_case("-inf") {
+                return f64::NAN;
+            }
+            if let Some(hex) = trimmed.strip_prefix("0x").or_else(|| trimmed.strip_prefix("0X")) {
+                if hex.is_empty() { return f64::NAN; }
+                return u128::from_str_radix(hex, 16).map_or(f64::NAN, |n| n as f64);
+            }
+            if let Some(bin) = trimmed.strip_prefix("0b").or_else(|| trimmed.strip_prefix("0B")) {
+                if bin.is_empty() { return f64::NAN; }
+                return u128::from_str_radix(bin, 2).map_or(f64::NAN, |n| n as f64);
+            }
+            if let Some(oct) = trimmed.strip_prefix("0o").or_else(|| trimmed.strip_prefix("0O")) {
+                if oct.is_empty() { return f64::NAN; }
+                return u128::from_str_radix(oct, 8).map_or(f64::NAN, |n| n as f64);
             }
             return trimmed.parse::<f64>().unwrap_or(f64::NAN);
         }
@@ -2748,7 +3251,7 @@ impl Vm {
                 ObjectKind::Date(ms) => return format!("Date({ms})"),
                 ObjectKind::Proxy { target, .. } => return self.format_value(target),
                 ObjectKind::ArrayBuffer(_) => return "[object ArrayBuffer]".to_string(),
-                ObjectKind::TypedArray { .. } => return "[object Uint8Array]".to_string(),
+                ObjectKind::TypedArray { kind, .. } => return format!("[object {}]", kind.name()),
                 ObjectKind::HostData(_) => return "[object HostData]".to_string(),
                 ObjectKind::WeakRef(_) => return "[object WeakRef]".to_string(),
                 ObjectKind::Generator(_) => return "[object Generator]".to_string(),
@@ -2785,7 +3288,7 @@ impl Vm {
         }
     }
 
-    fn strict_eq(&self, a: Value, b: Value) -> bool {
+    pub fn strict_eq(&self, a: Value, b: Value) -> bool {
         if a.raw_bits() == b.raw_bits() {
             if let Some(f) = a.as_f64() {
                 return !f.is_nan();

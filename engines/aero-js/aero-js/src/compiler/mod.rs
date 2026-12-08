@@ -116,6 +116,34 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         }
     }
 
+    fn predeclare_block_tdz(&mut self, stmts: &[Stmt], is_fn: bool) {
+        for s in stmts {
+            match s {
+                Stmt::VarDecl(kind @ (VarKind::Let | VarKind::Const), name, _, _) => {
+                    let bk = match kind {
+                        VarKind::Let => BindingKind::Let,
+                        VarKind::Const => BindingKind::Const,
+                        VarKind::Var => BindingKind::Var,
+                    };
+                    if is_fn || self.scope_idx > 0 {
+                        let r = self.declare_local(name, bk);
+                        self.ops.push(Op::LoadTdz { dst: r });
+                        if !self.tdz_locals.contains(&r) {
+                            self.tdz_locals.push(r);
+                        }
+                    } else {
+                        let r = self.alloc_temp();
+                        self.ops.push(Op::LoadTdz { dst: r });
+                        let atom = self.ctx.atoms.intern(name);
+                        let ic = self.alloc_ic();
+                        self.ops.push(Op::SetGlobal { src: r, name: atom, ic });
+                    }
+                }
+                _ => {}
+            }
+        }
+    }
+
     fn predeclare_tdz(&mut self, stmts: &[Stmt], is_fn: bool) {
         for s in stmts {
             match s {
@@ -182,7 +210,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
     }
 
     fn declare_local(&mut self, name: &str, kind: BindingKind) -> Reg {
-        let r = self.scopes[self.scope_idx].declare(name, kind);
+        let r = self.scopes[self.scope_idx].declare_min_reg(name, kind, self.temp_top);
         let new_len = self.scopes[self.scope_idx].locals.len() as u16;
         if self.temp_top < new_len {
             self.temp_top = new_len;
@@ -226,6 +254,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                 max_regs: self.max_regs,
                 is_async: self.is_async,
                 is_generator: self.is_generator,
+                is_strict: self.in_strict,
                 ops: self.ops,
                 consts: self.consts,
                 upvalues,
@@ -248,6 +277,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             max_regs: self.max_regs,
             is_async: self.is_async,
             is_generator: self.is_generator,
+            is_strict: self.in_strict,
             ops: self.ops,
             consts: self.consts,
             upvalues,
@@ -340,6 +370,11 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         for s in &prelude {
             sub.compile_stmt(s, true)?;
         }
+        if sig.is_generator {
+            let yr = sub.alloc_temp();
+            sub.ops.push(Op::LoadUndef { dst: yr });
+            sub.ops.push(Op::Yield { dst: yr, src: yr });
+        }
         for s in body {
             sub.compile_stmt(s, true)?;
         }
@@ -355,7 +390,28 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         let saved_temp = self.temp_top;
         match stmt {
             Stmt::VarDecl(kind, name, init, _) => {
-                let r = self.compile_expr(init)?;
+                let r = match init {
+                    Expr::ClassExpr {
+                        name: None,
+                        super_class,
+                        ctor,
+                        methods,
+                    } => self.compile_class(
+                        Some(name.clone()),
+                        super_class.as_deref(),
+                        ctor.as_ref(),
+                        methods,
+                    )?,
+                    Expr::Func(None, sig, body) => {
+                        let tmpl = self.compile_fn_template(name.clone(), sig, body, true)?;
+                        let fn_idx = self.nested_fns.len() as u16;
+                        self.nested_fns.push(tmpl);
+                        let fd = self.alloc_temp();
+                        self.ops.push(Op::Closure { dst: fd, fn_idx });
+                        fd
+                    }
+                    _ => self.compile_expr(init)?,
+                };
                 if is_fn || self.scope_idx > 0 {
                     let bk = match kind {
                         VarKind::Let => BindingKind::Let,
@@ -380,10 +436,15 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                 let r = self.compile_expr(init)?;
                 self.compile_pat(*kind, pat, r, is_fn)?;
             }
+            Stmt::AssignPat(pat, init) => {
+                let r = self.compile_expr(init)?;
+                self.compile_assign_pat(pat, r)?;
+            }
             Stmt::Expr(e) => {
                 let _ = self.compile_expr(e)?;
             }
             Stmt::Block(ss) => {
+                self.predeclare_block_tdz(ss, is_fn);
                 for s in ss {
                     self.compile_stmt(s, is_fn)?;
                 }
@@ -741,6 +802,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                     catch_pc: 0,
                     err_reg,
                 });
+                self.predeclare_block_tdz(tb, is_fn);
                 for s in tb {
                     self.compile_stmt(s, is_fn)?;
                 }
@@ -762,6 +824,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                             ic,
                         });
                     }
+                    self.predeclare_block_tdz(catch_ss, is_fn);
                     for s in catch_ss {
                         self.compile_stmt(s, is_fn)?;
                     }
@@ -820,6 +883,84 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         Ok(())
     }
 
+    fn compile_assign_pat(&mut self, pat: &Pat, val_reg: Reg) -> Result<(), String> {
+        match pat {
+            Pat::Elision => {}
+            Pat::Ident(n) => {
+                if let Some(reg) = self.scopes[self.scope_idx].lookup_local(n) {
+                    if reg != val_reg {
+                        self.ops.push(Op::Move { dst: reg, src: val_reg });
+                    }
+                } else if let Some(uv) = resolve_upvalue(self.scopes, self.scope_idx, n) {
+                    self.ops.push(Op::SetUpval { uv, src: val_reg });
+                } else {
+                    let atom = self.ctx.atoms.intern(n);
+                    let ic = self.alloc_ic();
+                    self.ops.push(Op::SetGlobal { src: val_reg, name: atom, ic });
+                }
+            }
+            Pat::Default(inner, def) => {
+                let ur = self.alloc_temp();
+                self.ops.push(Op::LoadUndef { dst: ur });
+                let eq = self.alloc_temp();
+                self.ops.push(Op::StrictEq { dst: eq, a: val_reg, b: ur });
+                let jf = self.ops.len();
+                self.ops.push(Op::JumpIfFalse { cond: eq, target: 0 });
+                let dr = self.compile_expr(def)?;
+                self.ops.push(Op::Move { dst: val_reg, src: dr });
+                let end_pc = self.ops.len() as u32;
+                self.ops[jf] = Op::JumpIfFalse { cond: eq, target: end_pc };
+                self.compile_assign_pat(inner, val_reg)?;
+            }
+            Pat::Arr(items) => {
+                let iter_r = self.alloc_temp();
+                self.ops.push(Op::GetIter { dst: iter_r, src: val_reg });
+                let val_r = self.alloc_temp();
+                let done_r = self.alloc_temp();
+                for (sub, is_rest) in items {
+                    if *is_rest {
+                        let rest_arr = self.alloc_temp();
+                        self.ops.push(Op::NewArr { dst: rest_arr, start: 0, count: 0 });
+                        let loop_start = self.ops.len() as u32;
+                        self.ops.push(Op::IterNext { dst_val: val_r, dst_done: done_r, iter: iter_r });
+                        let j_done = self.ops.len();
+                        self.ops.push(Op::JumpIfTrue { cond: done_r, target: 0 });
+                        self.ops.push(Op::ArrPush { arr: rest_arr, val: val_r });
+                        self.ops.push(Op::Jump { target: loop_start });
+                        let after = self.ops.len() as u32;
+                        self.ops[j_done] = Op::JumpIfTrue { cond: done_r, target: after };
+                        self.compile_assign_pat(sub, rest_arr)?;
+                    } else {
+                        self.ops.push(Op::IterNext { dst_val: val_r, dst_done: done_r, iter: iter_r });
+                        let j_done = self.ops.len();
+                        self.ops.push(Op::JumpIfTrue { cond: done_r, target: 0 });
+                        let elem = self.alloc_temp();
+                        self.ops.push(Op::Move { dst: elem, src: val_r });
+                        let j_after = self.ops.len();
+                        self.ops.push(Op::Jump { target: 0 });
+                        let done_pc = self.ops.len() as u32;
+                        self.ops[j_done] = Op::JumpIfTrue { cond: done_r, target: done_pc };
+                        self.ops.push(Op::LoadUndef { dst: elem });
+                        let after_pc = self.ops.len() as u32;
+                        self.ops[j_after] = Op::Jump { target: after_pc };
+                        self.compile_assign_pat(sub, elem)?;
+                    }
+                }
+            }
+            Pat::Obj(fields) => {
+                self.ops.push(Op::RequireObj { src: val_reg });
+                for (key, sub, _) in fields {
+                    let atom = self.ctx.atoms.intern(key);
+                    let ic = self.alloc_ic();
+                    let prop = self.alloc_temp();
+                    self.ops.push(Op::GetById { dst: prop, obj: val_reg, name: atom, ic });
+                    self.compile_assign_pat(sub, prop)?;
+                }
+            }
+        }
+        Ok(())
+    }
+
     fn compile_pat(
         &mut self,
         kind: VarKind,
@@ -828,6 +969,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         is_fn: bool,
     ) -> Result<(), String> {
         match pat {
+            Pat::Elision => {}
             Pat::Ident(n) => {
                 if is_fn || self.scope_idx > 0 {
                     let bk = match kind {
@@ -876,22 +1018,75 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                 self.compile_pat(kind, inner, val_reg, is_fn)?;
             }
             Pat::Arr(items) => {
-                for (i, (sub, _)) in items.iter().enumerate() {
-                    let kr = self.alloc_temp();
-                    self.ops.push(Op::LoadI32 {
-                        dst: kr,
-                        val: i as i32,
-                    });
-                    let elem = self.alloc_temp();
-                    self.ops.push(Op::GetByVal {
-                        dst: elem,
-                        obj: val_reg,
-                        key: kr,
-                    });
-                    self.compile_pat(kind, sub, elem, is_fn)?;
+                let iter_r = self.alloc_temp();
+                self.ops.push(Op::GetIter {
+                    dst: iter_r,
+                    src: val_reg,
+                });
+                let val_r = self.alloc_temp();
+                let done_r = self.alloc_temp();
+                for (sub, is_rest) in items {
+                    if *is_rest {
+                        let rest_arr = self.alloc_temp();
+                        self.ops.push(Op::NewArr {
+                            dst: rest_arr,
+                            start: 0,
+                            count: 0,
+                        });
+                        let loop_pc = self.ops.len() as u32;
+                        self.ops.push(Op::IterNext {
+                            dst_val: val_r,
+                            dst_done: done_r,
+                            iter: iter_r,
+                        });
+                        let j_exit = self.ops.len();
+                        self.ops.push(Op::JumpIfTrue {
+                            cond: done_r,
+                            target: 0,
+                        });
+                        self.ops.push(Op::ArrPush {
+                            arr: rest_arr,
+                            val: val_r,
+                        });
+                        self.ops.push(Op::Jump { target: loop_pc });
+                        let exit_pc = self.ops.len() as u32;
+                        self.ops[j_exit] = Op::JumpIfTrue {
+                            cond: done_r,
+                            target: exit_pc,
+                        };
+                        self.compile_pat(kind, sub, rest_arr, is_fn)?;
+                    } else {
+                        self.ops.push(Op::IterNext {
+                            dst_val: val_r,
+                            dst_done: done_r,
+                            iter: iter_r,
+                        });
+                        let j_done = self.ops.len();
+                        self.ops.push(Op::JumpIfTrue {
+                            cond: done_r,
+                            target: 0,
+                        });
+                        let elem = self.alloc_temp();
+                        self.ops.push(Op::Move {
+                            dst: elem,
+                            src: val_r,
+                        });
+                        let j_after = self.ops.len();
+                        self.ops.push(Op::Jump { target: 0 });
+                        let done_pc = self.ops.len() as u32;
+                        self.ops[j_done] = Op::JumpIfTrue {
+                            cond: done_r,
+                            target: done_pc,
+                        };
+                        self.ops.push(Op::LoadUndef { dst: elem });
+                        let after_pc = self.ops.len() as u32;
+                        self.ops[j_after] = Op::Jump { target: after_pc };
+                        self.compile_pat(kind, sub, elem, is_fn)?;
+                    }
                 }
             }
             Pat::Obj(fields) => {
+                self.ops.push(Op::RequireObj { src: val_reg });
                 for (key, sub, _) in fields {
                     let atom = self.ctx.atoms.intern(key);
                     let ic = self.alloc_ic();
@@ -1039,6 +1234,9 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             Expr::Assign(name, rhs) => {
                 let r = self.compile_expr(rhs)?;
                 if let Some(local) = self.scopes[self.scope_idx].lookup_local(name) {
+                    if self.tdz_locals.contains(&local) {
+                        self.ops.push(Op::CheckTdz { reg: local });
+                    }
                     self.ops.push(Op::Move { dst: local, src: r });
                     self.ops.push(Op::Move { dst, src: local });
                 } else if let Some(uv) = resolve_upvalue(self.scopes, self.scope_idx, name) {
@@ -1195,7 +1393,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             }
             Expr::Binary(op, l, r) => {
                 if let Expr::Num(n) = r.as_ref()
-                    && n.fract() == 0.0
+                    && libm::trunc(*n) == *n
                     && *n >= i32::MIN as f64
                     && *n <= i32::MAX as f64
                 {
@@ -1255,40 +1453,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             }
             Expr::Array(items) => {
                 if items.iter().any(|(_, spread)| *spread) {
-                    self.ops.push(Op::NewArr {
-                        dst,
-                        start: 0,
-                        count: 0,
-                    });
-                    for (it, is_spread) in items {
-                        let ir = self.compile_expr(it)?;
-                        if *is_spread {
-                            let it_r = self.alloc_temp();
-                            self.ops.push(Op::GetIter { dst: it_r, src: ir });
-                            let val_r = self.alloc_temp();
-                            let done_r = self.alloc_temp();
-                            let loop_pc = self.ops.len() as u32;
-                            self.ops.push(Op::IterNext {
-                                dst_val: val_r,
-                                dst_done: done_r,
-                                iter: it_r,
-                            });
-                            let j_exit = self.ops.len();
-                            self.ops.push(Op::JumpIfTrue {
-                                cond: done_r,
-                                target: 0,
-                            });
-                            self.ops.push(Op::ArrPush { arr: dst, val: val_r });
-                            self.ops.push(Op::Jump { target: loop_pc });
-                            let exit_pc = self.ops.len() as u32;
-                            self.ops[j_exit] = Op::JumpIfTrue {
-                                cond: done_r,
-                                target: exit_pc,
-                            };
-                        } else {
-                            self.ops.push(Op::ArrPush { arr: dst, val: ir });
-                        }
-                    }
+                    self.compile_array_with_spread(dst, items)?;
                 } else {
                     let mut item_regs = Vec::with_capacity(items.len());
                     for (it, _) in items {
@@ -1442,22 +1607,33 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                 self.ops.push(Op::JumpIfNullish { cond: cr, target: 0 });
                 let this_r = self.alloc_temp();
                 self.ops.push(Op::LoadUndef { dst: this_r });
-                let mut arg_regs = Vec::with_capacity(args.len());
-                for (a, _spread) in args {
-                    arg_regs.push(self.compile_expr(a)?);
+                if args.iter().any(|(_, spread)| *spread) {
+                    let args_arr = self.alloc_temp();
+                    self.compile_array_with_spread(args_arr, args)?;
+                    self.ops.push(Op::CallSpread {
+                        dst,
+                        callee: cr,
+                        this_reg: this_r,
+                        args_arr,
+                    });
+                } else {
+                    let mut arg_regs = Vec::with_capacity(args.len());
+                    for (a, _) in args {
+                        arg_regs.push(self.compile_expr(a)?);
+                    }
+                    let arg_start = self.temp_top;
+                    for r in arg_regs {
+                        let slot = self.alloc_temp();
+                        self.ops.push(Op::Move { dst: slot, src: r });
+                    }
+                    self.ops.push(Op::Call {
+                        dst,
+                        callee: cr,
+                        this_reg: this_r,
+                        arg_start,
+                        argc: args.len() as u16,
+                    });
                 }
-                let arg_start = self.temp_top;
-                for r in arg_regs {
-                    let slot = self.alloc_temp();
-                    self.ops.push(Op::Move { dst: slot, src: r });
-                }
-                self.ops.push(Op::Call {
-                    dst,
-                    callee: cr,
-                    this_reg: this_r,
-                    arg_start,
-                    argc: args.len() as u16,
-                });
                 let j_end = self.ops.len();
                 self.ops.push(Op::Jump { target: 0 });
                 let null_pc = self.ops.len() as u32;
@@ -1511,31 +1687,58 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                 self.ops.push(Op::Move { dst, src: vr });
             }
             Expr::Call(callee, args) => {
-                let cr = self.compile_expr(callee)?;
-                let this_reg = self.alloc_temp();
-                if matches!(callee.as_ref(), Expr::SuperMember(_)) {
-                    self.ops.push(Op::Move { dst: this_reg, src: 0 });
-                } else {
-                    self.ops.push(Op::LoadUndef { dst: this_reg });
-                }
-                let mut arg_regs = Vec::with_capacity(args.len());
-                for (a, _) in args {
-                    arg_regs.push(self.compile_expr(a)?);
-                }
-                let arg_start = self.temp_top;
-                for ar in arg_regs {
-                    let slot = self.alloc_temp();
-                    if ar != slot {
-                        self.ops.push(Op::Move { dst: slot, src: ar });
+                let (cr, this_reg) = match callee.as_ref() {
+                    Expr::Index(obj, key) => {
+                        let or = self.compile_expr(obj)?;
+                        let kr = self.compile_expr(key)?;
+                        let c = self.alloc_temp();
+                        self.ops.push(Op::GetByVal {
+                            dst: c,
+                            obj: or,
+                            key: kr,
+                        });
+                        (c, or)
                     }
+                    _ => {
+                        let c = self.compile_expr(callee)?;
+                        let tr = self.alloc_temp();
+                        if matches!(callee.as_ref(), Expr::SuperMember(_) | Expr::SuperIndex(_)) {
+                            self.ops.push(Op::Move { dst: tr, src: 0 });
+                        } else {
+                            self.ops.push(Op::LoadUndef { dst: tr });
+                        }
+                        (c, tr)
+                    }
+                };
+                if args.iter().any(|(_, spread)| *spread) {
+                    let args_arr = self.alloc_temp();
+                    self.compile_array_with_spread(args_arr, args)?;
+                    self.ops.push(Op::CallSpread {
+                        dst,
+                        callee: cr,
+                        this_reg,
+                        args_arr,
+                    });
+                } else {
+                    let mut arg_regs = Vec::with_capacity(args.len());
+                    for (a, _) in args {
+                        arg_regs.push(self.compile_expr(a)?);
+                    }
+                    let arg_start = self.temp_top;
+                    for ar in arg_regs {
+                        let slot = self.alloc_temp();
+                        if ar != slot {
+                            self.ops.push(Op::Move { dst: slot, src: ar });
+                        }
+                    }
+                    self.ops.push(Op::Call {
+                        dst,
+                        callee: cr,
+                        this_reg,
+                        arg_start,
+                        argc: args.len() as u16,
+                    });
                 }
-                self.ops.push(Op::Call {
-                    dst,
-                    callee: cr,
-                    this_reg,
-                    arg_start,
-                    argc: args.len() as u16,
-                });
             }
             Expr::CallMethod(obj, method, args) => {
                 let or = self.compile_expr(obj)?;
@@ -1548,44 +1751,65 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                     name: atom,
                     ic,
                 });
-                let mut arg_regs = Vec::with_capacity(args.len());
-                for (a, _) in args {
-                    arg_regs.push(self.compile_expr(a)?);
-                }
-                let arg_start = self.temp_top;
-                for ar in arg_regs {
-                    let slot = self.alloc_temp();
-                    if ar != slot {
-                        self.ops.push(Op::Move { dst: slot, src: ar });
+                if args.iter().any(|(_, spread)| *spread) {
+                    let args_arr = self.alloc_temp();
+                    self.compile_array_with_spread(args_arr, args)?;
+                    self.ops.push(Op::CallSpread {
+                        dst,
+                        callee,
+                        this_reg: or,
+                        args_arr,
+                    });
+                } else {
+                    let mut arg_regs = Vec::with_capacity(args.len());
+                    for (a, _) in args {
+                        arg_regs.push(self.compile_expr(a)?);
                     }
+                    let arg_start = self.temp_top;
+                    for ar in arg_regs {
+                        let slot = self.alloc_temp();
+                        if ar != slot {
+                            self.ops.push(Op::Move { dst: slot, src: ar });
+                        }
+                    }
+                    self.ops.push(Op::Call {
+                        dst,
+                        callee,
+                        this_reg: or,
+                        arg_start,
+                        argc: args.len() as u16,
+                    });
                 }
-                self.ops.push(Op::Call {
-                    dst,
-                    callee,
-                    this_reg: or,
-                    arg_start,
-                    argc: args.len() as u16,
-                });
             }
             Expr::New(ctor, args) => {
                 let cr = self.compile_expr(ctor)?;
-                let mut arg_regs = Vec::with_capacity(args.len());
-                for (a, _) in args {
-                    arg_regs.push(self.compile_expr(a)?);
-                }
-                let arg_start = self.temp_top;
-                for ar in arg_regs {
-                    let slot = self.alloc_temp();
-                    if ar != slot {
-                        self.ops.push(Op::Move { dst: slot, src: ar });
+                if args.iter().any(|(_, spread)| *spread) {
+                    let args_arr = self.alloc_temp();
+                    self.compile_array_with_spread(args_arr, args)?;
+                    self.ops.push(Op::NewSpread {
+                        dst,
+                        ctor: cr,
+                        args_arr,
+                    });
+                } else {
+                    let mut arg_regs = Vec::with_capacity(args.len());
+                    for (a, _) in args {
+                        arg_regs.push(self.compile_expr(a)?);
                     }
+                    let arg_start = self.temp_top;
+                    for ar in arg_regs {
+                        let slot = self.alloc_temp();
+                        if ar != slot {
+                            self.ops.push(Op::Move { dst: slot, src: ar });
+                        }
+                    }
+                    self.ops.push(Op::New {
+                        dst,
+                        ctor: cr,
+                        arg_start,
+                        argc: args.len() as u16,
+                    });
                 }
-                self.ops.push(Op::New {
-                    dst,
-                    ctor: cr,
-                    arg_start,
-                    argc: args.len() as u16,
-                });
             }
             Expr::Func(name, sig, body) => {
                 let tmpl = self.compile_fn_template(
@@ -1635,6 +1859,43 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                     self.ops.push(Op::Move { dst, src: r });
                 } else {
                     self.ops.push(Op::LoadUndef { dst });
+                }
+            }
+            Expr::SuperIndex(key_expr) => {
+                if let Some(sup_name) = self.super_var.clone() {
+                    let idx_expr = Expr::Index(
+                        Box::new(Expr::Member(
+                            Box::new(Expr::Ident(sup_name, crate::lexer::Span { line: 1, col: 1 })),
+                            "prototype".to_string(),
+                        )),
+                        key_expr.clone(),
+                    );
+                    let r = self.compile_expr(&idx_expr)?;
+                    self.ops.push(Op::Move { dst, src: r });
+                } else {
+                    self.ops.push(Op::LoadUndef { dst });
+                }
+            }
+            Expr::NewTarget => {
+                self.ops.push(Op::LoadNewTarget { dst });
+            }
+            Expr::AssignPat(pat, rhs) => {
+                let r = self.compile_expr(rhs)?;
+                self.compile_assign_pat(pat, r)?;
+                self.ops.push(Op::Move { dst, src: r });
+            }
+            Expr::DeleteIdent(name) => {
+                if self.scopes[self.scope_idx].lookup_local(name).is_some()
+                    || resolve_upvalue(self.scopes, self.scope_idx, name).is_some()
+                {
+                    self.ops.push(Op::LoadBool { dst, val: false });
+                } else {
+                    let gt_atom = self.ctx.atoms.intern("globalThis");
+                    let gt = self.alloc_temp();
+                    let ic = self.alloc_ic();
+                    self.ops.push(Op::GetGlobal { dst: gt, name: gt_atom, ic });
+                    let prop_atom = self.ctx.atoms.intern(name);
+                    self.ops.push(Op::DeleteById { dst, obj: gt, name: prop_atom });
                 }
             }
         }
@@ -1750,7 +2011,46 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             if m.is_static && m.name == "__aero_static_init" {
                 has_static_init = true;
             }
-            if m.is_getter || m.is_setter {
+            if let Some(key_expr) = &m.computed_name {
+                let kr = self.compile_expr(key_expr)?;
+                if m.is_getter || m.is_setter {
+                    let obj_atom = self.ctx.atoms.intern("Object");
+                    let o_ic = self.alloc_ic();
+                    let obj_r = self.alloc_temp();
+                    self.ops.push(Op::GetGlobal { dst: obj_r, name: obj_atom, ic: o_ic });
+                    let def_atom = self.ctx.atoms.intern("defineProperty");
+                    let d_ic = self.alloc_ic();
+                    let def_r = self.alloc_temp();
+                    self.ops.push(Op::GetById { dst: def_r, obj: obj_r, name: def_atom, ic: d_ic });
+                    let desc_r = self.alloc_temp();
+                    self.ops.push(Op::NewObj { dst: desc_r });
+                    let kind_atom = self.ctx.atoms.intern(if m.is_getter { "get" } else { "set" });
+                    let k_ic = self.alloc_ic();
+                    self.ops.push(Op::SetById { obj: desc_r, name: kind_atom, val: m_r, ic: k_ic });
+                    let enum_atom = self.ctx.atoms.intern("enumerable");
+                    let e_ic = self.alloc_ic();
+                    let true_r = self.alloc_temp();
+                    self.ops.push(Op::LoadBool { dst: true_r, val: true });
+                    self.ops.push(Op::SetById { obj: desc_r, name: enum_atom, val: true_r, ic: e_ic });
+                    let conf_atom = self.ctx.atoms.intern("configurable");
+                    let c_ic = self.alloc_ic();
+                    self.ops.push(Op::SetById { obj: desc_r, name: conf_atom, val: true_r, ic: c_ic });
+                    let a0 = self.alloc_temp();
+                    let a1 = self.alloc_temp();
+                    let a2 = self.alloc_temp();
+                    self.ops.push(Op::Move { dst: a0, src: target_r });
+                    self.ops.push(Op::Move { dst: a1, src: kr });
+                    self.ops.push(Op::Move { dst: a2, src: desc_r });
+                    let dummy = self.alloc_temp();
+                    self.ops.push(Op::Call { dst: dummy, callee: def_r, this_reg: obj_r, arg_start: a0, argc: 3 });
+                } else {
+                    self.ops.push(Op::SetByVal {
+                        obj: target_r,
+                        key: kr,
+                        val: m_r,
+                    });
+                }
+            } else if m.is_getter || m.is_setter {
                 self.emit_define_accessor(target_r, &m.name, m_r, m.is_getter);
             } else {
                 let m_atom = self.ctx.atoms.intern(&m.name);
@@ -1776,6 +2076,44 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
 
         self.super_var = prev_super;
         Ok(cls_r)
+    }
+
+    fn compile_array_with_spread(&mut self, dst: Reg, items: &[(Expr, bool)]) -> Result<(), String> {
+        self.ops.push(Op::NewArr {
+            dst,
+            start: 0,
+            count: 0,
+        });
+        for (it, is_spread) in items {
+            let ir = self.compile_expr(it)?;
+            if *is_spread {
+                let it_r = self.alloc_temp();
+                self.ops.push(Op::GetIter { dst: it_r, src: ir });
+                let val_r = self.alloc_temp();
+                let done_r = self.alloc_temp();
+                let loop_pc = self.ops.len() as u32;
+                self.ops.push(Op::IterNext {
+                    dst_val: val_r,
+                    dst_done: done_r,
+                    iter: it_r,
+                });
+                let j_exit = self.ops.len();
+                self.ops.push(Op::JumpIfTrue {
+                    cond: done_r,
+                    target: 0,
+                });
+                self.ops.push(Op::ArrPush { arr: dst, val: val_r });
+                self.ops.push(Op::Jump { target: loop_pc });
+                let exit_pc = self.ops.len() as u32;
+                self.ops[j_exit] = Op::JumpIfTrue {
+                    cond: done_r,
+                    target: exit_pc,
+                };
+            } else {
+                self.ops.push(Op::ArrPush { arr: dst, val: ir });
+            }
+        }
+        Ok(())
     }
 
     fn emit_define_accessor(&mut self, target_r: Reg, prop: &str, fn_r: Reg, is_getter: bool) {
@@ -1850,7 +2188,7 @@ fn stmts_mention_ident(stmts: &[Stmt], target: &str) -> bool {
 
 fn stmt_mentions_ident(stmt: &Stmt, target: &str) -> bool {
     match stmt {
-        Stmt::VarDecl(_, _, e, _) | Stmt::DeclPat(_, _, e, _) | Stmt::Expr(e) | Stmt::Throw(e) => {
+        Stmt::VarDecl(_, _, e, _) | Stmt::DeclPat(_, _, e, _) | Stmt::AssignPat(_, e) | Stmt::Expr(e) | Stmt::Throw(e) => {
             expr_mentions_ident(e, target)
         }
         Stmt::Block(ss) => stmts_mention_ident(ss, target),
@@ -1900,6 +2238,7 @@ fn expr_mentions_ident(expr: &Expr, target: &str) -> bool {
         | Expr::Member(e, _)
         | Expr::OptMember(e, _)
         | Expr::Assign(_, e)
+        | Expr::AssignPat(_, e)
         | Expr::CompoundAssign(_, _, e) => expr_mentions_ident(e, target),
         Expr::Binary(_, a, b)
         | Expr::Index(a, b)

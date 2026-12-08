@@ -11,6 +11,7 @@ use crate::lexer::{tokenize, Kw, Span, TokKind, Token};
 #[derive(Debug, Clone)]
 pub enum Pat {
     Ident(String),
+    Elision,
     Arr(Vec<(Pat, bool)>),
     Obj(Vec<(String, Pat, bool)>),
     Default(Box<Pat>, Expr),
@@ -51,6 +52,7 @@ pub enum VarKind {
 #[derive(Debug, Clone)]
 pub struct ClassMethod {
     pub name: String,
+    pub computed_name: Option<Expr>,
     pub sig: FnSig,
     pub body: Vec<Stmt>,
     pub is_static: bool,
@@ -87,6 +89,7 @@ pub enum Stmt {
     ExportDecl(Box<Stmt>),
     ExportDefault(Expr),
     ExportNamed(Vec<(String, String)>),
+    AssignPat(Pat, Expr),
     ClassDecl {
         name: String,
         super_class: Option<Expr>,
@@ -153,6 +156,7 @@ pub enum Expr {
     Ternary(Box<Expr>, Box<Expr>, Box<Expr>),
     Seq(Vec<Expr>),
     Assign(String, Box<Expr>),
+    AssignPat(Box<Pat>, Box<Expr>),
     CompoundAssign(String, BinOp, Box<Expr>),
     Update(String, bool, bool),
     Call(Box<Expr>, Vec<(Expr, bool)>),
@@ -166,17 +170,57 @@ pub enum Expr {
     SetMember(Box<Expr>, String, Box<Expr>),
     SetIndex(Box<Expr>, Box<Expr>, Box<Expr>),
     DeleteProp(Box<Expr>, Box<Expr>),
+    DeleteIdent(String),
     Await(Box<Expr>),
     Yield(Option<Box<Expr>>),
     YieldStar(Box<Expr>),
     SuperCall(Vec<(Expr, bool)>),
     SuperMember(String),
+    SuperIndex(Box<Expr>),
+    NewTarget,
     ClassExpr {
         name: Option<String>,
         super_class: Option<Box<Expr>>,
         ctor: Option<(FnSig, Vec<Stmt>)>,
         methods: Vec<ClassMethod>,
     },
+}
+
+fn expr_to_pat(expr: &Expr) -> Result<Pat, String> {
+    match expr {
+        Expr::Ident(n, _) => Ok(Pat::Ident(n.clone())),
+        Expr::Undefined => Ok(Pat::Elision),
+        Expr::Assign(n, def) => Ok(Pat::Default(Box::new(Pat::Ident(n.clone())), (**def).clone())),
+        Expr::Array(items) => {
+            let mut out = Vec::with_capacity(items.len());
+            for (e, is_rest) in items {
+                if *is_rest {
+                    out.push((expr_to_pat(e)?, true));
+                } else if matches!(e, Expr::Undefined) {
+                    out.push((Pat::Elision, false));
+                } else {
+                    out.push((expr_to_pat(e)?, false));
+                }
+            }
+            Ok(Pat::Arr(out))
+        }
+        Expr::Object(entries) => {
+            let mut fields = Vec::with_capacity(entries.len());
+            for ent in entries {
+                match ent {
+                    ObjEntry::Prop(k, v) => {
+                        fields.push((k.clone(), expr_to_pat(v)?, false));
+                    }
+                    ObjEntry::Spread(Expr::Ident(n, _)) => {
+                        fields.push((n.clone(), Pat::Ident(n.clone()), true));
+                    }
+                    _ => return Err("SyntaxError: invalid destructuring assignment target".to_string()),
+                }
+            }
+            Ok(Pat::Obj(fields))
+        }
+        _ => Err("SyntaxError: invalid assignment target".to_string()),
+    }
 }
 
 pub fn parse_program(src: &str) -> Result<Vec<Stmt>, String> {
@@ -261,6 +305,8 @@ impl Parser {
         let t = self.bump();
         match t.kind {
             TokKind::Ident(s) => Ok(s),
+            TokKind::Kw(Kw::Async) => Ok("async".to_string()),
+            TokKind::Kw(Kw::Yield) if !self.in_strict => Ok("yield".to_string()),
             other => Err(format!(
                 "SyntaxError ({}:{}): expected identifier, got {:?}",
                 t.span.line, t.span.col, other
@@ -340,6 +386,10 @@ impl Parser {
                 self.bump();
                 let mut items = Vec::new();
                 while *self.cur() != TokKind::RBracket && *self.cur() != TokKind::Eof {
+                    if self.eat(&TokKind::Comma) {
+                        items.push((Pat::Elision, false));
+                        continue;
+                    }
                     let rest = self.eat(&TokKind::DotDotDot);
                     let mut p = self.parse_pat()?;
                     if !rest && self.eat(&TokKind::Assign) {
@@ -363,7 +413,21 @@ impl Parser {
                         self.eat(&TokKind::Comma);
                         break;
                     }
-                    let key = self.expect_ident()?;
+                    let key = match self.cur().clone() {
+                        TokKind::Str(s) => {
+                            self.bump();
+                            s
+                        }
+                        TokKind::Num(n) => {
+                            self.bump();
+                            format!("{n}")
+                        }
+                        TokKind::Kw(k) => {
+                            self.bump();
+                            k.as_str().to_string()
+                        }
+                        _ => self.expect_ident()?,
+                    };
                     let mut pat = if self.eat(&TokKind::Colon) {
                         self.parse_pat()?
                     } else {
@@ -603,6 +667,38 @@ impl Parser {
                             let sp = Span { line: 0, col: 0 };
                             let decl = Stmt::DeclPat(kind, pat, Expr::Ident(tmp.clone(), sp), sp);
                             let wrapped = Stmt::Block(vec![decl, body]);
+                            return Ok(Stmt::ForOf(tmp, iter, Box::new(wrapped)));
+                        }
+                    }
+                    self.pos = save_pos;
+                }
+                if matches!(self.cur(), TokKind::LBrace | TokKind::LBracket) {
+                    let save_pos = self.pos;
+                    if let Ok(pat) = self.parse_pat() {
+                        if *self.cur() == TokKind::Kw(Kw::In) {
+                            self.bump();
+                            let obj = self.parse_expr()?;
+                            self.expect(&TokKind::RParen)?;
+                            self.in_loop += 1;
+                            let body = self.parse_stmt()?;
+                            self.in_loop -= 1;
+                            let tmp = format!("__for_in_pat_{save_pos}");
+                            let sp = Span { line: 0, col: 0 };
+                            let assign = Stmt::AssignPat(pat, Expr::Ident(tmp.clone(), sp));
+                            let wrapped = Stmt::Block(vec![assign, body]);
+                            return Ok(Stmt::ForIn(tmp, obj, Box::new(wrapped)));
+                        }
+                        if matches!(self.cur(), TokKind::Ident(s) if s == "of") {
+                            self.bump();
+                            let iter = self.parse_expr()?;
+                            self.expect(&TokKind::RParen)?;
+                            self.in_loop += 1;
+                            let body = self.parse_stmt()?;
+                            self.in_loop -= 1;
+                            let tmp = format!("__for_of_pat_{save_pos}");
+                            let sp = Span { line: 0, col: 0 };
+                            let assign = Stmt::AssignPat(pat, Expr::Ident(tmp.clone(), sp));
+                            let wrapped = Stmt::Block(vec![assign, body]);
                             return Ok(Stmt::ForOf(tmp, iter, Box::new(wrapped)));
                         }
                     }
@@ -880,6 +976,10 @@ impl Parser {
                     Expr::Ident(n, _) => Ok(Expr::Assign(n, Box::new(rhs))),
                     Expr::Member(obj, prop) => Ok(Expr::SetMember(obj, prop, Box::new(rhs))),
                     Expr::Index(obj, idx) => Ok(Expr::SetIndex(obj, idx, Box::new(rhs))),
+                    Expr::Array(_) | Expr::Object(_) => {
+                        let pat = expr_to_pat(&lhs)?;
+                        Ok(Expr::AssignPat(Box::new(pat), Box::new(rhs)))
+                    }
                     _ => Err("SyntaxError: invalid assignment target".to_string()),
                 }
             }
@@ -1143,6 +1243,7 @@ impl Parser {
                         Ok(Expr::DeleteProp(obj, Box::new(Expr::Str(prop))))
                     }
                     Expr::Index(obj, idx) => Ok(Expr::DeleteProp(obj, idx)),
+                    Expr::Ident(name, _) => Ok(Expr::DeleteIdent(name)),
                     _ => Ok(Expr::Bool(true)),
                 }
             }
@@ -1255,7 +1356,27 @@ impl Parser {
                 }
                 Ok(Expr::Template(parts, parsed))
             }
-            TokKind::RegExp(p, f) => Ok(Expr::RegExp(p, f)),
+            TokKind::RegExp(p, f) => {
+                if crate::regexp::CompiledRegExp::compile(&p, &f).is_err() {
+                    return Err(format!("SyntaxError: Invalid regular expression: /{p}/{f}"));
+                }
+                let mut seen = 0u16;
+                for ch in f.chars() {
+                    let bit = match ch {
+                        'd' => 1, 'g' => 2, 'i' => 4, 'm' => 8,
+                        's' => 16, 'u' => 32, 'v' => 64, 'y' => 128,
+                        _ => return Err(format!("SyntaxError: Invalid regular expression flags: {f}")),
+                    };
+                    if (seen & bit) != 0 {
+                        return Err(format!("SyntaxError: Duplicate regular expression flag: {ch}"));
+                    }
+                    seen |= bit;
+                }
+                if (seen & 32) != 0 && (seen & 64) != 0 {
+                    return Err(format!("SyntaxError: Invalid regular expression flags: {f}"));
+                }
+                Ok(Expr::RegExp(p, f))
+            }
             TokKind::Kw(Kw::True) => Ok(Expr::Bool(true)),
             TokKind::Kw(Kw::False) => Ok(Expr::Bool(false)),
             TokKind::Kw(Kw::Null) => Ok(Expr::Null),
@@ -1264,6 +1385,7 @@ impl Parser {
             TokKind::Ident(s) => Ok(Expr::Ident(s, sp)),
             TokKind::Kw(Kw::Async) => {
                 if self.eat(&TokKind::Kw(Kw::Function)) {
+                    let is_generator = self.eat(&TokKind::Star);
                     let name = if let TokKind::Ident(n) = self.cur().clone() {
                         self.bump();
                         Some(n)
@@ -1280,7 +1402,7 @@ impl Parser {
                             params,
                             rest,
                             is_async: true,
-                            is_generator: false,
+                            is_generator,
                         },
                         body,
                     ))
@@ -1340,6 +1462,10 @@ impl Parser {
                 if *self.cur() == TokKind::LParen {
                     let args = self.parse_args()?;
                     Ok(Expr::SuperCall(args))
+                } else if self.eat(&TokKind::LBracket) {
+                    let key = self.parse_expr()?;
+                    self.expect(&TokKind::RBracket)?;
+                    Ok(Expr::SuperIndex(Box::new(key)))
                 } else {
                     self.expect(&TokKind::Dot)?;
                     let prop = self.expect_ident()?;
@@ -1356,6 +1482,18 @@ impl Parser {
                 })
             }
             TokKind::Kw(Kw::New) => {
+                if self.eat(&TokKind::Dot) {
+                    if let TokKind::Ident(s) = self.cur().clone()
+                        && s == "target"
+                    {
+                        self.bump();
+                        if self.in_fn == 0 {
+                            return Err("SyntaxError: new.target expression is not allowed here".to_string());
+                        }
+                        return Ok(Expr::NewTarget);
+                    }
+                    return Err("SyntaxError: unexpected token after 'new.'".to_string());
+                }
                 let mut callee = self.parse_primary()?;
                 loop {
                     if self.eat(&TokKind::Dot) {
@@ -1388,6 +1526,10 @@ impl Parser {
             TokKind::LBracket => {
                 let mut items = Vec::new();
                 while *self.cur() != TokKind::RBracket && *self.cur() != TokKind::Eof {
+                    if self.eat(&TokKind::Comma) {
+                        items.push((Expr::Undefined, false));
+                        continue;
+                    }
                     let spread = self.eat(&TokKind::DotDotDot);
                     items.push((self.parse_assign()?, spread));
                     if !self.eat(&TokKind::Comma) {
@@ -1407,6 +1549,14 @@ impl Parser {
                         }
                         continue;
                     }
+                    let is_async = matches!(self.cur(), TokKind::Kw(Kw::Async))
+                        && !matches!(
+                            self.peek(1),
+                            TokKind::Colon | TokKind::Comma | TokKind::RBrace | TokKind::LParen
+                        );
+                    if is_async {
+                        self.bump();
+                    }
                     let is_gen = self.eat(&TokKind::Star);
                     if self.eat(&TokKind::LBracket) {
                         let k = self.parse_expr()?;
@@ -1421,7 +1571,7 @@ impl Parser {
                                 FnSig {
                                     params,
                                     rest,
-                                    is_async: false,
+                                    is_async,
                                     is_generator: is_gen,
                                 },
                                 body,
@@ -1448,9 +1598,10 @@ impl Parser {
                         TokKind::Kw(k) => k.as_str().to_string(),
                         other => return Err(format!("SyntaxError: invalid object key {:?}", other)),
                     };
-                    if !is_gen
+                    if !is_async
+                        && !is_gen
                         && (key == "get" || key == "set")
-                        && matches!(self.cur(), TokKind::Ident(_) | TokKind::Str(_) | TokKind::LBracket)
+                        && matches!(self.cur(), TokKind::Ident(_) | TokKind::Str(_) | TokKind::Num(_) | TokKind::LBracket)
                     {
                         if self.eat(&TokKind::LBracket) {
                             let kexpr = self.parse_assign()?;
@@ -1473,6 +1624,13 @@ impl Parser {
                         } else {
                             let prop = match self.bump().kind {
                                 TokKind::Ident(s) | TokKind::Str(s) => s,
+                                TokKind::Num(n) => {
+                                    if (n as i64 as f64) == n && n.abs() < 9_007_199_254_740_992.0 {
+                                        format!("{}", n as i64)
+                                    } else {
+                                        format!("{n}")
+                                    }
+                                }
                                 _ => unreachable!(),
                             };
                             let (params, rest) = self.parse_params()?;
@@ -1506,12 +1664,15 @@ impl Parser {
                                 FnSig {
                                     params,
                                     rest,
-                                    is_async: false,
+                                    is_async,
                                     is_generator: is_gen,
                                 },
                                 body,
                             ),
                         ));
+                    } else if self.eat(&TokKind::Assign) {
+                        let def = self.parse_assign()?;
+                        entries.push(ObjEntry::Prop(key.clone(), Expr::Assign(key, Box::new(def))));
                     } else {
                         entries.push(ObjEntry::Prop(key.clone(), Expr::Ident(key, sp)));
                     }
@@ -1688,25 +1849,47 @@ impl Parser {
             if is_static {
                 self.bump();
             }
-            let is_async = self.eat(&TokKind::Kw(Kw::Async));
+            let is_async = matches!(self.cur(), TokKind::Kw(Kw::Async))
+                && !matches!(
+                    self.peek(1),
+                    TokKind::LParen | TokKind::Assign | TokKind::Semi | TokKind::RBrace
+                );
+            if is_async {
+                self.bump();
+            }
             let is_generator = self.eat(&TokKind::Star);
             let is_getter = !is_async
                 && !is_generator
                 && matches!(self.cur(), TokKind::Ident(s) if s == "get")
-                && !matches!(self.peek(1), TokKind::LParen);
+                && !matches!(
+                    self.peek(1),
+                    TokKind::LParen | TokKind::Assign | TokKind::Semi | TokKind::RBrace
+                );
             let is_setter = !is_async
                 && !is_generator
                 && !is_getter
                 && matches!(self.cur(), TokKind::Ident(s) if s == "set")
-                && !matches!(self.peek(1), TokKind::LParen);
+                && !matches!(
+                    self.peek(1),
+                    TokKind::LParen | TokKind::Assign | TokKind::Semi | TokKind::RBrace
+                );
             if is_getter || is_setter {
                 self.bump();
             }
-            let mname = match self.bump().kind {
-                TokKind::Ident(s) => s,
-                TokKind::Kw(k) => k.as_str().to_string(),
-                TokKind::PrivateIdent(s) => format!("__priv_{s}"),
-                other => return Err(format!("SyntaxError: expected method name, got {other:?}")),
+            let (mname, computed_name) = if self.eat(&TokKind::LBracket) {
+                let kexpr = self.parse_assign()?;
+                self.expect(&TokKind::RBracket)?;
+                (String::from("<computed>"), Some(kexpr))
+            } else {
+                let n = match self.bump().kind {
+                    TokKind::Ident(s) => s,
+                    TokKind::Kw(k) => k.as_str().to_string(),
+                    TokKind::Str(s) => s,
+                    TokKind::Num(n) => format!("{n}"),
+                    TokKind::PrivateIdent(s) => format!("__priv_{s}"),
+                    other => return Err(format!("SyntaxError: expected method name, got {other:?}")),
+                };
+                (n, None)
             };
             // Class field initializer (`x = 1;` or `static s = 3;`)
             if *self.cur() == TokKind::Assign || *self.cur() == TokKind::Semi || *self.cur() == TokKind::RBrace {
@@ -1733,11 +1916,12 @@ impl Parser {
                 is_async,
                 is_generator,
             };
-            if !is_static && mname == "constructor" {
+            if !is_static && computed_name.is_none() && mname == "constructor" {
                 ctor = Some((sig, body));
             } else {
                 methods.push(ClassMethod {
                     name: mname,
+                    computed_name,
                     sig,
                     body,
                     is_static,
@@ -1789,6 +1973,7 @@ impl Parser {
                 .collect();
             methods.push(ClassMethod {
                 name: "__aero_static_init".to_string(),
+                computed_name: None,
                 sig: FnSig {
                     params: Vec::new(),
                     rest: None,

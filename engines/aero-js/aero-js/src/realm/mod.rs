@@ -83,6 +83,7 @@ pub struct Realm {
     pub atoms: AtomTable,
     pub natives: Vec<NativeCallable>,
     pub native_meta: Vec<(u16, &'static str)>,
+    pub native_is_ctor: Vec<bool>,
     pub host_data: Vec<Box<dyn core::any::Any>>,
     pub generators: Vec<GeneratorState>,
     pub buffers: Vec<Vec<u8>>,
@@ -94,6 +95,7 @@ pub struct Realm {
     pub weak_maps: Vec<Vec<(u64, Value)>>,
     pub weak_sets: Vec<Vec<u64>>,
     pub regexps: Vec<CompiledRegExp>,
+    pub rng_state: u64,
     pub jobs: JobQueue,
     pub modules: ModuleRegistry,
     pub next_symbol_id: u32,
@@ -307,6 +309,7 @@ impl Realm {
             atoms,
             natives: Vec::new(),
             native_meta: Vec::new(),
+            native_is_ctor: Vec::new(),
             host_data: Vec::new(),
             generators: Vec::new(),
             buffers: Vec::new(),
@@ -318,6 +321,7 @@ impl Realm {
             weak_maps: Vec::new(),
             weak_sets: Vec::new(),
             regexps: Vec::new(),
+            rng_state: 0x9E37_79B9_7F4A_7C15,
             jobs: JobQueue::new(),
             modules: ModuleRegistry::new(),
             next_symbol_id: 1,
@@ -335,6 +339,7 @@ impl Realm {
         let id = self.natives.len() as u32;
         self.natives.push(NativeCallable::Static(f));
         self.native_meta.push((0, ""));
+        self.native_is_ctor.push(false);
         heap.alloc(
             GcKind::Object,
             JsObject::new(self.shapes.root(), Some(self.function_proto), ObjectKind::Native(id)),
@@ -351,6 +356,24 @@ impl Realm {
         let id = self.natives.len() as u32;
         self.natives.push(NativeCallable::Static(f));
         self.native_meta.push((arity, name));
+        self.native_is_ctor.push(false);
+        heap.alloc(
+            GcKind::Object,
+            JsObject::new(self.shapes.root(), Some(self.function_proto), ObjectKind::Native(id)),
+        )
+    }
+
+    pub fn register_native_ctor(
+        &mut self,
+        heap: &mut GcHeap,
+        f: NativeFnPtr,
+        name: &'static str,
+        arity: u16,
+    ) -> GcPtr<JsObject> {
+        let id = self.natives.len() as u32;
+        self.natives.push(NativeCallable::Static(f));
+        self.native_meta.push((arity, name));
+        self.native_is_ctor.push(true);
         heap.alloc(
             GcKind::Object,
             JsObject::new(self.shapes.root(), Some(self.function_proto), ObjectKind::Native(id)),
@@ -364,6 +387,7 @@ impl Realm {
         let id = self.natives.len() as u32;
         self.natives.push(NativeCallable::Host(Box::new(f)));
         self.native_meta.push((0, ""));
+        self.native_is_ctor.push(false);
         heap.alloc(
             GcKind::Object,
             JsObject::new(self.shapes.root(), Some(self.function_proto), ObjectKind::Native(id)),

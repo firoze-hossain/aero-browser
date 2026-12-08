@@ -16,7 +16,10 @@ import re
 import subprocess
 import sys
 import tempfile
-import yaml
+try:
+    import yaml  # type: ignore
+except ImportError:
+    yaml = None
 
 REPO_ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
 DEFAULT_TEST262 = os.path.join(REPO_ROOT, "tools", ".cache", "test262")
@@ -72,15 +75,52 @@ DEFAULT_DIRS = [
 FM_RE = re.compile(r"/\*---(.*?)---\*/", re.DOTALL)
 
 
+def _parse_simple_yaml(block: str) -> dict:
+    res: dict = {}
+    cur_key = None
+    for raw_line in block.splitlines():
+        line = raw_line.split("#", 1)[0].rstrip()
+        if not line.strip():
+            continue
+        indent = len(line) - len(line.lstrip())
+        stripped = line.strip()
+        if stripped.startswith("- ") and cur_key is not None:
+            val = stripped[2:].strip().strip("'\"")
+            if not isinstance(res.get(cur_key), list):
+                res[cur_key] = []
+            res[cur_key].append(val)
+            continue
+        if ":" in stripped:
+            k, v = stripped.split(":", 1)
+            k = k.strip()
+            v = v.strip()
+            if indent == 0:
+                if not v:
+                    cur_key = k
+                    res[k] = {}
+                elif v.startswith("[") and v.endswith("]"):
+                    items = [x.strip().strip("'\"") for x in v[1:-1].split(",") if x.strip()]
+                    res[k] = items
+                    cur_key = k
+                else:
+                    res[k] = v.strip("'\"")
+                    cur_key = k
+            elif cur_key is not None and isinstance(res.get(cur_key), dict):
+                res[cur_key][k] = v.strip("'\"")
+    return res
+
+
 def parse_frontmatter(src: str) -> dict:
     m = FM_RE.search(src)
     if not m:
         return {}
-    try:
-        data = yaml.safe_load(m.group(1))
-        return data if isinstance(data, dict) else {}
-    except Exception:
-        return {}
+    if yaml is not None:
+        try:
+            data = yaml.safe_load(m.group(1))
+            return data if isinstance(data, dict) else {}
+        except Exception:
+            return {}
+    return _parse_simple_yaml(m.group(1))
 
 
 def load_harness(harness_dir: str) -> dict:

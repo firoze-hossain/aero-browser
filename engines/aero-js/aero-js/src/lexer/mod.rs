@@ -407,7 +407,27 @@ pub fn tokenize(src: &str) -> Result<Vec<Token>, String> {
                                 i += 1;
                             }
                         }
-                        other => { s.push(other as char); i += 1; }
+                        b'\r' => {
+                            i += 1;
+                            if i < b.len() && b[i] == b'\n' {
+                                i += 1;
+                            }
+                            line += 1;
+                        }
+                        b'\n' => {
+                            i += 1;
+                            line += 1;
+                        }
+                        _ => {
+                            let ch = src[i..].chars().next().unwrap();
+                            if ch == '\u{2028}' || ch == '\u{2029}' {
+                                i += ch.len_utf8();
+                                line += 1;
+                            } else {
+                                s.push(ch);
+                                i += ch.len_utf8();
+                            }
+                        }
                     }
                 } else {
                     let ch = src[i..].chars().next().unwrap();
