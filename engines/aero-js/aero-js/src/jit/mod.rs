@@ -3,7 +3,7 @@
 //! Compiles hot integer-arithmetic functions (including recursive functions like `fib(n)`)
 //! directly into executable x86_64 machine code on Linux x86_64 (`std` feature).
 
-#[cfg(all(feature = "experimental-jit", feature = "std", target_arch = "x86_64", target_os = "linux"))]
+#[cfg(all(feature = "experimental-jit", feature = "std", any(target_arch = "x86_64", target_arch = "aarch64"), target_os = "linux"))]
 use crate::bytecode::Op;
 use crate::bytecode::CodeBlock;
 
@@ -35,7 +35,15 @@ impl CompiledJit {
         if overflow != 0 { Err(()) } else { Ok(res) }
     }
 
-    #[cfg(not(all(feature = "experimental-jit", feature = "std", target_arch = "x86_64", target_os = "linux")))]
+    #[cfg(all(feature = "experimental-jit", feature = "std", target_arch = "aarch64", target_os = "linux"))]
+    pub unsafe fn call_i32(&self, arg0: i32) -> Result<i32, ()> {
+        let mut overflow = 0u8;
+        let f: extern "C" fn(i32, i32, *mut u8) -> i32 = unsafe { core::mem::transmute(self.ptr) };
+        let res = f(arg0, 0, &mut overflow as *mut u8);
+        if overflow != 0 { Err(()) } else { Ok(res) }
+    }
+
+    #[cfg(not(all(feature = "experimental-jit", feature = "std", any(target_arch = "x86_64", target_arch = "aarch64"), target_os = "linux")))]
     pub unsafe fn call_i32(&self, _arg0: i32) -> Result<i32, ()> {
         Ok(0)
     }
@@ -297,7 +305,196 @@ pub fn try_compile_i32(code: &CodeBlock) -> Option<CompiledJit> {
     Some(CompiledJit { ptr, len: page_len })
 }
 
-#[cfg(not(all(feature = "experimental-jit", feature = "std", target_arch = "x86_64", target_os = "linux")))]
+#[cfg(all(feature = "experimental-jit", feature = "std", target_arch = "aarch64", target_os = "linux"))]
+pub fn try_compile_i32(code: &CodeBlock) -> Option<CompiledJit> {
+    if code.arity != 1 || code.is_async || !code.upvalues.is_empty() || code.max_regs > 15 {
+        return None;
+    }
+    let mut self_global = None;
+    for op in &code.ops {
+        match *op {
+            Op::LoadI32 { .. }
+            | Op::Move { .. }
+            | Op::Add { .. }
+            | Op::AddImm { .. }
+            | Op::Sub { .. }
+            | Op::SubImm { .. }
+            | Op::Mul { .. }
+            | Op::Lt { .. }
+            | Op::LtImm { .. }
+            | Op::Jump { .. }
+            | Op::JumpIfFalse { .. }
+            | Op::JumpIfTrue { .. }
+            | Op::Ret { .. }
+            | Op::LoadUndef { .. } => {}
+            Op::GetGlobal { name, .. } => {
+                if self_global.is_none() {
+                    self_global = Some(name);
+                } else if self_global != Some(name) {
+                    return None;
+                }
+            }
+            Op::Call { argc: 1, .. } => {}
+            _ => return None,
+        }
+    }
+    // ARM64 AAPCS64 emitter: `extern "C" fn(w0: i32, w1: i32, x2: *mut u8) -> w0: i32`
+    let mut words: alloc::vec::Vec<u32> = alloc::vec::Vec::with_capacity(128);
+    let emit = |buf: &mut alloc::vec::Vec<u32>, insn: u32| buf.push(insn);
+    // stp x29, x30, [sp, #-160]! ; mov x29, sp
+    emit(&mut words, 0xA9B67BFD);
+    emit(&mut words, 0x910003FD);
+    // cmp w1, #1024 ; b.lt +16 ; mov w9, #1 ; strb w9, [x2] ; mov w0, #0 ; ldp x29, x30, [sp], #160 ; ret
+    emit(&mut words, 0x7110003F);
+    emit(&mut words, 0x540000A4); // b.lt +5 insns
+    emit(&mut words, 0x52800029); // mov w9, #1
+    emit(&mut words, 0x39000049); // strb w9, [x2]
+    emit(&mut words, 0x52800000); // mov w0, #0
+    emit(&mut words, 0xA8CA7BFD); // ldp x29, x30, [sp], #160
+    emit(&mut words, 0xD65F03C0); // ret
+    // str w0, [x29, #24] (reg1); str w1, [x29, #136]; str x2, [x29, #144]
+    emit(&mut words, 0xB9001BA0);
+    emit(&mut words, 0xB9008BA1);
+    emit(&mut words, 0xF9004BA2);
+
+    let reg_off = |r: u16| -> u32 { ((r as u32) + 2) * 8 };
+    let mut op_offsets = alloc::vec![0usize; code.ops.len() + 1];
+    let mut fixups: alloc::vec::Vec<(usize, usize)> = alloc::vec::Vec::new();
+    for (pc, &op) in code.ops.iter().enumerate() {
+        op_offsets[pc] = words.len();
+        match op {
+            Op::LoadI32 { dst, val } => {
+                let imm16 = (val as u32) & 0xFFFF;
+                emit(&mut words, 0x52800009 | (imm16 << 5)); // movz w9, #imm16
+                if (val as u32) >> 16 != 0 {
+                    let hi16 = ((val as u32) >> 16) & 0xFFFF;
+                    emit(&mut words, 0x72A00009 | (hi16 << 5)); // movk w9, #hi16, lsl #16
+                }
+                emit(&mut words, 0xB90003A9 | ((reg_off(dst) / 4) << 10));
+            }
+            Op::LoadUndef { dst } => {
+                emit(&mut words, 0x52800009);
+                emit(&mut words, 0xB90003A9 | ((reg_off(dst) / 4) << 10));
+            }
+            Op::Move { dst, src } => {
+                emit(&mut words, 0xB94003A9 | ((reg_off(src) / 4) << 10));
+                emit(&mut words, 0xB90003A9 | ((reg_off(dst) / 4) << 10));
+            }
+            Op::Add { dst, a, b } => {
+                emit(&mut words, 0xB94003A9 | ((reg_off(a) / 4) << 10));
+                emit(&mut words, 0xB94003AA | ((reg_off(b) / 4) << 10));
+                emit(&mut words, 0x0B0A0129); // add w9, w9, w10
+                emit(&mut words, 0xB90003A9 | ((reg_off(dst) / 4) << 10));
+            }
+            Op::Sub { dst, a, b } => {
+                emit(&mut words, 0xB94003A9 | ((reg_off(a) / 4) << 10));
+                emit(&mut words, 0xB94003AA | ((reg_off(b) / 4) << 10));
+                emit(&mut words, 0x4B0A0129); // sub w9, w9, w10
+                emit(&mut words, 0xB90003A9 | ((reg_off(dst) / 4) << 10));
+            }
+            Op::Mul { dst, a, b } => {
+                emit(&mut words, 0xB94003A9 | ((reg_off(a) / 4) << 10));
+                emit(&mut words, 0xB94003AA | ((reg_off(b) / 4) << 10));
+                emit(&mut words, 0x1B0A7D29); // mul w9, w9, w10
+                emit(&mut words, 0xB90003A9 | ((reg_off(dst) / 4) << 10));
+            }
+            Op::AddImm { dst, a, imm } if (0..=4095).contains(&imm) => {
+                emit(&mut words, 0xB94003A9 | ((reg_off(a) / 4) << 10));
+                emit(&mut words, 0x11000129 | ((imm as u32) << 10));
+                emit(&mut words, 0xB90003A9 | ((reg_off(dst) / 4) << 10));
+            }
+            Op::SubImm { dst, a, imm } if (0..=4095).contains(&imm) => {
+                emit(&mut words, 0xB94003A9 | ((reg_off(a) / 4) << 10));
+                emit(&mut words, 0x51000129 | ((imm as u32) << 10));
+                emit(&mut words, 0xB90003A9 | ((reg_off(dst) / 4) << 10));
+            }
+            Op::Lt { dst, a, b } => {
+                emit(&mut words, 0xB94003A9 | ((reg_off(a) / 4) << 10));
+                emit(&mut words, 0xB94003AA | ((reg_off(b) / 4) << 10));
+                emit(&mut words, 0x6B0A013F); // cmp w9, w10
+                emit(&mut words, 0x1A9FA7E9); // cset w9, lt
+                emit(&mut words, 0xB90003A9 | ((reg_off(dst) / 4) << 10));
+            }
+            Op::LtImm { dst, a, imm } if (0..=4095).contains(&imm) => {
+                emit(&mut words, 0xB94003A9 | ((reg_off(a) / 4) << 10));
+                emit(&mut words, 0x7100013F | ((imm as u32) << 10)); // cmp w9, #imm
+                emit(&mut words, 0x1A9FA7E9); // cset w9, lt
+                emit(&mut words, 0xB90003A9 | ((reg_off(dst) / 4) << 10));
+            }
+            Op::Jump { target } => {
+                fixups.push((words.len(), target as usize));
+                emit(&mut words, 0x14000000);
+            }
+            Op::JumpIfFalse { cond, target } => {
+                emit(&mut words, 0xB94003A9 | ((reg_off(cond) / 4) << 10));
+                fixups.push((words.len(), target as usize));
+                emit(&mut words, 0x34000009); // cbz w9, rel
+            }
+            Op::JumpIfTrue { cond, target } => {
+                emit(&mut words, 0xB94003A9 | ((reg_off(cond) / 4) << 10));
+                fixups.push((words.len(), target as usize));
+                emit(&mut words, 0x35000009); // cbnz w9, rel
+            }
+            Op::GetGlobal { .. } => {}
+            Op::Call { dst, arg_start, .. } => {
+                emit(&mut words, 0xB94003A0 | ((reg_off(arg_start) / 4) << 10)); // ldr w0, [x29, #arg]
+                emit(&mut words, 0xB9408BA1); // ldr w1, [x29, #136]
+                emit(&mut words, 0x11000421); // add w1, w1, #1
+                emit(&mut words, 0xF9404BA2); // ldr x2, [x29, #144]
+                let bl_off = -(words.len() as i32);
+                emit(&mut words, 0x94000000 | ((bl_off as u32) & 0x03FF_FFFF)); // bl 0
+                emit(&mut words, 0xF9404BA2); // ldr x2, [x29, #144]
+                emit(&mut words, 0x39400049); // ldrb w9, [x2]
+                emit(&mut words, 0x34000069); // cbz w9, +3 insns
+                emit(&mut words, 0xA8CA7BFD); // ldp x29, x30, [sp], #160
+                emit(&mut words, 0xD65F03C0); // ret
+                emit(&mut words, 0xB90003A0 | ((reg_off(dst) / 4) << 10));
+            }
+            Op::Ret { src } => {
+                emit(&mut words, 0xB94003A0 | ((reg_off(src) / 4) << 10)); // ldr w0, [x29, #src]
+                emit(&mut words, 0xA8CA7BFD);
+                emit(&mut words, 0xD65F03C0);
+            }
+            _ => return None,
+        }
+    }
+    op_offsets[code.ops.len()] = words.len();
+    for (patch_at, target_pc) in fixups {
+        let target_w = *op_offsets.get(target_pc)?;
+        let delta = (target_w as i32) - (patch_at as i32);
+        let insn = words[patch_at];
+        if (insn & 0xFC00_0000) == 0x1400_0000 {
+            words[patch_at] = 0x1400_0000 | ((delta as u32) & 0x03FF_FFFF);
+        } else {
+            words[patch_at] = (insn & 0xFF00_001F) | (((delta as u32) & 0x7FFFF) << 5);
+        }
+    }
+    let byte_len = words.len() * 4;
+    let page_len = (byte_len + 4095) & !4095;
+    let ptr = unsafe {
+        let addr: usize;
+        core::arch::asm!(
+            "svc #0",
+            in("x8") 222usize, // __NR_mmap on aarch64
+            in("x0") 0usize,
+            in("x1") page_len,
+            in("x2") 7usize,
+            in("x3") 0x22usize,
+            in("x4") -1isize as usize,
+            in("x5") 0usize,
+            lateout("x0") addr,
+        );
+        if (addr as isize) < 0 {
+            return None;
+        }
+        let dst_ptr = addr as *mut u8;
+        core::ptr::copy_nonoverlapping(words.as_ptr() as *const u8, dst_ptr, byte_len);
+        dst_ptr as *const u8
+    };
+    Some(CompiledJit { ptr, len: page_len })
+}
+
+#[cfg(not(all(feature = "experimental-jit", feature = "std", any(target_arch = "x86_64", target_arch = "aarch64"), target_os = "linux")))]
 pub fn try_compile_i32(_code: &CodeBlock) -> Option<CompiledJit> {
     None
 }

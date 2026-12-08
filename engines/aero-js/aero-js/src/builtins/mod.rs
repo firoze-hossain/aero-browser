@@ -183,11 +183,13 @@ pub fn install_builtins(realm: &mut Realm, heap: &mut GcHeap) {
         ("trimStart", string_trim_start),
         ("trimEnd", string_trim_end),
         ("codePointAt", string_code_point_at),
+        ("toLocaleUpperCase", string_to_upper),
+        ("toLocaleLowerCase", string_to_lower),
     ] {
         let f = realm.register_native(heap, func).as_value();
         realm.set_prop_on(str_proto, name, f);
     }
-    let str_ctor = realm.register_native(heap, string_ctor_fn);
+    let str_ctor = realm.register_native_fn(heap, string_ctor_fn, "String", 1);
     let str_fcc = realm.register_native(heap, string_from_char_code).as_value();
     let str_fcp = realm.register_native(heap, string_from_code_point).as_value();
     realm.set_prop_on(str_ctor, "fromCharCode", str_fcc);
@@ -342,7 +344,7 @@ pub fn install_builtins(realm: &mut Realm, heap: &mut GcHeap) {
     realm.set_global("WeakRef", wr_ctor.as_value());
 
     // Number / Boolean / Error
-    let num_ctor = realm.register_native(heap, number_ctor_fn);
+    let num_ctor = realm.register_native_fn(heap, number_ctor_fn, "Number", 1);
     realm.set_prop_on(num_ctor, "MAX_VALUE", Value::from_f64(f64::MAX));
     realm.set_prop_on(num_ctor, "MIN_VALUE", Value::from_f64(f64::MIN_POSITIVE * 2.220446049250313e-16_f64.max(5e-324)));
     realm.set_prop_on(num_ctor, "POSITIVE_INFINITY", Value::from_f64(f64::INFINITY));
@@ -441,9 +443,12 @@ pub fn install_builtins(realm: &mut Realm, heap: &mut GcHeap) {
     realm.set_global("print", print_fn);
     let eval_fn_obj = realm.register_native(heap, builtin_eval_fn);
     realm.set_global("eval", eval_fn_obj.as_value());
-    let fn_ctor = realm.register_native(heap, function_ctor_fn);
+    let fn_ctor = realm.register_native_fn(heap, function_ctor_fn, "Function", 1);
     realm.set_prop_on(fn_ctor, "prototype", realm.function_proto.as_value());
     realm.set_global("Function", fn_ctor.as_value());
+    let throw_type_err = realm.register_native(heap, fn_throw_type_error).as_value();
+    realm.define_accessor_on(realm.function_proto, "caller", throw_type_err, throw_type_err);
+    realm.define_accessor_on(realm.function_proto, "arguments", throw_type_err, throw_type_err);
 
     // JSON
     let mut json = heap.alloc(
@@ -662,6 +667,9 @@ pub fn install_builtins(realm: &mut Realm, heap: &mut GcHeap) {
         .unwrap_or(Value::UNDEFINED);
     if let Some(sid) = sym_iter.as_symbol() {
         realm.array_proto.symbol_props.insert(sid, arr_values_val);
+        let gen_iter_fn = realm.register_native_fn(heap, return_this_fn, "[Symbol.iterator]", 0).as_value();
+        let mut gp = realm.generator_proto;
+        gp.symbol_props.insert(sid, gen_iter_fn);
         let map_ent_atom = realm.atoms.intern("entries");
         if let Some(mv) = realm.get_prop_on(m_proto, map_ent_atom) {
             m_proto.symbol_props.insert(sid, mv);
@@ -2209,6 +2217,20 @@ fn collect_iterable(vm: &mut Vm, iterable: Value) -> Result<Vec<Value>, Value> {
     match obj.kind {
         ObjectKind::Array => Ok(obj.elements.clone()),
         ObjectKind::Set(id) => Ok(vm.realm.sets.get(id as usize).cloned().unwrap_or_default()),
+        ObjectKind::Generator(_) => {
+            let mut out = Vec::new();
+            let done_atom = vm.realm.atoms.intern("done");
+            let val_atom = vm.realm.atoms.intern("value");
+            for _ in 0..100_000 {
+                let step = generator_next_fn(vm, iterable, &[])?;
+                let Some(so) = step.as_object() else { break; };
+                if get_desc_prop(vm, so, done_atom)?.unwrap_or(Value::FALSE).to_boolean() {
+                    break;
+                }
+                out.push(get_desc_prop(vm, so, val_atom)?.unwrap_or(Value::UNDEFINED));
+            }
+            Ok(out)
+        }
         _ => Err(vm.make_type_error("Value is not iterable")),
     }
 }
@@ -3847,7 +3869,9 @@ fn array_from(vm: &mut Vm, _this: Value, args: &[Value]) -> Result<Value, Value>
             elems.push(JsString::from_str_alloc(&mut vm.heap, cs).as_value());
         }
     } else if let Some(obj) = src.as_object() {
-        if matches!(obj.kind, ObjectKind::Array) {
+        if let Ok(iter_items) = collect_iterable(vm, src) {
+            elems = iter_items;
+        } else if matches!(obj.kind, ObjectKind::Array) {
             elems = obj.elements.clone();
         } else if let ObjectKind::Set(id) = obj.kind {
             elems = vm.realm.sets[id as usize].clone();
@@ -5539,4 +5563,12 @@ fn regexp_escape_fn(vm: &mut Vm, _this: Value, args: &[Value]) -> Result<Value, 
         }
     }
     Ok(JsString::from_str_alloc(&mut vm.heap, &out).as_value())
+}
+
+fn fn_throw_type_error(vm: &mut Vm, _this: Value, _args: &[Value]) -> Result<Value, Value> {
+    Err(vm.make_type_error("'caller', 'callee', and 'arguments' properties may not be accessed on strict mode functions"))
+}
+
+fn return_this_fn(_vm: &mut Vm, this: Value, _args: &[Value]) -> Result<Value, Value> {
+    Ok(this)
 }

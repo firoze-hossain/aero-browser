@@ -486,7 +486,7 @@ pub fn tokenize(src: &str) -> Result<Vec<Token>, String> {
             let mut prev_sep = false;
             while i < b.len() && (b[i].is_ascii_digit() || b[i] == b'_') {
                 if b[i] == b'_' {
-                    if prev_sep || clean.is_empty() {
+                    if prev_sep || clean.is_empty() || clean == "0" {
                         return Err(format!("SyntaxError ({}:{}): invalid numeric separator", span.line, span.col));
                     }
                     prev_sep = true;

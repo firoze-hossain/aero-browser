@@ -19,27 +19,27 @@
 ## Real TC39 test262 Baseline
 
 <!-- TEST262_START -->
-Last measured: `2026-12-07 15:39 UTC` (`tools/test262_aero.py`, `--sample 150 --seed 42`, 8 workers, 10s timeout)
+Last measured: `2026-12-08 00:21 UTC` (`tools/test262_aero.py`, `--sample 150 --seed 42`, 8 workers, 10s timeout)
 
-**Overall (sampled): 1134/2944 (38.5%)**
+**Overall (sampled): 1141/2944 (38.8%)**
 
 | Directory | Passed | Ran | Skipped | Pass % |
 |---|---:|---:|---:|---:|
-| `language/literals` | 73 | 150 | 0 | 48.7% |
+| `language/literals` | 74 | 150 | 0 | 49.3% |
 | `language/function-code` | 99 | 150 | 0 | 66.0% |
 | `language/expressions` | 65 | 149 | 1 | 43.6% |
 | `language/statements` | 33 | 146 | 4 | 22.6% |
 | `built-ins/Object` | 113 | 150 | 0 | 75.3% |
 | `built-ins/Function` | 42 | 150 | 0 | 28.0% |
 | `built-ins/Array` | 83 | 144 | 6 | 57.6% |
-| `built-ins/String` | 49 | 149 | 1 | 32.9% |
-| `built-ins/Number` | 71 | 150 | 0 | 47.3% |
+| `built-ins/String` | 53 | 149 | 1 | 35.6% |
+| `built-ins/Number` | 72 | 150 | 0 | 48.0% |
 | `built-ins/Math` | 67 | 149 | 1 | 45.0% |
 | `built-ins/Symbol` | 9 | 92 | 6 | 9.8% |
 | `built-ins/Map` | 64 | 150 | 0 | 42.7% |
 | `built-ins/Set` | 49 | 82 | 68 | 59.8% |
 | `built-ins/Reflect` | 60 | 150 | 0 | 40.0% |
-| `built-ins/Proxy` | 31 | 150 | 0 | 20.7% |
+| `built-ins/Proxy` | 32 | 150 | 0 | 21.3% |
 | `built-ins/JSON` | 74 | 130 | 20 | 56.9% |
 | `built-ins/RegExp` | 31 | 139 | 11 | 22.3% |
 | `built-ins/Date` | 34 | 147 | 3 | 23.1% |
@@ -48,5 +48,5 @@ Last measured: `2026-12-07 15:39 UTC` (`tools/test262_aero.py`, `--sample 150 --
 | `built-ins/Promise` | 48 | 150 | 0 | 32.0% |
 | `intl402` | 3 | 63 | 87 | 4.8% |
 
-Interpreter microbenchmark (`aero-js-cli --bench`, JIT disabled by default): `bench_fib32: 2178309 (total=3383.20 ms, parse_ms=0.187, compile_ms=0.026, exec_ms=3382.99, cache_hit=false)`
+Interpreter microbenchmark (`aero-js-cli --bench`, JIT disabled by default): `bench_fib32: 2178309 (total=911.16 ms, parse_ms=0.039, compile_ms=0.018, exec_ms=911.10, cache_hit=false)`
 <!-- TEST262_END -->
