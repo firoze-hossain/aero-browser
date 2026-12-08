@@ -282,6 +282,10 @@ pub fn install_builtins(realm: &mut Realm, heap: &mut GcHeap) {
         realm.define_accessor_on(ta_proto, prop, g, Value::UNDEFINED);
     }
 
+    let ta_ctor = realm.register_native_fn(heap, uint8array_ctor_fn, "TypedArray", 0);
+    realm.define_prop_with_attrs(ta_ctor, "prototype", Some(ta_proto.as_value()), PropAttrs::empty());
+    realm.define_prop_with_attrs(ta_proto, "constructor", Some(ta_ctor.as_value()), PropAttrs::WRITABLE | PropAttrs::CONFIGURABLE);
+
     let u8_proto = realm.uint8array_proto;
     for (name, func) in [
         ("reduce", typedarray_reduce as fn(&mut Vm, Value, &[Value]) -> Result<Value, Value>),
@@ -299,11 +303,14 @@ pub fn install_builtins(realm: &mut Realm, heap: &mut GcHeap) {
         ("some", typedarray_some),
         ("find", typedarray_find),
         ("findIndex", typedarray_find_index),
+        ("findLast", typedarray_find_last),
+        ("findLastIndex", typedarray_find_last_index),
         ("copyWithin", typedarray_copy_within),
     ] {
         let arity = match name {
-            "at" | "every" | "some" | "find" | "findIndex" | "map" | "filter" | "forEach"
-            | "reduce" | "indexOf" | "includes" | "set" | "fill" | "join" => 1,
+            "at" | "every" | "some" | "find" | "findIndex" | "findLast" | "findLastIndex"
+            | "map" | "filter" | "forEach" | "reduce" | "indexOf" | "includes" | "set"
+            | "fill" | "join" => 1,
             "slice" | "copyWithin" => 2,
             _ => 0,
         };
@@ -311,7 +318,8 @@ pub fn install_builtins(realm: &mut Realm, heap: &mut GcHeap) {
         realm.define_prop_with_attrs(ta_proto, name, Some(f), PropAttrs::WRITABLE | PropAttrs::CONFIGURABLE);
         realm.define_prop_with_attrs(u8_proto, name, Some(f), PropAttrs::WRITABLE | PropAttrs::CONFIGURABLE);
     }
-    let u8_ctor = realm.register_native(heap, uint8array_ctor_fn);
+    let mut u8_ctor = realm.register_native_fn(heap, uint8array_ctor_fn, "Uint8Array", 3);
+    u8_ctor.prototype = Some(ta_ctor);
     realm.set_prop_on(u8_ctor, "prototype", u8_proto.as_value());
     for ta_name in [
         "Uint8Array",
@@ -480,6 +488,8 @@ pub fn install_builtins(realm: &mut Realm, heap: &mut GcHeap) {
     let p_any = realm.register_native(heap, promise_any_static).as_value();
     let p_with_res = realm.register_native_fn(heap, promise_with_resolvers_static, "withResolvers", 0).as_value();
     let p_all_keyed = realm.register_native_fn(heap, promise_all_keyed_static, "allKeyed", 1).as_value();
+    let p_all_settled_keyed = realm.register_native_fn(heap, promise_all_settled_keyed_static, "allSettledKeyed", 1).as_value();
+    realm.set_prop_on(promise_ctor, "allSettledKeyed", p_all_settled_keyed);
     realm.set_prop_on(promise_ctor, "resolve", p_res);
     realm.set_prop_on(promise_ctor, "reject", p_rej);
     realm.set_prop_on(promise_ctor, "all", p_all);
@@ -619,6 +629,7 @@ pub fn install_builtins(realm: &mut Realm, heap: &mut GcHeap) {
     let sym_for = realm.register_native(heap, symbol_for_fn).as_value();
     let sym_key_for = realm.register_native(heap, symbol_key_for_fn).as_value();
     let sym_iter = realm.alloc_symbol(Some("Symbol.iterator"));
+    let sym_async_iter = realm.alloc_symbol(Some("Symbol.asyncIterator"));
     let sym_tag = realm.alloc_symbol(Some("Symbol.toStringTag"));
     let sym_prim = realm.alloc_symbol(Some("Symbol.toPrimitive"));
     let sym_has_inst = realm.alloc_symbol(Some("Symbol.hasInstance"));
@@ -633,18 +644,30 @@ pub fn install_builtins(realm: &mut Realm, heap: &mut GcHeap) {
     realm.sym_to_primitive = sym_prim;
     realm.set_prop_on(sym_ctor, "for", sym_for);
     realm.set_prop_on(sym_ctor, "keyFor", sym_key_for);
-    realm.set_prop_on(sym_ctor, "iterator", sym_iter);
-    realm.set_prop_on(sym_ctor, "toStringTag", sym_tag);
-    realm.set_prop_on(sym_ctor, "toPrimitive", sym_prim);
-    realm.set_prop_on(sym_ctor, "hasInstance", sym_has_inst);
-    realm.set_prop_on(sym_ctor, "species", sym_species);
-    realm.set_prop_on(sym_ctor, "match", sym_match);
-    realm.set_prop_on(sym_ctor, "matchAll", sym_match_all);
-    realm.set_prop_on(sym_ctor, "replace", sym_replace);
-    realm.set_prop_on(sym_ctor, "search", sym_search);
-    realm.set_prop_on(sym_ctor, "split", sym_split);
-    realm.set_prop_on(sym_ctor, "isConcatSpreadable", sym_concat_sp);
-    realm.set_prop_on(sym_ctor, "unscopables", sym_unscopables);
+    realm.define_prop_with_attrs(sym_ctor, "iterator", Some(sym_iter), PropAttrs::empty());
+    realm.define_prop_with_attrs(sym_ctor, "asyncIterator", Some(sym_async_iter), PropAttrs::empty());
+    realm.define_prop_with_attrs(sym_ctor, "toStringTag", Some(sym_tag), PropAttrs::empty());
+    realm.define_prop_with_attrs(sym_ctor, "toPrimitive", Some(sym_prim), PropAttrs::empty());
+    realm.define_prop_with_attrs(sym_ctor, "hasInstance", Some(sym_has_inst), PropAttrs::empty());
+    realm.define_prop_with_attrs(sym_ctor, "species", Some(sym_species), PropAttrs::empty());
+    realm.define_prop_with_attrs(sym_ctor, "match", Some(sym_match), PropAttrs::empty());
+    realm.define_prop_with_attrs(sym_ctor, "matchAll", Some(sym_match_all), PropAttrs::empty());
+    realm.define_prop_with_attrs(sym_ctor, "replace", Some(sym_replace), PropAttrs::empty());
+    realm.define_prop_with_attrs(sym_ctor, "search", Some(sym_search), PropAttrs::empty());
+    realm.define_prop_with_attrs(sym_ctor, "split", Some(sym_split), PropAttrs::empty());
+    realm.define_prop_with_attrs(sym_ctor, "isConcatSpreadable", Some(sym_concat_sp), PropAttrs::empty());
+    realm.define_prop_with_attrs(sym_ctor, "unscopables", Some(sym_unscopables), PropAttrs::empty());
+    let mut sym_proto = realm.symbol_proto;
+    realm.define_prop_with_attrs(sym_ctor, "prototype", Some(sym_proto.as_value()), PropAttrs::empty());
+    realm.define_prop_with_attrs(sym_proto, "constructor", Some(sym_ctor.as_value()), PropAttrs::WRITABLE | PropAttrs::CONFIGURABLE);
+    let sym_vo = realm.register_native_fn(heap, symbol_value_of, "valueOf", 0).as_value();
+    let sym_ts = realm.register_native_fn(heap, symbol_to_string_fn, "toString", 0).as_value();
+    realm.define_prop_with_attrs(sym_proto, "valueOf", Some(sym_vo), PropAttrs::WRITABLE | PropAttrs::CONFIGURABLE);
+    realm.define_prop_with_attrs(sym_proto, "toString", Some(sym_ts), PropAttrs::WRITABLE | PropAttrs::CONFIGURABLE);
+    if let Some(sid) = sym_prim.as_symbol() {
+        let tp_fn = realm.register_native_fn(heap, symbol_value_of, "[Symbol.toPrimitive]", 1).as_value();
+        sym_proto.symbol_props.insert(sid, tp_fn);
+    }
     realm.set_global("Symbol", sym_ctor.as_value());
     if let Some(sid) = sym_has_inst.as_symbol() {
         let hi_fn = realm.register_native_fn(heap, fn_proto_has_instance, "[Symbol.hasInstance]", 1).as_value();
@@ -686,7 +709,11 @@ pub fn install_builtins(realm: &mut Realm, heap: &mut GcHeap) {
     let bi_vo = realm.register_native(heap, box_prim_value_of).as_value();
     realm.set_prop_on(bi_proto, "toString", bi_ts);
     realm.set_prop_on(bi_proto, "valueOf", bi_vo);
-    let bigint_ctor = realm.register_native(heap, bigint_ctor_fn);
+    let bigint_ctor = realm.register_native_fn(heap, bigint_ctor_fn, "BigInt", 1);
+    let bi_as_int = realm.register_native_fn(heap, bigint_as_int_n, "asIntN", 2).as_value();
+    let bi_as_uint = realm.register_native_fn(heap, bigint_as_uint_n, "asUintN", 2).as_value();
+    realm.define_prop_with_attrs(bigint_ctor, "asIntN", Some(bi_as_int), PropAttrs::WRITABLE | PropAttrs::CONFIGURABLE);
+    realm.define_prop_with_attrs(bigint_ctor, "asUintN", Some(bi_as_uint), PropAttrs::WRITABLE | PropAttrs::CONFIGURABLE);
     realm.set_prop_on(bigint_ctor, "prototype", bi_proto.as_value());
     realm.set_global("BigInt", bigint_ctor.as_value());
 
@@ -1444,6 +1471,8 @@ fn wrap_primitive(vm: &mut Vm, this: Value, prim: Value) -> Value {
             obj.prototype = Some(vm.realm.boolean_proto);
         } else if prim.as_bigint().is_some() {
             obj.prototype = Some(vm.realm.bigint_proto);
+        } else if prim.as_symbol().is_some() {
+            obj.prototype = Some(vm.realm.symbol_proto);
         }
         vm.realm.define_prop_with_attrs(obj, "__prim__", Some(prim), PropAttrs::empty());
         return this;
@@ -2871,6 +2900,12 @@ fn bigint_ctor_fn(vm: &mut Vm, _this: Value, args: &[Value]) -> Result<Value, Va
         let trimmed = s.trim();
         if trimmed.is_empty() {
             0
+        } else if let Some(rest) = trimmed.strip_prefix("0b").or_else(|| trimmed.strip_prefix("0B")) {
+            i128::from_str_radix(rest, 2).map_err(|_| vm.make_syntax_error("Cannot convert to BigInt"))?
+        } else if let Some(rest) = trimmed.strip_prefix("0o").or_else(|| trimmed.strip_prefix("0O")) {
+            i128::from_str_radix(rest, 8).map_err(|_| vm.make_syntax_error("Cannot convert to BigInt"))?
+        } else if let Some(rest) = trimmed.strip_prefix("0x").or_else(|| trimmed.strip_prefix("0X")) {
+            i128::from_str_radix(rest, 16).map_err(|_| vm.make_syntax_error("Cannot convert to BigInt"))?
         } else {
             trimmed.parse::<i128>().map_err(|_| vm.make_syntax_error("Cannot convert to BigInt"))?
         }
@@ -5571,4 +5606,161 @@ fn fn_throw_type_error(vm: &mut Vm, _this: Value, _args: &[Value]) -> Result<Val
 
 fn return_this_fn(_vm: &mut Vm, this: Value, _args: &[Value]) -> Result<Value, Value> {
     Ok(this)
+}
+
+fn symbol_value_of(vm: &mut Vm, this: Value, _args: &[Value]) -> Result<Value, Value> {
+    if this.as_symbol().is_some() {
+        return Ok(this);
+    }
+    if let Some(obj) = this.as_object() {
+        let atom = vm.realm.atoms.intern("__prim__");
+        if let Some(p) = vm.realm.get_prop_on(obj, atom)
+            && p.as_symbol().is_some()
+        {
+            return Ok(p);
+        }
+    }
+    Err(vm.make_type_error("Symbol.prototype.valueOf requires that 'this' be a Symbol"))
+}
+
+fn symbol_to_string_fn(vm: &mut Vm, this: Value, _args: &[Value]) -> Result<Value, Value> {
+    let sym = symbol_value_of(vm, this, &[])?;
+    let s = vm.format_value(sym);
+    Ok(JsString::from_str_alloc(&mut vm.heap, &s).as_value())
+}
+
+fn to_bigint_val(vm: &mut Vm, v: Value) -> Result<i128, Value> {
+    if let Some(bi) = v.as_bigint() {
+        return Ok(bi.0);
+    }
+    let prim = if v.is_object() { vm.to_primitive(v, false)? } else { v };
+    if let Some(bi) = prim.as_bigint() {
+        return Ok(bi.0);
+    }
+    Err(vm.make_type_error("Cannot convert value to a BigInt"))
+}
+
+fn bigint_as_int_n(vm: &mut Vm, _this: Value, args: &[Value]) -> Result<Value, Value> {
+    let bits_f = vm.to_number(args.first().copied().unwrap_or(Value::UNDEFINED));
+    let bits = if bits_f.is_nan() { 0 } else { bits_f as i64 };
+    if bits < 0 {
+        return Err(vm.make_range_error("Invalid bits for BigInt.asIntN"));
+    }
+    let val = to_bigint_val(vm, args.get(1).copied().unwrap_or(Value::UNDEFINED))?;
+    let b = (bits as u32).min(128);
+    let out = if b == 0 {
+        0
+    } else if b >= 128 {
+        val
+    } else {
+        let mask = (1i128 << b) - 1;
+        let modv = val & mask;
+        let sign = 1i128 << (b - 1);
+        if (modv & sign) != 0 { modv - (1i128 << b) } else { modv }
+    };
+    Ok(vm.heap.alloc(GcKind::BigInt, JsBigInt(out)).as_value())
+}
+
+fn bigint_as_uint_n(vm: &mut Vm, _this: Value, args: &[Value]) -> Result<Value, Value> {
+    let bits_f = vm.to_number(args.first().copied().unwrap_or(Value::UNDEFINED));
+    let bits = if bits_f.is_nan() { 0 } else { bits_f as i64 };
+    if bits < 0 {
+        return Err(vm.make_range_error("Invalid bits for BigInt.asUintN"));
+    }
+    let val = to_bigint_val(vm, args.get(1).copied().unwrap_or(Value::UNDEFINED))?;
+    let b = (bits as u32).min(127);
+    let out = if b == 0 {
+        0
+    } else {
+        let mask = (1i128 << b) - 1;
+        val & mask
+    };
+    Ok(vm.heap.alloc(GcKind::BigInt, JsBigInt(out)).as_value())
+}
+
+fn typedarray_find_last(vm: &mut Vm, this: Value, args: &[Value]) -> Result<Value, Value> {
+    let (buf_id, byte_offset, len) = typedarray_bytes(vm, this)?;
+    let cb = args.first().copied().unwrap_or(Value::UNDEFINED);
+    if !is_callable(cb) { return Err(vm.make_type_error("Callback must be a function")); }
+    let this_arg = args.get(1).copied().unwrap_or(Value::UNDEFINED);
+    for i in (0..len).rev() {
+        let el = Value::from_i32(i32::from(vm.realm.buffers[buf_id as usize][byte_offset + i]));
+        if vm.call_value(cb, this_arg, &[el, Value::from_i32(i as i32), this])?.to_boolean() {
+            return Ok(el);
+        }
+    }
+    Ok(Value::UNDEFINED)
+}
+
+fn typedarray_find_last_index(vm: &mut Vm, this: Value, args: &[Value]) -> Result<Value, Value> {
+    let (buf_id, byte_offset, len) = typedarray_bytes(vm, this)?;
+    let cb = args.first().copied().unwrap_or(Value::UNDEFINED);
+    if !is_callable(cb) { return Err(vm.make_type_error("Callback must be a function")); }
+    let this_arg = args.get(1).copied().unwrap_or(Value::UNDEFINED);
+    for i in (0..len).rev() {
+        let el = Value::from_i32(i32::from(vm.realm.buffers[buf_id as usize][byte_offset + i]));
+        if vm.call_value(cb, this_arg, &[el, Value::from_i32(i as i32), this])?.to_boolean() {
+            return Ok(Value::from_i32(i as i32));
+        }
+    }
+    Ok(Value::from_i32(-1))
+}
+
+fn promise_all_settled_keyed_static(vm: &mut Vm, this: Value, args: &[Value]) -> Result<Value, Value> {
+    let (p_val, res_fn, rej_fn) = new_promise_capability(vm, this)?;
+    let obj_val = args.first().copied().unwrap_or(Value::UNDEFINED);
+    let Some(obj) = obj_val.as_object() else {
+        let e = vm.make_type_error("Promise.allSettledKeyed requires an object");
+        let _ = vm.call_value(rej_fn, Value::UNDEFINED, &[e]);
+        return Ok(p_val);
+    };
+    let keys: Vec<String> = vm
+        .realm
+        .shapes
+        .get(obj.shape)
+        .slot_order
+        .iter()
+        .map(|&a| vm.realm.atoms.get(a).to_string())
+        .collect();
+    let out = vm.heap.alloc(
+        GcKind::Object,
+        JsObject::new(vm.realm.shapes.root(), Some(vm.realm.object_proto), ObjectKind::Ordinary),
+    );
+    for k in keys {
+        let atom = vm.realm.atoms.intern(&k);
+        let v = vm.realm.get_prop_on(obj, atom).unwrap_or(Value::UNDEFINED);
+        let entry = vm.heap.alloc(
+            GcKind::Object,
+            JsObject::new(vm.realm.shapes.root(), Some(vm.realm.object_proto), ObjectKind::Ordinary),
+        );
+        if let Some(po) = v.as_object()
+            && let ObjectKind::Promise(ipid) = po.kind
+        {
+            vm.run_microtasks();
+            match vm.realm.promises.get(ipid as usize).map(|p| p.state.clone()) {
+                Some(PromiseState::Rejected(re)) => {
+                    let s = JsString::from_str_alloc(&mut vm.heap, "rejected").as_value();
+                    vm.realm.set_prop_on(entry, "status", s);
+                    vm.realm.set_prop_on(entry, "reason", re);
+                }
+                Some(PromiseState::Fulfilled(fv)) => {
+                    let s = JsString::from_str_alloc(&mut vm.heap, "fulfilled").as_value();
+                    vm.realm.set_prop_on(entry, "status", s);
+                    vm.realm.set_prop_on(entry, "value", fv);
+                }
+                _ => {
+                    let s = JsString::from_str_alloc(&mut vm.heap, "fulfilled").as_value();
+                    vm.realm.set_prop_on(entry, "status", s);
+                    vm.realm.set_prop_on(entry, "value", Value::UNDEFINED);
+                }
+            }
+        } else {
+            let s = JsString::from_str_alloc(&mut vm.heap, "fulfilled").as_value();
+            vm.realm.set_prop_on(entry, "status", s);
+            vm.realm.set_prop_on(entry, "value", v);
+        }
+        vm.realm.set_prop_on(out, &k, entry.as_value());
+    }
+    let _ = vm.call_value(res_fn, Value::UNDEFINED, &[out.as_value()]);
+    Ok(p_val)
 }

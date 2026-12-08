@@ -59,6 +59,7 @@ pub struct Realm {
     pub number_proto: GcPtr<JsObject>,
     pub boolean_proto: GcPtr<JsObject>,
     pub bigint_proto: GcPtr<JsObject>,
+    pub symbol_proto: GcPtr<JsObject>,
     pub error_proto: GcPtr<JsObject>,
     pub type_error_proto: GcPtr<JsObject>,
     pub range_error_proto: GcPtr<JsObject>,
@@ -112,6 +113,7 @@ impl Trace for Realm {
         tracer.mark_ptr(self.number_proto);
         tracer.mark_ptr(self.boolean_proto);
         tracer.mark_ptr(self.bigint_proto);
+        tracer.mark_ptr(self.symbol_proto);
         tracer.mark_ptr(self.error_proto);
         tracer.mark_ptr(self.type_error_proto);
         tracer.mark_ptr(self.range_error_proto);
@@ -184,6 +186,10 @@ impl Realm {
             JsObject::new(root_shape, Some(object_proto), ObjectKind::Ordinary),
         );
         let bigint_proto = heap.alloc(
+            GcKind::Object,
+            JsObject::new(root_shape, Some(object_proto), ObjectKind::Ordinary),
+        );
+        let symbol_proto = heap.alloc(
             GcKind::Object,
             JsObject::new(root_shape, Some(object_proto), ObjectKind::Ordinary),
         );
@@ -277,6 +283,7 @@ impl Realm {
             number_proto,
             boolean_proto,
             bigint_proto,
+            symbol_proto,
             error_proto,
             type_error_proto,
             range_error_proto,

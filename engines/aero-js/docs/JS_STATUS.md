@@ -19,9 +19,9 @@
 ## Real TC39 test262 Baseline
 
 <!-- TEST262_START -->
-Last measured: `2026-12-08 00:21 UTC` (`tools/test262_aero.py`, `--sample 150 --seed 42`, 8 workers, 10s timeout)
+Last measured: `2026-12-08 00:36 UTC` (`tools/test262_aero.py`, `--sample 150 --seed 42`, 8 workers, 10s timeout)
 
-**Overall (sampled): 1141/2944 (38.8%)**
+**Overall (sampled): 1181/2944 (40.1%)**
 
 | Directory | Passed | Ran | Skipped | Pass % |
 |---|---:|---:|---:|---:|
@@ -35,7 +35,7 @@ Last measured: `2026-12-08 00:21 UTC` (`tools/test262_aero.py`, `--sample 150 --
 | `built-ins/String` | 53 | 149 | 1 | 35.6% |
 | `built-ins/Number` | 72 | 150 | 0 | 48.0% |
 | `built-ins/Math` | 67 | 149 | 1 | 45.0% |
-| `built-ins/Symbol` | 9 | 92 | 6 | 9.8% |
+| `built-ins/Symbol` | 31 | 92 | 6 | 33.7% |
 | `built-ins/Map` | 64 | 150 | 0 | 42.7% |
 | `built-ins/Set` | 49 | 82 | 68 | 59.8% |
 | `built-ins/Reflect` | 60 | 150 | 0 | 40.0% |
@@ -43,10 +43,10 @@ Last measured: `2026-12-08 00:21 UTC` (`tools/test262_aero.py`, `--sample 150 --
 | `built-ins/JSON` | 74 | 130 | 20 | 56.9% |
 | `built-ins/RegExp` | 31 | 139 | 11 | 22.3% |
 | `built-ins/Date` | 34 | 147 | 3 | 23.1% |
-| `built-ins/TypedArray` | 14 | 127 | 23 | 11.0% |
-| `built-ins/BigInt` | 22 | 77 | 0 | 28.6% |
-| `built-ins/Promise` | 48 | 150 | 0 | 32.0% |
+| `built-ins/TypedArray` | 24 | 127 | 23 | 18.9% |
+| `built-ins/BigInt` | 29 | 77 | 0 | 37.7% |
+| `built-ins/Promise` | 49 | 150 | 0 | 32.7% |
 | `intl402` | 3 | 63 | 87 | 4.8% |
 
-Interpreter microbenchmark (`aero-js-cli --bench`, JIT disabled by default): `bench_fib32: 2178309 (total=911.16 ms, parse_ms=0.039, compile_ms=0.018, exec_ms=911.10, cache_hit=false)`
+Interpreter microbenchmark (`aero-js-cli --bench`, JIT disabled by default): `bench_fib32: 2178309 (total=1062.83 ms, parse_ms=0.062, compile_ms=0.024, exec_ms=1062.74, cache_hit=false)`
 <!-- TEST262_END -->
