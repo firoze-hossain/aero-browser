@@ -50,6 +50,16 @@ pub struct GeneratorState {
     pub done: bool,
 }
 
+pub struct AsyncState {
+    pub closure: GcPtr<crate::object::Closure>,
+    pub regs: Vec<Value>,
+    pub pc: usize,
+    pub resume_dst: u16,
+    pub try_handlers: Vec<(u32, u16)>,
+    pub result_promise: u32,
+    pub done: bool,
+}
+
 pub struct Realm {
     pub global: GcPtr<JsObject>,
     pub object_proto: GcPtr<JsObject>,
@@ -86,7 +96,9 @@ pub struct Realm {
     pub native_is_ctor: Vec<bool>,
     pub host_data: Vec<Box<dyn core::any::Any>>,
     pub generators: Vec<GeneratorState>,
+    pub async_frames: Vec<AsyncState>,
     pub buffers: Vec<Vec<u8>>,
+    pub detached_buffers: hashbrown::HashSet<u32>,
     pub promises: Vec<PromiseRecord>,
     pub maps: Vec<Vec<(Value, Value)>>,
     pub map_buckets: Vec<HashMap<u64, Vec<usize>>>,
@@ -312,7 +324,9 @@ impl Realm {
             native_is_ctor: Vec::new(),
             host_data: Vec::new(),
             generators: Vec::new(),
+            async_frames: Vec::new(),
             buffers: Vec::new(),
+            detached_buffers: hashbrown::HashSet::new(),
             promises: Vec::new(),
             maps: Vec::new(),
             map_buckets: Vec::new(),

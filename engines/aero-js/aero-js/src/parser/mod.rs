@@ -72,6 +72,7 @@ pub enum Stmt {
     Switch(Expr, Vec<(Option<Expr>, Vec<Stmt>)>),
     For(Option<Box<Stmt>>, Option<Expr>, Option<Expr>, Box<Stmt>),
     ForOf(String, Expr, Box<Stmt>),
+    ForAwaitOf(String, Expr, Box<Stmt>),
     ForIn(String, Expr, Box<Stmt>),
     Break(Option<String>),
     Continue(Option<String>),
@@ -232,6 +233,8 @@ pub fn parse_program(src: &str) -> Result<Vec<Stmt>, String> {
         in_switch: 0,
         in_fn: 0,
         in_strict: false,
+        loop_labels: Vec::new(),
+        pending_labels: Vec::new(),
     };
     p.parse_program_inner()
 }
@@ -243,6 +246,8 @@ struct Parser {
     in_switch: usize,
     in_fn: usize,
     in_strict: bool,
+    loop_labels: Vec<String>,
+    pending_labels: Vec<String>,
 }
 
 impl Parser {
@@ -348,7 +353,6 @@ impl Parser {
         while *self.cur() != TokKind::RParen && *self.cur() != TokKind::Eof {
             if self.eat(&TokKind::DotDotDot) {
                 rest = Some(self.expect_ident()?);
-                self.eat(&TokKind::Comma);
                 break;
             }
             let pat = self.parse_pat()?;
@@ -463,6 +467,27 @@ impl Parser {
 
     fn parse_stmt(&mut self) -> Result<Stmt, String> {
         let sp = self.cur_span();
+        let is_label = matches!(self.cur(), TokKind::Ident(_)) && *self.peek(1) == TokKind::Colon;
+        let is_loop = matches!(self.cur(), TokKind::Kw(Kw::For | Kw::While | Kw::Do));
+        let saved_pending = if !is_label && !is_loop {
+            core::mem::take(&mut self.pending_labels)
+        } else {
+            Vec::new()
+        };
+        let prev_loop_len = self.loop_labels.len();
+        if is_loop && !self.pending_labels.is_empty() {
+            let pending = core::mem::take(&mut self.pending_labels);
+            self.loop_labels.extend(pending);
+        }
+        let res = self.parse_stmt_inner(sp);
+        self.loop_labels.truncate(prev_loop_len);
+        if !is_label && !is_loop {
+            self.pending_labels = saved_pending;
+        }
+        res
+    }
+
+    fn parse_stmt_inner(&mut self, sp: Span) -> Result<Stmt, String> {
         match self.cur().clone() {
             TokKind::Kw(Kw::Let)
                 if !self.in_strict
@@ -630,6 +655,7 @@ impl Parser {
             }
             TokKind::Kw(Kw::For) => {
                 self.bump();
+                let is_await = self.eat(&TokKind::Kw(Kw::Await));
                 self.expect(&TokKind::LParen)?;
                 if matches!(
                     self.cur(),
@@ -667,7 +693,11 @@ impl Parser {
                             let sp = Span { line: 0, col: 0 };
                             let decl = Stmt::DeclPat(kind, pat, Expr::Ident(tmp.clone(), sp), sp);
                             let wrapped = Stmt::Block(vec![decl, body]);
-                            return Ok(Stmt::ForOf(tmp, iter, Box::new(wrapped)));
+                            return Ok(if is_await {
+                                Stmt::ForAwaitOf(tmp, iter, Box::new(wrapped))
+                            } else {
+                                Stmt::ForOf(tmp, iter, Box::new(wrapped))
+                            });
                         }
                     }
                     self.pos = save_pos;
@@ -699,7 +729,11 @@ impl Parser {
                             let sp = Span { line: 0, col: 0 };
                             let assign = Stmt::AssignPat(pat, Expr::Ident(tmp.clone(), sp));
                             let wrapped = Stmt::Block(vec![assign, body]);
-                            return Ok(Stmt::ForOf(tmp, iter, Box::new(wrapped)));
+                            return Ok(if is_await {
+                                Stmt::ForAwaitOf(tmp, iter, Box::new(wrapped))
+                            } else {
+                                Stmt::ForOf(tmp, iter, Box::new(wrapped))
+                            });
                         }
                     }
                     self.pos = save_pos;
@@ -729,7 +763,11 @@ impl Parser {
                             self.in_loop += 1;
                             let body = Box::new(self.parse_stmt()?);
                             self.in_loop -= 1;
-                            return Ok(Stmt::ForOf(var_name, iter, body));
+                            return Ok(if is_await {
+                                Stmt::ForAwaitOf(var_name, iter, body)
+                            } else {
+                                Stmt::ForOf(var_name, iter, body)
+                            });
                         }
                     }
                 if let TokKind::Ident(var_name) = self.cur().clone() {
@@ -751,7 +789,11 @@ impl Parser {
                         self.in_loop += 1;
                         let body = Box::new(self.parse_stmt()?);
                         self.in_loop -= 1;
-                        return Ok(Stmt::ForOf(var_name, iter, body));
+                        return Ok(if is_await {
+                            Stmt::ForAwaitOf(var_name, iter, body)
+                        } else {
+                            Stmt::ForOf(var_name, iter, body)
+                        });
                     }
                 }
                 let init = if self.eat(&TokKind::Semi) {
@@ -849,6 +891,14 @@ impl Parser {
                 } else {
                     None
                 };
+                if let Some(ref l) = lbl
+                    && !self.loop_labels.iter().any(|x| x == l)
+                {
+                    return Err(format!(
+                        "SyntaxError ({}:{}): Illegal continue statement: '{}' does not denote an iteration statement",
+                        sp.line, sp.col, l
+                    ));
+                }
                 self.eat(&TokKind::Semi);
                 Ok(Stmt::Continue(lbl))
             }
@@ -890,7 +940,10 @@ impl Parser {
             TokKind::Ident(lbl) if *self.peek(1) == TokKind::Colon => {
                 self.bump();
                 self.bump();
+                let saved_len = self.pending_labels.len();
+                self.pending_labels.push(lbl.clone());
                 let inner = self.parse_stmt()?;
+                self.pending_labels.truncate(saved_len);
                 if self.in_strict && matches!(inner, Stmt::FnDecl(..)) {
                     return Err(format!(
                         "SyntaxError ({}:{}): Labelled function declarations are not allowed in strict mode",
@@ -970,6 +1023,9 @@ impl Parser {
         let lhs = self.parse_ternary()?;
         match self.cur() {
             TokKind::Assign => {
+                if self.in_strict && matches!(&lhs, Expr::Ident(n, _) if n == "eval" || n == "arguments") {
+                    return Err("SyntaxError: Assignment to eval or arguments is not allowed in strict mode".to_string());
+                }
                 self.bump();
                 let rhs = self.parse_assign()?;
                 match lhs {
@@ -983,12 +1039,34 @@ impl Parser {
                     _ => Err("SyntaxError: invalid assignment target".to_string()),
                 }
             }
-            TokKind::PlusAssign | TokKind::MinusAssign | TokKind::StarAssign | TokKind::SlashAssign => {
+            TokKind::PlusAssign
+            | TokKind::MinusAssign
+            | TokKind::StarAssign
+            | TokKind::SlashAssign
+            | TokKind::ModAssign
+            | TokKind::ExpAssign
+            | TokKind::ShlAssign
+            | TokKind::ShrAssign
+            | TokKind::UShrAssign
+            | TokKind::BitAndAssign
+            | TokKind::BitOrAssign
+            | TokKind::BitXorAssign => {
+                if self.in_strict && matches!(&lhs, Expr::Ident(n, _) if n == "eval" || n == "arguments") {
+                    return Err("SyntaxError: Assignment to eval or arguments is not allowed in strict mode".to_string());
+                }
                 let op = match self.bump().kind {
                     TokKind::PlusAssign => BinOp::Add,
                     TokKind::MinusAssign => BinOp::Sub,
                     TokKind::StarAssign => BinOp::Mul,
-                    _ => BinOp::Div,
+                    TokKind::SlashAssign => BinOp::Div,
+                    TokKind::ModAssign => BinOp::Mod,
+                    TokKind::ExpAssign => BinOp::Pow,
+                    TokKind::ShlAssign => BinOp::Shl,
+                    TokKind::ShrAssign => BinOp::Shr,
+                    TokKind::UShrAssign => BinOp::UShr,
+                    TokKind::BitAndAssign => BinOp::BitAnd,
+                    TokKind::BitOrAssign => BinOp::BitOr,
+                    _ => BinOp::BitXor,
                 };
                 let rhs = self.parse_assign()?;
                 match lhs {
@@ -1236,10 +1314,17 @@ impl Parser {
                 Ok(Expr::Yield(val))
             }
             TokKind::Kw(Kw::Delete) => {
+                let sp = self.cur_span();
                 self.bump();
                 let target = self.parse_unary()?;
                 match target {
                     Expr::Member(obj, prop) => {
+                        if prop.starts_with("__priv_") {
+                            return Err(format!(
+                                "SyntaxError ({}:{}): Private fields can not be deleted",
+                                sp.line, sp.col
+                            ));
+                        }
                         Ok(Expr::DeleteProp(obj, Box::new(Expr::Str(prop))))
                     }
                     Expr::Index(obj, idx) => Ok(Expr::DeleteProp(obj, idx)),
@@ -1351,6 +1436,8 @@ impl Parser {
                         in_switch: self.in_switch,
                         in_fn: self.in_fn,
                         in_strict: self.in_strict,
+                        loop_labels: Vec::new(),
+                        pending_labels: Vec::new(),
                     };
                     parsed.push(sub.parse_expr()?);
                 }
@@ -1886,7 +1973,16 @@ impl Parser {
                     TokKind::Kw(k) => k.as_str().to_string(),
                     TokKind::Str(s) => s,
                     TokKind::Num(n) => format!("{n}"),
-                    TokKind::PrivateIdent(s) => format!("__priv_{s}"),
+                    TokKind::PrivateIdent(s) => {
+                        if s == "constructor" {
+                            return Err(format!(
+                                "SyntaxError ({}:{}): Classes may not have a private field named '#constructor'",
+                                self.cur_span().line,
+                                self.cur_span().col
+                            ));
+                        }
+                        format!("__priv_{s}")
+                    }
                     other => return Err(format!("SyntaxError: expected method name, got {other:?}")),
                 };
                 (n, None)

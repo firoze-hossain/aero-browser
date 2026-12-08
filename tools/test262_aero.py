@@ -174,7 +174,12 @@ def run_one(args):
             tf.write(full_src)
             tf_path = tf.name
 
-        cmd = [cli, "--module", tf_path] if "module" in flags else [cli, tf_path]
+        if "module" in flags:
+            cmd = [cli, "--module", tf_path]
+        elif "raw" not in flags:
+            cmd = [cli, "--test262", tf_path]
+        else:
+            cmd = [cli, tf_path]
         proc = subprocess.run(
             cmd,
             capture_output=True,

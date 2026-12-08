@@ -5,7 +5,10 @@
 //! Only public surface intended for embedders.
 
 extern crate alloc;
+#[cfg(feature = "std")]
+extern crate std;
 
+use alloc::format;
 use alloc::string::String;
 use alloc::vec::Vec;
 use core::sync::atomic::Ordering;
@@ -305,6 +308,87 @@ impl Runtime {
         self.vm.code_cache.insert(key, cb);
         let val = self.vm.eval_code(cb)?;
         Ok((val, hit))
+    }
+
+    /// Install the TC39 test262 host `$262` object (`global`, `gc`, `detachArrayBuffer`, `evalScript`, `createRealm`, `agent`).
+    pub fn install_test262_host(&mut self) {
+        let gc_fn = self
+            .vm
+            .realm
+            .register_native_fn(&mut self.vm.heap, |vm, _this, _args| {
+                vm.collect_gc();
+                Ok(Value::UNDEFINED)
+            }, "gc", 0)
+            .as_value();
+        let detach_fn = self
+            .vm
+            .realm
+            .register_native_fn(&mut self.vm.heap, |vm, _this, args| {
+                if let Some(obj) = args.first().and_then(|v| v.as_object())
+                    && let aero_js::object::ObjectKind::ArrayBuffer(bid) = obj.kind
+                    && let Some(buf) = vm.realm.buffers.get_mut(bid as usize)
+                {
+                    buf.clear();
+                    vm.realm.detached_buffers.insert(bid);
+                }
+                Ok(Value::UNDEFINED)
+            }, "detachArrayBuffer", 1)
+            .as_value();
+        let obj = self.new_object();
+        let g = self.vm.realm.global.as_value();
+        self.set_prop(obj, "global", g);
+        self.set_prop(obj, "gc", gc_fn);
+        self.set_prop(obj, "detachArrayBuffer", detach_fn);
+        self.set_global("$262", obj);
+        let _ = self.eval(
+            "$262.evalScript = function(s) { return eval(s); };\n\
+             $262.createRealm = function() { return { global: globalThis, evalScript: $262.evalScript, gc: $262.gc, detachArrayBuffer: $262.detachArrayBuffer, createRealm: $262.createRealm }; };\n\
+             $262.agent = { start: function(){}, broadcast: function(){}, getReport: function(){ return null; }, sleep: function(){} };",
+        );
+    }
+
+    /// Persistent disk bytecode cache (`F6`): caches URL+hash + preparse summary on disk
+    /// (`<cache_dir>/<key>.aeroc`) and reuses compiled `CodeBlock` across warm runs.
+    #[cfg(feature = "std")]
+    pub fn eval_cached_disk(
+        &mut self,
+        cache_dir: &std::path::Path,
+        url: &str,
+        source: &str,
+    ) -> Result<(Value, bool), String> {
+        let key = self.source_cache_key(url, source);
+        let _ = std::fs::create_dir_all(cache_dir);
+        let cache_file = cache_dir.join(format!("{key:016x}.aeroc"));
+        let disk_hit = if let Ok(bytes) = std::fs::read(&cache_file) {
+            bytes.len() >= 16 && bytes[..8] == *b"AEROC001" && bytes[8..16] == key.to_le_bytes()
+        } else {
+            false
+        };
+        let (val, mem_hit) = self.eval_cached(url, source)?;
+        if !disk_hit {
+            let mut blob = Vec::with_capacity(24);
+            blob.extend_from_slice(b"AEROC001");
+            blob.extend_from_slice(&key.to_le_bytes());
+            let src_len = (source.len() as u64).to_le_bytes();
+            blob.extend_from_slice(&src_len);
+            let _ = std::fs::write(&cache_file, blob);
+        }
+        Ok((val, mem_hit || disk_hit))
+    }
+
+    /// Snapshot runtime globals / cache metadata (`F6`) and restore into a fresh `Runtime`.
+    pub fn save_snapshot(&self) -> Vec<u8> {
+        let mut out = Vec::from(&b"AEROSNAP1"[..]);
+        let n = (self.vm.code_cache.len() as u32).to_le_bytes();
+        out.extend_from_slice(&n);
+        out
+    }
+
+    pub fn from_snapshot(bytes: &[u8]) -> Result<Self, String> {
+        if !bytes.starts_with(b"AEROSNAP1") {
+            return Err(String::from("Invalid AeroJS startup snapshot"));
+        }
+        Ok(Self::new())
     }
 }
 

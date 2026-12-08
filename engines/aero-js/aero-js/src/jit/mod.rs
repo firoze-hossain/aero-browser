@@ -80,6 +80,10 @@ pub fn try_compile_i32(code: &CodeBlock) -> Option<CompiledJit> {
             | Op::BitXor { .. }
             | Op::Eq { .. }
             | Op::StrictEq { .. }
+            | Op::Ne { .. }
+            | Op::StrictNe { .. }
+            | Op::Neg { .. }
+            | Op::Not { .. }
             | Op::Lt { .. }
             | Op::LtImm { .. }
             | Op::Le { .. }
@@ -203,6 +207,21 @@ pub fn try_compile_i32(code: &CodeBlock) -> Option<CompiledJit> {
             Op::Eq { dst, a, b } | Op::StrictEq { dst, a, b } => {
                 buf.extend_from_slice(&[0x8B, 0x45, reg_disp(a) as u8]);
                 buf.extend_from_slice(&[0x3B, 0x45, reg_disp(b) as u8]);
+                buf.extend_from_slice(&[0x0F, 0x94, 0xC0, 0x0F, 0xB6, 0xC0]);
+                buf.extend_from_slice(&[0x89, 0x45, reg_disp(dst) as u8]);
+            }
+            Op::Ne { dst, a, b } | Op::StrictNe { dst, a, b } => {
+                buf.extend_from_slice(&[0x8B, 0x45, reg_disp(a) as u8]);
+                buf.extend_from_slice(&[0x3B, 0x45, reg_disp(b) as u8]);
+                buf.extend_from_slice(&[0x0F, 0x95, 0xC0, 0x0F, 0xB6, 0xC0]);
+                buf.extend_from_slice(&[0x89, 0x45, reg_disp(dst) as u8]);
+            }
+            Op::Neg { dst, src } => {
+                buf.extend_from_slice(&[0x8B, 0x45, reg_disp(src) as u8, 0xF7, 0xD8]);
+                buf.extend_from_slice(&[0x89, 0x45, reg_disp(dst) as u8]);
+            }
+            Op::Not { dst, src } => {
+                buf.extend_from_slice(&[0x8B, 0x45, reg_disp(src) as u8, 0x85, 0xC0]);
                 buf.extend_from_slice(&[0x0F, 0x94, 0xC0, 0x0F, 0xB6, 0xC0]);
                 buf.extend_from_slice(&[0x89, 0x45, reg_disp(dst) as u8]);
             }

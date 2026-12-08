@@ -51,6 +51,7 @@ pub struct Vm {
     open_upvalues: Vec<GcPtr<Upvalue>>,
     steps: u64,
     yielded: Option<(Value, u16)>,
+    awaited: Option<(Value, u16)>,
     pub last_source: Option<String>,
 }
 
@@ -71,6 +72,7 @@ impl Vm {
             open_upvalues: Vec::new(),
             steps: 0,
             yielded: None,
+            awaited: None,
             last_source: None,
         }
     }
@@ -138,14 +140,24 @@ impl Vm {
     }
 
     pub fn construct_value(&mut self, ctor: Value, args: &[Value]) -> Result<Value, Value> {
+        self.construct_value_with_new_target(ctor, args, ctor)
+    }
+
+    pub fn construct_value_with_new_target(
+        &mut self,
+        ctor: Value,
+        args: &[Value],
+        new_target: Value,
+    ) -> Result<Value, Value> {
         let Some(obj) = ctor.as_object() else {
             return Err(self.make_type_error("value is not a constructor"));
         };
+        let nt_obj = new_target.as_object().unwrap_or(obj);
         match obj.kind {
             ObjectKind::Function(cl) => {
                 let proto_atom = self.realm.atoms.intern("prototype");
-                let proto_val = self.realm.get_prop_on(obj, proto_atom).unwrap_or(Value::UNDEFINED);
-                let res = self.push_frame(cl, Some(obj), proto_val, args, 0, true);
+                let proto_val = self.realm.get_prop_on(nt_obj, proto_atom).unwrap_or(Value::UNDEFINED);
+                let res = self.push_frame(cl, Some(nt_obj), proto_val, args, 0, true);
                 match res {
                     Ok(()) => self.run_until_depth(self.frames.len() - 1),
                     Err(e) => Err(e),
@@ -155,20 +167,36 @@ impl Vm {
                 if !self.realm.native_is_ctor.get(id as usize).copied().unwrap_or(false) {
                     return Err(self.make_type_error("value is not a constructor"));
                 }
+                let proto_atom = self.realm.atoms.intern("prototype");
+                let nt_proto = self
+                    .realm
+                    .get_prop_on(nt_obj, proto_atom)
+                    .and_then(|v| v.as_object())
+                    .unwrap_or(self.realm.object_proto);
                 let new_obj = self.heap.alloc(
                     GcKind::Object,
-                    JsObject::new(self.realm.shapes.root(), Some(self.realm.object_proto), ObjectKind::Ordinary),
+                    JsObject::new(self.realm.shapes.root(), Some(nt_proto), ObjectKind::Ordinary),
                 );
                 let v = self.call_native(id, new_obj.as_value(), args)?;
-                Ok(if v.is_object() { v } else { new_obj.as_value() })
+                if let Some(mut v_obj) = v.as_object() {
+                    if new_target != ctor
+                        && let Some(p) = self.realm.get_prop_on(nt_obj, proto_atom).and_then(|x| x.as_object())
+                    {
+                        v_obj.prototype = Some(p);
+                    }
+                    Ok(v)
+                } else {
+                    Ok(new_obj.as_value())
+                }
             }
             ObjectKind::BoundFunction { target, .. } => {
+                let forwarded_nt = if new_target == ctor { target } else { new_target };
                 if obj.elements.is_empty() {
-                    self.construct_value(target, args)
+                    self.construct_value_with_new_target(target, args, forwarded_nt)
                 } else {
                     let mut combined = obj.elements.clone();
                     combined.extend_from_slice(args);
-                    self.construct_value(target, &combined)
+                    self.construct_value_with_new_target(target, &combined, forwarded_nt)
                 }
             }
             ObjectKind::Proxy { target, handler } => {
@@ -189,9 +217,14 @@ impl Vm {
                         ),
                     );
                     arg_arr.elements = args.to_vec();
-                    return self.call_value(trap, handler, &[target, arg_arr.as_value(), ctor]);
+                    let res = self.call_value(trap, handler, &[target, arg_arr.as_value(), new_target])?;
+                    if !res.is_object() {
+                        return Err(self.make_type_error("'construct' on proxy: trap returned non-object"));
+                    }
+                    return Ok(res);
                 }
-                self.construct_value(target, args)
+                let forwarded_nt = if new_target == ctor { target } else { new_target };
+                self.construct_value_with_new_target(target, args, forwarded_nt)
             }
             _ => Err(self.make_type_error("value is not a constructor")),
         }
@@ -225,6 +258,16 @@ impl Vm {
         }
     }
 
+    pub(crate) fn call_super_closure(
+        &mut self,
+        closure: GcPtr<Closure>,
+        this_arg: Value,
+        args: &[Value],
+    ) -> Result<Value, Value> {
+        self.push_frame(closure, None, this_arg, args, 0, false)?;
+        self.run_until_depth(self.frames.len() - 1)
+    }
+
     pub fn call_closure(
         &mut self,
         closure: GcPtr<Closure>,
@@ -233,6 +276,9 @@ impl Vm {
         is_ctor: bool,
     ) -> Result<Value, Value> {
         let mut code = closure.code;
+        if !is_ctor && code.is_class_ctor {
+            return Err(self.make_type_error("Class constructor cannot be invoked without 'new'"));
+        }
         if !is_ctor && args.len() <= 4 && args.len() >= code.arity as usize {
             let mut i32_args = [0i32; 4];
             let mut all_i32 = true;
@@ -293,16 +339,22 @@ impl Vm {
         }
         let entry_depth = self.frames.len();
         self.push_frame(closure, None, this_arg, args, 0, is_ctor)?;
-        let res = self.run_until_depth(entry_depth);
         if is_async && !is_ctor {
             let (pid, p_val) = self.create_promise();
+            self.awaited = None;
+            let res = self.run_until_depth(entry_depth);
+            if let Some((awaited_val, resume_dst)) = self.awaited.take() {
+                let aid = self.suspend_async_frame(None, pid, resume_dst);
+                self.schedule_async_resume(aid, awaited_val);
+                return Ok(p_val);
+            }
             match res {
                 Ok(v) => self.settle_promise(pid, true, v),
                 Err(e) => self.settle_promise(pid, false, e),
             }
             return Ok(p_val);
         }
-        res
+        self.run_until_depth(entry_depth)
     }
 
     fn push_frame(
@@ -566,7 +618,8 @@ impl Vm {
                             continue;
                         }
                     if va.is_object() {
-                        match self.to_primitive(va, false) {
+                        let pref_str = va.as_object().is_some_and(|o| matches!(o.kind, ObjectKind::Date(_)));
+                        match self.to_primitive(va, pref_str) {
                             Ok(p) => va = p,
                             Err(err) => {
                                 if !self.unwind_exception(err, target_depth) {
@@ -577,7 +630,8 @@ impl Vm {
                         }
                     }
                     if vb.is_object() {
-                        match self.to_primitive(vb, false) {
+                        let pref_str = vb.as_object().is_some_and(|o| matches!(o.kind, ObjectKind::Date(_)));
+                        match self.to_primitive(vb, pref_str) {
                             Ok(p) => vb = p,
                             Err(err) => {
                                 if !self.unwind_exception(err, target_depth) {
@@ -622,17 +676,23 @@ impl Vm {
                     Ok(())
                 }
                 Op::AddImm { dst, a, imm } => {
-                    let va = self.regs[base + a as usize];
+                    let mut va = self.regs[base + a as usize];
                     if let Some(ia) = va.as_i32()
                         && let Some(sum) = ia.checked_add(imm)
                     {
                         self.regs[base + dst as usize] = Value::from_i32(sum);
                         continue;
                     }
+                    if va.is_object() {
+                        let pref_str = va.as_object().is_some_and(|o| matches!(o.kind, ObjectKind::Date(_)));
+                        va = try_op!(self.to_primitive(va, pref_str));
+                    }
                     if va.is_string() {
                         let sa = self.to_js_string(va);
                         let sb = JsString::from_str_alloc(&mut self.heap, &format!("{imm}"));
                         self.regs[base + dst as usize] = JsString::concat_rope(&mut self.heap, sa, sb).as_value();
+                    } else if va.is_symbol() {
+                        return Err(self.make_type_error("Cannot convert a Symbol value to a number"));
                     } else {
                         let fa = self.to_number(va);
                         self.regs[base + dst as usize] = Value::from_f64(fa + imm as f64);
@@ -640,22 +700,28 @@ impl Vm {
                     Ok(())
                 }
                 Op::SubImm { dst, a, imm } => {
-                    let va = self.regs[base + a as usize];
+                    let mut va = self.regs[base + a as usize];
                     if let Some(ia) = va.as_i32()
                         && let Some(d) = ia.checked_sub(imm)
                     {
                         self.regs[base + dst as usize] = Value::from_i32(d);
                         continue;
                     }
+                    if va.is_object() {
+                        va = try_op!(self.to_primitive(va, false));
+                    }
                     let fa = self.to_number(va);
                     self.regs[base + dst as usize] = Value::from_f64(fa - imm as f64);
                     Ok(())
                 }
                 Op::LtImm { dst, a, imm } => {
-                    let va = self.regs[base + a as usize];
+                    let mut va = self.regs[base + a as usize];
                     if let Some(ia) = va.as_i32() {
                         self.regs[base + dst as usize] = Value::from_bool(ia < imm);
                         continue;
+                    }
+                    if va.is_object() {
+                        va = try_op!(self.to_primitive(va, false));
                     }
                     let fa = self.to_number(va);
                     self.regs[base + dst as usize] = Value::from_bool(fa < imm as f64);
@@ -895,14 +961,14 @@ impl Vm {
                 Op::Eq { dst, a, b } => {
                     let va = self.regs[base + a as usize];
                     let vb = self.regs[base + b as usize];
-                    let eq = self.abstract_eq(va, vb);
+                    let eq = self.abstract_eq(va, vb)?;
                     self.regs[base + dst as usize] = Value::from_bool(eq);
                     Ok(())
                 }
                 Op::Ne { dst, a, b } => {
                     let va = self.regs[base + a as usize];
                     let vb = self.regs[base + b as usize];
-                    let eq = self.abstract_eq(va, vb);
+                    let eq = self.abstract_eq(va, vb)?;
                     self.regs[base + dst as usize] = Value::from_bool(!eq);
                     Ok(())
                 }
@@ -1018,7 +1084,20 @@ impl Vm {
                                 let ks = self.realm.atoms.get(name).to_string();
                                 let kv = JsString::from_str_alloc(&mut self.heap, &ks).as_value();
                                 let res = try_op!(self.call_value(trap, handler, &[target, kv]));
-                                self.regs[base + dst as usize] = Value::from_bool(res.to_boolean());
+                                let ok = res.to_boolean();
+                                if ok
+                                    && let Some(t_obj) = target.as_object()
+                                    && !kv.is_symbol()
+                                {
+                                    let ks = self.format_value(kv);
+                                    let ka = self.realm.atoms.intern(&ks);
+                                    if let Some((_, attrs)) = self.realm.shapes.lookup(t_obj.shape, ka)
+                                        && (!attrs.contains(PropAttrs::CONFIGURABLE) || !t_obj.extensible)
+                                    {
+                                        return Err(self.make_type_error("'deleteProperty' on proxy: trap returned truish for non-configurable or non-extensible property"));
+                                    }
+                                }
+                                self.regs[base + dst as usize] = Value::from_bool(ok);
                                 cur_recv = Value::UNDEFINED;
                                 break;
                             }
@@ -1078,7 +1157,20 @@ impl Vm {
                                 && !trap.is_nullish()
                             {
                                 let res = try_op!(self.call_value(trap, handler, &[target, kv]));
-                                self.regs[base + dst as usize] = Value::from_bool(res.to_boolean());
+                                let ok = res.to_boolean();
+                                if ok
+                                    && let Some(t_obj) = target.as_object()
+                                    && !kv.is_symbol()
+                                {
+                                    let ks = self.format_value(kv);
+                                    let ka = self.realm.atoms.intern(&ks);
+                                    if let Some((_, attrs)) = self.realm.shapes.lookup(t_obj.shape, ka)
+                                        && (!attrs.contains(PropAttrs::CONFIGURABLE) || !t_obj.extensible)
+                                    {
+                                        return Err(self.make_type_error("'deleteProperty' on proxy: trap returned truish for non-configurable or non-extensible property"));
+                                    }
+                                }
+                                self.regs[base + dst as usize] = Value::from_bool(ok);
                                 cur_recv = Value::UNDEFINED;
                                 break;
                             }
@@ -1148,6 +1240,7 @@ impl Vm {
                             is_async: tmpl.is_async,
                             is_generator: tmpl.is_generator,
                             is_strict: tmpl.is_strict,
+                            is_class_ctor: tmpl.is_class_ctor,
                             ops: tmpl.ops.clone(),
                             consts: tmpl.consts.clone(),
                             upvalues: tmpl.upvalues.clone(),
@@ -1191,6 +1284,12 @@ impl Vm {
                         ),
                     );
                     self.realm.set_prop_on(fn_obj, "prototype", proto_obj.as_value());
+                    self.realm.define_prop_with_attrs(
+                        proto_obj,
+                        "constructor",
+                        Some(fn_obj.as_value()),
+                        PropAttrs::WRITABLE | PropAttrs::CONFIGURABLE,
+                    );
                     self.regs[base + dst as usize] = fn_obj.as_value();
                     Ok(())
                 }
@@ -1207,7 +1306,11 @@ impl Vm {
                     let argc_usize = argc as usize;
                     match callee_val.as_object() {
                         Some(obj) => match obj.kind {
-                            ObjectKind::Function(cl) if !cl.code.is_async && !cl.code.is_generator => {
+                            ObjectKind::Function(cl)
+                                if !cl.code.is_async
+                                    && !cl.code.is_generator
+                                    && !cl.code.is_class_ctor =>
+                            {
                                 #[cfg(feature = "experimental-jit")]
                                 {
                                     let mut cl_code = cl.code;
@@ -1282,7 +1385,11 @@ impl Vm {
                                     self.regs.resize((new_base + needed).max(self.regs.len() * 2), Value::UNDEFINED);
                                 }
                                 self.reg_top = new_base + needed;
-                                self.regs[new_base] = this_val;
+                                self.regs[new_base] = if !new_code.is_strict && this_val.is_nullish() {
+                                    self.realm.global.as_value()
+                                } else {
+                                    this_val
+                                };
                                 let copy_n = argc_usize.min(needed.saturating_sub(1));
                                 if copy_n > 0 {
                                     self.regs.copy_within(src_start..src_start + copy_n, new_base + 1);
@@ -1431,8 +1538,8 @@ impl Vm {
                                     }
                                 }
                             }
-                            ObjectKind::BoundFunction { target, .. } => {
-                                let v = try_op!(self.construct_value(target, &args));
+                            ObjectKind::BoundFunction { .. } => {
+                                let v = try_op!(self.construct_value(ctor_val, &args));
                                 self.regs[base + dst as usize] = v;
                                 Ok(())
                             }
@@ -1503,6 +1610,11 @@ impl Vm {
                 }
                 Op::Await { dst, src } => {
                     let val = self.regs[base + src as usize];
+                    if code.is_async {
+                        self.frames[frame_idx].pc = pc;
+                        self.awaited = Some((val, dst));
+                        return Ok(val);
+                    }
                     self.run_microtasks();
                     if let Some(obj) = val.as_object()
                         && let ObjectKind::Promise(pid) = obj.kind
@@ -1736,6 +1848,7 @@ impl Vm {
                         && let ObjectKind::Function(cl) = obj.kind
                         && !cl.code.is_async
                         && !cl.code.is_generator
+                        && !cl.code.is_class_ctor
                     {
                         self.close_upvalues_from(base);
                         let new_code = cl.code;
@@ -2306,6 +2419,11 @@ impl Vm {
         if recv.is_nullish() {
             return Err(self.make_type_error("Cannot read properties of null or undefined"));
         }
+        let key = if key.is_object() {
+            self.to_primitive(key, true)?
+        } else {
+            key
+        };
         if let Some(sid) = key.as_symbol()
             && let Some(obj) = recv.as_object()
         {
@@ -2318,7 +2436,9 @@ impl Vm {
             }
             return Ok(Value::UNDEFINED);
         }
-        if let Some(idx) = key.as_i32()
+        if let Some(idx) = key.as_i32().or_else(|| {
+            key.as_string().and_then(|s| s.to_rust_string().parse::<i32>().ok())
+        })
             && idx >= 0 {
                 if let Some(obj) = recv.as_object() {
                     if matches!(obj.kind, ObjectKind::Array) {
@@ -2433,6 +2553,11 @@ impl Vm {
         let Some(mut obj) = recv.as_object() else {
             return Ok(());
         };
+        let key = if key.is_object() {
+            self.to_primitive(key, true)?
+        } else {
+            key
+        };
         if let ObjectKind::Proxy { target, handler } = obj.kind {
             if handler.is_null() {
                 return Err(self.make_type_error("Cannot perform 'set' on a proxy that has been revoked"));
@@ -2464,7 +2589,9 @@ impl Vm {
             obj.symbol_props.insert(sid, val);
             return Ok(());
         }
-        if let Some(idx) = key.as_i32()
+        if let Some(idx) = key.as_i32().or_else(|| {
+            key.as_string().and_then(|s| s.to_rust_string().parse::<i32>().ok())
+        })
             && idx >= 0
         {
             if matches!(obj.kind, ObjectKind::Array) {
@@ -2847,6 +2974,194 @@ impl Vm {
         }
     }
 
+    fn suspend_async_frame(
+        &mut self,
+        reuse_aid: Option<u32>,
+        result_promise: u32,
+        resume_dst: u16,
+    ) -> u32 {
+        let f_idx = self.frames.len() - 1;
+        let frame = self.frames.pop().unwrap();
+        let saved_regs = self.regs[frame.base..self.reg_top].to_vec();
+        self.close_upvalues_from(frame.base);
+        self.reg_top = frame.base;
+        let mut frame_tries = Vec::new();
+        let mut i = 0;
+        while i < self.try_handlers.len() {
+            if self.try_handlers[i].0 == f_idx {
+                let (_, h) = self.try_handlers.remove(i);
+                frame_tries.push((h.catch_pc, h.err_reg));
+            } else {
+                i += 1;
+            }
+        }
+        while self.args_spill.last().is_some_and(|(fi, _)| *fi >= f_idx) {
+            self.args_spill.pop();
+        }
+        let state = crate::realm::AsyncState {
+            closure: frame.closure,
+            regs: saved_regs,
+            pc: frame.pc,
+            resume_dst,
+            try_handlers: frame_tries,
+            result_promise,
+            done: false,
+        };
+        if let Some(aid) = reuse_aid
+            && let Some(slot) = self.realm.async_frames.get_mut(aid as usize)
+        {
+            *slot = state;
+            return aid;
+        }
+        let aid = self.realm.async_frames.len() as u32;
+        self.realm.async_frames.push(state);
+        aid
+    }
+
+    fn make_async_bound_cb(&mut self, aid: u32, ok: bool) -> Value {
+        let raw = if ok {
+            self.realm.register_native(&mut self.heap, Self::async_resume_ok_cb)
+        } else {
+            self.realm.register_native(&mut self.heap, Self::async_resume_err_cb)
+        };
+        let bound = self.heap.alloc(
+            GcKind::Object,
+            JsObject::new(
+                self.realm.shapes.root(),
+                Some(self.realm.function_proto),
+                ObjectKind::BoundFunction {
+                    target: raw.as_value(),
+                    this_arg: Value::from_i32(aid as i32),
+                },
+            ),
+        );
+        bound.as_value()
+    }
+
+    fn schedule_async_resume(&mut self, aid: u32, awaited_val: Value) {
+        let ok_cb = self.make_async_bound_cb(aid, true);
+        let err_cb = self.make_async_bound_cb(aid, false);
+        if let Some(obj) = awaited_val.as_object() {
+            if let ObjectKind::Promise(pid) = obj.kind {
+                let state = self.realm.promises.get(pid as usize).map(|p| p.state.clone());
+                match state {
+                    Some(PromiseState::Fulfilled(v)) => {
+                        self.realm.jobs.enqueue(Job {
+                            callback: ok_cb,
+                            this_arg: Value::UNDEFINED,
+                            args: vec![v],
+                            resolve_promise: None,
+                        });
+                    }
+                    Some(PromiseState::Rejected(e)) => {
+                        self.realm.jobs.enqueue(Job {
+                            callback: err_cb,
+                            this_arg: Value::UNDEFINED,
+                            args: vec![e],
+                            resolve_promise: None,
+                        });
+                    }
+                    Some(PromiseState::Pending) => {
+                        self.realm.promises[pid as usize].reactions.push(PromiseReaction {
+                            on_fulfilled: ok_cb,
+                            on_rejected: err_cb,
+                            child_promise: u32::MAX,
+                        });
+                    }
+                    None => {}
+                }
+                return;
+            }
+            let then_atom = self.realm.atoms.intern("then");
+            if let Some(then_fn) = self.realm.get_prop_on(obj, then_atom)
+                && then_fn.as_object().is_some_and(|o| {
+                    matches!(
+                        o.kind,
+                        ObjectKind::Function(_) | ObjectKind::Native(_) | ObjectKind::BoundFunction { .. }
+                    )
+                })
+            {
+                let _ = self.call_value(then_fn, awaited_val, &[ok_cb, err_cb]);
+                return;
+            }
+        }
+        self.realm.jobs.enqueue(Job {
+            callback: ok_cb,
+            this_arg: Value::UNDEFINED,
+            args: vec![awaited_val],
+            resolve_promise: None,
+        });
+    }
+
+    fn async_resume_ok_cb(vm: &mut Vm, this: Value, args: &[Value]) -> Result<Value, Value> {
+        let aid = this.as_i32().unwrap_or(0) as u32;
+        let val = args.first().copied().unwrap_or(Value::UNDEFINED);
+        vm.resume_async_frame(aid, true, val);
+        Ok(Value::UNDEFINED)
+    }
+
+    fn async_resume_err_cb(vm: &mut Vm, this: Value, args: &[Value]) -> Result<Value, Value> {
+        let aid = this.as_i32().unwrap_or(0) as u32;
+        let err = args.first().copied().unwrap_or(Value::UNDEFINED);
+        vm.resume_async_frame(aid, false, err);
+        Ok(Value::UNDEFINED)
+    }
+
+    fn resume_async_frame(&mut self, aid: u32, ok: bool, val: Value) {
+        let Some(af) = self.realm.async_frames.get_mut(aid as usize) else {
+            return;
+        };
+        if af.done {
+            return;
+        }
+        let closure = af.closure;
+        let saved_regs = core::mem::take(&mut af.regs);
+        let saved_pc = af.pc;
+        let resume_dst = af.resume_dst;
+        let saved_tries = core::mem::take(&mut af.try_handlers);
+        let result_promise = af.result_promise;
+        af.done = true;
+
+        let entry_depth = self.frames.len();
+        let base = self.reg_top;
+        if base + saved_regs.len() > self.regs.len() {
+            self.regs.resize((base + saved_regs.len()).max(self.regs.len() * 2), Value::UNDEFINED);
+        }
+        self.regs[base..base + saved_regs.len()].copy_from_slice(&saved_regs);
+        self.reg_top = base + saved_regs.len();
+        self.frames.push(CallFrame {
+            closure,
+            callee_obj: None,
+            code: closure.code,
+            pc: saved_pc,
+            base,
+            ret_dst: 0,
+            is_ctor: false,
+            ctor_obj: None,
+            argc: 0,
+        });
+        for (catch_pc, err_reg) in saved_tries {
+            self.try_handlers.push((entry_depth, TryHandler { catch_pc, err_reg }));
+        }
+        if ok {
+            self.regs[base + resume_dst as usize] = val;
+        } else if !self.unwind_exception(val, entry_depth) {
+            self.settle_promise(result_promise, false, val);
+            return;
+        }
+        self.awaited = None;
+        let run_res = self.run_until_depth(entry_depth);
+        if let Some((next_awaited, next_dst)) = self.awaited.take() {
+            self.suspend_async_frame(Some(aid), result_promise, next_dst);
+            self.schedule_async_resume(aid, next_awaited);
+            return;
+        }
+        match run_res {
+            Ok(v) => self.settle_promise(result_promise, true, v),
+            Err(e) => self.settle_promise(result_promise, false, e),
+        }
+    }
+
     pub fn collect_gc(&mut self) -> usize {
         let mut roots: Vec<Value> = Vec::with_capacity(self.reg_top + self.frames.len() * 2 + 64);
         roots.extend_from_slice(&self.regs[..self.reg_top]);
@@ -2881,6 +3196,14 @@ impl Vm {
             roots.push(g.closure.as_value());
             for &r in &g.regs {
                 roots.push(r);
+            }
+        }
+        for af in &self.realm.async_frames {
+            if !af.done {
+                roots.push(af.closure.as_value());
+                for &r in &af.regs {
+                    roots.push(r);
+                }
             }
         }
         for &cb in self.code_cache.values() {
@@ -3134,6 +3457,40 @@ impl Vm {
         (libm::trunc(n) as i64) as i32
     }
 
+    pub fn to_number_mut(&mut self, v: Value) -> Result<f64, Value> {
+        if v.as_symbol().is_some() {
+            return Err(self.make_type_error("Cannot convert a Symbol value to a number"));
+        }
+        if v.is_bigint() {
+            return Err(self.make_type_error("Cannot convert a BigInt value to a number"));
+        }
+        if v.is_object() {
+            let prim = self.to_primitive(v, false)?;
+            if prim.as_symbol().is_some() {
+                return Err(self.make_type_error("Cannot convert a Symbol value to a number"));
+            }
+            if prim.is_bigint() {
+                return Err(self.make_type_error("Cannot convert a BigInt value to a number"));
+            }
+            return Ok(self.to_number(prim));
+        }
+        Ok(self.to_number(v))
+    }
+
+    pub fn to_i32_mut(&mut self, v: Value) -> Result<i32, Value> {
+        if let Some(i) = v.as_i32() {
+            return Ok(i);
+        }
+        let n = self.to_number_mut(v)?;
+        if !n.is_finite() || n == 0.0 {
+            return Ok(0);
+        }
+        let int = libm::trunc(n);
+        let m = int % 4294967296.0;
+        let u = if m < 0.0 { m + 4294967296.0 } else { m };
+        Ok((u as u32) as i32)
+    }
+
     pub fn to_js_string(&mut self, v: Value) -> GcPtr<JsString> {
         if let Some(s) = v.as_string() {
             return s;
@@ -3281,6 +3638,9 @@ impl Vm {
                 ObjectKind::Function(_)
                 | ObjectKind::Native(_)
                 | ObjectKind::BoundFunction { .. } => "function",
+                ObjectKind::Proxy { target, .. } => {
+                    return self.typeof_str(target);
+                }
                 _ => "object",
             }
         } else {
@@ -3307,17 +3667,75 @@ impl Vm {
         false
     }
 
-    fn abstract_eq(&self, a: Value, b: Value) -> bool {
-        if (a.is_nullish() && b.is_nullish()) || self.strict_eq(a, b) {
-            return true;
+    fn abstract_eq(&mut self, mut a: Value, mut b: Value) -> Result<bool, Value> {
+        loop {
+            if a.is_nullish() && b.is_nullish() {
+                return Ok(true);
+            }
+            if a.is_nullish() || b.is_nullish() {
+                return Ok(false);
+            }
+            if (a.is_number() && b.is_number())
+                || (a.is_string() && b.is_string())
+                || (a.is_bool() && b.is_bool())
+                || (a.is_bigint() && b.is_bigint())
+                || (a.as_symbol().is_some() && b.as_symbol().is_some())
+                || (a.is_object() && b.is_object())
+            {
+                return Ok(self.strict_eq(a, b));
+            }
+            if a.is_number() && b.is_string() {
+                return Ok(self.to_number(a) == self.to_number(b));
+            }
+            if a.is_string() && b.is_number() {
+                return Ok(self.to_number(a) == self.to_number(b));
+            }
+            if let (Some(ba), Some(sb)) = (a.as_bigint(), b.as_string()) {
+                let s = sb.to_rust_string();
+                let trimmed = s.trim();
+                return Ok(trimmed.parse::<i128>().is_ok_and(|n| n == ba.0));
+            }
+            if let (Some(sa), Some(bb)) = (a.as_string(), b.as_bigint()) {
+                let s = sa.to_rust_string();
+                let trimmed = s.trim();
+                return Ok(trimmed.parse::<i128>().is_ok_and(|n| n == bb.0));
+            }
+            if let Some(ab) = a.as_bool() {
+                a = Value::from_f64(if ab { 1.0 } else { 0.0 });
+                continue;
+            }
+            if let Some(bb) = b.as_bool() {
+                b = Value::from_f64(if bb { 1.0 } else { 0.0 });
+                continue;
+            }
+            if (a.is_string() || a.is_number() || a.is_bigint() || a.as_symbol().is_some())
+                && b.is_object()
+            {
+                b = self.to_primitive(b, false)?;
+                continue;
+            }
+            if a.is_object()
+                && (b.is_string() || b.is_number() || b.is_bigint() || b.as_symbol().is_some())
+            {
+                a = self.to_primitive(a, false)?;
+                continue;
+            }
+            if let (Some(ba), Some(fb)) = (a.as_bigint(), b.as_f64()) {
+                return Ok(fb.is_finite()
+                    && fb.fract() == 0.0
+                    && fb >= i128::MIN as f64
+                    && fb <= i128::MAX as f64
+                    && (ba.0 as f64) == fb);
+            }
+            if let (Some(fa), Some(bb)) = (a.as_f64(), b.as_bigint()) {
+                return Ok(fa.is_finite()
+                    && fa.fract() == 0.0
+                    && fa >= i128::MIN as f64
+                    && fa <= i128::MAX as f64
+                    && (bb.0 as f64) == fa);
+            }
+            return Ok(false);
         }
-        if a.is_number() && b.is_string() {
-            return self.to_number(a) == self.to_number(b);
-        }
-        if a.is_string() && b.is_number() {
-            return self.to_number(a) == self.to_number(b);
-        }
-        false
     }
 }
 

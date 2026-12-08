@@ -33,6 +33,14 @@ pub enum TokKind {
     MinusAssign,
     StarAssign,
     SlashAssign,
+    ModAssign,
+    ExpAssign,
+    ShlAssign,
+    ShrAssign,
+    UShrAssign,
+    BitAndAssign,
+    BitOrAssign,
+    BitXorAssign,
     EqEq,
     EqEqEq,
     BangEq,
@@ -246,10 +254,21 @@ pub fn tokenize(src: &str) -> Result<Vec<Token>, String> {
             let mut in_class = false;
             while i < b.len() {
                 let rc = b[i];
-                if rc == b'\\' && i + 1 < b.len() {
-                    pat.push(rc as char);
-                    pat.push(b[i + 1] as char);
-                    i += 2;
+                if rc == b'\n' || rc == b'\r' || (rc == 0xE2 && i + 2 < b.len() && b[i + 1] == 0x80 && (b[i + 2] == 0xA8 || b[i + 2] == 0xA9)) {
+                    return Err(format!("SyntaxError ({}:{}): unterminated regex", span.line, span.col));
+                }
+                if rc == b'\\' {
+                    if i + 1 >= b.len() {
+                        return Err(format!("SyntaxError ({}:{}): unterminated regex", span.line, span.col));
+                    }
+                    let next = b[i + 1];
+                    if next == b'\n' || next == b'\r' || (next == 0xE2 && i + 3 < b.len() && b[i + 2] == 0x80 && (b[i + 3] == 0xA8 || b[i + 3] == 0xA9)) {
+                        return Err(format!("SyntaxError ({}:{}): unterminated regex", span.line, span.col));
+                    }
+                    pat.push('\\');
+                    let ch = src[i + 1..].chars().next().unwrap();
+                    pat.push(ch);
+                    i += 1 + ch.len_utf8();
                     continue;
                 }
                 if rc == b'[' {
@@ -259,10 +278,11 @@ pub fn tokenize(src: &str) -> Result<Vec<Token>, String> {
                 } else if rc == b'/' && !in_class {
                     break;
                 }
-                pat.push(rc as char);
-                i += 1;
+                let ch = src[i..].chars().next().unwrap();
+                pat.push(ch);
+                i += ch.len_utf8();
             }
-            if i >= b.len() || b[i] != b'/' {
+            if i >= b.len() || b[i] != b'/' || pat.is_empty() {
                 return Err(format!("SyntaxError ({}:{}): unterminated regex", span.line, span.col));
             }
             i += 1;
@@ -312,7 +332,7 @@ pub fn tokenize(src: &str) -> Result<Vec<Token>, String> {
                                     break;
                                 }
                             }
-                            b'\'' | b'"' | b'`' => {
+                            b'\'' | b'"' => {
                                 let q = b[i];
                                 i += 1;
                                 while i < b.len() && b[i] != q {
@@ -321,6 +341,41 @@ pub fn tokenize(src: &str) -> Result<Vec<Token>, String> {
                                     }
                                     i += 1;
                                 }
+                            }
+                            b'`' => {
+                                i += 1;
+                                let mut inner_depth = 0usize;
+                                while i < b.len() {
+                                    if b[i] == b'\\' {
+                                        i += 2;
+                                        continue;
+                                    }
+                                    if inner_depth == 0 && b[i] == b'`' {
+                                        break;
+                                    }
+                                    if b[i] == b'$' && i + 1 < b.len() && b[i + 1] == b'{' {
+                                        inner_depth += 1;
+                                        i += 2;
+                                        continue;
+                                    }
+                                    if inner_depth > 0 && b[i] == b'}' {
+                                        inner_depth -= 1;
+                                    }
+                                    i += 1;
+                                }
+                            }
+                            b'/' if i + 1 < b.len() && b[i + 1] == b'/' => {
+                                i += 2;
+                                while i < b.len() && b[i] != b'\n' {
+                                    i += 1;
+                                }
+                            }
+                            b'/' if i + 1 < b.len() && b[i + 1] == b'*' => {
+                                i += 2;
+                                while i + 1 < b.len() && !(b[i] == b'*' && b[i + 1] == b'/') {
+                                    i += 1;
+                                }
+                                i += 1;
                             }
                             _ => {}
                         }
@@ -378,22 +433,22 @@ pub fn tokenize(src: &str) -> Result<Vec<Token>, String> {
                                 s.push(v as char);
                                 i += 3;
                             } else {
-                                s.push('x');
-                                i += 1;
+                                return Err(format!("SyntaxError ({}:{}): invalid hex escape", span.line, span.col));
                             }
                         }
                         b'u' => {
                             if i + 1 < b.len() && b[i + 1] == b'{' {
                                 if let Some(end) = b[i + 2..].iter().position(|&ch| ch == b'}')
                                     && let Ok(hex) = core::str::from_utf8(&b[i + 2..i + 2 + end])
+                                    && !hex.is_empty()
                                     && let Ok(cp) = u32::from_str_radix(hex, 16)
+                                    && cp <= 0x10FFFF
                                     && let Some(ch) = char::from_u32(cp)
                                 {
                                     s.push(ch);
                                     i += 3 + end;
                                 } else {
-                                    s.push('u');
-                                    i += 1;
+                                    return Err(format!("SyntaxError ({}:{}): invalid unicode escape", span.line, span.col));
                                 }
                             } else if i + 4 < b.len()
                                 && let Ok(hex) = core::str::from_utf8(&b[i + 1..i + 5])
@@ -403,8 +458,7 @@ pub fn tokenize(src: &str) -> Result<Vec<Token>, String> {
                                 s.push(ch);
                                 i += 5;
                             } else {
-                                s.push('u');
-                                i += 1;
+                                return Err(format!("SyntaxError ({}:{}): invalid unicode escape", span.line, span.col));
                             }
                         }
                         b'\r' => {
@@ -430,6 +484,12 @@ pub fn tokenize(src: &str) -> Result<Vec<Token>, String> {
                         }
                     }
                 } else {
+                    if b[i] == b'\n' || b[i] == b'\r' {
+                        return Err(format!(
+                            "SyntaxError ({}:{}): unterminated string",
+                            span.line, span.col
+                        ));
+                    }
                     let ch = src[i..].chars().next().unwrap();
                     s.push(ch);
                     i += ch.len_utf8();
@@ -647,7 +707,6 @@ pub fn tokenize(src: &str) -> Result<Vec<Token>, String> {
                 "true" => Some(Kw::True),
                 "false" => Some(Kw::False),
                 "null" => Some(Kw::Null),
-                "undefined" => Some(Kw::Undefined),
                 "try" => Some(Kw::Try),
                 "catch" => Some(Kw::Catch),
                 "finally" => Some(Kw::Finally),
@@ -686,6 +745,14 @@ pub fn tokenize(src: &str) -> Result<Vec<Token>, String> {
             (TokKind::BangEqEq, 3)
         } else if rem.starts_with(">>>") {
             (TokKind::UShr, 3)
+        } else if rem.starts_with(">>>=") {
+            (TokKind::UShrAssign, 4)
+        } else if rem.starts_with("<<=") {
+            (TokKind::ShlAssign, 3)
+        } else if rem.starts_with(">>=") {
+            (TokKind::ShrAssign, 3)
+        } else if rem.starts_with("**=") {
+            (TokKind::ExpAssign, 3)
         } else if rem.starts_with("...") {
             (TokKind::DotDotDot, 3)
         } else if rem.starts_with("==") {
@@ -722,6 +789,14 @@ pub fn tokenize(src: &str) -> Result<Vec<Token>, String> {
             (TokKind::StarAssign, 2)
         } else if rem.starts_with("/=") {
             (TokKind::SlashAssign, 2)
+        } else if rem.starts_with("%=") {
+            (TokKind::ModAssign, 2)
+        } else if rem.starts_with("&=") {
+            (TokKind::BitAndAssign, 2)
+        } else if rem.starts_with("|=") {
+            (TokKind::BitOrAssign, 2)
+        } else if rem.starts_with("^=") {
+            (TokKind::BitXorAssign, 2)
         } else if rem.starts_with("=>") {
             (TokKind::Arrow, 2)
         } else {

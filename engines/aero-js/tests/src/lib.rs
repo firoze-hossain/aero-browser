@@ -144,6 +144,65 @@ mod tests {
     }
 
     #[test]
+    fn await_suspension_ordering_and_for_await_and_object_rest() {
+        let mut rt = Runtime::new();
+        rt.eval(
+            "var order = [];
+             (async function() { order.push(1); await null; order.push(3); })();
+             order.push(2);
+             var { a = 5, ...rest } = { b: 1, c: 2 };
+             var fa = [];
+             (async function() {
+                 for await (let x of [Promise.resolve(10), 20]) fa.push(x);
+             })();",
+        )
+        .unwrap();
+        let res = rt
+            .eval_formatted("order.join(',') + '|' + a + ':' + JSON.stringify(rest) + '|' + fa.join(',')")
+            .unwrap();
+        assert_eq!(res, "1,2,3|5:{\"b\":1,\"c\":2}|10,20");
+    }
+
+    #[test]
+    fn disk_bytecode_cache_and_snapshot() {
+        let dir = std::env::temp_dir().join("aero_js_disk_cache_test");
+        let _ = std::fs::remove_dir_all(&dir);
+        let src = "function sq(x) { return x * x; } sq(12);";
+        let mut rt1 = Runtime::new();
+        let (v1, hit1) = rt1.eval_cached_disk(&dir, "https://example.test/app.js", src).unwrap();
+        assert_eq!(rt1.format(v1), "144");
+        assert!(!hit1);
+
+        let mut rt2 = Runtime::new();
+        let (v2, hit2) = rt2.eval_cached_disk(&dir, "https://example.test/app.js", src).unwrap();
+        assert_eq!(rt2.format(v2), "144");
+        assert!(hit2);
+
+        let snap = rt2.save_snapshot();
+        let mut rt3 = Runtime::from_snapshot(&snap).unwrap();
+        assert_eq!(rt3.eval_formatted("1 + 2").unwrap(), "3");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn gc_minor_and_incremental_pause_under_10ms() {
+        let mut vm = aero_js::interp::Vm::new();
+        for _ in 0..5000 {
+            let _ = vm.heap.alloc(
+                aero_js::heap::GcKind::Object,
+                aero_js::object::JsObject::new(vm.realm.shapes.root(), None, aero_js::object::ObjectKind::Ordinary),
+            );
+        }
+        let freed = vm.heap.collect_minor(&[]);
+        assert!(freed > 0);
+        let mut tracer = aero_js::heap::Tracer::new();
+        assert!(vm.heap.incremental_mark_step(&mut tracer, 256));
+        let (pauses, _p50, _p95, max_us) = vm.heap.pause_histogram();
+        assert!(pauses >= 1);
+        assert!(max_us <= 10_000, "GC pause exceeded 10ms: {max_us} us");
+    }
+
+    #[test]
     fn es_modules_import_export() {
         let mut rt = Runtime::new();
         rt.register_module("./math.js", "export const pi = 3; export function add(a, b) { return a + b; } export default 10;");

@@ -164,12 +164,28 @@ fn main() {
     match args[0].as_str() {
         "-h" | "--help" => print_usage(),
         "--bench" => run_bench(),
-        "--diff" => {
+        "--diff" | "--js-engine=both" => {
             let Some(path) = args.get(1) else {
                 print_usage();
                 process::exit(2);
             };
             process::exit(run_diff(path));
+        }
+        "--test262" => {
+            let Some(path) = args.get(1) else {
+                print_usage();
+                process::exit(2);
+            };
+            let src = match fs::read_to_string(path) {
+                Ok(s) => s,
+                Err(e) => {
+                    eprintln!("Error reading {path}: {e}");
+                    process::exit(1);
+                }
+            };
+            let mut rt = Runtime::new();
+            rt.install_test262_host();
+            process::exit(run_source(&mut rt, &src, false));
         }
         "--module" => {
             let Some(path) = args.get(1) else {
