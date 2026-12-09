@@ -198,6 +198,8 @@ pub fn install_builtins(realm: &mut Realm, heap: &mut GcHeap) {
         ("trimStart", string_trim_start),
         ("trimEnd", string_trim_end),
         ("codePointAt", string_code_point_at),
+        ("isWellFormed", string_is_well_formed),
+        ("toWellFormed", string_to_well_formed),
         ("toLocaleUpperCase", string_to_upper),
         ("toLocaleLowerCase", string_to_lower),
         ("valueOf", box_prim_value_of),
@@ -316,7 +318,7 @@ pub fn install_builtins(realm: &mut Realm, heap: &mut GcHeap) {
         realm.define_prop_with_attrs(ta_proto, prop, None, PropAttrs::CONFIGURABLE);
     }
 
-    let mut ta_ctor = realm.register_native_ctor(heap, typedarray_abstract_ctor, "TypedArray", 0);
+    let ta_ctor = realm.register_native_ctor(heap, typedarray_abstract_ctor, "TypedArray", 0);
     realm.define_prop_with_attrs(ta_ctor, "prototype", Some(ta_proto.as_value()), PropAttrs::empty());
     realm.define_prop_with_attrs(ta_proto, "constructor", Some(ta_ctor.as_value()), PropAttrs::WRITABLE | PropAttrs::CONFIGURABLE);
     let ta_from = realm.register_native_fn(heap, typedarray_from, "from", 1).as_value();
@@ -832,20 +834,13 @@ pub fn install_builtins(realm: &mut Realm, heap: &mut GcHeap) {
         json.symbol_props.insert(sid, json_tag);
     }
     if let Some(sid) = sym_species.as_symbol() {
-        let mut p_c = promise_ctor;
-        p_c.symbol_props.insert(sid, promise_ctor.as_value());
-        let mut ab_c = ab_ctor;
-        ab_c.symbol_props.insert(sid, ab_ctor.as_value());
-        let ta_v = ta_ctor.as_value();
-        ta_ctor.symbol_props.insert(sid, ta_v);
-        let mut arr_c = array_ctor;
-        arr_c.symbol_props.insert(sid, array_ctor.as_value());
-        let mut map_c = map_ctor;
-        map_c.symbol_props.insert(sid, map_ctor.as_value());
-        let mut set_c = set_ctor;
-        set_c.symbol_props.insert(sid, set_ctor.as_value());
-        let mut re_c = re_ctor;
-        re_c.symbol_props.insert(sid, re_ctor.as_value());
+        let sp_getter = realm
+            .register_native_fn(heap, return_this_fn, "get [Symbol.species]", 0)
+            .as_value();
+        for ctor in [promise_ctor, ab_ctor, ta_ctor, array_ctor, map_ctor, set_ctor, re_ctor] {
+            realm.define_accessor_on(ctor, "Symbol(Symbol.species)", sp_getter, Value::UNDEFINED);
+        }
+        let _ = sid;
     }
     // Array.prototype[Symbol.iterator] === Array.prototype.values
     let values_atom = realm.atoms.intern("values");
@@ -871,12 +866,12 @@ pub fn install_builtins(realm: &mut Realm, heap: &mut GcHeap) {
             ta_p.symbol_props.insert(sid, tv);
         }
     }
-    if let Some(sid) = sym_tag.as_symbol() {
+    if let Some(_sid) = sym_tag.as_symbol() {
         let ta_tag_getter = realm
             .register_native_fn(heap, typedarray_to_string_tag_getter, "get [Symbol.toStringTag]", 0)
             .as_value();
-        let mut ta_p = realm.typedarray_proto;
-        ta_p.symbol_props.insert(sid, ta_tag_getter);
+        let ta_p = realm.typedarray_proto;
+        realm.define_accessor_on(ta_p, "Symbol(Symbol.toStringTag)", ta_tag_getter, Value::UNDEFINED);
     }
 
     if let Some(sid) = sym_async_iter.as_symbol() {
@@ -994,12 +989,12 @@ pub fn install_builtins(realm: &mut Realm, heap: &mut GcHeap) {
     let non_enum = PropAttrs::WRITABLE | PropAttrs::CONFIGURABLE;
     let nf_ctor = realm.register_native_ctor(heap, intl_number_format_ctor, "NumberFormat", 0);
     let nf_proto = heap.alloc(GcKind::Object, JsObject::new(realm.shapes.root(), Some(realm.object_proto), ObjectKind::Ordinary));
-    let nf_fmt = realm.register_native_fn(heap, intl_number_format_fn, "format", 1).as_value();
+    let nf_fmt_get = realm.register_native_fn(heap, intl_nf_get_format, "get format", 0).as_value();
     let nf_ftp = realm.register_native_fn(heap, intl_number_format_to_parts, "formatToParts", 1).as_value();
     let nf_fr = realm.register_native_fn(heap, intl_number_format_range, "formatRange", 2).as_value();
     let nf_frtp = realm.register_native_fn(heap, intl_number_format_to_parts, "formatRangeToParts", 2).as_value();
     let nf_ro = realm.register_native_fn(heap, intl_resolved_options, "resolvedOptions", 0).as_value();
-    realm.define_prop_with_attrs(nf_proto, "format", Some(nf_fmt), non_enum);
+    realm.define_accessor_on(nf_proto, "format", nf_fmt_get, Value::UNDEFINED);
     realm.define_prop_with_attrs(nf_proto, "formatToParts", Some(nf_ftp), non_enum);
     realm.define_prop_with_attrs(nf_proto, "formatRange", Some(nf_fr), non_enum);
     realm.define_prop_with_attrs(nf_proto, "formatRangeToParts", Some(nf_frtp), non_enum);
@@ -1014,9 +1009,9 @@ pub fn install_builtins(realm: &mut Realm, heap: &mut GcHeap) {
     realm.define_prop_with_attrs(df_proto, "constructor", Some(df_ctor.as_value()), non_enum);
     let col_ctor = realm.register_native_ctor(heap, intl_collator_ctor, "Collator", 0);
     let col_proto = heap.alloc(GcKind::Object, JsObject::new(realm.shapes.root(), Some(realm.object_proto), ObjectKind::Ordinary));
-    let col_cmp = realm.register_native_fn(heap, intl_collator_compare, "compare", 2).as_value();
+    let col_cmp_get = realm.register_native_fn(heap, intl_col_get_compare, "get compare", 0).as_value();
     let col_ro = realm.register_native_fn(heap, intl_resolved_options, "resolvedOptions", 0).as_value();
-    realm.define_prop_with_attrs(col_proto, "compare", Some(col_cmp), non_enum);
+    realm.define_accessor_on(col_proto, "compare", col_cmp_get, Value::UNDEFINED);
     realm.define_prop_with_attrs(col_proto, "resolvedOptions", Some(col_ro), non_enum);
     realm.define_prop_with_attrs(col_ctor, "prototype", Some(col_proto.as_value()), PropAttrs::empty());
     realm.define_prop_with_attrs(col_ctor, "supportedLocalesOf", Some(supp_locales), non_enum);
@@ -1066,9 +1061,9 @@ pub fn install_builtins(realm: &mut Realm, heap: &mut GcHeap) {
     }
 
     let extra_specs: [(&'static str, fn(&mut Vm, Value, &[Value]) -> Result<Value, Value>, &'static str); 5] = [
-        ("RelativeTimeFormat", intl_extra_ctor, "Intl.RelativeTimeFormat"),
-        ("ListFormat", intl_extra_ctor, "Intl.ListFormat"),
-        ("Segmenter", intl_extra_ctor, "Intl.Segmenter"),
+        ("RelativeTimeFormat", intl_rtf_ctor, "Intl.RelativeTimeFormat"),
+        ("ListFormat", intl_lf_ctor, "Intl.ListFormat"),
+        ("Segmenter", intl_seg_ctor, "Intl.Segmenter"),
         ("DisplayNames", intl_display_names_ctor, "Intl.DisplayNames"),
         ("DurationFormat", intl_duration_format_ctor, "Intl.DurationFormat"),
     ];
@@ -1392,7 +1387,7 @@ fn array_like_get(vm: &mut Vm, this: Value, idx: usize) -> Result<Option<Value>,
             }
             return vm.call_value(getter, this, &[]).map(Some);
         }
-        if idx < obj.elements.len() {
+        if idx < obj.elements.len() && !obj.elements[idx].is_tdz() {
             return Ok(Some(obj.elements[idx]));
         }
         return get_desc_prop(vm, obj, atom);
@@ -1406,8 +1401,11 @@ fn array_map(vm: &mut Vm, this: Value, args: &[Value]) -> Result<Value, Value> {
     if !is_callable(cb) {
         return Err(vm.make_type_error("Callback must be a function"));
     }
+    if len > u32::MAX as usize {
+        return Err(vm.make_range_error("Invalid array length"));
+    }
     let this_arg = args.get(1).copied().unwrap_or(Value::UNDEFINED);
-    let mut out = Vec::with_capacity(len);
+    let mut out = Vec::with_capacity(len.min(65536));
     for i in 0..len {
         let elem = array_like_get(vm, this, i)?.unwrap_or(Value::UNDEFINED);
         out.push(vm.call_value(cb, this_arg, &[elem, Value::from_i32(i as i32), this])?);
@@ -1515,7 +1513,24 @@ fn string_index_of(vm: &mut Vm, this: Value, args: &[Value]) -> Result<Value, Va
     }
     let hay = to_string_or_throw(vm, this)?;
     let needle = to_string_or_throw(vm, args.first().copied().unwrap_or(Value::UNDEFINED))?;
-    Ok(Value::from_i32(hay.find(&needle).map(|i| i as i32).unwrap_or(-1)))
+    let pos = match args.get(1) {
+        Some(&v) if !v.is_undefined() => {
+            let n = vm.to_number_mut(v)?;
+            if n.is_nan() || n <= 0.0 {
+                0
+            } else if n.is_infinite() {
+                hay.len()
+            } else {
+                (n as usize).min(hay.len())
+            }
+        }
+        _ => 0,
+    };
+    let start_byte = hay.char_indices().nth(pos).map(|(i, _)| i).unwrap_or(hay.len());
+    let found = hay[start_byte..].find(&needle).map(|off| {
+        hay[..start_byte + off].chars().count() as i32
+    });
+    Ok(Value::from_i32(found.unwrap_or(-1)))
 }
 
 fn string_includes(vm: &mut Vm, this: Value, args: &[Value]) -> Result<Value, Value> {
@@ -1983,13 +1998,95 @@ fn fn_proto_has_instance(vm: &mut Vm, this: Value, args: &[Value]) -> Result<Val
 }
 
 fn regexp_match_all(vm: &mut Vm, this: Value, args: &[Value]) -> Result<Value, Value> {
+    let Some(obj) = this.as_object() else {
+        return Err(vm.make_type_error("RegExp.prototype[Symbol.matchAll] called on non-object"));
+    };
+    let s = to_string_or_throw(vm, args.first().copied().unwrap_or(Value::UNDEFINED))?;
+    // SpeciesConstructor(R, %RegExp%)
+    let ctor_atom = vm.realm.atoms.intern("constructor");
+    let ctor = get_desc_prop(vm, obj, ctor_atom)?.unwrap_or(Value::UNDEFINED);
+    let mut use_ctor = None;
+    if !ctor.is_undefined() {
+        let Some(ctor_obj) = ctor.as_object() else {
+            return Err(vm.make_type_error("RegExp constructor is not an object"));
+        };
+        let sym_a = vm.realm.atoms.intern("Symbol");
+        let sp_a = vm.realm.atoms.intern("species");
+        if let Some(sid) = vm
+            .realm
+            .get_prop_on(vm.realm.global, sym_a)
+            .and_then(|v| v.as_object())
+            .and_then(|so| vm.realm.get_prop_on(so, sp_a))
+            .and_then(|v| v.as_symbol())
+        {
+            let mut species = Value::UNDEFINED;
+            let mut cur = Some(ctor_obj);
+            let acc_a = vm.realm.atoms.intern("Symbol(Symbol.species)");
+            while let Some(o) = cur {
+                if let Some(&(g, _)) = o.accessors.get(&acc_a) {
+                    if is_callable(g) {
+                        species = vm.call_value(g, ctor, &[])?;
+                    }
+                    break;
+                }
+                if let Some(&sv) = o.symbol_props.get(&sid) {
+                    species = sv;
+                    break;
+                }
+                cur = o.prototype;
+            }
+            if !species.is_nullish() {
+                if !is_constructor_val(vm, species) {
+                    return Err(vm.make_type_error("RegExp species is not a constructor"));
+                }
+                use_ctor = Some(species);
+            }
+        }
+    }
+    let flags_a = vm.realm.atoms.intern("flags");
+    let flags = get_desc_prop(vm, obj, flags_a)?
+        .map(|v| to_string_or_throw(vm, v))
+        .transpose()?
+        .unwrap_or_default();
+    let global = flags.contains('g');
     let mut out = Vec::new();
-    let s = vm.format_value(args.first().copied().unwrap_or(Value::UNDEFINED));
-    if let Some(obj) = this.as_object()
-        && let ObjectKind::RegExp(id) = obj.kind
-        && let Some(mut re) = vm.realm.regexps.get(id as usize).cloned()
+    if let Some(species_ctor) = use_ctor {
+        let flags_v = JsString::from_str_alloc(&mut vm.heap, &flags).as_value();
+        let matcher = vm.construct_value(species_ctor, &[this, flags_v])?;
+        if let Some(mo) = matcher.as_object()
+            && let ObjectKind::RegExp(id) = mo.kind
+            && let Some(re) = vm.realm.regexps.get(id as usize).cloned()
+        {
+            let mut pos = 0usize;
+            while let Some((start, end, caps)) = re.exec_at(&s, pos) {
+                let mut arr = vm.heap.alloc(
+                    GcKind::Object,
+                    JsObject::new(vm.realm.shapes.root(), Some(vm.realm.array_proto), ObjectKind::Array),
+                );
+                for c in caps {
+                    arr.elements.push(match c {
+                        Some(cs) => JsString::from_str_alloc(&mut vm.heap, &cs).as_value(),
+                        None => Value::UNDEFINED,
+                    });
+                }
+                vm.realm.set_prop_on(arr, "index", Value::from_i32(start as i32));
+                let inp_v = JsString::from_str_alloc(&mut vm.heap, &s).as_value();
+                vm.realm.set_prop_on(arr, "input", inp_v);
+                out.push(arr.as_value());
+                if !global {
+                    break;
+                }
+                pos = if end > start { end } else { start + 1 };
+                if pos > s.len() {
+                    break;
+                }
+            }
+        }
+    } else if let ObjectKind::RegExp(id) = obj.kind
+        && let Some(re) = vm.realm.regexps.get(id as usize).cloned()
     {
-        if let Some((_, _, caps)) = re.exec(&s) {
+        let mut pos = 0usize;
+        while let Some((start, end, caps)) = re.exec_at(&s, pos) {
             let mut arr = vm.heap.alloc(
                 GcKind::Object,
                 JsObject::new(vm.realm.shapes.root(), Some(vm.realm.array_proto), ObjectKind::Array),
@@ -2000,11 +2097,21 @@ fn regexp_match_all(vm: &mut Vm, this: Value, args: &[Value]) -> Result<Value, V
                     None => Value::UNDEFINED,
                 });
             }
+            vm.realm.set_prop_on(arr, "index", Value::from_i32(start as i32));
+            let inp_v = JsString::from_str_alloc(&mut vm.heap, &s).as_value();
+            vm.realm.set_prop_on(arr, "input", inp_v);
             out.push(arr.as_value());
+            if !global {
+                break;
+            }
+            pos = if end > start { end } else { start + 1 };
+            if pos > s.len() {
+                break;
+            }
         }
     }
     let idx = alloc::rc::Rc::new(core::cell::Cell::new(0usize));
-    let iter = vm.heap.alloc(
+    let mut iter = vm.heap.alloc(
         GcKind::Object,
         JsObject::new(vm.realm.shapes.root(), Some(vm.realm.object_proto), ObjectKind::Ordinary),
     );
@@ -2025,7 +2132,73 @@ fn regexp_match_all(vm: &mut Vm, this: Value, args: &[Value]) -> Result<Value, V
         Ok(res.as_value())
     });
     vm.realm.set_prop_on(iter, "next", next_fn.as_value());
+    let sym_a = vm.realm.atoms.intern("Symbol");
+    let iter_a = vm.realm.atoms.intern("iterator");
+    if let Some(sid) = vm
+        .realm
+        .get_prop_on(vm.realm.global, sym_a)
+        .and_then(|v| v.as_object())
+        .and_then(|so| vm.realm.get_prop_on(so, iter_a))
+        .and_then(|v| v.as_symbol())
+    {
+        let self_fn = vm.realm.register_native_fn(&mut vm.heap, return_this_fn, "[Symbol.iterator]", 0).as_value();
+        iter.symbol_props.insert(sid, self_fn);
+    }
     Ok(iter.as_value())
+}
+
+fn string_is_well_formed(vm: &mut Vm, this: Value, _args: &[Value]) -> Result<Value, Value> {
+    if this.is_nullish() {
+        return Err(vm.make_type_error("String.prototype.isWellFormed called on null or undefined"));
+    }
+    let s = to_string_or_throw(vm, this)?;
+    let units: Vec<u16> = s.encode_utf16().collect();
+    let mut i = 0;
+    while i < units.len() {
+        let c = units[i];
+        if (0xD800..=0xDBFF).contains(&c) {
+            if i + 1 >= units.len() || !(0xDC00..=0xDFFF).contains(&units[i + 1]) {
+                return Ok(Value::FALSE);
+            }
+            i += 2;
+        } else if (0xDC00..=0xDFFF).contains(&c) {
+            return Ok(Value::FALSE);
+        } else {
+            i += 1;
+        }
+    }
+    Ok(Value::TRUE)
+}
+
+fn string_to_well_formed(vm: &mut Vm, this: Value, _args: &[Value]) -> Result<Value, Value> {
+    if this.is_nullish() {
+        return Err(vm.make_type_error("String.prototype.toWellFormed called on null or undefined"));
+    }
+    let s = to_string_or_throw(vm, this)?;
+    let units: Vec<u16> = s.encode_utf16().collect();
+    let mut out = Vec::with_capacity(units.len());
+    let mut i = 0;
+    while i < units.len() {
+        let c = units[i];
+        if (0xD800..=0xDBFF).contains(&c) {
+            if i + 1 < units.len() && (0xDC00..=0xDFFF).contains(&units[i + 1]) {
+                out.push(c);
+                out.push(units[i + 1]);
+                i += 2;
+            } else {
+                out.push(0xFFFD);
+                i += 1;
+            }
+        } else if (0xDC00..=0xDFFF).contains(&c) {
+            out.push(0xFFFD);
+            i += 1;
+        } else {
+            out.push(c);
+            i += 1;
+        }
+    }
+    let res = String::from_utf16_lossy(&out);
+    Ok(JsString::from_str_alloc(&mut vm.heap, &res).as_value())
 }
 
 fn string_match_all(vm: &mut Vm, this: Value, args: &[Value]) -> Result<Value, Value> {
@@ -2043,12 +2216,29 @@ fn string_match_all(vm: &mut Vm, this: Value, args: &[Value]) -> Result<Value, V
         .and_then(|v| v.as_symbol());
     if !regexp.is_nullish()
         && let Some(sid) = sym_ma
-        && let Some(ro) = regexp.as_object()
     {
-        let mut cur = Some(ro);
+        let start_obj = if let Some(ro) = regexp.as_object() {
+            Some(ro)
+        } else if regexp.as_bigint().is_some() {
+            Some(vm.realm.bigint_proto)
+        } else if regexp.is_number() {
+            Some(vm.realm.number_proto)
+        } else if regexp.as_bool().is_some() {
+            Some(vm.realm.boolean_proto)
+        } else if regexp.is_string() {
+            Some(vm.realm.string_proto)
+        } else if regexp.as_symbol().is_some() {
+            Some(vm.realm.symbol_proto)
+        } else {
+            None
+        };
+        let mut cur = start_obj;
         while let Some(o) = cur {
             if let Some(&matcher) = o.symbol_props.get(&sid) {
-                return vm.call_value(matcher, regexp, &[this]);
+                if !matcher.is_undefined() && !matcher.is_null() {
+                    return vm.call_value(matcher, regexp, &[this]);
+                }
+                break;
             }
             cur = o.prototype;
         }
@@ -2297,7 +2487,18 @@ fn object_proto_to_string(vm: &mut Vm, this: Value, _args: &[Value]) -> Result<V
             .and_then(|v| v.as_symbol())
         {
             let mut cur = Some(obj);
+            let tag_acc_atom = vm.realm.atoms.intern("Symbol(Symbol.toStringTag)");
             while let Some(o) = cur {
+                if let Some(&(getter, _)) = o.accessors.get(&tag_acc_atom) {
+                    if is_callable(getter) {
+                        let tv = vm.call_value(getter, this, &[])?;
+                        if let Some(ts) = tv.as_string() {
+                            let s = format!("[object {}]", ts.to_rust_string());
+                            return Ok(JsString::from_str_alloc(&mut vm.heap, &s).as_value());
+                        }
+                    }
+                    break;
+                }
                 if let Some(&tv) = o.symbol_props.get(&sid)
                     && let Some(ts) = tv.as_string()
                 {
@@ -2306,6 +2507,10 @@ fn object_proto_to_string(vm: &mut Vm, this: Value, _args: &[Value]) -> Result<V
                 }
                 cur = o.prototype;
             }
+        }
+        let arg_atom = vm.realm.atoms.intern("__is_arguments__");
+        if vm.realm.get_prop_on(obj, arg_atom).is_some() {
+            return Ok(JsString::from_str_alloc(&mut vm.heap, "[object Arguments]").as_value());
         }
         if obj == vm.realm.number_proto {
             return Ok(JsString::from_str_alloc(&mut vm.heap, "[object Number]").as_value());
@@ -2765,14 +2970,17 @@ fn stringify_val(
 fn json_revive(vm: &mut Vm, reviver: Value, holder: Value, name: &str) -> Result<Value, Value> {
     let key_val = JsString::from_str_alloc(&mut vm.heap, name).as_value();
     let val = if let Some(h_obj) = holder.as_object() {
+        let atom = vm.realm.atoms.intern(name);
         if matches!(h_obj.kind, ObjectKind::Array) {
-            if let Ok(idx) = name.parse::<usize>() {
-                h_obj.elements.get(idx).copied().unwrap_or(Value::UNDEFINED)
+            if let Ok(idx) = name.parse::<usize>()
+                && let Some(&el) = h_obj.elements.get(idx)
+                && !el.is_undefined()
+            {
+                el
             } else {
-                Value::UNDEFINED
+                get_desc_prop(vm, h_obj, atom)?.unwrap_or(Value::UNDEFINED)
             }
         } else {
-            let atom = vm.realm.atoms.intern(name);
             get_desc_prop(vm, h_obj, atom)?.unwrap_or(Value::UNDEFINED)
         }
     } else {
@@ -2780,20 +2988,37 @@ fn json_revive(vm: &mut Vm, reviver: Value, holder: Value, name: &str) -> Result
     };
     if let Some(mut v_obj) = val.as_object() {
         if let ObjectKind::Proxy { target: inner_t, handler } = v_obj.kind {
-            let len = array_like_len(vm, val)?;
-            for i in 0..len {
-                let ks = format!("{i}");
+            let is_arr = inner_t.as_object().is_some_and(|to| matches!(to.kind, ObjectKind::Array));
+            let keys: Vec<String> = if is_arr {
+                let len = array_like_len(vm, val)?;
+                (0..len).map(|i| format!("{i}")).collect()
+            } else if let Some(pk) = proxy_own_keys(vm, val)? {
+                pk.into_iter().filter(|k| !k.is_symbol()).map(|k| vm.format_value(k)).collect()
+            } else {
+                Vec::new()
+            };
+            for ks in keys {
                 let new_el = json_revive(vm, reviver, val, &ks)?;
-                let def_atom = vm.realm.atoms.intern("defineProperty");
-                if let Some(h_obj) = handler.as_object()
-                    && let Some(trap) = vm.realm.get_prop_on(h_obj, def_atom)
-                    && !trap.is_nullish()
-                {
-                    let kv = JsString::from_str_alloc(&mut vm.heap, &ks).as_value();
-                    let desc = make_data_desc(vm, new_el, true, true, true);
-                    let ok = vm.call_value(trap, handler, &[inner_t, kv, desc])?.to_boolean();
-                    if !ok {
-                        return Err(vm.make_type_error("Proxy defineProperty trap returned falsy"));
+                let kv = JsString::from_str_alloc(&mut vm.heap, &ks).as_value();
+                if new_el.is_undefined() {
+                    let del_atom = vm.realm.atoms.intern("deleteProperty");
+                    if let Some(h_obj) = handler.as_object()
+                        && let Some(trap) = get_desc_prop(vm, h_obj, del_atom)?
+                        && !trap.is_nullish()
+                    {
+                        let _ = vm.call_value(trap, handler, &[inner_t, kv])?;
+                    }
+                } else {
+                    let def_atom = vm.realm.atoms.intern("defineProperty");
+                    if let Some(h_obj) = handler.as_object()
+                        && let Some(trap) = get_desc_prop(vm, h_obj, def_atom)?
+                        && !trap.is_nullish()
+                    {
+                        let desc = make_data_desc(vm, new_el, true, true, true);
+                        let ok = vm.call_value(trap, handler, &[inner_t, kv, desc])?.to_boolean();
+                        if !ok {
+                            return Err(vm.make_type_error("Proxy defineProperty trap returned falsy"));
+                        }
                     }
                 }
             }
@@ -4944,9 +5169,6 @@ fn date_get_time(vm: &mut Vm, this: Value, _args: &[Value]) -> Result<Value, Val
     if let Some(obj) = this.as_object()
         && let ObjectKind::Date(ms) = obj.kind
     {
-        if !ms.is_finite() {
-            return Err(vm.make_range_error("Invalid time value"));
-        }
         return Ok(Value::from_f64(ms));
     }
     Err(vm.make_type_error("Date.prototype.getTime called on non-Date"))
@@ -4983,16 +5205,45 @@ fn date_to_iso_string(vm: &mut Vm, this: Value, _args: &[Value]) -> Result<Value
     Err(vm.make_type_error("Date.prototype.toISOString called on non-Date"))
 }
 
-fn intl_this_obj(vm: &mut Vm, this: Value) -> GcPtr<JsObject> {
-    this.as_object().filter(|&o| o != vm.realm.global).unwrap_or_else(|| {
-        vm.heap.alloc(
-            GcKind::Object,
-            JsObject::new(vm.realm.shapes.root(), Some(vm.realm.object_proto), ObjectKind::Ordinary),
-        )
-    })
+fn intl_this_obj_proto(vm: &mut Vm, this: Value, ctor_name: &str) -> GcPtr<JsObject> {
+    if let Some(o) = this.as_object()
+        && o != vm.realm.global
+    {
+        return o;
+    }
+    let intl_a = vm.realm.atoms.intern("Intl");
+    let ctor_a = vm.realm.atoms.intern(ctor_name);
+    let proto_a = vm.realm.atoms.intern("prototype");
+    let proto = vm
+        .realm
+        .get_prop_on(vm.realm.global, intl_a)
+        .and_then(|v| v.as_object())
+        .and_then(|io| vm.realm.get_prop_on(io, ctor_a))
+        .and_then(|v| v.as_object())
+        .and_then(|co| vm.realm.get_prop_on(co, proto_a))
+        .and_then(|v| v.as_object())
+        .unwrap_or(vm.realm.object_proto);
+    vm.heap.alloc(
+        GcKind::Object,
+        JsObject::new(vm.realm.shapes.root(), Some(proto), ObjectKind::Ordinary),
+    )
 }
 
-fn intl_extra_ctor(vm: &mut Vm, this: Value, args: &[Value]) -> Result<Value, Value> {
+fn intl_this_obj(vm: &mut Vm, this: Value) -> GcPtr<JsObject> {
+    intl_this_obj_proto(vm, this, "DateTimeFormat")
+}
+
+fn intl_rtf_ctor(vm: &mut Vm, this: Value, args: &[Value]) -> Result<Value, Value> {
+    intl_extra_ctor_for(vm, this, args, "RelativeTimeFormat")
+}
+fn intl_lf_ctor(vm: &mut Vm, this: Value, args: &[Value]) -> Result<Value, Value> {
+    intl_extra_ctor_for(vm, this, args, "ListFormat")
+}
+fn intl_seg_ctor(vm: &mut Vm, this: Value, args: &[Value]) -> Result<Value, Value> {
+    intl_extra_ctor_for(vm, this, args, "Segmenter")
+}
+
+fn intl_extra_ctor_for(vm: &mut Vm, this: Value, args: &[Value], ctor_name: &str) -> Result<Value, Value> {
     if let Some(&loc_arg) = args.first() {
         if loc_arg.is_null() {
             return Err(vm.make_type_error("Cannot convert null to object"));
@@ -5010,7 +5261,7 @@ fn intl_extra_ctor(vm: &mut Vm, this: Value, args: &[Value]) -> Result<Value, Va
         return Err(vm.make_type_error("Cannot convert undefined or null to object"));
     }
     let _ = intl_check_opt(vm, opts, "localeMatcher", &["lookup", "best fit"])?;
-    let obj = intl_this_obj(vm, this);
+    let obj = intl_this_obj_proto(vm, this, ctor_name);
     let loc_v = JsString::from_str_alloc(&mut vm.heap, &locale).as_value();
     vm.realm.set_prop_on(obj, "__locale__", loc_v);
     Ok(obj.as_value())
@@ -5027,7 +5278,7 @@ fn intl_display_names_ctor(vm: &mut Vm, this: Value, args: &[Value]) -> Result<V
     let _ = intl_check_opt(vm, opts, "fallback", &["code", "none"])?;
     let ty = intl_check_opt(vm, opts, "type", &["language", "region", "script", "currency", "calendar", "dateTimeField"])?
         .ok_or_else(|| vm.make_type_error("Intl.DisplayNames requires 'type' option"))?;
-    let obj = intl_this_obj(vm, this);
+    let obj = intl_this_obj_proto(vm, this, "DisplayNames");
     let loc_v = JsString::from_str_alloc(&mut vm.heap, &locale).as_value();
     let ty_v = JsString::from_str_alloc(&mut vm.heap, &ty).as_value();
     vm.realm.set_prop_on(obj, "__locale__", loc_v);
@@ -5089,7 +5340,7 @@ fn intl_duration_format_ctor(vm: &mut Vm, this: Value, args: &[Value]) -> Result
             }
         }
     }
-    let obj = intl_this_obj(vm, this);
+    let obj = intl_this_obj_proto(vm, this, "DurationFormat");
     let loc_v = JsString::from_str_alloc(&mut vm.heap, &locale).as_value();
     vm.realm.set_prop_on(obj, "__locale__", loc_v);
     Ok(obj.as_value())
@@ -5105,7 +5356,12 @@ fn intl_duration_format_fn(vm: &mut Vm, _this: Value, args: &[Value]) -> Result<
             && !uv.is_undefined()
         {
             let n = vm.to_number_mut(uv)?;
-            if !n.is_finite() || n.abs() > 4_294_967_295.0 {
+            let limit = if matches!(unit, "years" | "months" | "weeks") {
+                4_294_967_295.0
+            } else {
+                9_007_199_254_740_991.0
+            };
+            if !n.is_finite() || n.abs() > limit {
                 return Err(vm.make_range_error(&format!("Duration {unit} out of range")));
             }
         }
@@ -5208,7 +5464,7 @@ fn intl_supported_values_of(vm: &mut Vm, _this: Value, _args: &[Value]) -> Resul
 }
 
 fn intl_collator_ctor(vm: &mut Vm, this: Value, _args: &[Value]) -> Result<Value, Value> {
-    let obj = intl_this_obj(vm, this);
+    let obj = intl_this_obj_proto(vm, this, "Collator");
     let cmp = vm.realm.register_native_fn(&mut vm.heap, intl_collator_compare, "compare", 2).as_value();
     let ro = vm.realm.register_native_fn(&mut vm.heap, intl_resolved_options, "resolvedOptions", 0).as_value();
     vm.realm.set_prop_on(obj, "compare", cmp);
@@ -5228,7 +5484,7 @@ fn intl_collator_compare(vm: &mut Vm, _this: Value, args: &[Value]) -> Result<Va
 }
 
 fn intl_plural_rules_ctor(vm: &mut Vm, this: Value, _args: &[Value]) -> Result<Value, Value> {
-    let obj = intl_this_obj(vm, this);
+    let obj = intl_this_obj_proto(vm, this, "PluralRules");
     let sel = vm.realm.register_native_fn(&mut vm.heap, intl_plural_select, "select", 1).as_value();
     let ro = vm.realm.register_native_fn(&mut vm.heap, intl_resolved_options, "resolvedOptions", 0).as_value();
     vm.realm.set_prop_on(obj, "select", sel);
@@ -5256,32 +5512,239 @@ fn intl_plural_select(vm: &mut Vm, _this: Value, args: &[Value]) -> Result<Value
     Ok(JsString::from_str_alloc(&mut vm.heap, tag).as_value())
 }
 
+fn canonicalize_locale_tag(tag: &str) -> String {
+    let lower = tag.to_ascii_lowercase();
+    match lower.as_str() {
+        "art-lojban" => return "jbo".into(),
+        "cel-gaulish" => return "xtg".into(),
+        "en-gb-oed" => return "en-GB-oxendict".into(),
+        "i-ami" => return "ami".into(),
+        "i-bnn" => return "bnn".into(),
+        "i-default" => return "en-x-i-default".into(),
+        "i-enochian" => return "i-enochian".into(),
+        "i-hak" => return "hak".into(),
+        "i-klingon" => return "tlh".into(),
+        "i-lux" => return "lb".into(),
+        "i-mingo" => return "see-x-i-mingo".into(),
+        "i-navajo" => return "nv".into(),
+        "i-pwn" => return "pwn".into(),
+        "i-tao" => return "tao".into(),
+        "i-tay" => return "tay".into(),
+        "i-tsu" => return "tsu".into(),
+        "no-bok" => return "nb".into(),
+        "no-nyn" => return "nn".into(),
+        "sgn-be-fr" => return "sfb".into(),
+        "sgn-be-nl" => return "vgt".into(),
+        "sgn-ch-de" => return "sgg".into(),
+        "zh-guoyu" => return "cmn".into(),
+        "zh-hakka" => return "hak".into(),
+        "zh-min" => return "nan-x-zh-min".into(),
+        "zh-min-nan" => return "nan".into(),
+        "zh-xiang" => return "hsn".into(),
+        _ => {}
+    }
+    let parts: Vec<&str> = tag.split('-').collect();
+    let mut out = Vec::with_capacity(parts.len());
+    let mut in_ext = false;
+    for (i, &p) in parts.iter().enumerate() {
+        if i == 0 {
+            out.push(p.to_ascii_lowercase());
+            continue;
+        }
+        if p.len() == 1 {
+            in_ext = true;
+            out.push(p.to_ascii_lowercase());
+            continue;
+        }
+        if !in_ext {
+            if p.len() == 4 && p.chars().all(|c| c.is_ascii_alphabetic()) {
+                let mut chs = p.chars();
+                let mut sc = String::new();
+                if let Some(c0) = chs.next() {
+                    sc.push(c0.to_ascii_uppercase());
+                }
+                for c in chs {
+                    sc.push(c.to_ascii_lowercase());
+                }
+                out.push(sc);
+            } else if (p.len() == 2 && p.chars().all(|c| c.is_ascii_alphabetic()))
+                || (p.len() == 3 && p.chars().all(|c| c.is_ascii_digit()))
+            {
+                out.push(p.to_ascii_uppercase());
+            } else {
+                out.push(p.to_ascii_lowercase());
+            }
+        } else {
+            out.push(p.to_ascii_lowercase());
+        }
+    }
+    out.join("-")
+}
+
 fn intl_locale_ctor(vm: &mut Vm, this: Value, args: &[Value]) -> Result<Value, Value> {
     let tag_arg = args.first().copied().unwrap_or(Value::UNDEFINED);
     if tag_arg.is_undefined() || (!tag_arg.is_string() && !tag_arg.is_object()) {
         return Err(vm.make_type_error("Intl.Locale requires a string tag"));
     }
-    let tag = to_string_or_throw(vm, tag_arg)?;
-    if !is_valid_bcp47_tag(&tag) {
-        return Err(vm.make_range_error(&format!("Invalid language tag: {tag}")));
+    let raw_tag = to_string_or_throw(vm, tag_arg)?;
+    if !is_valid_bcp47_tag(&raw_tag) {
+        return Err(vm.make_range_error(&format!("Invalid language tag: {raw_tag}")));
     }
-    let obj = intl_this_obj(vm, this);
-    let base = JsString::from_str_alloc(&mut vm.heap, &tag).as_value();
-    vm.realm.set_prop_on(obj, "baseName", base);
-    let mut parts = tag.split('-');
-    let lang_s = parts.next().unwrap_or("und");
-    let lang = JsString::from_str_alloc(&mut vm.heap, lang_s).as_value();
-    vm.realm.set_prop_on(obj, "language", lang);
-    for p in parts {
-        if p.len() == 4 && p.chars().all(|c| c.is_ascii_alphabetic()) {
-            let sc = JsString::from_str_alloc(&mut vm.heap, p).as_value();
-            vm.realm.set_prop_on(obj, "script", sc);
+    let tag = canonicalize_locale_tag(&raw_tag);
+    let opts = args.get(1).copied().unwrap_or(Value::UNDEFINED);
+    if opts.is_null() {
+        return Err(vm.make_type_error("Cannot convert null to object"));
+    }
+    let mut base_part = tag.split("-u-").next().unwrap_or(&tag).to_string();
+    let mut lang_s = String::new();
+    let mut script_s: Option<String> = None;
+    let mut region_s: Option<String> = None;
+    for (i, p) in base_part.split('-').enumerate() {
+        if i == 0 {
+            lang_s = p.to_ascii_lowercase();
+        } else if p.len() == 4 && p.chars().all(|c| c.is_ascii_alphabetic()) {
+            let mut sc = String::new();
+            let mut chs = p.chars();
+            if let Some(c0) = chs.next() {
+                sc.push(c0.to_ascii_uppercase());
+            }
+            for c in chs {
+                sc.push(c.to_ascii_lowercase());
+            }
+            script_s = Some(sc);
         } else if (p.len() == 2 && p.chars().all(|c| c.is_ascii_alphabetic()))
             || (p.len() == 3 && p.chars().all(|c| c.is_ascii_digit()))
         {
-            let rg = JsString::from_str_alloc(&mut vm.heap, p).as_value();
-            vm.realm.set_prop_on(obj, "region", rg);
+            region_s = Some(p.to_ascii_uppercase());
         }
+    }
+    if let Some(opt_lang) = intl_opt_str(vm, opts, "language") {
+        if !(2..=8).contains(&opt_lang.len()) || !opt_lang.chars().all(|c| c.is_ascii_alphabetic()) {
+            return Err(vm.make_range_error("Invalid language option"));
+        }
+        lang_s = opt_lang.to_ascii_lowercase();
+    }
+    if let Some(opt_sc) = intl_opt_str(vm, opts, "script") {
+        if opt_sc.len() != 4 || !opt_sc.chars().all(|c| c.is_ascii_alphabetic()) {
+            return Err(vm.make_range_error("Invalid script option"));
+        }
+        let mut sc = String::new();
+        let mut chs = opt_sc.chars();
+        if let Some(c0) = chs.next() {
+            sc.push(c0.to_ascii_uppercase());
+        }
+        for c in chs {
+            sc.push(c.to_ascii_lowercase());
+        }
+        script_s = Some(sc);
+    }
+    if let Some(opt_rg) = intl_opt_str(vm, opts, "region") {
+        let valid = (opt_rg.len() == 2 && opt_rg.chars().all(|c| c.is_ascii_alphabetic()))
+            || (opt_rg.len() == 3 && opt_rg.chars().all(|c| c.is_ascii_digit()));
+        if !valid {
+            return Err(vm.make_range_error("Invalid region option"));
+        }
+        region_s = Some(opt_rg.to_ascii_uppercase());
+    }
+    let mut rebuilt = lang_s.clone();
+    if let Some(ref sc) = script_s {
+        rebuilt.push('-');
+        rebuilt.push_str(sc);
+    }
+    if let Some(ref rg) = region_s {
+        rebuilt.push('-');
+        rebuilt.push_str(rg);
+    }
+    base_part = rebuilt;
+
+    let mut u_exts: Vec<(&'static str, String)> = Vec::new();
+    let obj = intl_this_obj_proto(vm, this, "Locale");
+    if let Some(cal) = intl_opt_str(vm, opts, "calendar") {
+        if cal.len() < 3 || !cal.chars().all(|c| c.is_ascii_alphanumeric() || c == '-') {
+            return Err(vm.make_range_error("Invalid calendar option"));
+        }
+        let v = JsString::from_str_alloc(&mut vm.heap, &cal).as_value();
+        vm.realm.set_prop_on(obj, "calendar", v);
+        u_exts.push(("ca", cal.to_ascii_lowercase()));
+    }
+    if let Some(col) = intl_opt_str(vm, opts, "collation") {
+        if col.len() < 3 || !col.chars().all(|c| c.is_ascii_alphanumeric() || c == '-') {
+            return Err(vm.make_range_error("Invalid collation option"));
+        }
+        let v = JsString::from_str_alloc(&mut vm.heap, &col).as_value();
+        vm.realm.set_prop_on(obj, "collation", v);
+        u_exts.push(("co", col.to_ascii_lowercase()));
+    }
+    if let Some(fw) = intl_opt_str(vm, opts, "firstDayOfWeek") {
+        let norm = match fw.as_str() {
+            "mon" | "tue" | "wed" | "thu" | "fri" | "sat" | "sun" => fw.clone(),
+            "0" | "7" => "sun".into(),
+            "1" => "mon".into(),
+            "2" => "tue".into(),
+            "3" => "wed".into(),
+            "4" => "thu".into(),
+            "5" => "fri".into(),
+            "6" => "sat".into(),
+            _ => return Err(vm.make_range_error("Invalid firstDayOfWeek option")),
+        };
+        let v = JsString::from_str_alloc(&mut vm.heap, &norm).as_value();
+        vm.realm.set_prop_on(obj, "firstDayOfWeek", v);
+        u_exts.push(("fw", norm));
+    }
+    if let Some(hc) = intl_check_opt(vm, opts, "hourCycle", &["h11", "h12", "h23", "h24"])? {
+        let v = JsString::from_str_alloc(&mut vm.heap, &hc).as_value();
+        vm.realm.set_prop_on(obj, "hourCycle", v);
+        u_exts.push(("hc", hc));
+    }
+    if let Some(cf) = intl_check_opt(vm, opts, "caseFirst", &["upper", "lower", "false"])? {
+        let v = JsString::from_str_alloc(&mut vm.heap, &cf).as_value();
+        vm.realm.set_prop_on(obj, "caseFirst", v);
+        u_exts.push(("kf", cf));
+    }
+    if let Some(ns) = intl_opt_str(vm, opts, "numberingSystem") {
+        if ns.len() < 3 || !ns.chars().all(|c| c.is_ascii_alphanumeric() || c == '-') {
+            return Err(vm.make_range_error("Invalid numberingSystem option"));
+        }
+        let v = JsString::from_str_alloc(&mut vm.heap, &ns).as_value();
+        vm.realm.set_prop_on(obj, "numberingSystem", v);
+        u_exts.push(("nu", ns.to_ascii_lowercase()));
+    }
+    if let Some(opts_obj) = opts.as_object() {
+        let na = vm.realm.atoms.intern("numeric");
+        if let Some(nv) = get_desc_prop(vm, opts_obj, na)?
+            && !nv.is_undefined()
+        {
+            let b = nv.to_boolean();
+            vm.realm.set_prop_on(obj, "numeric", Value::from_bool(b));
+            u_exts.push(("kn", if b { "true".into() } else { "false".into() }));
+        }
+    }
+    let mut full_tag = base_part.clone();
+    if !u_exts.is_empty() {
+        u_exts.sort_by(|a, b| a.0.cmp(b.0));
+        full_tag.push_str("-u");
+        for (k, v) in u_exts {
+            full_tag.push('-');
+            full_tag.push_str(k);
+            if v != "true" {
+                full_tag.push('-');
+                full_tag.push_str(&v);
+            }
+        }
+    }
+    let base = JsString::from_str_alloc(&mut vm.heap, &base_part).as_value();
+    let full = JsString::from_str_alloc(&mut vm.heap, &full_tag).as_value();
+    vm.realm.set_prop_on(obj, "baseName", base);
+    vm.realm.set_prop_on(obj, "__fullTag__", full);
+    let lang = JsString::from_str_alloc(&mut vm.heap, &lang_s).as_value();
+    vm.realm.set_prop_on(obj, "language", lang);
+    if let Some(sc) = script_s {
+        let sv = JsString::from_str_alloc(&mut vm.heap, &sc).as_value();
+        vm.realm.set_prop_on(obj, "script", sv);
+    }
+    if let Some(rg) = region_s {
+        let rv = JsString::from_str_alloc(&mut vm.heap, &rg).as_value();
+        vm.realm.set_prop_on(obj, "region", rv);
     }
     Ok(obj.as_value())
 }
@@ -5312,6 +5775,10 @@ fn intl_locale_to_string(vm: &mut Vm, this: Value, _args: &[Value]) -> Result<Va
     let Some(obj) = this.as_object() else {
         return Err(vm.make_type_error("Intl.Locale.prototype.toString requires an Intl.Locale"));
     };
+    let fa = vm.realm.atoms.intern("__fullTag__");
+    if let Some(ft) = vm.realm.get_prop_on(obj, fa) {
+        return Ok(ft);
+    }
     let ba = vm.realm.atoms.intern("baseName");
     Ok(vm.realm.get_prop_on(obj, ba).unwrap_or(Value::UNDEFINED))
 }
@@ -5331,7 +5798,13 @@ fn intl_resolved_options(vm: &mut Vm, this: Value, _args: &[Value]) -> Result<Va
         if let Some(tv) = vm.realm.get_prop_on(this_obj, ta) {
             vm.realm.set_prop_on(obj, "timeZone", tv);
         }
-        for k in ["year", "month", "day", "hour", "minute", "second", "weekday", "dateStyle", "timeStyle", "hourCycle"] {
+        for k in [
+            "year", "month", "day", "hour", "minute", "second", "weekday",
+            "dateStyle", "timeStyle", "hourCycle", "style", "notation",
+            "signDisplay", "compactDisplay", "numberingSystem", "useGrouping",
+            "minimumIntegerDigits", "minimumFractionDigits", "maximumFractionDigits",
+            "minimumSignificantDigits", "maximumSignificantDigits", "currency",
+        ] {
             let pk = format!("__{k}__");
             let pa = vm.realm.atoms.intern(&pk);
             if let Some(pv) = vm.realm.get_prop_on(this_obj, pa) {
@@ -5348,6 +5821,60 @@ fn intl_opt_str(vm: &mut Vm, opts: Value, key: &str) -> Option<String> {
     let atom = vm.realm.atoms.intern(key);
     let v = get_desc_prop(vm, o, atom).ok().flatten()?;
     if v.is_undefined() { None } else { to_string_or_throw(vm, v).ok() }
+}
+
+fn intl_nf_get_format(vm: &mut Vm, this: Value, _args: &[Value]) -> Result<Value, Value> {
+    let Some(obj) = this.as_object() else {
+        return Err(vm.make_type_error("Intl.NumberFormat.prototype.format getter requires an object"));
+    };
+    let ba = vm.realm.atoms.intern("__bound_format__");
+    if let Some(cached) = vm.realm.get_prop_on(obj, ba) {
+        return Ok(cached);
+    }
+    let raw = vm.realm.register_native_fn(&mut vm.heap, intl_number_format_fn, "format", 1);
+    let bound = vm.heap.alloc(
+        GcKind::Object,
+        JsObject::new(
+            vm.realm.shapes.root(),
+            Some(vm.realm.function_proto),
+            ObjectKind::BoundFunction {
+                target: raw.as_value(),
+                this_arg: this,
+            },
+        ),
+    );
+    vm.realm.define_prop_with_attrs(bound, "length", Some(Value::from_i32(1)), PropAttrs::CONFIGURABLE);
+    let name_v = JsString::from_str_alloc(&mut vm.heap, "").as_value();
+    vm.realm.define_prop_with_attrs(bound, "name", Some(name_v), PropAttrs::CONFIGURABLE);
+    vm.realm.define_prop_with_attrs(obj, "__bound_format__", Some(bound.as_value()), PropAttrs::empty());
+    Ok(bound.as_value())
+}
+
+fn intl_col_get_compare(vm: &mut Vm, this: Value, _args: &[Value]) -> Result<Value, Value> {
+    let Some(obj) = this.as_object() else {
+        return Err(vm.make_type_error("Intl.Collator.prototype.compare getter requires an object"));
+    };
+    let ba = vm.realm.atoms.intern("__bound_compare__");
+    if let Some(cached) = vm.realm.get_prop_on(obj, ba) {
+        return Ok(cached);
+    }
+    let raw = vm.realm.register_native_fn(&mut vm.heap, intl_collator_compare, "compare", 2);
+    let bound = vm.heap.alloc(
+        GcKind::Object,
+        JsObject::new(
+            vm.realm.shapes.root(),
+            Some(vm.realm.function_proto),
+            ObjectKind::BoundFunction {
+                target: raw.as_value(),
+                this_arg: this,
+            },
+        ),
+    );
+    vm.realm.define_prop_with_attrs(bound, "length", Some(Value::from_i32(2)), PropAttrs::CONFIGURABLE);
+    let name_v = JsString::from_str_alloc(&mut vm.heap, "").as_value();
+    vm.realm.define_prop_with_attrs(bound, "name", Some(name_v), PropAttrs::CONFIGURABLE);
+    vm.realm.define_prop_with_attrs(obj, "__bound_compare__", Some(bound.as_value()), PropAttrs::empty());
+    Ok(bound.as_value())
 }
 
 fn intl_number_format_ctor(vm: &mut Vm, this: Value, args: &[Value]) -> Result<Value, Value> {
@@ -5372,8 +5899,34 @@ fn intl_number_format_ctor(vm: &mut Vm, this: Value, args: &[Value]) -> Result<V
     if !matches!(style.as_str(), "decimal" | "currency" | "percent" | "unit") {
         return Err(vm.make_range_error("Invalid style option"));
     }
-    let _ = intl_check_opt(vm, opts, "signDisplay", &["auto", "never", "always", "exceptZero", "negative"])?;
-    let _ = intl_check_opt(vm, opts, "notation", &["standard", "scientific", "engineering", "compact"])?;
+    let sign_display = intl_check_opt(vm, opts, "signDisplay", &["auto", "never", "always", "exceptZero", "negative"])?
+        .unwrap_or_else(|| "auto".into());
+    let notation = intl_check_opt(vm, opts, "notation", &["standard", "scientific", "engineering", "compact"])?
+        .unwrap_or_else(|| "standard".into());
+    let compact_display = intl_check_opt(vm, opts, "compactDisplay", &["short", "long"])?
+        .unwrap_or_else(|| "short".into());
+    let numbering_system = intl_opt_str(vm, opts, "numberingSystem").unwrap_or_else(|| "latn".into());
+    let mut use_grouping = "auto".to_string();
+    if let Some(opts_obj) = opts.as_object() {
+        let uga = vm.realm.atoms.intern("useGrouping");
+        if let Some(ugv) = get_desc_prop(vm, opts_obj, uga)?
+            && !ugv.is_undefined()
+        {
+            if ugv == Value::FALSE {
+                use_grouping = "false".into();
+            } else if ugv == Value::TRUE {
+                use_grouping = "always".into();
+            } else {
+                let s = to_string_or_throw(vm, ugv)?;
+                if matches!(s.as_str(), "false" | "min2" | "auto" | "always") {
+                    use_grouping = s;
+                } else {
+                    return Err(vm.make_range_error("Invalid useGrouping option"));
+                }
+            }
+        }
+    }
+    let obj = intl_this_obj_proto(vm, this, "NumberFormat");
     if let Some(opts_obj) = opts.as_object() {
         for dk in ["minimumIntegerDigits", "minimumFractionDigits", "maximumFractionDigits", "minimumSignificantDigits", "maximumSignificantDigits"] {
             let da = vm.realm.atoms.intern(dk);
@@ -5386,22 +5939,31 @@ fn intl_number_format_ctor(vm: &mut Vm, this: Value, args: &[Value]) -> Result<V
                 if !n.is_finite() || n < min || n > max {
                     return Err(vm.make_range_error(&format!("Invalid {dk}")));
                 }
+                let pk = format!("__{dk}__");
+                vm.realm.set_prop_on(obj, &pk, Value::from_i32(n as i32));
             }
         }
     }
-    let obj = intl_this_obj(vm, this);
     let loc_v = JsString::from_str_alloc(&mut vm.heap, &locale).as_value();
     let style_v = JsString::from_str_alloc(&mut vm.heap, &style).as_value();
+    let sd_v = JsString::from_str_alloc(&mut vm.heap, &sign_display).as_value();
+    let not_v = JsString::from_str_alloc(&mut vm.heap, &notation).as_value();
+    let cd_v = JsString::from_str_alloc(&mut vm.heap, &compact_display).as_value();
+    let ns_v = JsString::from_str_alloc(&mut vm.heap, &numbering_system).as_value();
+    let ug_v = JsString::from_str_alloc(&mut vm.heap, &use_grouping).as_value();
     vm.realm.set_prop_on(obj, "__locale__", loc_v);
     vm.realm.set_prop_on(obj, "__style__", style_v);
+    vm.realm.set_prop_on(obj, "__signDisplay__", sd_v);
+    vm.realm.set_prop_on(obj, "__notation__", not_v);
+    vm.realm.set_prop_on(obj, "__compactDisplay__", cd_v);
+    vm.realm.set_prop_on(obj, "__numberingSystem__", ns_v);
+    vm.realm.set_prop_on(obj, "__useGrouping__", ug_v);
     if let Some(cur) = intl_opt_str(vm, opts, "currency") {
         let cv = JsString::from_str_alloc(&mut vm.heap, &cur).as_value();
         vm.realm.set_prop_on(obj, "__currency__", cv);
     }
-    let fmt = vm.realm.register_native_fn(&mut vm.heap, intl_number_format_fn, "format", 1).as_value();
     let ro = vm.realm.register_native_fn(&mut vm.heap, intl_resolved_options, "resolvedOptions", 0).as_value();
     let ftp = vm.realm.register_native_fn(&mut vm.heap, intl_number_format_to_parts, "formatToParts", 1).as_value();
-    vm.realm.set_prop_on(obj, "format", fmt);
     vm.realm.set_prop_on(obj, "resolvedOptions", ro);
     vm.realm.set_prop_on(obj, "formatToParts", ftp);
     Ok(obj.as_value())
@@ -5438,15 +6000,62 @@ fn intl_number_format_to_parts(vm: &mut Vm, this: Value, args: &[Value]) -> Resu
     Ok(arr.as_value())
 }
 
+fn intl_map_digits(s: &str, ns: &str) -> String {
+    let base: Option<u32> = match ns {
+        "arab" => Some(0x0660),
+        "arabext" => Some(0x06F0),
+        "beng" => Some(0x09E6),
+        "deva" => Some(0x0966),
+        "gujr" => Some(0x0AE6),
+        "guru" => Some(0x0A66),
+        "khmr" => Some(0x17E0),
+        "knda" => Some(0x0CE6),
+        "laoo" => Some(0x0ED0),
+        "mlym" => Some(0x0D66),
+        "mymr" => Some(0x1040),
+        "orya" => Some(0x0B66),
+        "tamldec" => Some(0x0BE6),
+        "telu" => Some(0x0C66),
+        "thai" => Some(0x0E50),
+        "tibt" => Some(0x0F20),
+        "fullwide" => Some(0xFF10),
+        _ => None,
+    };
+    let Some(b) = base else {
+        return s.to_string();
+    };
+    s.chars()
+        .map(|c| {
+            if c.is_ascii_digit() {
+                char::from_u32(b + (c as u32 - '0' as u32)).unwrap_or(c)
+            } else {
+                c
+            }
+        })
+        .collect()
+}
+
 fn intl_number_format_fn(vm: &mut Vm, this: Value, args: &[Value]) -> Result<Value, Value> {
     let mut n = vm.to_number(args.first().copied().unwrap_or(Value::UNDEFINED));
-    let style = this.as_object()
-        .and_then(|o| {
-            let a = vm.realm.atoms.intern("__style__");
-            vm.realm.get_prop_on(o, a)
-        })
-        .map(|v| vm.format_value(v))
-        .unwrap_or_else(|| "decimal".into());
+    let get_str_opt = |vm: &mut Vm, key: &str| -> Option<String> {
+        let o = this.as_object()?;
+        let a = vm.realm.atoms.intern(key);
+        vm.realm.get_prop_on(o, a).map(|v| vm.format_value(v))
+    };
+    let get_int_opt = |vm: &mut Vm, key: &str| -> Option<usize> {
+        let o = this.as_object()?;
+        let a = vm.realm.atoms.intern(key);
+        vm.realm.get_prop_on(o, a).and_then(|v| v.as_i32()).map(|i| i.max(0) as usize)
+    };
+    let style = get_str_opt(vm, "__style__").unwrap_or_else(|| "decimal".into());
+    let notation = get_str_opt(vm, "__notation__").unwrap_or_else(|| "standard".into());
+    let sign_display = get_str_opt(vm, "__signDisplay__").unwrap_or_else(|| "auto".into());
+    let use_grouping = get_str_opt(vm, "__useGrouping__").unwrap_or_else(|| "auto".into());
+    let numbering_system = get_str_opt(vm, "__numberingSystem__").unwrap_or_else(|| "latn".into());
+    let locale = get_str_opt(vm, "__locale__").unwrap_or_else(|| "en-US".into());
+    let min_frac = get_int_opt(vm, "__minimumFractionDigits__");
+    let max_frac = get_int_opt(vm, "__maximumFractionDigits__");
+
     if style == "percent" {
         n *= 100.0;
     }
@@ -5461,33 +6070,97 @@ fn intl_number_format_fn(vm: &mut Vm, this: Value, args: &[Value]) -> Result<Val
         return Ok(JsString::from_str_alloc(&mut vm.heap, s).as_value());
     }
     let neg = n.is_sign_negative();
+    let is_zero = n == 0.0;
     let abs_n = n.abs();
-    let raw = format!("{abs_n}");
-    let (int_part, frac_part) = match raw.split_once('.') {
-        Some((a, b)) => (a, Some(b)),
-        None => (raw.as_str(), None),
+    let sign_prefix = match sign_display.as_str() {
+        "never" => "",
+        "always" => if neg { "-" } else { "+" },
+        "exceptZero" => if is_zero { "" } else if neg { "-" } else { "+" },
+        "negative" => if neg && !is_zero { "-" } else { "" },
+        _ => if neg { "-" } else { "" },
     };
-    let mut grouped = String::with_capacity(int_part.len() + int_part.len() / 3 + 2);
-    for (idx, ch) in int_part.chars().rev().enumerate() {
-        if idx > 0 && idx % 3 == 0 {
-            grouped.push(',');
-        }
-        grouped.push(ch);
-    }
-    let int_fmt: String = grouped.chars().rev().collect();
+
     let mut out = String::new();
-    if neg {
-        out.push('-');
-    }
-    out.push_str(&int_fmt);
-    if let Some(frac) = frac_part {
-        out.push('.');
-        out.push_str(frac);
+    out.push_str(sign_prefix);
+
+    if notation == "scientific" || notation == "engineering" {
+        if abs_n == 0.0 {
+            out.push_str("0E0");
+        } else {
+            let exp10 = libm::floor(libm::log10(abs_n)) as i32;
+            let step_exp = if notation == "engineering" {
+                exp10 - exp10.rem_euclid(3)
+            } else {
+                exp10
+            };
+            let mantissa = abs_n / libm::pow(10.0, step_exp as f64);
+            let rounded = libm::round(mantissa * 1000.0) / 1000.0;
+            out.push_str(&format!("{rounded}E{step_exp}"));
+        }
+    } else if notation == "compact" && abs_n >= 1000.0 {
+        let (div, suffix) = if locale.starts_with("zh") {
+            if abs_n >= 1e8 { (1e8, "億") } else { (1e4, "萬") }
+        } else if abs_n >= 1e12 {
+            (1e12, "T")
+        } else if abs_n >= 1e9 {
+            (1e9, "B")
+        } else if abs_n >= 1e6 {
+            (1e6, "M")
+        } else {
+            (1e3, "K")
+        };
+        let scaled = libm::round((abs_n / div) * 10.0) / 10.0;
+        out.push_str(&format!("{scaled}{suffix}"));
+    } else {
+        let mut raw = if let Some(mx) = max_frac {
+            format!("{:.*}", mx.min(20), abs_n)
+        } else {
+            format!("{abs_n}")
+        };
+        if max_frac.is_some() && raw.contains('.') {
+            let trimmed = raw.trim_end_matches('0').trim_end_matches('.').to_string();
+            raw = trimmed;
+        }
+        let (int_part, mut frac_str) = match raw.split_once('.') {
+            Some((a, b)) => (a.to_string(), Some(b.to_string())),
+            None => (raw, None),
+        };
+        if let Some(mn) = min_frac {
+            let f = frac_str.get_or_insert_with(String::new);
+            while f.len() < mn {
+                f.push('0');
+            }
+        }
+        let do_group = match use_grouping.as_str() {
+            "false" => false,
+            "min2" => int_part.len() >= 5,
+            _ => int_part.len() >= 4,
+        };
+        if do_group {
+            let mut grouped = String::with_capacity(int_part.len() + int_part.len() / 3 + 2);
+            for (idx, ch) in int_part.chars().rev().enumerate() {
+                if idx > 0 && idx % 3 == 0 {
+                    grouped.push(',');
+                }
+                grouped.push(ch);
+            }
+            let int_fmt: String = grouped.chars().rev().collect();
+            out.push_str(&int_fmt);
+        } else {
+            out.push_str(&int_part);
+        }
+        if let Some(frac) = frac_str {
+            if !frac.is_empty() {
+                out.push('.');
+                out.push_str(&frac);
+            }
+        }
     }
     if style == "percent" {
         out.push('%');
     }
-    Ok(JsString::from_str_alloc(&mut vm.heap, &out).as_value())
+    let localized = intl_map_digits(&out, &numbering_system);
+    Ok(JsString::from_str_alloc(&mut vm.heap, &localized).as_value())
 }
 
 fn is_valid_bcp47_tag(tag: &str) -> bool {
@@ -5964,6 +6637,7 @@ fn get_desc_prop(vm: &mut Vm, desc: GcPtr<JsObject>, atom: crate::string::AtomId
             }
             if let Ok(idx) = key_s.parse::<usize>()
                 && idx < o.elements.len()
+                && !o.elements[idx].is_tdz()
             {
                 return Ok(Some(o.elements[idx]));
             }
@@ -6059,7 +6733,18 @@ fn define_property_from_desc(vm: &mut Vm, mut obj: GcPtr<JsObject>, key: &str, d
                 }
                 if let Some(new_v) = value_opt {
                     let old_v = obj.slots.get(slot as usize).copied().unwrap_or(Value::UNDEFINED);
-                    if !same_value_zero(new_v, old_v) {
+                    let same = if let (Some(na), Some(nb)) = (new_v.as_f64(), old_v.as_f64()) {
+                        (na.is_nan() && nb.is_nan()) || (na.to_bits() == nb.to_bits())
+                    } else if new_v.as_i32().is_some() && old_v.as_f64().is_some() {
+                        new_v.as_i32().unwrap() as f64 == 0.0 && old_v.as_f64().unwrap().to_bits() == 0.0f64.to_bits()
+                            || (!old_v.as_f64().unwrap().is_nan() && new_v.as_i32().unwrap() as f64 == old_v.as_f64().unwrap() && old_v.as_f64().unwrap() != 0.0)
+                    } else if old_v.as_i32().is_some() && new_v.as_f64().is_some() {
+                        old_v.as_i32().unwrap() as f64 == 0.0 && new_v.as_f64().unwrap().to_bits() == 0.0f64.to_bits()
+                            || (!new_v.as_f64().unwrap().is_nan() && old_v.as_i32().unwrap() as f64 == new_v.as_f64().unwrap() && new_v.as_f64().unwrap() != 0.0)
+                    } else {
+                        same_value_zero(new_v, old_v)
+                    };
+                    if !same {
                         return Err(vm.make_type_error("Cannot redefine non-configurable property"));
                     }
                 }
@@ -6307,6 +6992,12 @@ fn object_get_own_property_descriptor(vm: &mut Vm, _this: Value, args: &[Value])
         return object_get_own_property_descriptor(vm, Value::UNDEFINED, &[inner_t, key_val]);
     }
     if let Some(sid) = key_val.as_symbol() {
+        if let Some(desc) = vm.realm.symbol_descriptions.get(&sid) {
+            let acc_a = vm.realm.atoms.intern(&format!("Symbol({desc})"));
+            if let Some(&(getter, setter)) = obj.accessors.get(&acc_a) {
+                return Ok(make_accessor_desc(vm, getter, setter, false, true));
+            }
+        }
         if let Some(&v) = obj.symbol_props.get(&sid) {
             let is_builtin_proto = obj == vm.realm.array_proto
                 || obj == vm.realm.promise_proto
@@ -6368,6 +7059,7 @@ fn object_get_own_property_descriptor(vm: &mut Vm, _this: Value, args: &[Value])
         }
         if let Ok(idx) = key.parse::<usize>()
             && idx < obj.elements.len()
+            && !obj.elements[idx].is_tdz()
         {
             return Ok(make_data_desc(vm, obj.elements[idx], true, true, true));
         }
@@ -8172,6 +8864,18 @@ fn object_proto_prop_is_enum(vm: &mut Vm, this: Value, args: &[Value]) -> Result
     };
     let k = vm.format_value(args.first().copied().unwrap_or(Value::UNDEFINED));
     let atom = vm.realm.atoms.intern(&k);
+    if matches!(obj.kind, ObjectKind::Array)
+        && k.parse::<usize>().is_ok_and(|i| i < obj.elements.len() && !obj.elements[i].is_tdz())
+        && vm.realm.shapes.lookup(obj.shape, atom).is_none()
+    {
+        return Ok(Value::TRUE);
+    }
+    if let ObjectKind::TypedArray { len, .. } = obj.kind
+        && k.parse::<usize>().is_ok_and(|i| i < len)
+        && vm.realm.shapes.lookup(obj.shape, atom).is_none()
+    {
+        return Ok(Value::TRUE);
+    }
     let is_enum = vm
         .realm
         .shapes
@@ -8615,26 +9319,121 @@ fn promise_all_settled_static(vm: &mut Vm, this: Value, args: &[Value]) -> Resul
 }
 
 fn promise_any_static(vm: &mut Vm, this: Value, args: &[Value]) -> Result<Value, Value> {
-    if !is_callable(this) {
-        return Err(vm.make_type_error("Promise.any called on non-constructor"));
-    }
+    let (p_val, res_fn, rej_fn) = new_promise_capability(vm, this)?;
+    let Some(this_obj) = this.as_object() else {
+        let e = vm.make_type_error("Promise.any called on non-object");
+        let _ = vm.call_value(rej_fn, Value::UNDEFINED, &[e]);
+        return Ok(p_val);
+    };
+    let resolve_atom = vm.realm.atoms.intern("resolve");
+    let resolve_fn = match get_desc_prop(vm, this_obj, resolve_atom) {
+        Ok(Some(f)) if is_callable(f) => f,
+        Ok(_) => {
+            let e = vm.make_type_error("Promise.resolve is not a function");
+            let _ = vm.call_value(rej_fn, Value::UNDEFINED, &[e]);
+            return Ok(p_val);
+        }
+        Err(e) => {
+            let _ = vm.call_value(rej_fn, Value::UNDEFINED, &[e]);
+            return Ok(p_val);
+        }
+    };
     let arr_val = args.first().copied().unwrap_or(Value::UNDEFINED);
     let items = match collect_iterable(vm, arr_val) {
         Ok(v) => v,
-        Err(e) => return promise_reject_static(vm, this, &[e]),
+        Err(e) => {
+            let _ = vm.call_value(rej_fn, Value::UNDEFINED, &[e]);
+            return Ok(p_val);
+        }
     };
-    for item in items {
-        if let Some(po) = item.as_object()
-            && let ObjectKind::Promise(pid) = po.kind
-            && let Some(PromiseState::Fulfilled(v)) = vm.realm.promises.get(pid as usize).map(|p| p.state.clone())
+    let total = items.len();
+    let make_agg_err = |vm: &mut Vm, errs: Vec<Value>| -> Value {
+        let agg_a = vm.realm.atoms.intern("AggregateError");
+        let mut arr = vm.heap.alloc(
+            GcKind::Object,
+            JsObject::new(vm.realm.shapes.root(), Some(vm.realm.array_proto), ObjectKind::Array),
+        );
+        arr.elements = errs;
+        if let Some(ctor) = vm.realm.get_prop_on(vm.realm.global, agg_a)
+            && is_constructor_val(vm, ctor)
         {
-            return promise_resolve_static(vm, this, &[v]);
-        } else if !item.as_object().is_some_and(|o| matches!(o.kind, ObjectKind::Promise(_))) {
-            return promise_resolve_static(vm, this, &[item]);
+            let msg = JsString::from_str_alloc(&mut vm.heap, "All promises were rejected").as_value();
+            if let Ok(eo) = vm.construct_value(ctor, &[arr.as_value(), msg]) {
+                return eo;
+            }
+        }
+        vm.make_error("AggregateError: All promises were rejected")
+    };
+    if total == 0 {
+        let err = make_agg_err(vm, Vec::new());
+        let _ = vm.call_value(rej_fn, Value::UNDEFINED, &[err]);
+        return Ok(p_val);
+    }
+    let errors = alloc::rc::Rc::new(core::cell::RefCell::new(alloc::vec![Value::UNDEFINED; total]));
+    let remaining = alloc::rc::Rc::new(core::cell::Cell::new(total));
+    let then_atom = vm.realm.atoms.intern("then");
+    for (idx, item) in items.into_iter().enumerate() {
+        let next_p = match vm.call_value(resolve_fn, this, &[item]) {
+            Ok(v) => v,
+            Err(e) => {
+                let _ = vm.call_value(rej_fn, Value::UNDEFINED, &[e]);
+                return Ok(p_val);
+            }
+        };
+        let errs_r = errors.clone();
+        let rem_r = remaining.clone();
+        let rej_f = rej_fn;
+        let called = alloc::rc::Rc::new(core::cell::Cell::new(false));
+        let on_rejected = vm.realm.register_host(&mut vm.heap, move |vm, _this, args| {
+            if called.get() {
+                return Ok(Value::UNDEFINED);
+            }
+            called.set(true);
+            let reason = args.first().copied().unwrap_or(Value::UNDEFINED);
+            errs_r.borrow_mut()[idx] = reason;
+            let r = rem_r.get() - 1;
+            rem_r.set(r);
+            if r == 0 {
+                let agg_a = vm.realm.atoms.intern("AggregateError");
+                let mut arr = vm.heap.alloc(
+                    GcKind::Object,
+                    JsObject::new(vm.realm.shapes.root(), Some(vm.realm.array_proto), ObjectKind::Array),
+                );
+                arr.elements = errs_r.borrow().clone();
+                let err = if let Some(ctor) = vm.realm.get_prop_on(vm.realm.global, agg_a)
+                    && is_constructor_val(vm, ctor)
+                {
+                    let msg = JsString::from_str_alloc(&mut vm.heap, "All promises were rejected").as_value();
+                    vm.construct_value(ctor, &[arr.as_value(), msg])
+                        .unwrap_or_else(|_| vm.make_error("AggregateError: All promises were rejected"))
+                } else {
+                    vm.make_error("AggregateError: All promises were rejected")
+                };
+                let _ = vm.call_value(rej_f, Value::UNDEFINED, &[err]);
+            }
+            Ok(Value::UNDEFINED)
+        });
+        let then_fn = match next_p.as_object() {
+            Some(po) => match get_desc_prop(vm, po, then_atom) {
+                Ok(Some(tf)) => tf,
+                Ok(None) => Value::UNDEFINED,
+                Err(e) => {
+                    let _ = vm.call_value(rej_fn, Value::UNDEFINED, &[e]);
+                    return Ok(p_val);
+                }
+            },
+            None => Value::UNDEFINED,
+        };
+        if is_callable(then_fn) {
+            if let Err(e) = vm.call_value(then_fn, next_p, &[res_fn, on_rejected.as_value()]) {
+                let _ = vm.call_value(rej_fn, Value::UNDEFINED, &[e]);
+                return Ok(p_val);
+            }
+        } else {
+            let _ = vm.call_value(res_fn, Value::UNDEFINED, &[next_p]);
         }
     }
-    let err = vm.make_error("AggregateError: All promises were rejected");
-    promise_reject_static(vm, this, &[err])
+    Ok(p_val)
 }
 
 fn map_get_or_insert(vm: &mut Vm, this: Value, args: &[Value]) -> Result<Value, Value> {
@@ -8987,7 +9786,7 @@ fn object_group_by(vm: &mut Vm, _this: Value, args: &[Value]) -> Result<Value, V
     Ok(out.as_value())
 }
 
-fn array_from_async(vm: &mut Vm, _this: Value, args: &[Value]) -> Result<Value, Value> {
+fn array_from_async(vm: &mut Vm, this: Value, args: &[Value]) -> Result<Value, Value> {
     let items_val = args.first().copied().unwrap_or(Value::UNDEFINED);
     let map_fn = args.get(1).copied().unwrap_or(Value::UNDEFINED);
     let this_arg = args.get(2).copied().unwrap_or(Value::UNDEFINED);
@@ -9015,31 +9814,59 @@ fn array_from_async(vm: &mut Vm, _this: Value, args: &[Value]) -> Result<Value, 
         }
         Ok(val)
     };
-    let mut items = Vec::new();
+    let close_iter = |vm: &mut Vm, iter: Value| {
+        if let Some(io) = iter.as_object() {
+            let ret_a = vm.realm.atoms.intern("return");
+            if let Ok(Some(rf)) = get_desc_prop(vm, io, ret_a)
+                && is_callable(rf)
+            {
+                let _ = vm.call_value(rf, iter, &[]);
+            }
+        }
+    };
+    let mut out = Vec::new();
     let sym_atom = vm.realm.atoms.intern("Symbol");
-    let sym_async_iter = vm.realm.get_prop_on(vm.realm.global, sym_atom).and_then(|s| s.as_object()).and_then(|so| {
+    let sym_obj = vm.realm.get_prop_on(vm.realm.global, sym_atom).and_then(|s| s.as_object());
+    let sym_async_iter = sym_obj.and_then(|so| {
         let sa = vm.realm.atoms.intern("asyncIterator");
         vm.realm.get_prop_on(so, sa)
     });
-    let async_iter_method = if let Some(io) = items_val.as_object()
-        && let Some(sid) = sym_async_iter.and_then(|v| v.as_symbol())
-    {
-        let mut found = None;
+    let sym_iter = sym_obj.and_then(|so| {
+        let sa = vm.realm.atoms.intern("iterator");
+        vm.realm.get_prop_on(so, sa)
+    });
+    let lookup_sym_method = |obj_val: Value, sym: Option<Value>| -> Result<Option<Value>, Value> {
+        let Some(sid) = sym.and_then(|v| v.as_symbol()) else {
+            return Ok(None);
+        };
+        let Some(io) = obj_val.as_object() else {
+            return Ok(None);
+        };
         let mut cur = Some(io);
         while let Some(o) = cur {
             if let Some(&m) = o.symbol_props.get(&sid) {
-                if !m.is_nullish() {
-                    found = Some(m);
+                if m.is_nullish() {
+                    return Ok(None);
                 }
-                break;
+                return Ok(Some(m));
             }
             cur = o.prototype;
         }
-        found
+        Ok(None)
+    };
+    let async_iter_method = lookup_sym_method(items_val, sym_async_iter).unwrap_or(None);
+    let sync_iter_method = if async_iter_method.is_none() {
+        lookup_sym_method(items_val, sym_iter).unwrap_or(None)
     } else {
         None
     };
-    if let Some(method) = async_iter_method {
+
+    if let Some(method) = async_iter_method.or(sync_iter_method) {
+        if !is_callable(method) {
+            let e = vm.make_type_error("Iterator method is not callable");
+            vm.settle_promise(pid, false, e);
+            return Ok(p_val);
+        }
         let iterator = match vm.call_value(method, items_val, &[]) {
             Ok(it) => it,
             Err(e) => {
@@ -9047,10 +9874,15 @@ fn array_from_async(vm: &mut Vm, _this: Value, args: &[Value]) -> Result<Value, 
                 return Ok(p_val);
             }
         };
+        if !iterator.is_object() {
+            let e = vm.make_type_error("Iterator is not an object");
+            vm.settle_promise(pid, false, e);
+            return Ok(p_val);
+        }
         let next_atom = vm.realm.atoms.intern("next");
         let val_atom = vm.realm.atoms.intern("value");
         let done_atom = vm.realm.atoms.intern("done");
-        for _ in 0..100_000 {
+        for idx in 0..100_000 {
             let Some(it_obj) = iterator.as_object() else { break };
             let next_fn = match get_desc_prop(vm, it_obj, next_atom) {
                 Ok(Some(f)) => f,
@@ -9075,15 +9907,72 @@ fn array_from_async(vm: &mut Vm, _this: Value, args: &[Value]) -> Result<Value, 
                 }
             };
             let Some(step_obj) = step.as_object() else { break };
-            let done = get_desc_prop(vm, step_obj, done_atom).ok().flatten().is_some_and(|v| v.to_boolean());
+            let done = match get_desc_prop(vm, step_obj, done_atom) {
+                Ok(v) => v.is_some_and(|x| x.to_boolean()),
+                Err(e) => {
+                    vm.settle_promise(pid, false, e);
+                    return Ok(p_val);
+                }
+            };
             if done {
                 break;
             }
-            let val = get_desc_prop(vm, step_obj, val_atom).ok().flatten().unwrap_or(Value::UNDEFINED);
-            items.push(val);
+            let raw_val = match get_desc_prop(vm, step_obj, val_atom) {
+                Ok(v) => v.unwrap_or(Value::UNDEFINED),
+                Err(e) => {
+                    vm.settle_promise(pid, false, e);
+                    return Ok(p_val);
+                }
+            };
+            let mut v = match await_if_promise(vm, raw_val) {
+                Ok(fv) => fv,
+                Err(e) => {
+                    close_iter(vm, iterator);
+                    vm.settle_promise(pid, false, e);
+                    return Ok(p_val);
+                }
+            };
+            if is_callable(map_fn) {
+                match vm.call_value(map_fn, this_arg, &[v, Value::from_i32(idx as i32)]) {
+                    Ok(mv) => match await_if_promise(vm, mv) {
+                        Ok(fv) => v = fv,
+                        Err(e) => {
+                            close_iter(vm, iterator);
+                            vm.settle_promise(pid, false, e);
+                            return Ok(p_val);
+                        }
+                    },
+                    Err(e) => {
+                        close_iter(vm, iterator);
+                        vm.settle_promise(pid, false, e);
+                        return Ok(p_val);
+                    }
+                }
+            }
+            out.push(v);
         }
-    } else if let Ok(v) = collect_iterable(vm, items_val) {
-        items = v;
+    } else if let Some(s) = items_val.as_string() {
+        for (idx, ch) in s.to_rust_string().chars().enumerate() {
+            let mut buf = [0u8; 4];
+            let cs = ch.encode_utf8(&mut buf);
+            let mut v = JsString::from_str_alloc(&mut vm.heap, cs).as_value();
+            if is_callable(map_fn) {
+                match vm.call_value(map_fn, this_arg, &[v, Value::from_i32(idx as i32)]) {
+                    Ok(mv) => match await_if_promise(vm, mv) {
+                        Ok(fv) => v = fv,
+                        Err(e) => {
+                            vm.settle_promise(pid, false, e);
+                            return Ok(p_val);
+                        }
+                    },
+                    Err(e) => {
+                        vm.settle_promise(pid, false, e);
+                        return Ok(p_val);
+                    }
+                }
+            }
+            out.push(v);
+        }
     } else if let Some(io) = items_val.as_object() {
         let len_atom = vm.realm.atoms.intern("length");
         let len_v = match get_desc_prop(vm, io, len_atom) {
@@ -9111,34 +10000,77 @@ fn array_from_async(vm: &mut Vm, _this: Value, args: &[Value]) -> Result<Value, 
                     return Ok(p_val);
                 }
             };
-            items.push(el);
+            let mut v = match await_if_promise(vm, el) {
+                Ok(fv) => fv,
+                Err(e) => {
+                    vm.settle_promise(pid, false, e);
+                    return Ok(p_val);
+                }
+            };
+            if is_callable(map_fn) {
+                match vm.call_value(map_fn, this_arg, &[v, Value::from_i32(i as i32)]) {
+                    Ok(mv) => match await_if_promise(vm, mv) {
+                        Ok(fv) => v = fv,
+                        Err(e) => {
+                            vm.settle_promise(pid, false, e);
+                            return Ok(p_val);
+                        }
+                    },
+                    Err(e) => {
+                        vm.settle_promise(pid, false, e);
+                        return Ok(p_val);
+                    }
+                }
+            }
+            out.push(v);
         }
     }
-    let mut out = Vec::with_capacity(items.len());
-    for (i, item) in items.into_iter().enumerate() {
-        let mut v = match await_if_promise(vm, item) {
-            Ok(fv) => fv,
+    if is_constructor_val(vm, this) {
+        let out_len = out.len();
+        let arr_val = match vm.construct_value(this, &[Value::from_i32(out_len as i32)]) {
+            Ok(a) => a,
             Err(e) => {
                 vm.settle_promise(pid, false, e);
                 return Ok(p_val);
             }
         };
-        if is_callable(map_fn) {
-            match vm.call_value(map_fn, this_arg, &[v, Value::from_i32(i as i32)]) {
-                Ok(mv) => match await_if_promise(vm, mv) {
-                    Ok(fv) => v = fv,
-                    Err(e) => {
-                        vm.settle_promise(pid, false, e);
-                        return Ok(p_val);
-                    }
-                },
-                Err(e) => {
+        if let Some(arr_obj) = arr_val.as_object() {
+            for (i, v) in out.into_iter().enumerate() {
+                let k = format!("{i}");
+                let ka = vm.realm.atoms.intern(&k);
+                if let Some(info) = vm.realm.shapes.lookup(arr_obj.shape, ka)
+                    && !info.1.contains(PropAttrs::CONFIGURABLE)
+                {
+                    let e = vm.make_type_error("Cannot define property on non-configurable element");
                     vm.settle_promise(pid, false, e);
                     return Ok(p_val);
                 }
+                if arr_obj.accessors.contains_key(&ka) {
+                    let e = vm.make_type_error("Cannot define property on accessor element");
+                    vm.settle_promise(pid, false, e);
+                    return Ok(p_val);
+                }
+                vm.realm.define_prop_with_attrs(
+                    arr_obj,
+                    &k,
+                    Some(v),
+                    PropAttrs::WRITABLE | PropAttrs::ENUMERABLE | PropAttrs::CONFIGURABLE,
+                );
             }
+            let len_a = vm.realm.atoms.intern("length");
+            if let Some(info) = vm.realm.shapes.lookup(arr_obj.shape, len_a)
+                && !info.1.contains(PropAttrs::WRITABLE)
+            {
+                let e = vm.make_type_error("Cannot assign to read only property 'length'");
+                vm.settle_promise(pid, false, e);
+                return Ok(p_val);
+            }
+            vm.realm.set_prop_on(arr_obj, "length", Value::from_i32(out_len as i32));
+            vm.settle_promise(pid, true, arr_val);
+            return Ok(p_val);
         }
-        out.push(v);
+        vm.settle_promise(pid, true, arr_val);
+        return Ok(p_val);
     }
     let mut arr = vm.heap.alloc(
         GcKind::Object,

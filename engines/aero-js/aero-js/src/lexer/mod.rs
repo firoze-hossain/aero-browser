@@ -41,6 +41,9 @@ pub enum TokKind {
     BitAndAssign,
     BitOrAssign,
     BitXorAssign,
+    AndAndAssign,
+    OrOrAssign,
+    NullishAssign,
     EqEq,
     EqEqEq,
     BangEq,
@@ -117,6 +120,7 @@ pub enum Kw {
     Yield,
     Import,
     Export,
+    With,
 }
 
 impl Kw {
@@ -160,6 +164,7 @@ impl Kw {
             Self::Yield => "yield",
             Self::Import => "import",
             Self::Export => "export",
+            Self::With => "with",
         }
     }
 }
@@ -376,6 +381,40 @@ pub fn tokenize(src: &str) -> Result<Vec<Token>, String> {
                                     i += 1;
                                 }
                                 i += 1;
+                            }
+                            b'/' => {
+                                // Check if previous non-whitespace byte can precede a RegExp literal
+                                let mut j = i;
+                                while j > expr_start && b[j - 1].is_ascii_whitespace() {
+                                    j -= 1;
+                                }
+                                let is_regex = j == expr_start
+                                    || matches!(
+                                        b[j - 1],
+                                        b'(' | b'[' | b'{' | b',' | b';' | b':' | b'?' | b'!' | b'~'
+                                            | b'=' | b'<' | b'>' | b'+' | b'-' | b'*' | b'/' | b'%'
+                                            | b'&' | b'|' | b'^'
+                                    );
+                                if is_regex {
+                                    i += 1;
+                                    let mut in_class = false;
+                                    while i < b.len() {
+                                        if b[i] == b'\\' {
+                                            i += 2;
+                                            continue;
+                                        }
+                                        if b[i] == b'[' {
+                                            in_class = true;
+                                        } else if b[i] == b']' {
+                                            in_class = false;
+                                        } else if !in_class && b[i] == b'/' {
+                                            break;
+                                        } else if b[i] == b'\n' || b[i] == b'\r' {
+                                            break;
+                                        }
+                                        i += 1;
+                                    }
+                                }
                             }
                             _ => {}
                         }
@@ -802,6 +841,7 @@ pub fn tokenize(src: &str) -> Result<Vec<Token>, String> {
                 "yield" => Some(Kw::Yield),
                 "import" => Some(Kw::Import),
                 "export" => Some(Kw::Export),
+                "with" => Some(Kw::With),
                 _ => None,
             }};
             out.push(Token {
@@ -845,6 +885,12 @@ pub fn tokenize(src: &str) -> Result<Vec<Token>, String> {
             (TokKind::Shr, 2)
         } else if rem.starts_with("**") {
             (TokKind::StarStar, 2)
+        } else if rem.starts_with("&&=") {
+            (TokKind::AndAndAssign, 3)
+        } else if rem.starts_with("||=") {
+            (TokKind::OrOrAssign, 3)
+        } else if rem.starts_with("??=") {
+            (TokKind::NullishAssign, 3)
         } else if rem.starts_with("??") {
             (TokKind::Nullish, 2)
         } else if rem.starts_with("?.") {

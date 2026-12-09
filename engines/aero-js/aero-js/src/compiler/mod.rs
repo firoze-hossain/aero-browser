@@ -222,8 +222,75 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                         }
                     }
                 }
-                _ => {}
+                _ => self.hoist_nested_vars(s, is_fn),
             }
+        }
+    }
+
+    fn hoist_nested_vars(&mut self, stmt: &Stmt, is_fn: bool) {
+        let mut declare_var = |name: &str| {
+            if is_fn || self.scope_idx > 0 {
+                if self.scopes[self.scope_idx].lookup_local(name).is_none() {
+                    let r = self.declare_local(name, BindingKind::Var);
+                    self.ops.push(Op::LoadUndef { dst: r });
+                }
+            } else {
+                let atom = self.ctx.atoms.intern(name);
+                let r = self.alloc_temp();
+                self.ops.push(Op::LoadUndef { dst: r });
+                let ic = self.alloc_ic();
+                self.ops.push(Op::SetGlobal { src: r, name: atom, ic });
+            }
+        };
+        match stmt {
+            Stmt::VarDecl(VarKind::Var, name, _, _) => declare_var(name),
+            Stmt::Block(ss) => {
+                for s in ss {
+                    self.hoist_nested_vars(s, is_fn);
+                }
+            }
+            Stmt::If(_, t, e) => {
+                self.hoist_nested_vars(t, is_fn);
+                if let Some(eb) = e {
+                    self.hoist_nested_vars(eb, is_fn);
+                }
+            }
+            Stmt::While(_, b)
+            | Stmt::DoWhile(b, _)
+            | Stmt::ForOf(_, _, b)
+            | Stmt::ForAwaitOf(_, _, b)
+            | Stmt::ForIn(_, _, b)
+            | Stmt::With(_, b)
+            | Stmt::Labeled(_, b) => self.hoist_nested_vars(b, is_fn),
+            Stmt::For(init, _, _, b) => {
+                if let Some(i) = init {
+                    self.hoist_nested_vars(i, is_fn);
+                }
+                self.hoist_nested_vars(b, is_fn);
+            }
+            Stmt::TryCatch(tb, cb, fb) => {
+                for s in tb {
+                    self.hoist_nested_vars(s, is_fn);
+                }
+                if let Some((_, cs)) = cb {
+                    for s in cs {
+                        self.hoist_nested_vars(s, is_fn);
+                    }
+                }
+                if let Some(fs) = fb {
+                    for s in fs {
+                        self.hoist_nested_vars(s, is_fn);
+                    }
+                }
+            }
+            Stmt::Switch(_, cases) => {
+                for (_, ss) in cases {
+                    for s in ss {
+                        self.hoist_nested_vars(s, is_fn);
+                    }
+                }
+            }
+            _ => {}
         }
     }
 
@@ -816,6 +883,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                     && !self.is_async
                     && !self.is_generator
                     && let Some(Expr::Call(callee, args)) = val
+                    && !matches!(callee.as_ref(), Expr::Index(..) | Expr::Member(..) | Expr::SuperMember(..))
                     && args.iter().all(|(_, sp)| !sp)
                 {
                     let cr = self.compile_expr(callee)?;
@@ -911,6 +979,12 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             Stmt::Throw(e) => {
                 let r = self.compile_expr(e)?;
                 self.ops.push(Op::Throw { src: r });
+            }
+            Stmt::With(obj_expr, body) => {
+                let r = self.compile_expr(obj_expr)?;
+                self.ops.push(Op::PushWith { obj: r });
+                self.compile_stmt(body, is_fn)?;
+                self.ops.push(Op::PopWith);
             }
             Stmt::Import { .. } => {
                 // Handled by module::evaluate_module linker before execution.
@@ -2366,6 +2440,7 @@ fn stmt_mentions_ident(stmt: &Stmt, target: &str) -> bool {
         Stmt::VarDecl(_, _, e, _) | Stmt::DeclPat(_, _, e, _) | Stmt::AssignPat(_, e) | Stmt::Expr(e) | Stmt::Throw(e) => {
             expr_mentions_ident(e, target)
         }
+        Stmt::With(e, b) => expr_mentions_ident(e, target) || stmt_mentions_ident(b, target),
         Stmt::Block(ss) => stmts_mention_ident(ss, target),
         Stmt::If(c, t, e) => {
             expr_mentions_ident(c, target)

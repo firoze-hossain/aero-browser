@@ -81,6 +81,7 @@ pub enum Stmt {
     Return(Option<Expr>),
     TryCatch(Vec<Stmt>, Option<(String, Vec<Stmt>)>, Option<Vec<Stmt>>),
     Throw(Expr),
+    With(Expr, Box<Stmt>),
     Import {
         specifiers: Vec<(String, String)>,
         default_local: Option<String>,
@@ -796,6 +797,30 @@ impl Parser {
                         });
                     }
                 }
+                if matches!(self.cur(), TokKind::LBracket | TokKind::LBrace) {
+                    let save_pos = self.pos;
+                    if let Ok(pat) = self.parse_pat()
+                        && matches!(self.cur(), TokKind::Ident(s) if s == "of")
+                    {
+                        self.bump();
+                        let iter = self.parse_expr()?;
+                        self.expect(&TokKind::RParen)?;
+                        self.in_loop += 1;
+                        let body = Box::new(self.parse_stmt()?);
+                        self.in_loop -= 1;
+                        let tmp = format!("__for_pat_{save_pos}");
+                        let wrapped = Stmt::Block(vec![
+                            Stmt::AssignPat(pat, Expr::Ident(tmp.clone(), sp)),
+                            *body,
+                        ]);
+                        return Ok(if is_await {
+                            Stmt::ForAwaitOf(tmp, iter, Box::new(wrapped))
+                        } else {
+                            Stmt::ForOf(tmp, iter, Box::new(wrapped))
+                        });
+                    }
+                    self.pos = save_pos;
+                }
                 let init = if self.eat(&TokKind::Semi) {
                     None
                 } else if matches!(
@@ -936,6 +961,20 @@ impl Parser {
                 self.eat(&TokKind::Semi);
                 Ok(Stmt::Throw(e))
             }
+            TokKind::Kw(Kw::With) => {
+                if self.in_strict {
+                    return Err(format!(
+                        "SyntaxError ({}:{}): Strict mode code may not include a with statement",
+                        sp.line, sp.col
+                    ));
+                }
+                self.bump();
+                self.expect(&TokKind::LParen)?;
+                let obj = self.parse_expr()?;
+                self.expect(&TokKind::RParen)?;
+                let body = self.parse_stmt()?;
+                Ok(Stmt::With(obj, Box::new(body)))
+            }
             TokKind::LBrace => Ok(Stmt::Block(self.parse_block()?)),
             TokKind::Ident(lbl) if *self.peek(1) == TokKind::Colon => {
                 self.bump();
@@ -1036,6 +1075,35 @@ impl Parser {
                         let pat = expr_to_pat(&lhs)?;
                         Ok(Expr::AssignPat(Box::new(pat), Box::new(rhs)))
                     }
+                    _ => Err("SyntaxError: invalid assignment target".to_string()),
+                }
+            }
+            TokKind::AndAndAssign | TokKind::OrOrAssign | TokKind::NullishAssign => {
+                if self.in_strict && matches!(&lhs, Expr::Ident(n, _) if n == "eval" || n == "arguments") {
+                    return Err("SyntaxError: Assignment to eval or arguments is not allowed in strict mode".to_string());
+                }
+                let lop = match self.bump().kind {
+                    TokKind::AndAndAssign => BinOp::And,
+                    TokKind::OrOrAssign => BinOp::Or,
+                    _ => BinOp::Nullish,
+                };
+                let rhs = self.parse_assign()?;
+                match lhs {
+                    Expr::Ident(n, sp) => Ok(Expr::Binary(
+                        lop,
+                        Box::new(Expr::Ident(n.clone(), sp)),
+                        Box::new(Expr::Assign(n, Box::new(rhs))),
+                    )),
+                    Expr::Member(obj, prop) => Ok(Expr::Binary(
+                        lop,
+                        Box::new(Expr::Member(obj.clone(), prop.clone())),
+                        Box::new(Expr::SetMember(obj, prop, Box::new(rhs))),
+                    )),
+                    Expr::Index(obj, idx) => Ok(Expr::Binary(
+                        lop,
+                        Box::new(Expr::Index(obj.clone(), idx.clone())),
+                        Box::new(Expr::SetIndex(obj, idx, Box::new(rhs))),
+                    )),
                     _ => Err("SyntaxError: invalid assignment target".to_string()),
                 }
             }
@@ -1987,8 +2055,16 @@ impl Parser {
                 };
                 (n, None)
             };
-            // Class field initializer (`x = 1;` or `static s = 3;`)
-            if *self.cur() == TokKind::Assign || *self.cur() == TokKind::Semi || *self.cur() == TokKind::RBrace {
+            // Class field initializer (`x = 1;` or `static s = 3;` or `x\n  m() {}`)
+            if !is_getter
+                && !is_setter
+                && !is_async
+                && !is_generator
+                && (*self.cur() == TokKind::Assign
+                    || *self.cur() == TokKind::Semi
+                    || *self.cur() == TokKind::RBrace
+                    || *self.cur() != TokKind::LParen)
+            {
                 let init = if self.eat(&TokKind::Assign) {
                     self.parse_assign()?
                 } else {

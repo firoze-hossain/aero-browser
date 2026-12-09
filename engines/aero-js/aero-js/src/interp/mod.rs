@@ -49,6 +49,7 @@ pub struct Vm {
     try_handlers: Vec<(usize, TryHandler)>,
     args_spill: Vec<(usize, Vec<Value>)>,
     open_upvalues: Vec<GcPtr<Upvalue>>,
+    with_stack: Vec<(usize, GcPtr<JsObject>)>,
     steps: u64,
     yielded: Option<(Value, u16)>,
     awaited: Option<(Value, u16)>,
@@ -70,6 +71,7 @@ impl Vm {
             try_handlers: Vec::new(),
             args_spill: Vec::new(),
             open_upvalues: Vec::new(),
+            with_stack: Vec::new(),
             steps: 0,
             yielded: None,
             awaited: None,
@@ -515,6 +517,21 @@ impl Vm {
                     continue;
                 }
                 Op::GetGlobal { dst, name, ic } => {
+                    let mut with_found = None;
+                    for i in (0..self.with_stack.len()).rev() {
+                        let wobj = self.with_stack[i].1;
+                        let ks = self.realm.atoms.get(name).to_string();
+                        let kv = JsString::from_str_alloc(&mut self.heap, &ks).as_value();
+                        if try_op!(self.has_prop_val(wobj, kv)) {
+                            let val = try_op!(self.get_prop_by_atom(wobj.as_value(), name));
+                            with_found = Some(val);
+                            break;
+                        }
+                    }
+                    if let Some(val) = with_found {
+                        self.regs[base + dst as usize] = val;
+                        continue;
+                    }
                     let ic_idx = ic as usize;
                     let mut code_mut = code;
                     let g = self.realm.global;
@@ -584,6 +601,20 @@ impl Vm {
                 }
                 Op::SetGlobal { src, name, ic } => {
                     let v = self.regs[base + src as usize];
+                    let mut with_target = None;
+                    for i in (0..self.with_stack.len()).rev() {
+                        let wobj = self.with_stack[i].1;
+                        let ks = self.realm.atoms.get(name).to_string();
+                        let kv = JsString::from_str_alloc(&mut self.heap, &ks).as_value();
+                        if try_op!(self.has_prop_val(wobj, kv)) {
+                            with_target = Some(wobj);
+                            break;
+                        }
+                    }
+                    if let Some(wobj) = with_target {
+                        try_op!(self.set_prop_by_atom(wobj, name, v, None, None));
+                        continue;
+                    }
                     let g = self.realm.global;
                     if ic == u16::MAX
                         && self.frames[frame_idx].closure.code.is_strict
@@ -1084,10 +1115,8 @@ impl Vm {
                                 try_op!(Err(self.make_type_error("Cannot perform 'deleteProperty' on a proxy that has been revoked")));
                             }
                             let del_atom = self.realm.atoms.intern("deleteProperty");
-                            if let Some(h_obj) = handler.as_object()
-                                && let Some(trap) = self.realm.get_prop_on(h_obj, del_atom)
-                                && !trap.is_nullish()
-                            {
+                            let trap = try_op!(self.get_prop_by_atom(handler, del_atom));
+                            if !trap.is_nullish() {
                                 let ks = self.realm.atoms.get(name).to_string();
                                 let kv = JsString::from_str_alloc(&mut self.heap, &ks).as_value();
                                 let res = try_op!(self.call_value(trap, handler, &[target, kv]));
@@ -1101,11 +1130,11 @@ impl Vm {
                                     if let Some((_, attrs)) = self.realm.shapes.lookup(t_obj.shape, ka)
                                         && (!attrs.contains(PropAttrs::CONFIGURABLE) || !t_obj.extensible)
                                     {
-                                        return Err(self.make_type_error("'deleteProperty' on proxy: trap returned truish for non-configurable or non-extensible property"));
+                                        try_op!(Err(self.make_type_error("'deleteProperty' on proxy: trap returned truish for non-configurable or non-extensible property")));
                                     }
                                 }
                                 if !ok && self.frames[frame_idx].closure.code.is_strict {
-                                    return Err(self.make_type_error("Cannot delete property"));
+                                    try_op!(Err(self.make_type_error("Cannot delete property")));
                                 }
                                 self.regs[base + dst as usize] = Value::from_bool(ok);
                                 cur_recv = Value::UNDEFINED;
@@ -1176,10 +1205,8 @@ impl Vm {
                                 try_op!(Err(self.make_type_error("Cannot perform 'deleteProperty' on a proxy that has been revoked")));
                             }
                             let del_atom = self.realm.atoms.intern("deleteProperty");
-                            if let Some(h_obj) = handler.as_object()
-                                && let Some(trap) = self.realm.get_prop_on(h_obj, del_atom)
-                                && !trap.is_nullish()
-                            {
+                            let trap = try_op!(self.get_prop_by_atom(handler, del_atom));
+                            if !trap.is_nullish() {
                                 let res = try_op!(self.call_value(trap, handler, &[target, kv]));
                                 let ok = res.to_boolean();
                                 if ok
@@ -1191,11 +1218,11 @@ impl Vm {
                                     if let Some((_, attrs)) = self.realm.shapes.lookup(t_obj.shape, ka)
                                         && (!attrs.contains(PropAttrs::CONFIGURABLE) || !t_obj.extensible)
                                     {
-                                        return Err(self.make_type_error("'deleteProperty' on proxy: trap returned truish for non-configurable or non-extensible property"));
+                                        try_op!(Err(self.make_type_error("'deleteProperty' on proxy: trap returned truish for non-configurable or non-extensible property")));
                                     }
                                 }
                                 if !ok && self.frames[frame_idx].closure.code.is_strict {
-                                    return Err(self.make_type_error("Cannot delete property"));
+                                    try_op!(Err(self.make_type_error("Cannot delete property")));
                                 }
                                 self.regs[base + dst as usize] = Value::from_bool(ok);
                                 cur_recv = Value::UNDEFINED;
@@ -1215,7 +1242,7 @@ impl Vm {
                             && let Ok(idx) = ks.parse::<usize>()
                             && idx < o.elements.len()
                         {
-                            o.elements[idx] = Value::UNDEFINED;
+                            o.elements[idx] = Value::TDZ;
                             self.regs[base + dst as usize] = Value::TRUE;
                             cur_recv = Value::UNDEFINED;
                             break;
@@ -1557,11 +1584,17 @@ impl Vm {
                                 if !self.realm.native_is_ctor.get(id as usize).copied().unwrap_or(false) {
                                     Err(self.make_type_error("value is not a constructor"))
                                 } else {
+                                    let proto_atom = self.realm.atoms.intern("prototype");
+                                    let ctor_proto = self
+                                        .realm
+                                        .get_prop_on(obj, proto_atom)
+                                        .and_then(|v| v.as_object())
+                                        .unwrap_or(self.realm.object_proto);
                                     let new_obj = self.heap.alloc(
                                         GcKind::Object,
                                         JsObject::new(
                                             self.realm.shapes.root(),
-                                            Some(self.realm.object_proto),
+                                            Some(ctor_proto),
                                             ObjectKind::Ordinary,
                                         ),
                                     );
@@ -1760,13 +1793,10 @@ impl Vm {
                     let res = try_op!(self.call_value(next_fn, iv, &[]));
                     let val_atom = self.realm.atoms.intern("value");
                     let done_atom = self.realm.atoms.intern("done");
-                    let (v, d) = if let Some(ro) = res.as_object() {
-                        (
-                            self.realm.get_prop_on(ro, val_atom).unwrap_or(Value::UNDEFINED),
-                            self.realm
-                                .get_prop_on(ro, done_atom)
-                                .is_some_and(|x| x.to_boolean()),
-                        )
+                    let (v, d) = if res.is_object() {
+                        let vv = try_op!(self.get_prop_by_atom(res, val_atom));
+                        let dv = try_op!(self.get_prop_by_atom(res, done_atom));
+                        (vv, dv.to_boolean())
                     } else {
                         (Value::UNDEFINED, true)
                     };
@@ -1813,7 +1843,22 @@ impl Vm {
                         self.realm.set_prop_on(obj, &k, *v);
                     }
                     self.realm.set_prop_on(obj, "length", Value::from_i32(args_vec.len() as i32));
-                    let _ = &mut obj;
+                    self.realm.define_prop_with_attrs(
+                        obj,
+                        "__is_arguments__",
+                        Some(Value::TRUE),
+                        crate::object::PropAttrs::empty(),
+                    );
+                    let sym_a = self.realm.atoms.intern("Symbol");
+                    let iter_a = self.realm.atoms.intern("iterator");
+                    if let Some(sym_ctor) = self.realm.get_prop_on(self.realm.global, sym_a).and_then(|v| v.as_object())
+                        && let Some(sid) = self.realm.get_prop_on(sym_ctor, iter_a).and_then(|v| v.as_symbol())
+                    {
+                        let val_a = self.realm.atoms.intern("values");
+                        if let Some(av) = self.realm.get_prop_on(self.realm.array_proto, val_a) {
+                            obj.symbol_props.insert(sid, av);
+                        }
+                    }
                     self.regs[base + dst as usize] = obj.as_value();
                     Ok(())
                 }
@@ -1857,7 +1902,7 @@ impl Vm {
                 Op::LoadNewTarget { dst } => {
                     let nt = if self.frames[frame_idx].is_ctor {
                         self.frames[frame_idx]
-                            .ctor_obj
+                            .callee_obj
                             .map(|o| o.as_value())
                             .unwrap_or(Value::UNDEFINED)
                     } else {
@@ -1938,6 +1983,28 @@ impl Vm {
                         }
                         Err(e) => Err(e),
                     }
+                }
+                Op::PushWith { obj } => {
+                    let v = self.regs[base + obj as usize];
+                    if v.is_nullish() {
+                        try_op!(Err(self.make_type_error("Cannot convert undefined or null to object")));
+                    }
+                    let o = if let Some(obj_ptr) = v.as_object() {
+                        obj_ptr
+                    } else {
+                        self.heap.alloc(
+                            GcKind::Object,
+                            JsObject::new(self.realm.shapes.root(), Some(self.realm.object_proto), ObjectKind::Ordinary),
+                        )
+                    };
+                    self.with_stack.push((frame_idx, o));
+                    Ok(())
+                }
+                Op::PopWith => {
+                    if self.with_stack.last().is_some_and(|&(fi, _)| fi == frame_idx) {
+                        self.with_stack.pop();
+                    }
+                    Ok(())
                 }
             };
 
@@ -2037,6 +2104,11 @@ impl Vm {
                 }
             i += 1;
         }
+    }
+
+    fn get_prop_by_atom(&mut self, recv: Value, name: crate::string::AtomId) -> Result<Value, Value> {
+        let code = self.frames[self.frames.len() - 1].closure.code;
+        self.get_prop_with_ic(recv, name, code, u16::MAX)
     }
 
     fn get_prop_with_ic(
@@ -2244,10 +2316,17 @@ impl Vm {
             },
             _ => {}
         }
-        Ok(self
-            .realm
-            .get_prop_on(obj, name)
-            .unwrap_or(Value::UNDEFINED))
+        let mut cur = obj.prototype;
+        while let Some(p) = cur {
+            if matches!(p.kind, ObjectKind::Proxy { .. } | ObjectKind::RegExp(_)) {
+                return self.get_prop_with_ic(p.as_value(), name, code, u16::MAX);
+            }
+            if let Some((slot, _)) = self.realm.shapes.lookup(p.shape, name) {
+                return Ok(p.slots.get(slot as usize).copied().unwrap_or(Value::UNDEFINED));
+            }
+            cur = p.prototype;
+        }
+        Ok(Value::UNDEFINED)
     }
 
     fn check_proxy_set_invariant(
@@ -2480,8 +2559,37 @@ impl Vm {
         if let Some(sid) = key.as_symbol()
             && let Some(obj) = recv.as_object()
         {
+            if let ObjectKind::Proxy { target, handler } = obj.kind {
+                if handler.is_null() {
+                    return Err(self.make_type_error("Cannot perform 'get' on a proxy that has been revoked"));
+                }
+                let get_atom = self.realm.atoms.intern("get");
+                let trap = self.get_prop_by_atom(handler, get_atom)?;
+                if !trap.is_nullish() {
+                    return self.call_value(trap, handler, &[target, key, recv]);
+                }
+                return self.get_by_val(target, key);
+            }
+            let acc_atom = self
+                .realm
+                .symbol_descriptions
+                .get(&sid)
+                .map(|d| self.realm.atoms.intern(&alloc::format!("Symbol({d})")));
             let mut cur = Some(obj);
             while let Some(o) = cur {
+                if let Some(aa) = acc_atom
+                    && let Some(&(getter, _)) = o.accessors.get(&aa)
+                {
+                    if getter.as_object().is_some_and(|g| {
+                        matches!(
+                            g.kind,
+                            ObjectKind::Function(_) | ObjectKind::Native(_) | ObjectKind::BoundFunction { .. }
+                        )
+                    }) {
+                        return self.call_value(getter, recv, &[]);
+                    }
+                    return Ok(Value::UNDEFINED);
+                }
                 if let Some(&v) = o.symbol_props.get(&sid) {
                     return Ok(v);
                 }
@@ -2495,11 +2603,14 @@ impl Vm {
             && idx >= 0 {
                 if let Some(obj) = recv.as_object() {
                     if matches!(obj.kind, ObjectKind::Array) {
-                        return Ok(obj
-                            .elements
-                            .get(idx as usize)
-                            .copied()
-                            .unwrap_or(Value::UNDEFINED));
+                        if let Some(&el) = obj.elements.get(idx as usize)
+                            && !el.is_tdz()
+                        {
+                            return Ok(el);
+                        }
+                        let ks = alloc::format!("{idx}");
+                        let ka = self.realm.atoms.intern(&ks);
+                        return self.get_prop_by_atom(recv, ka);
                     }
                     if let ObjectKind::TypedArray { buf_id, byte_offset, len, kind } = obj.kind {
                         let u = idx as usize;

@@ -98,6 +98,8 @@ pub enum Op {
     LoadNewTarget { dst: Reg },
     RequireObj { src: Reg },
     TailCall { callee: Reg, this_reg: Reg, arg_start: Reg, argc: u16 },
+    PushWith { obj: Reg },
+    PopWith,
 }
 
 #[derive(Debug, Clone, Copy, Default)]
