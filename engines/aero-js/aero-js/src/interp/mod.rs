@@ -1097,6 +1097,9 @@ impl Vm {
                                         return Err(self.make_type_error("'deleteProperty' on proxy: trap returned truish for non-configurable or non-extensible property"));
                                     }
                                 }
+                                if !ok && self.frames[frame_idx].closure.code.is_strict {
+                                    return Err(self.make_type_error("Cannot delete property"));
+                                }
                                 self.regs[base + dst as usize] = Value::from_bool(ok);
                                 cur_recv = Value::UNDEFINED;
                                 break;
@@ -1113,8 +1116,22 @@ impl Vm {
                                     }
                                 }
                                 o.accessors.remove(&name);
+                                if matches!(
+                                    o.kind,
+                                    ObjectKind::Function(_) | ObjectKind::Native(_) | ObjectKind::BoundFunction { .. }
+                                ) {
+                                    let ns = self.realm.atoms.get(name);
+                                    if ns == "length" {
+                                        o.deleted_virtual |= 1;
+                                    } else if ns == "name" {
+                                        o.deleted_virtual |= 2;
+                                    }
+                                }
                                 self.regs[base + dst as usize] = Value::TRUE;
                             } else {
+                                if self.frames[frame_idx].closure.code.is_strict {
+                                    return Err(self.make_type_error("Cannot delete non-configurable property"));
+                                }
                                 self.regs[base + dst as usize] = Value::FALSE;
                             }
                         } else if o.accessors.contains_key(&name) {
@@ -1170,6 +1187,9 @@ impl Vm {
                                         return Err(self.make_type_error("'deleteProperty' on proxy: trap returned truish for non-configurable or non-extensible property"));
                                     }
                                 }
+                                if !ok && self.frames[frame_idx].closure.code.is_strict {
+                                    return Err(self.make_type_error("Cannot delete property"));
+                                }
                                 self.regs[base + dst as usize] = Value::from_bool(ok);
                                 cur_recv = Value::UNDEFINED;
                                 break;
@@ -1203,8 +1223,21 @@ impl Vm {
                                     }
                                 }
                                 o.accessors.remove(&name);
+                                if matches!(
+                                    o.kind,
+                                    ObjectKind::Function(_) | ObjectKind::Native(_) | ObjectKind::BoundFunction { .. }
+                                ) {
+                                    if ks == "length" {
+                                        o.deleted_virtual |= 1;
+                                    } else if ks == "name" {
+                                        o.deleted_virtual |= 2;
+                                    }
+                                }
                                 self.regs[base + dst as usize] = Value::TRUE;
                             } else {
+                                if self.frames[frame_idx].closure.code.is_strict {
+                                    return Err(self.make_type_error("Cannot delete non-configurable property"));
+                                }
                                 self.regs[base + dst as usize] = Value::FALSE;
                             }
                         } else {
@@ -1610,7 +1643,7 @@ impl Vm {
                 }
                 Op::Await { dst, src } => {
                     let val = self.regs[base + src as usize];
-                    if code.is_async {
+                    if code.is_async && !code.is_generator {
                         self.frames[frame_idx].pc = pc;
                         self.awaited = Some((val, dst));
                         return Ok(val);
@@ -2586,6 +2619,24 @@ impl Vm {
             return self.set_by_val(target, key, val);
         }
         if let Some(sid) = key.as_symbol() {
+            let is_readonly_tag = self.realm.symbol_descriptions.get(&sid).is_some_and(|d| d == "Symbol.toStringTag")
+                && (obj.symbol_props.get(&sid).is_some_and(|v| {
+                    v.as_string()
+                        .is_some_and(|s| matches!(s.to_rust_string().as_str(), "JSON" | "Math" | "Reflect" | "Intl" | "Atomics"))
+                })
+                    || obj == self.realm.array_proto
+                    || obj == self.realm.promise_proto
+                    || obj == self.realm.map_proto
+                    || obj == self.realm.set_proto
+                    || obj == self.realm.function_proto
+                    || obj == self.realm.regexp_proto
+                    || obj == self.realm.symbol_proto);
+            if is_readonly_tag {
+                if self.frames.last().is_some_and(|f| f.closure.code.is_strict) {
+                    return Err(self.make_type_error("Cannot assign to read only property 'Symbol(Symbol.toStringTag)'"));
+                }
+                return Ok(());
+            }
             obj.symbol_props.insert(sid, val);
             return Ok(());
         }
@@ -2596,7 +2647,33 @@ impl Vm {
         {
             if matches!(obj.kind, ObjectKind::Array) {
                 let u = idx as usize;
+                let ks = format!("{u}");
+                let ka = self.realm.atoms.intern(&ks);
+                if let Some(&(getter, setter)) = obj.accessors.get(&ka) {
+                    let _ = getter;
+                    if !setter.is_undefined() {
+                        self.call_value(setter, recv, &[val])?;
+                    }
+                    return Ok(());
+                }
+                if let Some((slot, attrs)) = self.realm.shapes.lookup(obj.shape, ka) {
+                    if !attrs.contains(PropAttrs::WRITABLE) {
+                        if self.frames.last().is_some_and(|f| f.closure.code.is_strict) {
+                            return Err(self.make_type_error("Cannot assign to read only property"));
+                        }
+                        return Ok(());
+                    }
+                    if (slot as usize) < obj.slots.len() {
+                        obj.slots[slot as usize] = val;
+                    }
+                }
                 if u >= obj.elements.len() {
+                    if !obj.extensible {
+                        if self.frames.last().is_some_and(|f| f.closure.code.is_strict) {
+                            return Err(self.make_type_error("Cannot add property, object is not extensible"));
+                        }
+                        return Ok(());
+                    }
                     obj.elements.resize(u + 1, Value::UNDEFINED);
                 }
                 obj.elements[u] = val;

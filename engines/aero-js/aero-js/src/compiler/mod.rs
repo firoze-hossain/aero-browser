@@ -79,6 +79,8 @@ struct FnCompiler<'a, 'b> {
     pending_label: Option<String>,
     finally_stack: Vec<Vec<Stmt>>,
     tdz_locals: Vec<Reg>,
+    super_called_reg: Option<Reg>,
+    next_fn_needs_super: bool,
 }
 
 impl<'a, 'b> FnCompiler<'a, 'b> {
@@ -115,7 +117,30 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             pending_label: None,
             finally_stack: Vec::new(),
             tdz_locals: Vec::new(),
+            super_called_reg: None,
+            next_fn_needs_super: false,
         }
+    }
+
+    fn emit_check_super_called(&mut self) -> Result<(), String> {
+        let Some(sc) = self.super_called_reg else {
+            return Ok(());
+        };
+        let j_ok = self.ops.len();
+        self.ops.push(Op::JumpIfTrue { cond: sc, target: 0 });
+        let sp = crate::lexer::Span { line: 1, col: 1 };
+        let throw_expr = Expr::New(
+            Box::new(Expr::Ident("ReferenceError".to_string(), sp)),
+            vec![(
+                Expr::Str("Must call super constructor in derived class before accessing 'this' or returning from derived constructor".to_string()),
+                false,
+            )],
+        );
+        let er = self.compile_expr(&throw_expr)?;
+        self.ops.push(Op::Throw { src: er });
+        let ok_pc = self.ops.len() as u32;
+        self.ops[j_ok] = Op::JumpIfTrue { cond: sc, target: ok_pc };
+        Ok(())
     }
 
     fn predeclare_block_tdz(&mut self, stmts: &[Stmt], is_fn: bool) {
@@ -351,6 +376,12 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         );
         sub.is_async = sig.is_async;
         sub.is_generator = sig.is_generator;
+        if self.next_fn_needs_super {
+            self.next_fn_needs_super = false;
+            let sc = sub.alloc_temp();
+            sub.ops.push(Op::LoadBool { dst: sc, val: false });
+            sub.super_called_reg = Some(sc);
+        }
         sub.in_strict = self.in_strict
             || matches!(body.first(), Some(Stmt::Expr(Expr::Str(s))) if s == "use strict");
         sub.super_var = self.super_var.clone();
@@ -382,6 +413,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         for s in body {
             sub.compile_stmt(s, true)?;
         }
+        sub.emit_check_super_called()?;
         let u = sub.alloc_temp();
         sub.ops.push(Op::LoadUndef { dst: u });
         sub.ops.push(Op::Ret { src: u });
@@ -776,6 +808,9 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                 }
             }
             Stmt::Return(val) => {
+                if val.is_none() {
+                    self.emit_check_super_called()?;
+                }
                 if self.in_strict
                     && self.finally_stack.is_empty()
                     && !self.is_async
@@ -1320,7 +1355,10 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             Expr::Bool(b) => self.ops.push(Op::LoadBool { dst, val: *b }),
             Expr::Null => self.ops.push(Op::LoadNull { dst }),
             Expr::Undefined => self.ops.push(Op::LoadUndef { dst }),
-            Expr::This => self.ops.push(Op::Move { dst, src: 0 }),
+            Expr::This => {
+                self.emit_check_super_called()?;
+                self.ops.push(Op::Move { dst, src: 0 });
+            }
             Expr::Ident(name, span) => {
                 self.sync_span(*span);
                 if let Some(local) = self.scopes[self.scope_idx].lookup_local(name) {
@@ -1938,6 +1976,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             }
             Expr::SuperCall(args) => {
                 if let Some(sup_name) = self.super_var.clone() {
+                    let saved_sc = self.super_called_reg.take();
                     let sp = crate::lexer::Span { line: 1, col: 1 };
                     let mut call_args = Vec::with_capacity(args.len() + 2);
                     call_args.push((Expr::Ident(sup_name, sp), false));
@@ -1949,6 +1988,10 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                     );
                     let r = self.compile_expr(&call_expr)?;
                     self.ops.push(Op::Move { dst, src: r });
+                    self.super_called_reg = saved_sc;
+                    if let Some(sc) = self.super_called_reg {
+                        self.ops.push(Op::LoadBool { dst: sc, val: true });
+                    }
                 } else {
                     return Err("SyntaxError: 'super' keyword unexpected here".to_string());
                 }
@@ -2049,6 +2092,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             }
         };
 
+        self.next_fn_needs_super = sup_var_name.is_some();
         let mut ctor_tmpl = self.compile_fn_template(
             name.unwrap_or_else(|| "<anon>".to_string()),
             &ctor_sig,

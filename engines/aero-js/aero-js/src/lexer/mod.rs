@@ -443,9 +443,8 @@ pub fn tokenize(src: &str) -> Result<Vec<Token>, String> {
                                     && !hex.is_empty()
                                     && let Ok(cp) = u32::from_str_radix(hex, 16)
                                     && cp <= 0x10FFFF
-                                    && let Some(ch) = char::from_u32(cp)
                                 {
-                                    s.push(ch);
+                                    s.push(char::from_u32(cp).unwrap_or('\u{FFFD}'));
                                     i += 3 + end;
                                 } else {
                                     return Err(format!("SyntaxError ({}:{}): invalid unicode escape", span.line, span.col));
@@ -453,10 +452,22 @@ pub fn tokenize(src: &str) -> Result<Vec<Token>, String> {
                             } else if i + 4 < b.len()
                                 && let Ok(hex) = core::str::from_utf8(&b[i + 1..i + 5])
                                 && let Ok(cp) = u32::from_str_radix(hex, 16)
-                                && let Some(ch) = char::from_u32(cp)
                             {
-                                s.push(ch);
-                                i += 5;
+                                if (0xD800..=0xDBFF).contains(&cp)
+                                    && i + 10 < b.len()
+                                    && b[i + 5] == b'\\'
+                                    && b[i + 6] == b'u'
+                                    && let Ok(hex2) = core::str::from_utf8(&b[i + 7..i + 11])
+                                    && let Ok(cp2) = u32::from_str_radix(hex2, 16)
+                                    && (0xDC00..=0xDFFF).contains(&cp2)
+                                {
+                                    let combined = 0x10000 + ((cp - 0xD800) << 10) + (cp2 - 0xDC00);
+                                    s.push(char::from_u32(combined).unwrap_or('\u{FFFD}'));
+                                    i += 11;
+                                } else {
+                                    s.push(char::from_u32(cp).unwrap_or('\u{FFFD}'));
+                                    i += 5;
+                                }
                             } else {
                                 return Err(format!("SyntaxError ({}:{}): invalid unicode escape", span.line, span.col));
                             }
@@ -660,15 +671,45 @@ pub fn tokenize(src: &str) -> Result<Vec<Token>, String> {
         // Private identifier
         if c == b'#'
             && i + 1 < b.len()
-            && (b[i + 1].is_ascii_alphabetic() || b[i + 1] == b'_' || b[i + 1] == b'$')
+            && (b[i + 1].is_ascii_alphabetic() || b[i + 1] == b'_' || b[i + 1] == b'$' || b[i + 1] >= 0x80 || b[i + 1] == b'\\')
         {
             i += 1;
-            let start = i;
-            while i < b.len() && (b[i].is_ascii_alphanumeric() || b[i] == b'_' || b[i] == b'$') {
-                i += 1;
+            let mut pid = String::new();
+            while i < b.len() {
+                if b[i].is_ascii_alphanumeric() || b[i] == b'_' || b[i] == b'$' {
+                    pid.push(b[i] as char);
+                    i += 1;
+                } else if b[i] >= 0x80 {
+                    let ch = src[i..].chars().next().unwrap();
+                    pid.push(ch);
+                    i += ch.len_utf8();
+                } else if b[i] == b'\\' && i + 1 < b.len() && b[i + 1] == b'u' {
+                    if i + 2 < b.len() && b[i + 2] == b'{' {
+                        if let Some(end) = b[i + 3..].iter().position(|&ch| ch == b'}')
+                            && let Ok(hex) = core::str::from_utf8(&b[i + 3..i + 3 + end])
+                            && let Ok(cp) = u32::from_str_radix(hex, 16)
+                            && let Some(ch) = char::from_u32(cp)
+                        {
+                            pid.push(ch);
+                            i += 4 + end;
+                            continue;
+                        }
+                    } else if i + 5 < b.len()
+                        && let Ok(hex) = core::str::from_utf8(&b[i + 2..i + 6])
+                        && let Ok(cp) = u32::from_str_radix(hex, 16)
+                        && let Some(ch) = char::from_u32(cp)
+                    {
+                        pid.push(ch);
+                        i += 6;
+                        continue;
+                    }
+                    break;
+                } else {
+                    break;
+                }
             }
             out.push(Token {
-                kind: TokKind::PrivateIdent(src[start..i].to_string()),
+                kind: TokKind::PrivateIdent(pid),
                 span,
             });
             continue;

@@ -1926,8 +1926,8 @@ impl Parser {
         self.expect(&TokKind::LBrace)?;
         let mut ctor = None;
         let mut methods = Vec::new();
-        let mut inst_fields: Vec<(String, Expr)> = Vec::new();
-        let mut static_fields: Vec<(String, Expr)> = Vec::new();
+        let mut inst_fields: Vec<(Option<Expr>, String, Expr)> = Vec::new();
+        let mut static_fields: Vec<(Option<Expr>, String, Expr)> = Vec::new();
         while *self.cur() != TokKind::RBrace && *self.cur() != TokKind::Eof {
             if self.eat(&TokKind::Semi) {
                 continue;
@@ -1996,9 +1996,9 @@ impl Parser {
                 };
                 self.eat(&TokKind::Semi);
                 if is_static {
-                    static_fields.push((mname, init));
+                    static_fields.push((computed_name, mname, init));
                 } else {
-                    inst_fields.push((mname, init));
+                    inst_fields.push((computed_name, mname, init));
                 }
                 continue;
             }
@@ -2030,8 +2030,12 @@ impl Parser {
         if !inst_fields.is_empty() {
             let field_stmts: Vec<Stmt> = inst_fields
                 .into_iter()
-                .map(|(fname, init)| {
-                    Stmt::Expr(Expr::SetMember(Box::new(Expr::This), fname, Box::new(init)))
+                .map(|(cname, fname, init)| {
+                    if let Some(kexpr) = cname {
+                        Stmt::Expr(Expr::SetIndex(Box::new(Expr::This), Box::new(kexpr), Box::new(init)))
+                    } else {
+                        Stmt::Expr(Expr::SetMember(Box::new(Expr::This), fname, Box::new(init)))
+                    }
                 })
                 .collect();
             let (sig, mut body) = ctor.unwrap_or_else(|| {
@@ -2063,8 +2067,12 @@ impl Parser {
         if !static_fields.is_empty() {
             let static_stmts: Vec<Stmt> = static_fields
                 .into_iter()
-                .map(|(fname, init)| {
-                    Stmt::Expr(Expr::SetMember(Box::new(Expr::This), fname, Box::new(init)))
+                .map(|(cname, fname, init)| {
+                    if let Some(kexpr) = cname {
+                        Stmt::Expr(Expr::SetIndex(Box::new(Expr::This), Box::new(kexpr), Box::new(init)))
+                    } else {
+                        Stmt::Expr(Expr::SetMember(Box::new(Expr::This), fname, Box::new(init)))
+                    }
                 })
                 .collect();
             methods.push(ClassMethod {
