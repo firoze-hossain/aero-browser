@@ -582,9 +582,16 @@ impl Vm {
                     self.regs[base + dst as usize] = js_s;
                     Ok(())
                 }
-                Op::SetGlobal { src, name, .. } => {
+                Op::SetGlobal { src, name, ic } => {
                     let v = self.regs[base + src as usize];
                     let g = self.realm.global;
+                    if ic == u16::MAX
+                        && self.frames[frame_idx].closure.code.is_strict
+                        && self.realm.shapes.lookup(g.shape, name).is_none()
+                        && !g.accessors.contains_key(&name)
+                    {
+                        return Err(self.make_reference_error("Assignment to undeclared variable in strict mode"));
+                    }
                     try_op!(self.set_prop_by_atom(g, name, v, None, None));
                     Ok(())
                 }
@@ -2315,6 +2322,19 @@ impl Vm {
             }
             if let Some(t_obj) = target.as_object() {
                 return self.set_prop_by_atom(t_obj, name, val, None, None);
+            }
+            return Ok(());
+        }
+        if matches!(obj.kind, ObjectKind::Array) && self.realm.atoms.get(name) == "length" {
+            let n = self.to_number_mut(val)?;
+            if !n.is_finite() || n.fract() != 0.0 || n < 0.0 || n > (u32::MAX as f64) {
+                return Err(self.make_range_error("Invalid array length"));
+            }
+            let new_len = n as usize;
+            if new_len < obj.elements.len() {
+                obj.elements.truncate(new_len);
+            } else if new_len <= 1_000_000 {
+                obj.elements.resize(new_len, Value::UNDEFINED);
             }
             return Ok(());
         }

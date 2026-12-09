@@ -687,7 +687,9 @@ pub fn tokenize(src: &str) -> Result<Vec<Token>, String> {
                     if i + 2 < b.len() && b[i + 2] == b'{' {
                         if let Some(end) = b[i + 3..].iter().position(|&ch| ch == b'}')
                             && let Ok(hex) = core::str::from_utf8(&b[i + 3..i + 3 + end])
+                            && !hex.is_empty()
                             && let Ok(cp) = u32::from_str_radix(hex, 16)
+                            && cp <= 0x10FFFF
                             && let Some(ch) = char::from_u32(cp)
                         {
                             pid.push(ch);
@@ -703,10 +705,13 @@ pub fn tokenize(src: &str) -> Result<Vec<Token>, String> {
                         i += 6;
                         continue;
                     }
-                    break;
+                    return Err(format!("SyntaxError ({}:{}): invalid unicode escape in private name", span.line, span.col));
                 } else {
                     break;
                 }
+            }
+            if pid.is_empty() || pid.starts_with('\u{200C}') || pid.starts_with('\u{200D}') {
+                return Err(format!("SyntaxError ({}:{}): invalid private identifier", span.line, span.col));
             }
             out.push(Token {
                 kind: TokKind::PrivateIdent(pid),
@@ -715,21 +720,51 @@ pub fn tokenize(src: &str) -> Result<Vec<Token>, String> {
             continue;
         }
 
-        // Identifiers & Keywords (including UTF-8 non-ASCII identifier starts)
-        if c.is_ascii_alphabetic() || c == b'_' || c == b'$' || c >= 0x80 {
-            let start = i;
-            let rest = &src[i..];
-            let mut ch_len = 0usize;
-            for ch in rest.chars() {
-                if ch_len == 0 || ch.is_alphanumeric() || ch == '_' || ch == '$' {
-                    ch_len += ch.len_utf8();
+        // Identifiers & Keywords (including UTF-8 non-ASCII identifier starts and \u escapes)
+        if c.is_ascii_alphabetic() || c == b'_' || c == b'$' || c >= 0x80 || (c == b'\\' && i + 1 < b.len() && b[i + 1] == b'u') {
+            let mut word = String::new();
+            let mut had_escape = false;
+            while i < b.len() {
+                if b[i] == b'\\' && i + 1 < b.len() && b[i + 1] == b'u' {
+                    had_escape = true;
+                    if i + 2 < b.len() && b[i + 2] == b'{' {
+                        if let Some(end) = b[i + 3..].iter().position(|&ch| ch == b'}')
+                            && let Ok(hex) = core::str::from_utf8(&b[i + 3..i + 3 + end])
+                            && !hex.is_empty()
+                            && let Ok(cp) = u32::from_str_radix(hex, 16)
+                            && cp <= 0x10FFFF
+                            && let Some(ch) = char::from_u32(cp)
+                        {
+                            if word.is_empty() && (ch == '\u{200C}' || ch == '\u{200D}') {
+                                return Err(format!("SyntaxError ({}:{}): invalid identifier start", span.line, span.col));
+                            }
+                            word.push(ch);
+                            i += 4 + end;
+                            continue;
+                        }
+                    } else if i + 5 < b.len()
+                        && let Ok(hex) = core::str::from_utf8(&b[i + 2..i + 6])
+                        && let Ok(cp) = u32::from_str_radix(hex, 16)
+                        && let Some(ch) = char::from_u32(cp)
+                    {
+                        if word.is_empty() && (ch == '\u{200C}' || ch == '\u{200D}') {
+                            return Err(format!("SyntaxError ({}:{}): invalid identifier start", span.line, span.col));
+                        }
+                        word.push(ch);
+                        i += 6;
+                        continue;
+                    }
+                    return Err(format!("SyntaxError ({}:{}): invalid unicode escape in identifier", span.line, span.col));
+                }
+                let ch = src[i..].chars().next().unwrap();
+                if word.is_empty() || ch.is_alphanumeric() || ch == '_' || ch == '$' || ch == '\u{200C}' || ch == '\u{200D}' {
+                    word.push(ch);
+                    i += ch.len_utf8();
                 } else {
                     break;
                 }
             }
-            i += ch_len;
-            let word = &src[start..i];
-            let kw = match word {
+            let kw = if had_escape { None } else { match word.as_str() {
                 "let" => Some(Kw::Let),
                 "const" => Some(Kw::Const),
                 "var" => Some(Kw::Var),
@@ -768,11 +803,11 @@ pub fn tokenize(src: &str) -> Result<Vec<Token>, String> {
                 "import" => Some(Kw::Import),
                 "export" => Some(Kw::Export),
                 _ => None,
-            };
+            }};
             out.push(Token {
                 kind: match kw {
                     Some(k) => TokKind::Kw(k),
-                    None => TokKind::Ident(word.to_string()),
+                    None => TokKind::Ident(word),
                 },
                 span,
             });

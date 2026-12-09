@@ -1081,11 +1081,10 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                     }
                 } else {
                     let atom = self.ctx.atoms.intern(n);
-                    let ic = self.alloc_ic();
                     self.ops.push(Op::SetGlobal {
                         src: val_reg,
                         name: atom,
-                        ic,
+                        ic: u16::MAX,
                     });
                 }
             }
@@ -1387,11 +1386,10 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                     self.ops.push(Op::Move { dst, src: r });
                 } else {
                     let atom = self.ctx.atoms.intern(name);
-                    let ic = self.alloc_ic();
                     self.ops.push(Op::SetGlobal {
                         src: r,
                         name: atom,
-                        ic,
+                        ic: u16::MAX,
                     });
                     self.ops.push(Op::Move { dst, src: r });
                 }
@@ -2177,11 +2175,13 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                     self.ops.push(Op::SetById { obj: desc_r, name: kind_atom, val: m_r, ic: k_ic });
                     let enum_atom = self.ctx.atoms.intern("enumerable");
                     let e_ic = self.alloc_ic();
-                    let true_r = self.alloc_temp();
-                    self.ops.push(Op::LoadBool { dst: true_r, val: true });
-                    self.ops.push(Op::SetById { obj: desc_r, name: enum_atom, val: true_r, ic: e_ic });
+                    let false_r = self.alloc_temp();
+                    self.ops.push(Op::LoadBool { dst: false_r, val: false });
+                    self.ops.push(Op::SetById { obj: desc_r, name: enum_atom, val: false_r, ic: e_ic });
                     let conf_atom = self.ctx.atoms.intern("configurable");
                     let c_ic = self.alloc_ic();
+                    let true_r = self.alloc_temp();
+                    self.ops.push(Op::LoadBool { dst: true_r, val: true });
                     self.ops.push(Op::SetById { obj: desc_r, name: conf_atom, val: true_r, ic: c_ic });
                     let a0 = self.alloc_temp();
                     let a1 = self.alloc_temp();
@@ -2192,23 +2192,13 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                     let dummy = self.alloc_temp();
                     self.ops.push(Op::Call { dst: dummy, callee: def_r, this_reg: obj_r, arg_start: a0, argc: 3 });
                 } else {
-                    self.ops.push(Op::SetByVal {
-                        obj: target_r,
-                        key: kr,
-                        val: m_r,
-                    });
+                    self.emit_define_method_prop(target_r, kr, m_r);
                 }
             } else if m.is_getter || m.is_setter {
                 self.emit_define_accessor(target_r, &m.name, m_r, m.is_getter);
             } else {
-                let m_atom = self.ctx.atoms.intern(&m.name);
-                let m_ic = self.alloc_ic();
-                self.ops.push(Op::SetById {
-                    obj: target_r,
-                    name: m_atom,
-                    val: m_r,
-                    ic: m_ic,
-                });
+                let kr = self.compile_expr(&Expr::Str(m.name.clone()))?;
+                self.emit_define_method_prop(target_r, kr, m_r);
             }
         }
 
@@ -2262,6 +2252,43 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             }
         }
         Ok(())
+    }
+
+    fn emit_define_method_prop(&mut self, target_r: Reg, key_r: Reg, fn_r: Reg) {
+        let obj_atom = self.ctx.atoms.intern("Object");
+        let o_ic = self.alloc_ic();
+        let obj_r = self.alloc_temp();
+        self.ops.push(Op::GetGlobal { dst: obj_r, name: obj_atom, ic: o_ic });
+        let def_atom = self.ctx.atoms.intern("defineProperty");
+        let d_ic = self.alloc_ic();
+        let def_r = self.alloc_temp();
+        self.ops.push(Op::GetById { dst: def_r, obj: obj_r, name: def_atom, ic: d_ic });
+        let desc_r = self.alloc_temp();
+        self.ops.push(Op::NewObj { dst: desc_r });
+        let val_atom = self.ctx.atoms.intern("value");
+        let v_ic = self.alloc_ic();
+        self.ops.push(Op::SetById { obj: desc_r, name: val_atom, val: fn_r, ic: v_ic });
+        let true_r = self.alloc_temp();
+        self.ops.push(Op::LoadBool { dst: true_r, val: true });
+        let false_r = self.alloc_temp();
+        self.ops.push(Op::LoadBool { dst: false_r, val: false });
+        let w_atom = self.ctx.atoms.intern("writable");
+        let w_ic = self.alloc_ic();
+        self.ops.push(Op::SetById { obj: desc_r, name: w_atom, val: true_r, ic: w_ic });
+        let e_atom = self.ctx.atoms.intern("enumerable");
+        let e_ic = self.alloc_ic();
+        self.ops.push(Op::SetById { obj: desc_r, name: e_atom, val: false_r, ic: e_ic });
+        let c_atom = self.ctx.atoms.intern("configurable");
+        let c_ic = self.alloc_ic();
+        self.ops.push(Op::SetById { obj: desc_r, name: c_atom, val: true_r, ic: c_ic });
+        let a0 = self.alloc_temp();
+        let a1 = self.alloc_temp();
+        let a2 = self.alloc_temp();
+        self.ops.push(Op::Move { dst: a0, src: target_r });
+        self.ops.push(Op::Move { dst: a1, src: key_r });
+        self.ops.push(Op::Move { dst: a2, src: desc_r });
+        let dummy = self.alloc_temp();
+        self.ops.push(Op::Call { dst: dummy, callee: def_r, this_reg: obj_r, arg_start: a0, argc: 3 });
     }
 
     fn emit_define_accessor(&mut self, target_r: Reg, prop: &str, fn_r: Reg, is_getter: bool) {

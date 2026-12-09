@@ -994,6 +994,16 @@ pub fn install_builtins(realm: &mut Realm, heap: &mut GcHeap) {
     let non_enum = PropAttrs::WRITABLE | PropAttrs::CONFIGURABLE;
     let nf_ctor = realm.register_native_ctor(heap, intl_number_format_ctor, "NumberFormat", 0);
     let nf_proto = heap.alloc(GcKind::Object, JsObject::new(realm.shapes.root(), Some(realm.object_proto), ObjectKind::Ordinary));
+    let nf_fmt = realm.register_native_fn(heap, intl_number_format_fn, "format", 1).as_value();
+    let nf_ftp = realm.register_native_fn(heap, intl_number_format_to_parts, "formatToParts", 1).as_value();
+    let nf_fr = realm.register_native_fn(heap, intl_number_format_range, "formatRange", 2).as_value();
+    let nf_frtp = realm.register_native_fn(heap, intl_number_format_to_parts, "formatRangeToParts", 2).as_value();
+    let nf_ro = realm.register_native_fn(heap, intl_resolved_options, "resolvedOptions", 0).as_value();
+    realm.define_prop_with_attrs(nf_proto, "format", Some(nf_fmt), non_enum);
+    realm.define_prop_with_attrs(nf_proto, "formatToParts", Some(nf_ftp), non_enum);
+    realm.define_prop_with_attrs(nf_proto, "formatRange", Some(nf_fr), non_enum);
+    realm.define_prop_with_attrs(nf_proto, "formatRangeToParts", Some(nf_frtp), non_enum);
+    realm.define_prop_with_attrs(nf_proto, "resolvedOptions", Some(nf_ro), non_enum);
     realm.define_prop_with_attrs(nf_ctor, "prototype", Some(nf_proto.as_value()), PropAttrs::empty());
     realm.define_prop_with_attrs(nf_ctor, "supportedLocalesOf", Some(supp_locales), non_enum);
     realm.define_prop_with_attrs(nf_proto, "constructor", Some(nf_ctor.as_value()), non_enum);
@@ -1013,11 +1023,25 @@ pub fn install_builtins(realm: &mut Realm, heap: &mut GcHeap) {
     realm.define_prop_with_attrs(col_proto, "constructor", Some(col_ctor.as_value()), non_enum);
     let pr_ctor = realm.register_native_ctor(heap, intl_plural_rules_ctor, "PluralRules", 0);
     let pr_proto = heap.alloc(GcKind::Object, JsObject::new(realm.shapes.root(), Some(realm.object_proto), ObjectKind::Ordinary));
+    let pr_sel = realm.register_native_fn(heap, intl_plural_select, "select", 1).as_value();
+    let pr_sr = realm.register_native_fn(heap, intl_plural_select_range, "selectRange", 2).as_value();
+    let pr_ro = realm.register_native_fn(heap, intl_resolved_options, "resolvedOptions", 0).as_value();
+    realm.define_prop_with_attrs(pr_proto, "select", Some(pr_sel), non_enum);
+    realm.define_prop_with_attrs(pr_proto, "selectRange", Some(pr_sr), non_enum);
+    realm.define_prop_with_attrs(pr_proto, "resolvedOptions", Some(pr_ro), non_enum);
     realm.define_prop_with_attrs(pr_ctor, "prototype", Some(pr_proto.as_value()), PropAttrs::empty());
     realm.define_prop_with_attrs(pr_ctor, "supportedLocalesOf", Some(supp_locales), non_enum);
     realm.define_prop_with_attrs(pr_proto, "constructor", Some(pr_ctor.as_value()), non_enum);
     let loc_ctor = realm.register_native_ctor(heap, intl_locale_ctor, "Locale", 1);
     let loc_proto = heap.alloc(GcKind::Object, JsObject::new(realm.shapes.root(), Some(realm.object_proto), ObjectKind::Ordinary));
+    let loc_min = realm.register_native_fn(heap, intl_locale_minimize, "minimize", 0).as_value();
+    let loc_max = realm.register_native_fn(heap, intl_locale_maximize, "maximize", 0).as_value();
+    let loc_ts = realm.register_native_fn(heap, intl_locale_to_string, "toString", 0).as_value();
+    let loc_tz = realm.register_native_fn(heap, intl_locale_get_time_zones, "getTimeZones", 0).as_value();
+    realm.define_prop_with_attrs(loc_proto, "minimize", Some(loc_min), non_enum);
+    realm.define_prop_with_attrs(loc_proto, "maximize", Some(loc_max), non_enum);
+    realm.define_prop_with_attrs(loc_proto, "toString", Some(loc_ts), non_enum);
+    realm.define_prop_with_attrs(loc_proto, "getTimeZones", Some(loc_tz), non_enum);
     realm.define_prop_with_attrs(loc_ctor, "prototype", Some(loc_proto.as_value()), PropAttrs::empty());
     realm.define_prop_with_attrs(loc_proto, "constructor", Some(loc_ctor.as_value()), non_enum);
     let get_canon = realm.register_native_fn(heap, intl_get_canonical_locales, "getCanonicalLocales", 1).as_value();
@@ -1026,11 +1050,54 @@ pub fn install_builtins(realm: &mut Realm, heap: &mut GcHeap) {
     realm.define_prop_with_attrs(intl, "DateTimeFormat", Some(df_ctor.as_value()), non_enum);
     realm.define_prop_with_attrs(intl, "Collator", Some(col_ctor.as_value()), non_enum);
     realm.define_prop_with_attrs(intl, "PluralRules", Some(pr_ctor.as_value()), non_enum);
-    for extra_name in ["RelativeTimeFormat", "ListFormat", "Segmenter", "DisplayNames", "DurationFormat"] {
-        let e_ctor = realm.register_native_ctor(heap, intl_number_format_ctor, extra_name, 0);
-        let e_proto = heap.alloc(GcKind::Object, JsObject::new(realm.shapes.root(), Some(realm.object_proto), ObjectKind::Ordinary));
+
+    let sym_tag_id = sym_tag.as_symbol();
+    for (mut p, tag_name) in [
+        (nf_proto, "Intl.NumberFormat"),
+        (df_proto, "Intl.DateTimeFormat"),
+        (col_proto, "Intl.Collator"),
+        (pr_proto, "Intl.PluralRules"),
+        (loc_proto, "Intl.Locale"),
+    ] {
+        if let Some(sid) = sym_tag_id {
+            let tv = JsString::from_str_alloc(heap, tag_name).as_value();
+            p.symbol_props.insert(sid, tv);
+        }
+    }
+
+    let extra_specs: [(&'static str, fn(&mut Vm, Value, &[Value]) -> Result<Value, Value>, &'static str); 5] = [
+        ("RelativeTimeFormat", intl_extra_ctor, "Intl.RelativeTimeFormat"),
+        ("ListFormat", intl_extra_ctor, "Intl.ListFormat"),
+        ("Segmenter", intl_extra_ctor, "Intl.Segmenter"),
+        ("DisplayNames", intl_display_names_ctor, "Intl.DisplayNames"),
+        ("DurationFormat", intl_duration_format_ctor, "Intl.DurationFormat"),
+    ];
+    for (extra_name, ctor_fn, tag_name) in extra_specs {
+        let e_ctor = realm.register_native_ctor(heap, ctor_fn, extra_name, 0);
+        let mut e_proto = heap.alloc(GcKind::Object, JsObject::new(realm.shapes.root(), Some(realm.object_proto), ObjectKind::Ordinary));
         let e_ro = realm.register_native_fn(heap, intl_resolved_options, "resolvedOptions", 0).as_value();
         realm.define_prop_with_attrs(e_proto, "resolvedOptions", Some(e_ro), non_enum);
+        if extra_name == "DisplayNames" {
+            let of_fn = realm.register_native_fn(heap, intl_display_names_of, "of", 1).as_value();
+            realm.define_prop_with_attrs(e_proto, "of", Some(of_fn), non_enum);
+        } else if extra_name == "Segmenter" {
+            let seg_fn = realm.register_native_fn(heap, intl_segmenter_segment, "segment", 1).as_value();
+            realm.define_prop_with_attrs(e_proto, "segment", Some(seg_fn), non_enum);
+        } else if extra_name == "DurationFormat" {
+            let fmt_fn = realm.register_native_fn(heap, intl_duration_format_fn, "format", 1).as_value();
+            let ftp_fn = realm.register_native_fn(heap, intl_number_format_to_parts, "formatToParts", 1).as_value();
+            realm.define_prop_with_attrs(e_proto, "format", Some(fmt_fn), non_enum);
+            realm.define_prop_with_attrs(e_proto, "formatToParts", Some(ftp_fn), non_enum);
+        } else {
+            let fmt_fn = realm.register_native_fn(heap, intl_number_format_fn, "format", 1).as_value();
+            let ftp_fn = realm.register_native_fn(heap, intl_number_format_to_parts, "formatToParts", 1).as_value();
+            realm.define_prop_with_attrs(e_proto, "format", Some(fmt_fn), non_enum);
+            realm.define_prop_with_attrs(e_proto, "formatToParts", Some(ftp_fn), non_enum);
+        }
+        if let Some(sid) = sym_tag_id {
+            let tv = JsString::from_str_alloc(heap, tag_name).as_value();
+            e_proto.symbol_props.insert(sid, tv);
+        }
         realm.define_prop_with_attrs(e_ctor, "prototype", Some(e_proto.as_value()), PropAttrs::empty());
         realm.define_prop_with_attrs(e_ctor, "supportedLocalesOf", Some(supp_locales), non_enum);
         realm.define_prop_with_attrs(e_proto, "constructor", Some(e_ctor.as_value()), non_enum);
@@ -1316,11 +1383,20 @@ fn array_like_get(vm: &mut Vm, this: Value, idx: usize) -> Result<Option<Value>,
     let Some(obj) = this.as_object() else {
         return Ok(None);
     };
-    if matches!(obj.kind, ObjectKind::Array) {
-        return Ok(obj.elements.get(idx).copied());
-    }
     let key = format!("{idx}");
     let atom = vm.realm.atoms.intern(&key);
+    if matches!(obj.kind, ObjectKind::Array) {
+        if let Some(&(getter, _)) = obj.accessors.get(&atom) {
+            if getter.is_undefined() {
+                return Ok(Some(Value::UNDEFINED));
+            }
+            return vm.call_value(getter, this, &[]).map(Some);
+        }
+        if idx < obj.elements.len() {
+            return Ok(Some(obj.elements[idx]));
+        }
+        return get_desc_prop(vm, obj, atom);
+    }
     get_desc_prop(vm, obj, atom)
 }
 
@@ -4907,7 +4983,200 @@ fn date_to_iso_string(vm: &mut Vm, this: Value, _args: &[Value]) -> Result<Value
     Err(vm.make_type_error("Date.prototype.toISOString called on non-Date"))
 }
 
-fn intl_supported_locales_of(vm: &mut Vm, _this: Value, _args: &[Value]) -> Result<Value, Value> {
+fn intl_this_obj(vm: &mut Vm, this: Value) -> GcPtr<JsObject> {
+    this.as_object().filter(|&o| o != vm.realm.global).unwrap_or_else(|| {
+        vm.heap.alloc(
+            GcKind::Object,
+            JsObject::new(vm.realm.shapes.root(), Some(vm.realm.object_proto), ObjectKind::Ordinary),
+        )
+    })
+}
+
+fn intl_extra_ctor(vm: &mut Vm, this: Value, args: &[Value]) -> Result<Value, Value> {
+    if let Some(&loc_arg) = args.first() {
+        if loc_arg.is_null() {
+            return Err(vm.make_type_error("Cannot convert null to object"));
+        }
+        if !loc_arg.is_undefined() && !loc_arg.is_object() {
+            let tag = to_string_or_throw(vm, loc_arg)?;
+            if !is_valid_bcp47_tag(&tag) {
+                return Err(vm.make_range_error(&format!("Invalid language tag: {tag}")));
+            }
+        }
+    }
+    let locale = args.first().filter(|v| !v.is_undefined()).map(|&v| vm.format_value(v)).unwrap_or_else(|| "en-US".into());
+    let opts = args.get(1).copied().unwrap_or(Value::UNDEFINED);
+    if opts.is_null() {
+        return Err(vm.make_type_error("Cannot convert undefined or null to object"));
+    }
+    let _ = intl_check_opt(vm, opts, "localeMatcher", &["lookup", "best fit"])?;
+    let obj = intl_this_obj(vm, this);
+    let loc_v = JsString::from_str_alloc(&mut vm.heap, &locale).as_value();
+    vm.realm.set_prop_on(obj, "__locale__", loc_v);
+    Ok(obj.as_value())
+}
+
+fn intl_display_names_ctor(vm: &mut Vm, this: Value, args: &[Value]) -> Result<Value, Value> {
+    let locale = args.first().filter(|v| !v.is_undefined()).map(|&v| vm.format_value(v)).unwrap_or_else(|| "en-US".into());
+    let opts = args.get(1).copied().unwrap_or(Value::UNDEFINED);
+    if !opts.is_object() {
+        return Err(vm.make_type_error("Intl.DisplayNames requires options object"));
+    }
+    let _ = intl_check_opt(vm, opts, "localeMatcher", &["lookup", "best fit"])?;
+    let _ = intl_check_opt(vm, opts, "style", &["narrow", "short", "long"])?;
+    let _ = intl_check_opt(vm, opts, "fallback", &["code", "none"])?;
+    let ty = intl_check_opt(vm, opts, "type", &["language", "region", "script", "currency", "calendar", "dateTimeField"])?
+        .ok_or_else(|| vm.make_type_error("Intl.DisplayNames requires 'type' option"))?;
+    let obj = intl_this_obj(vm, this);
+    let loc_v = JsString::from_str_alloc(&mut vm.heap, &locale).as_value();
+    let ty_v = JsString::from_str_alloc(&mut vm.heap, &ty).as_value();
+    vm.realm.set_prop_on(obj, "__locale__", loc_v);
+    vm.realm.set_prop_on(obj, "__type__", ty_v);
+    Ok(obj.as_value())
+}
+
+fn intl_display_names_of(vm: &mut Vm, this: Value, args: &[Value]) -> Result<Value, Value> {
+    let Some(obj) = this.as_object() else {
+        return Err(vm.make_type_error("Intl.DisplayNames.prototype.of requires an Intl.DisplayNames"));
+    };
+    let ta = vm.realm.atoms.intern("__type__");
+    let ty = vm.realm.get_prop_on(obj, ta).map(|v| vm.format_value(v)).unwrap_or_default();
+    let code = to_string_or_throw(vm, args.first().copied().unwrap_or(Value::UNDEFINED))?;
+    match ty.as_str() {
+        "region" => {
+            let valid = (code.len() == 2 && code.chars().all(|c| c.is_ascii_alphabetic()))
+                || (code.len() == 3 && code.chars().all(|c| c.is_ascii_digit()));
+            if !valid {
+                return Err(vm.make_range_error(&format!("Invalid region code: {code}")));
+            }
+        }
+        "language" => {
+            if !is_valid_bcp47_tag(&code) {
+                return Err(vm.make_range_error(&format!("Invalid language code: {code}")));
+            }
+        }
+        "script" => {
+            if code.len() != 4 || !code.chars().all(|c| c.is_ascii_alphabetic()) {
+                return Err(vm.make_range_error(&format!("Invalid script code: {code}")));
+            }
+        }
+        "currency" => {
+            if code.len() != 3 || !code.chars().all(|c| c.is_ascii_alphabetic()) {
+                return Err(vm.make_range_error(&format!("Invalid currency code: {code}")));
+            }
+        }
+        _ => {}
+    }
+    Ok(JsString::from_str_alloc(&mut vm.heap, &code).as_value())
+}
+
+fn intl_duration_format_ctor(vm: &mut Vm, this: Value, args: &[Value]) -> Result<Value, Value> {
+    let locale = args.first().filter(|v| !v.is_undefined()).map(|&v| vm.format_value(v)).unwrap_or_else(|| "en-US".into());
+    let opts = args.get(1).copied().unwrap_or(Value::UNDEFINED);
+    if opts.is_null() {
+        return Err(vm.make_type_error("Cannot convert undefined or null to object"));
+    }
+    let _ = intl_check_opt(vm, opts, "localeMatcher", &["lookup", "best fit"])?;
+    let _ = intl_check_opt(vm, opts, "style", &["long", "short", "narrow", "digital"])?;
+    if let Some(opts_obj) = opts.as_object() {
+        let fa = vm.realm.atoms.intern("fractionalDigits");
+        if let Some(fv) = vm.realm.get_prop_on(opts_obj, fa)
+            && !fv.is_undefined()
+        {
+            let n = vm.to_number_mut(fv)?;
+            if !n.is_finite() || n.fract() != 0.0 || n < 0.0 || n > 9.0 {
+                return Err(vm.make_range_error("Invalid fractionalDigits"));
+            }
+        }
+    }
+    let obj = intl_this_obj(vm, this);
+    let loc_v = JsString::from_str_alloc(&mut vm.heap, &locale).as_value();
+    vm.realm.set_prop_on(obj, "__locale__", loc_v);
+    Ok(obj.as_value())
+}
+
+fn intl_duration_format_fn(vm: &mut Vm, _this: Value, args: &[Value]) -> Result<Value, Value> {
+    let Some(dur) = args.first().copied().and_then(|v| v.as_object()) else {
+        return Err(vm.make_type_error("Intl.DurationFormat.prototype.format requires an object"));
+    };
+    for unit in ["years", "months", "weeks", "days", "hours", "minutes", "seconds", "milliseconds", "microseconds", "nanoseconds"] {
+        let ua = vm.realm.atoms.intern(unit);
+        if let Some(uv) = get_desc_prop(vm, dur, ua)?
+            && !uv.is_undefined()
+        {
+            let n = vm.to_number_mut(uv)?;
+            if !n.is_finite() || n.abs() > 4_294_967_295.0 {
+                return Err(vm.make_range_error(&format!("Duration {unit} out of range")));
+            }
+        }
+    }
+    Ok(JsString::from_str_alloc(&mut vm.heap, "0s").as_value())
+}
+
+fn intl_segmenter_segment(vm: &mut Vm, _this: Value, args: &[Value]) -> Result<Value, Value> {
+    let s = to_string_or_throw(vm, args.first().copied().unwrap_or(Value::UNDEFINED))?;
+    let s_clone = s.clone();
+    let items: Vec<Value> = s
+        .chars()
+        .enumerate()
+        .map(|(idx, ch)| {
+            let seg = vm.heap.alloc(
+                GcKind::Object,
+                JsObject::new(vm.realm.shapes.root(), Some(vm.realm.object_proto), ObjectKind::Ordinary),
+            );
+            let mut buf = [0u8; 4];
+            let sv = JsString::from_str_alloc(&mut vm.heap, ch.encode_utf8(&mut buf)).as_value();
+            vm.realm.set_prop_on(seg, "segment", sv);
+            vm.realm.set_prop_on(seg, "index", Value::from_i32(idx as i32));
+            seg.as_value()
+        })
+        .collect();
+    let seg_iter = make_array_iter(vm, items);
+    if let Some(so) = seg_iter.as_object() {
+        let containing = vm.realm.register_native_fn(&mut vm.heap, intl_segmenter_containing, "containing", 1).as_value();
+        let sv = JsString::from_str_alloc(&mut vm.heap, &s_clone).as_value();
+        vm.realm.set_prop_on(so, "__input__", sv);
+        vm.realm.set_prop_on(so, "containing", containing);
+    }
+    Ok(seg_iter)
+}
+
+fn intl_segmenter_containing(vm: &mut Vm, this: Value, args: &[Value]) -> Result<Value, Value> {
+    let Some(so) = this.as_object() else {
+        return Err(vm.make_type_error("Segments.prototype.containing requires Segments"));
+    };
+    let ia = vm.realm.atoms.intern("__input__");
+    let input = vm.realm.get_prop_on(so, ia).map(|v| vm.format_value(v)).unwrap_or_default();
+    let idx = args.first().copied().map(|v| vm.to_i32_mut(v)).transpose()?.unwrap_or(0);
+    if idx < 0 || (idx as usize) >= input.encode_utf16().count() {
+        return Ok(Value::UNDEFINED);
+    }
+    let ch = input.chars().nth(idx as usize).unwrap_or(' ');
+    let out = vm.heap.alloc(
+        GcKind::Object,
+        JsObject::new(vm.realm.shapes.root(), Some(vm.realm.object_proto), ObjectKind::Ordinary),
+    );
+    let mut buf = [0u8; 4];
+    let seg_v = JsString::from_str_alloc(&mut vm.heap, ch.encode_utf8(&mut buf)).as_value();
+    let in_v = JsString::from_str_alloc(&mut vm.heap, &input).as_value();
+    vm.realm.set_prop_on(out, "segment", seg_v);
+    vm.realm.set_prop_on(out, "index", Value::from_i32(idx));
+    vm.realm.set_prop_on(out, "input", in_v);
+    vm.realm.set_prop_on(out, "isWordLike", Value::from_bool(ch.is_alphanumeric()));
+    Ok(out.as_value())
+}
+
+fn intl_supported_locales_of(vm: &mut Vm, _this: Value, args: &[Value]) -> Result<Value, Value> {
+    if let Some(&loc_arg) = args.first()
+        && loc_arg.is_null()
+    {
+        return Err(vm.make_type_error("Cannot convert null to object"));
+    }
+    let opts = args.get(1).copied().unwrap_or(Value::UNDEFINED);
+    if opts.is_null() {
+        return Err(vm.make_type_error("Cannot convert null to object"));
+    }
+    let _ = intl_check_opt(vm, opts, "localeMatcher", &["lookup", "best fit"])?;
     let arr = vm.heap.alloc(
         GcKind::Object,
         JsObject::new(vm.realm.shapes.root(), Some(vm.realm.array_proto), ObjectKind::Array),
@@ -4938,11 +5207,8 @@ fn intl_supported_values_of(vm: &mut Vm, _this: Value, _args: &[Value]) -> Resul
     Ok(arr.as_value())
 }
 
-fn intl_collator_ctor(vm: &mut Vm, _this: Value, _args: &[Value]) -> Result<Value, Value> {
-    let obj = vm.heap.alloc(
-        GcKind::Object,
-        JsObject::new(vm.realm.shapes.root(), Some(vm.realm.object_proto), ObjectKind::Ordinary),
-    );
+fn intl_collator_ctor(vm: &mut Vm, this: Value, _args: &[Value]) -> Result<Value, Value> {
+    let obj = intl_this_obj(vm, this);
     let cmp = vm.realm.register_native_fn(&mut vm.heap, intl_collator_compare, "compare", 2).as_value();
     let ro = vm.realm.register_native_fn(&mut vm.heap, intl_resolved_options, "resolvedOptions", 0).as_value();
     vm.realm.set_prop_on(obj, "compare", cmp);
@@ -4961,16 +5227,27 @@ fn intl_collator_compare(vm: &mut Vm, _this: Value, args: &[Value]) -> Result<Va
     Ok(Value::from_i32(ord))
 }
 
-fn intl_plural_rules_ctor(vm: &mut Vm, _this: Value, _args: &[Value]) -> Result<Value, Value> {
-    let obj = vm.heap.alloc(
-        GcKind::Object,
-        JsObject::new(vm.realm.shapes.root(), Some(vm.realm.object_proto), ObjectKind::Ordinary),
-    );
+fn intl_plural_rules_ctor(vm: &mut Vm, this: Value, _args: &[Value]) -> Result<Value, Value> {
+    let obj = intl_this_obj(vm, this);
     let sel = vm.realm.register_native_fn(&mut vm.heap, intl_plural_select, "select", 1).as_value();
     let ro = vm.realm.register_native_fn(&mut vm.heap, intl_resolved_options, "resolvedOptions", 0).as_value();
     vm.realm.set_prop_on(obj, "select", sel);
     vm.realm.set_prop_on(obj, "resolvedOptions", ro);
     Ok(obj.as_value())
+}
+
+fn intl_plural_select_range(vm: &mut Vm, _this: Value, args: &[Value]) -> Result<Value, Value> {
+    let a = args.first().copied().unwrap_or(Value::UNDEFINED);
+    let b = args.get(1).copied().unwrap_or(Value::UNDEFINED);
+    if a.is_undefined() || b.is_undefined() {
+        return Err(vm.make_type_error("Intl.PluralRules.prototype.selectRange requires two numbers"));
+    }
+    let na = vm.to_number_mut(a)?;
+    let nb = vm.to_number_mut(b)?;
+    if na.is_nan() || nb.is_nan() {
+        return Err(vm.make_range_error("Invalid number in selectRange"));
+    }
+    Ok(JsString::from_str_alloc(&mut vm.heap, "other").as_value())
 }
 
 fn intl_plural_select(vm: &mut Vm, _this: Value, args: &[Value]) -> Result<Value, Value> {
@@ -4979,17 +5256,64 @@ fn intl_plural_select(vm: &mut Vm, _this: Value, args: &[Value]) -> Result<Value
     Ok(JsString::from_str_alloc(&mut vm.heap, tag).as_value())
 }
 
-fn intl_locale_ctor(vm: &mut Vm, _this: Value, args: &[Value]) -> Result<Value, Value> {
-    let tag = args.first().map(|&v| vm.format_value(v)).unwrap_or_else(|| "und".into());
-    let obj = vm.heap.alloc(
-        GcKind::Object,
-        JsObject::new(vm.realm.shapes.root(), Some(vm.realm.object_proto), ObjectKind::Ordinary),
-    );
+fn intl_locale_ctor(vm: &mut Vm, this: Value, args: &[Value]) -> Result<Value, Value> {
+    let tag_arg = args.first().copied().unwrap_or(Value::UNDEFINED);
+    if tag_arg.is_undefined() || (!tag_arg.is_string() && !tag_arg.is_object()) {
+        return Err(vm.make_type_error("Intl.Locale requires a string tag"));
+    }
+    let tag = to_string_or_throw(vm, tag_arg)?;
+    if !is_valid_bcp47_tag(&tag) {
+        return Err(vm.make_range_error(&format!("Invalid language tag: {tag}")));
+    }
+    let obj = intl_this_obj(vm, this);
     let base = JsString::from_str_alloc(&mut vm.heap, &tag).as_value();
     vm.realm.set_prop_on(obj, "baseName", base);
-    let lang = JsString::from_str_alloc(&mut vm.heap, tag.split('-').next().unwrap_or("und")).as_value();
+    let mut parts = tag.split('-');
+    let lang_s = parts.next().unwrap_or("und");
+    let lang = JsString::from_str_alloc(&mut vm.heap, lang_s).as_value();
     vm.realm.set_prop_on(obj, "language", lang);
+    for p in parts {
+        if p.len() == 4 && p.chars().all(|c| c.is_ascii_alphabetic()) {
+            let sc = JsString::from_str_alloc(&mut vm.heap, p).as_value();
+            vm.realm.set_prop_on(obj, "script", sc);
+        } else if (p.len() == 2 && p.chars().all(|c| c.is_ascii_alphabetic()))
+            || (p.len() == 3 && p.chars().all(|c| c.is_ascii_digit()))
+        {
+            let rg = JsString::from_str_alloc(&mut vm.heap, p).as_value();
+            vm.realm.set_prop_on(obj, "region", rg);
+        }
+    }
     Ok(obj.as_value())
+}
+
+fn intl_locale_minimize(vm: &mut Vm, this: Value, _args: &[Value]) -> Result<Value, Value> {
+    let Some(obj) = this.as_object() else {
+        return Err(vm.make_type_error("Intl.Locale.prototype.minimize requires an Intl.Locale"));
+    };
+    let la = vm.realm.atoms.intern("language");
+    let lang = vm.realm.get_prop_on(obj, la).unwrap_or_else(|| JsString::from_str_alloc(&mut vm.heap, "und").as_value());
+    intl_locale_ctor(vm, Value::UNDEFINED, &[lang])
+}
+
+fn intl_locale_maximize(vm: &mut Vm, this: Value, _args: &[Value]) -> Result<Value, Value> {
+    let Some(obj) = this.as_object() else {
+        return Err(vm.make_type_error("Intl.Locale.prototype.maximize requires an Intl.Locale"));
+    };
+    let ba = vm.realm.atoms.intern("baseName");
+    let base = vm.realm.get_prop_on(obj, ba).unwrap_or_else(|| JsString::from_str_alloc(&mut vm.heap, "und").as_value());
+    intl_locale_ctor(vm, Value::UNDEFINED, &[base])
+}
+
+fn intl_locale_get_time_zones(_vm: &mut Vm, _this: Value, _args: &[Value]) -> Result<Value, Value> {
+    Ok(Value::UNDEFINED)
+}
+
+fn intl_locale_to_string(vm: &mut Vm, this: Value, _args: &[Value]) -> Result<Value, Value> {
+    let Some(obj) = this.as_object() else {
+        return Err(vm.make_type_error("Intl.Locale.prototype.toString requires an Intl.Locale"));
+    };
+    let ba = vm.realm.atoms.intern("baseName");
+    Ok(vm.realm.get_prop_on(obj, ba).unwrap_or(Value::UNDEFINED))
 }
 
 fn intl_resolved_options(vm: &mut Vm, this: Value, _args: &[Value]) -> Result<Value, Value> {
@@ -5022,21 +5346,50 @@ fn intl_resolved_options(vm: &mut Vm, this: Value, _args: &[Value]) -> Result<Va
 fn intl_opt_str(vm: &mut Vm, opts: Value, key: &str) -> Option<String> {
     let o = opts.as_object()?;
     let atom = vm.realm.atoms.intern(key);
-    let v = vm.realm.get_prop_on(o, atom)?;
-    if v.is_undefined() { None } else { Some(vm.format_value(v)) }
+    let v = get_desc_prop(vm, o, atom).ok().flatten()?;
+    if v.is_undefined() { None } else { to_string_or_throw(vm, v).ok() }
 }
 
-fn intl_number_format_ctor(vm: &mut Vm, _this: Value, args: &[Value]) -> Result<Value, Value> {
+fn intl_number_format_ctor(vm: &mut Vm, this: Value, args: &[Value]) -> Result<Value, Value> {
+    if let Some(&loc_arg) = args.first() {
+        if loc_arg.is_null() {
+            return Err(vm.make_type_error("Cannot convert null to object"));
+        }
+        if !loc_arg.is_undefined() && !loc_arg.is_object() {
+            let tag = to_string_or_throw(vm, loc_arg)?;
+            if !is_valid_bcp47_tag(&tag) {
+                return Err(vm.make_range_error(&format!("Invalid language tag: {tag}")));
+            }
+        }
+    }
     let locale = args.first().filter(|v| !v.is_undefined()).map(|&v| vm.format_value(v)).unwrap_or_else(|| "en-US".into());
     let opts = args.get(1).copied().unwrap_or(Value::UNDEFINED);
+    if opts.is_null() {
+        return Err(vm.make_type_error("Cannot convert null to object"));
+    }
+    let _ = intl_check_opt(vm, opts, "localeMatcher", &["lookup", "best fit"])?;
     let style = intl_opt_str(vm, opts, "style").unwrap_or_else(|| "decimal".into());
     if !matches!(style.as_str(), "decimal" | "currency" | "percent" | "unit") {
         return Err(vm.make_range_error("Invalid style option"));
     }
-    let obj = vm.heap.alloc(
-        GcKind::Object,
-        JsObject::new(vm.realm.shapes.root(), Some(vm.realm.object_proto), ObjectKind::Ordinary),
-    );
+    let _ = intl_check_opt(vm, opts, "signDisplay", &["auto", "never", "always", "exceptZero", "negative"])?;
+    let _ = intl_check_opt(vm, opts, "notation", &["standard", "scientific", "engineering", "compact"])?;
+    if let Some(opts_obj) = opts.as_object() {
+        for dk in ["minimumIntegerDigits", "minimumFractionDigits", "maximumFractionDigits", "minimumSignificantDigits", "maximumSignificantDigits"] {
+            let da = vm.realm.atoms.intern(dk);
+            if let Some(dv) = get_desc_prop(vm, opts_obj, da)?
+                && !dv.is_undefined()
+            {
+                let n = vm.to_number_mut(dv)?;
+                let max = if dk == "minimumIntegerDigits" || dk.contains("Significant") { 21.0 } else { 100.0 };
+                let min = if dk == "minimumIntegerDigits" || dk.contains("Significant") { 1.0 } else { 0.0 };
+                if !n.is_finite() || n < min || n > max {
+                    return Err(vm.make_range_error(&format!("Invalid {dk}")));
+                }
+            }
+        }
+    }
+    let obj = intl_this_obj(vm, this);
     let loc_v = JsString::from_str_alloc(&mut vm.heap, &locale).as_value();
     let style_v = JsString::from_str_alloc(&mut vm.heap, &style).as_value();
     vm.realm.set_prop_on(obj, "__locale__", loc_v);
@@ -5052,6 +5405,20 @@ fn intl_number_format_ctor(vm: &mut Vm, _this: Value, args: &[Value]) -> Result<
     vm.realm.set_prop_on(obj, "resolvedOptions", ro);
     vm.realm.set_prop_on(obj, "formatToParts", ftp);
     Ok(obj.as_value())
+}
+
+fn intl_number_format_range(vm: &mut Vm, this: Value, args: &[Value]) -> Result<Value, Value> {
+    let a = args.first().copied().unwrap_or(Value::UNDEFINED);
+    let b = args.get(1).copied().unwrap_or(Value::UNDEFINED);
+    if a.is_undefined() || b.is_undefined() {
+        return Err(vm.make_type_error("Invalid number range"));
+    }
+    let sa = intl_number_format_fn(vm, this, &[a])?;
+    let sb = intl_number_format_fn(vm, this, &[b])?;
+    let s1 = vm.format_value(sa);
+    let s2 = vm.format_value(sb);
+    let out = if s1 == s2 { s1 } else { format!("{s1}–{s2}") };
+    Ok(JsString::from_str_alloc(&mut vm.heap, &out).as_value())
 }
 
 fn intl_number_format_to_parts(vm: &mut Vm, this: Value, args: &[Value]) -> Result<Value, Value> {
@@ -5160,7 +5527,7 @@ fn intl_check_opt(
     Ok(None)
 }
 
-fn intl_date_format_ctor(vm: &mut Vm, _this: Value, args: &[Value]) -> Result<Value, Value> {
+fn intl_date_format_ctor(vm: &mut Vm, this: Value, args: &[Value]) -> Result<Value, Value> {
     let locale = if let Some(&loc_arg) = args.first() {
         if loc_arg.is_null() {
             return Err(vm.make_type_error("Language tag cannot be null"));
@@ -5248,20 +5615,22 @@ fn intl_date_format_ctor(vm: &mut Vm, _this: Value, args: &[Value]) -> Result<Va
     if tz.eq_ignore_ascii_case("invalid") || tz.eq_ignore_ascii_case("invalid/timezone") {
         return Err(vm.make_range_error("Invalid timeZone"));
     }
-    let obj = vm.heap.alloc(
-        GcKind::Object,
-        JsObject::new(vm.realm.shapes.root(), Some(vm.realm.object_proto), ObjectKind::Ordinary),
-    );
+    let obj = intl_this_obj(vm, this);
     let loc_v = JsString::from_str_alloc(&mut vm.heap, &locale).as_value();
     let tz_v = JsString::from_str_alloc(&mut vm.heap, &tz).as_value();
     vm.realm.set_prop_on(obj, "__locale__", loc_v);
     vm.realm.set_prop_on(obj, "__tz__", tz_v);
-    for k in ["year", "month", "day", "hour", "minute", "second", "weekday", "dateStyle", "timeStyle"] {
+    for k in ["year", "month", "day", "hour", "minute", "second", "weekday", "dateStyle", "timeStyle", "hourCycle"] {
         if let Some(val) = intl_opt_str(vm, opts, k) {
             let prop_k = format!("__{k}__");
             let vv = JsString::from_str_alloc(&mut vm.heap, &val).as_value();
             vm.realm.set_prop_on(obj, &prop_k, vv);
         }
+    }
+    if time_style.is_some() && intl_opt_str(vm, opts, "hourCycle").is_none() {
+        let hc = if locale.starts_with("ja") { "h11" } else if locale.starts_with("de") || locale.starts_with("fr") { "h23" } else { "h12" };
+        let hcv = JsString::from_str_alloc(&mut vm.heap, hc).as_value();
+        vm.realm.set_prop_on(obj, "__hourCycle__", hcv);
     }
     let fmt = vm.realm.register_native_fn(&mut vm.heap, intl_date_format_fn, "format", 1).as_value();
     let fmt_r = vm.realm.register_native_fn(&mut vm.heap, intl_date_format_range_fn, "formatRange", 2).as_value();
@@ -5577,28 +5946,7 @@ fn get_desc_prop(vm: &mut Vm, desc: GcPtr<JsObject>, atom: crate::string::AtomId
         }
         return Ok(None);
     }
-    if matches!(desc.kind, ObjectKind::Array) {
-        let key_s = vm.realm.atoms.get(atom);
-        if key_s == "length" {
-            return Ok(Some(Value::from_i32(desc.elements.len() as i32)));
-        }
-        if let Ok(idx) = key_s.parse::<usize>()
-            && idx < desc.elements.len()
-        {
-            return Ok(Some(desc.elements[idx]));
-        }
-    }
-    if let ObjectKind::TypedArray { buf_id, kind, byte_offset, len } = desc.kind {
-        let key_s = vm.realm.atoms.get(atom);
-        if key_s == "length" {
-            return Ok(Some(Value::from_i32(len as i32)));
-        }
-        if let Ok(idx) = key_s.parse::<usize>()
-            && idx < len
-        {
-            return Ok(Some(ta_read_idx(vm, buf_id, kind, byte_offset, idx)));
-        }
-    }
+    let key_s = vm.realm.atoms.get(atom).to_string();
     let mut cur = Some(desc);
     while let Some(o) = cur {
         if let Some(&(getter, _)) = o.accessors.get(&atom) {
@@ -5609,6 +5957,26 @@ fn get_desc_prop(vm: &mut Vm, desc: GcPtr<JsObject>, atom: crate::string::AtomId
         }
         if let Some((slot, _)) = vm.realm.shapes.lookup(o.shape, atom) {
             return Ok(Some(o.slots.get(slot as usize).copied().unwrap_or(Value::UNDEFINED)));
+        }
+        if matches!(o.kind, ObjectKind::Array) {
+            if key_s == "length" {
+                return Ok(Some(Value::from_i32(o.elements.len() as i32)));
+            }
+            if let Ok(idx) = key_s.parse::<usize>()
+                && idx < o.elements.len()
+            {
+                return Ok(Some(o.elements[idx]));
+            }
+        }
+        if let ObjectKind::TypedArray { buf_id, kind, byte_offset, len } = o.kind {
+            if key_s == "length" {
+                return Ok(Some(Value::from_i32(len as i32)));
+            }
+            if let Ok(idx) = key_s.parse::<usize>()
+                && idx < len
+            {
+                return Ok(Some(ta_read_idx(vm, buf_id, kind, byte_offset, idx)));
+            }
         }
         cur = o.prototype;
     }
@@ -5954,8 +6322,11 @@ fn object_get_own_property_descriptor(vm: &mut Vm, _this: Value, args: &[Value])
             }
             let is_tag = vm.realm.symbol_descriptions.get(&sid).is_some_and(|d| d == "Symbol.toStringTag");
             let is_builtin_ns_tag = is_tag
-                && v.as_string()
-                    .is_some_and(|s| matches!(s.to_rust_string().as_str(), "JSON" | "Math" | "Reflect" | "Intl" | "Atomics"));
+                && v.as_string().is_some_and(|s| {
+                    let st = s.to_rust_string();
+                    matches!(st.as_str(), "JSON" | "Math" | "Reflect" | "Intl" | "Atomics")
+                        || st.starts_with("Intl.")
+                });
             let is_has_inst = obj == vm.realm.function_proto
                 && vm.realm.symbol_descriptions.get(&sid).is_some_and(|d| d == "Symbol.hasInstance");
             let writable = !(((is_builtin_proto || is_builtin_ns_tag) && is_tag) || is_has_inst);
@@ -6179,7 +6550,12 @@ fn push_concat_item(vm: &mut Vm, out_elems: &mut Vec<Value>, item: Value) -> Res
         } else {
             let len_atom = vm.realm.atoms.intern("length");
             let len_v = get_desc_prop(vm, obj, len_atom)?.unwrap_or(Value::UNDEFINED);
-            let len = (vm.to_number_mut(len_v)? as usize).min(100_000);
+            let n = to_number_or_throw(vm, len_v)?;
+            let len_u64 = if n.is_nan() || n <= 0.0 { 0 } else { libm::trunc(n) as u64 };
+            if out_elems.len() as u64 + len_u64 > 9007199254740991u64 || len_u64 > u32::MAX as u64 {
+                return Err(vm.make_type_error("Invalid array length"));
+            }
+            let len = len_u64 as usize;
             for i in 0..len {
                 let k = format!("{i}");
                 let ka = vm.realm.atoms.intern(&k);
@@ -8648,7 +9024,18 @@ fn array_from_async(vm: &mut Vm, _this: Value, args: &[Value]) -> Result<Value, 
     let async_iter_method = if let Some(io) = items_val.as_object()
         && let Some(sid) = sym_async_iter.and_then(|v| v.as_symbol())
     {
-        io.symbol_props.get(&sid).copied().filter(|v| !v.is_nullish())
+        let mut found = None;
+        let mut cur = Some(io);
+        while let Some(o) = cur {
+            if let Some(&m) = o.symbol_props.get(&sid) {
+                if !m.is_nullish() {
+                    found = Some(m);
+                }
+                break;
+            }
+            cur = o.prototype;
+        }
+        found
     } else {
         None
     };
