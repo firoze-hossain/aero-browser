@@ -100,6 +100,7 @@ pub enum Op {
     TailCall { callee: Reg, this_reg: Reg, arg_start: Reg, argc: u16 },
     PushWith { obj: Reg },
     PopWith,
+    LoadRest { dst: Reg, start: u16 },
 }
 
 #[derive(Debug, Clone, Copy, Default)]
@@ -154,15 +155,24 @@ pub struct CodeBlock {
     pub jit_code: Option<crate::jit::CompiledJit>,
 }
 
+impl Trace for FnTemplate {
+    fn trace(&self, tracer: &mut Tracer) {
+        for &c in &self.consts {
+            tracer.mark_value(c);
+        }
+        for nf in &self.nested_fns {
+            nf.trace(tracer);
+        }
+    }
+}
+
 impl Trace for CodeBlock {
     fn trace(&self, tracer: &mut Tracer) {
         for &c in &self.consts {
             tracer.mark_value(c);
         }
         for nf in &self.nested_fns {
-            for &c in &nf.consts {
-                tracer.mark_value(c);
-            }
+            nf.trace(tracer);
         }
     }
 }

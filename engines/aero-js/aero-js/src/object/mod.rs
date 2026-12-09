@@ -198,6 +198,11 @@ pub enum ObjectKind {
         byte_offset: usize,
         len: usize,
     },
+    DataView {
+        buf_id: u32,
+        byte_offset: usize,
+        byte_length: usize,
+    },
     Function(GcPtr<Closure>),
     Native(u32),
     BoundFunction {

@@ -233,6 +233,10 @@ impl Value {
             i != 0
         } else if let Some(n) = self.as_f64() {
             n != 0.0 && !n.is_nan()
+        } else if let Some(s) = self.as_string() {
+            !s.is_empty()
+        } else if let Some(bi) = self.as_bigint() {
+            bi.0 != 0
         } else {
             true
         }

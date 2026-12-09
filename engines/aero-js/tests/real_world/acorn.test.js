@@ -1,0 +1,1 @@
+var a=globalThis.acorn; var ast=a.parse('var x=(a,b)=>{return a+b}; class A{#p=1; get g(){return 2}}',{ecmaVersion:2022}); console.log(ast.body.length, ast.body[0].declarations[0].init.type, ast.body[1].type);

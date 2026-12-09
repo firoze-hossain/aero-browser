@@ -6,3 +6,5 @@ tools/.cache/
 .idea/
 .DS_Store
 **/.DS_Store
+engines/aero-js/target/
+engines/aero-js/tests/real_world/.work/

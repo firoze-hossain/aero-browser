@@ -189,6 +189,7 @@ pub fn install_builtins(realm: &mut Realm, heap: &mut GcHeap) {
         ("charAt", string_char_at),
         ("charCodeAt", string_char_code_at),
         ("substring", string_substring),
+        ("substr", string_substr),
         ("concat", string_concat),
         ("at", string_at),
         ("padStart", string_pad_start),
@@ -197,6 +198,8 @@ pub fn install_builtins(realm: &mut Realm, heap: &mut GcHeap) {
         ("replaceAll", string_replace_all),
         ("trimStart", string_trim_start),
         ("trimEnd", string_trim_end),
+        ("trimLeft", string_trim_start),
+        ("trimRight", string_trim_end),
         ("codePointAt", string_code_point_at),
         ("isWellFormed", string_is_well_formed),
         ("toWellFormed", string_to_well_formed),
@@ -298,6 +301,12 @@ pub fn install_builtins(realm: &mut Realm, heap: &mut GcHeap) {
     // ArrayBuffer & Uint8Array
     let ab_ctor = realm.register_native_ctor(heap, arraybuffer_ctor_fn, "ArrayBuffer", 1);
     realm.set_prop_on(ab_ctor, "prototype", realm.arraybuffer_proto.as_value());
+    realm.define_prop_with_attrs(
+        realm.arraybuffer_proto,
+        "constructor",
+        Some(ab_ctor.as_value()),
+        PropAttrs::WRITABLE | PropAttrs::CONFIGURABLE,
+    );
     realm.set_global("ArrayBuffer", ab_ctor.as_value());
 
     let ta_proto = realm.typedarray_proto;
@@ -406,7 +415,42 @@ pub fn install_builtins(realm: &mut Realm, heap: &mut GcHeap) {
         realm.define_prop_with_attrs(proto, "BYTES_PER_ELEMENT", Some(Value::from_i32(bpe as i32)), PropAttrs::empty());
         realm.set_global(ta_name, ctor.as_value());
     }
-    let dv_ctor = realm.register_native_ctor(heap, uint8array_ctor_fn, "DataView", 1);
+    let dv_proto = heap.alloc(
+        GcKind::Object,
+        JsObject::new(realm.shapes.root(), Some(realm.object_proto), ObjectKind::Ordinary),
+    );
+    for (prop, gname, getter) in [
+        ("buffer", "get buffer", dataview_get_buffer as fn(&mut Vm, Value, &[Value]) -> Result<Value, Value>),
+        ("byteLength", "get byteLength", dataview_get_byte_length),
+        ("byteOffset", "get byteOffset", dataview_get_byte_offset),
+    ] {
+        let g = realm.register_native_fn(heap, getter, gname, 0).as_value();
+        realm.define_accessor_on(dv_proto, prop, g, Value::UNDEFINED);
+    }
+    for (name, func, arity) in [
+        ("getInt8", dataview_get_i8 as fn(&mut Vm, Value, &[Value]) -> Result<Value, Value>, 1),
+        ("setInt8", dataview_set_i8, 2),
+        ("getUint8", dataview_get_u8, 1),
+        ("setUint8", dataview_set_u8, 2),
+        ("getInt16", dataview_get_i16, 1),
+        ("setInt16", dataview_set_i16, 2),
+        ("getUint16", dataview_get_u16, 1),
+        ("setUint16", dataview_set_u16, 2),
+        ("getInt32", dataview_get_i32, 1),
+        ("setInt32", dataview_set_i32, 2),
+        ("getUint32", dataview_get_u32, 1),
+        ("setUint32", dataview_set_u32, 2),
+        ("getFloat32", dataview_get_f32, 1),
+        ("setFloat32", dataview_set_f32, 2),
+        ("getFloat64", dataview_get_f64, 1),
+        ("setFloat64", dataview_set_f64, 2),
+    ] {
+        let f = realm.register_native_fn(heap, func, name, arity).as_value();
+        realm.define_prop_with_attrs(dv_proto, name, Some(f), PropAttrs::WRITABLE | PropAttrs::CONFIGURABLE);
+    }
+    let dv_ctor = realm.register_native_ctor(heap, dataview_ctor_fn, "DataView", 1);
+    realm.define_prop_with_attrs(dv_ctor, "prototype", Some(dv_proto.as_value()), PropAttrs::empty());
+    realm.define_prop_with_attrs(dv_proto, "constructor", Some(dv_ctor.as_value()), PropAttrs::WRITABLE | PropAttrs::CONFIGURABLE);
     realm.set_global("DataView", dv_ctor.as_value());
 
     // Generator.prototype.next
@@ -466,10 +510,14 @@ pub fn install_builtins(realm: &mut Realm, heap: &mut GcHeap) {
     let g_isfin = realm.register_native_fn(heap, global_is_finite_fn, "isFinite", 1).as_value();
     let g_enc_uri_comp = realm.register_native_fn(heap, encode_uri_component_fn, "encodeURIComponent", 1).as_value();
     let g_dec_uri_comp = realm.register_native_fn(heap, decode_uri_component_fn, "decodeURIComponent", 1).as_value();
+    let g_enc_uri = realm.register_native_fn(heap, encode_uri_fn, "encodeURI", 1).as_value();
+    let g_dec_uri = realm.register_native_fn(heap, decode_uri_fn, "decodeURI", 1).as_value();
     realm.set_global("isNaN", g_isnan);
     realm.set_global("isFinite", g_isfin);
     realm.set_global("encodeURIComponent", g_enc_uri_comp);
     realm.set_global("decodeURIComponent", g_dec_uri_comp);
+    realm.set_global("encodeURI", g_enc_uri);
+    realm.set_global("decodeURI", g_dec_uri);
     let obj_proto = realm.object_proto;
     let op_ts = realm.register_native_fn(heap, object_proto_to_string, "toString", 0).as_value();
     let op_vo = realm.register_native_fn(heap, object_proto_value_of, "valueOf", 0).as_value();
@@ -687,6 +735,8 @@ pub fn install_builtins(realm: &mut Realm, heap: &mut GcHeap) {
         realm.define_prop_with_attrs(wm_proto, name, Some(f), PropAttrs::WRITABLE | PropAttrs::CONFIGURABLE);
     }
     let wm_ctor = realm.register_native_ctor(heap, weakmap_ctor_fn, "WeakMap", 0);
+    realm.define_prop_with_attrs(wm_ctor, "prototype", Some(wm_proto.as_value()), PropAttrs::empty());
+    realm.define_prop_with_attrs(wm_proto, "constructor", Some(wm_ctor.as_value()), PropAttrs::WRITABLE | PropAttrs::CONFIGURABLE);
     realm.set_global("WeakMap", wm_ctor.as_value());
 
     let ws_proto = realm.weakset_proto;
@@ -699,6 +749,8 @@ pub fn install_builtins(realm: &mut Realm, heap: &mut GcHeap) {
         realm.define_prop_with_attrs(ws_proto, name, Some(f), PropAttrs::WRITABLE | PropAttrs::CONFIGURABLE);
     }
     let ws_ctor = realm.register_native_ctor(heap, weakset_ctor_fn, "WeakSet", 0);
+    realm.define_prop_with_attrs(ws_ctor, "prototype", Some(ws_proto.as_value()), PropAttrs::empty());
+    realm.define_prop_with_attrs(ws_proto, "constructor", Some(ws_ctor.as_value()), PropAttrs::WRITABLE | PropAttrs::CONFIGURABLE);
     realm.set_global("WeakSet", ws_ctor.as_value());
 
     // Proxy & Reflect
@@ -1617,6 +1669,13 @@ fn string_split(vm: &mut Vm, this: Value, args: &[Value]) -> Result<Value, Value
         {
             return vm.call_value(splitter, sep, &[this, limit_arg]);
         }
+    }
+    string_split_core(vm, this, sep, limit_arg)
+}
+
+fn string_split_core(vm: &mut Vm, this: Value, sep: Value, limit_arg: Value) -> Result<Value, Value> {
+    if this.is_nullish() {
+        return Err(vm.make_type_error("String.prototype.split called on null or undefined"));
     }
     let hay = to_string_or_throw(vm, this)?;
     let limit: u32 = if limit_arg.is_undefined() {
@@ -2543,6 +2602,7 @@ fn object_proto_to_string(vm: &mut Vm, this: Value, _args: &[Value]) -> Result<V
             ObjectKind::Set(_) => "[object Set]",
             ObjectKind::Promise(_) => "[object Promise]",
             ObjectKind::ArrayBuffer(_) => "[object ArrayBuffer]",
+            ObjectKind::DataView { .. } => "[object DataView]",
             ObjectKind::TypedArray { .. } => "[object Uint8Array]",
             _ => "[object Object]",
         };
@@ -2608,6 +2668,71 @@ fn decode_uri_component_fn(vm: &mut Vm, _this: Value, args: &[Value]) -> Result<
             && let Ok(v) = u8::from_str_radix(hx, 16)
         {
             raw.push(v);
+            i += 3;
+            continue;
+        }
+        raw.push(bytes[i]);
+        i += 1;
+    }
+    let out = String::from_utf8_lossy(&raw).into_owned();
+    Ok(JsString::from_str_alloc(&mut vm.heap, &out).as_value())
+}
+
+fn encode_uri_fn(vm: &mut Vm, _this: Value, args: &[Value]) -> Result<Value, Value> {
+    let s = vm.format_value(args.first().copied().unwrap_or(Value::UNDEFINED));
+    let mut out = String::with_capacity(s.len());
+    for &ch in s.as_bytes() {
+        if ch.is_ascii_alphanumeric()
+            || matches!(
+                ch,
+                b'-' | b'_'
+                    | b'.'
+                    | b'!'
+                    | b'~'
+                    | b'*'
+                    | b'\''
+                    | b'('
+                    | b')'
+                    | b';'
+                    | b'/'
+                    | b'?'
+                    | b':'
+                    | b'@'
+                    | b'&'
+                    | b'='
+                    | b'+'
+                    | b'$'
+                    | b','
+                    | b'#'
+            )
+        {
+            out.push(ch as char);
+        } else {
+            out.push_str(&format!("%{ch:02X}"));
+        }
+    }
+    Ok(JsString::from_str_alloc(&mut vm.heap, &out).as_value())
+}
+
+fn decode_uri_fn(vm: &mut Vm, _this: Value, args: &[Value]) -> Result<Value, Value> {
+    let s = vm.format_value(args.first().copied().unwrap_or(Value::UNDEFINED));
+    let bytes = s.as_bytes();
+    let mut raw = Vec::with_capacity(bytes.len());
+    let mut i = 0;
+    while i < bytes.len() {
+        if bytes[i] == b'%'
+            && i + 2 < bytes.len()
+            && let Ok(hx) = core::str::from_utf8(&bytes[i + 1..i + 3])
+            && let Ok(v) = u8::from_str_radix(hx, 16)
+        {
+            if matches!(
+                v,
+                b';' | b'/' | b'?' | b':' | b'@' | b'&' | b'=' | b'+' | b'$' | b',' | b'#'
+            ) {
+                raw.extend_from_slice(&bytes[i..i + 3]);
+            } else {
+                raw.push(v);
+            }
             i += 3;
             continue;
         }
@@ -2730,6 +2855,7 @@ fn aero_super_call(vm: &mut Vm, _this: Value, args: &[Value]) -> Result<Value, V
     };
     match obj.kind {
         ObjectKind::Function(cl) => vm.call_super_closure(cl, this_v, call_args),
+        ObjectKind::Native(id) => vm.call_native(id, this_v, call_args),
         _ => vm.construct_value(sup, call_args),
     }
 }
@@ -2927,11 +3053,26 @@ fn stringify_val(
                 }
             } else {
                 let slot_order = vm.realm.shapes.get(obj.shape).slot_order.clone();
+                let mut int_keys: Vec<(u32, crate::string::AtomId)> = Vec::new();
+                let mut str_keys: Vec<crate::string::AtomId> = Vec::new();
                 for atom in slot_order {
                     let (_, attrs) = vm.realm.shapes.lookup(obj.shape, atom).unwrap_or((0, PropAttrs::DEFAULT));
                     if !attrs.contains(PropAttrs::ENUMERABLE) {
                         continue;
                     }
+                    let ks = vm.realm.atoms.get(atom);
+                    if let Ok(idx) = ks.parse::<u32>()
+                        && idx < u32::MAX
+                        && (idx == 0 || !ks.starts_with('0'))
+                        && ks.bytes().all(|b| b.is_ascii_digit())
+                    {
+                        int_keys.push((idx, atom));
+                    } else {
+                        str_keys.push(atom);
+                    }
+                }
+                int_keys.sort_by_key(|&(i, _)| i);
+                for atom in int_keys.into_iter().map(|(_, a)| a).chain(str_keys) {
                     let key = vm.realm.atoms.get(atom).to_string();
                     let val = get_desc_prop(vm, obj, atom)?.unwrap_or(Value::UNDEFINED);
                     if let Some(s) = stringify_val(
@@ -4042,14 +4183,22 @@ fn regexp_exec_on_str(vm: &mut Vm, id: u32, input: &str) -> Result<Value, Value>
 
 // --- Map / Set / WeakMap / WeakSet ---
 
-fn map_ctor_fn(vm: &mut Vm, _this: Value, args: &[Value]) -> Result<Value, Value> {
+fn map_ctor_fn(vm: &mut Vm, this: Value, args: &[Value]) -> Result<Value, Value> {
     let id = vm.realm.maps.len() as u32;
     vm.realm.maps.push(Vec::new());
     vm.realm.map_buckets.push(hashbrown::HashMap::new());
-    let obj = vm.heap.alloc(
-        GcKind::Object,
-        JsObject::new(vm.realm.shapes.root(), Some(vm.realm.map_proto), ObjectKind::Map(id)),
-    );
+    let obj = if let Some(mut to) = this.as_object().filter(|&o| o != vm.realm.global && matches!(o.kind, ObjectKind::Ordinary)) {
+        if to.prototype == Some(vm.realm.object_proto) {
+            to.prototype = Some(vm.realm.map_proto);
+        }
+        to.kind = ObjectKind::Map(id);
+        to
+    } else {
+        vm.heap.alloc(
+            GcKind::Object,
+            JsObject::new(vm.realm.shapes.root(), Some(vm.realm.map_proto), ObjectKind::Map(id)),
+        )
+    };
     let iterable = args.first().copied().unwrap_or(Value::UNDEFINED);
     if !iterable.is_nullish() {
         let set_atom = vm.realm.atoms.intern("set");
@@ -4238,13 +4387,21 @@ fn map_clear(vm: &mut Vm, this: Value, _args: &[Value]) -> Result<Value, Value> 
     Ok(Value::UNDEFINED)
 }
 
-fn set_ctor_fn(vm: &mut Vm, _this: Value, args: &[Value]) -> Result<Value, Value> {
+fn set_ctor_fn(vm: &mut Vm, this: Value, args: &[Value]) -> Result<Value, Value> {
     let id = vm.realm.sets.len() as u32;
     vm.realm.sets.push(Vec::new());
-    let obj = vm.heap.alloc(
-        GcKind::Object,
-        JsObject::new(vm.realm.shapes.root(), Some(vm.realm.set_proto), ObjectKind::Set(id)),
-    );
+    let obj = if let Some(mut to) = this.as_object().filter(|&o| o != vm.realm.global && matches!(o.kind, ObjectKind::Ordinary)) {
+        if to.prototype == Some(vm.realm.object_proto) {
+            to.prototype = Some(vm.realm.set_proto);
+        }
+        to.kind = ObjectKind::Set(id);
+        to
+    } else {
+        vm.heap.alloc(
+            GcKind::Object,
+            JsObject::new(vm.realm.shapes.root(), Some(vm.realm.set_proto), ObjectKind::Set(id)),
+        )
+    };
     let iterable = args.first().copied().unwrap_or(Value::UNDEFINED);
     if !iterable.is_nullish() {
         let iter = vm.make_iterator(iterable)?;
@@ -6421,11 +6578,21 @@ fn function_call(vm: &mut Vm, this: Value, args: &[Value]) -> Result<Value, Valu
 
 fn function_apply(vm: &mut Vm, this: Value, args: &[Value]) -> Result<Value, Value> {
     let this_arg = args.first().copied().unwrap_or(Value::UNDEFINED);
-    let call_args: Vec<Value> = args
-        .get(1)
-        .and_then(|v| v.as_object())
-        .map(|o| o.elements.clone())
-        .unwrap_or_default();
+    let arg_arr = args.get(1).copied().unwrap_or(Value::UNDEFINED);
+    let call_args: Vec<Value> = if let Some(o) = arg_arr.as_object() {
+        if matches!(o.kind, ObjectKind::Array) {
+            o.elements.clone()
+        } else {
+            let len = array_like_len(vm, arg_arr)?.min(65536);
+            let mut v = Vec::with_capacity(len);
+            for i in 0..len {
+                v.push(array_like_get(vm, arg_arr, i)?.unwrap_or(Value::UNDEFINED));
+            }
+            v
+        }
+    } else {
+        Vec::new()
+    };
     vm.call_value(this, this_arg, &call_args)
 }
 
@@ -6848,8 +7015,66 @@ fn object_define_property(vm: &mut Vm, _this: Value, args: &[Value]) -> Result<V
     let Some(desc) = args.get(2).and_then(|v| v.as_object()) else {
         return Err(vm.make_type_error("Property description must be an object"));
     };
+    if let Some(sid) = key_arg.as_symbol() {
+        define_symbol_property_from_desc(vm, obj, sid, desc)?;
+        return Ok(target);
+    }
     define_property_from_desc(vm, obj, &key, desc)?;
     Ok(target)
+}
+
+fn define_symbol_property_from_desc(
+    vm: &mut Vm,
+    mut obj: GcPtr<JsObject>,
+    sid: u32,
+    desc: GcPtr<JsObject>,
+) -> Result<(), Value> {
+    let get_atom = vm.realm.atoms.intern("get");
+    let set_atom = vm.realm.atoms.intern("set");
+    let val_atom = vm.realm.atoms.intern("value");
+    let w_atom = vm.realm.atoms.intern("writable");
+    let getter = get_desc_prop(vm, desc, get_atom)?;
+    let setter = get_desc_prop(vm, desc, set_atom)?;
+    let has_get = getter.is_some();
+    let has_set = setter.is_some();
+    let value_opt = get_desc_prop(vm, desc, val_atom)?;
+    let writable_opt = get_desc_prop(vm, desc, w_atom)?;
+    if let Some(g) = getter && !g.is_undefined() && !is_callable(g) {
+        return Err(vm.make_type_error("Getter must be a function"));
+    }
+    if let Some(s) = setter && !s.is_undefined() && !is_callable(s) {
+        return Err(vm.make_type_error("Setter must be a function"));
+    }
+    if (has_get || has_set) && (value_opt.is_some() || writable_opt.is_some()) {
+        return Err(vm.make_type_error(
+            "Invalid property descriptor. Cannot both specify accessors and a value or writable attribute",
+        ));
+    }
+    let acc_atom = vm
+        .realm
+        .symbol_descriptions
+        .get(&sid)
+        .map(|d| vm.realm.atoms.intern(&format!("Symbol({d})")));
+    let is_existing = obj.symbol_props.contains_key(&sid)
+        || acc_atom.is_some_and(|a| obj.accessors.contains_key(&a));
+    if !is_existing && !obj.extensible {
+        return Err(vm.make_type_error("Cannot define property on non-extensible object"));
+    }
+    if has_get || has_set {
+        let aa = acc_atom.unwrap_or_else(|| vm.realm.atoms.intern(&format!("Symbol(#{sid})")));
+        obj.symbol_props.remove(&sid);
+        obj.accessors.insert(
+            aa,
+            (getter.unwrap_or(Value::UNDEFINED), setter.unwrap_or(Value::UNDEFINED)),
+        );
+    } else {
+        if let Some(aa) = acc_atom {
+            obj.accessors.remove(&aa);
+        }
+        let val = value_opt.unwrap_or_else(|| obj.symbol_props.get(&sid).copied().unwrap_or(Value::UNDEFINED));
+        obj.symbol_props.insert(sid, val);
+    }
+    Ok(())
 }
 
 fn object_define_properties(vm: &mut Vm, _this: Value, args: &[Value]) -> Result<Value, Value> {
@@ -7318,6 +7543,38 @@ fn string_char_code_at(vm: &mut Vm, this: Value, args: &[Value]) -> Result<Value
     Ok(Value::from_f64(code))
 }
 
+fn string_substr(vm: &mut Vm, this: Value, args: &[Value]) -> Result<Value, Value> {
+    if this.is_nullish() {
+        return Err(vm.make_type_error("String.prototype.substr called on null or undefined"));
+    }
+    let units: Vec<u16> = to_string_or_throw(vm, this)?.encode_utf16().collect();
+    let size = units.len() as i64;
+    let mut start = match args.first() {
+        Some(&v) if !v.is_undefined() => {
+            let n = vm.to_number_mut(v)?;
+            if n.is_nan() { 0 } else if n.is_infinite() { if n.is_sign_negative() { i64::MIN } else { size } } else { libm::trunc(n) as i64 }
+        }
+        _ => 0,
+    };
+    if start < 0 {
+        start = (size + start).max(0);
+    }
+    let length = match args.get(1) {
+        Some(&v) if !v.is_undefined() => {
+            let n = vm.to_number_mut(v)?;
+            if n.is_nan() || n <= 0.0 { 0 } else if n.is_infinite() { size } else { libm::trunc(n) as i64 }
+        }
+        _ => size,
+    };
+    if start >= size || length <= 0 {
+        return Ok(JsString::from_str_alloc(&mut vm.heap, "").as_value());
+    }
+    let s_idx = start as usize;
+    let e_idx = (start + length).min(size) as usize;
+    let res = String::from_utf16_lossy(&units[s_idx..e_idx]);
+    Ok(JsString::from_str_alloc(&mut vm.heap, &res).as_value())
+}
+
 fn string_substring(vm: &mut Vm, this: Value, args: &[Value]) -> Result<Value, Value> {
     if this.is_nullish() {
         return Err(vm.make_type_error("String.prototype.substring called on null or undefined"));
@@ -7693,6 +7950,194 @@ fn float32array_ctor_fn(vm: &mut Vm, _t: Value, a: &[Value]) -> Result<Value, Va
 fn float64array_ctor_fn(vm: &mut Vm, _t: Value, a: &[Value]) -> Result<Value, Value> { typedarray_ctor_for(vm, crate::object::TypedArrayKind::Float64, a) }
 fn bigint64array_ctor_fn(vm: &mut Vm, _t: Value, a: &[Value]) -> Result<Value, Value> { typedarray_ctor_for(vm, crate::object::TypedArrayKind::BigInt64, a) }
 fn biguint64array_ctor_fn(vm: &mut Vm, _t: Value, a: &[Value]) -> Result<Value, Value> { typedarray_ctor_for(vm, crate::object::TypedArrayKind::BigUint64, a) }
+
+fn dataview_info(vm: &mut Vm, this: Value) -> Result<(u32, usize, usize), Value> {
+    if let Some(obj) = this.as_object()
+        && let ObjectKind::DataView { buf_id, byte_offset, byte_length } = obj.kind
+    {
+        return Ok((buf_id, byte_offset, byte_length));
+    }
+    Err(vm.make_type_error("Method called on non-DataView"))
+}
+
+fn dataview_ctor_fn(vm: &mut Vm, this: Value, args: &[Value]) -> Result<Value, Value> {
+    let first = args.first().copied().unwrap_or(Value::UNDEFINED);
+    let Some(bo) = first.as_object() else {
+        return Err(vm.make_type_error("First argument to DataView constructor must be an ArrayBuffer"));
+    };
+    let ObjectKind::ArrayBuffer(buf_id) = bo.kind else {
+        return Err(vm.make_type_error("First argument to DataView constructor must be an ArrayBuffer"));
+    };
+    let total_len = vm.realm.buffers.get(buf_id as usize).map_or(0, Vec::len);
+    let offset = match args.get(1) {
+        Some(&v) if !v.is_undefined() => {
+            let n = vm.to_number_mut(v)?;
+            if n < 0.0 || n.is_nan() || n > total_len as f64 {
+                return Err(vm.make_range_error("Start offset is outside the bounds of the buffer"));
+            }
+            n as usize
+        }
+        _ => 0,
+    };
+    let byte_length = match args.get(2) {
+        Some(&v) if !v.is_undefined() => {
+            let n = vm.to_number_mut(v)?;
+            if n < 0.0 || n.is_nan() || offset + (n as usize) > total_len {
+                return Err(vm.make_range_error("Invalid DataView length"));
+            }
+            n as usize
+        }
+        _ => total_len - offset,
+    };
+    let dv_a = vm.realm.atoms.intern("DataView");
+    let p_a = vm.realm.atoms.intern("prototype");
+    let proto = vm
+        .realm
+        .get_prop_on(vm.realm.global, dv_a)
+        .and_then(|c| c.as_object())
+        .and_then(|co| vm.realm.get_prop_on(co, p_a))
+        .and_then(|p| p.as_object())
+        .unwrap_or(vm.realm.object_proto);
+    let obj = if let Some(mut to) = this.as_object().filter(|&o| o != vm.realm.global && matches!(o.kind, ObjectKind::Ordinary)) {
+        to.kind = ObjectKind::DataView { buf_id, byte_offset: offset, byte_length };
+        to
+    } else {
+        vm.heap.alloc(
+            GcKind::Object,
+            JsObject::new(
+                vm.realm.shapes.root(),
+                Some(proto),
+                ObjectKind::DataView { buf_id, byte_offset: offset, byte_length },
+            ),
+        )
+    };
+    Ok(obj.as_value())
+}
+
+fn dataview_get_buffer(vm: &mut Vm, this: Value, _args: &[Value]) -> Result<Value, Value> {
+    let (buf_id, _, _) = dataview_info(vm, this)?;
+    Ok(vm.heap.alloc(
+        GcKind::Object,
+        JsObject::new(vm.realm.shapes.root(), Some(vm.realm.arraybuffer_proto), ObjectKind::ArrayBuffer(buf_id)),
+    ).as_value())
+}
+
+fn dataview_get_byte_length(vm: &mut Vm, this: Value, _args: &[Value]) -> Result<Value, Value> {
+    let (_, _, len) = dataview_info(vm, this)?;
+    Ok(Value::from_i32(len as i32))
+}
+
+fn dataview_get_byte_offset(vm: &mut Vm, this: Value, _args: &[Value]) -> Result<Value, Value> {
+    let (_, off, _) = dataview_info(vm, this)?;
+    Ok(Value::from_i32(off as i32))
+}
+
+fn dataview_read_bytes<const N: usize>(vm: &mut Vm, this: Value, args: &[Value]) -> Result<([u8; N], bool), Value> {
+    let (buf_id, off, len) = dataview_info(vm, this)?;
+    let idx = vm.to_number_mut(args.first().copied().unwrap_or(Value::UNDEFINED))? as isize;
+    if idx < 0 || (idx as usize) + N > len {
+        return Err(vm.make_range_error("Offset is outside the bounds of the DataView"));
+    }
+    let le = args.get(1).is_some_and(|v| v.to_boolean());
+    let Some(buf) = vm.realm.buffers.get(buf_id as usize) else {
+        return Err(vm.make_type_error("Detached buffer"));
+    };
+    let start = off + idx as usize;
+    let mut bytes = [0u8; N];
+    bytes.copy_from_slice(&buf[start..start + N]);
+    Ok((bytes, le))
+}
+
+fn dataview_write_bytes<const N: usize>(vm: &mut Vm, this: Value, args: &[Value], f: impl FnOnce(f64, bool) -> [u8; N]) -> Result<Value, Value> {
+    let (buf_id, off, len) = dataview_info(vm, this)?;
+    let idx = vm.to_number_mut(args.first().copied().unwrap_or(Value::UNDEFINED))? as isize;
+    if idx < 0 || (idx as usize) + N > len {
+        return Err(vm.make_range_error("Offset is outside the bounds of the DataView"));
+    }
+    let val = vm.to_number_mut(args.get(1).copied().unwrap_or(Value::UNDEFINED))?;
+    let le = args.get(2).is_some_and(|v| v.to_boolean());
+    let bytes = f(val, le);
+    let Some(buf) = vm.realm.buffers.get_mut(buf_id as usize) else {
+        return Err(vm.make_type_error("Detached buffer"));
+    };
+    let start = off + idx as usize;
+    buf[start..start + N].copy_from_slice(&bytes);
+    Ok(Value::UNDEFINED)
+}
+
+fn dataview_get_i8(vm: &mut Vm, this: Value, args: &[Value]) -> Result<Value, Value> {
+    let (b, _) = dataview_read_bytes::<1>(vm, this, args)?;
+    Ok(Value::from_i32((b[0] as i8) as i32))
+}
+fn dataview_set_i8(vm: &mut Vm, this: Value, args: &[Value]) -> Result<Value, Value> {
+    dataview_write_bytes::<1>(vm, this, args, |v, _| [(if v.is_finite() { libm::trunc(v) as i64 as i8 } else { 0 }) as u8])
+}
+fn dataview_get_u8(vm: &mut Vm, this: Value, args: &[Value]) -> Result<Value, Value> {
+    let (b, _) = dataview_read_bytes::<1>(vm, this, args)?;
+    Ok(Value::from_i32(b[0] as i32))
+}
+fn dataview_set_u8(vm: &mut Vm, this: Value, args: &[Value]) -> Result<Value, Value> {
+    dataview_write_bytes::<1>(vm, this, args, |v, _| [if v.is_finite() { libm::trunc(v) as i64 as u8 } else { 0 }])
+}
+fn dataview_get_i16(vm: &mut Vm, this: Value, args: &[Value]) -> Result<Value, Value> {
+    let (b, le) = dataview_read_bytes::<2>(vm, this, args)?;
+    Ok(Value::from_i32((if le { i16::from_le_bytes(b) } else { i16::from_be_bytes(b) }) as i32))
+}
+fn dataview_set_i16(vm: &mut Vm, this: Value, args: &[Value]) -> Result<Value, Value> {
+    dataview_write_bytes::<2>(vm, this, args, |v, le| {
+        let n = if v.is_finite() { libm::trunc(v) as i64 as i16 } else { 0 };
+        if le { n.to_le_bytes() } else { n.to_be_bytes() }
+    })
+}
+fn dataview_get_u16(vm: &mut Vm, this: Value, args: &[Value]) -> Result<Value, Value> {
+    let (b, le) = dataview_read_bytes::<2>(vm, this, args)?;
+    Ok(Value::from_i32((if le { u16::from_le_bytes(b) } else { u16::from_be_bytes(b) }) as i32))
+}
+fn dataview_set_u16(vm: &mut Vm, this: Value, args: &[Value]) -> Result<Value, Value> {
+    dataview_write_bytes::<2>(vm, this, args, |v, le| {
+        let n = if v.is_finite() { libm::trunc(v) as i64 as u16 } else { 0 };
+        if le { n.to_le_bytes() } else { n.to_be_bytes() }
+    })
+}
+fn dataview_get_i32(vm: &mut Vm, this: Value, args: &[Value]) -> Result<Value, Value> {
+    let (b, le) = dataview_read_bytes::<4>(vm, this, args)?;
+    Ok(Value::from_i32(if le { i32::from_le_bytes(b) } else { i32::from_be_bytes(b) }))
+}
+fn dataview_set_i32(vm: &mut Vm, this: Value, args: &[Value]) -> Result<Value, Value> {
+    dataview_write_bytes::<4>(vm, this, args, |v, le| {
+        let n = if v.is_finite() { libm::trunc(v) as i64 as i32 } else { 0 };
+        if le { n.to_le_bytes() } else { n.to_be_bytes() }
+    })
+}
+fn dataview_get_u32(vm: &mut Vm, this: Value, args: &[Value]) -> Result<Value, Value> {
+    let (b, le) = dataview_read_bytes::<4>(vm, this, args)?;
+    Ok(Value::from_f64((if le { u32::from_le_bytes(b) } else { u32::from_be_bytes(b) }) as f64))
+}
+fn dataview_set_u32(vm: &mut Vm, this: Value, args: &[Value]) -> Result<Value, Value> {
+    dataview_write_bytes::<4>(vm, this, args, |v, le| {
+        let n = if v.is_finite() { libm::trunc(v) as i64 as u32 } else { 0 };
+        if le { n.to_le_bytes() } else { n.to_be_bytes() }
+    })
+}
+fn dataview_get_f32(vm: &mut Vm, this: Value, args: &[Value]) -> Result<Value, Value> {
+    let (b, le) = dataview_read_bytes::<4>(vm, this, args)?;
+    Ok(Value::from_f64((if le { f32::from_le_bytes(b) } else { f32::from_be_bytes(b) }) as f64))
+}
+fn dataview_set_f32(vm: &mut Vm, this: Value, args: &[Value]) -> Result<Value, Value> {
+    dataview_write_bytes::<4>(vm, this, args, |v, le| {
+        let n = v as f32;
+        if le { n.to_le_bytes() } else { n.to_be_bytes() }
+    })
+}
+fn dataview_get_f64(vm: &mut Vm, this: Value, args: &[Value]) -> Result<Value, Value> {
+    let (b, le) = dataview_read_bytes::<8>(vm, this, args)?;
+    Ok(Value::from_f64(if le { f64::from_le_bytes(b) } else { f64::from_be_bytes(b) }))
+}
+fn dataview_set_f64(vm: &mut Vm, this: Value, args: &[Value]) -> Result<Value, Value> {
+    dataview_write_bytes::<8>(vm, this, args, |v, le| {
+        if le { v.to_le_bytes() } else { v.to_be_bytes() }
+    })
+}
 
 fn format_int_radix(mut n: u128, neg: bool, radix: u32) -> String {
     if n == 0 {
@@ -8903,8 +9348,15 @@ fn function_to_string(vm: &mut Vm, this: Value, _args: &[Value]) -> Result<Value
         return Err(vm.make_type_error("Function.prototype.toString requires a Function"));
     };
     let s = match obj.kind {
-        ObjectKind::Function(cl) => format!("function {}() {{ [bytecode] }}", cl.code.name),
-        ObjectKind::Native(_) | ObjectKind::BoundFunction { .. } => {
+        ObjectKind::Function(cl) => {
+            let n = if cl.code.name == "<anon>" { "" } else { cl.code.name.as_str() };
+            format!("function {n}() {{ [bytecode] }}")
+        }
+        ObjectKind::Native(id) => {
+            let n = vm.realm.native_meta.get(id as usize).map_or("", |m| m.1);
+            format!("function {n}() {{ [native code] }}")
+        }
+        ObjectKind::BoundFunction { .. } => {
             String::from("function () { [native code] }")
         }
         ObjectKind::Proxy { target, .. } if is_callable(target) => {
@@ -10360,7 +10812,7 @@ fn regexp_sym_split(vm: &mut Vm, this: Value, args: &[Value]) -> Result<Value, V
     let s = to_string_or_throw(vm, args.first().copied().unwrap_or(Value::UNDEFINED))?;
     let lim = args.get(1).copied().unwrap_or(Value::UNDEFINED);
     let s_val = JsString::from_str_alloc(&mut vm.heap, &s).as_value();
-    string_split(vm, s_val, &[this, lim])
+    string_split_core(vm, s_val, this, lim)
 }
 
 fn date_get_timezone_offset(vm: &mut Vm, this: Value, _args: &[Value]) -> Result<Value, Value> {

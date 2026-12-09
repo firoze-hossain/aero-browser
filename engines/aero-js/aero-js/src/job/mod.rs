@@ -38,4 +38,8 @@ impl JobQueue {
     pub fn len(&self) -> usize {
         self.queue.len()
     }
+
+    pub fn iter(&self) -> impl Iterator<Item = &Job> {
+        self.queue.iter()
+    }
 }

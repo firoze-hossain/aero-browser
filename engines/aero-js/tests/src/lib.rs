@@ -449,4 +449,62 @@ mod tests {
             .unwrap();
         assert_eq!(res, "42:done:function");
     }
+
+    #[test]
+    fn real_world_parser_and_runtime_regressions() {
+        let mut rt = Runtime::new();
+        let res = rt
+            .eval_formatted(
+                "
+                // 1. Update expressions on member and index targets
+                let o = { a: 10 }, arr = [1, 2];
+                let r1 = [o.a++, ++o.a, o.a--, --o.a, arr[0]++, ++arr[1], arr[0], arr[1]].join(',');
+
+                // 2. Regex after ) of control flow and } of block
+                let r2 = false;
+                if (true) /abc/.test('abc') && (r2 = true);
+                { let x = 1; } /def/.test('def') && (r2 = r2 && true);
+
+                // 3. Contextual keywords async / await / yield / let (sloppy)
+                function f_ctx(async, await, yield, let) { return async + await + yield + let; }
+                let async = 1;
+                let r3 = (async ? 2 : 3) + ':' + f_ctx(1, 2, 3, 4);
+
+                // 4. continue inside switch inside for loop
+                let sw = [];
+                for (let i = 0; i < 4; i++) {
+                    switch (i) {
+                        case 1: continue;
+                        default: sw.push(i);
+                    }
+                }
+
+                // 5. var without initializer must not clobber hoisted assignment
+                function varNoInit(x) {
+                    if ((v = x.length) && v > 0) {
+                        var v;
+                        return v;
+                    }
+                    return -1;
+                }
+
+                // 6. RegExp.lastIndex setter + Object.defineProperty(Symbol) + primitive computed lookup + encodeURI
+                let rx = /a/g;
+                rx.exec('aba');
+                rx.lastIndex = 0;
+                let m = rx.exec('aba');
+                let sym = Symbol('k');
+                let so = {};
+                Object.defineProperty(so, sym, { value: 99, configurable: true });
+                let r6 = [m[0], so[sym], typeof ''['replace'], encodeURI('http://e.com/?a=1 b')].join('|');
+
+                [r1, r2, r3, sw.join(','), varNoInit([1,2,3]), r6].join(' ; ');
+                ",
+            )
+            .unwrap();
+        assert_eq!(
+            res,
+            "10,12,12,10,1,3,2,3 ; true ; 2:10 ; 0,2,3 ; 3 ; a|99|function|http://e.com/?a=1%20b"
+        );
+    }
 }

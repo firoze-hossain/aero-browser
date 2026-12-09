@@ -1,0 +1,1 @@
+var _=globalThis._; console.log(JSON.stringify([_.chunk([1,2,3,4,5],2),_.uniq([1,2,2,3]),_.groupBy([6.1,4.2,6.3],Math.floor),_.cloneDeep({a:[1,{b:2}]}),_.template('hi <%= u %>')({u:'x'}),_.sortBy([{a:3},{a:1}],'a'),_.debounce.length,_.merge({a:1},{b:{c:2}})]));

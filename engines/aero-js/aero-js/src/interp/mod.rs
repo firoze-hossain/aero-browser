@@ -50,6 +50,7 @@ pub struct Vm {
     args_spill: Vec<(usize, Vec<Value>)>,
     open_upvalues: Vec<GcPtr<Upvalue>>,
     with_stack: Vec<(usize, GcPtr<JsObject>)>,
+    reentry_depth: u16,
     steps: u64,
     yielded: Option<(Value, u16)>,
     awaited: Option<(Value, u16)>,
@@ -72,6 +73,7 @@ impl Vm {
             args_spill: Vec::new(),
             open_upvalues: Vec::new(),
             with_stack: Vec::new(),
+            reentry_depth: 0,
             steps: 0,
             yielded: None,
             awaited: None,
@@ -232,7 +234,7 @@ impl Vm {
         }
     }
 
-    fn call_native(
+    pub(crate) fn call_native(
         &mut self,
         id: u32,
         this_arg: Value,
@@ -431,6 +433,16 @@ impl Vm {
     }
 
     fn run_until_depth(&mut self, target_depth: usize) -> Result<Value, Value> {
+        if self.reentry_depth >= 60 {
+            return Err(self.make_range_error("Maximum call stack size exceeded"));
+        }
+        self.reentry_depth += 1;
+        let res = self.run_until_depth_inner(target_depth);
+        self.reentry_depth -= 1;
+        res
+    }
+
+    fn run_until_depth_inner(&mut self, target_depth: usize) -> Result<Value, Value> {
         let mut frame_idx = self.frames.len() - 1;
         let mut pc = self.frames[frame_idx].pc;
         let mut code = self.frames[frame_idx].code;
@@ -1956,6 +1968,7 @@ impl Vm {
                         }
                         let f = &mut self.frames[frame_idx];
                         f.closure = cl;
+                        f.callee_obj = Some(obj);
                         f.code = new_code;
                         f.pc = 0;
                         f.is_ctor = false;
@@ -2004,6 +2017,30 @@ impl Vm {
                     if self.with_stack.last().is_some_and(|&(fi, _)| fi == frame_idx) {
                         self.with_stack.pop();
                     }
+                    Ok(())
+                }
+                Op::LoadRest { dst, start } => {
+                    let args_vec = if let Some((_, sa)) = self.args_spill.iter().rev().find(|(fi, _)| *fi == frame_idx) {
+                        sa.clone()
+                    } else {
+                        let ac = self.frames[frame_idx].argc as usize;
+                        let avail = self.reg_top.saturating_sub(base + 1);
+                        let n = ac.min(avail);
+                        self.regs[base + 1..base + 1 + n].to_vec()
+                    };
+                    let mut arr = self.heap.alloc(
+                        GcKind::Object,
+                        JsObject::new(
+                            self.realm.shapes.root(),
+                            Some(self.realm.array_proto),
+                            ObjectKind::Array,
+                        ),
+                    );
+                    let s = start as usize;
+                    if s < args_vec.len() {
+                        arr.elements = args_vec[s..].to_vec();
+                    }
+                    self.regs[base + dst as usize] = arr.as_value();
                     Ok(())
                 }
             };
@@ -2404,6 +2441,22 @@ impl Vm {
             }
             return Ok(());
         }
+        if let ObjectKind::RegExp(id) = obj.kind
+            && self.realm.atoms.get(name) == "lastIndex"
+        {
+            let n = self.to_number_mut(val)?;
+            let li = if n.is_nan() || n <= 0.0 {
+                0
+            } else if !n.is_finite() {
+                usize::MAX
+            } else {
+                n as usize
+            };
+            if let Some(re) = self.realm.regexps.get_mut(id as usize) {
+                re.last_index = li;
+            }
+            return Ok(());
+        }
         if matches!(obj.kind, ObjectKind::Array) && self.realm.atoms.get(name) == "length" {
             let n = self.to_number_mut(val)?;
             if !n.is_finite() || n.fract() != 0.0 || n < 0.0 || n > (u32::MAX as f64) {
@@ -2709,7 +2762,7 @@ impl Vm {
                 .get_prop_on(self.realm.symbol_proto, atom)
                 .unwrap_or(Value::UNDEFINED));
         } else {
-            Ok(Value::UNDEFINED)
+            self.get_prop_by_atom(recv, atom)
         }
     }
 
@@ -3376,9 +3429,26 @@ impl Vm {
         for f in &self.frames {
             roots.push(f.closure.as_value());
             roots.push(f.code.as_value());
+            if let Some(c) = f.callee_obj {
+                roots.push(c.as_value());
+            }
             if let Some(c) = f.ctor_obj {
                 roots.push(c.as_value());
             }
+        }
+        for (_, spill) in &self.args_spill {
+            for &v in spill {
+                roots.push(v);
+            }
+        }
+        for &(_, obj) in &self.with_stack {
+            roots.push(obj.as_value());
+        }
+        if let Some((v, _)) = self.yielded {
+            roots.push(v);
+        }
+        if let Some((v, _)) = self.awaited {
+            roots.push(v);
         }
         for &uv in &self.open_upvalues {
             roots.push(uv.as_value());
@@ -3388,7 +3458,17 @@ impl Vm {
         roots.push(self.realm.array_proto.as_value());
         roots.push(self.realm.function_proto.as_value());
         roots.push(self.realm.string_proto.as_value());
+        roots.push(self.realm.number_proto.as_value());
+        roots.push(self.realm.boolean_proto.as_value());
+        roots.push(self.realm.bigint_proto.as_value());
+        roots.push(self.realm.symbol_proto.as_value());
         roots.push(self.realm.error_proto.as_value());
+        roots.push(self.realm.type_error_proto.as_value());
+        roots.push(self.realm.range_error_proto.as_value());
+        roots.push(self.realm.reference_error_proto.as_value());
+        roots.push(self.realm.syntax_error_proto.as_value());
+        roots.push(self.realm.eval_error_proto.as_value());
+        roots.push(self.realm.uri_error_proto.as_value());
         roots.push(self.realm.promise_proto.as_value());
         roots.push(self.realm.map_proto.as_value());
         roots.push(self.realm.set_proto.as_value());
@@ -3397,9 +3477,11 @@ impl Vm {
         roots.push(self.realm.regexp_proto.as_value());
         roots.push(self.realm.date_proto.as_value());
         roots.push(self.realm.arraybuffer_proto.as_value());
+        roots.push(self.realm.typedarray_proto.as_value());
         roots.push(self.realm.uint8array_proto.as_value());
         roots.push(self.realm.generator_proto.as_value());
         roots.push(self.realm.weakref_proto.as_value());
+        roots.push(self.realm.sym_to_primitive);
         for g in &self.realm.generators {
             roots.push(g.closure.as_value());
             for &r in &g.regs {
@@ -3435,6 +3517,18 @@ impl Vm {
         for s in &self.realm.sets {
             for &v in s {
                 roots.push(v);
+            }
+        }
+        for wm in &self.realm.weak_maps {
+            for &(_, v) in wm {
+                roots.push(v);
+            }
+        }
+        for job in self.realm.jobs.iter() {
+            roots.push(job.callback);
+            roots.push(job.this_arg);
+            for &a in &job.args {
+                roots.push(a);
             }
         }
         for ns in self.realm.modules.list_namespaces() {
@@ -3816,6 +3910,7 @@ impl Vm {
                 ObjectKind::Date(ms) => return format!("Date({ms})"),
                 ObjectKind::Proxy { target, .. } => return self.format_value(target),
                 ObjectKind::ArrayBuffer(_) => return "[object ArrayBuffer]".to_string(),
+                ObjectKind::DataView { .. } => return "[object DataView]".to_string(),
                 ObjectKind::TypedArray { kind, .. } => return format!("[object {}]", kind.name()),
                 ObjectKind::HostData(_) => return "[object HostData]".to_string(),
                 ObjectKind::WeakRef(_) => return "[object WeakRef]".to_string(),

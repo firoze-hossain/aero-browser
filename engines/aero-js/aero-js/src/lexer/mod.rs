@@ -181,6 +181,8 @@ pub fn tokenize(src: &str) -> Result<Vec<Token>, String> {
     let mut line = 1u32;
     let mut line_start = 0usize;
     let mut out: Vec<Token> = Vec::new();
+    let mut paren_is_ctrl: Vec<bool> = Vec::new();
+    let mut last_rparen_was_ctrl = false;
 
     while i < b.len() {
         let c = b[i];
@@ -235,24 +237,25 @@ pub fn tokenize(src: &str) -> Result<Vec<Token>, String> {
 
         // Regex literal context
         if c == b'/'
-            && !matches!(
-                out.last().map(|t| &t.kind),
-                Some(
-                    TokKind::Num(_)
-                        | TokKind::BigInt(_)
-                        | TokKind::Str(_)
-                        | TokKind::RegExp(_, _)
-                        | TokKind::Ident(_)
-                        | TokKind::PrivateIdent(_)
-                        | TokKind::RParen
-                        | TokKind::RBracket
-                        | TokKind::PlusPlus
-                        | TokKind::MinusMinus
-                        | TokKind::Kw(
-                            Kw::True | Kw::False | Kw::Null | Kw::Undefined | Kw::This
-                        )
-                )
-            )
+            && (matches!(out.last().map(|t| &t.kind), Some(TokKind::RParen)) && last_rparen_was_ctrl
+                || !matches!(
+                    out.last().map(|t| &t.kind),
+                    Some(
+                        TokKind::Num(_)
+                            | TokKind::BigInt(_)
+                            | TokKind::Str(_)
+                            | TokKind::RegExp(_, _)
+                            | TokKind::Ident(_)
+                            | TokKind::PrivateIdent(_)
+                            | TokKind::RParen
+                            | TokKind::RBracket
+                            | TokKind::PlusPlus
+                            | TokKind::MinusMinus
+                            | TokKind::Kw(
+                                Kw::True | Kw::False | Kw::Null | Kw::Undefined | Kw::This
+                            )
+                    )
+                ))
         {
             i += 1;
             let mut pat = String::new();
@@ -859,10 +862,10 @@ pub fn tokenize(src: &str) -> Result<Vec<Token>, String> {
             (TokKind::EqEqEq, 3)
         } else if rem.starts_with("!==") {
             (TokKind::BangEqEq, 3)
-        } else if rem.starts_with(">>>") {
-            (TokKind::UShr, 3)
         } else if rem.starts_with(">>>=") {
             (TokKind::UShrAssign, 4)
+        } else if rem.starts_with(">>>") {
+            (TokKind::UShr, 3)
         } else if rem.starts_with("<<=") {
             (TokKind::ShlAssign, 3)
         } else if rem.starts_with(">>=") {
@@ -957,6 +960,21 @@ pub fn tokenize(src: &str) -> Result<Vec<Token>, String> {
             (k, 1)
         };
         i += len;
+        match &kind {
+            TokKind::LParen => {
+                let is_ctrl = matches!(
+                    out.last().map(|t| &t.kind),
+                    Some(TokKind::Kw(Kw::If | Kw::While | Kw::For | Kw::With))
+                ) || (out.len() >= 2
+                    && matches!(out[out.len() - 1].kind, TokKind::Kw(Kw::Await))
+                    && matches!(out[out.len() - 2].kind, TokKind::Kw(Kw::For)));
+                paren_is_ctrl.push(is_ctrl);
+            }
+            TokKind::RParen => {
+                last_rparen_was_ctrl = paren_is_ctrl.pop().unwrap_or(false);
+            }
+            _ => {}
+        }
         out.push(Token { kind, span });
     }
     out.push(Token {

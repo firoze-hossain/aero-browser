@@ -15,6 +15,8 @@ pub enum Pat {
     Arr(Vec<(Pat, bool)>),
     Obj(Vec<(String, Pat, bool)>),
     Default(Box<Pat>, Expr),
+    Member(Box<Expr>, String),
+    Index(Box<Expr>, Box<Expr>),
 }
 
 #[derive(Debug, Clone)]
@@ -62,10 +64,11 @@ pub struct ClassMethod {
 
 #[derive(Debug, Clone)]
 pub enum Stmt {
-    VarDecl(VarKind, String, Expr, Span),
+    VarDecl(VarKind, String, Option<Expr>, Span),
     DeclPat(VarKind, Pat, Expr, Span),
     Expr(Expr),
     Block(Vec<Stmt>),
+    Multi(Vec<Stmt>),
     If(Expr, Box<Stmt>, Option<Box<Stmt>>),
     While(Expr, Box<Stmt>),
     DoWhile(Box<Stmt>, Expr),
@@ -160,7 +163,7 @@ pub enum Expr {
     Assign(String, Box<Expr>),
     AssignPat(Box<Pat>, Box<Expr>),
     CompoundAssign(String, BinOp, Box<Expr>),
-    Update(String, bool, bool),
+    Update(Box<Expr>, bool, bool),
     Call(Box<Expr>, Vec<(Expr, bool)>),
     CallMethod(Box<Expr>, String, Vec<(Expr, bool)>),
     New(Box<Expr>, Vec<(Expr, bool)>),
@@ -191,6 +194,8 @@ pub enum Expr {
 fn expr_to_pat(expr: &Expr) -> Result<Pat, String> {
     match expr {
         Expr::Ident(n, _) => Ok(Pat::Ident(n.clone())),
+        Expr::Member(o, p) => Ok(Pat::Member(o.clone(), p.clone())),
+        Expr::Index(o, i) => Ok(Pat::Index(o.clone(), i.clone())),
         Expr::Undefined => Ok(Pat::Elision),
         Expr::Assign(n, def) => Ok(Pat::Default(Box::new(Pat::Ident(n.clone())), (**def).clone())),
         Expr::Array(items) => {
@@ -233,6 +238,8 @@ pub fn parse_program(src: &str) -> Result<Vec<Stmt>, String> {
         in_loop: 0,
         in_switch: 0,
         in_fn: 0,
+        in_async: false,
+        in_generator: false,
         in_strict: false,
         loop_labels: Vec::new(),
         pending_labels: Vec::new(),
@@ -246,6 +253,8 @@ struct Parser {
     in_loop: usize,
     in_switch: usize,
     in_fn: usize,
+    in_async: bool,
+    in_generator: bool,
     in_strict: bool,
     loop_labels: Vec<String>,
     pending_labels: Vec<String>,
@@ -312,12 +321,40 @@ impl Parser {
         match t.kind {
             TokKind::Ident(s) => Ok(s),
             TokKind::Kw(Kw::Async) => Ok("async".to_string()),
-            TokKind::Kw(Kw::Yield) if !self.in_strict => Ok("yield".to_string()),
+            TokKind::Kw(Kw::Await) if !self.in_async => Ok("await".to_string()),
+            TokKind::Kw(Kw::Yield) if !self.in_generator && !self.in_strict => Ok("yield".to_string()),
+            TokKind::Kw(Kw::Let) if !self.in_strict => Ok("let".to_string()),
             other => Err(format!(
                 "SyntaxError ({}:{}): expected identifier, got {:?}",
                 t.span.line, t.span.col, other
             )),
         }
+    }
+
+    fn parse_fn_block(&mut self, is_async: bool, is_gen: bool) -> Result<Vec<Stmt>, String> {
+        let prev_async = core::mem::replace(&mut self.in_async, is_async);
+        let prev_gen = core::mem::replace(&mut self.in_generator, is_gen);
+        self.in_fn += 1;
+        let res = self.parse_block();
+        self.in_fn -= 1;
+        self.in_async = prev_async;
+        self.in_generator = prev_gen;
+        res
+    }
+
+    fn parse_arrow_body(&mut self, is_async: bool) -> Result<Vec<Stmt>, String> {
+        let prev_async = core::mem::replace(&mut self.in_async, is_async);
+        let prev_gen = core::mem::replace(&mut self.in_generator, false);
+        self.in_fn += 1;
+        let res = if *self.cur() == TokKind::LBrace {
+            self.parse_block()
+        } else {
+            self.parse_assign().map(|e| vec![Stmt::Return(Some(e))])
+        };
+        self.in_fn -= 1;
+        self.in_async = prev_async;
+        self.in_generator = prev_gen;
+        res
     }
 
     fn parse_program_inner(&mut self) -> Result<Vec<Stmt>, String> {
@@ -510,28 +547,28 @@ impl Parser {
                     TokKind::Kw(Kw::Const) => VarKind::Const,
                     _ => VarKind::Var,
                 };
-                if matches!(self.cur(), TokKind::LBracket | TokKind::LBrace) {
-                    let pat = self.parse_pat()?;
-                    self.expect(&TokKind::Assign)?;
-                    let init = self.parse_expr()?;
-                    self.eat(&TokKind::Semi);
-                    return Ok(Stmt::DeclPat(kind, pat, init, sp));
-                }
                 let mut decls = Vec::new();
                 loop {
-                    let name = self.expect_ident()?;
-                    let init = if self.eat(&TokKind::Assign) {
-                        self.parse_assign()?
+                    if matches!(self.cur(), TokKind::LBracket | TokKind::LBrace) {
+                        let pat = self.parse_pat()?;
+                        self.expect(&TokKind::Assign)?;
+                        let init = self.parse_assign()?;
+                        decls.push(Stmt::DeclPat(kind, pat, init, sp));
                     } else {
-                        if kind == VarKind::Const {
-                            return Err(format!(
-                                "SyntaxError ({}:{}): Missing initializer in const declaration",
-                                sp.line, sp.col
-                            ));
-                        }
-                        Expr::Undefined
-                    };
-                    decls.push(Stmt::VarDecl(kind, name, init, sp));
+                        let name = self.expect_ident()?;
+                        let init = if self.eat(&TokKind::Assign) {
+                            Some(self.parse_assign()?)
+                        } else {
+                            if kind == VarKind::Const {
+                                return Err(format!(
+                                    "SyntaxError ({}:{}): Missing initializer in const declaration",
+                                    sp.line, sp.col
+                                ));
+                            }
+                            None
+                        };
+                        decls.push(Stmt::VarDecl(kind, name, init, sp));
+                    }
                     if !self.eat(&TokKind::Comma) {
                         break;
                     }
@@ -540,7 +577,7 @@ impl Parser {
                 if decls.len() == 1 {
                     Ok(decls.pop().unwrap())
                 } else {
-                    Ok(Stmt::Block(decls))
+                    Ok(Stmt::Multi(decls))
                 }
             }
             TokKind::Kw(Kw::Async) if *self.peek(1) == TokKind::Kw(Kw::Function) => {
@@ -549,9 +586,7 @@ impl Parser {
                 let is_gen = self.eat(&TokKind::Star);
                 let name = self.expect_ident()?;
                 let (params, rest) = self.parse_params()?;
-                self.in_fn += 1;
-                let body = self.parse_block()?;
-                self.in_fn -= 1;
+                let body = self.parse_fn_block(true, is_gen)?;
                 Ok(Stmt::FnDecl(
                     name,
                     FnSig {
@@ -572,9 +607,7 @@ impl Parser {
                 let is_gen = self.eat(&TokKind::Star);
                 let name = self.expect_ident()?;
                 let (params, rest) = self.parse_params()?;
-                self.in_fn += 1;
-                let body = self.parse_block()?;
-                self.in_fn -= 1;
+                let body = self.parse_fn_block(false, is_gen)?;
                 Ok(Stmt::FnDecl(
                     name,
                     FnSig {
@@ -1016,13 +1049,7 @@ impl Parser {
             && *self.peek(1) == TokKind::Arrow {
                 let param = self.expect_ident()?;
                 self.bump();
-                self.in_fn += 1;
-                let body = if *self.cur() == TokKind::LBrace {
-                    self.parse_block()?
-                } else {
-                    vec![Stmt::Return(Some(self.parse_assign()?))]
-                };
-                self.in_fn -= 1;
+                let body = self.parse_arrow_body(false)?;
                 return Ok(Expr::Func(
                     None,
                     FnSig {
@@ -1040,13 +1067,7 @@ impl Parser {
         if *self.cur() == TokKind::LParen && self.is_arrow_params() {
             let (params, rest) = self.parse_params()?;
             self.expect(&TokKind::Arrow)?;
-            self.in_fn += 1;
-            let body = if *self.cur() == TokKind::LBrace {
-                self.parse_block()?
-            } else {
-                vec![Stmt::Return(Some(self.parse_assign()?))]
-            };
-            self.in_fn -= 1;
+            let body = self.parse_arrow_body(false)?;
             return Ok(Expr::Func(
                 None,
                 FnSig {
@@ -1075,7 +1096,10 @@ impl Parser {
                         let pat = expr_to_pat(&lhs)?;
                         Ok(Expr::AssignPat(Box::new(pat), Box::new(rhs)))
                     }
-                    _ => Err("SyntaxError: invalid assignment target".to_string()),
+                    _ => {
+                        let sp = self.cur_span();
+                        Err(format!("SyntaxError ({}:{}): invalid assignment target", sp.line, sp.col))
+                    }
                 }
             }
             TokKind::AndAndAssign | TokKind::OrOrAssign | TokKind::NullishAssign => {
@@ -1104,7 +1128,10 @@ impl Parser {
                         Box::new(Expr::Index(obj.clone(), idx.clone())),
                         Box::new(Expr::SetIndex(obj, idx, Box::new(rhs))),
                     )),
-                    _ => Err("SyntaxError: invalid assignment target".to_string()),
+                    _ => {
+                        let sp = self.cur_span();
+                        Err(format!("SyntaxError ({}:{}): invalid assignment target", sp.line, sp.col))
+                    }
                 }
             }
             TokKind::PlusAssign
@@ -1361,11 +1388,11 @@ impl Parser {
                 self.bump();
                 Ok(Expr::Unary(UnaryOp::Void, Box::new(self.parse_unary()?)))
             }
-            TokKind::Kw(Kw::Await) => {
+            TokKind::Kw(Kw::Await) if self.in_async => {
                 self.bump();
                 Ok(Expr::Await(Box::new(self.parse_unary()?)))
             }
-            TokKind::Kw(Kw::Yield) => {
+            TokKind::Kw(Kw::Yield) if self.in_generator => {
                 self.bump();
                 if self.eat(&TokKind::Star) {
                     let inner = self.parse_assign()?;
@@ -1402,11 +1429,25 @@ impl Parser {
             }
             TokKind::PlusPlus => {
                 self.bump();
-                Ok(Expr::Update(self.expect_ident()?, true, true))
+                let target = self.parse_unary()?;
+                if self.in_strict && matches!(&target, Expr::Ident(n, _) if n == "eval" || n == "arguments") {
+                    return Err("SyntaxError: Assignment to eval or arguments is not allowed in strict mode".to_string());
+                }
+                if !matches!(target, Expr::Ident(..) | Expr::Member(..) | Expr::Index(..)) {
+                    return Err("SyntaxError: Invalid left-hand side expression in prefix operation".to_string());
+                }
+                Ok(Expr::Update(Box::new(target), true, true))
             }
             TokKind::MinusMinus => {
                 self.bump();
-                Ok(Expr::Update(self.expect_ident()?, false, true))
+                let target = self.parse_unary()?;
+                if self.in_strict && matches!(&target, Expr::Ident(n, _) if n == "eval" || n == "arguments") {
+                    return Err("SyntaxError: Assignment to eval or arguments is not allowed in strict mode".to_string());
+                }
+                if !matches!(target, Expr::Ident(..) | Expr::Member(..) | Expr::Index(..)) {
+                    return Err("SyntaxError: Invalid left-hand side expression in prefix operation".to_string());
+                }
+                Ok(Expr::Update(Box::new(target), false, true))
             }
             _ => self.parse_postfix(),
         }
@@ -1465,17 +1506,23 @@ impl Parser {
                     }
                 }
                 TokKind::PlusPlus => {
-                    if let Expr::Ident(n, _) = expr {
+                    if matches!(expr, Expr::Ident(..) | Expr::Member(..) | Expr::Index(..)) {
+                        if self.in_strict && matches!(&expr, Expr::Ident(n, _) if n == "eval" || n == "arguments") {
+                            return Err("SyntaxError: Assignment to eval or arguments is not allowed in strict mode".to_string());
+                        }
                         self.bump();
-                        expr = Expr::Update(n, true, false);
+                        expr = Expr::Update(Box::new(expr), true, false);
                     } else {
                         break;
                     }
                 }
                 TokKind::MinusMinus => {
-                    if let Expr::Ident(n, _) = expr {
+                    if matches!(expr, Expr::Ident(..) | Expr::Member(..) | Expr::Index(..)) {
+                        if self.in_strict && matches!(&expr, Expr::Ident(n, _) if n == "eval" || n == "arguments") {
+                            return Err("SyntaxError: Assignment to eval or arguments is not allowed in strict mode".to_string());
+                        }
                         self.bump();
-                        expr = Expr::Update(n, false, false);
+                        expr = Expr::Update(Box::new(expr), false, false);
                     } else {
                         break;
                     }
@@ -1503,6 +1550,8 @@ impl Parser {
                         in_loop: self.in_loop,
                         in_switch: self.in_switch,
                         in_fn: self.in_fn,
+                        in_async: self.in_async,
+                        in_generator: self.in_generator,
                         in_strict: self.in_strict,
                         loop_labels: Vec::new(),
                         pending_labels: Vec::new(),
@@ -1538,6 +1587,9 @@ impl Parser {
             TokKind::Kw(Kw::Undefined) => Ok(Expr::Undefined),
             TokKind::Kw(Kw::This) => Ok(Expr::This),
             TokKind::Ident(s) => Ok(Expr::Ident(s, sp)),
+            TokKind::Kw(Kw::Await) if !self.in_async => Ok(Expr::Ident("await".to_string(), sp)),
+            TokKind::Kw(Kw::Yield) if !self.in_generator && !self.in_strict => Ok(Expr::Ident("yield".to_string(), sp)),
+            TokKind::Kw(Kw::Let) if !self.in_strict => Ok(Expr::Ident("let".to_string(), sp)),
             TokKind::Kw(Kw::Async) => {
                 if self.eat(&TokKind::Kw(Kw::Function)) {
                     let is_generator = self.eat(&TokKind::Star);
@@ -1548,9 +1600,7 @@ impl Parser {
                         None
                     };
                     let (params, rest) = self.parse_params()?;
-                    self.in_fn += 1;
-                    let body = self.parse_block()?;
-                    self.in_fn -= 1;
+                    let body = self.parse_fn_block(true, is_generator)?;
                     Ok(Expr::Func(
                         name,
                         FnSig {
@@ -1562,37 +1612,33 @@ impl Parser {
                         body,
                     ))
                 } else if *self.cur() == TokKind::LParen {
-                    let (params, rest) = self.parse_params()?;
-                    self.expect(&TokKind::Arrow)?;
-                    let body = if *self.cur() == TokKind::LBrace {
-                        self.in_fn += 1;
-                        let b = self.parse_block()?;
-                        self.in_fn -= 1;
-                        b
-                    } else {
-                        vec![Stmt::Return(Some(self.parse_assign()?))]
-                    };
-                    Ok(Expr::Func(
-                        None,
-                        FnSig {
-                            params,
-                            rest,
-                            is_async: true,
-                            is_generator: false,
-                        },
-                        body,
-                    ))
-                } else {
+                    let save_pos = self.pos;
+                    if let Ok((params, rest)) = self.parse_params()
+                        && self.eat(&TokKind::Arrow)
+                    {
+                        let body = self.parse_arrow_body(true)?;
+                        return Ok(Expr::Func(
+                            None,
+                            FnSig {
+                                params,
+                                rest,
+                                is_async: true,
+                                is_generator: false,
+                            },
+                            body,
+                        ));
+                    }
+                    self.pos = save_pos;
+                    Ok(Expr::Ident("async".to_string(), sp))
+                } else if *self.peek(1) == TokKind::Arrow
+                    && matches!(
+                        self.cur(),
+                        TokKind::Ident(_) | TokKind::Kw(Kw::Async | Kw::Await | Kw::Yield | Kw::Let)
+                    )
+                {
                     let param = self.expect_ident()?;
                     self.expect(&TokKind::Arrow)?;
-                    let body = if *self.cur() == TokKind::LBrace {
-                        self.in_fn += 1;
-                        let b = self.parse_block()?;
-                        self.in_fn -= 1;
-                        b
-                    } else {
-                        vec![Stmt::Return(Some(self.parse_assign()?))]
-                    };
+                    let body = self.parse_arrow_body(true)?;
                     Ok(Expr::Func(
                         None,
                         FnSig {
@@ -1606,6 +1652,8 @@ impl Parser {
                         },
                         body,
                     ))
+                } else {
+                    Ok(Expr::Ident("async".to_string(), sp))
                 }
             }
             TokKind::LParen => {
@@ -1623,7 +1671,12 @@ impl Parser {
                     Ok(Expr::SuperIndex(Box::new(key)))
                 } else {
                     self.expect(&TokKind::Dot)?;
-                    let prop = self.expect_ident()?;
+                    let prop = match self.bump().kind {
+                        TokKind::Ident(p) => p,
+                        TokKind::PrivateIdent(p) => format!("__priv_{p}"),
+                        TokKind::Kw(k) => k.as_str().to_string(),
+                        other => return Err(format!("SyntaxError: expected property name after super., got {other:?}")),
+                    };
                     Ok(Expr::SuperMember(prop))
                 }
             }
@@ -1718,9 +1771,7 @@ impl Parser {
                         self.expect(&TokKind::RBracket)?;
                         let v = if *self.cur() == TokKind::LParen {
                             let (params, rest) = self.parse_params()?;
-                            self.in_fn += 1;
-                            let body = self.parse_block()?;
-                            self.in_fn -= 1;
+                            let body = self.parse_fn_block(is_async, is_gen)?;
                             Expr::Func(
                                 None,
                                 FnSig {
@@ -1762,9 +1813,7 @@ impl Parser {
                             let kexpr = self.parse_assign()?;
                             self.expect(&TokKind::RBracket)?;
                             let (params, rest) = self.parse_params()?;
-                            self.in_fn += 1;
-                            let body = self.parse_block()?;
-                            self.in_fn -= 1;
+                            let body = self.parse_fn_block(false, false)?;
                             let sig = FnSig {
                                 params,
                                 rest,
@@ -1789,9 +1838,7 @@ impl Parser {
                                 _ => unreachable!(),
                             };
                             let (params, rest) = self.parse_params()?;
-                            self.in_fn += 1;
-                            let body = self.parse_block()?;
-                            self.in_fn -= 1;
+                            let body = self.parse_fn_block(false, false)?;
                             let sig = FnSig {
                                 params,
                                 rest,
@@ -1809,9 +1856,7 @@ impl Parser {
                         entries.push(ObjEntry::Prop(key, val));
                     } else if *self.cur() == TokKind::LParen {
                         let (params, rest) = self.parse_params()?;
-                        self.in_fn += 1;
-                        let body = self.parse_block()?;
-                        self.in_fn -= 1;
+                        let body = self.parse_fn_block(is_async, is_gen)?;
                         entries.push(ObjEntry::Prop(
                             key.clone(),
                             Expr::Func(
@@ -1847,9 +1892,7 @@ impl Parser {
                     None
                 };
                 let (params, rest) = self.parse_params()?;
-                self.in_fn += 1;
-                let body = self.parse_block()?;
-                self.in_fn -= 1;
+                let body = self.parse_fn_block(false, is_gen)?;
                 Ok(Expr::Func(
                     name,
                     FnSig {
@@ -2079,9 +2122,7 @@ impl Parser {
                 continue;
             }
             let (params, rest) = self.parse_params()?;
-            self.in_fn += 1;
-            let body = self.parse_block()?;
-            self.in_fn -= 1;
+            let body = self.parse_fn_block(is_async, is_generator)?;
             let sig = FnSig {
                 params,
                 rest,
