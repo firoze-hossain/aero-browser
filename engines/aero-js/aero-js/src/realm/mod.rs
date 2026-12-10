@@ -179,9 +179,16 @@ impl Realm {
         let root_shape = shapes.root();
 
         let object_proto = heap.alloc(GcKind::Object, JsObject::new(root_shape, None, ObjectKind::Ordinary));
+        let mut natives: Vec<NativeCallable> = Vec::new();
+        let mut native_meta: Vec<(u16, &'static str)> = Vec::new();
+        let mut native_is_ctor: Vec<bool> = Vec::new();
+        let fp_id = natives.len() as u32;
+        natives.push(NativeCallable::Static(|_, _, _| Ok(Value::UNDEFINED)));
+        native_meta.push((0, ""));
+        native_is_ctor.push(false);
         let function_proto = heap.alloc(
             GcKind::Object,
-            JsObject::new(root_shape, Some(object_proto), ObjectKind::Ordinary),
+            JsObject::new(root_shape, Some(object_proto), ObjectKind::Native(fp_id)),
         );
         let array_proto = heap.alloc(
             GcKind::Object,
@@ -319,9 +326,9 @@ impl Realm {
             weakref_proto,
             shapes,
             atoms,
-            natives: Vec::new(),
-            native_meta: Vec::new(),
-            native_is_ctor: Vec::new(),
+            natives,
+            native_meta,
+            native_is_ctor,
             host_data: Vec::new(),
             generators: Vec::new(),
             async_frames: Vec::new(),
@@ -398,9 +405,16 @@ impl Realm {
     where
         F: FnMut(&mut Vm, Value, &[Value]) -> Result<Value, Value> + 'static,
     {
+        self.register_host_arity(heap, 0, f)
+    }
+
+    pub fn register_host_arity<F>(&mut self, heap: &mut GcHeap, arity: u16, f: F) -> GcPtr<JsObject>
+    where
+        F: FnMut(&mut Vm, Value, &[Value]) -> Result<Value, Value> + 'static,
+    {
         let id = self.natives.len() as u32;
         self.natives.push(NativeCallable::Host(Box::new(f)));
-        self.native_meta.push((0, ""));
+        self.native_meta.push((arity, ""));
         self.native_is_ctor.push(false);
         heap.alloc(
             GcKind::Object,

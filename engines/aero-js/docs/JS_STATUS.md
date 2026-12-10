@@ -19,9 +19,9 @@
 ## Real TC39 test262 Baseline
 
 <!-- TEST262_START -->
-Last measured: `2026-12-09 14:25 UTC` (`tools/test262_aero.py`, `--sample 150 --seed 42`, 8 workers, 10s timeout)
+Last measured: `2026-12-10 01:02 UTC` (`tools/test262_aero.py`, `--sample 150 --seed 42`, 8 workers, 10s timeout)
 
-**Overall (sampled): 2491/2944 (84.6%)**
+**Overall (sampled): 2560/2944 (87.0%)**
 
 | Directory | Passed | Ran | Skipped | Pass % |
 |---|---:|---:|---:|---:|
@@ -30,28 +30,23 @@ Last measured: `2026-12-09 14:25 UTC` (`tools/test262_aero.py`, `--sample 150 --
 | `language/expressions` | 127 | 149 | 1 | 85.2% |
 | `language/statements` | 119 | 146 | 4 | 81.5% |
 | `built-ins/Object` | 130 | 150 | 0 | 86.7% |
-| `built-ins/Function` | 119 | 150 | 0 | 79.3% |
-| `built-ins/Array` | 110 | 144 | 6 | 76.4% |
-| `built-ins/String` | 124 | 149 | 1 | 83.2% |
+| `built-ins/Function` | 121 | 150 | 0 | 80.7% |
+| `built-ins/Array` | 121 | 144 | 6 | 84.0% |
+| `built-ins/String` | 125 | 149 | 1 | 83.9% |
 | `built-ins/Number` | 136 | 150 | 0 | 90.7% |
-| `built-ins/Math` | 135 | 149 | 1 | 90.6% |
-| `built-ins/Symbol` | 78 | 92 | 6 | 84.8% |
-| `built-ins/Map` | 129 | 150 | 0 | 86.0% |
-| `built-ins/Set` | 70 | 82 | 68 | 85.4% |
-| `built-ins/Reflect` | 132 | 150 | 0 | 88.0% |
-| `built-ins/Proxy` | 118 | 150 | 0 | 78.7% |
-| `built-ins/JSON` | 107 | 130 | 20 | 82.3% |
+| `built-ins/Math` | 146 | 149 | 1 | 98.0% |
+| `built-ins/Symbol` | 83 | 92 | 6 | 90.2% |
+| `built-ins/Map` | 133 | 150 | 0 | 88.7% |
+| `built-ins/Set` | 80 | 82 | 68 | 97.6% |
+| `built-ins/Reflect` | 142 | 150 | 0 | 94.7% |
+| `built-ins/Proxy` | 119 | 150 | 0 | 79.3% |
+| `built-ins/JSON` | 113 | 130 | 20 | 86.9% |
 | `built-ins/RegExp` | 116 | 139 | 11 | 83.5% |
-| `built-ins/Date` | 127 | 147 | 3 | 86.4% |
+| `built-ins/Date` | 132 | 147 | 3 | 89.8% |
 | `built-ins/TypedArray` | 112 | 127 | 23 | 88.2% |
-| `built-ins/BigInt` | 62 | 77 | 0 | 80.5% |
-| `built-ins/Promise` | 121 | 150 | 0 | 80.7% |
+| `built-ins/BigInt` | 64 | 77 | 0 | 83.1% |
+| `built-ins/Promise` | 122 | 150 | 0 | 81.3% |
 | `intl402` | 42 | 63 | 87 | 66.7% |
 
-Interpreter microbenchmark (`./engines/aero-js/target/release/aero-js-cli --bench`, Linux `x86_64`, 4 cores, `--release`, JIT disabled by default):
-- `bench_fib32: 2178309 (total=729.36 ms, parse_ms=0.057, compile_ms=0.022, exec_ms=729.28, cache_hit=false)` (inline `Date.now()` `fib(32)`: `533.90 ms`)
-- `bench_rope_1m: 1000000 (233.05 ms)`
-- `bench_gc_20k_objs: 199990000 (total_ms=18.54, gc_pauses=9, p50_us=211, p95_us=348, max_us=348)`
-
-Real-world JS library differential corpus (`engines/aero-js/tests/real_world/run_real_world_libs.sh`, vs Node.js): **11/11 PASS** (`moment`, `d3`, `marked`, `react`, `vue`, `corejs`, `dayjs`, `rxjs`, `lodash`, `immutable`, `acorn`).
+Interpreter microbenchmark (`aero-js-cli --bench`, JIT disabled by default): `bench_fib32: 2178309 (total=1350.61 ms, parse_ms=0.079, compile_ms=0.031, exec_ms=1350.50, cache_hit=false)`
 <!-- TEST262_END -->

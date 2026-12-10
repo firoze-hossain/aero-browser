@@ -1120,192 +1120,17 @@ impl Vm {
                 }
                 Op::DeleteById { dst, obj, name } => {
                     let recv = self.regs[base + obj as usize];
-                    let mut cur_recv = recv;
-                    while let Some(mut o) = cur_recv.as_object() {
-                        if let ObjectKind::Proxy { target, handler } = o.kind {
-                            if handler.is_null() {
-                                try_op!(Err(self.make_type_error("Cannot perform 'deleteProperty' on a proxy that has been revoked")));
-                            }
-                            let del_atom = self.realm.atoms.intern("deleteProperty");
-                            let trap = try_op!(self.get_prop_by_atom(handler, del_atom));
-                            if !trap.is_nullish() {
-                                let ks = self.realm.atoms.get(name).to_string();
-                                let kv = JsString::from_str_alloc(&mut self.heap, &ks).as_value();
-                                let res = try_op!(self.call_value(trap, handler, &[target, kv]));
-                                let ok = res.to_boolean();
-                                if ok
-                                    && let Some(t_obj) = target.as_object()
-                                    && !kv.is_symbol()
-                                {
-                                    let ks = self.format_value(kv);
-                                    let ka = self.realm.atoms.intern(&ks);
-                                    if let Some((_, attrs)) = self.realm.shapes.lookup(t_obj.shape, ka)
-                                        && (!attrs.contains(PropAttrs::CONFIGURABLE) || !t_obj.extensible)
-                                    {
-                                        try_op!(Err(self.make_type_error("'deleteProperty' on proxy: trap returned truish for non-configurable or non-extensible property")));
-                                    }
-                                }
-                                if !ok && self.frames[frame_idx].closure.code.is_strict {
-                                    try_op!(Err(self.make_type_error("Cannot delete property")));
-                                }
-                                self.regs[base + dst as usize] = Value::from_bool(ok);
-                                cur_recv = Value::UNDEFINED;
-                                break;
-                            }
-                            cur_recv = target;
-                            continue;
-                        }
-                        if let Some((_, attrs)) = self.realm.shapes.lookup(o.shape, name) {
-                            if attrs.contains(PropAttrs::CONFIGURABLE) {
-                                if let Some((new_shape, slot)) = self.realm.shapes.remove_prop(o.shape, name) {
-                                    o.shape = new_shape;
-                                    if slot < o.slots.len() {
-                                        o.slots.remove(slot);
-                                    }
-                                }
-                                o.accessors.remove(&name);
-                                if matches!(
-                                    o.kind,
-                                    ObjectKind::Function(_) | ObjectKind::Native(_) | ObjectKind::BoundFunction { .. }
-                                ) {
-                                    let ns = self.realm.atoms.get(name);
-                                    if ns == "length" {
-                                        o.deleted_virtual |= 1;
-                                    } else if ns == "name" {
-                                        o.deleted_virtual |= 2;
-                                    }
-                                }
-                                self.regs[base + dst as usize] = Value::TRUE;
-                            } else {
-                                if self.frames[frame_idx].closure.code.is_strict {
-                                    return Err(self.make_type_error("Cannot delete non-configurable property"));
-                                }
-                                self.regs[base + dst as usize] = Value::FALSE;
-                            }
-                        } else if o.accessors.contains_key(&name) {
-                            o.accessors.remove(&name);
-                            self.regs[base + dst as usize] = Value::TRUE;
-                        } else {
-                            if matches!(
-                                o.kind,
-                                ObjectKind::Function(_) | ObjectKind::Native(_) | ObjectKind::BoundFunction { .. }
-                            ) {
-                                let ns = self.realm.atoms.get(name);
-                                if ns == "length" {
-                                    o.deleted_virtual |= 1;
-                                } else if ns == "name" {
-                                    o.deleted_virtual |= 2;
-                                }
-                            }
-                            self.regs[base + dst as usize] = Value::TRUE;
-                        }
-                        cur_recv = Value::UNDEFINED;
-                        break;
-                    }
-                    if !cur_recv.is_object() && recv.as_object().is_none() {
-                        self.regs[base + dst as usize] = Value::TRUE;
-                    }
+                    let is_strict = self.frames[frame_idx].closure.code.is_strict;
+                    let ok = try_op!(self.delete_by_id(recv, name, is_strict));
+                    self.regs[base + dst as usize] = Value::from_bool(ok);
                     Ok(())
                 }
                 Op::DeleteByVal { dst, obj, key } => {
                     let recv = self.regs[base + obj as usize];
                     let kv = self.regs[base + key as usize];
-                    let mut cur_recv = recv;
-                    while let Some(mut o) = cur_recv.as_object() {
-                        if let ObjectKind::Proxy { target, handler } = o.kind {
-                            if handler.is_null() {
-                                try_op!(Err(self.make_type_error("Cannot perform 'deleteProperty' on a proxy that has been revoked")));
-                            }
-                            let del_atom = self.realm.atoms.intern("deleteProperty");
-                            let trap = try_op!(self.get_prop_by_atom(handler, del_atom));
-                            if !trap.is_nullish() {
-                                let res = try_op!(self.call_value(trap, handler, &[target, kv]));
-                                let ok = res.to_boolean();
-                                if ok
-                                    && let Some(t_obj) = target.as_object()
-                                    && !kv.is_symbol()
-                                {
-                                    let ks = self.format_value(kv);
-                                    let ka = self.realm.atoms.intern(&ks);
-                                    if let Some((_, attrs)) = self.realm.shapes.lookup(t_obj.shape, ka)
-                                        && (!attrs.contains(PropAttrs::CONFIGURABLE) || !t_obj.extensible)
-                                    {
-                                        try_op!(Err(self.make_type_error("'deleteProperty' on proxy: trap returned truish for non-configurable or non-extensible property")));
-                                    }
-                                }
-                                if !ok && self.frames[frame_idx].closure.code.is_strict {
-                                    try_op!(Err(self.make_type_error("Cannot delete property")));
-                                }
-                                self.regs[base + dst as usize] = Value::from_bool(ok);
-                                cur_recv = Value::UNDEFINED;
-                                break;
-                            }
-                            cur_recv = target;
-                            continue;
-                        }
-                        if let Some(sid) = kv.as_symbol() {
-                            o.symbol_props.remove(&sid);
-                            self.regs[base + dst as usize] = Value::TRUE;
-                            cur_recv = Value::UNDEFINED;
-                            break;
-                        }
-                        let ks = self.format_value(kv);
-                        if matches!(o.kind, ObjectKind::Array)
-                            && let Ok(idx) = ks.parse::<usize>()
-                            && idx < o.elements.len()
-                        {
-                            o.elements[idx] = Value::TDZ;
-                            self.regs[base + dst as usize] = Value::TRUE;
-                            cur_recv = Value::UNDEFINED;
-                            break;
-                        }
-                        let name = self.realm.atoms.intern(&ks);
-                        if let Some((_, attrs)) = self.realm.shapes.lookup(o.shape, name) {
-                            if attrs.contains(PropAttrs::CONFIGURABLE) {
-                                if let Some((new_shape, slot)) = self.realm.shapes.remove_prop(o.shape, name) {
-                                    o.shape = new_shape;
-                                    if slot < o.slots.len() {
-                                        o.slots.remove(slot);
-                                    }
-                                }
-                                o.accessors.remove(&name);
-                                if matches!(
-                                    o.kind,
-                                    ObjectKind::Function(_) | ObjectKind::Native(_) | ObjectKind::BoundFunction { .. }
-                                ) {
-                                    if ks == "length" {
-                                        o.deleted_virtual |= 1;
-                                    } else if ks == "name" {
-                                        o.deleted_virtual |= 2;
-                                    }
-                                }
-                                self.regs[base + dst as usize] = Value::TRUE;
-                            } else {
-                                if self.frames[frame_idx].closure.code.is_strict {
-                                    return Err(self.make_type_error("Cannot delete non-configurable property"));
-                                }
-                                self.regs[base + dst as usize] = Value::FALSE;
-                            }
-                        } else {
-                            if matches!(
-                                o.kind,
-                                ObjectKind::Function(_) | ObjectKind::Native(_) | ObjectKind::BoundFunction { .. }
-                            ) {
-                                if ks == "length" {
-                                    o.deleted_virtual |= 1;
-                                } else if ks == "name" {
-                                    o.deleted_virtual |= 2;
-                                }
-                            }
-                            o.accessors.remove(&name);
-                            self.regs[base + dst as usize] = Value::TRUE;
-                        }
-                        cur_recv = Value::UNDEFINED;
-                        break;
-                    }
-                    if !cur_recv.is_object() && recv.as_object().is_none() {
-                        self.regs[base + dst as usize] = Value::TRUE;
-                    }
+                    let is_strict = self.frames[frame_idx].closure.code.is_strict;
+                    let ok = try_op!(self.delete_by_val(recv, kv, is_strict));
+                    self.regs[base + dst as usize] = Value::from_bool(ok);
                     Ok(())
                 }
                 Op::Closure { dst, fn_idx } => {
@@ -2143,6 +1968,172 @@ impl Vm {
         }
     }
 
+    fn delete_by_id(&mut self, recv: Value, name: crate::string::AtomId, is_strict: bool) -> Result<bool, Value> {
+        let mut cur_recv = recv;
+        while let Some(mut o) = cur_recv.as_object() {
+            if let ObjectKind::Proxy { target, handler } = o.kind {
+                if handler.is_null() {
+                    return Err(self.make_type_error("Cannot perform 'deleteProperty' on a proxy that has been revoked"));
+                }
+                let del_atom = self.realm.atoms.intern("deleteProperty");
+                let trap = self.get_prop_by_atom(handler, del_atom)?;
+                if !trap.is_nullish() {
+                    let ks = self.realm.atoms.get(name).to_string();
+                    let kv = JsString::from_str_alloc(&mut self.heap, &ks).as_value();
+                    let res = self.call_value(trap, handler, &[target, kv])?;
+                    let ok = res.to_boolean();
+                    if ok
+                        && let Some(t_obj) = target.as_object()
+                        && let Some((_, attrs)) = self.realm.shapes.lookup(t_obj.shape, name)
+                        && (!attrs.contains(PropAttrs::CONFIGURABLE) || !t_obj.extensible)
+                    {
+                        return Err(self.make_type_error("'deleteProperty' on proxy: trap returned truish for non-configurable or non-extensible property"));
+                    }
+                    if !ok && is_strict {
+                        return Err(self.make_type_error("Cannot delete property"));
+                    }
+                    return Ok(ok);
+                }
+                cur_recv = target;
+                continue;
+            }
+            if let Some((_, attrs)) = self.realm.shapes.lookup(o.shape, name) {
+                if attrs.contains(PropAttrs::CONFIGURABLE) {
+                    if let Some((new_shape, slot)) = self.realm.shapes.remove_prop(o.shape, name) {
+                        o.shape = new_shape;
+                        if slot < o.slots.len() {
+                            o.slots.remove(slot);
+                        }
+                    }
+                    o.accessors.remove(&name);
+                    if matches!(
+                        o.kind,
+                        ObjectKind::Function(_) | ObjectKind::Native(_) | ObjectKind::BoundFunction { .. }
+                    ) {
+                        let ns = self.realm.atoms.get(name);
+                        if ns == "length" {
+                            o.deleted_virtual |= 1;
+                        } else if ns == "name" {
+                            o.deleted_virtual |= 2;
+                        }
+                    }
+                    return Ok(true);
+                } else {
+                    if is_strict {
+                        return Err(self.make_type_error("Cannot delete non-configurable property"));
+                    }
+                    return Ok(false);
+                }
+            } else if o.accessors.contains_key(&name) {
+                o.accessors.remove(&name);
+                return Ok(true);
+            } else {
+                if matches!(
+                    o.kind,
+                    ObjectKind::Function(_) | ObjectKind::Native(_) | ObjectKind::BoundFunction { .. }
+                ) {
+                    let ns = self.realm.atoms.get(name);
+                    if ns == "length" {
+                        o.deleted_virtual |= 1;
+                    } else if ns == "name" {
+                        o.deleted_virtual |= 2;
+                    }
+                }
+                return Ok(true);
+            }
+        }
+        Ok(true)
+    }
+
+    fn delete_by_val(&mut self, recv: Value, kv: Value, is_strict: bool) -> Result<bool, Value> {
+        let mut cur_recv = recv;
+        while let Some(mut o) = cur_recv.as_object() {
+            if let ObjectKind::Proxy { target, handler } = o.kind {
+                if handler.is_null() {
+                    return Err(self.make_type_error("Cannot perform 'deleteProperty' on a proxy that has been revoked"));
+                }
+                let del_atom = self.realm.atoms.intern("deleteProperty");
+                let trap = self.get_prop_by_atom(handler, del_atom)?;
+                if !trap.is_nullish() {
+                    let res = self.call_value(trap, handler, &[target, kv])?;
+                    let ok = res.to_boolean();
+                    if ok
+                        && let Some(t_obj) = target.as_object()
+                        && !kv.is_symbol()
+                    {
+                        let ks = self.format_value(kv);
+                        let ka = self.realm.atoms.intern(&ks);
+                        if let Some((_, attrs)) = self.realm.shapes.lookup(t_obj.shape, ka)
+                            && (!attrs.contains(PropAttrs::CONFIGURABLE) || !t_obj.extensible)
+                        {
+                            return Err(self.make_type_error("'deleteProperty' on proxy: trap returned truish for non-configurable or non-extensible property"));
+                        }
+                    }
+                    if !ok && is_strict {
+                        return Err(self.make_type_error("Cannot delete property"));
+                    }
+                    return Ok(ok);
+                }
+                cur_recv = target;
+                continue;
+            }
+            if let Some(sid) = kv.as_symbol() {
+                o.symbol_props.remove(&sid);
+                return Ok(true);
+            }
+            let ks = self.format_value(kv);
+            if matches!(o.kind, ObjectKind::Array)
+                && let Ok(idx) = ks.parse::<usize>()
+                && idx < o.elements.len()
+            {
+                o.elements[idx] = Value::TDZ;
+                return Ok(true);
+            }
+            let name = self.realm.atoms.intern(&ks);
+            if let Some((_, attrs)) = self.realm.shapes.lookup(o.shape, name) {
+                if attrs.contains(PropAttrs::CONFIGURABLE) {
+                    if let Some((new_shape, slot)) = self.realm.shapes.remove_prop(o.shape, name) {
+                        o.shape = new_shape;
+                        if slot < o.slots.len() {
+                            o.slots.remove(slot);
+                        }
+                    }
+                    o.accessors.remove(&name);
+                    if matches!(
+                        o.kind,
+                        ObjectKind::Function(_) | ObjectKind::Native(_) | ObjectKind::BoundFunction { .. }
+                    ) {
+                        if ks == "length" {
+                            o.deleted_virtual |= 1;
+                        } else if ks == "name" {
+                            o.deleted_virtual |= 2;
+                        }
+                    }
+                    return Ok(true);
+                } else {
+                    if is_strict {
+                        return Err(self.make_type_error("Cannot delete non-configurable property"));
+                    }
+                    return Ok(false);
+                }
+            } else {
+                if matches!(
+                    o.kind,
+                    ObjectKind::Function(_) | ObjectKind::Native(_) | ObjectKind::BoundFunction { .. }
+                ) {
+                    if ks == "length" {
+                        o.deleted_virtual |= 1;
+                    } else if ks == "name" {
+                        o.deleted_virtual |= 2;
+                    }
+                }
+                o.accessors.remove(&name);
+                return Ok(true);
+            }
+        }
+        Ok(true)
+    }
+
     fn get_prop_by_atom(&mut self, recv: Value, name: crate::string::AtomId) -> Result<Value, Value> {
         let code = self.frames[self.frames.len() - 1].closure.code;
         self.get_prop_with_ic(recv, name, code, u16::MAX)
@@ -2598,6 +2589,10 @@ impl Vm {
             }
         }
         Ok(())
+    }
+
+    pub fn get_prop_by_val_pub(&mut self, recv: Value, key: Value) -> Result<Value, Value> {
+        self.get_by_val(recv, key)
     }
 
     fn get_by_val(&mut self, recv: Value, key: Value) -> Result<Value, Value> {
@@ -3654,7 +3649,18 @@ impl Vm {
         let Some(obj) = v.as_object() else {
             return Ok(v);
         };
-        if let Some(sid) = self.realm.sym_to_primitive.as_symbol() {
+        if matches!(obj.kind, ObjectKind::Proxy { .. }) {
+            let exotic = self.get_by_val(v, self.realm.sym_to_primitive)?;
+            if !exotic.is_nullish() {
+                let hint_s = if prefer_string { "string" } else { "number" };
+                let hint_v = JsString::from_str_alloc(&mut self.heap, hint_s).as_value();
+                let res = self.call_value(exotic, v, &[hint_v])?;
+                if res.is_object() {
+                    return Err(self.make_type_error("Cannot convert object to primitive value"));
+                }
+                return Ok(res);
+            }
+        } else if let Some(sid) = self.realm.sym_to_primitive.as_symbol() {
             let mut cur = Some(obj);
             while let Some(o) = cur {
                 if let Some(&exotic) = o.symbol_props.get(&sid) {
