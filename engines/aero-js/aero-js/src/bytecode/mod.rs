@@ -83,6 +83,7 @@ pub enum Op {
 
     Await { dst: Reg, src: Reg },
     NewRegExp { dst: Reg, pat: u16, flags: u16 },
+    ForInKeys { dst: Reg, obj: Reg },
     InstanceOf { dst: Reg, obj: Reg, ctor: Reg },
     HasProp { dst: Reg, key: Reg, obj: Reg },
     Yield { dst: Reg, src: Reg },

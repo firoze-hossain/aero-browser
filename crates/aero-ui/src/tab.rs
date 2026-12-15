@@ -100,6 +100,7 @@ impl JsWorkerHandle {
             .stack_size(64 * 1024 * 1024)
             .spawn(move || {
                 if use_aero_js_engine() {
+                    use aero_engine::js::JsEngineBackend as _;
                     let mut sess = aero_js_bridge::AeroJsBridge::new_deferred(
                         &effective_url,
                         &html_source,
@@ -2609,32 +2610,58 @@ impl Tab {
             .name("aero-js-trace".to_owned())
             .stack_size(64 * 1024 * 1024)
             .spawn(move || {
-                let mut sess = aero_engine::js::JsTabSession::new_with_cookies(
-                    &trace_url_owned,
-                    &body,
-                    1280,
-                    720,
-                    http_fn,
-                    None,
-                );
-                for _ in 0..20 {
-                    sess.tick(50);
-                    if !sess.has_pending_work() {
-                        break;
+                if use_aero_js_engine() {
+                    use aero_engine::js::JsEngineBackend as _;
+                    let mut sess = aero_js_bridge::AeroJsBridge::new_deferred(
+                        &trace_url_owned,
+                        &body,
+                        1280,
+                        720,
+                        1.0,
+                        http_fn,
+                        None,
+                    );
+                    for _ in 0..20 {
+                        sess.step_scripts(100);
+                        sess.tick(50);
+                        if !sess.has_pending_work() {
+                            break;
+                        }
                     }
+                    (
+                        sess.drain_issues(),
+                        Vec::new(),
+                        Vec::new(),
+                        Some(sess.export_dom_tree()),
+                    )
+                } else {
+                    let mut sess = aero_engine::js::JsTabSession::new_with_cookies(
+                        &trace_url_owned,
+                        &body,
+                        1280,
+                        720,
+                        http_fn,
+                        None,
+                    );
+                    for _ in 0..20 {
+                        sess.tick(50);
+                        if !sess.has_pending_work() {
+                            break;
+                        }
+                    }
+                    let res_snapshot = telemetry_for_boot
+                        .lock()
+                        .map(|g| g.1.clone())
+                        .unwrap_or_default();
+                    let boot = sess.boot_checklist(&res_snapshot);
+                    let script_timings = sess.script_timings();
+                    (
+                        sess.issues(),
+                        boot,
+                        script_timings,
+                        Some(sess.export_dom_tree()),
+                    )
                 }
-                let res_snapshot = telemetry_for_boot
-                    .lock()
-                    .map(|g| g.1.clone())
-                    .unwrap_or_default();
-                let boot = sess.boot_checklist(&res_snapshot);
-                let script_timings = sess.script_timings();
-                (
-                    sess.issues(),
-                    boot,
-                    script_timings,
-                    Some(sess.export_dom_tree()),
-                )
             });
         let (mut issues, boot_checklist, script_timings, dom_opt) = match js_handle {
             Ok(h) => h.join().unwrap_or_else(|_| {

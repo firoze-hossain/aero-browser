@@ -56,6 +56,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let mut screenshot_path: Option<String> = None;
     let mut dump_layout_path: Option<String> = None;
     let mut trace_url: Option<String> = None;
+    let mut js_engine_mode: Option<String> = None;
     let mut open_menu = false;
     let mut open_more_tools = false;
     let mut open_devtools = false;
@@ -130,6 +131,15 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                     trace_url = Some(args[i + 1].clone());
                     i += 1;
                 }
+            }
+            "--js-engine" => {
+                if i + 1 < args.len() {
+                    js_engine_mode = Some(args[i + 1].clone());
+                    i += 1;
+                }
+            }
+            arg if arg.starts_with("--js-engine=") => {
+                js_engine_mode = Some(arg["--js-engine=".len()..].to_owned());
             }
             "--aero-subprocess-role" => {
                 if i + 1 < args.len() {
@@ -270,7 +280,35 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         }
     }
 
+    if let Some(ref mode) = js_engine_mode {
+        match mode.as_str() {
+            "aerojs" => unsafe { std::env::set_var("AERO_JS_ENGINE", "aerojs"); },
+            "boa" => unsafe { std::env::set_var("AERO_JS_ENGINE", "boa"); },
+            _ => {}
+        }
+    }
+
     if let Some(ref url_to_trace) = trace_url {
+        if js_engine_mode.as_deref() == Some("both") {
+            unsafe { std::env::set_var("AERO_JS_ENGINE", "boa"); }
+            let (boa_trace, boa_issues, boa_dom) = aero_ui::Tab::trace_live_navigation_with_dom(url_to_trace);
+            unsafe { std::env::set_var("AERO_JS_ENGINE", "aerojs"); }
+            let (aero_trace, aero_issues, aero_dom) = aero_ui::Tab::trace_live_navigation_with_dom(url_to_trace);
+            let boa_layout = boa_dom.as_ref().map(|d| aero_engine::dump_dom_layout(d, 1280, 720)).unwrap_or_default();
+            let aero_layout = aero_dom.as_ref().map(|d| aero_engine::dump_dom_layout(d, 1280, 720)).unwrap_or_default();
+            eprintln!(
+                "[Aero diff] boa issues={} aerojs issues={} layout_match={}",
+                boa_issues.len(),
+                aero_issues.len(),
+                boa_layout == aero_layout
+            );
+            if let Some(ref layout_path) = dump_layout_path {
+                std::fs::write(layout_path, &aero_layout)?;
+            }
+            println!("{}", aero_trace.to_json());
+            let _ = boa_trace;
+            return Ok(());
+        }
         let (trace, issues, dom_opt) = aero_ui::Tab::trace_live_navigation_with_dom(url_to_trace);
         let log_path = aero_engine::diagnostics::default_aero_log_path();
         aero_engine::diagnostics::append_trace_to_log(&log_path, &trace);

@@ -1,0 +1,1 @@
+var T=globalThis.THREE; var m=new T.Matrix4().makeRotationX(Math.PI/2); var v=new T.Vector3(0,1,0).applyMatrix4(m); console.log(v.x.toFixed(3),v.y.toFixed(3),v.z.toFixed(3), new T.Vector3(1,2,3).length().toFixed(4));

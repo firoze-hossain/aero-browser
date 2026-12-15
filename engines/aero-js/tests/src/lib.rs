@@ -507,4 +507,130 @@ mod tests {
             "10,12,12,10,1,3,2,3 ; true ; 2:10 ; 0,2,3 ; 3 ; a|99|function|http://e.com/?a=1%20b"
         );
     }
+
+    #[test]
+    fn real_world_and_spec_regressions() {
+        let mut rt = Runtime::new();
+        let res = rt
+            .eval_formatted(
+                r#"
+                // 1. Optional chaining vs ternary ?.5, short-circuit, tagged template in obj
+                let a = false;
+                let t1 = a?.5:7;
+                let o = null;
+                let t2 = [o?.[0], o?.a.b, o?.()].map(x => String(x)).join(',');
+                let tag = (s, ...v) => s[0] + v.join('');
+                let obj = { text: tag`hi${1 + 2}` };
+
+                // 2. Computed destructuring, labeled block break, arrow lexical this
+                let k = 'foo';
+                let { [k]: fv } = { foo: 99 };
+                let lblOut = 0;
+                blk: { lblOut = 1; break blk; lblOut = 2; }
+                class C {
+                    constructor(v) { this.v = v; }
+                    m() { return (() => this.v)(); }
+                }
+
+                // 3. for..in null/undefined + prototype, try-break-finally, arguments slice, NFE + arguments
+                let fi = [];
+                for (let p in undefined) fi.push(p);
+                for (let p in null) fi.push(p);
+                let finC = 0;
+                for (let i = 0; i < 3; i++) {
+                    try { finC = 2; break; } finally { finC = 1; }
+                }
+                let sliceArgs = (function named(a) { return [].slice.call(arguments, 1).join(':'); })('x', 10, 20);
+
+                // 4. Own data property shadows prototype getter (Babel Scope#references pattern)
+                class Base {}
+                Object.defineProperty(Base.prototype, 'refs', { get() { throw new Error('getter!'); } });
+                class Sub extends Base {
+                    constructor() {
+                        super();
+                        Object.defineProperty(this, 'refs', { value: { ok: 42 }, writable: true, configurable: true });
+                    }
+                }
+                let sub = new Sub();
+                sub.refs = { ok: 43 };
+
+                // 5. parseInt, decodeURIComponent URIError, Error cause, AggregateError, ArrayBuffer.slice/transfer
+                let pi = [parseInt('123abc'), parseInt('0x10'), parseInt('  -0X10')].join(',');
+                let uriErr = false;
+                try { decodeURIComponent('%E0%A4%A'); } catch (e) { uriErr = e instanceof URIError; }
+                let errCause = new Error('top', { cause: 77 }).cause;
+                let agg = new AggregateError([1, 2], 'many', { cause: 88 });
+                let ab = new ArrayBuffer(4);
+                let u8 = new Uint8Array(ab);
+                u8[0] = 5; u8[1] = 6;
+                let ab2 = ab.slice(1, 3);
+                let u8_2 = new Uint8Array(ab2);
+                let ab3 = ab.transfer(6);
+
+                [t1, t2, obj.text, fv, lblOut, new C(7).m(), fi.length, finC, sliceArgs,
+                 sub.refs.ok, pi, uriErr, errCause, agg.errors.length, agg.cause, u8_2[0], ab3.byteLength].join('|');
+                "#,
+            )
+            .unwrap();
+        assert_eq!(
+            res,
+            "7|undefined,undefined,undefined|hi3|99|1|7|0|1|10:20|43|123,16,-16|true|77|2|88|6|6"
+        );
+    }
+
+    #[test]
+    fn es2025_set_iterator_generator_and_atomics() {
+        let mut rt = Runtime::new();
+        let res = rt
+            .eval_formatted(
+                r#"
+                // 1. Set ES2025 methods
+                let s1 = new Set([1, 2, 3]);
+                let s2 = new Set([2, 3, 4]);
+                let u = [...s1.union(s2)].join(',');
+                let inter = [...s1.intersection(s2)].join(',');
+                let diff = [...s1.difference(s2)].join(',');
+                let sym = [...s1.symmetricDifference(s2)].join(',');
+                let sub = new Set([1, 2]).isSubsetOf(s1);
+                let sup = s1.isSupersetOf(new Set([2, 3]));
+                let disj = s1.isDisjointFrom(new Set([4, 5]));
+
+                // 2. Generator.prototype.return and throw
+                function* gen() {
+                    try { yield 1; yield 2; } catch (e) { yield 'caught:' + e; }
+                }
+                let g1 = gen();
+                let g1a = g1.next().value;
+                let g1b = g1.throw('boom').value;
+                let g2 = gen();
+                g2.next();
+                let g2r = g2.return(99);
+
+                // 3. Iterator.from & Iterator.prototype helpers
+                let itSum = Iterator.from([1, 2, 3, 4, 5])
+                    .filter(x => x % 2 === 1)
+                    .map(x => x * 10)
+                    .take(2)
+                    .toArray()
+                    .join(',');
+                let itRed = [1, 2, 3].values().drop(1).reduce((a, b) => a + b, 0);
+
+                // 4. SharedArrayBuffer & Atomics
+                let sab = new SharedArrayBuffer(16);
+                let i32 = new Int32Array(sab);
+                Atomics.store(i32, 0, 10);
+                let oldAdd = Atomics.add(i32, 0, 5);
+                let cas = Atomics.compareExchange(i32, 0, 15, 42);
+                let cur = Atomics.load(i32, 0);
+                let lf = Atomics.isLockFree(4);
+
+                [u, inter, diff, sym, sub, sup, disj, g1a, g1b, g2r.value, g2r.done, itSum, itRed, oldAdd, cas, cur, lf].join('|');
+                "#,
+            )
+            .unwrap();
+        assert_eq!(
+            res,
+            "1,2,3,4|2,3|1|1,4|true|true|true|1|caught:boom|99|true|10,30|5|10|15|42|true"
+        );
+    }
 }

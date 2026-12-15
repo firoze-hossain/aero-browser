@@ -86,7 +86,14 @@ impl AeroJsBridge {
             if entry.script_type == "importmap" || entry.script_type == "application/json" {
                 continue;
             }
-            let code = if let Some(ref src_url) = entry.src {
+            let resolved_src: Option<String> = entry.src.as_deref().map(|raw| {
+                if let Some(base) = aero_engine::net::Url::parse(&self.scheduler.page_url) {
+                    base.resolve(raw).map(|u| u.raw).unwrap_or_else(|| raw.to_string())
+                } else {
+                    raw.to_string()
+                }
+            });
+            let code = if let Some(ref src_url) = resolved_src {
                 if let Some(ref http) = self.scheduler.http_fn {
                     match http("GET", src_url, None, &[]) {
                         Some(resp) if resp.status < 400 => {
@@ -115,8 +122,7 @@ impl AeroJsBridge {
             }
 
             let res = if entry.script_type == "module" {
-                let spec = entry
-                    .src
+                let spec = resolved_src
                     .clone()
                     .unwrap_or_else(|| format!("{}#inline-{ran}", self.scheduler.page_url));
                 self.runtime.register_module(&spec, &code);
@@ -130,7 +136,7 @@ impl AeroJsBridge {
                     severity: IssueSeverity::Error,
                     category: IssueCategory::JsException,
                     message: err,
-                    url: entry.src.unwrap_or_else(|| self.scheduler.page_url.clone()),
+                    url: resolved_src.unwrap_or_else(|| self.scheduler.page_url.clone()),
                     line: 0,
                 });
             }

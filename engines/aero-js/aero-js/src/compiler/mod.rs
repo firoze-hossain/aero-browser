@@ -8,7 +8,7 @@ use alloc::vec::Vec;
 
 use crate::bytecode::{CodeBlock, FeedbackSlot, FnTemplate, Op, Reg};
 use crate::heap::{GcHeap, GcKind, GcPtr};
-use crate::parser::{BinOp, ClassMethod, Expr, FnSig, ObjEntry, Pat, Stmt, UnaryOp, VarKind};
+use crate::parser::{BinOp, ClassMethod, Expr, FnSig, ObjEntry, Pat, PatObjKey, Stmt, UnaryOp, VarKind};
 use crate::scope::{resolve_upvalue, BindingKind, ScopeFrame};
 use crate::string::{AtomTable, JsString};
 use crate::value::Value;
@@ -53,6 +53,8 @@ struct LoopCtx {
     continues: Vec<usize>,
     continue_target: Option<usize>,
     is_loop: bool,
+    try_depth: usize,
+    finally_depth: usize,
 }
 
 struct FnCompiler<'a, 'b> {
@@ -79,11 +81,15 @@ struct FnCompiler<'a, 'b> {
     loop_stack: Vec<LoopCtx>,
     pending_label: Option<String>,
     finally_stack: Vec<Vec<Stmt>>,
+    try_depth: usize,
     tdz_locals: Vec<Reg>,
     super_called_reg: Option<Reg>,
     next_fn_needs_super: bool,
     block_shadows: Vec<Vec<(String, Option<u16>)>>,
+    depth: usize,
 }
+
+const MAX_COMPILE_DEPTH: usize = 2048;
 
 impl<'a, 'b> FnCompiler<'a, 'b> {
     fn new(
@@ -118,11 +124,29 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             loop_stack: Vec::new(),
             pending_label: None,
             finally_stack: Vec::new(),
+            try_depth: 0,
             tdz_locals: Vec::new(),
             super_called_reg: None,
             next_fn_needs_super: false,
             block_shadows: Vec::new(),
+            depth: 0,
         }
+    }
+
+    fn compile_finally_range(&mut self, start: usize, is_fn: bool) -> Result<(), String> {
+        if start >= self.finally_stack.len() {
+            return Ok(());
+        }
+        let saved_fin = core::mem::take(&mut self.finally_stack);
+        for idx in (start..saved_fin.len()).rev() {
+            self.finally_stack.extend(saved_fin[..idx].iter().cloned());
+            for s in &saved_fin[idx] {
+                self.compile_stmt(s, is_fn)?;
+            }
+            self.finally_stack.clear();
+        }
+        self.finally_stack = saved_fin;
+        Ok(())
     }
 
     fn emit_check_super_called(&mut self) -> Result<(), String> {
@@ -160,6 +184,47 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                         self.ops.push(Op::LoadTdz { dst: r });
                         if !self.tdz_locals.contains(&r) {
                             self.tdz_locals.push(r);
+                        }
+                    } else {
+                        let r = self.alloc_temp();
+                        self.ops.push(Op::LoadTdz { dst: r });
+                        let atom = self.ctx.atoms.intern(name);
+                        let ic = self.alloc_ic();
+                        self.ops.push(Op::SetGlobal { src: r, name: atom, ic });
+                    }
+                }
+                Stmt::DeclPat(kind @ (VarKind::Let | VarKind::Const), pat, _, _) => {
+                    let bk = match kind {
+                        VarKind::Let => BindingKind::Let,
+                        VarKind::Const => BindingKind::Const,
+                        VarKind::Var => BindingKind::Var,
+                    };
+                    let mut names = Vec::new();
+                    collect_pat_idents(pat, &mut names);
+                    for name in names {
+                        if is_fn || self.scope_idx > 0 {
+                            let r = self.declare_block_local(&name, bk);
+                            self.ops.push(Op::LoadTdz { dst: r });
+                            if !self.tdz_locals.contains(&r) {
+                                self.tdz_locals.push(r);
+                            }
+                        } else {
+                            let r = self.alloc_temp();
+                            self.ops.push(Op::LoadTdz { dst: r });
+                            let atom = self.ctx.atoms.intern(&name);
+                            let ic = self.alloc_ic();
+                            self.ops.push(Op::SetGlobal { src: r, name: atom, ic });
+                        }
+                    }
+                }
+                Stmt::ClassDecl { name, .. } => {
+                    if is_fn || self.scope_idx > 0 {
+                        if self.scopes[self.scope_idx].lookup_local(name).is_none() {
+                            let r = self.declare_block_local(name, BindingKind::Let);
+                            self.ops.push(Op::LoadTdz { dst: r });
+                            if !self.tdz_locals.contains(&r) {
+                                self.tdz_locals.push(r);
+                            }
                         }
                     } else {
                         let r = self.alloc_temp();
@@ -218,6 +283,52 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                             let r = self.declare_local(name, BindingKind::Var);
                             self.ops.push(Op::LoadUndef { dst: r });
                         }
+                    }
+                }
+                Stmt::DeclPat(kind, pat, _, _) => {
+                    let bk = match kind {
+                        VarKind::Let => BindingKind::Let,
+                        VarKind::Const => BindingKind::Const,
+                        VarKind::Var => BindingKind::Var,
+                    };
+                    let mut names = Vec::new();
+                    collect_pat_idents(pat, &mut names);
+                    for name in names {
+                        if matches!(kind, VarKind::Let | VarKind::Const) {
+                            if is_fn || self.scope_idx > 0 {
+                                if self.scopes[self.scope_idx].lookup_local(&name).is_none() {
+                                    let r = self.declare_local(&name, bk);
+                                    self.ops.push(Op::LoadTdz { dst: r });
+                                    self.tdz_locals.push(r);
+                                }
+                            } else {
+                                let r = self.alloc_temp();
+                                self.ops.push(Op::LoadTdz { dst: r });
+                                let atom = self.ctx.atoms.intern(&name);
+                                let ic = self.alloc_ic();
+                                self.ops.push(Op::SetGlobal { src: r, name: atom, ic });
+                            }
+                        } else if is_fn || self.scope_idx > 0 {
+                            if self.scopes[self.scope_idx].lookup_local(&name).is_none() {
+                                let r = self.declare_local(&name, BindingKind::Var);
+                                self.ops.push(Op::LoadUndef { dst: r });
+                            }
+                        }
+                    }
+                }
+                Stmt::ClassDecl { name, .. } => {
+                    if is_fn || self.scope_idx > 0 {
+                        if self.scopes[self.scope_idx].lookup_local(name).is_none() {
+                            let r = self.declare_local(name, BindingKind::Let);
+                            self.ops.push(Op::LoadTdz { dst: r });
+                            self.tdz_locals.push(r);
+                        }
+                    } else {
+                        let r = self.alloc_temp();
+                        self.ops.push(Op::LoadTdz { dst: r });
+                        let atom = self.ctx.atoms.intern(name);
+                        let ic = self.alloc_ic();
+                        self.ops.push(Op::SetGlobal { src: r, name: atom, ic });
                     }
                 }
                 Stmt::Multi(inner) => {
@@ -340,6 +451,21 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         self.block_shadows.push(Vec::new());
     }
 
+    fn pop_block_scope_closing_upvals(&mut self) {
+        if let Some(shadows) = self.block_shadows.pop() {
+            for (name, prev) in shadows.into_iter().rev() {
+                if let Some(r) = self.scopes[self.scope_idx].lookup_local(&name) {
+                    self.ops.push(Op::CloseUpval { reg: r });
+                }
+                if let Some(r) = prev {
+                    self.scopes[self.scope_idx].name_to_reg.insert(name, r);
+                } else {
+                    self.scopes[self.scope_idx].name_to_reg.remove(&name);
+                }
+            }
+        }
+    }
+
     fn pop_block_scope(&mut self) {
         if let Some(shadows) = self.block_shadows.pop() {
             for (name, prev) in shadows.into_iter().rev() {
@@ -449,7 +575,11 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
     ) -> Result<FnTemplate, String> {
         let child_idx = self.scopes.len();
         self.scopes.push(ScopeFrame::new(true));
-        self.scopes[child_idx].declare("this", BindingKind::Param);
+        if sig.is_arrow {
+            self.scopes[child_idx].declare("<arrow_this>", BindingKind::Param);
+        } else {
+            self.scopes[child_idx].declare("this", BindingKind::Param);
+        }
 
         let mut param_names = Vec::with_capacity(sig.params.len());
         let mut prelude = Vec::new();
@@ -508,18 +638,6 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         sub.in_strict = self.in_strict
             || matches!(body.first(), Some(Stmt::Expr(Expr::Str(s))) if s == "use strict");
         sub.super_var = self.super_var.clone();
-        if is_fn_expr
-            && sub.name != "<anon>"
-            && sub.name != "<class>"
-            && !sub.name.starts_with("get ")
-            && !sub.name.starts_with("set ")
-            && sub.scopes[sub.scope_idx].lookup_local(&sub.name).is_none()
-            && stmts_mention_ident(body, &sub.name)
-        {
-            let fname = sub.name.clone();
-            let self_r = sub.declare_local(&fname, BindingKind::Var);
-            sub.ops.push(Op::LoadSelf { dst: self_r });
-        }
         if stmts_mention_ident(body, "arguments") {
             let arg_r = sub.declare_local("arguments", BindingKind::Var);
             sub.ops.push(Op::LoadArguments { dst: arg_r });
@@ -532,6 +650,19 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                 start: sig.params.len() as u16,
             });
         }
+        if is_fn_expr
+            && sub.name != "<anon>"
+            && sub.name != "<class>"
+            && !sub.name.starts_with("get ")
+            && !sub.name.starts_with("set ")
+            && sub.scopes[sub.scope_idx].lookup_local(&sub.name).is_none()
+            && stmts_mention_ident(body, &sub.name)
+        {
+            let fname = sub.name.clone();
+            let self_r = sub.declare_local(&fname, BindingKind::Var);
+            sub.ops.push(Op::LoadSelf { dst: self_r });
+        }
+        sub.predeclare_tdz(&prelude, true);
         sub.predeclare_tdz(body, true);
         for s in &prelude {
             sub.compile_stmt(s, true)?;
@@ -554,6 +685,16 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
     }
 
     fn compile_stmt(&mut self, stmt: &Stmt, is_fn: bool) -> Result<(), String> {
+        if self.depth >= MAX_COMPILE_DEPTH {
+            return Err("SyntaxError: Maximum compile nesting depth exceeded".to_string());
+        }
+        self.depth += 1;
+        let res = self.compile_stmt_inner(stmt, is_fn);
+        self.depth -= 1;
+        res
+    }
+
+    fn compile_stmt_inner(&mut self, stmt: &Stmt, is_fn: bool) -> Result<(), String> {
         let saved_temp = self.temp_top;
         match stmt {
             Stmt::VarDecl(kind, name, init, _) => {
@@ -620,30 +761,46 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                 }
             }
             Stmt::If(cond, tb, eb) => {
-                let cr = self.compile_expr(cond)?;
-                let jf = self.ops.len();
-                self.ops.push(Op::JumpIfFalse {
-                    cond: cr,
-                    target: 0,
-                });
-                self.compile_stmt(tb, is_fn)?;
-                if let Some(else_s) = eb {
-                    let je = self.ops.len();
-                    self.ops.push(Op::Jump { target: 0 });
-                    let else_pc = self.ops.len() as u32;
-                    self.ops[jf] = Op::JumpIfFalse {
+                let mut end_jumps: Vec<usize> = Vec::new();
+                let mut cur_cond = cond;
+                let mut cur_then = tb;
+                let mut cur_else = eb.as_deref();
+                loop {
+                    let cr = self.compile_expr(cur_cond)?;
+                    let jf = self.ops.len();
+                    self.ops.push(Op::JumpIfFalse {
                         cond: cr,
-                        target: else_pc,
-                    };
-                    self.compile_stmt(else_s, is_fn)?;
-                    let end_pc = self.ops.len() as u32;
+                        target: 0,
+                    });
+                    self.compile_stmt(cur_then, is_fn)?;
+                    if let Some(else_s) = cur_else {
+                        let je = self.ops.len();
+                        self.ops.push(Op::Jump { target: 0 });
+                        end_jumps.push(je);
+                        let else_pc = self.ops.len() as u32;
+                        self.ops[jf] = Op::JumpIfFalse {
+                            cond: cr,
+                            target: else_pc,
+                        };
+                        if let Stmt::If(c2, t2, e2) = else_s {
+                            cur_cond = c2;
+                            cur_then = t2;
+                            cur_else = e2.as_deref();
+                            continue;
+                        }
+                        self.compile_stmt(else_s, is_fn)?;
+                    } else {
+                        let end_pc = self.ops.len() as u32;
+                        self.ops[jf] = Op::JumpIfFalse {
+                            cond: cr,
+                            target: end_pc,
+                        };
+                    }
+                    break;
+                }
+                let end_pc = self.ops.len() as u32;
+                for je in end_jumps {
                     self.ops[je] = Op::Jump { target: end_pc };
-                } else {
-                    let end_pc = self.ops.len() as u32;
-                    self.ops[jf] = Op::JumpIfFalse {
-                        cond: cr,
-                        target: end_pc,
-                    };
                 }
             }
             Stmt::While(cond, body) => {
@@ -655,6 +812,8 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                     continues: Vec::new(),
                     continue_target: Some(start_pc),
                     is_loop: true,
+                    try_depth: self.try_depth,
+                    finally_depth: self.finally_stack.len(),
                 });
                 let cr = self.compile_expr(cond)?;
                 let jf = self.ops.len();
@@ -685,6 +844,8 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                     continues: Vec::new(),
                     continue_target: None,
                     is_loop: true,
+                    try_depth: self.try_depth,
+                    finally_depth: self.finally_stack.len(),
                 });
                 self.compile_stmt(body, is_fn)?;
                 let cond_pc = self.ops.len() as u32;
@@ -741,6 +902,8 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                     continues: Vec::new(),
                     continue_target: None,
                     is_loop: true,
+                    try_depth: self.try_depth,
+                    finally_depth: self.finally_stack.len(),
                 });
                 self.compile_stmt(body, is_fn)?;
                 let step_pc = self.ops.len() as u32;
@@ -796,10 +959,12 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                     continues: Vec::new(),
                     continue_target: Some(loop_pc as usize),
                     is_loop: true,
+                    try_depth: self.try_depth,
+                    finally_depth: self.finally_stack.len(),
                 });
                 self.compile_stmt(body, is_fn)?;
                 if is_fn || self.scope_idx > 0 {
-                    self.pop_block_scope();
+                    self.pop_block_scope_closing_upvals();
                 }
                 self.ops.push(Op::Jump { target: loop_pc });
                 let exit_pc = self.ops.len() as u32;
@@ -850,10 +1015,12 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                     continues: Vec::new(),
                     continue_target: Some(loop_pc as usize),
                     is_loop: true,
+                    try_depth: self.try_depth,
+                    finally_depth: self.finally_stack.len(),
                 });
                 self.compile_stmt(body, is_fn)?;
                 if is_fn || self.scope_idx > 0 {
-                    self.pop_block_scope();
+                    self.pop_block_scope_closing_upvals();
                 }
                 self.ops.push(Op::Jump { target: loop_pc });
                 let exit_pc = self.ops.len() as u32;
@@ -865,18 +1032,53 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                 }
             }
             Stmt::ForIn(var_name, obj_expr, body) => {
-                let keys_expr = Expr::CallMethod(
-                    Box::new(Expr::Ident(
-                        "Object".to_string(),
-                        crate::lexer::Span { line: 1, col: 1 },
-                    )),
-                    "keys".to_string(),
-                    vec![(obj_expr.clone(), false)],
-                );
-                self.compile_stmt(
-                    &Stmt::ForOf(var_name.clone(), keys_expr, body.clone()),
-                    is_fn,
-                )?;
+                let obj_r = self.compile_expr(obj_expr)?;
+                let keys_r = self.alloc_temp();
+                self.ops.push(Op::ForInKeys { dst: keys_r, obj: obj_r });
+                let it_r = self.alloc_temp();
+                self.ops.push(Op::GetIter { dst: it_r, src: keys_r });
+                let loop_pc = self.ops.len() as u32;
+                let val_r = self.alloc_temp();
+                let done_r = self.alloc_temp();
+                self.ops.push(Op::IterNext {
+                    dst_val: val_r,
+                    dst_done: done_r,
+                    iter: it_r,
+                });
+                let j_exit = self.ops.len();
+                self.ops.push(Op::JumpIfTrue {
+                    cond: done_r,
+                    target: 0,
+                });
+                let label = self.pending_label.take();
+                if is_fn || self.scope_idx > 0 {
+                    self.push_block_scope();
+                }
+                self.compile_pat(VarKind::Var, &Pat::Ident(var_name.clone()), val_r, is_fn)?;
+                self.loop_stack.push(LoopCtx {
+                    label,
+                    breaks: Vec::new(),
+                    continues: Vec::new(),
+                    continue_target: Some(loop_pc as usize),
+                    is_loop: true,
+                    try_depth: self.try_depth,
+                    finally_depth: self.finally_stack.len(),
+                });
+                self.compile_stmt(body, is_fn)?;
+                if is_fn || self.scope_idx > 0 {
+                    self.pop_block_scope_closing_upvals();
+                }
+                self.ops.push(Op::Jump { target: loop_pc });
+                let exit_pc = self.ops.len() as u32;
+                self.ops[j_exit] = Op::JumpIfTrue {
+                    cond: done_r,
+                    target: exit_pc,
+                };
+                if let Some(lctx) = self.loop_stack.pop() {
+                    for bpc in lctx.breaks {
+                        self.ops[bpc] = Op::Jump { target: exit_pc };
+                    }
+                }
             }
             Stmt::Switch(disc, cases) => {
                 let label = self.pending_label.take();
@@ -887,6 +1089,8 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                     continues: Vec::new(),
                     continue_target: None,
                     is_loop: false,
+                    try_depth: self.try_depth,
+                    finally_depth: self.finally_stack.len(),
                 });
                 let mut case_jumps = Vec::new();
                 let mut def_idx = None;
@@ -934,37 +1138,77 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                 }
             }
             Stmt::Break(lbl) => {
-                let j = self.ops.len();
-                self.ops.push(Op::Jump { target: 0 });
-                let target_ctx = if let Some(l) = lbl {
-                    self.loop_stack.iter_mut().rev().find(|c| c.label.as_deref() == Some(l.as_str()))
+                let target_idx = if let Some(l) = lbl {
+                    self.loop_stack.iter().rposition(|c| c.label.as_deref() == Some(l.as_str()))
                 } else {
-                    self.loop_stack.last_mut()
+                    self.loop_stack.len().checked_sub(1)
                 };
-                if let Some(lctx) = target_ctx {
-                    lctx.breaks.push(j);
+                if let Some(idx) = target_idx {
+                    let pops = self.try_depth.saturating_sub(self.loop_stack[idx].try_depth);
+                    let fin_start = self.loop_stack[idx].finally_depth;
+                    for _ in 0..pops {
+                        self.ops.push(Op::PopTry);
+                    }
+                    self.compile_finally_range(fin_start, is_fn)?;
+                    let j = self.ops.len();
+                    self.ops.push(Op::Jump { target: 0 });
+                    self.loop_stack[idx].breaks.push(j);
                 }
             }
             Stmt::Continue(lbl) => {
-                let target_ctx = if let Some(l) = lbl {
-                    self.loop_stack.iter_mut().rev().find(|c| c.is_loop && c.label.as_deref() == Some(l.as_str()))
+                let target_idx = if let Some(l) = lbl {
+                    self.loop_stack.iter().rposition(|c| c.is_loop && c.label.as_deref() == Some(l.as_str()))
                 } else {
-                    self.loop_stack.iter_mut().rev().find(|c| c.is_loop)
+                    self.loop_stack.iter().rposition(|c| c.is_loop)
                 };
-                if let Some(lctx) = target_ctx {
-                    if let Some(t) = lctx.continue_target {
+                if let Some(idx) = target_idx {
+                    let pops = self.try_depth.saturating_sub(self.loop_stack[idx].try_depth);
+                    let fin_start = self.loop_stack[idx].finally_depth;
+                    let cont_target = self.loop_stack[idx].continue_target;
+                    for _ in 0..pops {
+                        self.ops.push(Op::PopTry);
+                    }
+                    self.compile_finally_range(fin_start, is_fn)?;
+                    if let Some(t) = cont_target {
                         self.ops.push(Op::Jump { target: t as u32 });
                     } else {
                         let j = self.ops.len();
                         self.ops.push(Op::Jump { target: 0 });
-                        lctx.continues.push(j);
+                        self.loop_stack[idx].continues.push(j);
                     }
                 }
             }
             Stmt::Labeled(lbl, inner) => {
-                self.pending_label = Some(lbl.clone());
-                self.compile_stmt(inner, is_fn)?;
-                self.pending_label = None;
+                let is_loop_or_switch = matches!(
+                    **inner,
+                    Stmt::While(..)
+                        | Stmt::DoWhile(..)
+                        | Stmt::For(..)
+                        | Stmt::ForOf(..)
+                        | Stmt::ForAwaitOf(..)
+                        | Stmt::Switch(..)
+                );
+                if is_loop_or_switch {
+                    self.pending_label = Some(lbl.clone());
+                    self.compile_stmt(inner, is_fn)?;
+                    self.pending_label = None;
+                } else {
+                    self.loop_stack.push(LoopCtx {
+                        label: Some(lbl.clone()),
+                        breaks: Vec::new(),
+                        continues: Vec::new(),
+                        continue_target: None,
+                        is_loop: false,
+                        try_depth: self.try_depth,
+                        finally_depth: self.finally_stack.len(),
+                    });
+                    self.compile_stmt(inner, is_fn)?;
+                    let exit_pc = self.ops.len() as u32;
+                    let lctx = self.loop_stack.pop().unwrap();
+                    for b in lctx.breaks {
+                        self.ops[b] = Op::Jump { target: exit_pc };
+                    }
+                }
             }
             Stmt::FnDecl(name, sig, body, _) => {
                 let tmpl = self.compile_fn_template(name.clone(), sig, body, false)?;
@@ -1029,12 +1273,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                     self.ops.push(Op::LoadUndef { dst: u });
                     u
                 };
-                let fin_blocks: Vec<Vec<Stmt>> = self.finally_stack.iter().rev().cloned().collect();
-                for fb in fin_blocks {
-                    for s in &fb {
-                        self.compile_stmt(s, is_fn)?;
-                    }
-                }
+                self.compile_finally_range(0, is_fn)?;
                 self.ops.push(Op::Ret { src: r });
             }
             Stmt::TryCatch(tb, cb, fb) => {
@@ -1051,9 +1290,11 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                     self.push_block_scope();
                 }
                 self.predeclare_block_tdz(tb, is_fn);
+                self.try_depth += 1;
                 for s in tb {
                     self.compile_stmt(s, is_fn)?;
                 }
+                self.try_depth -= 1;
                 if is_fn || self.scope_idx > 0 {
                     self.pop_block_scope();
                 }
@@ -1062,20 +1303,11 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                 self.ops.push(Op::Jump { target: 0 });
                 let catch_pc = self.ops.len() as u32;
                 self.ops[push_idx] = Op::PushTry { catch_pc, err_reg };
-                if let Some((ename, catch_ss)) = cb {
+                if let Some((epat, catch_ss)) = cb {
                     if is_fn || self.scope_idx > 0 {
                         self.push_block_scope();
-                        let dst = self.declare_block_local(ename, BindingKind::Let);
-                        self.ops.push(Op::Move { dst, src: err_reg });
-                    } else {
-                        let atom = self.ctx.atoms.intern(ename);
-                        let ic = self.alloc_ic();
-                        self.ops.push(Op::SetGlobal {
-                            src: err_reg,
-                            name: atom,
-                            ic,
-                        });
                     }
+                    self.compile_pat(VarKind::Let, epat, err_reg, is_fn)?;
                     self.predeclare_block_tdz(catch_ss, is_fn);
                     for s in catch_ss {
                         self.compile_stmt(s, is_fn)?;
@@ -1136,8 +1368,23 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                 ctor,
                 methods,
             } => {
+                let pre_reg = if is_fn || self.scope_idx > 0 {
+                    Some(
+                        self.scopes[self.scope_idx]
+                            .lookup_local(name)
+                            .unwrap_or_else(|| self.declare_block_local(name, BindingKind::Let)),
+                    )
+                } else {
+                    None
+                };
                 let cls_r = self.compile_class(Some(name.clone()), super_class.as_ref(), ctor.as_ref(), methods)?;
-                self.compile_pat(VarKind::Let, &Pat::Ident(name.clone()), cls_r, is_fn)?;
+                if let Some(dst) = pre_reg {
+                    if dst != cls_r {
+                        self.ops.push(Op::Move { dst, src: cls_r });
+                    }
+                } else {
+                    self.compile_pat(VarKind::Let, &Pat::Ident(name.clone()), cls_r, is_fn)?;
+                }
             }
         }
         self.temp_top = saved_temp.max(self.scopes[self.scope_idx].locals.len() as u16);
@@ -1220,11 +1467,19 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                         let rest_r = self.emit_object_rest(val_reg, &excluded);
                         self.compile_assign_pat(sub, rest_r)?;
                     } else {
-                        excluded.push(key.clone());
-                        let atom = self.ctx.atoms.intern(key);
-                        let ic = self.alloc_ic();
                         let prop = self.alloc_temp();
-                        self.ops.push(Op::GetById { dst: prop, obj: val_reg, name: atom, ic });
+                        match key {
+                            PatObjKey::Str(k) => {
+                                excluded.push(k.clone());
+                                let atom = self.ctx.atoms.intern(k);
+                                let ic = self.alloc_ic();
+                                self.ops.push(Op::GetById { dst: prop, obj: val_reg, name: atom, ic });
+                            }
+                            PatObjKey::Computed(kexpr) => {
+                                let kr = self.compile_expr(kexpr)?;
+                                self.ops.push(Op::GetByVal { dst: prop, obj: val_reg, key: kr });
+                            }
+                        }
                         self.compile_assign_pat(sub, prop)?;
                     }
                 }
@@ -1408,16 +1663,28 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                         let rest_r = self.emit_object_rest(val_reg, &excluded);
                         self.compile_pat(kind, sub, rest_r, is_fn)?;
                     } else {
-                        excluded.push(key.clone());
-                        let atom = self.ctx.atoms.intern(key);
-                        let ic = self.alloc_ic();
                         let prop = self.alloc_temp();
-                        self.ops.push(Op::GetById {
-                            dst: prop,
-                            obj: val_reg,
-                            name: atom,
-                            ic,
-                        });
+                        match key {
+                            PatObjKey::Str(k) => {
+                                excluded.push(k.clone());
+                                let atom = self.ctx.atoms.intern(k);
+                                let ic = self.alloc_ic();
+                                self.ops.push(Op::GetById {
+                                    dst: prop,
+                                    obj: val_reg,
+                                    name: atom,
+                                    ic,
+                                });
+                            }
+                            PatObjKey::Computed(kexpr) => {
+                                let kr = self.compile_expr(kexpr)?;
+                                self.ops.push(Op::GetByVal {
+                                    dst: prop,
+                                    obj: val_reg,
+                                    key: kr,
+                                });
+                            }
+                        }
                         self.compile_pat(kind, sub, prop, is_fn)?;
                     }
                 }
@@ -1469,6 +1736,16 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
     }
 
     fn compile_expr(&mut self, expr: &Expr) -> Result<Reg, String> {
+        if self.depth >= MAX_COMPILE_DEPTH {
+            return Err("SyntaxError: Maximum compile nesting depth exceeded".to_string());
+        }
+        self.depth += 1;
+        let res = self.compile_expr_inner(expr);
+        self.depth -= 1;
+        res
+    }
+
+    fn compile_expr_inner(&mut self, expr: &Expr) -> Result<Reg, String> {
         let dst = self.alloc_temp();
         match expr {
             Expr::Num(n) => {
@@ -1581,7 +1858,13 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             Expr::Undefined => self.ops.push(Op::LoadUndef { dst }),
             Expr::This => {
                 self.emit_check_super_called()?;
-                self.ops.push(Op::Move { dst, src: 0 });
+                if let Some(local) = self.scopes[self.scope_idx].lookup_local("this") {
+                    self.ops.push(Op::Move { dst, src: local });
+                } else if let Some(uv) = resolve_upvalue(self.scopes, self.scope_idx, "this") {
+                    self.ops.push(Op::GetUpval { dst, uv });
+                } else {
+                    self.ops.push(Op::Move { dst, src: 0 });
+                }
             }
             Expr::Ident(name, span) => {
                 self.sync_span(*span);
@@ -1743,59 +2026,99 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                     }
                 }
             }
-            Expr::Binary(BinOp::And, l, r) => {
-                let lr = self.compile_expr(l)?;
+            Expr::Binary(BinOp::And, _, _) => {
+                let mut chain: Vec<&Expr> = Vec::new();
+                let mut cur = expr;
+                while let Expr::Binary(BinOp::And, bl, br) = cur {
+                    chain.push(br.as_ref());
+                    cur = bl.as_ref();
+                }
+                let lr = self.compile_expr(cur)?;
                 self.ops.push(Op::Move { dst, src: lr });
-                let jf = self.ops.len();
-                self.ops.push(Op::JumpIfFalse {
-                    cond: dst,
-                    target: 0,
-                });
-                let rr = self.compile_expr(r)?;
-                self.ops.push(Op::Move { dst, src: rr });
+                let mut jumps = Vec::with_capacity(chain.len());
+                for br in chain.into_iter().rev() {
+                    let jf = self.ops.len();
+                    self.ops.push(Op::JumpIfFalse { cond: dst, target: 0 });
+                    jumps.push(jf);
+                    let rr = self.compile_expr(br)?;
+                    self.ops.push(Op::Move { dst, src: rr });
+                }
                 let end = self.ops.len() as u32;
-                self.ops[jf] = Op::JumpIfFalse {
-                    cond: dst,
-                    target: end,
-                };
+                for jf in jumps {
+                    self.ops[jf] = Op::JumpIfFalse { cond: dst, target: end };
+                }
             }
-            Expr::Binary(BinOp::Or, l, r) => {
-                let lr = self.compile_expr(l)?;
+            Expr::Binary(BinOp::Or, _, _) => {
+                let mut chain: Vec<&Expr> = Vec::new();
+                let mut cur = expr;
+                while let Expr::Binary(BinOp::Or, bl, br) = cur {
+                    chain.push(br.as_ref());
+                    cur = bl.as_ref();
+                }
+                let lr = self.compile_expr(cur)?;
                 self.ops.push(Op::Move { dst, src: lr });
-                let jt = self.ops.len();
-                self.ops.push(Op::JumpIfTrue {
-                    cond: dst,
-                    target: 0,
-                });
-                let rr = self.compile_expr(r)?;
-                self.ops.push(Op::Move { dst, src: rr });
+                let mut jumps = Vec::with_capacity(chain.len());
+                for br in chain.into_iter().rev() {
+                    let jt = self.ops.len();
+                    self.ops.push(Op::JumpIfTrue { cond: dst, target: 0 });
+                    jumps.push(jt);
+                    let rr = self.compile_expr(br)?;
+                    self.ops.push(Op::Move { dst, src: rr });
+                }
                 let end = self.ops.len() as u32;
-                self.ops[jt] = Op::JumpIfTrue {
-                    cond: dst,
-                    target: end,
-                };
+                for jt in jumps {
+                    self.ops[jt] = Op::JumpIfTrue { cond: dst, target: end };
+                }
             }
-            Expr::Binary(BinOp::Nullish, l, r) => {
-                let lr = self.compile_expr(l)?;
+            Expr::Binary(BinOp::Nullish, _, _) => {
+                let mut chain: Vec<&Expr> = Vec::new();
+                let mut cur = expr;
+                while let Expr::Binary(BinOp::Nullish, bl, br) = cur {
+                    chain.push(br.as_ref());
+                    cur = bl.as_ref();
+                }
+                let lr = self.compile_expr(cur)?;
                 self.ops.push(Op::Move { dst, src: lr });
-                let jn = self.ops.len();
-                self.ops.push(Op::JumpIfNullish {
-                    cond: dst,
-                    target: 0,
-                });
-                let jend = self.ops.len();
-                self.ops.push(Op::Jump { target: 0 });
-                let null_pc = self.ops.len() as u32;
-                self.ops[jn] = Op::JumpIfNullish {
-                    cond: dst,
-                    target: null_pc,
-                };
-                let rr = self.compile_expr(r)?;
-                self.ops.push(Op::Move { dst, src: rr });
+                let mut end_jumps = Vec::with_capacity(chain.len());
+                for br in chain.into_iter().rev() {
+                    let jn = self.ops.len();
+                    self.ops.push(Op::JumpIfNullish { cond: dst, target: 0 });
+                    let je = self.ops.len();
+                    self.ops.push(Op::Jump { target: 0 });
+                    end_jumps.push(je);
+                    let null_pc = self.ops.len() as u32;
+                    self.ops[jn] = Op::JumpIfNullish { cond: dst, target: null_pc };
+                    let rr = self.compile_expr(br)?;
+                    self.ops.push(Op::Move { dst, src: rr });
+                }
                 let end = self.ops.len() as u32;
-                self.ops[jend] = Op::Jump { target: end };
+                for je in end_jumps {
+                    self.ops[je] = Op::Jump { target: end };
+                }
             }
             Expr::Binary(op, l, r) => {
+                if !matches!(op, BinOp::And | BinOp::Or | BinOp::Nullish) {
+                    let mut chain: Vec<(BinOp, &Expr)> = Vec::new();
+                    let mut cur = expr;
+                    while let Expr::Binary(bop, bl, br) = cur {
+                        if matches!(bop, BinOp::And | BinOp::Or | BinOp::Nullish) {
+                            break;
+                        }
+                        chain.push((*bop, br.as_ref()));
+                        cur = bl.as_ref();
+                    }
+                    if chain.len() > 1 {
+                        let mut acc = self.compile_expr(cur)?;
+                        for (bop, br) in chain.into_iter().rev() {
+                            let rr = self.compile_expr(br)?;
+                            let tmp = self.alloc_temp();
+                            self.emit_binop(bop, tmp, acc, rr);
+                            acc = tmp;
+                        }
+                        self.ops.push(Op::Move { dst, src: acc });
+                        return Ok(dst);
+                    }
+                }
                 if let Expr::Num(n) = r.as_ref()
                     && libm::trunc(*n) == *n
                     && *n >= i32::MIN as f64
@@ -1825,26 +2148,34 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                 let rr = self.compile_expr(r)?;
                 self.emit_binop(*op, dst, lr, rr);
             }
-            Expr::Ternary(c, t, f) => {
-                let cr = self.compile_expr(c)?;
-                let jf = self.ops.len();
-                self.ops.push(Op::JumpIfFalse {
-                    cond: cr,
-                    target: 0,
-                });
-                let tr = self.compile_expr(t)?;
-                self.ops.push(Op::Move { dst, src: tr });
-                let je = self.ops.len();
-                self.ops.push(Op::Jump { target: 0 });
-                let f_pc = self.ops.len() as u32;
-                self.ops[jf] = Op::JumpIfFalse {
-                    cond: cr,
-                    target: f_pc,
-                };
-                let fr = self.compile_expr(f)?;
+            Expr::Ternary(_, _, _) => {
+                let mut cur = expr;
+                let mut end_jumps = Vec::new();
+                while let Expr::Ternary(c, t, f) = cur {
+                    let cr = self.compile_expr(c)?;
+                    let jf = self.ops.len();
+                    self.ops.push(Op::JumpIfFalse {
+                        cond: cr,
+                        target: 0,
+                    });
+                    let tr = self.compile_expr(t)?;
+                    self.ops.push(Op::Move { dst, src: tr });
+                    let je = self.ops.len();
+                    self.ops.push(Op::Jump { target: 0 });
+                    end_jumps.push(je);
+                    let f_pc = self.ops.len() as u32;
+                    self.ops[jf] = Op::JumpIfFalse {
+                        cond: cr,
+                        target: f_pc,
+                    };
+                    cur = f.as_ref();
+                }
+                let fr = self.compile_expr(cur)?;
                 self.ops.push(Op::Move { dst, src: fr });
                 let end = self.ops.len() as u32;
-                self.ops[je] = Op::Jump { target: end };
+                for je in end_jumps {
+                    self.ops[je] = Op::Jump { target: end };
+                }
             }
             Expr::Seq(items) => {
                 let mut last = dst;
@@ -2005,12 +2336,97 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                 let end_pc = self.ops.len() as u32;
                 self.ops[j_end] = Op::Jump { target: end_pc };
             }
+            Expr::TaggedTemplate(tag, parts, exprs) => {
+                let this_r = self.alloc_temp();
+                let cr = match tag.as_ref() {
+                    Expr::Member(obj, prop) => {
+                        let or = self.compile_expr(obj)?;
+                        self.ops.push(Op::Move { dst: this_r, src: or });
+                        let atom = self.ctx.atoms.intern(prop);
+                        let ic = self.alloc_ic();
+                        let f = self.alloc_temp();
+                        self.ops.push(Op::GetById { dst: f, obj: or, name: atom, ic });
+                        f
+                    }
+                    _ => {
+                        self.ops.push(Op::LoadUndef { dst: this_r });
+                        self.compile_expr(tag)?
+                    }
+                };
+                let tmpl_r = self.alloc_temp();
+                let part_start = self.temp_top;
+                for p in parts {
+                    let s = self.alloc_temp();
+                    let pv = JsString::from_str_alloc(self.ctx.heap, p).as_value();
+                    let k = self.add_const(pv);
+                    self.ops.push(Op::LoadK { dst: s, k });
+                }
+                self.ops.push(Op::NewArr { dst: tmpl_r, start: part_start, count: parts.len() as u16 });
+                let raw_r = self.alloc_temp();
+                let raw_start = self.temp_top;
+                for p in parts {
+                    let s = self.alloc_temp();
+                    let pv = JsString::from_str_alloc(self.ctx.heap, p).as_value();
+                    let k = self.add_const(pv);
+                    self.ops.push(Op::LoadK { dst: s, k });
+                }
+                self.ops.push(Op::NewArr { dst: raw_r, start: raw_start, count: parts.len() as u16 });
+                let raw_atom = self.ctx.atoms.intern("raw");
+                let raw_ic = self.alloc_ic();
+                self.ops.push(Op::SetById { obj: tmpl_r, name: raw_atom, val: raw_r, ic: raw_ic });
+                let mut arg_regs = Vec::with_capacity(1 + exprs.len());
+                arg_regs.push(tmpl_r);
+                for e in exprs {
+                    let r = self.compile_expr(e)?;
+                    let snap = self.alloc_temp();
+                    self.ops.push(Op::Move { dst: snap, src: r });
+                    arg_regs.push(snap);
+                }
+                let arg_start = self.temp_top;
+                for r in arg_regs {
+                    let slot = self.alloc_temp();
+                    self.ops.push(Op::Move { dst: slot, src: r });
+                }
+                self.ops.push(Op::Call {
+                    dst,
+                    callee: cr,
+                    this_reg: this_r,
+                    arg_start,
+                    argc: (1 + exprs.len()) as u16,
+                });
+            }
             Expr::OptCall(callee, args) => {
-                let cr = self.compile_expr(callee)?;
+                let this_r = self.alloc_temp();
+                let mut j_base_null: Option<(usize, Reg)> = None;
+                let cr = match callee.as_ref() {
+                    Expr::OptMember(obj, prop) => {
+                        let or = self.compile_expr(obj)?;
+                        let jn = self.ops.len();
+                        self.ops.push(Op::JumpIfNullish { cond: or, target: 0 });
+                        j_base_null = Some((jn, or));
+                        self.ops.push(Op::Move { dst: this_r, src: or });
+                        let atom = self.ctx.atoms.intern(prop);
+                        let ic = self.alloc_ic();
+                        let f = self.alloc_temp();
+                        self.ops.push(Op::GetById { dst: f, obj: or, name: atom, ic });
+                        f
+                    }
+                    Expr::Member(obj, prop) => {
+                        let or = self.compile_expr(obj)?;
+                        self.ops.push(Op::Move { dst: this_r, src: or });
+                        let atom = self.ctx.atoms.intern(prop);
+                        let ic = self.alloc_ic();
+                        let f = self.alloc_temp();
+                        self.ops.push(Op::GetById { dst: f, obj: or, name: atom, ic });
+                        f
+                    }
+                    _ => {
+                        self.ops.push(Op::LoadUndef { dst: this_r });
+                        self.compile_expr(callee)?
+                    }
+                };
                 let j_null = self.ops.len();
                 self.ops.push(Op::JumpIfNullish { cond: cr, target: 0 });
-                let this_r = self.alloc_temp();
-                self.ops.push(Op::LoadUndef { dst: this_r });
                 if args.iter().any(|(_, spread)| *spread) {
                     let args_arr = self.alloc_temp();
                     self.compile_array_with_spread(args_arr, args)?;
@@ -2044,21 +2460,35 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                 let j_end = self.ops.len();
                 self.ops.push(Op::Jump { target: 0 });
                 let null_pc = self.ops.len() as u32;
+                if let Some((jn, or)) = j_base_null {
+                    self.ops[jn] = Op::JumpIfNullish { cond: or, target: null_pc };
+                }
                 self.ops[j_null] = Op::JumpIfNullish { cond: cr, target: null_pc };
                 self.ops.push(Op::LoadUndef { dst });
                 let end_pc = self.ops.len() as u32;
                 self.ops[j_end] = Op::Jump { target: end_pc };
             }
-            Expr::Member(obj, prop) => {
-                let or = self.compile_expr(obj)?;
-                let atom = self.ctx.atoms.intern(prop);
-                let ic = self.alloc_ic();
-                self.ops.push(Op::GetById {
-                    dst,
-                    obj: or,
-                    name: atom,
-                    ic,
-                });
+            Expr::Member(_, _) => {
+                let mut props: Vec<&str> = Vec::new();
+                let mut cur = expr;
+                while let Expr::Member(obj, prop) = cur {
+                    props.push(prop.as_str());
+                    cur = obj.as_ref();
+                }
+                let mut or = self.compile_expr(cur)?;
+                let len = props.len();
+                for (i, prop) in props.into_iter().rev().enumerate() {
+                    let atom = self.ctx.atoms.intern(prop);
+                    let ic = self.alloc_ic();
+                    let target = if i + 1 == len { dst } else { self.alloc_temp() };
+                    self.ops.push(Op::GetById {
+                        dst: target,
+                        obj: or,
+                        name: atom,
+                        ic,
+                    });
+                    or = target;
+                }
             }
             Expr::Index(obj, idx) => {
                 let or = self.compile_expr(obj)?;
@@ -2355,6 +2785,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                     rest: None,
                     is_async: false,
                     is_generator: false,
+                    is_arrow: false,
                 };
                 if let Some(sup) = &sup_var_name {
                     let sp = crate::lexer::Span { line: 1, col: 1 };
@@ -2363,6 +2794,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                         rest: Some("__super_args".to_string()),
                         is_async: false,
                         is_generator: false,
+                        is_arrow: false,
                     };
                     let b = vec![Stmt::Expr(Expr::SuperCall(vec![(
                         Expr::Ident("__super_args".to_string(), sp),
@@ -2643,6 +3075,24 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
     }
 }
 
+fn collect_pat_idents(pat: &Pat, out: &mut Vec<String>) {
+    match pat {
+        Pat::Ident(n) => out.push(n.clone()),
+        Pat::Elision | Pat::Member(..) | Pat::Index(..) => {}
+        Pat::Default(inner, _) => collect_pat_idents(inner, out),
+        Pat::Arr(items) => {
+            for (p, _) in items {
+                collect_pat_idents(p, out);
+            }
+        }
+        Pat::Obj(fields) => {
+            for (_, p, _) in fields {
+                collect_pat_idents(p, out);
+            }
+        }
+    }
+}
+
 fn stmts_mention_ident(stmts: &[Stmt], target: &str) -> bool {
     stmts.iter().any(|s| stmt_mentions_ident(s, target))
 }
@@ -2726,6 +3176,9 @@ fn expr_mentions_ident(expr: &Expr, target: &str) -> bool {
         Expr::Array(items) => items.iter().any(|(e, _)| expr_mentions_ident(e, target)),
         Expr::Seq(items) => items.iter().any(|e| expr_mentions_ident(e, target)),
         Expr::Template(_, es) => es.iter().any(|e| expr_mentions_ident(e, target)),
+        Expr::TaggedTemplate(tag, _, es) => {
+            expr_mentions_ident(tag, target) || es.iter().any(|e| expr_mentions_ident(e, target))
+        }
         Expr::Object(ents) => ents.iter().any(|ent| match ent {
             ObjEntry::Prop(_, e) | ObjEntry::Spread(e) => expr_mentions_ident(e, target),
             ObjEntry::Computed(k, v) => {

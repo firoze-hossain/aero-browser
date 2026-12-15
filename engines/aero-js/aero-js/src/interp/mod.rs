@@ -61,7 +61,7 @@ impl Vm {
     pub fn new() -> Self {
         let mut heap = GcHeap::new();
         let realm = Realm::new(&mut heap);
-        Self {
+        let mut vm = Self {
             heap,
             realm,
             limits: RuntimeLimits::default(),
@@ -78,7 +78,9 @@ impl Vm {
             yielded: None,
             awaited: None,
             last_source: None,
-        }
+        };
+        crate::builtins::install_iterator_helpers(&mut vm);
+        vm
     }
 
     pub fn eval_code(&mut self, code: GcPtr<CodeBlock>) -> Result<Value, String> {
@@ -1615,6 +1617,84 @@ impl Vm {
                     self.regs[base + dst as usize] = iter_obj;
                     Ok(())
                 }
+                Op::ForInKeys { dst, obj } => {
+                    let v = self.regs[base + obj as usize];
+                    let mut arr = self.heap.alloc(
+                        GcKind::Object,
+                        JsObject::new(
+                            self.realm.shapes.root(),
+                            Some(self.realm.array_proto),
+                            ObjectKind::Array,
+                        ),
+                    );
+                    if !v.is_nullish() {
+                        if let Some(js_str) = v.as_string() {
+                            let len = js_str.len_utf16();
+                            for i in 0..len {
+                                let s = format!("{i}");
+                                arr.elements.push(
+                                    JsString::from_str_alloc(&mut self.heap, &s).as_value(),
+                                );
+                            }
+                        } else if let Some(start_obj) = v.as_object() {
+                            let mut seen = alloc::collections::BTreeSet::<String>::new();
+                            let mut cur = Some(start_obj);
+                            let mut depth = 0usize;
+                            while let Some(co) = cur {
+                                if depth > 256 {
+                                    break;
+                                }
+                                depth += 1;
+                                let mut indices: Vec<(u32, String)> = Vec::new();
+                                if matches!(co.kind, ObjectKind::Array) {
+                                    for i in 0..co.elements.len() {
+                                        let s = format!("{i}");
+                                        if seen.insert(s.clone()) {
+                                            indices.push((i as u32, s));
+                                        }
+                                    }
+                                } else if let ObjectKind::TypedArray { len, .. } = co.kind {
+                                    for i in 0..len {
+                                        let s = format!("{i}");
+                                        if seen.insert(s.clone()) {
+                                            indices.push((i as u32, s));
+                                        }
+                                    }
+                                }
+                                let shape = self.realm.shapes.get(co.shape);
+                                let mut strings: Vec<String> = Vec::new();
+                                for &atom in &shape.slot_order {
+                                    let s = self.realm.atoms.get(atom).to_string();
+                                    if !seen.insert(s.clone()) {
+                                        continue;
+                                    }
+                                    if let Some((_, attrs)) = shape.slots.get(&atom)
+                                        && !attrs.contains(PropAttrs::ENUMERABLE)
+                                    {
+                                        continue;
+                                    }
+                                    if let Ok(idx) = s.parse::<u32>()
+                                        && idx < u32::MAX
+                                        && idx.to_string() == s
+                                    {
+                                        indices.push((idx, s));
+                                    } else {
+                                        strings.push(s);
+                                    }
+                                }
+                                indices.sort_by_key(|(idx, _)| *idx);
+                                for (_, s) in indices.into_iter().chain(strings.into_iter().map(|s| (0, s))) {
+                                    arr.elements.push(
+                                        JsString::from_str_alloc(&mut self.heap, &s).as_value(),
+                                    );
+                                }
+                                cur = co.prototype;
+                            }
+                        }
+                    }
+                    self.regs[base + dst as usize] = arr.as_value();
+                    Ok(())
+                }
                 Op::IterNext {
                     dst_val,
                     dst_done,
@@ -2134,7 +2214,7 @@ impl Vm {
         Ok(true)
     }
 
-    fn get_prop_by_atom(&mut self, recv: Value, name: crate::string::AtomId) -> Result<Value, Value> {
+    pub(crate) fn get_prop_by_atom(&mut self, recv: Value, name: crate::string::AtomId) -> Result<Value, Value> {
         let code = self.frames[self.frames.len() - 1].closure.code;
         self.get_prop_with_ic(recv, name, code, u16::MAX)
     }
@@ -2208,17 +2288,11 @@ impl Vm {
                 _ => {}
             }
         }
-        {
-            let mut cur = Some(obj);
-            while let Some(o) = cur {
-                if let Some(&(getter, _)) = o.accessors.get(&name) {
-                    if getter.is_undefined() {
-                        return Ok(Value::UNDEFINED);
-                    }
-                    return self.call_value(getter, recv, &[]);
-                }
-                cur = o.prototype;
+        if let Some(&(getter, _)) = obj.accessors.get(&name) {
+            if getter.is_undefined() {
+                return Ok(Value::UNDEFINED);
             }
+            return self.call_value(getter, recv, &[]);
         }
         if let ObjectKind::Map(id) = obj.kind
             && self.realm.atoms.get(name) == "size"
@@ -2349,6 +2423,12 @@ impl Vm {
             if matches!(p.kind, ObjectKind::Proxy { .. } | ObjectKind::RegExp(_)) {
                 return self.get_prop_with_ic(p.as_value(), name, code, u16::MAX);
             }
+            if let Some(&(getter, _)) = p.accessors.get(&name) {
+                if getter.is_undefined() {
+                    return Ok(Value::UNDEFINED);
+                }
+                return self.call_value(getter, recv, &[]);
+            }
             if let Some((slot, _)) = self.realm.shapes.lookup(p.shape, name) {
                 return Ok(p.slots.get(slot as usize).copied().unwrap_or(Value::UNDEFINED));
             }
@@ -2398,6 +2478,15 @@ impl Vm {
             }
         }
         Ok(())
+    }
+
+    pub fn set_prop_by_atom_pub(
+        &mut self,
+        obj: GcPtr<JsObject>,
+        name: crate::string::AtomId,
+        val: Value,
+    ) -> Result<(), Value> {
+        self.set_prop_by_atom(obj, name, val, None, None)
     }
 
     fn set_prop_by_atom(
@@ -2472,19 +2561,13 @@ impl Vm {
             let _ = &mut cb;
         }
 
-        {
-            let mut cur = Some(obj);
-            while let Some(o) = cur {
-                if let Some(&(_, setter)) = o.accessors.get(&name) {
-                    if !setter.is_undefined() {
-                        self.call_value(setter, obj.as_value(), &[val])?;
-                    } else if self.frames.last().is_some_and(|f| f.closure.code.is_strict) {
-                        return Err(self.make_type_error("Cannot set property which has only a getter"));
-                    }
-                    return Ok(());
-                }
-                cur = o.prototype;
+        if let Some(&(_, setter)) = obj.accessors.get(&name) {
+            if !setter.is_undefined() {
+                self.call_value(setter, obj.as_value(), &[val])?;
+            } else if self.frames.last().is_some_and(|f| f.closure.code.is_strict) {
+                return Err(self.make_type_error("Cannot set property which has only a getter"));
             }
+            return Ok(());
         }
         if let Some((slot, attrs)) = self.realm.shapes.lookup(obj.shape, name) {
             if attrs.contains(PropAttrs::WRITABLE) {
@@ -2510,6 +2593,14 @@ impl Vm {
         {
             let mut cur = obj.prototype;
             while let Some(o) = cur {
+                if let Some(&(_, setter)) = o.accessors.get(&name) {
+                    if !setter.is_undefined() {
+                        self.call_value(setter, obj.as_value(), &[val])?;
+                    } else if self.frames.last().is_some_and(|f| f.closure.code.is_strict) {
+                        return Err(self.make_type_error("Cannot set property which has only a getter"));
+                    }
+                    return Ok(());
+                }
                 if let Some((_, attrs)) = self.realm.shapes.lookup(o.shape, name) {
                     if !attrs.contains(PropAttrs::WRITABLE) {
                         if self.frames.last().is_some_and(|f| f.closure.code.is_strict) {
@@ -3146,10 +3237,41 @@ impl Vm {
     }
 
     pub fn resume_generator(&mut self, gid: u32, sent: Value) -> Result<Value, Value> {
+        self.resume_generator_with_mode(gid, sent, 0)
+    }
+
+    pub fn resume_generator_with_mode(
+        &mut self,
+        gid: u32,
+        sent: Value,
+        mode: u8,
+    ) -> Result<Value, Value> {
         let Some(g) = self.realm.generators.get(gid as usize) else {
             return Err(self.make_type_error("invalid generator"));
         };
-        if g.done {
+        if mode == 1 {
+            if let Some(gs) = self.realm.generators.get_mut(gid as usize) {
+                gs.done = true;
+            }
+            let res = self.heap.alloc(
+                GcKind::Object,
+                JsObject::new(
+                    self.realm.shapes.root(),
+                    Some(self.realm.object_proto),
+                    ObjectKind::Ordinary,
+                ),
+            );
+            self.realm.set_prop_on(res, "value", sent);
+            self.realm.set_prop_on(res, "done", Value::TRUE);
+            return Ok(res.as_value());
+        }
+        if g.done || (mode == 2 && g.pc == 0) {
+            if mode == 2 {
+                if let Some(gs) = self.realm.generators.get_mut(gid as usize) {
+                    gs.done = true;
+                }
+                return Err(sent);
+            }
             let res = self.heap.alloc(
                 GcKind::Object,
                 JsObject::new(
@@ -3174,7 +3296,7 @@ impl Vm {
         }
         self.regs[base..base + saved_regs.len()].copy_from_slice(&saved_regs);
         self.reg_top = base + saved_regs.len();
-        if let Some(dst) = resume_dst {
+        if mode == 0 && let Some(dst) = resume_dst {
             self.regs[base + dst as usize] = sent;
         }
         self.frames.push(CallFrame {
@@ -3188,6 +3310,12 @@ impl Vm {
             ctor_obj: None,
             argc: 0,
         });
+        if mode == 2 && !self.unwind_exception(sent, entry_depth) {
+            if let Some(gs) = self.realm.generators.get_mut(gid as usize) {
+                gs.done = true;
+            }
+            return Err(sent);
+        }
         self.yielded = None;
         let run_res = self.run_until_depth(entry_depth);
         if let Some((yval, ydst)) = self.yielded.take() {
@@ -3239,6 +3367,19 @@ impl Vm {
         let f_idx = self.frames.len() - 1;
         let frame = self.frames.pop().unwrap();
         let saved_regs = self.regs[frame.base..self.reg_top].to_vec();
+        let async_upvals: Vec<(u16, GcPtr<Upvalue>)> = self
+            .open_upvalues
+            .iter()
+            .filter_map(|&uv| {
+                uv.location.and_then(|loc| {
+                    if loc >= frame.base {
+                        Some(((loc - frame.base) as u16, uv))
+                    } else {
+                        None
+                    }
+                })
+            })
+            .collect();
         self.close_upvalues_from(frame.base);
         self.reg_top = frame.base;
         let mut frame_tries = Vec::new();
@@ -3260,6 +3401,7 @@ impl Vm {
             pc: frame.pc,
             resume_dst,
             try_handlers: frame_tries,
+            upvalues: async_upvals,
             result_promise,
             done: false,
         };
@@ -3375,6 +3517,7 @@ impl Vm {
         let saved_pc = af.pc;
         let resume_dst = af.resume_dst;
         let saved_tries = core::mem::take(&mut af.try_handlers);
+        let saved_upvals = core::mem::take(&mut af.upvalues);
         let result_promise = af.result_promise;
         af.done = true;
 
@@ -3385,6 +3528,16 @@ impl Vm {
         }
         self.regs[base..base + saved_regs.len()].copy_from_slice(&saved_regs);
         self.reg_top = base + saved_regs.len();
+        for (rel, mut uv) in saved_upvals {
+            let abs = base + rel as usize;
+            if uv.location.is_none() {
+                self.regs[abs] = uv.closed;
+            }
+            uv.location = Some(abs);
+            if !self.open_upvalues.contains(&uv) {
+                self.open_upvalues.push(uv);
+            }
+        }
         self.frames.push(CallFrame {
             closure,
             callee_obj: None,
@@ -3447,6 +3600,15 @@ impl Vm {
         }
         for &uv in &self.open_upvalues {
             roots.push(uv.as_value());
+        }
+        for af in &self.realm.async_frames {
+            if !af.done {
+                roots.push(af.closure.as_value());
+                roots.extend_from_slice(&af.regs);
+                for &(_, uv) in &af.upvalues {
+                    roots.push(uv.as_value());
+                }
+            }
         }
         roots.push(self.realm.global.as_value());
         roots.push(self.realm.object_proto.as_value());
@@ -3623,6 +3785,16 @@ impl Vm {
     pub fn make_syntax_error(&mut self, msg: &str) -> Value {
         let proto = self.realm.syntax_error_proto;
         self.make_named_error("SyntaxError", msg, proto)
+    }
+
+    pub fn make_uri_error(&mut self, msg: &str) -> Value {
+        let proto = self.realm.uri_error_proto;
+        self.make_named_error("URIError", msg, proto)
+    }
+
+    pub fn make_eval_error(&mut self, msg: &str) -> Value {
+        let proto = self.realm.eval_error_proto;
+        self.make_named_error("EvalError", msg, proto)
     }
 
     fn rel_cmp(&mut self, va: Value, vb: Value) -> Result<Option<core::cmp::Ordering>, Value> {

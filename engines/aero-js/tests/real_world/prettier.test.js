@@ -1,0 +1,1 @@
+globalThis.prettier.format('const a   =  {b:1,c:[1,2,3]}; function f( x ){return x+1}',{parser:'babel',plugins:[globalThis.prettierPlugins.babel,globalThis.prettierPlugins.estree]}).then(s=>console.log(s.replace(/\n/g,'|')));

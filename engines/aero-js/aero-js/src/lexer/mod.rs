@@ -896,7 +896,7 @@ pub fn tokenize(src: &str) -> Result<Vec<Token>, String> {
             (TokKind::NullishAssign, 3)
         } else if rem.starts_with("??") {
             (TokKind::Nullish, 2)
-        } else if rem.starts_with("?.") {
+        } else if rem.starts_with("?.") && !rem.as_bytes().get(2).is_some_and(|b| b.is_ascii_digit()) {
             (TokKind::OptChain, 2)
         } else if rem.starts_with("&&") {
             (TokKind::AndAnd, 2)

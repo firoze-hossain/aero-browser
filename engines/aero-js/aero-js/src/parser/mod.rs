@@ -9,11 +9,17 @@ use alloc::vec::Vec;
 use crate::lexer::{tokenize, Kw, Span, TokKind, Token};
 
 #[derive(Debug, Clone)]
+pub enum PatObjKey {
+    Str(String),
+    Computed(Expr),
+}
+
+#[derive(Debug, Clone)]
 pub enum Pat {
     Ident(String),
     Elision,
     Arr(Vec<(Pat, bool)>),
-    Obj(Vec<(String, Pat, bool)>),
+    Obj(Vec<(PatObjKey, Pat, bool)>),
     Default(Box<Pat>, Expr),
     Member(Box<Expr>, String),
     Index(Box<Expr>, Box<Expr>),
@@ -31,6 +37,7 @@ pub struct FnSig {
     pub rest: Option<String>,
     pub is_async: bool,
     pub is_generator: bool,
+    pub is_arrow: bool,
 }
 
 #[derive(Debug, Clone)]
@@ -82,7 +89,7 @@ pub enum Stmt {
     Labeled(String, Box<Stmt>),
     FnDecl(String, FnSig, Vec<Stmt>, Span),
     Return(Option<Expr>),
-    TryCatch(Vec<Stmt>, Option<(String, Vec<Stmt>)>, Option<Vec<Stmt>>),
+    TryCatch(Vec<Stmt>, Option<(Pat, Vec<Stmt>)>, Option<Vec<Stmt>>),
     Throw(Expr),
     With(Expr, Box<Stmt>),
     Import {
@@ -147,6 +154,7 @@ pub enum Expr {
     BigInt(String),
     Str(String),
     Template(Vec<String>, Vec<Expr>),
+    TaggedTemplate(Box<Expr>, Vec<String>, Vec<Expr>),
     RegExp(String, String),
     Bool(bool),
     Null,
@@ -216,10 +224,13 @@ fn expr_to_pat(expr: &Expr) -> Result<Pat, String> {
             for ent in entries {
                 match ent {
                     ObjEntry::Prop(k, v) => {
-                        fields.push((k.clone(), expr_to_pat(v)?, false));
+                        fields.push((PatObjKey::Str(k.clone()), expr_to_pat(v)?, false));
+                    }
+                    ObjEntry::Computed(k, v) => {
+                        fields.push((PatObjKey::Computed(k.clone()), expr_to_pat(v)?, false));
                     }
                     ObjEntry::Spread(Expr::Ident(n, _)) => {
-                        fields.push((n.clone(), Pat::Ident(n.clone()), true));
+                        fields.push((PatObjKey::Str(n.clone()), Pat::Ident(n.clone()), true));
                     }
                     _ => return Err("SyntaxError: invalid destructuring assignment target".to_string()),
                 }
@@ -242,10 +253,14 @@ pub fn parse_program(src: &str) -> Result<Vec<Stmt>, String> {
         in_generator: false,
         in_strict: false,
         loop_labels: Vec::new(),
+        block_labels: Vec::new(),
         pending_labels: Vec::new(),
+        depth: 0,
     };
     p.parse_program_inner()
 }
+
+const MAX_PARSE_DEPTH: usize = 2048;
 
 struct Parser {
     toks: Vec<Token>,
@@ -257,7 +272,9 @@ struct Parser {
     in_generator: bool,
     in_strict: bool,
     loop_labels: Vec<String>,
+    block_labels: Vec<String>,
     pending_labels: Vec<String>,
+    depth: usize,
 }
 
 impl Parser {
@@ -423,6 +440,16 @@ impl Parser {
     }
 
     fn parse_pat(&mut self) -> Result<Pat, String> {
+        if self.depth >= MAX_PARSE_DEPTH {
+            return Err("SyntaxError: Maximum parse nesting depth exceeded".to_string());
+        }
+        self.depth += 1;
+        let res = self.parse_pat_inner();
+        self.depth -= 1;
+        res
+    }
+
+    fn parse_pat_inner(&mut self) -> Result<Pat, String> {
         match self.cur().clone() {
             TokKind::LBracket => {
                 self.bump();
@@ -451,9 +478,23 @@ impl Parser {
                 while *self.cur() != TokKind::RBrace && *self.cur() != TokKind::Eof {
                     if self.eat(&TokKind::DotDotDot) {
                         let name = self.expect_ident()?;
-                        fields.push((name.clone(), Pat::Ident(name), true));
+                        fields.push((PatObjKey::Str(name.clone()), Pat::Ident(name), true));
                         self.eat(&TokKind::Comma);
                         break;
+                    }
+                    if self.eat(&TokKind::LBracket) {
+                        let kexpr = self.parse_expr()?;
+                        self.expect(&TokKind::RBracket)?;
+                        self.expect(&TokKind::Colon)?;
+                        let mut pat = self.parse_pat()?;
+                        if self.eat(&TokKind::Assign) {
+                            pat = Pat::Default(Box::new(pat), self.parse_assign()?);
+                        }
+                        fields.push((PatObjKey::Computed(kexpr), pat, false));
+                        if !self.eat(&TokKind::Comma) {
+                            break;
+                        }
+                        continue;
                     }
                     let key = match self.cur().clone() {
                         TokKind::Str(s) => {
@@ -478,7 +519,7 @@ impl Parser {
                     if self.eat(&TokKind::Assign) {
                         pat = Pat::Default(Box::new(pat), self.parse_assign()?);
                     }
-                    fields.push((key, pat, false));
+                    fields.push((PatObjKey::Str(key), pat, false));
                     if !self.eat(&TokKind::Comma) {
                         break;
                     }
@@ -504,6 +545,10 @@ impl Parser {
     }
 
     fn parse_stmt(&mut self) -> Result<Stmt, String> {
+        if self.depth >= MAX_PARSE_DEPTH {
+            return Err("SyntaxError: Maximum parse nesting depth exceeded".to_string());
+        }
+        self.depth += 1;
         let sp = self.cur_span();
         let is_label = matches!(self.cur(), TokKind::Ident(_)) && *self.peek(1) == TokKind::Colon;
         let is_loop = matches!(self.cur(), TokKind::Kw(Kw::For | Kw::While | Kw::Do));
@@ -522,6 +567,7 @@ impl Parser {
         if !is_label && !is_loop {
             self.pending_labels = saved_pending;
         }
+        self.depth -= 1;
         res
     }
 
@@ -594,6 +640,7 @@ impl Parser {
                         rest,
                         is_async: true,
                         is_generator: is_gen,
+                        is_arrow: false,
                     },
                     body,
                     sp,
@@ -615,6 +662,7 @@ impl Parser {
                         rest,
                         is_async: false,
                         is_generator: is_gen,
+                        is_arrow: false,
                     },
                     body,
                     sp,
@@ -640,30 +688,41 @@ impl Parser {
                 Ok(Stmt::Return(val))
             }
             TokKind::Kw(Kw::If) => {
-                self.bump();
-                self.expect(&TokKind::LParen)?;
-                let cond = self.parse_expr()?;
-                self.expect(&TokKind::RParen)?;
-                let then_b = Box::new(self.parse_stmt()?);
-                if self.is_lexical_decl(&then_b) {
-                    return Err(format!(
-                        "SyntaxError ({}:{}): Lexical declaration cannot appear in a single-statement context",
-                        sp.line, sp.col
-                    ));
-                }
-                let else_b = if self.eat(&TokKind::Kw(Kw::Else)) {
-                    let eb = Box::new(self.parse_stmt()?);
-                    if self.is_lexical_decl(&eb) {
+                let mut branches: Vec<(Expr, Box<Stmt>)> = Vec::new();
+                let mut final_else: Option<Box<Stmt>> = None;
+                loop {
+                    self.bump();
+                    self.expect(&TokKind::LParen)?;
+                    let cond = self.parse_expr()?;
+                    self.expect(&TokKind::RParen)?;
+                    let then_b = Box::new(self.parse_stmt()?);
+                    if self.is_lexical_decl(&then_b) {
                         return Err(format!(
                             "SyntaxError ({}:{}): Lexical declaration cannot appear in a single-statement context",
                             sp.line, sp.col
                         ));
                     }
-                    Some(eb)
-                } else {
-                    None
-                };
-                Ok(Stmt::If(cond, then_b, else_b))
+                    branches.push((cond, then_b));
+                    if self.eat(&TokKind::Kw(Kw::Else)) {
+                        if *self.cur() == TokKind::Kw(Kw::If) {
+                            continue;
+                        }
+                        let eb = Box::new(self.parse_stmt()?);
+                        if self.is_lexical_decl(&eb) {
+                            return Err(format!(
+                                "SyntaxError ({}:{}): Lexical declaration cannot appear in a single-statement context",
+                                sp.line, sp.col
+                            ));
+                        }
+                        final_else = Some(eb);
+                    }
+                    break;
+                }
+                let mut acc = final_else;
+                for (c, t) in branches.into_iter().rev() {
+                    acc = Some(Box::new(Stmt::If(c, t, acc)));
+                }
+                Ok(*acc.unwrap())
             }
             TokKind::Kw(Kw::While) => {
                 self.bump();
@@ -919,12 +978,6 @@ impl Parser {
                 Ok(Stmt::Switch(disc, cases))
             }
             TokKind::Kw(Kw::Break) => {
-                if self.in_loop == 0 && self.in_switch == 0 {
-                    return Err(format!(
-                        "SyntaxError ({}:{}): Illegal break statement",
-                        sp.line, sp.col
-                    ));
-                }
                 self.bump();
                 let lbl = if let TokKind::Ident(s) = self.cur().clone() {
                     self.bump();
@@ -932,6 +985,19 @@ impl Parser {
                 } else {
                     None
                 };
+                if let Some(ref l) = lbl {
+                    if !self.block_labels.iter().any(|x| x == l) {
+                        return Err(format!(
+                            "SyntaxError ({}:{}): Undefined label '{}'",
+                            sp.line, sp.col, l
+                        ));
+                    }
+                } else if self.in_loop == 0 && self.in_switch == 0 {
+                    return Err(format!(
+                        "SyntaxError ({}:{}): Illegal break statement",
+                        sp.line, sp.col
+                    ));
+                }
                 self.eat(&TokKind::Semi);
                 Ok(Stmt::Break(lbl))
             }
@@ -964,14 +1030,14 @@ impl Parser {
                 self.bump();
                 let try_b = self.parse_block()?;
                 let catch_b = if self.eat(&TokKind::Kw(Kw::Catch)) {
-                    let err_name = if self.eat(&TokKind::LParen) {
-                        let id = self.expect_ident()?;
+                    let err_pat = if self.eat(&TokKind::LParen) {
+                        let p = self.parse_pat()?;
                         self.expect(&TokKind::RParen)?;
-                        id
+                        p
                     } else {
-                        "_e".to_string()
+                        Pat::Ident("_e".to_string())
                     };
-                    Some((err_name, self.parse_block()?))
+                    Some((err_pat, self.parse_block()?))
                 } else {
                     None
                 };
@@ -1013,9 +1079,12 @@ impl Parser {
                 self.bump();
                 self.bump();
                 let saved_len = self.pending_labels.len();
+                let saved_block_len = self.block_labels.len();
                 self.pending_labels.push(lbl.clone());
+                self.block_labels.push(lbl.clone());
                 let inner = self.parse_stmt()?;
                 self.pending_labels.truncate(saved_len);
+                self.block_labels.truncate(saved_block_len);
                 if self.in_strict && matches!(inner, Stmt::FnDecl(..)) {
                     return Err(format!(
                         "SyntaxError ({}:{}): Labelled function declarations are not allowed in strict mode",
@@ -1033,15 +1102,23 @@ impl Parser {
     }
 
     fn parse_expr(&mut self) -> Result<Expr, String> {
-        let first = self.parse_assign()?;
-        if *self.cur() != TokKind::Comma {
-            return Ok(first);
+        if self.depth >= MAX_PARSE_DEPTH {
+            return Err("SyntaxError: Maximum parse nesting depth exceeded".to_string());
         }
-        let mut items = vec![first];
-        while self.eat(&TokKind::Comma) {
-            items.push(self.parse_assign()?);
-        }
-        Ok(Expr::Seq(items))
+        self.depth += 1;
+        let res = (|| {
+            let first = self.parse_assign()?;
+            if *self.cur() != TokKind::Comma {
+                return Ok(first);
+            }
+            let mut items = vec![first];
+            while self.eat(&TokKind::Comma) {
+                items.push(self.parse_assign()?);
+            }
+            Ok(Expr::Seq(items))
+        })();
+        self.depth -= 1;
+        res
     }
 
     fn parse_assign(&mut self) -> Result<Expr, String> {
@@ -1060,6 +1137,7 @@ impl Parser {
                         rest: None,
                         is_async: false,
                         is_generator: false,
+                        is_arrow: true,
                     },
                     body,
                 ));
@@ -1075,6 +1153,7 @@ impl Parser {
                     rest,
                     is_async: false,
                     is_generator: false,
+                    is_arrow: true,
                 },
                 body,
             ));
@@ -1455,13 +1534,18 @@ impl Parser {
 
     fn parse_postfix(&mut self) -> Result<Expr, String> {
         let mut expr = self.parse_primary()?;
+        let mut in_opt_chain = false;
         loop {
-            match self.cur() {
+            match self.cur().clone() {
                 TokKind::LParen => {
                     let args = self.parse_args()?;
-                    expr = match expr {
-                        Expr::Member(obj, prop) => Expr::CallMethod(obj, prop, args),
-                        other => Expr::Call(Box::new(other), args),
+                    expr = if in_opt_chain {
+                        Expr::OptCall(Box::new(expr), args)
+                    } else {
+                        match expr {
+                            Expr::Member(obj, prop) => Expr::CallMethod(obj, prop, args),
+                            other => Expr::Call(Box::new(other), args),
+                        }
                     };
                 }
                 TokKind::Dot => {
@@ -1474,16 +1558,48 @@ impl Parser {
                             return Err(format!("SyntaxError: expected property name, got {:?}", other))
                         }
                     };
-                    expr = Expr::Member(Box::new(expr), prop);
+                    expr = if in_opt_chain {
+                        Expr::OptMember(Box::new(expr), prop)
+                    } else {
+                        Expr::Member(Box::new(expr), prop)
+                    };
                 }
                 TokKind::LBracket => {
                     self.bump();
                     let idx = self.parse_expr()?;
                     self.expect(&TokKind::RBracket)?;
-                    expr = Expr::Index(Box::new(expr), Box::new(idx));
+                    expr = if in_opt_chain {
+                        Expr::OptIndex(Box::new(expr), Box::new(idx))
+                    } else {
+                        Expr::Index(Box::new(expr), Box::new(idx))
+                    };
+                }
+                TokKind::Template(parts, raw_exprs) => {
+                    self.bump();
+                    let mut parsed = Vec::with_capacity(raw_exprs.len());
+                    for es in raw_exprs {
+                        let etoks = tokenize(&es)?;
+                        let mut sub = Parser {
+                            toks: etoks,
+                            pos: 0,
+                            in_loop: self.in_loop,
+                            in_switch: self.in_switch,
+                            in_fn: self.in_fn,
+                            in_async: self.in_async,
+                            in_generator: self.in_generator,
+                            in_strict: self.in_strict,
+                            loop_labels: Vec::new(),
+                            block_labels: Vec::new(),
+                            pending_labels: Vec::new(),
+                            depth: self.depth + 1,
+                        };
+                        parsed.push(sub.parse_expr()?);
+                    }
+                    expr = Expr::TaggedTemplate(Box::new(expr), parts, parsed);
                 }
                 TokKind::OptChain => {
                     self.bump();
+                    in_opt_chain = true;
                     if *self.cur() == TokKind::LParen {
                         let args = self.parse_args()?;
                         expr = Expr::OptCall(Box::new(expr), args);
@@ -1494,6 +1610,7 @@ impl Parser {
                     } else {
                         let prop = match self.bump().kind {
                             TokKind::Ident(p) => p,
+                            TokKind::PrivateIdent(p) => format!("__priv_{p}"),
                             TokKind::Kw(k) => k.as_str().to_string(),
                             other => {
                                 return Err(format!(
@@ -1534,6 +1651,16 @@ impl Parser {
     }
 
     fn parse_primary(&mut self) -> Result<Expr, String> {
+        if self.depth >= MAX_PARSE_DEPTH {
+            return Err("SyntaxError: Maximum parse nesting depth exceeded".to_string());
+        }
+        self.depth += 1;
+        let res = self.parse_primary_inner();
+        self.depth -= 1;
+        res
+    }
+
+    fn parse_primary_inner(&mut self) -> Result<Expr, String> {
         let t = self.bump();
         let sp = t.span;
         match t.kind {
@@ -1554,7 +1681,9 @@ impl Parser {
                         in_generator: self.in_generator,
                         in_strict: self.in_strict,
                         loop_labels: Vec::new(),
+                        block_labels: Vec::new(),
                         pending_labels: Vec::new(),
+                        depth: self.depth + 1,
                     };
                     parsed.push(sub.parse_expr()?);
                 }
@@ -1608,6 +1737,7 @@ impl Parser {
                             rest,
                             is_async: true,
                             is_generator,
+                            is_arrow: false,
                         },
                         body,
                     ))
@@ -1624,6 +1754,7 @@ impl Parser {
                                 rest,
                                 is_async: true,
                                 is_generator: false,
+                                is_arrow: true,
                             },
                             body,
                         ));
@@ -1649,6 +1780,7 @@ impl Parser {
                             rest: None,
                             is_async: true,
                             is_generator: false,
+                            is_arrow: true,
                         },
                         body,
                     ))
@@ -1779,6 +1911,7 @@ impl Parser {
                                     rest,
                                     is_async,
                                     is_generator: is_gen,
+                                    is_arrow: false,
                                 },
                                 body,
                             )
@@ -1807,7 +1940,14 @@ impl Parser {
                     if !is_async
                         && !is_gen
                         && (key == "get" || key == "set")
-                        && matches!(self.cur(), TokKind::Ident(_) | TokKind::Str(_) | TokKind::Num(_) | TokKind::LBracket)
+                        && matches!(
+                            self.cur(),
+                            TokKind::Ident(_)
+                                | TokKind::Str(_)
+                                | TokKind::Num(_)
+                                | TokKind::LBracket
+                                | TokKind::Kw(_)
+                        )
                     {
                         if self.eat(&TokKind::LBracket) {
                             let kexpr = self.parse_assign()?;
@@ -1819,6 +1959,7 @@ impl Parser {
                                 rest,
                                 is_async: false,
                                 is_generator: false,
+                                is_arrow: false,
                             };
                             entries.push(if key == "get" {
                                 ObjEntry::ComputedGetter(kexpr, sig, body)
@@ -1835,6 +1976,7 @@ impl Parser {
                                         format!("{n}")
                                     }
                                 }
+                                TokKind::Kw(k) => k.as_str().to_string(),
                                 _ => unreachable!(),
                             };
                             let (params, rest) = self.parse_params()?;
@@ -1844,6 +1986,7 @@ impl Parser {
                                 rest,
                                 is_async: false,
                                 is_generator: false,
+                                is_arrow: false,
                             };
                             entries.push(if key == "get" {
                                 ObjEntry::Getter(prop, sig, body)
@@ -1866,6 +2009,7 @@ impl Parser {
                                     rest,
                                     is_async,
                                     is_generator: is_gen,
+                                    is_arrow: false,
                                 },
                                 body,
                             ),
@@ -1900,6 +2044,7 @@ impl Parser {
                         rest,
                         is_async: false,
                         is_generator: is_gen,
+                        is_arrow: false,
                     },
                     body,
                 ))
@@ -2128,6 +2273,7 @@ impl Parser {
                 rest,
                 is_async,
                 is_generator,
+                is_arrow: false,
             };
             if !is_static && computed_name.is_none() && mname == "constructor" {
                 ctor = Some((sig, body));
@@ -2167,18 +2313,34 @@ impl Parser {
                         rest: None,
                         is_async: false,
                         is_generator: false,
+                        is_arrow: false,
                     },
                     b,
                 )
             });
-            let insert_at = if matches!(body.first(), Some(Stmt::Expr(Expr::SuperCall(_)))) {
-                1
+            if matches!(body.first(), Some(Stmt::Expr(Expr::SuperCall(_)))) {
+                let tail = body.split_off(1);
+                body.extend(field_stmts);
+                body.extend(tail);
+            } else if let Some(Stmt::Expr(Expr::Seq(items))) = body.first_mut()
+                && matches!(items.first(), Some(Expr::SuperCall(_)))
+            {
+                let mut rest_items = std::mem::take(items);
+                let super_expr = rest_items.remove(0);
+                let tail = body.split_off(1);
+                let mut new_body = Vec::with_capacity(1 + field_stmts.len() + 1 + tail.len());
+                new_body.push(Stmt::Expr(super_expr));
+                new_body.extend(field_stmts);
+                if !rest_items.is_empty() {
+                    new_body.push(Stmt::Expr(Expr::Seq(rest_items)));
+                }
+                new_body.extend(tail);
+                body = new_body;
             } else {
-                0
-            };
-            let tail = body.split_off(insert_at);
-            body.extend(field_stmts);
-            body.extend(tail);
+                let tail = body;
+                body = field_stmts;
+                body.extend(tail);
+            }
             ctor = Some((sig, body));
         }
         if !static_fields.is_empty() {
@@ -2200,6 +2362,7 @@ impl Parser {
                     rest: None,
                     is_async: false,
                     is_generator: false,
+                    is_arrow: false,
                 },
                 body: static_stmts,
                 is_static: true,

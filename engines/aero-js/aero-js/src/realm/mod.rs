@@ -56,6 +56,7 @@ pub struct AsyncState {
     pub pc: usize,
     pub resume_dst: u16,
     pub try_handlers: Vec<(u32, u16)>,
+    pub upvalues: Vec<(u16, GcPtr<crate::object::Upvalue>)>,
     pub result_promise: u32,
     pub done: bool,
 }

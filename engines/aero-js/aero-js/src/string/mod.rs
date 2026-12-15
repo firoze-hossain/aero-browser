@@ -109,6 +109,12 @@ impl JsString {
         self.len_utf16() == 0
     }
 
+    pub fn to_utf16(&self) -> Vec<u16> {
+        let mut units = Vec::with_capacity(self.len_utf16());
+        self.collect_utf16(&mut units);
+        units
+    }
+
     pub fn to_rust_string(&self) -> String {
         match &self.data {
             JsStringData::Latin1(b) => b.iter().map(|&c| c as char).collect(),
