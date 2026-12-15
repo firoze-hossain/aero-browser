@@ -13,8 +13,10 @@ pub struct Span {
 #[derive(Debug, Clone, PartialEq)]
 pub enum TokKind {
     Num(f64),
+    LegacyOctalNum(f64),
     BigInt(String),
     Str(String),
+    LegacyStr(String),
     Template(Vec<String>, Vec<String>),
     RegExp(String, String),
     Ident(String),
@@ -242,8 +244,10 @@ pub fn tokenize(src: &str) -> Result<Vec<Token>, String> {
                     out.last().map(|t| &t.kind),
                     Some(
                         TokKind::Num(_)
+                            | TokKind::LegacyOctalNum(_)
                             | TokKind::BigInt(_)
                             | TokKind::Str(_)
+                            | TokKind::LegacyStr(_)
                             | TokKind::RegExp(_, _)
                             | TokKind::Ident(_)
                             | TokKind::PrivateIdent(_)
@@ -457,6 +461,7 @@ pub fn tokenize(src: &str) -> Result<Vec<Token>, String> {
             let q = c;
             i += 1;
             let mut s = String::new();
+            let mut is_legacy_esc = false;
             while i < b.len() && b[i] != q {
                 if b[i] == b'\\' && i + 1 < b.len() {
                     i += 1;
@@ -467,9 +472,50 @@ pub fn tokenize(src: &str) -> Result<Vec<Token>, String> {
                         b'b' => { s.push('\x08'); i += 1; }
                         b'f' => { s.push('\x0C'); i += 1; }
                         b'v' => { s.push('\x0B'); i += 1; }
-                        b'0' => { s.push('\0'); i += 1; }
-                        b'x' if i + 2 < b.len() => {
-                            if let Ok(hex) = core::str::from_utf8(&b[i + 1..i + 3])
+                        b'0' => {
+                            if i + 1 < b.len() && b[i + 1].is_ascii_digit() {
+                                is_legacy_esc = true;
+                                if b[i + 1] <= b'7' {
+                                    let mut oct = 0u32;
+                                    let mut cnt = 0;
+                                    while i + 1 < b.len() && cnt < 3 && matches!(b[i + 1], b'0'..=b'7') {
+                                        i += 1;
+                                        oct = oct * 8 + (b[i] - b'0') as u32;
+                                        cnt += 1;
+                                    }
+                                    s.push(char::from_u32(oct).unwrap_or('\0'));
+                                    i += 1;
+                                } else {
+                                    s.push('\0');
+                                    i += 1;
+                                }
+                            } else {
+                                s.push('\0');
+                                i += 1;
+                            }
+                        }
+                        b'1'..=b'7' => {
+                            is_legacy_esc = true;
+                            let mut oct = (b[i] - b'0') as u32;
+                            if i + 1 < b.len() && matches!(b[i + 1], b'0'..=b'7') {
+                                i += 1;
+                                oct = oct * 8 + (b[i] - b'0') as u32;
+                                if oct <= 31 && i + 1 < b.len() && matches!(b[i + 1], b'0'..=b'7') {
+                                    i += 1;
+                                    oct = oct * 8 + (b[i] - b'0') as u32;
+                                }
+                            }
+                            s.push(char::from_u32(oct).unwrap_or('\0'));
+                            i += 1;
+                        }
+                        b'8' | b'9' => {
+                            is_legacy_esc = true;
+                            s.push(b[i] as char);
+                            i += 1;
+                        }
+                        b'x' => {
+                            if i + 2 < b.len()
+                                && let Ok(hex) = core::str::from_utf8(&b[i + 1..i + 3])
                                 && let Ok(v) = u8::from_str_radix(hex, 16)
                             {
                                 s.push(v as char);
@@ -556,7 +602,7 @@ pub fn tokenize(src: &str) -> Result<Vec<Token>, String> {
             }
             i += 1;
             out.push(Token {
-                kind: TokKind::Str(s),
+                kind: if is_legacy_esc { TokKind::LegacyStr(s) } else { TokKind::Str(s) },
                 span,
             });
             continue;
@@ -600,11 +646,17 @@ pub fn tokenize(src: &str) -> Result<Vec<Token>, String> {
                 }
                 if i < b.len() && b[i] == b'n' {
                     i += 1;
+                    if i < b.len() && (b[i].is_ascii_alphanumeric() || b[i] == b'_' || b[i] == b'$' || b[i] == b'\\') {
+                        return Err(format!("SyntaxError ({}:{}): identifier starts immediately after numeric literal", span.line, span.col));
+                    }
                     out.push(Token {
                         kind: TokKind::BigInt(format!("{prefix_str}{clean}")),
                         span,
                     });
                     continue;
+                }
+                if i < b.len() && (b[i].is_ascii_alphabetic() || b[i] == b'_' || b[i] == b'$' || b[i] == b'\\') {
+                    return Err(format!("SyntaxError ({}:{}): identifier starts immediately after numeric literal", span.line, span.col));
                 }
                 let val = u64::from_str_radix(&clean, radix)
                     .map_err(|_| format!("SyntaxError ({}:{}): invalid radix literal", span.line, span.col))?;
@@ -617,12 +669,14 @@ pub fn tokenize(src: &str) -> Result<Vec<Token>, String> {
             let mut clean = String::new();
             let mut has_dot_or_exp = false;
             let mut prev_sep = false;
+            let mut had_sep = false;
             while i < b.len() && (b[i].is_ascii_digit() || b[i] == b'_') {
                 if b[i] == b'_' {
                     if prev_sep || clean.is_empty() || clean == "0" {
                         return Err(format!("SyntaxError ({}:{}): invalid numeric separator", span.line, span.col));
                     }
                     prev_sep = true;
+                    had_sep = true;
                 } else {
                     clean.push(b[i] as char);
                     prev_sep = false;
@@ -693,13 +747,35 @@ pub fn tokenize(src: &str) -> Result<Vec<Token>, String> {
                     return Err(format!("SyntaxError ({}:{}): invalid BigInt literal", span.line, span.col));
                 }
                 i += 1;
+                if i < b.len() && (b[i].is_ascii_alphanumeric() || b[i] == b'_' || b[i] == b'$' || b[i] == b'\\') {
+                    return Err(format!("SyntaxError ({}:{}): identifier starts immediately after numeric literal", span.line, span.col));
+                }
                 out.push(Token {
                     kind: TokKind::BigInt(clean),
                     span,
                 });
                 continue;
             }
+            if i < b.len() && (b[i].is_ascii_alphabetic() || b[i] == b'_' || b[i] == b'$' || b[i] == b'\\') {
+                return Err(format!("SyntaxError ({}:{}): identifier starts immediately after numeric literal", span.line, span.col));
+            }
             let _ = start;
+            if !has_dot_or_exp && clean.len() > 1 && clean.starts_with('0') {
+                if had_sep {
+                    return Err(format!("SyntaxError ({}:{}): numeric separator not allowed in legacy octal", span.line, span.col));
+                }
+                let is_oct = clean.bytes().all(|d| matches!(d, b'0'..=b'7'));
+                let n = if is_oct {
+                    u64::from_str_radix(&clean, 8).unwrap_or(0) as f64
+                } else {
+                    clean.parse::<f64>().unwrap_or(f64::NAN)
+                };
+                out.push(Token {
+                    kind: TokKind::LegacyOctalNum(n),
+                    span,
+                });
+                continue;
+            }
             let n: f64 = clean
                 .parse()
                 .map_err(|_| format!("SyntaxError ({}:{}): invalid number", span.line, span.col))?;

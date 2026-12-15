@@ -165,6 +165,29 @@ impl CompiledRegExp {
         Some((s_char, e_char, groups))
     }
 
+    pub fn exec_at_with_indices(
+        &self,
+        input: &str,
+        start_char_idx: usize,
+    ) -> Option<(usize, usize, Vec<Option<(usize, usize, String)>>)> {
+        let byte_start = char_idx_to_byte(input, start_char_idx)?;
+        let m = self.regex.find_from(input, byte_start).next()?;
+        if self.sticky && m.start() != byte_start {
+            return None;
+        }
+        let s_char = input[..m.start()].chars().count();
+        let e_char = s_char + input[m.start()..m.end()].chars().count();
+        let mut groups = Vec::with_capacity(m.captures.len());
+        for cap in &m.captures {
+            groups.push(cap.as_ref().map(|r| {
+                let gs = input[..r.start].chars().count();
+                let ge = gs + input[r.start..r.end].chars().count();
+                (gs, ge, input[r.clone()].to_string())
+            }));
+        }
+        Some((s_char, e_char, groups))
+    }
+
     pub fn replace(&mut self, input: &str, repl: &str) -> String {
         let chars: Vec<char> = input.chars().collect();
         let mut out = String::new();

@@ -135,6 +135,7 @@ pub struct FnTemplate {
     pub ic_count: u16,
     pub line_table: Vec<u32>,
     pub col_table: Vec<u32>,
+    pub source: Option<String>,
 }
 
 pub struct CodeBlock {
@@ -154,6 +155,7 @@ pub struct CodeBlock {
     pub col_table: Vec<u32>,
     pub hot_count: u32,
     pub jit_code: Option<crate::jit::CompiledJit>,
+    pub source: Option<String>,
 }
 
 impl Trace for FnTemplate {

@@ -38,6 +38,7 @@ pub struct FnSig {
     pub is_async: bool,
     pub is_generator: bool,
     pub is_arrow: bool,
+    pub source: Option<String>,
 }
 
 #[derive(Debug, Clone)]
@@ -243,7 +244,15 @@ fn expr_to_pat(expr: &Expr) -> Result<Pat, String> {
 
 pub fn parse_program(src: &str) -> Result<Vec<Stmt>, String> {
     let toks = tokenize(src)?;
+    let mut line_starts = vec![0usize];
+    for (idx, b) in src.bytes().enumerate() {
+        if b == b'\n' {
+            line_starts.push(idx + 1);
+        }
+    }
     let mut p = Parser {
+        src,
+        line_starts,
         toks,
         pos: 0,
         in_loop: 0,
@@ -252,6 +261,7 @@ pub fn parse_program(src: &str) -> Result<Vec<Stmt>, String> {
         in_async: false,
         in_generator: false,
         in_strict: false,
+        last_params_simple: true,
         loop_labels: Vec::new(),
         block_labels: Vec::new(),
         pending_labels: Vec::new(),
@@ -262,7 +272,9 @@ pub fn parse_program(src: &str) -> Result<Vec<Stmt>, String> {
 
 const MAX_PARSE_DEPTH: usize = 2048;
 
-struct Parser {
+struct Parser<'a> {
+    src: &'a str,
+    line_starts: Vec<usize>,
     toks: Vec<Token>,
     pos: usize,
     in_loop: usize,
@@ -271,13 +283,39 @@ struct Parser {
     in_async: bool,
     in_generator: bool,
     in_strict: bool,
+    last_params_simple: bool,
     loop_labels: Vec<String>,
     block_labels: Vec<String>,
     pending_labels: Vec<String>,
     depth: usize,
 }
 
-impl Parser {
+impl<'a> Parser<'a> {
+    fn span_offset(&self, sp: Span) -> usize {
+        let line_idx = (sp.line as usize).saturating_sub(1);
+        let base = self.line_starts.get(line_idx).copied().unwrap_or(self.src.len());
+        let col_off = (sp.col as usize).saturating_sub(1);
+        for (ci, (byte_i, _)) in self.src[base..].char_indices().enumerate() {
+            if ci == col_off {
+                return base + byte_i;
+            }
+        }
+        self.src.len()
+    }
+
+    fn slice_from_span(&self, start: Span) -> Option<String> {
+        let s = self.span_offset(start);
+        let end_tok = self.toks.get(self.pos.saturating_sub(1))?;
+        let e_start = self.span_offset(end_tok.span);
+        let tail = &self.src[e_start..];
+        let tok_len = match &end_tok.kind {
+            TokKind::RBrace | TokKind::RParen | TokKind::RBracket | TokKind::Semi => 1,
+            TokKind::Ident(id) => id.len(),
+            _ => tail.chars().next().map_or(0, char::len_utf8),
+        };
+        let e = (e_start + tok_len).min(self.src.len());
+        (s <= e).then(|| self.src[s..e].to_string())
+    }
     fn cur(&self) -> &TokKind {
         self.toks.get(self.pos).map_or(&TokKind::Eof, |t| &t.kind)
     }
@@ -348,20 +386,40 @@ impl Parser {
         }
     }
 
+    fn check_fn_use_strict(&mut self) -> Result<bool, String> {
+        let prev_strict = self.in_strict;
+        if *self.cur() == TokKind::LBrace
+            && matches!(self.peek(1), TokKind::Str(s) if s == "use strict")
+        {
+            if !self.last_params_simple {
+                return Err("SyntaxError: Illegal 'use strict' directive in function with non-simple parameter list".to_string());
+            }
+            self.in_strict = true;
+        }
+        Ok(prev_strict)
+    }
+
     fn parse_fn_block(&mut self, is_async: bool, is_gen: bool) -> Result<Vec<Stmt>, String> {
         let prev_async = core::mem::replace(&mut self.in_async, is_async);
         let prev_gen = core::mem::replace(&mut self.in_generator, is_gen);
+        let prev_strict = self.check_fn_use_strict()?;
         self.in_fn += 1;
         let res = self.parse_block();
         self.in_fn -= 1;
         self.in_async = prev_async;
         self.in_generator = prev_gen;
+        self.in_strict = prev_strict;
         res
     }
 
     fn parse_arrow_body(&mut self, is_async: bool) -> Result<Vec<Stmt>, String> {
         let prev_async = core::mem::replace(&mut self.in_async, is_async);
         let prev_gen = core::mem::replace(&mut self.in_generator, false);
+        let prev_strict = if *self.cur() == TokKind::LBrace {
+            self.check_fn_use_strict()?
+        } else {
+            self.in_strict
+        };
         self.in_fn += 1;
         let res = if *self.cur() == TokKind::LBrace {
             self.parse_block()
@@ -371,6 +429,7 @@ impl Parser {
         self.in_fn -= 1;
         self.in_async = prev_async;
         self.in_generator = prev_gen;
+        self.in_strict = prev_strict;
         res
     }
 
@@ -422,6 +481,8 @@ impl Parser {
             }
         }
         self.expect(&TokKind::RParen)?;
+        self.last_params_simple = rest.is_none()
+            && params.iter().all(|p| p.default.is_none() && matches!(p.pat, Pat::Ident(_)));
         Ok((params, rest))
     }
 
@@ -641,6 +702,7 @@ impl Parser {
                         is_async: true,
                         is_generator: is_gen,
                         is_arrow: false,
+                        source: self.slice_from_span(sp),
                     },
                     body,
                     sp,
@@ -663,6 +725,7 @@ impl Parser {
                         is_async: false,
                         is_generator: is_gen,
                         is_arrow: false,
+                        source: self.slice_from_span(sp),
                     },
                     body,
                     sp,
@@ -979,7 +1042,8 @@ impl Parser {
             }
             TokKind::Kw(Kw::Break) => {
                 self.bump();
-                let lbl = if let TokKind::Ident(s) = self.cur().clone() {
+                let lbl = if matches!(self.cur(), TokKind::Ident(_)) && self.cur_span().line == sp.line {
+                    let TokKind::Ident(s) = self.cur().clone() else { unreachable!() };
                     self.bump();
                     Some(s)
                 } else {
@@ -1009,7 +1073,8 @@ impl Parser {
                     ));
                 }
                 self.bump();
-                let lbl = if let TokKind::Ident(s) = self.cur().clone() {
+                let lbl = if matches!(self.cur(), TokKind::Ident(_)) && self.cur_span().line == sp.line {
+                    let TokKind::Ident(s) = self.cur().clone() else { unreachable!() };
                     self.bump();
                     Some(s)
                 } else {
@@ -1122,6 +1187,7 @@ impl Parser {
     }
 
     fn parse_assign(&mut self) -> Result<Expr, String> {
+        let sp_start = self.cur_span();
         if let TokKind::Ident(_) = self.cur()
             && *self.peek(1) == TokKind::Arrow {
                 let param = self.expect_ident()?;
@@ -1138,6 +1204,7 @@ impl Parser {
                         is_async: false,
                         is_generator: false,
                         is_arrow: true,
+                        source: self.slice_from_span(sp_start),
                     },
                     body,
                 ));
@@ -1154,6 +1221,7 @@ impl Parser {
                     is_async: false,
                     is_generator: false,
                     is_arrow: true,
+                    source: self.slice_from_span(sp_start),
                 },
                 body,
             ));
@@ -1580,6 +1648,8 @@ impl Parser {
                     for es in raw_exprs {
                         let etoks = tokenize(&es)?;
                         let mut sub = Parser {
+                            src: "",
+                            line_starts: vec![0],
                             toks: etoks,
                             pos: 0,
                             in_loop: self.in_loop,
@@ -1588,6 +1658,7 @@ impl Parser {
                             in_async: self.in_async,
                             in_generator: self.in_generator,
                             in_strict: self.in_strict,
+            last_params_simple: true,
                             loop_labels: Vec::new(),
                             block_labels: Vec::new(),
                             pending_labels: Vec::new(),
@@ -1623,6 +1694,10 @@ impl Parser {
                     }
                 }
                 TokKind::PlusPlus => {
+                    let prev_line = self.toks.get(self.pos.saturating_sub(1)).map_or(0, |t| t.span.line);
+                    if self.cur_span().line != prev_line {
+                        break;
+                    }
                     if matches!(expr, Expr::Ident(..) | Expr::Member(..) | Expr::Index(..)) {
                         if self.in_strict && matches!(&expr, Expr::Ident(n, _) if n == "eval" || n == "arguments") {
                             return Err("SyntaxError: Assignment to eval or arguments is not allowed in strict mode".to_string());
@@ -1634,6 +1709,10 @@ impl Parser {
                     }
                 }
                 TokKind::MinusMinus => {
+                    let prev_line = self.toks.get(self.pos.saturating_sub(1)).map_or(0, |t| t.span.line);
+                    if self.cur_span().line != prev_line {
+                        break;
+                    }
                     if matches!(expr, Expr::Ident(..) | Expr::Member(..) | Expr::Index(..)) {
                         if self.in_strict && matches!(&expr, Expr::Ident(n, _) if n == "eval" || n == "arguments") {
                             return Err("SyntaxError: Assignment to eval or arguments is not allowed in strict mode".to_string());
@@ -1665,13 +1744,27 @@ impl Parser {
         let sp = t.span;
         match t.kind {
             TokKind::Num(n) => Ok(Expr::Num(n)),
+            TokKind::LegacyOctalNum(n) => {
+                if self.in_strict {
+                    return Err(format!("SyntaxError ({}:{}): Octal literals are not allowed in strict mode", sp.line, sp.col));
+                }
+                Ok(Expr::Num(n))
+            }
             TokKind::BigInt(s) => Ok(Expr::BigInt(s)),
             TokKind::Str(s) => Ok(Expr::Str(s)),
+            TokKind::LegacyStr(s) => {
+                if self.in_strict {
+                    return Err(format!("SyntaxError ({}:{}): Octal escape sequences are not allowed in strict mode", sp.line, sp.col));
+                }
+                Ok(Expr::Str(s))
+            }
             TokKind::Template(parts, raw_exprs) => {
                 let mut parsed = Vec::with_capacity(raw_exprs.len());
                 for es in raw_exprs {
                     let etoks = tokenize(&es)?;
                     let mut sub = Parser {
+                        src: "",
+                        line_starts: vec![0],
                         toks: etoks,
                         pos: 0,
                         in_loop: self.in_loop,
@@ -1680,6 +1773,7 @@ impl Parser {
                         in_async: self.in_async,
                         in_generator: self.in_generator,
                         in_strict: self.in_strict,
+            last_params_simple: true,
                         loop_labels: Vec::new(),
                         block_labels: Vec::new(),
                         pending_labels: Vec::new(),
@@ -1738,10 +1832,11 @@ impl Parser {
                             is_async: true,
                             is_generator,
                             is_arrow: false,
+                            source: self.slice_from_span(sp),
                         },
                         body,
                     ))
-                } else if *self.cur() == TokKind::LParen {
+                } else if *self.cur() == TokKind::LParen && self.cur_span().line == sp.line {
                     let save_pos = self.pos;
                     if let Ok((params, rest)) = self.parse_params()
                         && self.eat(&TokKind::Arrow)
@@ -1755,6 +1850,7 @@ impl Parser {
                                 is_async: true,
                                 is_generator: false,
                                 is_arrow: true,
+                                source: self.slice_from_span(sp),
                             },
                             body,
                         ));
@@ -1762,6 +1858,7 @@ impl Parser {
                     self.pos = save_pos;
                     Ok(Expr::Ident("async".to_string(), sp))
                 } else if *self.peek(1) == TokKind::Arrow
+                    && self.cur_span().line == sp.line
                     && matches!(
                         self.cur(),
                         TokKind::Ident(_) | TokKind::Kw(Kw::Async | Kw::Await | Kw::Yield | Kw::Let)
@@ -1781,6 +1878,7 @@ impl Parser {
                             is_async: true,
                             is_generator: false,
                             is_arrow: true,
+                            source: self.slice_from_span(sp),
                         },
                         body,
                     ))
@@ -1889,6 +1987,7 @@ impl Parser {
                         }
                         continue;
                     }
+                    let m_sp = self.cur_span();
                     let is_async = matches!(self.cur(), TokKind::Kw(Kw::Async))
                         && !matches!(
                             self.peek(1),
@@ -1912,6 +2011,7 @@ impl Parser {
                                     is_async,
                                     is_generator: is_gen,
                                     is_arrow: false,
+                                    source: self.slice_from_span(m_sp),
                                 },
                                 body,
                             )
@@ -1960,6 +2060,7 @@ impl Parser {
                                 is_async: false,
                                 is_generator: false,
                                 is_arrow: false,
+                                source: self.slice_from_span(m_sp),
                             };
                             entries.push(if key == "get" {
                                 ObjEntry::ComputedGetter(kexpr, sig, body)
@@ -1987,6 +2088,7 @@ impl Parser {
                                 is_async: false,
                                 is_generator: false,
                                 is_arrow: false,
+                                source: self.slice_from_span(m_sp),
                             };
                             entries.push(if key == "get" {
                                 ObjEntry::Getter(prop, sig, body)
@@ -2010,6 +2112,7 @@ impl Parser {
                                     is_async,
                                     is_generator: is_gen,
                                     is_arrow: false,
+                                    source: self.slice_from_span(m_sp),
                                 },
                                 body,
                             ),
@@ -2045,6 +2148,7 @@ impl Parser {
                         is_async: false,
                         is_generator: is_gen,
                         is_arrow: false,
+                        source: self.slice_from_span(sp),
                     },
                     body,
                 ))
@@ -2192,6 +2296,7 @@ impl Parser {
             if is_static {
                 self.bump();
             }
+            let m_sp = self.cur_span();
             let is_async = matches!(self.cur(), TokKind::Kw(Kw::Async))
                 && !matches!(
                     self.peek(1),
@@ -2274,6 +2379,7 @@ impl Parser {
                 is_async,
                 is_generator,
                 is_arrow: false,
+                source: self.slice_from_span(m_sp),
             };
             if !is_static && computed_name.is_none() && mname == "constructor" {
                 ctor = Some((sig, body));
@@ -2314,6 +2420,7 @@ impl Parser {
                         is_async: false,
                         is_generator: false,
                         is_arrow: false,
+                        source: None,
                     },
                     b,
                 )
@@ -2363,6 +2470,7 @@ impl Parser {
                     is_async: false,
                     is_generator: false,
                     is_arrow: false,
+                    source: None,
                 },
                 body: static_stmts,
                 is_static: true,

@@ -82,6 +82,7 @@ struct FnCompiler<'a, 'b> {
     pending_label: Option<String>,
     finally_stack: Vec<Vec<Stmt>>,
     try_depth: usize,
+    source: Option<String>,
     tdz_locals: Vec<Reg>,
     super_called_reg: Option<Reg>,
     next_fn_needs_super: bool,
@@ -125,6 +126,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             pending_label: None,
             finally_stack: Vec::new(),
             try_depth: 0,
+            source: None,
             tdz_locals: Vec::new(),
             super_called_reg: None,
             next_fn_needs_super: false,
@@ -541,6 +543,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                 col_table: self.col_table,
                 hot_count: 0,
                 jit_code: None,
+                source: self.source,
             },
         )
     }
@@ -563,6 +566,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             ic_count: self.ic_count,
             line_table: self.line_table,
             col_table: self.col_table,
+            source: self.source,
         }
     }
 
@@ -629,6 +633,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         );
         sub.is_async = sig.is_async;
         sub.is_generator = sig.is_generator;
+        sub.source = sig.source.clone();
         if self.next_fn_needs_super {
             self.next_fn_needs_super = false;
             let sc = sub.alloc_temp();
@@ -638,7 +643,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         sub.in_strict = self.in_strict
             || matches!(body.first(), Some(Stmt::Expr(Expr::Str(s))) if s == "use strict");
         sub.super_var = self.super_var.clone();
-        if stmts_mention_ident(body, "arguments") {
+        if !sig.is_arrow && stmts_mention_ident(body, "arguments") {
             let arg_r = sub.declare_local("arguments", BindingKind::Var);
             sub.ops.push(Op::LoadArguments { dst: arg_r });
         }
@@ -2786,6 +2791,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                     is_async: false,
                     is_generator: false,
                     is_arrow: false,
+                    source: None,
                 };
                 if let Some(sup) = &sup_var_name {
                     let sp = crate::lexer::Span { line: 1, col: 1 };
@@ -2795,6 +2801,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                         is_async: false,
                         is_generator: false,
                         is_arrow: false,
+                        source: None,
                     };
                     let b = vec![Stmt::Expr(Expr::SuperCall(vec![(
                         Expr::Ident("__super_args".to_string(), sp),

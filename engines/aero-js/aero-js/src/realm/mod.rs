@@ -100,6 +100,7 @@ pub struct Realm {
     pub async_frames: Vec<AsyncState>,
     pub buffers: Vec<Vec<u8>>,
     pub detached_buffers: hashbrown::HashSet<u32>,
+    pub resizable_buffers: hashbrown::HashMap<u32, usize>,
     pub promises: Vec<PromiseRecord>,
     pub maps: Vec<Vec<(Value, Value)>>,
     pub map_buckets: Vec<HashMap<u64, Vec<usize>>>,
@@ -335,6 +336,7 @@ impl Realm {
             async_frames: Vec::new(),
             buffers: Vec::new(),
             detached_buffers: hashbrown::HashSet::new(),
+            resizable_buffers: hashbrown::HashMap::new(),
             promises: Vec::new(),
             maps: Vec::new(),
             map_buckets: Vec::new(),
@@ -482,7 +484,7 @@ impl Realm {
 
     pub fn set_global(&mut self, name: &str, val: Value) {
         let g = self.global;
-        self.set_prop_on(g, name, val);
+        self.define_prop_with_attrs(g, name, Some(val), PropAttrs::WRITABLE | PropAttrs::CONFIGURABLE);
     }
 
     pub fn get_prop_on(&self, obj: GcPtr<JsObject>, name_id: crate::string::AtomId) -> Option<Value> {
