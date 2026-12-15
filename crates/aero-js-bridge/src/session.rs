@@ -45,6 +45,7 @@ pub struct ScriptScheduler {
     pub page_url: String,
     pub http_fn: Option<SharedHttpFn>,
     pub pending_scripts: VecDeque<ScriptEntry>,
+    pub import_map: std::collections::HashMap<String, String>,
     pub lifecycle_done: bool,
     pub issues: Vec<BrowserIssue>,
     pub pending_navigation: Option<String>,
@@ -68,6 +69,7 @@ impl ScriptScheduler {
             page_url: page_url.to_string(),
             http_fn,
             pending_scripts: queue,
+            import_map: std::collections::HashMap::new(),
             lifecycle_done: false,
             issues: Vec::new(),
             pending_navigation: None,
@@ -79,11 +81,46 @@ impl AeroJsBridge {
     pub fn step_scripts(&mut self, max_steps: usize) -> usize {
         let mut ran = 0usize;
         while ran < max_steps {
+            {
+                let mut st = self.live_arena.borrow_mut();
+                if !st.pending_dynamic_scripts.is_empty() {
+                    for (script_type, src, inline_code) in st.pending_dynamic_scripts.drain(..) {
+                        self.scheduler.pending_scripts.push_back(ScriptEntry {
+                            script_type,
+                            src,
+                            inline_code,
+                            is_defer: false,
+                        });
+                    }
+                }
+            }
             let Some(entry) = self.scheduler.pending_scripts.pop_front() else {
                 break;
             };
             ran += 1;
-            if entry.script_type == "importmap" || entry.script_type == "application/json" {
+            if entry.script_type == "importmap" {
+                if let Some(imp_pos) = entry.inline_code.find("\"imports\"")
+                    && let Some(brace_start) = entry.inline_code[imp_pos..].find('{')
+                {
+                    let body = &entry.inline_code[imp_pos + brace_start + 1..];
+                    let end = body.find('}').unwrap_or(body.len());
+                    for pair in body[..end].split(',') {
+                        if let Some((k_raw, v_raw)) = pair.split_once(':') {
+                            let k = k_raw.trim().trim_matches('"');
+                            let target = v_raw.trim().trim_matches('"');
+                            if !k.is_empty() && !target.is_empty() {
+                                let resolved = aero_engine::net::Url::parse(&self.scheduler.page_url)
+                                    .and_then(|b| b.resolve(target))
+                                    .map(|u| u.raw)
+                                    .unwrap_or_else(|| target.to_string());
+                                self.scheduler.import_map.insert(k.to_string(), resolved);
+                            }
+                        }
+                    }
+                }
+                continue;
+            }
+            if entry.script_type == "application/json" {
                 continue;
             }
             let resolved_src: Option<String> = entry.src.as_deref().map(|raw| {

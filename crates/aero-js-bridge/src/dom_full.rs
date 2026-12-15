@@ -50,32 +50,278 @@ pub fn install_full_dom_webidl(rt: &mut Runtime) {
         }
 
         var __aeroNodeCache = new Map();
+        class Node {
+            static ELEMENT_NODE = 1;
+            static TEXT_NODE = 3;
+            static COMMENT_NODE = 8;
+            static DOCUMENT_NODE = 9;
+            static DOCUMENT_FRAGMENT_NODE = 11;
+        }
+        class Element extends Node {}
+        class HTMLElement extends Element {}
+        class SVGElement extends Element {}
+        class MathMLElement extends Element {}
+        class HTMLTemplateElement extends HTMLElement {}
+        class HTMLDivElement extends HTMLElement {}
+        class HTMLSpanElement extends HTMLElement {}
+        class HTMLInputElement extends HTMLElement {}
+        class HTMLTextAreaElement extends HTMLElement {}
+        class HTMLSelectElement extends HTMLElement {}
+        class HTMLButtonElement extends HTMLElement {}
+        class HTMLFormElement extends HTMLElement {}
+        class HTMLAnchorElement extends HTMLElement {}
+        class HTMLImageElement extends HTMLElement {}
+        class HTMLScriptElement extends HTMLElement {}
+        class HTMLStyleElement extends HTMLElement {}
+        class HTMLLinkElement extends HTMLElement {}
+        class HTMLCanvasElement extends HTMLElement {}
+        class Document extends Node {}
+        class DocumentFragment extends Node {}
+        class ShadowRoot extends DocumentFragment {}
+        class CharacterData extends Node {}
+        class Text extends CharacterData {}
+        class Comment extends CharacterData {}
+        function NodeList() { return []; }
+        function HTMLCollection() { return []; }
+        class Range {
+            setStart() {}
+            setEnd() {}
+            selectNodeContents() {}
+            createContextualFragment(html) {
+                let frag = document.createDocumentFragment();
+                let tmp = document.createElement('div');
+                tmp.innerHTML = '' + html;
+                while (tmp.firstChild) frag.appendChild(tmp.firstChild);
+                return frag;
+            }
+        }
+        class DOMParser {
+            parseFromString(str, _type) {
+                let d = Object.create(Document.prototype);
+                let html = document.createElement('html');
+                html.innerHTML = '' + str;
+                d.documentElement = html;
+                d.body = html.querySelector('body') || html;
+                d.head = html.querySelector('head') || html;
+                d.nodeType = 9;
+                d.nodeName = '#document';
+                return d;
+            }
+        }
+        if (typeof queueMicrotask !== 'function') {
+            globalThis.queueMicrotask = function(fn) { Promise.resolve().then(fn); };
+        }
+
+        function __aeroHasLive() {
+            return typeof __aeroLiveNodeInfo === 'function';
+        }
+
+        function __aeroWrapNid(nid) {
+            if (nid === null || nid === undefined) return null;
+            let key = Number(nid);
+            let existing = __aeroNodeCache.get(key);
+            if (existing) return existing;
+            let info = __aeroHasLive() ? __aeroLiveNodeInfo(key) : '1|DIV';
+            let parts = info ? info.split('|') : ['1', 'DIV'];
+            let nt = parseInt(parts[0], 10) || 1;
+            let nm = parts[1] || 'DIV';
+            let proto = nt === 3 ? Text.prototype
+                : nt === 8 ? Comment.prototype
+                : nt === 9 ? Document.prototype
+                : nt === 11 ? DocumentFragment.prototype
+                : nm === 'TEMPLATE' ? HTMLTemplateElement.prototype
+                : HTMLElement.prototype;
+            let el = Object.create(proto);
+            el.__nid = key;
+            el.__nodeType = nt;
+            el.__nodeName = nm;
+            el.tagName = nt === 1 ? nm : undefined;
+            el.nodeType = nt;
+            el.nodeName = nm;
+            __aeroNodeCache.set(key, el);
+            return __aeroEnhanceNode(el);
+        }
+
+        function __aeroLiveChildrenList(nid) {
+            if (!__aeroHasLive()) return [];
+            let raw = __aeroLiveGetChildren(nid);
+            if (!raw) return [];
+            let ids = raw.split(',');
+            let out = [];
+            for (let i = 0; i < ids.length; i++) {
+                if (ids[i]) out.push(__aeroWrapNid(parseInt(ids[i], 10)));
+            }
+            return out;
+        }
+
         function __aeroEnhanceNode(el) {
             if (!el) return null;
             if (el.__enhanced) return el;
             el.__enhanced = true;
             el.__listeners = new Map();
-            el.parentNode = el.parentNode || null;
-            el.childNodes = el.children || [];
             el.classList = new DOMTokenList(el);
             el.style = new CSSStyleDeclaration(el);
             el.shadowRoot = null;
             el.__attrs = el.__attrs || new Map();
+            if (el.__nid !== undefined) __aeroNodeCache.set(Number(el.__nid), el);
+            if (el.nodeType === undefined) {
+                let tn = el.tagName || '';
+                el.nodeType = tn === '#text' ? 3 : tn === '#comment' ? 8 : tn === '#document' ? 9 : tn === '#document-fragment' ? 11 : 1;
+                el.nodeName = tn || 'DIV';
+            }
 
-            let origSetAttr = el.setAttribute;
+            Object.defineProperty(el, 'ownerDocument', {
+                configurable: true,
+                get() { return typeof document !== 'undefined' ? (this === document ? null : document) : null; }
+            });
+            Object.defineProperty(el, 'parentNode', {
+                configurable: true,
+                get() {
+                    if (this.__nid !== undefined && __aeroHasLive()) {
+                        let pid = __aeroLiveGetParent(this.__nid);
+                        return pid !== null && pid !== undefined ? __aeroWrapNid(pid) : null;
+                    }
+                    return this.__parent || null;
+                },
+                set(v) { this.__parent = v; }
+            });
+            Object.defineProperty(el, 'parentElement', {
+                configurable: true,
+                get() {
+                    let p = this.parentNode;
+                    return p && p.nodeType === 1 ? p : null;
+                }
+            });
+            Object.defineProperty(el, 'childNodes', {
+                configurable: true,
+                get() {
+                    if (this.__nid !== undefined && __aeroHasLive()) return __aeroLiveChildrenList(this.__nid);
+                    return this.__children || (this.__children = new NodeList());
+                }
+            });
+            Object.defineProperty(el, 'children', {
+                configurable: true,
+                get() {
+                    let kids = this.childNodes;
+                    let out = new HTMLCollection();
+                    for (let i = 0; i < kids.length; i++) {
+                        if (kids[i] && kids[i].nodeType === 1) out.push(kids[i]);
+                    }
+                    return out;
+                }
+            });
+            Object.defineProperty(el, 'firstChild', {
+                configurable: true,
+                get() { let c = this.childNodes; return c.length ? c[0] : null; }
+            });
+            Object.defineProperty(el, 'lastChild', {
+                configurable: true,
+                get() { let c = this.childNodes; return c.length ? c[c.length - 1] : null; }
+            });
+            Object.defineProperty(el, 'firstElementChild', {
+                configurable: true,
+                get() { let c = this.children; return c.length ? c[0] : null; }
+            });
+            Object.defineProperty(el, 'lastElementChild', {
+                configurable: true,
+                get() { let c = this.children; return c.length ? c[c.length - 1] : null; }
+            });
+            Object.defineProperty(el, 'nextSibling', {
+                configurable: true,
+                get() {
+                    let p = this.parentNode;
+                    if (!p) return null;
+                    let c = p.childNodes;
+                    let idx = c.indexOf(this);
+                    return idx >= 0 && idx + 1 < c.length ? c[idx + 1] : null;
+                }
+            });
+            Object.defineProperty(el, 'previousSibling', {
+                configurable: true,
+                get() {
+                    let p = this.parentNode;
+                    if (!p) return null;
+                    let c = p.childNodes;
+                    let idx = c.indexOf(this);
+                    return idx > 0 ? c[idx - 1] : null;
+                }
+            });
+            Object.defineProperty(el, 'nextElementSibling', {
+                configurable: true,
+                get() {
+                    let s = this.nextSibling;
+                    while (s && s.nodeType !== 1) s = s.nextSibling;
+                    return s || null;
+                }
+            });
+            Object.defineProperty(el, 'previousElementSibling', {
+                configurable: true,
+                get() {
+                    let s = this.previousSibling;
+                    while (s && s.nodeType !== 1) s = s.previousSibling;
+                    return s || null;
+                }
+            });
+            Object.defineProperty(el, 'id', {
+                configurable: true,
+                get() { return this.getAttribute('id') || ''; },
+                set(v) { this.setAttribute('id', '' + v); }
+            });
+            Object.defineProperty(el, 'className', {
+                configurable: true,
+                get() { return this.getAttribute('class') || ''; },
+                set(v) { this.setAttribute('class', '' + v); }
+            });
+            Object.defineProperty(el, 'attributes', {
+                configurable: true,
+                get() {
+                    if (this.__nid !== undefined && typeof __aeroLiveGetAttrs === 'function') {
+                        try {
+                            let arr = JSON.parse(__aeroLiveGetAttrs(this.__nid));
+                            arr.getNamedItem = function(n) { return arr.find(a => a.name === n) || null; };
+                            return arr;
+                        } catch (_) {}
+                    }
+                    let arr = [];
+                    if (this.__attrs) {
+                        for (let kv of this.__attrs) arr.push({ name: kv[0], value: kv[1] });
+                    }
+                    arr.getNamedItem = function(n) { return arr.find(a => a.name === n) || null; };
+                    return arr;
+                }
+            });
+            if (el.tagName === 'TEMPLATE' || el.__nodeName === 'TEMPLATE') {
+                let frag = document.createDocumentFragment();
+                el.__tplContent = frag;
+                el.content = frag;
+            }
+
+            el.hasChildNodes = function() { return this.childNodes.length > 0; };
             el.setAttribute = function(k, v) {
-                this.__attrs.set('' + k, '' + v);
-                if (origSetAttr) origSetAttr.call(this, k, v);
-                if (typeof __aeroNotifyMutation === 'function') __aeroNotifyMutation('attributes', this, { attributeName: '' + k });
+                let ks = '' + k, vs = '' + v;
+                this.__attrs.set(ks, vs);
+                if (typeof __aeroLiveSetAttr === 'function' && this.__nid !== undefined) {
+                    __aeroLiveSetAttr(this.__nid, ks, vs);
+                }
+                if (typeof __aeroNotifyMutation === 'function') __aeroNotifyMutation('attributes', this, { attributeName: ks });
             };
             el.getAttribute = function(k) {
-                let v = this.__attrs.get('' + k);
+                let ks = '' + k;
+                if (this.__nid !== undefined && typeof __aeroLiveGetAttr === 'function') {
+                    let v = __aeroLiveGetAttr(this.__nid, ks);
+                    if (v !== '\x00NULL') return v;
+                }
+                let v = this.__attrs.get(ks);
                 return v === undefined ? null : v;
             };
-            el.hasAttribute = function(k) { return this.__attrs.has('' + k); };
+            el.hasAttribute = function(k) { return this.getAttribute(k) !== null; };
             el.removeAttribute = function(k) {
-                this.__attrs.delete('' + k);
-                if (typeof __aeroNotifyMutation === 'function') __aeroNotifyMutation('attributes', this, { attributeName: '' + k });
+                let ks = '' + k;
+                this.__attrs.delete(ks);
+                if (this.__nid !== undefined && typeof __aeroLiveRemoveAttr === 'function') {
+                    __aeroLiveRemoveAttr(this.__nid, ks);
+                }
+                if (typeof __aeroNotifyMutation === 'function') __aeroNotifyMutation('attributes', this, { attributeName: ks });
             };
             el.getBoundingClientRect = function() {
                 let w = parseFloat(this.style && this.style.getPropertyValue ? (this.style.getPropertyValue('width') || '0') : '0') || 0;
@@ -87,41 +333,121 @@ pub fn install_full_dom_webidl(rt: &mut Runtime) {
 
             el.appendChild = function(child) {
                 if (!child) return child;
-                child.parentNode = this;
-                if (!this.children.includes(child)) this.children.push(child);
-                if (typeof __aeroLiveAppendChild === 'function' && this.__nid !== undefined && child.__nid !== undefined) {
+                if (this.__nid !== undefined && child.__nid !== undefined && typeof __aeroLiveAppendChild === 'function') {
                     __aeroLiveAppendChild(this.__nid, child.__nid);
+                } else {
+                    child.__parent = this;
+                    let c = this.__children || (this.__children = new NodeList());
+                    if (!c.includes(child)) c.push(child);
+                }
+                if (child.tagName === 'SCRIPT' && typeof __aeroLiveQueueScript === 'function') {
+                    __aeroLiveQueueScript(child.getAttribute('type') || 'text/javascript', child.getAttribute('src') || '', child.textContent || '');
                 }
                 if (typeof __aeroNotifyMutation === 'function') __aeroNotifyMutation('childList', this, { addedNodes: [child] });
                 return child;
             };
             el.removeChild = function(child) {
-                this.children = this.children.filter(c => c !== child);
-                if (child) child.parentNode = null;
+                if (!child) return child;
+                if (this.__nid !== undefined && child.__nid !== undefined && typeof __aeroLiveRemoveChild === 'function') {
+                    __aeroLiveRemoveChild(this.__nid, child.__nid);
+                } else {
+                    if (this.__children) this.__children = this.__children.filter(c => c !== child);
+                    child.__parent = null;
+                }
                 if (typeof __aeroNotifyMutation === 'function') __aeroNotifyMutation('childList', this, { removedNodes: [child] });
                 return child;
             };
             el.insertBefore = function(newNode, refNode) {
                 if (!refNode) return this.appendChild(newNode);
-                newNode.parentNode = this;
-                let idx = this.children.indexOf(refNode);
-                if (idx >= 0) {
-                    let next = this.children.slice(0, idx);
-                    next.push(newNode);
-                    for (let i = idx; i < this.children.length; i++) next.push(this.children[i]);
-                    this.children = next;
+                if (this.__nid !== undefined && newNode.__nid !== undefined && typeof __aeroLiveInsertBefore === 'function') {
+                    __aeroLiveInsertBefore(this.__nid, newNode.__nid, refNode.__nid !== undefined ? refNode.__nid : -1);
                 } else {
-                    this.children.push(newNode);
+                    newNode.__parent = this;
+                    let c = this.__children || (this.__children = new NodeList());
+                    let idx = c.indexOf(refNode);
+                    if (idx >= 0) c.splice(idx, 0, newNode);
+                    else c.push(newNode);
                 }
                 return newNode;
             };
+            el.replaceChild = function(newNode, oldNode) {
+                this.insertBefore(newNode, oldNode);
+                return this.removeChild(oldNode);
+            };
+            el.replaceChildren = function(...nodes) {
+                while (this.firstChild) this.removeChild(this.firstChild);
+                for (let n of nodes) {
+                    this.appendChild(typeof n === 'string' ? document.createTextNode(n) : n);
+                }
+            };
+            el.remove = function() {
+                if (this.parentNode) this.parentNode.removeChild(this);
+            };
+            el.before = function(...nodes) {
+                if (!this.parentNode) return;
+                for (let n of nodes) {
+                    this.parentNode.insertBefore(typeof n === 'string' ? document.createTextNode(n) : n, this);
+                }
+            };
+            el.after = function(...nodes) {
+                if (!this.parentNode) return;
+                let ref = this.nextSibling;
+                for (let n of nodes) {
+                    this.parentNode.insertBefore(typeof n === 'string' ? document.createTextNode(n) : n, ref);
+                }
+            };
+            el.cloneNode = function(deep) {
+                if (this.__nid !== undefined && typeof __aeroLiveCloneNode === 'function') {
+                    let nid = __aeroLiveCloneNode(this.__nid, !!deep);
+                    return __aeroWrapNid(nid);
+                }
+                let copy = document.createElement(this.tagName || 'div');
+                if (deep) {
+                    for (let c of this.childNodes) copy.appendChild(c.cloneNode(true));
+                }
+                return copy;
+            };
             el.contains = function(other) {
                 if (this === other) return true;
-                for (let c of this.children) {
+                for (let c of this.childNodes) {
                     if (c === other || (c.contains && c.contains(other))) return true;
                 }
                 return false;
             };
+            el.querySelector = function(sel) {
+                if (typeof __aeroLiveQuerySelector === 'function') {
+                    let nid = __aeroLiveQuerySelector('' + sel);
+                    return nid !== null && nid !== undefined ? __aeroWrapNid(nid) : null;
+                }
+                return null;
+            };
+            el.querySelectorAll = function(sel) {
+                let out = new NodeList();
+                if (typeof __aeroLiveQuerySelectorAll === 'function') {
+                    let raw = __aeroLiveQuerySelectorAll('' + sel);
+                    if (raw) {
+                        for (let id of raw.split(',')) {
+                            if (id) out.push(__aeroWrapNid(parseInt(id, 10)));
+                        }
+                    }
+                }
+                return out;
+            };
+            el.getElementsByTagName = function(tag) {
+                let out = new HTMLCollection();
+                if (this.__nid !== undefined && typeof __aeroLiveGetByTag === 'function') {
+                    let raw = __aeroLiveGetByTag(this.__nid, '' + tag);
+                    if (raw) {
+                        for (let id of raw.split(',')) {
+                            if (id) out.push(__aeroWrapNid(parseInt(id, 10)));
+                        }
+                    }
+                }
+                return out;
+            };
+            el.focus = function() {};
+            el.blur = function() {};
+            el.click = function() { this.dispatchEvent(new Event('click', { bubbles: true, cancelable: true })); };
             el.addEventListener = function(type, fn, opts) {
                 let t = '' + type;
                 let list = this.__listeners.get(t);
@@ -182,64 +508,157 @@ pub fn install_full_dom_webidl(rt: &mut Runtime) {
                 return sr;
             };
             Object.defineProperty(el, 'textContent', {
+                configurable: true,
                 get() {
+                    if (this.__nid !== undefined && typeof __aeroLiveGetText === 'function') {
+                        return __aeroLiveGetText(this.__nid);
+                    }
                     if (this.__text !== undefined) return this.__text;
                     let s = '';
-                    for (let c of this.children) s += c.textContent || '';
+                    for (let c of this.childNodes) s += c.textContent || '';
                     return s;
                 },
                 set(v) {
-                    this.__text = '' + v;
-                    this.children = [];
+                    let txt = v === null || v === undefined ? '' : '' + v;
+                    this.__text = txt;
                     if (typeof __aeroLiveSetText === 'function' && this.__nid !== undefined) {
-                        __aeroLiveSetText(this.__nid, this.__text);
+                        __aeroLiveSetText(this.__nid, txt);
                     }
                 }
             });
+            Object.defineProperty(el, 'nodeValue', {
+                configurable: true,
+                get() { return (this.nodeType === 3 || this.nodeType === 8) ? this.textContent : null; },
+                set(v) { if (this.nodeType === 3 || this.nodeType === 8) this.textContent = v; }
+            });
+            Object.defineProperty(el, 'data', {
+                configurable: true,
+                get() { return this.textContent; },
+                set(v) { this.textContent = v; }
+            });
             Object.defineProperty(el, 'innerHTML', {
-                get() { return this.__html !== undefined ? this.__html : this.textContent; },
-                set(v) { this.__html = '' + v; this.__text = '' + v; }
+                configurable: true,
+                get() {
+                    if (this.tagName === 'TEMPLATE' && this.__tplContent) return this.__tplContent.innerHTML;
+                    if (this.__nid !== undefined && typeof __aeroLiveGetInnerHtml === 'function') {
+                        return __aeroLiveGetInnerHtml(this.__nid);
+                    }
+                    return this.__html !== undefined ? this.__html : this.textContent;
+                },
+                set(v) {
+                    let s = v === null || v === undefined ? '' : '' + v;
+                    this.__html = s;
+                    if (this.tagName === 'TEMPLATE') {
+                        let frag = this.content;
+                        if (frag.__nid !== undefined && typeof __aeroLiveSetInnerHtml === 'function') {
+                            __aeroLiveSetInnerHtml(frag.__nid, s);
+                        }
+                        return;
+                    }
+                    if (this.__nid !== undefined && typeof __aeroLiveSetInnerHtml === 'function') {
+                        __aeroLiveSetInnerHtml(this.__nid, s);
+                    }
+                }
+            });
+            Object.defineProperty(el, 'outerHTML', {
+                configurable: true,
+                get() {
+                    if (this.__nid !== undefined && typeof __aeroLiveGetOuterHtml === 'function') {
+                        return __aeroLiveGetOuterHtml(this.__nid);
+                    }
+                    return this.innerHTML;
+                }
             });
             return el;
         }
 
         if (typeof document !== 'undefined') {
-            __aeroEnhanceNode(document.documentElement);
-            __aeroEnhanceNode(document.head);
-            __aeroEnhanceNode(document.body);
-            document.documentElement.appendChild(document.head);
-            document.documentElement.appendChild(document.body);
+            if (typeof __aeroLiveGetRootIds === 'function') {
+                let rids = __aeroLiveGetRootIds().split(',').map(x => parseInt(x, 10));
+                document.__nid = rids[0];
+                document.nodeType = 9;
+                document.nodeName = '#document';
+                __aeroNodeCache.set(rids[0], document);
+                document.documentElement = __aeroWrapNid(rids[1]);
+                document.head = __aeroWrapNid(rids[2]);
+                document.body = __aeroWrapNid(rids[3]);
+            }
             __aeroEnhanceNode(document);
 
             let prevCE = document.createElement;
             document.createElement = function(tag) {
+                let t = ('' + tag).toLowerCase();
+                if (typeof __aeroLiveCreateElement === 'function') {
+                    let nid = __aeroLiveCreateElement(t);
+                    let w = __aeroWrapNid(nid);
+                    if (t === 'canvas' && typeof prevCE === 'function') {
+                        let legacy = prevCE(tag);
+                        if (legacy && legacy.getContext) w.getContext = legacy.getContext;
+                    }
+                    return w;
+                }
                 let el = prevCE(tag);
                 el.tagName = ('' + tag).toUpperCase();
                 return __aeroEnhanceNode(el);
             };
+            document.createElementNS = function(_ns, tag) { return document.createElement(tag); };
             let prevCT = document.createTextNode;
             document.createTextNode = function(txt) {
-                let el = prevCT(txt);
+                let s = txt === null || txt === undefined ? '' : '' + txt;
+                if (typeof __aeroLiveCreateTextNode === 'function') {
+                    let nid = __aeroLiveCreateTextNode(s);
+                    return __aeroWrapNid(nid);
+                }
+                let el = prevCT(s);
                 el.tagName = '#text';
-                el.__text = '' + txt;
+                el.__text = s;
                 return __aeroEnhanceNode(el);
             };
-            document.createDocumentFragment = function() {
-                return __aeroEnhanceNode({ tagName: '#document-fragment', children: [], setAttribute() {} });
+            document.createComment = function(txt) {
+                let s = txt === null || txt === undefined ? '' : '' + txt;
+                if (typeof __aeroLiveCreateComment === 'function') {
+                    let nid = __aeroLiveCreateComment(s);
+                    return __aeroWrapNid(nid);
+                }
+                return __aeroEnhanceNode({ tagName: '#comment', nodeType: 8, nodeName: '#comment', __text: s });
             };
+            document.createDocumentFragment = function() {
+                if (typeof __aeroLiveCreateFragment === 'function') {
+                    let nid = __aeroLiveCreateFragment();
+                    return __aeroWrapNid(nid);
+                }
+                return __aeroEnhanceNode({ tagName: '#document-fragment', nodeType: 11, nodeName: '#document-fragment' });
+            };
+            document.createRange = function() { return new Range(); };
             document.createEvent = function() { return new Event('custom'); };
-            let prevGEBI = document.getElementById;
             document.getElementById = function(id) {
-                let found = typeof prevGEBI === 'function' ? prevGEBI(id) : null;
-                if (found) return found;
                 if (typeof __aeroLiveGetById === 'function') {
                     let nid = __aeroLiveGetById('' + id);
-                    if (nid !== null && nid !== undefined) {
-                        let el = __aeroEnhanceNode({ __nid: nid, id: '' + id, tagName: 'DIV', children: [] });
-                        return el;
-                    }
+                    if (nid !== null && nid !== undefined) return __aeroWrapNid(nid);
                 }
                 return null;
+            };
+            document.querySelector = function(sel) {
+                if (typeof __aeroLiveQuerySelector === 'function') {
+                    let nid = __aeroLiveQuerySelector('' + sel);
+                    if (nid !== null && nid !== undefined) return __aeroWrapNid(nid);
+                }
+                return null;
+            };
+            document.querySelectorAll = function(sel) {
+                return document.documentElement ? document.documentElement.querySelectorAll(sel) : new NodeList();
+            };
+            document.getElementsByTagName = function(tag) {
+                return document.documentElement ? document.documentElement.getElementsByTagName(tag) : new HTMLCollection();
+            };
+            document.write = function(html) {
+                let s = '' + html;
+                let tmp = document.createElement('div');
+                tmp.innerHTML = s;
+                while (tmp.firstChild) {
+                    let c = tmp.firstChild;
+                    document.body.appendChild(c);
+                }
             };
             if (typeof __aeroLiveGetTitle === 'function' && typeof __aeroLiveSetTitle === 'function') {
                 Object.defineProperty(document, 'title', {

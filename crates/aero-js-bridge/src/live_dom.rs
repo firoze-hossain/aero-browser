@@ -4,23 +4,68 @@ use std::cell::RefCell;
 use std::rc::Rc;
 
 use aero_engine::css::StyleSheet;
-use aero_engine::dom::{ArenaDom, NodeId};
+use aero_engine::dom::{ArenaDom, Namespace, NodeId, NodeType};
 use aero_engine::html::HtmlParser;
 use aero_engine::layout::build_layout_tree;
 use aero_engine::style::build_style_tree;
 use aero_js_api::{Runtime, Value};
+
+fn clone_subtree_into(src: &ArenaDom, src_id: NodeId, dst: &mut ArenaDom) -> NodeId {
+    let Some(node) = src.get(src_id) else {
+        return dst.new_text("");
+    };
+    let new_id = dst.alloc(node.node_type.clone(), node.namespace);
+    let children = node.children.clone();
+    for cid in children {
+        let new_c = clone_subtree_into(src, cid, dst);
+        dst.append_child(new_id, new_c);
+    }
+    new_id
+}
+
+fn move_or_append(dom: &mut ArenaDom, pid: NodeId, cid: NodeId, ref_id: Option<NodeId>) {
+    let is_frag = cid != dom.doc_id
+        && dom
+            .get(cid)
+            .is_some_and(|n| matches!(n.node_type, NodeType::Document));
+    if is_frag {
+        let kids = dom.get(cid).map(|n| n.children.clone()).unwrap_or_default();
+        for k in kids {
+            move_or_append(dom, pid, k, ref_id);
+        }
+        return;
+    }
+    if let Some(old_parent) = dom.get(cid).and_then(|n| n.parent)
+        && let Some(op) = dom.get_mut(old_parent)
+    {
+        op.children.retain(|&c| c != cid);
+    }
+    if let Some(cn) = dom.get_mut(cid) {
+        cn.parent = Some(pid);
+    }
+    if let Some(pn) = dom.get_mut(pid) {
+        if let Some(rid) = ref_id
+            && let Some(pos) = pn.children.iter().position(|&c| c == rid)
+        {
+            pn.children.insert(pos, cid);
+        } else {
+            pn.children.push(cid);
+        }
+    }
+}
 
 pub struct LiveArenaState {
     pub dom: ArenaDom,
     pub body_id: NodeId,
     pub dirty: bool,
     pub mutations: usize,
+    pub pending_dynamic_scripts: Vec<(String, Option<String>, String)>,
 }
 
 impl LiveArenaState {
     pub fn from_html(html: &str) -> Self {
         let dom = if html.is_empty() {
-            ArenaDom::new()
+            HtmlParser::parse("<!doctype html><html><head></head><body></body></html>")
         } else {
             HtmlParser::parse(html)
         };
@@ -34,6 +79,7 @@ impl LiveArenaState {
             body_id,
             dirty: true,
             mutations: 0,
+            pending_dynamic_scripts: Vec::new(),
         }
     }
 
@@ -65,7 +111,7 @@ pub fn install_live_arena(rt: &mut Runtime, state: Rc<RefCell<LiveArenaState>>) 
         let pid = NodeId(args.first().and_then(|v| v.as_i32()).unwrap_or(0).max(0) as u32);
         let cid = NodeId(args.get(1).and_then(|v| v.as_i32()).unwrap_or(0).max(0) as u32);
         let mut st = s2.borrow_mut();
-        st.dom.append_child(pid, cid);
+        move_or_append(&mut st.dom, pid, cid, None);
         st.dirty = true;
         st.mutations += 1;
         Ok(Value::from_i32(cid.0 as i32))
@@ -125,7 +171,7 @@ pub fn install_live_arena(rt: &mut Runtime, state: Rc<RefCell<LiveArenaState>>) 
         Ok(s6.borrow().dom.title().unwrap_or_default())
     });
 
-    let s7 = state;
+    let s7 = state.clone();
     rt.register_host_fn("__aeroLiveSetTitle", move |args| {
         let title = args
             .first()
@@ -149,5 +195,329 @@ pub fn install_live_arena(rt: &mut Runtime, state: Rc<RefCell<LiveArenaState>>) 
         st.dirty = true;
         st.mutations += 1;
         Ok(Value::UNDEFINED)
+    });
+
+    let s8 = state.clone();
+    rt.register_host_fn("__aeroLiveCreateTextNode", move |args| {
+        let txt = args
+            .first()
+            .and_then(|v| v.as_string())
+            .map(|s| s.to_rust_string())
+            .unwrap_or_default();
+        let mut st = s8.borrow_mut();
+        let id = st.dom.new_text(&txt);
+        st.dirty = true;
+        Ok(Value::from_i32(id.0 as i32))
+    });
+
+    let s9 = state.clone();
+    rt.register_host_fn("__aeroLiveCreateComment", move |args| {
+        let txt = args
+            .first()
+            .and_then(|v| v.as_string())
+            .map(|s| s.to_rust_string())
+            .unwrap_or_default();
+        let mut st = s9.borrow_mut();
+        let id = st.dom.new_comment(&txt);
+        st.dirty = true;
+        Ok(Value::from_i32(id.0 as i32))
+    });
+
+    let s10 = state.clone();
+    rt.register_host_fn("__aeroLiveCreateFragment", move |_args| {
+        let mut st = s10.borrow_mut();
+        let id = st.dom.alloc(NodeType::Document, Namespace::Html);
+        Ok(Value::from_i32(id.0 as i32))
+    });
+
+    let s11 = state.clone();
+    rt.register_host_fn("__aeroLiveInsertBefore", move |args| {
+        let pid = NodeId(args.first().and_then(|v| v.as_i32()).unwrap_or(0).max(0) as u32);
+        let cid = NodeId(args.get(1).and_then(|v| v.as_i32()).unwrap_or(0).max(0) as u32);
+        let rid = args
+            .get(2)
+            .and_then(|v| v.as_i32())
+            .filter(|&x| x >= 0)
+            .map(|x| NodeId(x as u32));
+        let mut st = s11.borrow_mut();
+        move_or_append(&mut st.dom, pid, cid, rid);
+        st.dirty = true;
+        st.mutations += 1;
+        Ok(Value::from_i32(cid.0 as i32))
+    });
+
+    let s12 = state.clone();
+    rt.register_host_fn("__aeroLiveRemoveChild", move |args| {
+        let pid = NodeId(args.first().and_then(|v| v.as_i32()).unwrap_or(0).max(0) as u32);
+        let cid = NodeId(args.get(1).and_then(|v| v.as_i32()).unwrap_or(0).max(0) as u32);
+        let mut st = s12.borrow_mut();
+        if let Some(pn) = st.dom.get_mut(pid) {
+            pn.children.retain(|&c| c != cid);
+        }
+        if let Some(cn) = st.dom.get_mut(cid) {
+            cn.parent = None;
+        }
+        st.dirty = true;
+        st.mutations += 1;
+        Ok(Value::from_i32(cid.0 as i32))
+    });
+
+    let s13 = state.clone();
+    rt.register_host_fn("__aeroLiveCloneNode", move |args| {
+        let nid = NodeId(args.first().and_then(|v| v.as_i32()).unwrap_or(0).max(0) as u32);
+        let deep = args.get(1).is_some_and(|v| v.to_boolean());
+        let mut st = s13.borrow_mut();
+        let Some(node) = st.dom.get(nid).cloned() else {
+            return Ok(Value::NULL);
+        };
+        let new_id = st.dom.alloc(node.node_type.clone(), node.namespace);
+        if deep {
+            let snapshot = st.dom.clone();
+            for cid in node.children {
+                let nc = clone_subtree_into(&snapshot, cid, &mut st.dom);
+                st.dom.append_child(new_id, nc);
+            }
+        }
+        Ok(Value::from_i32(new_id.0 as i32))
+    });
+
+    let s14 = state.clone();
+    rt.register_host_str_fn("__aeroLiveNodeInfo", move |args| {
+        let nid = NodeId(args.first().and_then(|v| v.as_i32()).unwrap_or(0).max(0) as u32);
+        let st = s14.borrow();
+        let Some(node) = st.dom.get(nid) else {
+            return Ok(String::new());
+        };
+        let doc_id = st.dom.doc_id;
+        let info = match &node.node_type {
+            NodeType::Document if nid == doc_id => "9|#document".to_string(),
+            NodeType::Document => "11|#document-fragment".to_string(),
+            NodeType::Element(e) => format!("1|{}", e.tag_name.to_ascii_uppercase()),
+            NodeType::Text(_) => "3|#text".to_string(),
+            NodeType::Comment(_) => "8|#comment".to_string(),
+        };
+        Ok(info)
+    });
+
+    let s15 = state.clone();
+    rt.register_host_fn("__aeroLiveGetParent", move |args| {
+        let nid = NodeId(args.first().and_then(|v| v.as_i32()).unwrap_or(0).max(0) as u32);
+        let st = s15.borrow();
+        match st.dom.get(nid).and_then(|n| n.parent) {
+            Some(pid) => Ok(Value::from_i32(pid.0 as i32)),
+            None => Ok(Value::NULL),
+        }
+    });
+
+    let s16 = state.clone();
+    rt.register_host_str_fn("__aeroLiveGetChildren", move |args| {
+        let nid = NodeId(args.first().and_then(|v| v.as_i32()).unwrap_or(0).max(0) as u32);
+        let st = s16.borrow();
+        let out = st
+            .dom
+            .get(nid)
+            .map(|n| {
+                n.children
+                    .iter()
+                    .map(|c| c.0.to_string())
+                    .collect::<Vec<_>>()
+                    .join(",")
+            })
+            .unwrap_or_default();
+        Ok(out)
+    });
+
+    let s17 = state.clone();
+    rt.register_host_str_fn("__aeroLiveGetText", move |args| {
+        let nid = NodeId(args.first().and_then(|v| v.as_i32()).unwrap_or(0).max(0) as u32);
+        Ok(s17.borrow().dom.text_content(nid))
+    });
+
+    let s18 = state.clone();
+    rt.register_host_str_fn("__aeroLiveGetAttr", move |args| {
+        let nid = NodeId(args.first().and_then(|v| v.as_i32()).unwrap_or(0).max(0) as u32);
+        let k = args
+            .get(1)
+            .and_then(|v| v.as_string())
+            .map(|s| s.to_rust_string())
+            .unwrap_or_default();
+        let st = s18.borrow();
+        if let Some(val) = st
+            .dom
+            .get(nid)
+            .and_then(|n| n.element_data())
+            .and_then(|e| e.get_attr(&k))
+        {
+            Ok(val.to_string())
+        } else {
+            Ok("\x00NULL".to_string())
+        }
+    });
+
+    let s19 = state.clone();
+    rt.register_host_fn("__aeroLiveRemoveAttr", move |args| {
+        let nid = NodeId(args.first().and_then(|v| v.as_i32()).unwrap_or(0).max(0) as u32);
+        let k = args
+            .get(1)
+            .and_then(|v| v.as_string())
+            .map(|s| s.to_rust_string())
+            .unwrap_or_default();
+        let mut st = s19.borrow_mut();
+        if let Some(el) = st.dom.get_mut(nid).and_then(|n| n.element_data_mut()) {
+            el.remove_attr(&k);
+            st.dirty = true;
+        }
+        Ok(Value::UNDEFINED)
+    });
+
+    let s20 = state.clone();
+    rt.register_host_str_fn("__aeroLiveGetInnerHtml", move |args| {
+        let nid = NodeId(args.first().and_then(|v| v.as_i32()).unwrap_or(0).max(0) as u32);
+        Ok(s20.borrow().dom.inner_html(nid))
+    });
+
+    let s21 = state.clone();
+    rt.register_host_str_fn("__aeroLiveGetOuterHtml", move |args| {
+        let nid = NodeId(args.first().and_then(|v| v.as_i32()).unwrap_or(0).max(0) as u32);
+        Ok(s21.borrow().dom.outer_html(nid))
+    });
+
+    let s22 = state.clone();
+    rt.register_host_fn("__aeroLiveSetInnerHtml", move |args| {
+        let nid = NodeId(args.first().and_then(|v| v.as_i32()).unwrap_or(0).max(0) as u32);
+        let html = args
+            .get(1)
+            .and_then(|v| v.as_string())
+            .map(|s| s.to_rust_string())
+            .unwrap_or_default();
+        let parsed = HtmlParser::parse(&format!("<!doctype html><html><body>{html}</body></html>"));
+        let body_kids = parsed
+            .get_elements_by_tag_name("body")
+            .first()
+            .and_then(|&bid| parsed.get(bid))
+            .map(|b| b.children.clone())
+            .unwrap_or_default();
+        let mut st = s22.borrow_mut();
+        if let Some(pn) = st.dom.get_mut(nid) {
+            pn.children.clear();
+        }
+        for cid in body_kids {
+            let imported = clone_subtree_into(&parsed, cid, &mut st.dom);
+            st.dom.append_child(nid, imported);
+        }
+        st.dirty = true;
+        st.mutations += 1;
+        Ok(Value::UNDEFINED)
+    });
+
+    let s23 = state.clone();
+    rt.register_host_fn("__aeroLiveQuerySelector", move |args| {
+        let sel = args
+            .first()
+            .and_then(|v| v.as_string())
+            .map(|s| s.to_rust_string())
+            .unwrap_or_default();
+        match s23.borrow().dom.query_selector(&sel) {
+            Some(nid) => Ok(Value::from_i32(nid.0 as i32)),
+            None => Ok(Value::NULL),
+        }
+    });
+
+    let s24 = state.clone();
+    rt.register_host_str_fn("__aeroLiveQuerySelectorAll", move |args| {
+        let sel = args
+            .first()
+            .and_then(|v| v.as_string())
+            .map(|s| s.to_rust_string())
+            .unwrap_or_default();
+        let ids = s24
+            .borrow()
+            .dom
+            .query_selector_all(&sel)
+            .into_iter()
+            .map(|n| n.0.to_string())
+            .collect::<Vec<_>>()
+            .join(",");
+        Ok(ids)
+    });
+
+    let s25 = state.clone();
+    rt.register_host_str_fn("__aeroLiveGetByTag", move |args| {
+        let start = NodeId(args.first().and_then(|v| v.as_i32()).unwrap_or(0).max(0) as u32);
+        let tag = args
+            .get(1)
+            .and_then(|v| v.as_string())
+            .map(|s| s.to_rust_string())
+            .unwrap_or_default();
+        let ids = s25
+            .borrow()
+            .dom
+            .get_elements_by_tag_name_from(start, &tag)
+            .into_iter()
+            .map(|n| n.0.to_string())
+            .collect::<Vec<_>>()
+            .join(",");
+        Ok(ids)
+    });
+
+    let s27 = state.clone();
+    rt.register_host_str_fn("__aeroLiveGetAttrs", move |args| {
+        let nid = NodeId(args.first().and_then(|v| v.as_i32()).unwrap_or(0).max(0) as u32);
+        let st = s27.borrow();
+        let Some(el) = st.dom.get(nid).and_then(|n| n.element_data()) else {
+            return Ok("[]".to_string());
+        };
+        let mut out = String::from("[");
+        for (idx, (k, v)) in el.attributes.iter().enumerate() {
+            if idx > 0 {
+                out.push(',');
+            }
+            let ek = k.replace('\\', "\\\\").replace('"', "\\\"");
+            let ev = v.replace('\\', "\\\\").replace('"', "\\\"");
+            out.push_str(&format!("{{\"name\":\"{ek}\",\"value\":\"{ev}\"}}"));
+        }
+        out.push(']');
+        Ok(out)
+    });
+
+    let s28 = state.clone();
+    rt.register_host_fn("__aeroLiveQueueScript", move |args| {
+        let stype = args
+            .first()
+            .and_then(|v| v.as_string())
+            .map(|s| s.to_rust_string().to_ascii_lowercase())
+            .unwrap_or_else(|| "text/javascript".to_string());
+        let src = args
+            .get(1)
+            .and_then(|v| v.as_string())
+            .map(|s| s.to_rust_string())
+            .filter(|s| !s.is_empty());
+        let code = args
+            .get(2)
+            .and_then(|v| v.as_string())
+            .map(|s| s.to_rust_string())
+            .unwrap_or_default();
+        s28.borrow_mut()
+            .pending_dynamic_scripts
+            .push((stype, src, code));
+        Ok(Value::UNDEFINED)
+    });
+
+    let s26 = state;
+    rt.register_host_str_fn("__aeroLiveGetRootIds", move |_args| {
+        let st = s26.borrow();
+        let doc = st.dom.doc_id.0;
+        let html = st
+            .dom
+            .get_elements_by_tag_name("html")
+            .first()
+            .map_or(doc, |n| n.0);
+        let head = st
+            .dom
+            .get_elements_by_tag_name("head")
+            .first()
+            .map_or(doc, |n| n.0);
+        let body = st.body_id.0;
+        Ok(format!("{doc},{html},{head},{body}"))
     });
 }

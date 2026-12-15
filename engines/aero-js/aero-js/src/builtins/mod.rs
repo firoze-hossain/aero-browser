@@ -1783,12 +1783,24 @@ fn array_ctor_fn(vm: &mut Vm, _this: Value, args: &[Value]) -> Result<Value, Val
     Ok(obj.as_value())
 }
 
-fn array_is_array(_vm: &mut Vm, _this: Value, args: &[Value]) -> Result<Value, Value> {
-    let is_arr = args
-        .first()
-        .and_then(|v| v.as_object())
-        .is_some_and(|o| matches!(o.kind, ObjectKind::Array));
-    Ok(Value::from_bool(is_arr))
+fn array_is_array(vm: &mut Vm, _this: Value, args: &[Value]) -> Result<Value, Value> {
+    let mut cur = args.first().copied().unwrap_or(Value::UNDEFINED);
+    for _ in 0..64 {
+        let Some(o) = cur.as_object() else {
+            return Ok(Value::FALSE);
+        };
+        match o.kind {
+            ObjectKind::Array => return Ok(Value::TRUE),
+            ObjectKind::Proxy { target, handler } => {
+                if handler.is_null() {
+                    return Err(vm.make_type_error("Cannot perform 'isArray' on a proxy that has been revoked"));
+                }
+                cur = target;
+            }
+            _ => return Ok(Value::FALSE),
+        }
+    }
+    Ok(Value::FALSE)
 }
 
 fn array_push(vm: &mut Vm, this: Value, args: &[Value]) -> Result<Value, Value> {

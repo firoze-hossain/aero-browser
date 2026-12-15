@@ -90,7 +90,7 @@ struct FnCompiler<'a, 'b> {
     depth: usize,
 }
 
-const MAX_COMPILE_DEPTH: usize = 2048;
+const MAX_COMPILE_DEPTH: usize = 256;
 
 impl<'a, 'b> FnCompiler<'a, 'b> {
     fn new(

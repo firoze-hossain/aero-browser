@@ -270,7 +270,7 @@ pub fn parse_program(src: &str) -> Result<Vec<Stmt>, String> {
     p.parse_program_inner()
 }
 
-const MAX_PARSE_DEPTH: usize = 2048;
+const MAX_PARSE_DEPTH: usize = 256;
 
 struct Parser<'a> {
     src: &'a str,

@@ -3197,8 +3197,15 @@ impl Vm {
             let sym_atom = self.realm.atoms.intern("Symbol");
             let iter_atom = self.realm.atoms.intern("iterator");
             if let Some(sym_ctor) = self.realm.get_prop_on(self.realm.global, sym_atom).and_then(|v| v.as_object())
-                && let Some(sym_iter) = self.realm.get_prop_on(sym_ctor, iter_atom).and_then(|v| v.as_symbol())
+                && let Some(sym_iter_val) = self.realm.get_prop_on(sym_ctor, iter_atom)
+                && let Some(sym_iter) = sym_iter_val.as_symbol()
             {
+                if matches!(obj.kind, ObjectKind::Proxy { .. }) {
+                    let iter_fn = self.get_by_val(src, sym_iter_val)?;
+                    if !iter_fn.is_nullish() {
+                        return self.call_value(iter_fn, src, &[]);
+                    }
+                }
                 let mut cur = Some(obj);
                 while let Some(o) = cur {
                     if let Some(&iter_fn) = o.symbol_props.get(&sym_iter) {
