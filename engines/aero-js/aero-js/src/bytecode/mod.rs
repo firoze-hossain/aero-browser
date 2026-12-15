@@ -89,6 +89,8 @@ pub enum Op {
     Yield { dst: Reg, src: Reg },
     GetIter { dst: Reg, src: Reg },
     IterNext { dst_val: Reg, dst_done: Reg, iter: Reg },
+    IterClose { iter: Reg },
+    ToPropKey { dst: Reg, src: Reg },
     CloseUpval { reg: Reg },
     LoadArguments { dst: Reg },
     LoadTdz { dst: Reg },

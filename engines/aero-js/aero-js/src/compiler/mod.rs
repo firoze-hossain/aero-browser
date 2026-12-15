@@ -175,13 +175,19 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
     fn predeclare_block_tdz(&mut self, stmts: &[Stmt], is_fn: bool) {
         for s in stmts {
             match s {
+                Stmt::FnDecl(name, _, _, _) if self.in_strict && !self.block_shadows.is_empty() => {
+                    if is_fn || self.scope_idx > 0 {
+                        let r = self.declare_block_local(name, BindingKind::Let);
+                        self.ops.push(Op::LoadUndef { dst: r });
+                    }
+                }
                 Stmt::VarDecl(kind @ (VarKind::Let | VarKind::Const), name, _, _) => {
                     let bk = match kind {
                         VarKind::Let => BindingKind::Let,
                         VarKind::Const => BindingKind::Const,
                         VarKind::Var => BindingKind::Var,
                     };
-                    if is_fn || self.scope_idx > 0 {
+                    if is_fn || self.scope_idx > 0 || !self.block_shadows.is_empty() {
                         let r = self.declare_block_local(name, bk);
                         self.ops.push(Op::LoadTdz { dst: r });
                         if !self.tdz_locals.contains(&r) {
@@ -1088,6 +1094,11 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             Stmt::Switch(disc, cases) => {
                 let label = self.pending_label.take();
                 let dr = self.compile_expr(disc)?;
+                let pushed_scope = true;
+                self.push_block_scope();
+                for (_, ss) in cases {
+                    self.predeclare_block_tdz(ss, is_fn);
+                }
                 self.loop_stack.push(LoopCtx {
                     label,
                     breaks: Vec::new(),
@@ -1140,6 +1151,9 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                 let lctx = self.loop_stack.pop().unwrap();
                 for b in lctx.breaks {
                     self.ops[b] = Op::Jump { target: exit_pc };
+                }
+                if pushed_scope {
+                    self.pop_block_scope();
                 }
             }
             Stmt::Break(lbl) => {
@@ -1220,7 +1234,11 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                 let fn_idx = self.nested_fns.len() as u16;
                 self.nested_fns.push(tmpl);
                 let dst = if is_fn || self.scope_idx > 0 {
-                    self.declare_local(name, BindingKind::Var)
+                    if self.in_strict && !self.block_shadows.is_empty() {
+                        self.declare_block_local(name, BindingKind::Let)
+                    } else {
+                        self.declare_local(name, BindingKind::Var)
+                    }
                 } else {
                     self.alloc_temp()
                 };
@@ -1268,6 +1286,20 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                         arg_start,
                         argc: args.len() as u16,
                     });
+                    self.temp_top = saved_temp;
+                    return Ok(());
+                }
+                if !self.is_async
+                    && !self.is_generator
+                    && let Some(Expr::Ternary(cond, t_expr, e_expr)) = val
+                {
+                    let cr = self.compile_expr(cond)?;
+                    let jf = self.ops.len();
+                    self.ops.push(Op::JumpIfFalse { cond: cr, target: 0 });
+                    self.compile_stmt(&Stmt::Return(Some(t_expr.as_ref().clone())), is_fn)?;
+                    let else_pc = self.ops.len() as u32;
+                    self.ops[jf] = Op::JumpIfFalse { cond: cr, target: else_pc };
+                    self.compile_stmt(&Stmt::Return(Some(e_expr.as_ref().clone())), is_fn)?;
                     self.temp_top = saved_temp;
                     return Ok(());
                 }
@@ -1434,8 +1466,11 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                 self.ops.push(Op::GetIter { dst: iter_r, src: val_reg });
                 let val_r = self.alloc_temp();
                 let done_r = self.alloc_temp();
+                self.ops.push(Op::LoadBool { dst: done_r, val: false });
+                let mut had_rest = false;
                 for (sub, is_rest) in items {
                     if *is_rest {
+                        had_rest = true;
                         let rest_arr = self.alloc_temp();
                         self.ops.push(Op::NewArr { dst: rest_arr, start: 0, count: 0 });
                         let loop_start = self.ops.len() as u32;
@@ -1462,6 +1497,13 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                         self.ops[j_after] = Op::Jump { target: after_pc };
                         self.compile_assign_pat(sub, elem)?;
                     }
+                }
+                if !had_rest {
+                    let j_skip = self.ops.len();
+                    self.ops.push(Op::JumpIfTrue { cond: done_r, target: 0 });
+                    self.ops.push(Op::IterClose { iter: iter_r });
+                    let end_pc = self.ops.len() as u32;
+                    self.ops[j_skip] = Op::JumpIfTrue { cond: done_r, target: end_pc };
                 }
             }
             Pat::Obj(fields) => {
@@ -1600,8 +1642,11 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                 });
                 let val_r = self.alloc_temp();
                 let done_r = self.alloc_temp();
+                self.ops.push(Op::LoadBool { dst: done_r, val: false });
+                let mut had_rest = false;
                 for (sub, is_rest) in items {
                     if *is_rest {
+                        had_rest = true;
                         let rest_arr = self.alloc_temp();
                         self.ops.push(Op::NewArr {
                             dst: rest_arr,
@@ -1658,6 +1703,13 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                         self.ops[j_after] = Op::Jump { target: after_pc };
                         self.compile_pat(kind, sub, elem, is_fn)?;
                     }
+                }
+                if !had_rest {
+                    let j_skip = self.ops.len();
+                    self.ops.push(Op::JumpIfTrue { cond: done_r, target: 0 });
+                    self.ops.push(Op::IterClose { iter: iter_r });
+                    let end_pc = self.ops.len() as u32;
+                    self.ops[j_skip] = Op::JumpIfTrue { cond: done_r, target: end_pc };
                 }
             }
             Pat::Obj(fields) => {
@@ -1832,6 +1884,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                     cond: done_r,
                     target: exit_pc,
                 };
+                self.ops.push(Op::Move { dst, src: val_r });
             }
             Expr::Str(s) => {
                 let js_s = JsString::from_str_alloc(self.ctx.heap, s);
@@ -1861,6 +1914,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             Expr::Bool(b) => self.ops.push(Op::LoadBool { dst, val: *b }),
             Expr::Null => self.ops.push(Op::LoadNull { dst }),
             Expr::Undefined => self.ops.push(Op::LoadUndef { dst }),
+            Expr::Hole => self.ops.push(Op::LoadTdz { dst }),
             Expr::This => {
                 self.emit_check_super_called()?;
                 if let Some(local) = self.scopes[self.scope_idx].lookup_local("this") {
@@ -1989,6 +2043,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                     Expr::Index(obj, idx) => {
                         let obj_r = self.compile_expr(obj)?;
                         let idx_r = self.compile_expr(idx)?;
+                        self.ops.push(Op::ToPropKey { dst: idx_r, src: idx_r });
                         let cur = self.alloc_temp();
                         self.ops.push(Op::GetByVal { dst: cur, obj: obj_r, key: idx_r });
                         let zero = self.alloc_temp();
@@ -2716,7 +2771,17 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                     let r = self.compile_expr(&mem_expr)?;
                     self.ops.push(Op::Move { dst, src: r });
                 } else {
-                    self.ops.push(Op::LoadUndef { dst });
+                    let sp = crate::lexer::Span { line: 1, col: 1 };
+                    let proto_expr = Expr::Call(
+                        Box::new(Expr::Member(
+                            Box::new(Expr::Ident("Object".to_string(), sp)),
+                            "getPrototypeOf".to_string(),
+                        )),
+                        vec![(Expr::This, false)],
+                    );
+                    let mem_expr = Expr::Member(Box::new(proto_expr), prop.clone());
+                    let r = self.compile_expr(&mem_expr)?;
+                    self.ops.push(Op::Move { dst, src: r });
                 }
             }
             Expr::SuperIndex(key_expr) => {
@@ -2731,7 +2796,17 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                     let r = self.compile_expr(&idx_expr)?;
                     self.ops.push(Op::Move { dst, src: r });
                 } else {
-                    self.ops.push(Op::LoadUndef { dst });
+                    let sp = crate::lexer::Span { line: 1, col: 1 };
+                    let proto_expr = Expr::Call(
+                        Box::new(Expr::Member(
+                            Box::new(Expr::Ident("Object".to_string(), sp)),
+                            "getPrototypeOf".to_string(),
+                        )),
+                        vec![(Expr::This, false)],
+                    );
+                    let idx_expr = Expr::Index(Box::new(proto_expr), key_expr.clone());
+                    let r = self.compile_expr(&idx_expr)?;
+                    self.ops.push(Op::Move { dst, src: r });
                 }
             }
             Expr::NewTarget => {
@@ -2873,7 +2948,12 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
 
         let mut has_static_init = false;
         for m in methods {
-            let m_tmpl = self.compile_fn_template(m.name.clone(), &m.sig, &m.body, false)?;
+            let fn_name = if let Some(p) = m.name.strip_prefix("__priv_") {
+                format!("#{p}")
+            } else {
+                m.name.clone()
+            };
+            let m_tmpl = self.compile_fn_template(fn_name, &m.sig, &m.body, false)?;
             let m_idx = self.nested_fns.len() as u16;
             self.nested_fns.push(m_tmpl);
             let m_r = self.alloc_temp();

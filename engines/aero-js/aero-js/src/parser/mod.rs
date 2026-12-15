@@ -160,6 +160,7 @@ pub enum Expr {
     Bool(bool),
     Null,
     Undefined,
+    Hole,
     This,
     Ident(String, Span),
     Array(Vec<(Expr, bool)>),
@@ -205,14 +206,14 @@ fn expr_to_pat(expr: &Expr) -> Result<Pat, String> {
         Expr::Ident(n, _) => Ok(Pat::Ident(n.clone())),
         Expr::Member(o, p) => Ok(Pat::Member(o.clone(), p.clone())),
         Expr::Index(o, i) => Ok(Pat::Index(o.clone(), i.clone())),
-        Expr::Undefined => Ok(Pat::Elision),
+        Expr::Undefined | Expr::Hole => Ok(Pat::Elision),
         Expr::Assign(n, def) => Ok(Pat::Default(Box::new(Pat::Ident(n.clone())), (**def).clone())),
         Expr::Array(items) => {
             let mut out = Vec::with_capacity(items.len());
             for (e, is_rest) in items {
                 if *is_rest {
                     out.push((expr_to_pat(e)?, true));
-                } else if matches!(e, Expr::Undefined) {
+                } else if matches!(e, Expr::Undefined | Expr::Hole) {
                     out.push((Pat::Elision, false));
                 } else {
                     out.push((expr_to_pat(e)?, false));
@@ -605,6 +606,22 @@ impl<'a> Parser<'a> {
         }
     }
 
+    fn reject_decl_in_single_stmt(&self) -> Result<(), String> {
+        let is_bad = matches!(self.cur(), TokKind::Kw(Kw::Class | Kw::Const))
+            || (*self.cur() == TokKind::Kw(Kw::Let)
+                && matches!(self.peek(1), TokKind::Ident(_) | TokKind::LBrace | TokKind::LBracket))
+            || (*self.cur() == TokKind::Kw(Kw::Function) && *self.peek(1) == TokKind::Star)
+            || (*self.cur() == TokKind::Kw(Kw::Async) && *self.peek(1) == TokKind::Kw(Kw::Function));
+        if is_bad {
+            let sp = self.cur_span();
+            return Err(format!(
+                "SyntaxError ({}:{}): Declaration cannot appear in a single-statement context",
+                sp.line, sp.col
+            ));
+        }
+        Ok(())
+    }
+
     fn parse_stmt(&mut self) -> Result<Stmt, String> {
         if self.depth >= MAX_PARSE_DEPTH {
             return Err("SyntaxError: Maximum parse nesting depth exceeded".to_string());
@@ -792,6 +809,7 @@ impl<'a> Parser<'a> {
                 self.expect(&TokKind::LParen)?;
                 let cond = self.parse_expr()?;
                 self.expect(&TokKind::RParen)?;
+                self.reject_decl_in_single_stmt()?;
                 self.in_loop += 1;
                 let body = Box::new(self.parse_stmt()?);
                 self.in_loop -= 1;
@@ -799,6 +817,7 @@ impl<'a> Parser<'a> {
             }
             TokKind::Kw(Kw::Do) => {
                 self.bump();
+                self.reject_decl_in_single_stmt()?;
                 self.in_loop += 1;
                 let body = Box::new(self.parse_stmt()?);
                 self.in_loop -= 1;
@@ -916,6 +935,7 @@ impl<'a> Parser<'a> {
                             self.bump();
                             let iter = self.parse_expr()?;
                             self.expect(&TokKind::RParen)?;
+                            self.reject_decl_in_single_stmt()?;
                             self.in_loop += 1;
                             let body = Box::new(self.parse_stmt()?);
                             self.in_loop -= 1;
@@ -942,6 +962,7 @@ impl<'a> Parser<'a> {
                         self.bump();
                         let iter = self.parse_expr()?;
                         self.expect(&TokKind::RParen)?;
+                        self.reject_decl_in_single_stmt()?;
                         self.in_loop += 1;
                         let body = Box::new(self.parse_stmt()?);
                         self.in_loop -= 1;
@@ -1813,6 +1834,22 @@ impl<'a> Parser<'a> {
             TokKind::Kw(Kw::Await) if !self.in_async => Ok(Expr::Ident("await".to_string(), sp)),
             TokKind::Kw(Kw::Yield) if !self.in_generator && !self.in_strict => Ok(Expr::Ident("yield".to_string(), sp)),
             TokKind::Kw(Kw::Let) if !self.in_strict => Ok(Expr::Ident("let".to_string(), sp)),
+            TokKind::Kw(Kw::Import) if *self.cur() == TokKind::LParen => {
+                let args = self.parse_args()?;
+                Ok(Expr::Call(Box::new(Expr::Ident("__aero_import".to_string(), sp)), args))
+            }
+            TokKind::Kw(Kw::Import) if *self.cur() == TokKind::Dot => {
+                self.bump();
+                if !matches!(self.cur(), TokKind::Ident(s) if s == "meta") {
+                    let sp2 = self.cur_span();
+                    return Err(format!(
+                        "SyntaxError ({}:{}): expected 'meta' after 'import.'",
+                        sp2.line, sp2.col
+                    ));
+                }
+                self.bump();
+                Ok(Expr::Object(Vec::new()))
+            }
             TokKind::Kw(Kw::Async) => {
                 if self.eat(&TokKind::Kw(Kw::Function)) {
                     let is_generator = self.eat(&TokKind::Star);
@@ -1903,7 +1940,12 @@ impl<'a> Parser<'a> {
                     self.expect(&TokKind::Dot)?;
                     let prop = match self.bump().kind {
                         TokKind::Ident(p) => p,
-                        TokKind::PrivateIdent(p) => format!("__priv_{p}"),
+                        TokKind::PrivateIdent(_) => {
+                            return Err(format!(
+                                "SyntaxError ({}:{}): private fields/methods cannot be accessed on super",
+                                sp.line, sp.col
+                            ));
+                        }
                         TokKind::Kw(k) => k.as_str().to_string(),
                         other => return Err(format!("SyntaxError: expected property name after super., got {other:?}")),
                     };
@@ -1965,7 +2007,7 @@ impl<'a> Parser<'a> {
                 let mut items = Vec::new();
                 while *self.cur() != TokKind::RBracket && *self.cur() != TokKind::Eof {
                     if self.eat(&TokKind::Comma) {
-                        items.push((Expr::Undefined, false));
+                        items.push((Expr::Hole, false));
                         continue;
                     }
                     let spread = self.eat(&TokKind::DotDotDot);
@@ -2001,7 +2043,12 @@ impl<'a> Parser<'a> {
                         let k = self.parse_expr()?;
                         self.expect(&TokKind::RBracket)?;
                         let v = if *self.cur() == TokKind::LParen {
-                            let (params, rest) = self.parse_params()?;
+                            let prev_a = core::mem::replace(&mut self.in_async, is_async);
+                            let prev_g = core::mem::replace(&mut self.in_generator, is_gen);
+                            let p_res = self.parse_params();
+                            self.in_async = prev_a;
+                            self.in_generator = prev_g;
+                            let (params, rest) = p_res?;
                             let body = self.parse_fn_block(is_async, is_gen)?;
                             Expr::Func(
                                 None,
@@ -2100,7 +2147,12 @@ impl<'a> Parser<'a> {
                         let val = self.parse_assign()?;
                         entries.push(ObjEntry::Prop(key, val));
                     } else if *self.cur() == TokKind::LParen {
-                        let (params, rest) = self.parse_params()?;
+                        let prev_a = core::mem::replace(&mut self.in_async, is_async);
+                        let prev_g = core::mem::replace(&mut self.in_generator, is_gen);
+                        let p_res = self.parse_params();
+                        self.in_async = prev_a;
+                        self.in_generator = prev_g;
+                        let (params, rest) = p_res?;
                         let body = self.parse_fn_block(is_async, is_gen)?;
                         entries.push(ObjEntry::Prop(
                             key.clone(),
@@ -2270,6 +2322,7 @@ impl<'a> Parser<'a> {
         &mut self,
         require_name: bool,
     ) -> Result<(Option<String>, Option<Expr>, Option<(FnSig, Vec<Stmt>)>, Vec<ClassMethod>), String> {
+        let class_sp = self.toks.get(self.pos.saturating_sub(1)).map_or(self.cur_span(), |t| t.span);
         let name = if let TokKind::Ident(n) = self.cur().clone() {
             self.bump();
             Some(n)
@@ -2306,8 +2359,13 @@ impl<'a> Parser<'a> {
                 self.bump();
             }
             let is_generator = self.eat(&TokKind::Star);
+            let next_same_line = self
+                .toks
+                .get(self.pos + 1)
+                .is_none_or(|t| t.span.line == self.cur_span().line);
             let is_getter = !is_async
                 && !is_generator
+                && next_same_line
                 && matches!(self.cur(), TokKind::Ident(s) if s == "get")
                 && !matches!(
                     self.peek(1),
@@ -2316,6 +2374,7 @@ impl<'a> Parser<'a> {
             let is_setter = !is_async
                 && !is_generator
                 && !is_getter
+                && next_same_line
                 && matches!(self.cur(), TokKind::Ident(s) if s == "set")
                 && !matches!(
                     self.peek(1),
@@ -2363,7 +2422,24 @@ impl<'a> Parser<'a> {
                 } else {
                     Expr::Undefined
                 };
+                if expr_contains_arguments(&init) {
+                    return Err(format!(
+                        "SyntaxError ({}:{}): 'arguments' is not allowed in class field initializer",
+                        m_sp.line, m_sp.col
+                    ));
+                }
                 self.eat(&TokKind::Semi);
+                if mname.starts_with("__priv_") {
+                    if methods.iter().any(|cm: &ClassMethod| cm.name == mname)
+                        || inst_fields.iter().any(|(_, n, _)| n == &mname)
+                        || static_fields.iter().any(|(_, n, _)| n == &mname)
+                    {
+                        return Err(format!(
+                            "SyntaxError ({}:{}): Duplicate private identifier",
+                            m_sp.line, m_sp.col
+                        ));
+                    }
+                }
                 if is_static {
                     static_fields.push((computed_name, mname, init));
                 } else {
@@ -2371,8 +2447,37 @@ impl<'a> Parser<'a> {
                 }
                 continue;
             }
-            let (params, rest) = self.parse_params()?;
+            if mname.starts_with("__priv_") {
+                let is_acc = is_getter || is_setter;
+                let dup_field = inst_fields.iter().any(|(_, n, _)| n == &mname)
+                    || static_fields.iter().any(|(_, n, _)| n == &mname);
+                let dup_meth = methods.iter().any(|cm| {
+                    cm.name == mname
+                        && (!is_acc
+                            || (!cm.is_getter && !cm.is_setter)
+                            || (is_getter && cm.is_getter)
+                            || (is_setter && cm.is_setter))
+                });
+                if dup_field || dup_meth {
+                    return Err(format!(
+                        "SyntaxError ({}:{}): Duplicate private identifier",
+                        m_sp.line, m_sp.col
+                    ));
+                }
+            }
+            let prev_a = core::mem::replace(&mut self.in_async, is_async);
+            let prev_g = core::mem::replace(&mut self.in_generator, is_generator);
+            let p_res = self.parse_params();
+            self.in_async = prev_a;
+            self.in_generator = prev_g;
+            let (params, rest) = p_res?;
             let body = self.parse_fn_block(is_async, is_generator)?;
+            if (is_static || mname != "constructor") && stmts_contain_super_call(&body) {
+                return Err(format!(
+                    "SyntaxError ({}:{}): 'super()' is only valid in derived class constructors",
+                    m_sp.line, m_sp.col
+                ));
+            }
             let sig = FnSig {
                 params,
                 rest,
@@ -2396,6 +2501,9 @@ impl<'a> Parser<'a> {
             }
         }
         self.expect(&TokKind::RBrace)?;
+        if let Some((ref mut sig, _)) = ctor {
+            sig.source = self.slice_from_span(class_sp);
+        }
         if !inst_fields.is_empty() {
             let field_stmts: Vec<Stmt> = inst_fields
                 .into_iter()
@@ -2556,4 +2664,84 @@ pub fn preparse_summary(src: &str) -> Result<Vec<(String, usize)>, String> {
         return Err(String::from("SyntaxError: Unclosed delimiter"));
     }
     Ok(fns)
+}
+
+fn expr_contains_arguments(e: &Expr) -> bool {
+    match e {
+        Expr::Ident(n, _) => n == "arguments",
+        Expr::Binary(_, a, b) | Expr::Index(a, b) | Expr::OptIndex(a, b) => {
+            expr_contains_arguments(a) || expr_contains_arguments(b)
+        }
+        Expr::Unary(_, a)
+        | Expr::Member(a, _)
+        | Expr::OptMember(a, _)
+        | Expr::Await(a)
+        | Expr::Yield(Some(a))
+        | Expr::YieldStar(a) => expr_contains_arguments(a),
+        Expr::Ternary(a, b, c) => {
+            expr_contains_arguments(a) || expr_contains_arguments(b) || expr_contains_arguments(c)
+        }
+        Expr::Array(items) => items.iter().any(|(x, _)| expr_contains_arguments(x)),
+        Expr::Object(ents) => ents.iter().any(|ent| match ent {
+            ObjEntry::Prop(_, v) | ObjEntry::Spread(v) => expr_contains_arguments(v),
+            ObjEntry::Computed(k, v) => expr_contains_arguments(k) || expr_contains_arguments(v),
+            _ => false,
+        }),
+        Expr::Call(c, args) | Expr::New(c, args) | Expr::OptCall(c, args) => {
+            expr_contains_arguments(c) || args.iter().any(|(a, _)| expr_contains_arguments(a))
+        }
+        Expr::Assign(_, a) | Expr::SetMember(_, _, a) | Expr::SetIndex(_, _, a) => {
+            expr_contains_arguments(a)
+        }
+        _ => false,
+    }
+}
+
+fn expr_contains_super_call(e: &Expr) -> bool {
+    match e {
+        Expr::SuperCall(_) => true,
+        Expr::Binary(_, a, b) | Expr::Index(a, b) | Expr::OptIndex(a, b) => {
+            expr_contains_super_call(a) || expr_contains_super_call(b)
+        }
+        Expr::Unary(_, a)
+        | Expr::Member(a, _)
+        | Expr::OptMember(a, _)
+        | Expr::Await(a)
+        | Expr::Yield(Some(a))
+        | Expr::YieldStar(a) => expr_contains_super_call(a),
+        Expr::Ternary(a, b, c) => {
+            expr_contains_super_call(a) || expr_contains_super_call(b) || expr_contains_super_call(c)
+        }
+        Expr::Array(items) => items.iter().any(|(x, _)| expr_contains_super_call(x)),
+        Expr::Call(c, args) | Expr::New(c, args) | Expr::OptCall(c, args) => {
+            expr_contains_super_call(c) || args.iter().any(|(a, _)| expr_contains_super_call(a))
+        }
+        Expr::Assign(_, a) | Expr::SetMember(_, _, a) | Expr::SetIndex(_, _, a) => {
+            expr_contains_super_call(a)
+        }
+        _ => false,
+    }
+}
+
+fn stmts_contain_super_call(stmts: &[Stmt]) -> bool {
+    stmts.iter().any(|s| match s {
+        Stmt::Expr(e) | Stmt::Throw(e) => expr_contains_super_call(e),
+        Stmt::Return(Some(e)) => expr_contains_super_call(e),
+        Stmt::VarDecl(_, _, Some(e), _) | Stmt::DeclPat(_, _, e, _) => expr_contains_super_call(e),
+        Stmt::Block(ss) | Stmt::Multi(ss) => stmts_contain_super_call(ss),
+        Stmt::If(c, t, e) => {
+            expr_contains_super_call(c)
+                || stmts_contain_super_call(core::slice::from_ref(t.as_ref()))
+                || e.as_ref().is_some_and(|eb| stmts_contain_super_call(core::slice::from_ref(eb.as_ref())))
+        }
+        Stmt::While(c, b) | Stmt::DoWhile(b, c) => {
+            expr_contains_super_call(c) || stmts_contain_super_call(core::slice::from_ref(b.as_ref()))
+        }
+        Stmt::TryCatch(tb, cb, fb) => {
+            stmts_contain_super_call(tb)
+                || cb.as_ref().is_some_and(|(_, cs)| stmts_contain_super_call(cs))
+                || fb.as_ref().is_some_and(|fs| stmts_contain_super_call(fs))
+        }
+        _ => false,
+    })
 }

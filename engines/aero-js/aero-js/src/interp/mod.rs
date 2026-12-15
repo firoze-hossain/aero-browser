@@ -363,6 +363,34 @@ impl Vm {
         self.run_until_depth(entry_depth)
     }
 
+    fn coerce_this_sloppy(&mut self, this_arg: Value, is_strict_or_ctor: bool) -> Value {
+        if is_strict_or_ctor || this_arg.is_object() {
+            return this_arg;
+        }
+        if this_arg.is_nullish() {
+            return self.realm.global.as_value();
+        }
+        let proto = if this_arg.as_bool().is_some() {
+            self.realm.boolean_proto
+        } else if this_arg.is_number() {
+            self.realm.number_proto
+        } else if this_arg.as_string().is_some() {
+            self.realm.string_proto
+        } else if this_arg.is_symbol() {
+            self.realm.symbol_proto
+        } else if this_arg.as_bigint().is_some() {
+            self.realm.bigint_proto
+        } else {
+            self.realm.object_proto
+        };
+        let obj = self.heap.alloc(
+            GcKind::Object,
+            JsObject::new(self.realm.shapes.root(), Some(proto), ObjectKind::Ordinary),
+        );
+        self.realm.set_prop_on(obj, "__prim__", this_arg);
+        obj.as_value()
+    }
+
     fn push_frame(
         &mut self,
         closure: GcPtr<Closure>,
@@ -390,11 +418,7 @@ impl Vm {
             self.regs[base + 1 + copy_n..base + needed].fill(Value::UNDEFINED);
         }
 
-        let mut actual_this = if !code.is_strict && !is_ctor && this_arg.is_nullish() {
-            self.realm.global.as_value()
-        } else {
-            this_arg
-        };
+        let mut actual_this = self.coerce_this_sloppy(this_arg, code.is_strict || is_ctor);
         let mut ctor_obj = None;
         if is_ctor {
             let proto = this_arg.as_object().or(Some(self.realm.object_proto));
@@ -794,7 +818,13 @@ impl Vm {
                             continue;
                         }
                     if va.is_object() { va = try_op!(self.to_primitive(va, false)); }
+                    if va.is_symbol() {
+                        try_op!(Err(self.make_type_error("Cannot convert a Symbol value to a number")));
+                    }
                     if vb.is_object() { vb = try_op!(self.to_primitive(vb, false)); }
+                    if vb.is_symbol() {
+                        try_op!(Err(self.make_type_error("Cannot convert a Symbol value to a number")));
+                    }
                     if let (Some(ba), Some(bb)) = (va.as_bigint(), vb.as_bigint()) {
                         let bi = self.heap.alloc(GcKind::BigInt, JsBigInt(ba.0.wrapping_sub(bb.0)));
                         self.regs[base + dst as usize] = bi.as_value();
@@ -813,7 +843,13 @@ impl Vm {
                             continue;
                         }
                     if va.is_object() { va = try_op!(self.to_primitive(va, false)); }
+                    if va.is_symbol() {
+                        try_op!(Err(self.make_type_error("Cannot convert a Symbol value to a number")));
+                    }
                     if vb.is_object() { vb = try_op!(self.to_primitive(vb, false)); }
+                    if vb.is_symbol() {
+                        try_op!(Err(self.make_type_error("Cannot convert a Symbol value to a number")));
+                    }
                     if let (Some(ba), Some(bb)) = (va.as_bigint(), vb.as_bigint()) {
                         let bi = self.heap.alloc(GcKind::BigInt, JsBigInt(ba.0.wrapping_mul(bb.0)));
                         self.regs[base + dst as usize] = bi.as_value();
@@ -827,7 +863,13 @@ impl Vm {
                     let mut va = self.regs[base + a as usize];
                     let mut vb = self.regs[base + b as usize];
                     if va.is_object() { va = try_op!(self.to_primitive(va, false)); }
+                    if va.is_symbol() {
+                        try_op!(Err(self.make_type_error("Cannot convert a Symbol value to a number")));
+                    }
                     if vb.is_object() { vb = try_op!(self.to_primitive(vb, false)); }
+                    if vb.is_symbol() {
+                        try_op!(Err(self.make_type_error("Cannot convert a Symbol value to a number")));
+                    }
                     if let (Some(ba), Some(bb)) = (va.as_bigint(), vb.as_bigint()) {
                         if bb.0 == 0 {
                             let err = self.make_range_error("Division by zero");
@@ -854,7 +896,13 @@ impl Vm {
                                 continue;
                             }
                     if va.is_object() { va = try_op!(self.to_primitive(va, false)); }
+                    if va.is_symbol() {
+                        try_op!(Err(self.make_type_error("Cannot convert a Symbol value to a number")));
+                    }
                     if vb.is_object() { vb = try_op!(self.to_primitive(vb, false)); }
+                    if vb.is_symbol() {
+                        try_op!(Err(self.make_type_error("Cannot convert a Symbol value to a number")));
+                    }
                     if let (Some(ba), Some(bb)) = (va.as_bigint(), vb.as_bigint()) {
                         if bb.0 == 0 {
                             let err = self.make_range_error("Division by zero");
@@ -921,7 +969,7 @@ impl Vm {
                     Ok(())
                 }
                 Op::BitNot { dst, src } => {
-                    let i = self.to_i32(self.regs[base + src as usize]);
+                    let i = try_op!(self.to_i32_mut(self.regs[base + src as usize]));
                     self.regs[base + dst as usize] = Value::from_i32(!i);
                     Ok(())
                 }
@@ -932,20 +980,20 @@ impl Vm {
                     Ok(())
                 }
                 Op::Shl { dst, a, b } => {
-                    let lhs = self.to_i32(self.regs[base + a as usize]);
-                    let rhs = (self.to_i32(self.regs[base + b as usize]) as u32) & 0x1F;
+                    let lhs = try_op!(self.to_i32_mut(self.regs[base + a as usize]));
+                    let rhs = (try_op!(self.to_i32_mut(self.regs[base + b as usize])) as u32) & 0x1F;
                     self.regs[base + dst as usize] = Value::from_i32(lhs.wrapping_shl(rhs));
                     Ok(())
                 }
                 Op::Shr { dst, a, b } => {
-                    let lhs = self.to_i32(self.regs[base + a as usize]);
-                    let rhs = (self.to_i32(self.regs[base + b as usize]) as u32) & 0x1F;
+                    let lhs = try_op!(self.to_i32_mut(self.regs[base + a as usize]));
+                    let rhs = (try_op!(self.to_i32_mut(self.regs[base + b as usize])) as u32) & 0x1F;
                     self.regs[base + dst as usize] = Value::from_i32(lhs.wrapping_shr(rhs));
                     Ok(())
                 }
                 Op::UShr { dst, a, b } => {
-                    let lhs = self.to_i32(self.regs[base + a as usize]) as u32;
-                    let rhs = (self.to_i32(self.regs[base + b as usize]) as u32) & 0x1F;
+                    let lhs = try_op!(self.to_i32_mut(self.regs[base + a as usize])) as u32;
+                    let rhs = (try_op!(self.to_i32_mut(self.regs[base + b as usize])) as u32) & 0x1F;
                     let res = lhs.wrapping_shr(rhs);
                     if res <= i32::MAX as u32 {
                         self.regs[base + dst as usize] = Value::from_i32(res as i32);
@@ -955,20 +1003,20 @@ impl Vm {
                     Ok(())
                 }
                 Op::BitAnd { dst, a, b } => {
-                    let lhs = self.to_i32(self.regs[base + a as usize]);
-                    let rhs = self.to_i32(self.regs[base + b as usize]);
+                    let lhs = try_op!(self.to_i32_mut(self.regs[base + a as usize]));
+                    let rhs = try_op!(self.to_i32_mut(self.regs[base + b as usize]));
                     self.regs[base + dst as usize] = Value::from_i32(lhs & rhs);
                     Ok(())
                 }
                 Op::BitOr { dst, a, b } => {
-                    let lhs = self.to_i32(self.regs[base + a as usize]);
-                    let rhs = self.to_i32(self.regs[base + b as usize]);
+                    let lhs = try_op!(self.to_i32_mut(self.regs[base + a as usize]));
+                    let rhs = try_op!(self.to_i32_mut(self.regs[base + b as usize]));
                     self.regs[base + dst as usize] = Value::from_i32(lhs | rhs);
                     Ok(())
                 }
                 Op::BitXor { dst, a, b } => {
-                    let lhs = self.to_i32(self.regs[base + a as usize]);
-                    let rhs = self.to_i32(self.regs[base + b as usize]);
+                    let lhs = try_op!(self.to_i32_mut(self.regs[base + a as usize]));
+                    let rhs = try_op!(self.to_i32_mut(self.regs[base + b as usize]));
                     self.regs[base + dst as usize] = Value::from_i32(lhs ^ rhs);
                     Ok(())
                 }
@@ -1099,7 +1147,7 @@ impl Vm {
                 }
                 Op::GetById { dst, obj, name, ic } => {
                     let recv = self.regs[base + obj as usize];
-                    let val = try_op!(self.get_prop_with_ic(recv, name, code, ic));
+                    let val = try_op!(self.get_prop_with_ic(recv, name, Some(code), ic));
                     self.regs[base + dst as usize] = val;
                     Ok(())
                 }
@@ -1303,11 +1351,7 @@ impl Vm {
                                     self.regs.resize((new_base + needed).max(self.regs.len() * 2), Value::UNDEFINED);
                                 }
                                 self.reg_top = new_base + needed;
-                                self.regs[new_base] = if !new_code.is_strict && this_val.is_nullish() {
-                                    self.realm.global.as_value()
-                                } else {
-                                    this_val
-                                };
+                                self.regs[new_base] = self.coerce_this_sloppy(this_val, new_code.is_strict);
                                 let copy_n = argc_usize.min(needed.saturating_sub(1));
                                 if copy_n > 0 {
                                     self.regs.copy_within(src_start..src_start + copy_n, new_base + 1);
@@ -1589,17 +1633,50 @@ impl Vm {
                 Op::InstanceOf { dst, obj, ctor } => {
                     let ov = self.regs[base + obj as usize];
                     let cv = self.regs[base + ctor as usize];
+                    let mut handled = false;
                     let mut is_inst = false;
-                    if let (Some(o), Some(c)) = (ov.as_object(), cv.as_object()) {
+                    let sym_atom = self.realm.atoms.intern("Symbol");
+                    let hi_atom = self.realm.atoms.intern("hasInstance");
+                    if let Some(sym_hi) = self
+                        .realm
+                        .get_prop_on(self.realm.global, sym_atom)
+                        .and_then(|v| v.as_object())
+                        .and_then(|so| self.realm.get_prop_on(so, hi_atom))
+                        && cv.is_object()
+                    {
+                        let hi_fn = try_op!(self.get_by_val(cv, sym_hi));
+                        if crate::builtins::is_callable(hi_fn) {
+                            let r = try_op!(self.call_value(hi_fn, cv, &[ov]));
+                            is_inst = r.to_boolean();
+                            handled = true;
+                        } else if !hi_fn.is_undefined() && !hi_fn.is_null() {
+                            try_op!(Err(self.make_type_error("Symbol.hasInstance is not a function")));
+                        }
+                    }
+                    if !handled {
+                        let Some(c) = cv.as_object() else {
+                            try_op!(Err(self.make_type_error("Right-hand side of 'instanceof' is not an object")));
+                            unreachable!();
+                        };
+                        let _ = c;
                         let proto_atom = self.realm.atoms.intern("prototype");
-                        if let Some(target_proto) = self.realm.get_prop_on(c, proto_atom).and_then(|v| v.as_object()) {
-                            let mut cur = o.prototype;
-                            while let Some(p) = cur {
-                                if p == target_proto {
+                        let tp_val = try_op!(self.get_prop_by_atom(cv, proto_atom));
+                        let Some(target_proto) = tp_val.as_object() else {
+                            try_op!(Err(self.make_type_error("Function has non-object prototype in instanceof check")));
+                            unreachable!();
+                        };
+                        if ov.is_object() {
+                            let mut cur = ov;
+                            for _ in 0..256 {
+                                let p_val = try_op!(crate::builtins::object_get_proto(self, Value::UNDEFINED, &[cur]));
+                                let Some(p_obj) = p_val.as_object() else {
+                                    break;
+                                };
+                                if p_obj == target_proto {
                                     is_inst = true;
                                     break;
                                 }
-                                cur = p.prototype;
+                                cur = p_val;
                             }
                         }
                     }
@@ -1743,6 +1820,42 @@ impl Vm {
                     };
                     self.regs[base + dst_val as usize] = v;
                     self.regs[base + dst_done as usize] = Value::from_bool(d);
+                    Ok(())
+                }
+                Op::IterClose { iter } => {
+                    let iv = self.regs[base + iter as usize];
+                    if let Some(io) = iv.as_object() {
+                        let ret_atom = self.realm.atoms.intern("return");
+                        let ret_fn = try_op!(self.get_prop_by_atom(iv, ret_atom));
+                        let _ = io;
+                        if !ret_fn.is_nullish() {
+                            if !crate::builtins::is_callable(ret_fn) {
+                                try_op!(Err(self.make_type_error("Iterator return is not a function")));
+                            }
+                            let res = try_op!(self.call_value(ret_fn, iv, &[]));
+                            if !res.is_object() {
+                                try_op!(Err(self.make_type_error("Iterator result is not an object")));
+                            }
+                        }
+                    }
+                    Ok(())
+                }
+                Op::ToPropKey { dst, src } => {
+                    let v = self.regs[base + src as usize];
+                    let pk = if v.is_symbol() {
+                        v
+                    } else if v.is_object() {
+                        let prim = try_op!(self.to_primitive_hint(v, "string"));
+                        if prim.is_symbol() {
+                            prim
+                        } else {
+                            let s = self.format_value(prim);
+                            JsString::from_str_alloc(&mut self.heap, &s).as_value()
+                        }
+                    } else {
+                        v
+                    };
+                    self.regs[base + dst as usize] = pk;
                     Ok(())
                 }
                 Op::CloseUpval { reg } => {
@@ -1889,7 +2002,7 @@ impl Vm {
                         for slot in &mut self.regs[base..base + needed] {
                             *slot = Value::UNDEFINED;
                         }
-                        self.regs[base] = this_val;
+                        self.regs[base] = self.coerce_this_sloppy(this_val, new_code.is_strict);
                         for (i, &a) in args.iter().enumerate() {
                             if i + 1 < needed {
                                 self.regs[base + 1 + i] = a;
@@ -2179,7 +2292,13 @@ impl Vm {
                 let del_atom = self.realm.atoms.intern("deleteProperty");
                 let trap = self.get_prop_by_atom(handler, del_atom)?;
                 if !trap.is_nullish() {
-                    let res = self.call_value(trap, handler, &[target, kv])?;
+                    let key_v = if kv.is_symbol() || kv.is_string() {
+                        kv
+                    } else {
+                        let ks = self.format_value(kv);
+                        JsString::from_str_alloc(&mut self.heap, &ks).as_value()
+                    };
+                    let res = self.call_value(trap, handler, &[target, key_v])?;
                     let ok = res.to_boolean();
                     if ok
                         && let Some(t_obj) = target.as_object()
@@ -2202,6 +2321,14 @@ impl Vm {
                 continue;
             }
             if let Some(sid) = kv.as_symbol() {
+                if o == self.realm.function_proto
+                    && self.realm.symbol_descriptions.get(&sid).is_some_and(|d| d == "Symbol.hasInstance")
+                {
+                    if is_strict {
+                        return Err(self.make_type_error("Cannot delete property 'Symbol(Symbol.hasInstance)'"));
+                    }
+                    return Ok(false);
+                }
                 o.symbol_props.remove(&sid);
                 return Ok(true);
             }
@@ -2226,10 +2353,32 @@ impl Vm {
                     }
                 }
             }
+            if matches!(o.kind, ObjectKind::Array) && ks == "length" {
+                if is_strict {
+                    return Err(self.make_type_error("Cannot delete property 'length' of Array"));
+                }
+                return Ok(false);
+            }
             if matches!(o.kind, ObjectKind::Array)
                 && let Ok(idx) = ks.parse::<usize>()
                 && idx < o.elements.len()
             {
+                let name = self.realm.atoms.intern(&ks);
+                if let Some((_, attrs)) = self.realm.shapes.lookup(o.shape, name) {
+                    if !attrs.contains(PropAttrs::CONFIGURABLE) {
+                        if is_strict {
+                            return Err(self.make_type_error("Cannot delete non-configurable property"));
+                        }
+                        return Ok(false);
+                    }
+                    if let Some((ns, slot)) = self.realm.shapes.remove_prop(o.shape, name) {
+                        o.shape = ns;
+                        if slot < o.slots.len() {
+                            o.slots.remove(slot);
+                        }
+                    }
+                }
+                o.accessors.remove(&name);
                 o.elements[idx] = Value::TDZ;
                 return Ok(true);
             }
@@ -2279,7 +2428,7 @@ impl Vm {
     }
 
     pub(crate) fn get_prop_by_atom(&mut self, recv: Value, name: crate::string::AtomId) -> Result<Value, Value> {
-        let code = self.frames[self.frames.len() - 1].closure.code;
+        let code = self.frames.last().map(|f| f.closure.code);
         self.get_prop_with_ic(recv, name, code, u16::MAX)
     }
 
@@ -2309,7 +2458,7 @@ impl Vm {
         &mut self,
         recv: Value,
         name: crate::string::AtomId,
-        mut code: GcPtr<CodeBlock>,
+        code: Option<GcPtr<CodeBlock>>,
         ic: u16,
     ) -> Result<Value, Value> {
         if recv.is_nullish() {
@@ -2339,10 +2488,18 @@ impl Vm {
         let Some(obj) = recv.as_object() else {
             return Ok(Value::UNDEFINED);
         };
-        if let ObjectKind::Array = obj.kind
-            && self.realm.atoms.get(name) == "length" {
+        if let ObjectKind::Array = obj.kind {
+            let ks = self.realm.atoms.get(name);
+            if ks == "length" {
                 return Ok(Value::from_i32(obj.elements.len() as i32));
             }
+            if let Ok(idx) = ks.parse::<usize>()
+                && idx < obj.elements.len()
+                && !obj.elements[idx].is_tdz()
+            {
+                return Ok(obj.elements[idx]);
+            }
+        }
         if let ObjectKind::ArrayBuffer(bid) = obj.kind
             && self.realm.atoms.get(name) == "byteLength"
         {
@@ -2418,7 +2575,9 @@ impl Vm {
         }
 
         let ic_idx = ic as usize;
-        if ic_idx < code.feedback.len() {
+        if let Some(code) = code
+            && ic_idx < code.feedback.len()
+        {
             match code.feedback[ic_idx] {
                 FeedbackSlot::Monomorphic { shape, slot } if obj.shape == shape => {
                     return Ok(obj.slots.get(slot as usize).copied().unwrap_or(Value::UNDEFINED));
@@ -2436,7 +2595,9 @@ impl Vm {
 
         // Slow path: lookup on own shape then prototype chain.
         if let Some((slot, _)) = self.realm.shapes.lookup(obj.shape, name) {
-            if ic_idx < code.feedback.len() {
+            if let Some(mut code) = code
+                && ic_idx < code.feedback.len()
+            {
                 match code.feedback[ic_idx] {
                     FeedbackSlot::Uninitialized => {
                         code.feedback[ic_idx] = FeedbackSlot::Monomorphic {
@@ -2564,24 +2725,34 @@ impl Vm {
 
     fn set_prop_by_atom(
         &mut self,
+        obj: GcPtr<JsObject>,
+        name: crate::string::AtomId,
+        val: Value,
+        code: Option<GcPtr<CodeBlock>>,
+        ic: Option<u16>,
+    ) -> Result<(), Value> {
+        self.set_prop_with_receiver(obj, name, val, code, ic, obj.as_value())
+    }
+
+    fn set_prop_with_receiver(
+        &mut self,
         mut obj: GcPtr<JsObject>,
         name: crate::string::AtomId,
         val: Value,
         code: Option<GcPtr<CodeBlock>>,
         ic: Option<u16>,
+        receiver: Value,
     ) -> Result<(), Value> {
         if let ObjectKind::Proxy { target, handler } = obj.kind {
             if handler.is_null() {
                 return Err(self.make_type_error("Cannot perform 'set' on a proxy that has been revoked"));
             }
             let set_atom = self.realm.atoms.intern("set");
-            if let Some(h_obj) = handler.as_object()
-                && let Some(trap) = self.realm.get_prop_on(h_obj, set_atom)
-                && !trap.is_nullish()
-            {
+            let trap = self.get_prop_by_atom(handler, set_atom)?;
+            if !trap.is_nullish() {
                 let key_s = self.realm.atoms.get(name).to_string();
                 let key_v = JsString::from_str_alloc(&mut self.heap, &key_s).as_value();
-                let ok = self.call_value(trap, handler, &[target, key_v, val, obj.as_value()])?.to_boolean();
+                let ok = self.call_value(trap, handler, &[target, key_v, val, receiver])?.to_boolean();
                 if ok {
                     self.check_proxy_set_invariant(target, name, val)?;
                 } else if self.frames.last().is_some_and(|f| f.closure.code.is_strict) {
@@ -2590,13 +2761,21 @@ impl Vm {
                 return Ok(());
             }
             if let Some(t_obj) = target.as_object() {
-                return self.set_prop_by_atom(t_obj, name, val, None, None);
+                return self.set_prop_with_receiver(t_obj, name, val, None, None, receiver);
             }
             return Ok(());
         }
         if let ObjectKind::RegExp(id) = obj.kind
             && self.realm.atoms.get(name) == "lastIndex"
         {
+            if let Some((_, attrs)) = self.realm.shapes.lookup(obj.shape, name)
+                && !attrs.contains(PropAttrs::WRITABLE)
+            {
+                if self.frames.last().is_some_and(|f| f.closure.code.is_strict) {
+                    return Err(self.make_type_error("Cannot assign to read only property 'lastIndex'"));
+                }
+                return Ok(());
+            }
             let n = self.to_number_mut(val)?;
             let li = if n.is_nan() || n <= 0.0 {
                 0
@@ -2611,6 +2790,14 @@ impl Vm {
             return Ok(());
         }
         if matches!(obj.kind, ObjectKind::Array) && self.realm.atoms.get(name) == "length" {
+            if let Some((_, attrs)) = self.realm.shapes.lookup(obj.shape, name)
+                && !attrs.contains(PropAttrs::WRITABLE)
+            {
+                if self.frames.last().is_some_and(|f| f.closure.code.is_strict) {
+                    return Err(self.make_type_error("Cannot assign to read only property 'length'"));
+                }
+                return Ok(());
+            }
             let n = self.to_number_mut(val)?;
             if !n.is_finite() || n.fract() != 0.0 || n < 0.0 || n > (u32::MAX as f64) {
                 return Err(self.make_range_error("Invalid array length"));
@@ -2619,7 +2806,7 @@ impl Vm {
             if new_len < obj.elements.len() {
                 obj.elements.truncate(new_len);
             } else if new_len <= 1_000_000 {
-                obj.elements.resize(new_len, Value::UNDEFINED);
+                obj.elements.resize(new_len, Value::TDZ);
             }
             return Ok(());
         }
@@ -2663,12 +2850,15 @@ impl Vm {
                 return Ok(());
             }
         }
-        {
+        if self.realm.shapes.lookup(obj.shape, name).is_none() && !obj.accessors.contains_key(&name) {
             let mut cur = obj.prototype;
             while let Some(o) = cur {
+                if matches!(o.kind, ObjectKind::Proxy { .. }) {
+                    return self.set_prop_with_receiver(o, name, val, None, None, receiver);
+                }
                 if let Some(&(_, setter)) = o.accessors.get(&name) {
                     if !setter.is_undefined() {
-                        self.call_value(setter, obj.as_value(), &[val])?;
+                        self.call_value(setter, receiver, &[val])?;
                     } else if self.frames.last().is_some_and(|f| f.closure.code.is_strict) {
                         return Err(self.make_type_error("Cannot set property which has only a getter"));
                     }
@@ -2926,30 +3116,32 @@ impl Vm {
     }
 
     pub(crate) fn set_by_val(&mut self, recv: Value, key: Value, val: Value) -> Result<(), Value> {
-        let Some(mut obj) = recv.as_object() else {
-            return Ok(());
-        };
         let key = if key.is_object() {
             self.to_primitive(key, true)?
         } else {
             key
+        };
+        self.set_by_val_with_receiver(recv, key, val, recv)
+    }
+
+    fn set_by_val_with_receiver(&mut self, recv: Value, key: Value, val: Value, orig_recv: Value) -> Result<(), Value> {
+        let Some(mut obj) = recv.as_object() else {
+            return Ok(());
         };
         if let ObjectKind::Proxy { target, handler } = obj.kind {
             if handler.is_null() {
                 return Err(self.make_type_error("Cannot perform 'set' on a proxy that has been revoked"));
             }
             let set_atom = self.realm.atoms.intern("set");
-            if let Some(h_obj) = handler.as_object()
-                && let Some(trap) = self.realm.get_prop_on(h_obj, set_atom)
-                && !trap.is_nullish()
-            {
+            let trap = self.get_prop_by_atom(handler, set_atom)?;
+            if !trap.is_nullish() {
                 let key_v = if key.is_symbol() {
                     key
                 } else {
                     let ks = self.format_value(key);
                     JsString::from_str_alloc(&mut self.heap, &ks).as_value()
                 };
-                let ok = self.call_value(trap, handler, &[target, key_v, val, recv])?.to_boolean();
+                let ok = self.call_value(trap, handler, &[target, key_v, val, orig_recv])?.to_boolean();
                 if ok && !key.is_symbol() {
                     let ks = self.format_value(key_v);
                     let atom = self.realm.atoms.intern(&ks);
@@ -2959,24 +3151,37 @@ impl Vm {
                 }
                 return Ok(());
             }
-            return self.set_by_val(target, key, val);
+            return self.set_by_val_with_receiver(target, key, val, orig_recv);
         }
         if let Some(sid) = key.as_symbol() {
-            let is_readonly_tag = self.realm.symbol_descriptions.get(&sid).is_some_and(|d| d == "Symbol.toStringTag")
-                && (obj.symbol_props.get(&sid).is_some_and(|v| {
-                    v.as_string()
-                        .is_some_and(|s| matches!(s.to_rust_string().as_str(), "JSON" | "Math" | "Reflect" | "Intl" | "Atomics"))
-                })
-                    || obj == self.realm.array_proto
-                    || obj == self.realm.promise_proto
-                    || obj == self.realm.map_proto
-                    || obj == self.realm.set_proto
-                    || obj == self.realm.function_proto
-                    || obj == self.realm.regexp_proto
-                    || obj == self.realm.symbol_proto);
-            if is_readonly_tag {
+            let sym_desc = self.realm.symbol_descriptions.get(&sid).map(String::as_str);
+            let is_readonly_sym = match sym_desc {
+                Some("Symbol.toStringTag") => {
+                    obj.symbol_props.get(&sid).is_some_and(|v| {
+                        v.as_string().is_some_and(|s| {
+                            let st = s.to_rust_string();
+                            matches!(st.as_str(), "JSON" | "Math" | "Reflect" | "Intl" | "Atomics")
+                                || st.starts_with("Intl.")
+                        })
+                    })
+                        || obj == self.realm.array_proto
+                        || obj == self.realm.promise_proto
+                        || obj == self.realm.map_proto
+                        || obj == self.realm.set_proto
+                        || obj == self.realm.function_proto
+                        || obj == self.realm.regexp_proto
+                        || obj == self.realm.symbol_proto
+                        || obj == self.realm.bigint_proto
+                }
+                Some("Symbol.toPrimitive") => {
+                    obj == self.realm.symbol_proto || obj == self.realm.date_proto
+                }
+                Some("Symbol.hasInstance") => obj == self.realm.function_proto,
+                _ => false,
+            };
+            if is_readonly_sym {
                 if self.frames.last().is_some_and(|f| f.closure.code.is_strict) {
-                    return Err(self.make_type_error("Cannot assign to read only property 'Symbol(Symbol.toStringTag)'"));
+                    return Err(self.make_type_error("Cannot assign to read only property"));
                 }
                 return Ok(());
             }
@@ -3036,7 +3241,7 @@ impl Vm {
         }
         let name_str = self.format_value(key);
         let atom = self.realm.atoms.intern(&name_str);
-        self.set_prop_by_atom(obj, atom, val, None, None)
+        self.set_prop_with_receiver(obj, atom, val, None, None, orig_recv)
     }
 
     pub fn create_promise(&mut self) -> (u32, Value) {
@@ -3090,20 +3295,54 @@ impl Vm {
             if let Some(child_pid) = job.resolve_promise {
                 match res {
                     Ok(v) => {
-                        if let Some(p_obj) = v.as_object()
-                            && let ObjectKind::Promise(inner_pid) = p_obj.kind
-                        {
-                            match self.realm.promises.get(inner_pid as usize).map(|p| p.state.clone()) {
-                                Some(PromiseState::Fulfilled(iv)) => self.settle_promise(child_pid, true, iv),
-                                Some(PromiseState::Rejected(ie)) => self.settle_promise(child_pid, false, ie),
-                                Some(PromiseState::Pending) => {
-                                    self.realm.promises[inner_pid as usize].reactions.push(PromiseReaction {
-                                        on_fulfilled: Value::UNDEFINED,
-                                        on_rejected: Value::UNDEFINED,
-                                        child_promise: child_pid,
-                                    });
+                        if let Some(p_obj) = v.as_object() {
+                            if let ObjectKind::Promise(inner_pid) = p_obj.kind {
+                                if inner_pid == child_pid {
+                                    let err = self.make_type_error("Chaining cycle detected for promise");
+                                    self.settle_promise(child_pid, false, err);
+                                    continue;
                                 }
-                                None => {}
+                                match self.realm.promises.get(inner_pid as usize).map(|p| p.state.clone()) {
+                                    Some(PromiseState::Fulfilled(iv)) => self.settle_promise(child_pid, true, iv),
+                                    Some(PromiseState::Rejected(ie)) => self.settle_promise(child_pid, false, ie),
+                                    Some(PromiseState::Pending) => {
+                                        self.realm.promises[inner_pid as usize].reactions.push(PromiseReaction {
+                                            on_fulfilled: Value::UNDEFINED,
+                                            on_rejected: Value::UNDEFINED,
+                                            child_promise: child_pid,
+                                        });
+                                    }
+                                    None => {}
+                                }
+                            } else {
+                                let then_atom = self.realm.atoms.intern("then");
+                                match self.get_prop_by_atom(v, then_atom) {
+                                    Ok(then_fn) if crate::builtins::is_callable(then_fn) => {
+                                        let ar = alloc::rc::Rc::new(core::cell::Cell::new(false));
+                                        let ar1 = ar.clone();
+                                        let ar2 = ar.clone();
+                                        let r_fn = self.realm.register_host_arity(&mut self.heap, 1, move |vm, _t, aa| {
+                                            if ar1.get() { return Ok(Value::UNDEFINED); }
+                                            ar1.set(true);
+                                            vm.settle_promise(child_pid, true, aa.first().copied().unwrap_or(Value::UNDEFINED));
+                                            Ok(Value::UNDEFINED)
+                                        });
+                                        let j_fn = self.realm.register_host_arity(&mut self.heap, 1, move |vm, _t, aa| {
+                                            if ar2.get() { return Ok(Value::UNDEFINED); }
+                                            ar2.set(true);
+                                            vm.settle_promise(child_pid, false, aa.first().copied().unwrap_or(Value::UNDEFINED));
+                                            Ok(Value::UNDEFINED)
+                                        });
+                                        if let Err(e) = self.call_value(then_fn, v, &[r_fn.as_value(), j_fn.as_value()])
+                                            && !ar.get()
+                                        {
+                                            ar.set(true);
+                                            self.settle_promise(child_pid, false, e);
+                                        }
+                                    }
+                                    Ok(_) => self.settle_promise(child_pid, true, v),
+                                    Err(e) => self.settle_promise(child_pid, false, e),
+                                }
                             }
                         } else {
                             self.settle_promise(child_pid, true, v);
@@ -3121,10 +3360,8 @@ impl Vm {
                 return Err(self.make_type_error("Cannot perform 'has' on a proxy that has been revoked"));
             }
             let has_atom = self.realm.atoms.intern("has");
-            if let Some(h_obj) = handler.as_object()
-                && let Some(trap) = self.realm.get_prop_on(h_obj, has_atom)
-                && !trap.is_nullish()
-            {
+            let trap = self.get_prop_by_atom(handler, has_atom)?;
+            if !trap.is_nullish() {
                 let kv = if key.is_symbol() {
                     key
                 } else {
@@ -3156,6 +3393,9 @@ impl Vm {
         if let Some(sid) = key.as_symbol() {
             let mut cur = Some(obj);
             while let Some(o) = cur {
+                if matches!(o.kind, ObjectKind::Proxy { .. }) {
+                    return self.has_prop_val(o, key);
+                }
                 if o.symbol_props.contains_key(&sid) {
                     return Ok(true);
                 }
@@ -3167,9 +3407,18 @@ impl Vm {
         let atom = self.realm.atoms.intern(&key_s);
         let mut cur = Some(obj);
         while let Some(o) = cur {
+            if matches!(o.kind, ObjectKind::Proxy { .. }) {
+                return self.has_prop_val(o, key);
+            }
             if matches!(o.kind, ObjectKind::Array)
-                && (key_s == "length" || key_s.parse::<usize>().is_ok_and(|i| i < o.elements.len()))
+                && (key_s == "length"
+                    || key_s
+                        .parse::<usize>()
+                        .is_ok_and(|i| i < o.elements.len() && !o.elements[i].is_tdz()))
             {
+                return Ok(true);
+            }
+            if matches!(o.kind, ObjectKind::RegExp(_)) && key_s == "lastIndex" {
                 return Ok(true);
             }
             if let ObjectKind::TypedArray { len, .. } = o.kind
@@ -3898,14 +4147,17 @@ impl Vm {
     }
 
     pub fn to_primitive(&mut self, v: Value, prefer_string: bool) -> Result<Value, Value> {
+        self.to_primitive_hint(v, if prefer_string { "string" } else { "number" })
+    }
+
+    pub fn to_primitive_hint(&mut self, v: Value, hint: &str) -> Result<Value, Value> {
         let Some(obj) = v.as_object() else {
             return Ok(v);
         };
         if matches!(obj.kind, ObjectKind::Proxy { .. }) {
             let exotic = self.get_by_val(v, self.realm.sym_to_primitive)?;
             if !exotic.is_nullish() {
-                let hint_s = if prefer_string { "string" } else { "number" };
-                let hint_v = JsString::from_str_alloc(&mut self.heap, hint_s).as_value();
+                let hint_v = JsString::from_str_alloc(&mut self.heap, hint).as_value();
                 let res = self.call_value(exotic, v, &[hint_v])?;
                 if res.is_object() {
                     return Err(self.make_type_error("Cannot convert object to primitive value"));
@@ -3913,12 +4165,32 @@ impl Vm {
                 return Ok(res);
             }
         } else if let Some(sid) = self.realm.sym_to_primitive.as_symbol() {
+            let acc_atom = self
+                .realm
+                .symbol_descriptions
+                .get(&sid)
+                .map(|d| self.realm.atoms.intern(&alloc::format!("Symbol({d})")));
             let mut cur = Some(obj);
             while let Some(o) = cur {
+                if let Some(aa) = acc_atom
+                    && let Some(&(getter, _)) = o.accessors.get(&aa)
+                {
+                    if !getter.is_undefined() {
+                        let exotic = self.call_value(getter, v, &[])?;
+                        if !exotic.is_nullish() {
+                            let hint_v = JsString::from_str_alloc(&mut self.heap, hint).as_value();
+                            let res = self.call_value(exotic, v, &[hint_v])?;
+                            if res.is_object() {
+                                return Err(self.make_type_error("Cannot convert object to primitive value"));
+                            }
+                            return Ok(res);
+                        }
+                    }
+                    break;
+                }
                 if let Some(&exotic) = o.symbol_props.get(&sid) {
                     if !exotic.is_nullish() {
-                        let hint_s = if prefer_string { "string" } else { "number" };
-                        let hint_v = JsString::from_str_alloc(&mut self.heap, hint_s).as_value();
+                        let hint_v = JsString::from_str_alloc(&mut self.heap, hint).as_value();
                         let res = self.call_value(exotic, v, &[hint_v])?;
                         if res.is_object() {
                             return Err(self.make_type_error("Cannot convert object to primitive value"));
@@ -3930,7 +4202,7 @@ impl Vm {
                 cur = o.prototype;
             }
         }
-        let order = if prefer_string {
+        let order = if hint == "string" {
             ["toString", "valueOf"]
         } else {
             ["valueOf", "toString"]
