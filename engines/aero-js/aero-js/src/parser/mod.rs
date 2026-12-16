@@ -208,6 +208,9 @@ fn expr_to_pat(expr: &Expr) -> Result<Pat, String> {
         Expr::Index(o, i) => Ok(Pat::Index(o.clone(), i.clone())),
         Expr::Undefined | Expr::Hole => Ok(Pat::Elision),
         Expr::Assign(n, def) => Ok(Pat::Default(Box::new(Pat::Ident(n.clone())), (**def).clone())),
+        Expr::SetMember(o, p, def) => Ok(Pat::Default(Box::new(Pat::Member(o.clone(), p.clone())), (**def).clone())),
+        Expr::SetIndex(o, i, def) => Ok(Pat::Default(Box::new(Pat::Index(o.clone(), i.clone())), (**def).clone())),
+        Expr::AssignPat(pat, def) => Ok(Pat::Default(pat.clone(), (**def).clone())),
         Expr::Array(items) => {
             let mut out = Vec::with_capacity(items.len());
             for (e, is_rest) in items {
@@ -989,9 +992,22 @@ impl<'a> Parser<'a> {
                 }
                 if matches!(self.cur(), TokKind::LBracket | TokKind::LBrace) {
                     let save_pos = self.pos;
-                    if let Ok(pat) = self.parse_pat()
+                    let parsed_pat = if let Ok(pat) = self.parse_pat()
                         && matches!(self.cur(), TokKind::Ident(s) if s == "of")
                     {
+                        Some(pat)
+                    } else {
+                        self.pos = save_pos;
+                        if let Ok(e) = self.parse_primary()
+                            && let Ok(pat) = expr_to_pat(&e)
+                            && matches!(self.cur(), TokKind::Ident(s) if s == "of")
+                        {
+                            Some(pat)
+                        } else {
+                            None
+                        }
+                    };
+                    if let Some(pat) = parsed_pat {
                         self.bump();
                         let iter = self.parse_expr()?;
                         self.expect(&TokKind::RParen)?;
@@ -1583,7 +1599,13 @@ impl<'a> Parser<'a> {
                 }
                 let val = if matches!(
                     self.cur(),
-                    TokKind::Semi | TokKind::RBrace | TokKind::RParen | TokKind::Comma | TokKind::Eof
+                    TokKind::Semi
+                        | TokKind::RBrace
+                        | TokKind::RParen
+                        | TokKind::RBracket
+                        | TokKind::Colon
+                        | TokKind::Comma
+                        | TokKind::Eof
                 ) {
                     None
                 } else {

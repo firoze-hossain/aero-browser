@@ -789,7 +789,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                     self.ops.push(Op::LoadUndef { dst: u });
                     u
                 };
-                if is_fn || self.scope_idx > 0 {
+                if is_fn || self.scope_idx > 0 || (matches!(kind, VarKind::Let | VarKind::Const) && !self.block_shadows.is_empty()) {
                     let bk = match kind {
                         VarKind::Let => BindingKind::Let,
                         VarKind::Const => BindingKind::Const,
@@ -1411,15 +1411,43 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                 let catch_pc = self.ops.len() as u32;
                 self.ops[push_idx] = Op::PushTry { catch_pc, err_reg };
                 if let Some((epat, catch_ss)) = cb {
-                    if is_fn || self.scope_idx > 0 {
+                    if let Some(fin_ss) = fb {
+                        let catch_err_reg = self.alloc_temp();
+                        let catch_push_idx = self.ops.len();
+                        self.ops.push(Op::PushTry {
+                            catch_pc: 0,
+                            err_reg: catch_err_reg,
+                        });
                         self.push_block_scope();
-                    }
-                    self.compile_pat(VarKind::Let, epat, err_reg, is_fn)?;
-                    self.predeclare_block_tdz(catch_ss, is_fn);
-                    for s in catch_ss {
-                        self.compile_stmt(s, is_fn)?;
-                    }
-                    if is_fn || self.scope_idx > 0 {
+                        self.compile_pat(VarKind::Let, epat, err_reg, is_fn)?;
+                        self.predeclare_block_tdz(catch_ss, is_fn);
+                        for s in catch_ss {
+                            self.compile_stmt(s, is_fn)?;
+                        }
+                        self.pop_block_scope();
+                        self.ops.push(Op::PopTry);
+                        let j_catch_ok = self.ops.len();
+                        self.ops.push(Op::Jump { target: 0 });
+                        let catch_throw_pc = self.ops.len() as u32;
+                        self.ops[catch_push_idx] = Op::PushTry {
+                            catch_pc: catch_throw_pc,
+                            err_reg: catch_err_reg,
+                        };
+                        let _ = self.finally_stack.pop();
+                        for s in fin_ss {
+                            self.compile_stmt(s, is_fn)?;
+                        }
+                        self.ops.push(Op::Throw { src: catch_err_reg });
+                        self.finally_stack.push(fin_ss.clone());
+                        let catch_ok_pc = self.ops.len() as u32;
+                        self.ops[j_catch_ok] = Op::Jump { target: catch_ok_pc };
+                    } else {
+                        self.push_block_scope();
+                        self.compile_pat(VarKind::Let, epat, err_reg, is_fn)?;
+                        self.predeclare_block_tdz(catch_ss, is_fn);
+                        for s in catch_ss {
+                            self.compile_stmt(s, is_fn)?;
+                        }
                         self.pop_block_scope();
                     }
                 } else if let Some(fin_ss) = fb {
@@ -1651,7 +1679,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         match pat {
             Pat::Elision => {}
             Pat::Ident(n) => {
-                if is_fn || self.scope_idx > 0 {
+                if is_fn || self.scope_idx > 0 || (matches!(kind, VarKind::Let | VarKind::Const) && !self.block_shadows.is_empty()) {
                     let bk = match kind {
                         VarKind::Let => BindingKind::Let,
                         VarKind::Const => BindingKind::Const,

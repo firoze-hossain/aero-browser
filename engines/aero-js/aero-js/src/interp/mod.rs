@@ -57,6 +57,7 @@ pub struct Vm {
     pub last_source: Option<String>,
     pub jit_enabled: bool,
     pub(crate) jit_frames: Vec<Vec<Value>>,
+    pub native_construct_active: bool,
 }
 
 impl Vm {
@@ -82,6 +83,7 @@ impl Vm {
             last_source: None,
             jit_enabled: true,
             jit_frames: Vec::new(),
+            native_construct_active: false,
         };
         crate::builtins::install_iterator_helpers(&mut vm);
         vm
@@ -183,12 +185,17 @@ impl Vm {
                     .realm
                     .get_prop_on(nt_obj, proto_atom)
                     .and_then(|v| v.as_object())
+                    .or_else(|| self.realm.get_prop_on(obj, proto_atom).and_then(|v| v.as_object()))
                     .unwrap_or(self.realm.object_proto);
                 let new_obj = self.heap.alloc(
                     GcKind::Object,
                     JsObject::new(self.realm.shapes.root(), Some(nt_proto), ObjectKind::Ordinary),
                 );
-                let v = self.call_native(id, new_obj.as_value(), args)?;
+                let prev_nc = self.native_construct_active;
+                self.native_construct_active = true;
+                let v = self.call_native(id, new_obj.as_value(), args);
+                self.native_construct_active = prev_nc;
+                let v = v?;
                 if let Some(mut v_obj) = v.as_object() {
                     if new_target != ctor
                         && let Some(p) = self.realm.get_prop_on(nt_obj, proto_atom).and_then(|x| x.as_object())
@@ -1662,7 +1669,11 @@ impl Vm {
                                             ObjectKind::Ordinary,
                                         ),
                                     );
-                                    match self.call_native(id, new_obj.as_value(), &args) {
+                                    let prev_nc = self.native_construct_active;
+                                    self.native_construct_active = true;
+                                    let nc_res = self.call_native(id, new_obj.as_value(), &args);
+                                    self.native_construct_active = prev_nc;
+                                    match nc_res {
                                         Ok(v) => {
                                             self.regs[base + dst as usize] = if v.is_object() {
                                                 v
