@@ -13,7 +13,7 @@
 | `eval` / `new Function` | **Missing / Partial** | Dynamic compilation not yet wired to `eval` / `Function` constructor |
 | `Error.stack` & source excerpts | **Missing** | Tracked under T5 |
 | `Bytecode cache & lazy compilation` | **Partial / Stub** | In-memory URL+hash `code_cache` wired (`eval_cached`); no lazy preparser or disk persistence yet (T7) |
-| Experimental x86_64 JIT (`jit/mod.rs`) | **Benchmark-only special case (Gated)** | Compiles only 1-arg integer functions (`<=15` regs, Linux x86_64) behind `experimental-jit`; disabled by default (T11) |
+| Multi-Tier JIT (`jit/mod.rs`) | **Wired (Default On, Linux x86_64 & ARM64)** | Tier 1 Baseline (`hot_count >= 8`) + Tier 2 Optimizing IR (`hot_count >= 64`: constant folding, strength reduction, copy propagation, DCE), 0..=4 i32 args, up to 64 regs, div-by-zero deopt fallback to interpreter |
 | Browser Bridge (`crates/aero-js-bridge`) | **Partial** | Layout-driven `IntersectionObserver` + `ResizeObserver`, `MutationObserver` queue, `getBoundingClientRect`, `Blob`, `FormData`, `ReadableStream`, `MessageChannel`, `fetch` request body/headers (T10) |
 
 ## Real TC39 test262 Baseline

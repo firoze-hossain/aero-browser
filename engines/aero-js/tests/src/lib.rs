@@ -633,4 +633,49 @@ mod tests {
             "1,2,3,4|2,3|1|1,4|true|true|true|1|caught:boom|99|true|10,30|5|10|15|42|true"
         );
     }
+
+    #[test]
+    fn multi_tier_jit_baseline_optimizing_and_deopt() {
+        let mut rt = Runtime::new();
+        let res = rt
+            .eval_formatted(
+                r#"
+                // 1. Hot loop promoting through Tier 1 Baseline (8) -> Tier 2 Optimizing (64)
+                function poly(x, y) {
+                    let z = (x * 2) + (y + 0) + (3 * 4) - (x ^ x);
+                    return ((z << 1) >> 1) & 1023;
+                }
+                let acc = 0;
+                for (let i = 0; i < 100; i++) {
+                    acc += poly(i, 1);
+                }
+
+                // 2. >15 local registers (testing lifted 64-reg JIT frame)
+                function manyRegs(a, b) {
+                    let r1 = a + 1, r2 = a + 2, r3 = a + 3, r4 = a + 4;
+                    let r5 = b + 5, r6 = b + 6, r7 = b + 7, r8 = b + 8;
+                    let r9 = r1 + r2, r10 = r3 + r4, r11 = r5 + r6, r12 = r7 + r8;
+                    let r13 = r9 + r10, r14 = r11 + r12, r15 = r13 + r14;
+                    let r16 = r15 + 1, r17 = r16 + 2, r18 = r17 + 3;
+                    return r18;
+                }
+                let mr = 0;
+                for (let i = 0; i < 80; i++) {
+                    mr = manyRegs(i, 2);
+                }
+
+                // 3. Division & modulo with division-by-zero deopt to interpreter (Infinity / NaN)
+                function safeDiv(a, b) { return a / b; }
+                let dsum = 0;
+                for (let i = 1; i <= 70; i++) {
+                    dsum += safeDiv(100, 5);
+                }
+                let inf = safeDiv(10, 0);
+
+                [acc, mr, dsum, inf].join('|');
+                "#,
+            )
+            .unwrap();
+        assert_eq!(res, "11200|366|1400|Infinity");
+    }
 }

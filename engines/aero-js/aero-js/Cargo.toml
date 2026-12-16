@@ -5,9 +5,10 @@ edition.workspace = true
 license.workspace = true
 
 [features]
-default = ["std"]
+default = ["std", "jit"]
 std = []
-experimental-jit = ["std"]
+jit = ["std"]
+experimental-jit = ["jit"]
 
 [dependencies]
 hashbrown = { version = "0.15", default-features = false, features = ["default-hasher"] }
