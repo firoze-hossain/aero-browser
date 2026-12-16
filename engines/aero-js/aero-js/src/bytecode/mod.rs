@@ -107,6 +107,7 @@ pub enum Op {
     PushWith { obj: Reg },
     PopWith,
     LoadRest { dst: Reg, start: u16 },
+    DeleteGlobal { dst: Reg, name: AtomId },
 }
 
 #[derive(Debug, Clone, Copy, Default)]

@@ -2892,12 +2892,8 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                 {
                     self.ops.push(Op::LoadBool { dst, val: false });
                 } else {
-                    let gt_atom = self.ctx.atoms.intern("globalThis");
-                    let gt = self.alloc_temp();
-                    let ic = self.alloc_ic();
-                    self.ops.push(Op::GetGlobal { dst: gt, name: gt_atom, ic });
                     let prop_atom = self.ctx.atoms.intern(name);
-                    self.ops.push(Op::DeleteById { dst, obj: gt, name: prop_atom });
+                    self.ops.push(Op::DeleteGlobal { dst, name: prop_atom });
                 }
             }
         }

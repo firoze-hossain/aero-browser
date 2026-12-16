@@ -7496,6 +7496,19 @@ fn intl_plural_rules_ctor(vm: &mut Vm, this: Value, args: &[Value]) -> Result<Va
                 vm.realm.set_prop_on(obj, &pk, Value::from_i32(n as i32));
             }
         }
+        let min_sa = vm.realm.atoms.intern("__minimumSignificantDigits__");
+        let max_sa = vm.realm.atoms.intern("__maximumSignificantDigits__");
+        let min_sv = vm.realm.get_prop_on(obj, min_sa).and_then(|v| v.as_i32());
+        let max_sv = vm.realm.get_prop_on(obj, max_sa).and_then(|v| v.as_i32());
+        if let Some(mx) = max_sv {
+            if let Some(mn) = min_sv {
+                if mn > mx {
+                    return Err(vm.make_range_error("minimumSignificantDigits exceeds maximumSignificantDigits"));
+                }
+            } else {
+                vm.realm.set_prop_on(obj, "__minimumSignificantDigits__", Value::from_i32(1));
+            }
+        }
     }
     let loc_v = JsString::from_str_alloc(&mut vm.heap, &locale).as_value();
     let pt_v = JsString::from_str_alloc(&mut vm.heap, &ptype).as_value();
@@ -7676,6 +7689,48 @@ fn intl_locale_ctor(vm: &mut Vm, this: Value, args: &[Value]) -> Result<Value, V
     base_part = rebuilt;
 
     let mut u_exts: Vec<(&'static str, String)> = Vec::new();
+    if let Some((_, u_tail)) = tag.split_once("-u-") {
+        let parts: Vec<&str> = u_tail.split('-').collect();
+        let mut idx = 0;
+        while idx < parts.len() {
+            let p = parts[idx];
+            if p.len() == 2 {
+                let mut vals = Vec::new();
+                idx += 1;
+                while idx < parts.len() && parts[idx].len() > 2 {
+                    vals.push(parts[idx].to_ascii_lowercase());
+                    idx += 1;
+                }
+                let val_str = if vals.is_empty() {
+                    String::from("true")
+                } else {
+                    vals.join("-")
+                };
+                let key_static: Option<&'static str> = match p {
+                    "ca" => Some("ca"),
+                    "co" => Some("co"),
+                    "fw" => Some("fw"),
+                    "hc" => Some("hc"),
+                    "kf" => Some("kf"),
+                    "kn" => Some("kn"),
+                    "nu" => Some("nu"),
+                    _ => None,
+                };
+                if let Some(ks) = key_static {
+                    u_exts.push((ks, val_str));
+                }
+            } else {
+                idx += 1;
+            }
+        }
+    }
+    let set_u_ext = |u_exts: &mut Vec<(&'static str, String)>, k: &'static str, v: String| {
+        if let Some(existing) = u_exts.iter_mut().find(|(ek, _)| *ek == k) {
+            existing.1 = v;
+        } else {
+            u_exts.push((k, v));
+        }
+    };
     let obj = intl_this_obj_proto(vm, this, "Locale");
     if let Some(cal) = intl_opt_str(vm, opts, "calendar") {
         if cal.len() < 3 || !cal.chars().all(|c| c.is_ascii_alphanumeric() || c == '-') {
@@ -7683,7 +7738,7 @@ fn intl_locale_ctor(vm: &mut Vm, this: Value, args: &[Value]) -> Result<Value, V
         }
         let v = JsString::from_str_alloc(&mut vm.heap, &cal).as_value();
         vm.realm.set_prop_on(obj, "calendar", v);
-        u_exts.push(("ca", cal.to_ascii_lowercase()));
+        set_u_ext(&mut u_exts, "ca", cal.to_ascii_lowercase());
     }
     if let Some(col) = intl_opt_str(vm, opts, "collation") {
         if col.len() < 3 || !col.chars().all(|c| c.is_ascii_alphanumeric() || c == '-') {
@@ -7691,9 +7746,9 @@ fn intl_locale_ctor(vm: &mut Vm, this: Value, args: &[Value]) -> Result<Value, V
         }
         let v = JsString::from_str_alloc(&mut vm.heap, &col).as_value();
         vm.realm.set_prop_on(obj, "collation", v);
-        u_exts.push(("co", col.to_ascii_lowercase()));
+        set_u_ext(&mut u_exts, "co", col.to_ascii_lowercase());
     }
-    if let Some(fw) = intl_opt_str(vm, opts, "firstDayOfWeek") {
+    if let Some(fw) = intl_opt_str_checked(vm, opts, "firstDayOfWeek")? {
         let lower = fw.to_ascii_lowercase();
         let norm = match lower.as_str() {
             "0" | "7" => "sun".into(),
@@ -7716,7 +7771,7 @@ fn intl_locale_ctor(vm: &mut Vm, this: Value, args: &[Value]) -> Result<Value, V
         };
         let v = JsString::from_str_alloc(&mut vm.heap, &norm).as_value();
         vm.realm.set_prop_on(obj, "firstDayOfWeek", v);
-        u_exts.push(("fw", norm));
+        set_u_ext(&mut u_exts, "fw", norm);
     }
     if let Some(hc) = intl_check_opt(vm, opts, "hourCycle", &["h11", "h12", "h23", "h24"])? {
         let v = JsString::from_str_alloc(&mut vm.heap, &hc).as_value();
@@ -7989,22 +8044,23 @@ fn intl_number_format_ctor(vm: &mut Vm, this: Value, args: &[Value]) -> Result<V
     )?.unwrap_or_else(|| "halfExpand".into());
     let rm_v = JsString::from_str_alloc(&mut vm.heap, &rounding_mode).as_value();
     let numbering_system = intl_opt_str_checked(vm, opts, "numberingSystem")?.unwrap_or_else(|| "latn".into());
-    let mut use_grouping = "auto".to_string();
+    let default_ug = if notation == "compact" { "min2" } else { "auto" };
+    let mut use_grouping = default_ug.to_string();
     if let Some(opts_obj) = opts.as_object() {
         let uga = vm.realm.atoms.intern("useGrouping");
         if let Some(ugv) = get_desc_prop(vm, opts_obj, uga)?
             && !ugv.is_undefined()
         {
-            if ugv == Value::FALSE {
+            if ugv == Value::FALSE || ugv.is_null() {
                 use_grouping = "false".into();
             } else if ugv == Value::TRUE {
                 use_grouping = "always".into();
             } else {
                 let s = to_string_or_throw(vm, ugv)?;
-                if matches!(s.as_str(), "false" | "min2" | "auto" | "always") {
+                if matches!(s.as_str(), "min2" | "auto" | "always") {
                     use_grouping = s;
                 } else {
-                    return Err(vm.make_range_error("Invalid useGrouping option"));
+                    use_grouping = default_ug.to_string();
                 }
             }
         }
@@ -8024,6 +8080,19 @@ fn intl_number_format_ctor(vm: &mut Vm, this: Value, args: &[Value]) -> Result<V
                 }
                 let pk = format!("__{dk}__");
                 vm.realm.set_prop_on(obj, &pk, Value::from_i32(n as i32));
+            }
+        }
+        let min_sa = vm.realm.atoms.intern("__minimumSignificantDigits__");
+        let max_sa = vm.realm.atoms.intern("__maximumSignificantDigits__");
+        let min_sv = vm.realm.get_prop_on(obj, min_sa).and_then(|v| v.as_i32());
+        let max_sv = vm.realm.get_prop_on(obj, max_sa).and_then(|v| v.as_i32());
+        if let Some(mx) = max_sv {
+            if let Some(mn) = min_sv {
+                if mn > mx {
+                    return Err(vm.make_range_error("minimumSignificantDigits exceeds maximumSignificantDigits"));
+                }
+            } else {
+                vm.realm.set_prop_on(obj, "__minimumSignificantDigits__", Value::from_i32(1));
             }
         }
     }

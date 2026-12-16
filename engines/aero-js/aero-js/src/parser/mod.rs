@@ -375,7 +375,21 @@ impl<'a> Parser<'a> {
     fn expect_ident(&mut self) -> Result<String, String> {
         let t = self.bump();
         match t.kind {
-            TokKind::Ident(s) => Ok(s),
+            TokKind::Ident(s) => {
+                if (self.in_generator || self.in_strict) && s == "yield" {
+                    return Err(format!(
+                        "SyntaxError ({}:{}): 'yield' is a reserved identifier",
+                        t.span.line, t.span.col
+                    ));
+                }
+                if self.in_async && s == "await" {
+                    return Err(format!(
+                        "SyntaxError ({}:{}): 'await' is a reserved identifier",
+                        t.span.line, t.span.col
+                    ));
+                }
+                Ok(s)
+            }
             TokKind::Kw(Kw::Async) => Ok("async".to_string()),
             TokKind::Kw(Kw::Await) if !self.in_async => Ok("await".to_string()),
             TokKind::Kw(Kw::Yield) if !self.in_generator && !self.in_strict => Ok("yield".to_string()),
@@ -1059,6 +1073,7 @@ impl<'a> Parser<'a> {
                 }
                 self.in_switch -= 1;
                 self.expect(&TokKind::RBrace)?;
+                check_switch_redeclarations(&cases)?;
                 Ok(Stmt::Switch(disc, cases))
             }
             TokKind::Kw(Kw::Break) => {
@@ -1830,7 +1845,21 @@ impl<'a> Parser<'a> {
             TokKind::Kw(Kw::Null) => Ok(Expr::Null),
             TokKind::Kw(Kw::Undefined) => Ok(Expr::Undefined),
             TokKind::Kw(Kw::This) => Ok(Expr::This),
-            TokKind::Ident(s) => Ok(Expr::Ident(s, sp)),
+            TokKind::Ident(s) => {
+                if (self.in_generator || self.in_strict) && s == "yield" {
+                    return Err(format!(
+                        "SyntaxError ({}:{}): 'yield' is a reserved identifier",
+                        sp.line, sp.col
+                    ));
+                }
+                if self.in_async && s == "await" {
+                    return Err(format!(
+                        "SyntaxError ({}:{}): 'await' is a reserved identifier",
+                        sp.line, sp.col
+                    ));
+                }
+                Ok(Expr::Ident(s, sp))
+            }
             TokKind::Kw(Kw::Await) if !self.in_async => Ok(Expr::Ident("await".to_string(), sp)),
             TokKind::Kw(Kw::Yield) if !self.in_generator && !self.in_strict => Ok(Expr::Ident("yield".to_string(), sp)),
             TokKind::Kw(Kw::Let) if !self.in_strict => Ok(Expr::Ident("let".to_string(), sp)),
@@ -2588,6 +2617,118 @@ impl<'a> Parser<'a> {
         }
         Ok((name, super_class, ctor, methods))
     }
+}
+
+fn collect_pat_idents(pat: &Pat, out: &mut Vec<String>) {
+    match pat {
+        Pat::Ident(n) => out.push(n.clone()),
+        Pat::Arr(items) => {
+            for (p, _) in items {
+                collect_pat_idents(p, out);
+            }
+        }
+        Pat::Obj(props) => {
+            for (_, p, _) in props {
+                collect_pat_idents(p, out);
+            }
+        }
+        Pat::Default(p, _) => collect_pat_idents(p, out),
+        Pat::Elision | Pat::Member(_, _) | Pat::Index(_, _) => {}
+    }
+}
+
+fn collect_switch_names(stmt: &Stmt, vars: &mut Vec<String>, lex: &mut Vec<String>) {
+    match stmt {
+        Stmt::VarDecl(kind, name, _, _) => {
+            if *kind == VarKind::Var {
+                vars.push(name.clone());
+            } else {
+                lex.push(name.clone());
+            }
+        }
+        Stmt::DeclPat(kind, pat, _, _) => {
+            if *kind == VarKind::Var {
+                collect_pat_idents(pat, vars);
+            } else {
+                collect_pat_idents(pat, lex);
+            }
+        }
+        Stmt::ClassDecl { name, .. } => lex.push(name.clone()),
+        Stmt::Multi(inner) => {
+            for s in inner {
+                collect_switch_names(s, vars, lex);
+            }
+        }
+        Stmt::Block(inner) => {
+            for s in inner {
+                collect_switch_var_only(s, vars);
+            }
+        }
+        Stmt::If(_, t, e) => {
+            collect_switch_var_only(t, vars);
+            if let Some(eb) = e {
+                collect_switch_var_only(eb, vars);
+            }
+        }
+        Stmt::While(_, b) | Stmt::DoWhile(b, _) | Stmt::With(_, b) | Stmt::Labeled(_, b) => {
+            collect_switch_var_only(b, vars);
+        }
+        Stmt::For(init, _, _, b) => {
+            if let Some(i) = init {
+                collect_switch_var_only(i, vars);
+            }
+            collect_switch_var_only(b, vars);
+        }
+        Stmt::TryCatch(b, c, f) => {
+            for s in b { collect_switch_var_only(s, vars); }
+            if let Some((_, cs)) = c {
+                for s in cs { collect_switch_var_only(s, vars); }
+            }
+            if let Some(fs) = f {
+                for s in fs { collect_switch_var_only(s, vars); }
+            }
+        }
+        _ => {}
+    }
+}
+
+fn collect_switch_var_only(stmt: &Stmt, vars: &mut Vec<String>) {
+    match stmt {
+        Stmt::VarDecl(VarKind::Var, name, _, _) => vars.push(name.clone()),
+        Stmt::DeclPat(VarKind::Var, pat, _, _) => collect_pat_idents(pat, vars),
+        Stmt::Multi(inner) | Stmt::Block(inner) => {
+            for s in inner {
+                collect_switch_var_only(s, vars);
+            }
+        }
+        Stmt::If(_, t, e) => {
+            collect_switch_var_only(t, vars);
+            if let Some(eb) = e { collect_switch_var_only(eb, vars); }
+        }
+        Stmt::While(_, b) | Stmt::DoWhile(b, _) | Stmt::With(_, b) | Stmt::Labeled(_, b) => {
+            collect_switch_var_only(b, vars);
+        }
+        _ => {}
+    }
+}
+
+fn check_switch_redeclarations(cases: &[(Option<Expr>, Vec<Stmt>)]) -> Result<(), String> {
+    let mut vars = Vec::new();
+    let mut lex = Vec::new();
+    for (_, stmts) in cases {
+        for s in stmts {
+            collect_switch_names(s, &mut vars, &mut lex);
+        }
+    }
+    for (i, name) in lex.iter().enumerate() {
+        if vars.iter().any(|v| v == name) {
+            return Err(format!("SyntaxError: Identifier '{name}' has already been declared"));
+        }
+        if lex[i + 1..].iter().any(|l| l == name) {
+            return Err(format!("SyntaxError: Identifier '{name}' has already been declared"));
+        }
+    }
+    Ok(())
 }
 
 /// Fast single-pass preparser (`T7`): validates balanced delimiters outside strings/comments

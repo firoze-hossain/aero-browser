@@ -1213,6 +1213,27 @@ impl Vm {
                     self.regs[base + dst as usize] = Value::from_bool(ok);
                     Ok(())
                 }
+                Op::DeleteGlobal { dst, name } => {
+                    let is_strict = self.frames[frame_idx].closure.code.is_strict;
+                    let mut target_obj = self.realm.global.as_value();
+                    if !self.with_stack.is_empty() {
+                        let ks = self.realm.atoms.get(name).to_string();
+                        let kv = JsString::from_str_alloc(&mut self.heap, &ks).as_value();
+                        for i in (0..self.with_stack.len()).rev() {
+                            if self.with_stack[i].0 != frame_idx {
+                                continue;
+                            }
+                            let wobj = self.with_stack[i].1;
+                            if try_op!(self.has_prop_val(wobj, kv)) {
+                                target_obj = wobj.as_value();
+                                break;
+                            }
+                        }
+                    }
+                    let ok = try_op!(self.delete_by_id(target_obj, name, is_strict));
+                    self.regs[base + dst as usize] = Value::from_bool(ok);
+                    Ok(())
+                }
                 Op::DeleteByVal { dst, obj, key } => {
                     let recv = self.regs[base + obj as usize];
                     let kv = self.regs[base + key as usize];
