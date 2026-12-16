@@ -2374,7 +2374,11 @@ impl<'a> Parser<'a> {
             if self.eat(&TokKind::Semi) {
                 continue;
             }
-            let is_static = matches!(self.cur(), TokKind::Ident(s) if s == "static");
+            let is_static = matches!(self.cur(), TokKind::Ident(s) if s == "static")
+                && !matches!(
+                    self.peek(1),
+                    TokKind::LParen | TokKind::Assign | TokKind::Semi | TokKind::RBrace
+                );
             if is_static {
                 self.bump();
             }

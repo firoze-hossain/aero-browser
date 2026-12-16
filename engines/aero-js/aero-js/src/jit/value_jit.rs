@@ -340,11 +340,10 @@ fn compile_value_x86_64(ops: &[Op], tier: JitTier) -> Option<CompiledValueJit> {
     // Win64: rcx=ctx, rdx=regs, r8d=start_pc
     // Callee-saved: r12=ctx, r13=regs, r14=vtable, r15d=start_pc
     let mut buf: alloc::vec::Vec<u8> = alloc::vec::Vec::with_capacity(ops.len() * 32 + 128);
-    // Prologue: push rbp; mov rbp, rsp; push r12; push r13; push r14; push r15; sub rsp, 8
-    // 5 pushes (40 bytes) + ret addr (8) + sub rsp,8 (8) => 16-byte aligned!
+    // Prologue: push rbp; mov rbp, rsp; push r12; push r13; push r14; push r15
+    // 5 pushes (40 bytes) + ret addr (8) = 48 bytes => 16-byte aligned!
     buf.extend_from_slice(&[
-        0x55, 0x48, 0x89, 0xE5, 0x41, 0x54, 0x41, 0x55, 0x41, 0x56, 0x41, 0x57, 0x48, 0x83,
-        0xEC, 0x08,
+        0x55, 0x48, 0x89, 0xE5, 0x41, 0x54, 0x41, 0x55, 0x41, 0x56, 0x41, 0x57,
     ]);
     #[cfg(target_os = "windows")]
     {
@@ -400,9 +399,9 @@ fn compile_value_x86_64(ops: &[Op], tier: JitTier) -> Option<CompiledValueJit> {
         }
     };
     let emit_epilogue = |buf: &mut alloc::vec::Vec<u8>| {
-        // add rsp, 8; pop r15; pop r14; pop r13; pop r12; pop rbp; ret
+        // pop r15; pop r14; pop r13; pop r12; pop rbp; ret
         buf.extend_from_slice(&[
-            0x48, 0x83, 0xC4, 0x08, 0x41, 0x5F, 0x41, 0x5E, 0x41, 0x5D, 0x41, 0x5C, 0x5D, 0xC3,
+            0x41, 0x5F, 0x41, 0x5E, 0x41, 0x5D, 0x41, 0x5C, 0x5D, 0xC3,
         ]);
     };
 
@@ -754,17 +753,15 @@ fn compile_value_x86_64(ops: &[Op], tier: JitTier) -> Option<CompiledValueJit> {
                 emit_store_reg(&mut buf, 0, dst);
             }
             Op::SetById { obj, name, val, ic } => {
-                // (ctx, obj, name, val, ic) -> 5th arg on stack [rsp+0]
+                // (ctx, obj, name, val, ic) -> 5th arg in r8d (SysV) or [rsp+32] (Win64)
                 buf.extend_from_slice(&[0x4C, 0x89, 0xE7]);
                 emit_load_reg(&mut buf, 6, obj);
                 buf.push(0xBA);
                 buf.extend_from_slice(&name.0.to_le_bytes());
                 emit_load_reg(&mut buf, 1, val); // rcx
-                // push ic? No, keep stack 16-byte aligned: sub rsp, 16; mov dword [rsp], ic; call; add rsp, 16
-                buf.extend_from_slice(&[0x48, 0x83, 0xEC, 0x10, 0xC7, 0x04, 0x24]);
+                buf.extend_from_slice(&[0x41, 0xB8]); // mov r8d, ic
                 buf.extend_from_slice(&(ic as u32).to_le_bytes());
                 emit_call_vtable(&mut buf, 20);
-                buf.extend_from_slice(&[0x48, 0x83, 0xC4, 0x10]);
                 emit_check_bailout(&mut buf, &mut bailout_fixups);
             }
             Op::GetByVal { dst, obj, key } => {
@@ -796,7 +793,7 @@ fn compile_value_x86_64(ops: &[Op], tier: JitTier) -> Option<CompiledValueJit> {
                 arg_start,
                 argc,
             } => {
-                // call(ctx, callee, this_val, &regs[arg_start], argc) -> 5th arg on stack
+                // call(ctx, callee, this_val, &regs[arg_start], argc) -> 5th arg in r8d
                 buf.extend_from_slice(&[0x4C, 0x89, 0xE7]);
                 emit_load_reg(&mut buf, 6, callee);
                 emit_load_reg(&mut buf, 2, this_reg);
@@ -804,10 +801,9 @@ fn compile_value_x86_64(ops: &[Op], tier: JitTier) -> Option<CompiledValueJit> {
                 let disp = (arg_start as i32) * 8;
                 buf.extend_from_slice(&[0x49, 0x8D, 0x8D]);
                 buf.extend_from_slice(&disp.to_le_bytes());
-                buf.extend_from_slice(&[0x48, 0x83, 0xEC, 0x10, 0xC7, 0x04, 0x24]);
+                buf.extend_from_slice(&[0x41, 0xB8]); // mov r8d, argc
                 buf.extend_from_slice(&(argc as u32).to_le_bytes());
                 emit_call_vtable(&mut buf, 24);
-                buf.extend_from_slice(&[0x48, 0x83, 0xC4, 0x10]);
                 emit_check_bailout(&mut buf, &mut bailout_fixups);
                 emit_store_reg(&mut buf, 0, dst);
             }
@@ -1270,7 +1266,7 @@ pub(crate) fn invoke_value_jit_safe(
     vm: &mut crate::interp::Vm,
     jit: CompiledValueJit,
     code: crate::heap::GcPtr<crate::bytecode::CodeBlock>,
-    regs: &mut [crate::value::Value],
+    regs: alloc::vec::Vec<crate::value::Value>,
     start_pc: u32,
 ) -> Result<crate::value::Value, crate::value::Value> {
     let vtable = JitValueVtable {
@@ -1301,6 +1297,12 @@ pub(crate) fn invoke_value_jit_safe(
         call: tramp_call,
         throw_val: tramp_throw_val,
     };
+    vm.jit_frames.push(regs);
+    let regs_ptr = vm
+        .jit_frames
+        .last_mut()
+        .map(|v| v.as_mut_ptr() as *mut u64)
+        .unwrap_or(core::ptr::null_mut());
     let mut ctx = JitRuntimeCtx {
         vm: (vm as *mut crate::interp::Vm) as *mut core::ffi::c_void,
         code: code.as_header().as_ptr() as *const core::ffi::c_void,
@@ -1309,7 +1311,8 @@ pub(crate) fn invoke_value_jit_safe(
         deopt_pc: 0,
         exception: crate::value::Value::UNDEFINED.raw_bits(),
     };
-    let raw = unsafe { jit.call_value(&mut ctx, regs.as_mut_ptr() as *mut u64, start_pc) };
+    let raw = unsafe { jit.call_value(&mut ctx, regs_ptr, start_pc) };
+    vm.jit_frames.pop();
     if ctx.bailout != 0 {
         Err(crate::value::Value::from_raw_bits(ctx.exception))
     } else {

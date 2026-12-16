@@ -1911,7 +1911,7 @@ fn array_like_len(vm: &mut Vm, this: Value) -> Result<usize, Value> {
         return Ok(obj.elements.len());
     }
     let len_atom = vm.realm.atoms.intern("length");
-    let lv = get_desc_prop(vm, obj, len_atom)?.unwrap_or(Value::UNDEFINED);
+    let lv = vm.get_prop_by_atom(this, len_atom)?;
     let n = to_number_or_throw(vm, lv)?;
     if n.is_nan() || n <= 0.0 {
         return Ok(0);
@@ -1958,7 +1958,20 @@ fn array_like_get(vm: &mut Vm, this: Value, idx: usize) -> Result<Option<Value>,
         }
         return get_desc_prop(vm, obj, atom);
     }
-    get_desc_prop(vm, obj, atom)
+    if let Some(v) = get_desc_prop(vm, obj, atom)? {
+        return Ok(Some(v));
+    }
+    let mut cur = obj.prototype;
+    while let Some(p) = cur {
+        if matches!(p.kind, ObjectKind::Array)
+            && idx < p.elements.len()
+            && !p.elements[idx].is_tdz()
+        {
+            return Ok(Some(p.elements[idx]));
+        }
+        cur = p.prototype;
+    }
+    Ok(None)
 }
 
 fn to_object_val(vm: &mut Vm, v: Value) -> Result<Value, Value> {
@@ -11114,7 +11127,12 @@ fn array_unshift(vm: &mut Vm, this: Value, args: &[Value]) -> Result<Value, Valu
     {
         return Err(vm.make_type_error("Cannot assign to read only property 'length'"));
     }
-    if matches!(obj.kind, ObjectKind::Array) {
+    let proto_has_zero = {
+        let zero_atom = vm.realm.atoms.intern("0");
+        let ap = vm.realm.array_proto;
+        ap.accessors.contains_key(&zero_atom) || vm.realm.shapes.lookup(ap.shape, zero_atom).is_some()
+    };
+    if matches!(obj.kind, ObjectKind::Array) && !proto_has_zero && obj.accessors.is_empty() {
         if arg_count > 0 {
             for (i, &v) in args.iter().enumerate() {
                 obj.elements.insert(i, v);

@@ -56,6 +56,7 @@ pub struct Vm {
     awaited: Option<(Value, u16)>,
     pub last_source: Option<String>,
     pub jit_enabled: bool,
+    pub(crate) jit_frames: Vec<Vec<Value>>,
 }
 
 impl Vm {
@@ -80,6 +81,7 @@ impl Vm {
             awaited: None,
             last_source: None,
             jit_enabled: true,
+            jit_frames: Vec::new(),
         };
         crate::builtins::install_iterator_helpers(&mut vm);
         vm
@@ -350,7 +352,7 @@ impl Vm {
                     self,
                     vjit,
                     code,
-                    &mut jit_regs,
+                    jit_regs,
                     0,
                 );
             }
@@ -1161,7 +1163,7 @@ impl Vm {
                                 self,
                                 vjit,
                                 code,
-                                &mut jit_regs,
+                                jit_regs,
                                 target,
                             ) {
                                 Ok(ret_val) => {
@@ -1262,6 +1264,20 @@ impl Vm {
                     if let Some(mut o) = recv.as_object() {
                         try_op!(self.set_prop_by_atom(o, name, v, Some(code), Some(ic)));
                         let _ = &mut o;
+                    } else if recv.is_nullish() {
+                        let err = self.make_type_error("Cannot set properties of null or undefined");
+                        if !self.unwind_exception(err, target_depth) {
+                            return Err(err);
+                        }
+                        reload_frame!();
+                        continue;
+                    } else if code.is_strict {
+                        let err = self.make_type_error("Cannot create property on primitive");
+                        if !self.unwind_exception(err, target_depth) {
+                            return Err(err);
+                        }
+                        reload_frame!();
+                        continue;
                     }
                     Ok(())
                 }
@@ -3309,6 +3325,12 @@ impl Vm {
 
     fn set_by_val_with_receiver(&mut self, recv: Value, key: Value, val: Value, orig_recv: Value) -> Result<(), Value> {
         let Some(mut obj) = recv.as_object() else {
+            if recv.is_nullish() {
+                return Err(self.make_type_error("Cannot set properties of null or undefined"));
+            }
+            if self.frames.last().is_some_and(|f| f.closure.code.is_strict) {
+                return Err(self.make_type_error("Cannot create property on primitive"));
+            }
             return Ok(());
         };
         if let ObjectKind::Proxy { target, handler } = obj.kind {
@@ -4203,6 +4225,9 @@ impl Vm {
         for ns in self.realm.modules.list_namespaces() {
             roots.push(ns.as_value());
         }
+        for jf in &self.jit_frames {
+            roots.extend_from_slice(jf);
+        }
         let freed = self.heap.collect(&roots);
         // Prune dead ephemeron keys from WeakMap and WeakSet
         for wm in &mut self.realm.weak_maps {
@@ -4974,13 +4999,21 @@ impl Vm {
                 source: tmpl.source.clone(),
             },
         );
+        let cl = self.heap.alloc(
+            GcKind::Closure,
+            Closure {
+                code: fn_code,
+                upvalues: Vec::new(),
+            },
+        );
         self.heap
             .alloc(
-                GcKind::Closure,
-                Closure {
-                    code: fn_code,
-                    upvalues: Vec::new(),
-                },
+                GcKind::Object,
+                JsObject::new(
+                    self.realm.shapes.root(),
+                    Some(self.realm.function_proto),
+                    ObjectKind::Function(cl),
+                ),
             )
             .as_value()
     }

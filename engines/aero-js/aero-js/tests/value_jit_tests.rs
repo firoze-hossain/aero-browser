@@ -113,4 +113,24 @@ fn value_jit_floats_strings_objects_arrays_6args_closures_exceptions_and_osr() {
         )
         .unwrap();
     assert_eq!(osr_res.as_f64(), Some(100.0));
+
+    // 7. Bound function calling Value-JIT with Closure
+    let bres = eval_in_vm(
+        &mut vm,
+        r#"
+        function mk(a, b) {
+            var f = function() { return "ok"; };
+            return f;
+        }
+        var bound = mk.bind(undefined, "x");
+        var out = null;
+        for (var i = 0; i < 12; i++) {
+            var fn2 = bound(i);
+            out = fn2();
+        }
+        out;
+    "#,
+    )
+    .unwrap();
+    assert_eq!(vm.format_value(bres), "ok");
 }
