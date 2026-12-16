@@ -20,6 +20,7 @@ pub use protocol::{IpcMessage, ProcessRole};
 pub use ring::OsSharedMemoryRing;
 pub use ring::SharedMemoryRing;
 pub use site_isolation::{
-    site_key_for_url, tab_crashed_html, OopifAssignment, OopifRouter, RendererWatchdog,
-    SiteIsolationManager,
+    enforce_site_lock, site_key_for_url, tab_crashed_html, tab_oom_html, OopifAssignment,
+    OopifRouter, RendererMemoryBudget, RendererWatchdog, SiteIsolationManager,
+    SiteIsolationViolation,
 };

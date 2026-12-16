@@ -3,6 +3,45 @@
 use crate::protocol::ProcessRole;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ResourceLimits {
+    pub max_address_space_bytes: u64,
+    pub max_open_fds: u64,
+    pub disable_core_dumps: bool,
+    pub deny_execve: bool,
+}
+
+impl ResourceLimits {
+    pub fn for_role(role: &ProcessRole) -> Self {
+        match role {
+            ProcessRole::Browser => Self {
+                max_address_space_bytes: 0,
+                max_open_fds: 4096,
+                disable_core_dumps: false,
+                deny_execve: false,
+            },
+            ProcessRole::Renderer { .. } => Self {
+                max_address_space_bytes: 1024 * 1024 * 1024, // 1 GiB per-renderer cap
+                max_open_fds: 256,
+                disable_core_dumps: true,
+                deny_execve: true,
+            },
+            ProcessRole::Utility { .. } => Self {
+                max_address_space_bytes: 512 * 1024 * 1024,
+                max_open_fds: 256,
+                disable_core_dumps: true,
+                deny_execve: true,
+            },
+            ProcessRole::Network | ProcessRole::Gpu => Self {
+                max_address_space_bytes: 1024 * 1024 * 1024,
+                max_open_fds: 1024,
+                disable_core_dumps: true,
+                deny_execve: false,
+            },
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SandboxStatus {
     pub os: &'static str,
     pub mechanism: &'static str,
@@ -10,8 +49,18 @@ pub struct SandboxStatus {
     pub detail: String,
 }
 
-/// Applies the strict OS-native sandbox for `role` (`Renderer`, `Network`, `Gpu`, `Utility`).
+/// Applies the strict OS-native sandbox for `role` (`Renderer`, `Network`, `Gpu`, `Utility`)
+/// using default per-role enterprise resource limits.
 pub fn apply_os_sandbox(role: &ProcessRole) -> Result<SandboxStatus, String> {
+    apply_os_sandbox_with_limits(role, &ResourceLimits::for_role(role))
+}
+
+/// Applies the strict OS-native sandbox and resource limits (`RLIMIT_AS`, `RLIMIT_NOFILE`,
+/// `RLIMIT_CORE`, seccomp-BPF, Landlock, namespaces) for `role`.
+pub fn apply_os_sandbox_with_limits(
+    role: &ProcessRole,
+    limits: &ResourceLimits,
+) -> Result<SandboxStatus, String> {
     if matches!(role, ProcessRole::Browser) {
         return Ok(SandboxStatus {
             os: std::env::consts::OS,
@@ -74,17 +123,53 @@ pub fn apply_os_sandbox(role: &ProcessRole) -> Result<SandboxStatus, String> {
 
     #[cfg(target_os = "linux")]
     {
-        // 1. Disable privilege escalation & core dumps
+        // 1. Apply per-process resource limits (RLIMIT_CORE, RLIMIT_NOFILE, RLIMIT_AS)
+        let clamp_and_set_rlimit = |resource: libc::__rlimit_resource_t, desired: u64| {
+            let mut cur = libc::rlimit {
+                rlim_cur: 0,
+                rlim_max: 0,
+            };
+            if unsafe { libc::getrlimit(resource, &mut cur) } == 0 {
+                let target = if cur.rlim_max == libc::RLIM_INFINITY {
+                    desired
+                } else {
+                    desired.min(cur.rlim_max)
+                };
+                let new_lim = libc::rlimit {
+                    rlim_cur: target,
+                    rlim_max: target,
+                };
+                unsafe {
+                    let _ = libc::setrlimit(resource, &new_lim);
+                }
+            }
+        };
+        if limits.disable_core_dumps {
+            clamp_and_set_rlimit(libc::RLIMIT_CORE, 0);
+        }
+        if limits.max_open_fds > 0 {
+            clamp_and_set_rlimit(libc::RLIMIT_NOFILE, limits.max_open_fds);
+        }
+        let mut rlimit_as_applied = 0u64;
+        if limits.max_address_space_bytes > 0 {
+            clamp_and_set_rlimit(libc::RLIMIT_AS, limits.max_address_space_bytes);
+            rlimit_as_applied = limits.max_address_space_bytes;
+        }
+
+        // 2. Disable privilege escalation & core dumps
         let rc_nnp = unsafe { libc::prctl(libc::PR_SET_NO_NEW_PRIVS, 1, 0, 0, 0) };
         if rc_nnp != 0 {
             return Err("prctl(PR_SET_NO_NEW_PRIVS) failed".to_owned());
         }
-        unsafe {
-            let _ = libc::prctl(libc::PR_SET_DUMPABLE, 0, 0, 0, 0);
+        if limits.disable_core_dumps {
+            unsafe {
+                let _ = libc::prctl(libc::PR_SET_DUMPABLE, 0, 0, 0, 0);
+            }
         }
 
-        // 2. Apply seccomp-bpf filter (x86_64/aarch64) blocking dangerous syscalls
-        //    and blocking network `socket(AF_INET/AF_INET6)` for non-Network roles.
+        // 3. Apply hardened seccomp-bpf filter (x86_64/aarch64) with arch validation,
+        //    dangerous kernel/escape syscall blocking, execve blocking for renderers,
+        //    and network syscall blocking for non-Network roles.
         #[repr(C)]
         struct SockFilter {
             code: u16,
@@ -109,49 +194,104 @@ pub fn apply_os_sandbox(role: &ProcessRole) -> Result<SandboxStatus, String> {
         const SECCOMP_RET_ERRNO_EPERM: u32 = 0x0005_0000 | (libc::EPERM as u32);
 
         let deny_net = !matches!(role, ProcessRole::Network);
-        #[cfg(target_arch = "x86_64")]
-        let nr_socket: u32 = 41;
-        #[cfg(target_arch = "aarch64")]
-        let nr_socket: u32 = 198;
-        #[cfg(not(any(target_arch = "x86_64", target_arch = "aarch64")))]
-        let nr_socket: u32 = 41;
 
         #[cfg(target_arch = "x86_64")]
-        let nr_ptrace: u32 = 101;
+        let (expected_arch, mut blocked_syscalls): (u32, Vec<u32>) = (
+            0xC000_003E, // AUDIT_ARCH_X86_64
+            vec![
+                101, // ptrace
+                310, // process_vm_readv
+                311, // process_vm_writev
+                246, // kexec_load
+                175, // init_module
+                313, // finit_module
+                321, // bpf
+                298, // perf_event_open
+                323, // userfaultfd
+                165, // mount
+                166, // umount2
+                155, // pivot_root
+                161, // chroot
+                169, // reboot
+                304, // open_by_handle_at
+                135, // personality
+            ],
+        );
         #[cfg(target_arch = "aarch64")]
-        let nr_ptrace: u32 = 117;
+        let (expected_arch, mut blocked_syscalls): (u32, Vec<u32>) = (
+            0xC000_00B7, // AUDIT_ARCH_AARCH64
+            vec![
+                117, // ptrace
+                270, // process_vm_readv
+                271, // process_vm_writev
+                104, // kexec_load
+                105, // init_module
+                273, // finit_module
+                280, // bpf
+                241, // perf_event_open
+                282, // userfaultfd
+                40,  // mount
+                39,  // umount2
+                41,  // pivot_root
+                51,  // chroot
+                142, // reboot
+                265, // open_by_handle_at
+                92,  // personality
+            ],
+        );
         #[cfg(not(any(target_arch = "x86_64", target_arch = "aarch64")))]
-        let nr_ptrace: u32 = 101;
+        let (expected_arch, mut blocked_syscalls): (u32, Vec<u32>) = (0, vec![101]);
 
-        let mut filters = vec![
-            // Load syscall nr (offset 0 in seccomp_data)
-            SockFilter {
+        if limits.deny_execve {
+            #[cfg(target_arch = "x86_64")]
+            blocked_syscalls.extend_from_slice(&[59, 322]); // execve, execveat
+            #[cfg(target_arch = "aarch64")]
+            blocked_syscalls.extend_from_slice(&[221, 281]); // execve, execveat
+        }
+        if deny_net {
+            #[cfg(target_arch = "x86_64")]
+            blocked_syscalls.extend_from_slice(&[41, 42, 49, 50, 43, 288]); // socket, connect, bind, listen, accept, accept4
+            #[cfg(target_arch = "aarch64")]
+            blocked_syscalls.extend_from_slice(&[198, 203, 200, 201, 202, 242]); // socket, connect, bind, listen, accept, accept4
+        }
+
+        let blocked_count = blocked_syscalls.len();
+        let mut filters = Vec::with_capacity(blocked_count + 6);
+        if expected_arch != 0 {
+            // Validate seccomp_data.arch (offset 4) to prevent compat/x32 syscall confusion
+            filters.push(SockFilter {
                 code: BPF_LD | BPF_W | BPF_ABS,
                 jt: 0,
                 jf: 0,
-                k: 0,
-            },
-            // Block ptrace -> EPERM
-            SockFilter {
-                code: BPF_JMP | BPF_JEQ | BPF_K,
-                jt: 2,
-                jf: 0,
-                k: nr_ptrace,
-            },
-        ];
-        if deny_net {
+                k: 4,
+            });
             filters.push(SockFilter {
                 code: BPF_JMP | BPF_JEQ | BPF_K,
                 jt: 1,
                 jf: 0,
-                k: nr_socket,
+                k: expected_arch,
             });
-        } else {
             filters.push(SockFilter {
-                code: BPF_JMP | BPF_JEQ | BPF_K,
+                code: BPF_RET | BPF_K,
                 jt: 0,
                 jf: 0,
-                k: u32::MAX,
+                k: SECCOMP_RET_ERRNO_EPERM,
+            });
+        }
+        // Load seccomp_data.nr (offset 0)
+        filters.push(SockFilter {
+            code: BPF_LD | BPF_W | BPF_ABS,
+            jt: 0,
+            jf: 0,
+            k: 0,
+        });
+        for (idx, &nr) in blocked_syscalls.iter().enumerate() {
+            let jt = (blocked_count - idx) as u8;
+            filters.push(SockFilter {
+                code: BPF_JMP | BPF_JEQ | BPF_K,
+                jt,
+                jf: 0,
+                k: nr,
             });
         }
         filters.push(SockFilter {
@@ -184,7 +324,7 @@ pub fn apply_os_sandbox(role: &ProcessRole) -> Result<SandboxStatus, String> {
             return Err("prctl(PR_SET_SECCOMP) failed".to_owned());
         }
 
-        // 3. Enforce Landlock filesystem write restriction (Linux >= 5.13)
+        // 4. Enforce Landlock filesystem write restriction (Linux >= 5.13)
         //    Handles all write/create/remove FS operations (0x1FF2) with zero allowed write paths.
         const SYS_LANDLOCK_CREATE_RULESET: libc::c_long = 444;
         const SYS_LANDLOCK_RESTRICT_SELF: libc::c_long = 446;
@@ -218,7 +358,7 @@ pub fn apply_os_sandbox(role: &ProcessRole) -> Result<SandboxStatus, String> {
             }
         }
 
-        // 4. Attempt unprivileged User/Network namespace isolation when kernel permits
+        // 5. Attempt unprivileged User/Network namespace isolation when kernel permits
         let ns_flags = if deny_net {
             libc::CLONE_NEWUSER | libc::CLONE_NEWNET
         } else {
@@ -228,12 +368,14 @@ pub fn apply_os_sandbox(role: &ProcessRole) -> Result<SandboxStatus, String> {
 
         Ok(SandboxStatus {
             os: "linux",
-            mechanism: "no_new_privs + seccomp-bpf + Landlock + namespaces",
+            mechanism: "rlimit + no_new_privs + seccomp-bpf + Landlock + namespaces",
             enforced: true,
             detail: format!(
-                "role={}, deny_net={}, landlock_abi={}, landlock_enforced={}, ns_enforced={}",
+                "role={}, deny_net={}, blocked_syscalls={}, rlimit_as={}, landlock_abi={}, landlock_enforced={}, ns_enforced={}",
                 role.as_str(),
                 deny_net,
+                blocked_count,
+                rlimit_as_applied,
                 landlock_abi,
                 landlock_enforced,
                 ns_enforced

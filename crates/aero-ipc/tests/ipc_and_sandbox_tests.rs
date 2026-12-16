@@ -254,3 +254,120 @@ fn test_linux_sandbox_seccomp_and_landlock_enforcement() {
         }
     }
 }
+
+#[test]
+fn test_site_lock_enforcement_and_userinfo_spoof_prevention() {
+    use aero_ipc::{enforce_site_lock, site_key_for_url};
+
+    assert_eq!(
+        site_key_for_url("https://good.com:80@evil.com/login"),
+        "https://evil.com"
+    );
+    assert!(enforce_site_lock("https://example.com", "https://sub.example.com/app").is_ok());
+    assert!(enforce_site_lock("https://example.com", "about:blank").is_ok());
+    assert!(enforce_site_lock("https://example.com", "https://good.com:80@evil.com").is_err());
+    assert!(enforce_site_lock("https://example.com", "https://other.org/api").is_err());
+    assert!(enforce_site_lock("https://example.com", "javascript:alert(1)").is_err());
+    assert!(enforce_site_lock("https://example.com", "file:///etc/passwd").is_err());
+}
+
+#[test]
+fn test_renderer_memory_budget_and_oom_recovery() {
+    use aero_ipc::{tab_oom_html, RendererMemoryBudget};
+
+    let mut budget = RendererMemoryBudget::new(256 * 1024 * 1024);
+    assert!(!budget.record_usage(1, 128 * 1024 * 1024));
+    assert!(budget.record_usage(1, 300 * 1024 * 1024));
+    let html = tab_oom_html("Heavy App", "https://heavy.example.com", 300 * 1024 * 1024, 256 * 1024 * 1024);
+    assert!(html.contains("Out of Memory (OOM)"));
+    assert!(html.contains("300 MiB"));
+    assert!(html.contains("256 MiB"));
+    budget.remove_renderer(1);
+    assert!(budget.get_usage(1).is_none());
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn test_linux_rlimit_and_execve_seccomp_hardening() {
+    unsafe {
+        let pid = libc::fork();
+        assert!(pid >= 0, "fork failed");
+        if pid == 0 {
+            let role = ProcessRole::Renderer {
+                site_key: "https://locked.example.com".to_owned(),
+            };
+            let limits = aero_ipc::sandbox::ResourceLimits {
+                max_address_space_bytes: 512 * 1024 * 1024,
+                max_open_fds: 128,
+                disable_core_dumps: true,
+                deny_execve: true,
+            };
+            let status = match aero_ipc::sandbox::apply_os_sandbox_with_limits(&role, &limits) {
+                Ok(s) => s,
+                Err(_) => libc::_exit(2),
+            };
+            if !status.enforced || !status.detail.contains("blocked_syscalls=") {
+                libc::_exit(3);
+            }
+            let mut rlim_core = libc::rlimit {
+                rlim_cur: 99,
+                rlim_max: 99,
+            };
+            if libc::getrlimit(libc::RLIMIT_CORE, &mut rlim_core) != 0 || rlim_core.rlim_cur != 0 {
+                libc::_exit(4);
+            }
+            let bin = c"/bin/true";
+            let argv = [bin.as_ptr(), std::ptr::null()];
+            let envp = [std::ptr::null()];
+            let rc = libc::execve(bin.as_ptr(), argv.as_ptr(), envp.as_ptr());
+            if rc != -1 || *libc::__errno_location() != libc::EPERM {
+                libc::_exit(5);
+            }
+            libc::_exit(0);
+        } else {
+            let mut status: libc::c_int = 0;
+            let waited = libc::waitpid(pid, &mut status, 0);
+            assert_eq!(waited, pid);
+            assert!(
+                libc::WIFEXITED(status) && libc::WEXITSTATUS(status) == 0,
+                "rlimit + execve seccomp check failed (status={status})"
+            );
+        }
+    }
+}
+
+#[test]
+fn fuzz_ipc_decode_and_site_isolation() {
+    use aero_ipc::{enforce_site_lock, site_key_for_url};
+
+    let mut state: u64 = 0x5EED_CAFE_BABE_1234;
+    let mut next_u64 = || -> u64 {
+        state ^= state << 13;
+        state ^= state >> 7;
+        state ^= state << 17;
+        state
+    };
+
+    for i in 0..5000 {
+        let len = (next_u64() % 256) as usize;
+        let mut buf = Vec::with_capacity(len);
+        for _ in 0..len {
+            buf.push((next_u64() & 0xff) as u8);
+        }
+        if let Some(msg) = IpcMessage::decode(&buf) {
+            let reencoded = msg.encode();
+            assert_eq!(IpcMessage::decode(&reencoded), Some(msg));
+        }
+
+        let s = String::from_utf8_lossy(&buf);
+        let url = match i % 5 {
+            0 => format!("https://{s}/path"),
+            1 => format!("https://good.com@{s}/x"),
+            2 => format!("javascript:{s}"),
+            3 => format!("http://127.0.0.1:8080/{s}"),
+            _ => s.into_owned(),
+        };
+        let _ = site_key_for_url(&url);
+        let _ = enforce_site_lock("https://example.com", &url);
+    }
+}

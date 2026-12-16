@@ -16,12 +16,26 @@ pub fn site_key_for_url(url: &str) -> String {
         Some((s, r)) => (s.to_ascii_lowercase(), r),
         None => ("https".to_owned(), trimmed),
     };
-    let host_port = rest.split('/').next().unwrap_or("");
-    let host = host_port
-        .split(':')
-        .next()
-        .unwrap_or("")
-        .to_ascii_lowercase();
+    let authority = rest.split(&['/', '?', '#'][..]).next().unwrap_or("");
+    // Strip userinfo (`user:pass@host:port`) to prevent authority spoofing (`https://good.com:80@evil.com`).
+    let host_port = match authority.rsplit_once('@') {
+        Some((_, hp)) => hp,
+        None => authority,
+    };
+    let host = if host_port.starts_with('[') {
+        host_port
+            .split(']')
+            .next()
+            .map(|s| format!("{s}]"))
+            .unwrap_or_default()
+            .to_ascii_lowercase()
+    } else {
+        host_port
+            .split(':')
+            .next()
+            .unwrap_or("")
+            .to_ascii_lowercase()
+    };
     if host.is_empty() {
         return format!("{scheme}://empty");
     }
@@ -40,6 +54,60 @@ pub fn site_key_for_url(url: &str) -> String {
         }
     };
     format!("{scheme}://{site}")
+}
+
+/// Site-isolation policy violation raised when a site-locked renderer attempts cross-site access.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SiteIsolationViolation {
+    pub locked_site: String,
+    pub requested_url: String,
+    pub requested_site: String,
+    pub reason: String,
+}
+
+/// Enforces that `target_url` is permitted inside a renderer locked to `locked_site_key`.
+pub fn enforce_site_lock(
+    locked_site_key: &str,
+    target_url: &str,
+) -> Result<(), SiteIsolationViolation> {
+    let trimmed = target_url.trim();
+    if trimmed.is_empty() {
+        return Err(SiteIsolationViolation {
+            locked_site: locked_site_key.to_owned(),
+            requested_url: target_url.to_owned(),
+            requested_site: String::new(),
+            reason: "empty target URL".to_owned(),
+        });
+    }
+    let lower = trimmed.to_ascii_lowercase();
+    if lower == "about:blank" || lower == "about:crashed" {
+        return Ok(());
+    }
+    if lower.starts_with("javascript:")
+        || lower.starts_with("data:")
+        || lower.starts_with("blob:")
+        || lower.starts_with("file:")
+    {
+        if locked_site_key == "about://internal" && lower.starts_with("data:") {
+            return Ok(());
+        }
+        return Err(SiteIsolationViolation {
+            locked_site: locked_site_key.to_owned(),
+            requested_url: target_url.to_owned(),
+            requested_site: lower.split(':').next().unwrap_or("").to_owned(),
+            reason: "opaque/local scheme disallowed under strict site lock".to_owned(),
+        });
+    }
+    let requested_site = site_key_for_url(trimmed);
+    if requested_site != locked_site_key {
+        return Err(SiteIsolationViolation {
+            locked_site: locked_site_key.to_owned(),
+            requested_url: target_url.to_owned(),
+            requested_site,
+            reason: "cross-site access blocked by SiteLock".to_owned(),
+        });
+    }
+    Ok(())
 }
 
 /// Manages one isolated renderer slot per site key (`SiteLock`).
@@ -212,4 +280,63 @@ pub fn tab_crashed_html(title: &str, url: &str, reason: &str) -> String {
          </div></body></html>",
         safe_title, safe_url, safe_reason, safe_url
     )
+}
+
+/// Per-renderer memory budget tracker for OOM detection and automatic recovery.
+#[derive(Debug, Clone)]
+pub struct RendererMemoryBudget {
+    pub default_limit_bytes: u64,
+    usage: BTreeMap<u64, (u64, u64)>, // renderer_id -> (used_bytes, limit_bytes)
+}
+
+impl Default for RendererMemoryBudget {
+    fn default() -> Self {
+        Self::new(512 * 1024 * 1024)
+    }
+}
+
+impl RendererMemoryBudget {
+    pub fn new(default_limit_bytes: u64) -> Self {
+        Self {
+            default_limit_bytes,
+            usage: BTreeMap::new(),
+        }
+    }
+
+    pub fn set_limit(&mut self, renderer_id: u64, limit_bytes: u64) {
+        let entry = self
+            .usage
+            .entry(renderer_id)
+            .or_insert((0, self.default_limit_bytes));
+        entry.1 = limit_bytes;
+    }
+
+    /// Updates observed memory usage for `renderer_id`; returns `true` if OOM limit exceeded.
+    pub fn record_usage(&mut self, renderer_id: u64, used_bytes: u64) -> bool {
+        let entry = self
+            .usage
+            .entry(renderer_id)
+            .or_insert((0, self.default_limit_bytes));
+        entry.0 = used_bytes;
+        entry.1 > 0 && used_bytes > entry.1
+    }
+
+    pub fn get_usage(&self, renderer_id: u64) -> Option<(u64, u64)> {
+        self.usage.get(&renderer_id).copied()
+    }
+
+    pub fn remove_renderer(&mut self, renderer_id: u64) {
+        self.usage.remove(&renderer_id);
+    }
+}
+
+/// Generates a graceful "Tab Ran Out of Memory (OOM)" recovery HTML page with a Reload link.
+pub fn tab_oom_html(title: &str, url: &str, used_bytes: u64, limit_bytes: u64) -> String {
+    let used_mb = used_bytes / (1024 * 1024);
+    let limit_mb = limit_bytes / (1024 * 1024);
+    let reason = format!(
+        "Renderer Out of Memory (OOM): used {} MiB / limit {} MiB",
+        used_mb, limit_mb
+    );
+    tab_crashed_html(title, url, &reason)
 }

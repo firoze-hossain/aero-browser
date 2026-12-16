@@ -66,6 +66,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let mut open_bookmark_name: Option<String> = None;
     let mut subprocess_role: Option<String> = None;
     let mut subprocess_site_key: Option<String> = None;
+    let mut subprocess_mem_limit_mb: Option<u64> = None;
     let mut remote_debugging_port: Option<u16> = None;
 
     let mut i = 1;
@@ -153,6 +154,12 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                     i += 1;
                 }
             }
+            "--aero-memory-limit-mb" => {
+                if i + 1 < args.len() {
+                    subprocess_mem_limit_mb = args[i + 1].parse::<u64>().ok();
+                    i += 1;
+                }
+            }
             "--remote-debugging-port" => {
                 if i + 1 < args.len() {
                     remote_debugging_port = args[i + 1].parse::<u16>().ok();
@@ -177,7 +184,15 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             },
             _ => aero_ipc::ProcessRole::Browser,
         };
-        let _sandbox_status = aero_ipc::sandbox::apply_os_sandbox(&role);
+        let mut limits = aero_ipc::sandbox::ResourceLimits::for_role(&role);
+        if let Some(mb) = subprocess_mem_limit_mb {
+            limits.max_address_space_bytes = mb.saturating_mul(1024 * 1024);
+        }
+        let _sandbox_status = aero_ipc::sandbox::apply_os_sandbox_with_limits(&role, &limits);
+        let locked_site_key = match &role {
+            aero_ipc::ProcessRole::Renderer { site_key } => Some(site_key.clone()),
+            _ => None,
+        };
         let stdin = std::io::stdin();
         let stdout = std::io::stdout();
         let mut reader = stdin.lock();
@@ -191,6 +206,21 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                     );
                 }
                 aero_ipc::IpcMessage::Navigate { tab_id, url } => {
+                    if let Some(ref site_key) = locked_site_key {
+                        if let Err(v) = aero_ipc::enforce_site_lock(site_key, &url) {
+                            let _ = aero_ipc::supervisor::write_ipc_frame(
+                                &mut writer,
+                                &aero_ipc::IpcMessage::CrashReport {
+                                    pid: std::process::id(),
+                                    reason: format!(
+                                        "SiteLock violation: {} (locked={}, requested={})",
+                                        v.reason, v.locked_site, v.requested_site
+                                    ),
+                                },
+                            );
+                            continue;
+                        }
+                    }
                     let _ = aero_ipc::supervisor::write_ipc_frame(
                         &mut writer,
                         &aero_ipc::IpcMessage::NavigationReady {
@@ -216,7 +246,22 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                         },
                     );
                 }
-                aero_ipc::IpcMessage::NetworkFetch { req_id, .. } => {
+                aero_ipc::IpcMessage::NetworkFetch { req_id, url } => {
+                    if let Some(ref site_key) = locked_site_key {
+                        if let Err(v) = aero_ipc::enforce_site_lock(site_key, &url) {
+                            let _ = aero_ipc::supervisor::write_ipc_frame(
+                                &mut writer,
+                                &aero_ipc::IpcMessage::CrashReport {
+                                    pid: std::process::id(),
+                                    reason: format!(
+                                        "SiteLock fetch blocked: {} (locked={}, requested={})",
+                                        v.reason, v.locked_site, v.requested_site
+                                    ),
+                                },
+                            );
+                            continue;
+                        }
+                    }
                     let _ = aero_ipc::supervisor::write_ipc_frame(
                         &mut writer,
                         &aero_ipc::IpcMessage::NetworkResponse {

@@ -4,7 +4,10 @@ use std::io::{Read, Write};
 use std::process::{Child, Command, Stdio};
 
 use crate::protocol::{IpcMessage, ProcessRole};
-use crate::site_isolation::{tab_crashed_html, RendererWatchdog, SiteIsolationManager};
+use crate::site_isolation::{
+    enforce_site_lock, tab_crashed_html, tab_oom_html, RendererMemoryBudget, RendererWatchdog,
+    SiteIsolationManager, SiteIsolationViolation,
+};
 
 /// Writes a length-prefixed `IpcMessage` over any OS pipe/stream (`[len:u32 LE][payload]`).
 pub fn write_ipc_frame<W: Write>(w: &mut W, msg: &IpcMessage) -> std::io::Result<()> {
@@ -60,6 +63,7 @@ impl ChildProcessHandle {
 pub struct ProcessSupervisor {
     pub isolation: SiteIsolationManager,
     pub watchdog: RendererWatchdog,
+    pub memory_budget: RendererMemoryBudget,
     pub children: Vec<ChildProcessHandle>,
 }
 
@@ -74,6 +78,7 @@ impl ProcessSupervisor {
         Self {
             isolation: SiteIsolationManager::new(),
             watchdog: RendererWatchdog::new(watchdog_timeout_ms),
+            memory_budget: RendererMemoryBudget::default(),
             children: Vec::new(),
         }
     }
@@ -179,6 +184,76 @@ impl ProcessSupervisor {
         self.spawn_child(exe, role, slot_id)
     }
 
+    /// Verifies that `renderer_id` is permitted to access `target_url` under its SiteLock.
+    /// If a compromised renderer violates its site lock, it is terminated immediately.
+    pub fn verify_site_lock(
+        &mut self,
+        renderer_id: u64,
+        target_url: &str,
+    ) -> Result<(), SiteIsolationViolation> {
+        let locked_site = self
+            .children
+            .iter()
+            .find(|c| c.renderer_id == renderer_id)
+            .and_then(|c| match &c.role {
+                ProcessRole::Renderer { site_key } => Some(site_key.clone()),
+                _ => None,
+            });
+        if let Some(site_key) = locked_site {
+            if let Err(violation) = enforce_site_lock(&site_key, target_url) {
+                if let Some(idx) = self
+                    .children
+                    .iter()
+                    .position(|c| c.renderer_id == renderer_id)
+                {
+                    let mut handle = self.children.remove(idx);
+                    let _ = handle.kill_process();
+                    let _ = handle.child.wait();
+                }
+                self.watchdog.remove_renderer(renderer_id);
+                self.memory_budget.remove_renderer(renderer_id);
+                self.isolation.mark_renderer_crashed(renderer_id);
+                return Err(violation);
+            }
+        }
+        Ok(())
+    }
+
+    /// Records observed memory usage for `renderer_id` and terminates it on OOM,
+    /// returning affected tab IDs and an OOM recovery HTML page.
+    pub fn enforce_memory_limit(
+        &mut self,
+        renderer_id: u64,
+        used_bytes: u64,
+    ) -> Option<(Vec<u64>, String)> {
+        if !self.memory_budget.record_usage(renderer_id, used_bytes) {
+            return None;
+        }
+        let limit_bytes = self
+            .memory_budget
+            .get_usage(renderer_id)
+            .map(|(_, lim)| lim)
+            .unwrap_or(self.memory_budget.default_limit_bytes);
+        let mut site_label = "renderer".to_owned();
+        if let Some(idx) = self
+            .children
+            .iter()
+            .position(|c| c.renderer_id == renderer_id)
+        {
+            let mut handle = self.children.remove(idx);
+            if let ProcessRole::Renderer { ref site_key } = handle.role {
+                site_label = site_key.clone();
+            }
+            let _ = handle.kill_process();
+            let _ = handle.child.wait();
+        }
+        self.watchdog.remove_renderer(renderer_id);
+        self.memory_budget.remove_renderer(renderer_id);
+        let tabs = self.isolation.mark_renderer_crashed(renderer_id);
+        let html = tab_oom_html("Tab", &site_label, used_bytes, limit_bytes);
+        Some((tabs, html))
+    }
+
     /// Checks all child processes; returns `(renderer_id, affected_tab_ids, crash_html)` for any exited/killed child.
     pub fn poll_crashes(&mut self) -> Vec<(u64, Vec<u64>, String)> {
         let mut crashes = Vec::new();
@@ -187,8 +262,17 @@ impl ProcessSupervisor {
             if let Ok(Some(status)) = self.children[i].child.try_wait() {
                 let handle = self.children.remove(i);
                 self.watchdog.remove_renderer(handle.renderer_id);
+                self.memory_budget.remove_renderer(handle.renderer_id);
                 let tabs = self.isolation.mark_renderer_crashed(handle.renderer_id);
-                let reason = format!("Process exited ({status})");
+                let oom_killed = status.code() == Some(137);
+                #[cfg(unix)]
+                let oom_killed = oom_killed
+                    || std::os::unix::process::ExitStatusExt::signal(&status) == Some(9);
+                let reason = if oom_killed {
+                    format!("Process killed (SIGKILL / OOM: {status})")
+                } else {
+                    format!("Process exited ({status})")
+                };
                 let html = tab_crashed_html("Tab", handle.role.as_str(), &reason);
                 crashes.push((handle.renderer_id, tabs, html));
             } else {

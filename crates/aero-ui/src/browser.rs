@@ -2163,9 +2163,14 @@ impl AeroBrowser {
             return false;
         }
         let mut updated = false;
-        for (rid, affected_tabs, _default_html) in crashes {
+        for (rid, affected_tabs, default_html) in crashes {
             self.site_isolation.mark_renderer_crashed(rid);
             self.renderer_watchdog.remove_renderer(rid);
+            let reason = if default_html.contains("OOM") {
+                "Renderer Out of Memory (OOM) — isolated process terminated"
+            } else {
+                "Renderer process terminated unexpectedly"
+            };
             for tid in affected_tabs {
                 for tab in &mut self.tab_mgr.tabs {
                     if tab.id as u64 == tid {
@@ -2173,11 +2178,8 @@ impl AeroBrowser {
                         let orig_title = tab.title.clone();
                         tab.title = "Tab Crashed".to_owned();
                         tab.url = "about:crashed".to_owned();
-                        tab.html_source = aero_ipc::tab_crashed_html(
-                            &orig_title,
-                            &orig_url,
-                            "Renderer process terminated unexpectedly",
-                        );
+                        tab.html_source =
+                            aero_ipc::tab_crashed_html(&orig_title, &orig_url, reason);
                         updated = true;
                     }
                 }
