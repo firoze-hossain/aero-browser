@@ -64,7 +64,7 @@ impl AeroJsBridge {
                 let g = jar_get.lock().map_err(|_| "CookieJar poisoned".to_string())?;
                 Ok(url_get
                     .as_ref()
-                    .and_then(|u| g.header_for_url(u))
+                    .map(|u| g.document_cookie_for_url(u))
                     .unwrap_or_default())
             });
             let jar_set = jar;
@@ -77,8 +77,14 @@ impl AeroJsBridge {
                     .and_then(|v| v.as_string())
                     .map(|s| s.to_rust_string())
                     .unwrap_or_default();
-                if let Ok(mut g) = jar_set.lock() {
-                    g.set_from_header(&raw, &host_set, false, false);
+                let is_http_only = raw
+                    .split(';')
+                    .skip(1)
+                    .any(|attr| attr.trim().eq_ignore_ascii_case("httponly"));
+                if !is_http_only {
+                    if let Ok(mut g) = jar_set.lock() {
+                        g.set_from_header(&raw, &host_set, false, false);
+                    }
                 }
                 Ok(Value::UNDEFINED)
             });
@@ -199,12 +205,28 @@ impl JsEngineBackend for AeroJsBridge {
 
     fn dispatch_dom_event(&mut self, element_id: &str, event_type: &str) -> bool {
         let code = format!(
-            "if (typeof __aeroDispatchDomEvent === 'function') {{ __aeroDispatchDomEvent({element_id:?}, {event_type:?}); true; }} else {{ false; }}"
+            "(() => {{
+                if (typeof __aeroDispatchDomEvent === 'function') {{
+                    __aeroDispatchDomEvent({element_id:?}, {event_type:?});
+                    return true;
+                }}
+                const el = (typeof document !== 'undefined' && document && typeof document.getElementById === 'function')
+                    ? document.getElementById({element_id:?})
+                    : null;
+                if (!el || typeof el.dispatchEvent !== 'function') return false;
+                const ev = (typeof Event === 'function')
+                    ? new Event({event_type:?}, {{ bubbles: true, cancelable: true }})
+                    : {{ type: {event_type:?}, bubbles: true, cancelable: true, defaultPrevented: false }};
+                return !!el.dispatchEvent(ev);
+            }})()"
         );
-        self.runtime
+        let ok = self
+            .runtime
             .eval_formatted(&code)
             .map(|r| r == "true")
-            .unwrap_or(false)
+            .unwrap_or(false);
+        self.runtime.run_microtasks();
+        ok
     }
 
     fn step_scripts(&mut self, budget_ms: u64) -> bool {

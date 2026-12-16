@@ -195,8 +195,13 @@ mod tests {
 
         let html = "<html><body><div>hi</div></body></html>";
         let mock_http: aero_engine::js::SharedHttpFn = std::sync::Arc::new(|_, _, _, _| None);
-        let sess =
-            aero_engine::js::JsTabSession::new("https://example.test/", html, 1440, 900, mock_http);
+        let mut sess = aero_js_bridge::AeroJsBridge::with_page(
+            "https://example.test/",
+            html,
+            mock_http,
+            None,
+        );
+        aero_engine::js::JsEngineBackend::set_viewport(&mut sess, 1440, 900, 2.0);
         browser.tab_mgr.active_tab_mut().js_session = Some(crate::tab::SharedJsSession::new(sess));
 
         browser.set_viewport(1024, 640, 1.5);
@@ -686,13 +691,16 @@ mod tests {
             </script>
         </body></html>"#;
         let mock_http: aero_engine::js::SharedHttpFn = std::sync::Arc::new(|_, _, _, _| None);
-        let sess = aero_engine::js::JsTabSession::new(
+        let mut sess = aero_js_bridge::AeroJsBridge::new_deferred(
             "https://www.youtube.com/watch?v=test&official=1",
             html,
             1280,
             720,
+            1.0,
             mock_http,
+            None,
         );
+        sess.step_scripts(100);
         browser.tab_mgr.active_tab_mut().js_session = Some(crate::tab::SharedJsSession::new(sess));
         assert!(browser.dispatch_active_js_event("playbtn", "click"));
         let _ = browser.tick_animation();
@@ -748,15 +756,20 @@ mod tests {
             document.getElementById('c').textContent = document.cookie;
         </script></body></html>"#;
         let mock_http: aero_engine::js::SharedHttpFn = std::sync::Arc::new(|_, _, _, _| None);
-        let sess = aero_engine::js::JsTabSession::new_with_cookies(
+        let mut sess = aero_js_bridge::AeroJsBridge::new_deferred(
             "https://www.youtube.com/",
             html,
             1280,
             720,
+            1.0,
             mock_http,
             Some(browser.shared_jar.clone()),
         );
-        let out = sess.export_html();
+        sess.step_scripts(100);
+        let out = {
+            let d = aero_engine::js::JsEngineBackend::export_dom_tree(&sess);
+            d.outer_html(d.doc_id)
+        };
         assert!(
             out.contains("<div id=\"c\">PREF=theme=dark; JS_SET=ok</div>"),
             "Unexpected document.cookie div output: {}",

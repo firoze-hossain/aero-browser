@@ -428,13 +428,15 @@ impl ExtensionManager {
             return false;
         };
         let mock_http: crate::js::SharedHttpFn = std::sync::Arc::new(|_, _, _, _| None);
-        let mut sess = crate::js::JsTabSession::new(
+        let Some(mut sess) = crate::js::create_js_backend(
             "chrome-extension://worker",
             "<html></html>",
             800,
             600,
             mock_http,
-        );
+        ) else {
+            return false;
+        };
         let storage_json = serialize_kv_map(&ext.storage);
         let manifest_id = ext.manifest.id.replace('"', "\\\"");
         let manifest_name = ext.manifest.name.replace('"', "\\\"");
@@ -458,17 +460,17 @@ impl ExtensionManager {
                 globalThis.__aeroExtReadDnr=function(){{return JSON.stringify(__dnr);}};\
             }})()"
         );
-        let _ = sess.eval(&init_sw);
-        let _ = sess.eval(&sw_code);
+        let _ = sess.eval_script(&init_sw);
+        let _ = sess.eval_script(&sw_code);
         sess.tick(16);
-        if let Ok(saved) = sess.eval("__aeroExtReadStorage()") {
+        if let Ok(saved) = sess.eval_script("__aeroExtReadStorage()") {
             if let Some(JsonValue::Object(map)) = parse_json(&saved) {
                 for (k, v) in map {
                     ext.storage.insert(k, v.to_string_lossy());
                 }
             }
         }
-        if let Ok(dnr_json) = sess.eval("__aeroExtReadDnr()") {
+        if let Ok(dnr_json) = sess.eval_script("__aeroExtReadDnr()") {
             let extra = parse_dnr_ruleset(&dnr_json);
             ext.dnr_rules.extend(extra);
         }
@@ -533,13 +535,15 @@ impl ExtensionManager {
                 b.outer_html(b.doc_id)
             };
             let mock_http: crate::js::SharedHttpFn = std::sync::Arc::new(|_, _, _, _| None);
-            let mut sess = crate::js::JsTabSession::new(
+            let Some(mut sess) = crate::js::create_js_backend(
                 &page_url.display_string(),
                 &html_snapshot,
                 1024,
                 768,
                 mock_http,
-            );
+            ) else {
+                continue;
+            };
             let storage_json = serialize_kv_map(&ext.storage);
             let manifest_name = ext.manifest.name.replace('"', "\\\"");
             let manifest_ver = ext.manifest.version.replace('"', "\\\"");
@@ -558,12 +562,12 @@ impl ExtensionManager {
                     globalThis.__aeroExtReadStorage=function(){{return JSON.stringify(__store);}};\
                 }})()"
             );
-            let _ = sess.eval(&init_chrome);
+            let _ = sess.eval_script(&init_chrome);
             for code in scripts_to_run {
-                let _ = sess.eval(&code);
+                let _ = sess.eval_script(&code);
             }
             sess.tick(16);
-            if let Ok(saved) = sess.eval("__aeroExtReadStorage()") {
+            if let Ok(saved) = sess.eval_script("__aeroExtReadStorage()") {
                 if let Some(JsonValue::Object(map)) = parse_json(&saved) {
                     for (k, v) in map {
                         ext.storage.insert(k, v.to_string_lossy());

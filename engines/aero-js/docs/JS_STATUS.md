@@ -1,7 +1,7 @@
 # AeroJS Status
 
 > [!NOTE]
-> `boa_engine` remains the default JS engine in `aero-engine` until AeroJS passes the test262 >= 95% gate and real-site differential checks. `AERO_JS_ENGINE=aerojs` opts into `crates/aero-js-bridge` for testing.
+> `AeroJsBridge` (`crates/aero-js-bridge` + `engines/aero-js`) is now the default and only JS engine in `aero-browser`. `boa_engine` and `boa_gc` have been removed from `crates/aero-engine` and the root workspace (kept only as an optional, non-default `diff` feature in `engines/aero-js/aero-js-cli`).
 
 ## Feature Matrix (Honest Status)
 

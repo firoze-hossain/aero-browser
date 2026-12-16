@@ -22,7 +22,7 @@ pub struct SharedJsSession(pub std::rc::Rc<std::cell::RefCell<Box<dyn aero_engin
 
 #[cfg(feature = "std")]
 impl SharedJsSession {
-    pub fn new(session: aero_engine::js::JsTabSession) -> Self {
+    pub fn new(session: aero_js_bridge::AeroJsBridge) -> Self {
         Self(std::rc::Rc::new(std::cell::RefCell::new(Box::new(session))))
     }
 
@@ -31,12 +31,11 @@ impl SharedJsSession {
     }
 }
 
-/// Returns `true` when `AERO_JS_ENGINE=aerojs` is set, selecting the independent
-/// `AeroJsBridge` (`engines/aero-js`) backend over legacy `boa_engine`.
+/// Returns `true` unconditionally now that `AeroJsBridge` (`engines/aero-js`) is
+/// the default and only JavaScript engine (legacy `boa_engine` has been removed).
 #[cfg(feature = "std")]
 pub fn use_aero_js_engine() -> bool {
-    std::env::var("AERO_JS_ENGINE")
-        .is_ok_and(|v| v.eq_ignore_ascii_case("aerojs"))
+    true
 }
 
 /// Construct a standalone `AeroJsBridge` implementing `JsEngineBackend`.
@@ -99,62 +98,7 @@ impl JsWorkerHandle {
             .name("aero-js-tab".to_owned())
             .stack_size(64 * 1024 * 1024)
             .spawn(move || {
-                if use_aero_js_engine() {
-                    use aero_engine::js::JsEngineBackend as _;
-                    let mut sess = aero_js_bridge::AeroJsBridge::new_deferred(
-                        &effective_url,
-                        &html_source,
-                        vp_w,
-                        vp_h,
-                        dpr,
-                        http_fn,
-                        cookie_jar,
-                    );
-                    if !scriptlet_js.is_empty() {
-                        let _ = sess.eval(&scriptlet_js);
-                    }
-                    let mut last_mut = usize::MAX;
-                    let mut last_issue_len = usize::MAX;
-                    loop {
-                        while let Ok(cmd) = cmd_rx.try_recv() {
-                            match cmd {
-                                JsWorkerCmd::Eval(js) => {
-                                    let _ = sess.eval(&js);
-                                }
-                                JsWorkerCmd::Shutdown => return,
-                            }
-                        }
-                        let ran = sess.step_scripts(32);
-                        aero_engine::js::JsEngineBackend::tick(&mut sess, 16);
-                        let cur_mut = sess.dom_mutations();
-                        let issues = sess.issues();
-                        let pending_nav = sess.take_pending_navigation();
-                        if cur_mut != last_mut
-                            || issues.len() != last_issue_len
-                            || pending_nav.is_some()
-                        {
-                            last_mut = cur_mut;
-                            last_issue_len = issues.len();
-                            let dom = sess.export_dom_tree();
-                            let title = dom.title().filter(|t| !t.is_empty());
-                            if snap_tx
-                                .send(JsWorkerSnapshot {
-                                    dom,
-                                    title,
-                                    issues,
-                                    pending_nav,
-                                })
-                                .is_err()
-                            {
-                                return;
-                            }
-                        }
-                        if ran == 0 {
-                            std::thread::sleep(std::time::Duration::from_millis(12));
-                        }
-                    }
-                }
-                let mut sess = aero_engine::js::JsTabSession::new_deferred(
+                let mut sess = aero_js_bridge::AeroJsBridge::new_deferred(
                     &effective_url,
                     &html_source,
                     vp_w,
@@ -178,7 +122,7 @@ impl JsWorkerHandle {
                         }
                     }
                     let ran = sess.step_scripts(32);
-                    sess.tick(16);
+                    aero_engine::js::JsEngineBackend::tick(&mut sess, 16);
                     let cur_mut = sess.dom_mutations();
                     let issues = sess.issues();
                     let pending_nav = sess.take_pending_navigation();
@@ -202,10 +146,8 @@ impl JsWorkerHandle {
                             return;
                         }
                     }
-                    if !ran && !sess.has_pending_work() {
-                        std::thread::sleep(std::time::Duration::from_millis(16));
-                    } else {
-                        std::thread::sleep(std::time::Duration::from_millis(1));
+                    if ran == 0 {
+                        std::thread::sleep(std::time::Duration::from_millis(12));
                     }
                 }
             });
@@ -2605,63 +2547,33 @@ impl Tab {
         let http_fn =
             Self::build_tab_http_fn_with_telemetry(eff_host, None, None, Some(telemetry.clone()));
         let trace_url_owned = effective_url.clone();
-        let telemetry_for_boot = telemetry.clone();
         let js_handle = std::thread::Builder::new()
             .name("aero-js-trace".to_owned())
             .stack_size(64 * 1024 * 1024)
             .spawn(move || {
-                if use_aero_js_engine() {
-                    use aero_engine::js::JsEngineBackend as _;
-                    let mut sess = aero_js_bridge::AeroJsBridge::new_deferred(
-                        &trace_url_owned,
-                        &body,
-                        1280,
-                        720,
-                        1.0,
-                        http_fn,
-                        None,
-                    );
-                    for _ in 0..20 {
-                        sess.step_scripts(100);
-                        sess.tick(50);
-                        if !sess.has_pending_work() {
-                            break;
-                        }
+                use aero_engine::js::JsEngineBackend as _;
+                let mut sess = aero_js_bridge::AeroJsBridge::new_deferred(
+                    &trace_url_owned,
+                    &body,
+                    1280,
+                    720,
+                    1.0,
+                    http_fn,
+                    None,
+                );
+                for _ in 0..20 {
+                    sess.step_scripts(100);
+                    sess.tick(50);
+                    if !sess.has_pending_work() {
+                        break;
                     }
-                    (
-                        sess.drain_issues(),
-                        Vec::new(),
-                        Vec::new(),
-                        Some(sess.export_dom_tree()),
-                    )
-                } else {
-                    let mut sess = aero_engine::js::JsTabSession::new_with_cookies(
-                        &trace_url_owned,
-                        &body,
-                        1280,
-                        720,
-                        http_fn,
-                        None,
-                    );
-                    for _ in 0..20 {
-                        sess.tick(50);
-                        if !sess.has_pending_work() {
-                            break;
-                        }
-                    }
-                    let res_snapshot = telemetry_for_boot
-                        .lock()
-                        .map(|g| g.1.clone())
-                        .unwrap_or_default();
-                    let boot = sess.boot_checklist(&res_snapshot);
-                    let script_timings = sess.script_timings();
-                    (
-                        sess.issues(),
-                        boot,
-                        script_timings,
-                        Some(sess.export_dom_tree()),
-                    )
                 }
+                (
+                    sess.drain_issues(),
+                    Vec::new(),
+                    Vec::new(),
+                    Some(sess.export_dom_tree()),
+                )
             });
         let (mut issues, boot_checklist, script_timings, dom_opt) = match js_handle {
             Ok(h) => h.join().unwrap_or_else(|_| {
@@ -3034,66 +2946,28 @@ impl Tab {
             if body.to_ascii_lowercase().contains("<script") || !scriptlet_js.is_empty() {
                 let http_fn =
                     Self::build_tab_http_fn(eff_host, cookie_jar.clone(), cookies_path.clone());
-                if use_aero_js_engine() {
-                    let mut s = aero_js_bridge::AeroJsBridge::new_deferred(
-                        &effective_url,
-                        &body,
-                        viewport_w,
-                        viewport_h,
-                        dpr,
-                        http_fn,
-                        cookie_jar,
-                    );
-                    aero_engine::js::JsEngineBackend::set_viewport(&mut s, viewport_w, viewport_h, dpr);
-                    if !scriptlet_js.is_empty() {
-                        let _ = aero_engine::js::JsEngineBackend::eval_script(&mut s, &scriptlet_js);
-                    }
-                    if progressive_js {
-                        aero_engine::js::JsEngineBackend::step_scripts(&mut s, 50);
-                        aero_engine::js::JsEngineBackend::tick(&mut s, 16);
-                    } else {
-                        aero_engine::js::JsEngineBackend::tick(&mut s, 200);
-                    }
-                    let dom_title = aero_engine::js::JsEngineBackend::export_dom_tree(&s).title();
-                    let logs = s.console_output().to_vec();
-                    (dom_title, logs, Some(SharedJsSession::from_backend(Box::new(s))))
-                } else {
-                    let session = if progressive_js {
-                        let mut s = aero_engine::js::JsTabSession::new_deferred(
-                            &effective_url,
-                            &body,
-                            viewport_w,
-                            viewport_h,
-                            dpr,
-                            http_fn,
-                            cookie_jar,
-                        );
-                        if !scriptlet_js.is_empty() {
-                            let _ = s.eval(&scriptlet_js);
-                        }
-                        s.step_scripts(50);
-                        s.tick(16);
-                        s
-                    } else {
-                        let mut s = aero_engine::js::JsTabSession::new_with_cookies(
-                            &effective_url,
-                            &body,
-                            viewport_w,
-                            viewport_h,
-                            http_fn,
-                            cookie_jar,
-                        );
-                        aero_engine::js::JsEngineBackend::set_viewport(&mut s, viewport_w, viewport_h, dpr);
-                        if !scriptlet_js.is_empty() {
-                            let _ = s.eval(&scriptlet_js);
-                        }
-                        s.tick(200);
-                        s
-                    };
-                    let dom_title = session.export_dom_tree().title();
-                    let logs = session.logs();
-                    (dom_title, logs, Some(SharedJsSession::new(session)))
+                let mut s = aero_js_bridge::AeroJsBridge::new_deferred(
+                    &effective_url,
+                    &body,
+                    viewport_w,
+                    viewport_h,
+                    dpr,
+                    http_fn,
+                    cookie_jar,
+                );
+                aero_engine::js::JsEngineBackend::set_viewport(&mut s, viewport_w, viewport_h, dpr);
+                if !scriptlet_js.is_empty() {
+                    let _ = aero_engine::js::JsEngineBackend::eval_script(&mut s, &scriptlet_js);
                 }
+                if progressive_js {
+                    aero_engine::js::JsEngineBackend::step_scripts(&mut s, 50);
+                    aero_engine::js::JsEngineBackend::tick(&mut s, 16);
+                } else {
+                    aero_engine::js::JsEngineBackend::tick(&mut s, 200);
+                }
+                let dom_title = aero_engine::js::JsEngineBackend::export_dom_tree(&s).title();
+                let logs = s.console_output().to_vec();
+                (dom_title, logs, Some(SharedJsSession::from_backend(Box::new(s))))
             } else {
                 (None, Vec::new(), None)
             };

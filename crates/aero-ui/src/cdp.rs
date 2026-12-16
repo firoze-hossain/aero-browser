@@ -170,12 +170,11 @@ pub fn dispatch_cdp_method(browser: &mut AeroBrowser, method: &str, params_json:
             } else {
                 let mock_http: aero_engine::js::SharedHttpFn =
                     std::sync::Arc::new(|_, _, _, _| None);
-                let mut tmp = aero_engine::js::JsTabSession::new(
+                let mut tmp = aero_js_bridge::AeroJsBridge::with_page(
                     &browser.active_tab().url,
                     &browser.active_tab().html_source,
-                    browser.viewport_w.max(320),
-                    browser.viewport_h.max(240),
                     mock_http,
+                    None,
                 );
                 tmp.eval(&expr).unwrap_or_default()
             };

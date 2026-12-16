@@ -23,7 +23,7 @@ use crate::dom::ArenaDom;
 use crate::extensions::{ExtensionManager, ExtensionNetAction, RunAt};
 use crate::html::HtmlParser;
 #[cfg(feature = "std")]
-use crate::js::JsTabSession;
+use crate::js::JsEngineBackend;
 use crate::layout::{build_layout_tree, Dimensions};
 use crate::media::MediaPlayer;
 use crate::net::{BlobStore, CookieJar, ResourceCache, ResourceFetcher, Url};
@@ -57,7 +57,7 @@ pub struct WebPage {
     pub dom: Rc<RefCell<ArenaDom>>,
     pub stylesheet: StyleSheet,
     #[cfg(feature = "std")]
-    pub js: Option<JsTabSession>,
+    pub js: Option<Box<dyn JsEngineBackend>>,
     pub shields: ShieldEngine,
     pub extensions: ExtensionManager,
     pub csp: ContentSecurityPolicy,
@@ -248,10 +248,15 @@ impl WebPage {
                     let b = self.dom.borrow();
                     b.outer_html(b.doc_id)
                 };
-                let mut sess = JsTabSession::new(&page_url_str, &html_now, 1024, 768, http_fn);
-                sess.tick(16);
-                *self.dom.borrow_mut() = sess.export_dom_tree();
-                self.js = Some(sess);
+                if let Some(mut sess) =
+                    crate::js::create_js_backend(&page_url_str, &html_now, 1024, 768, http_fn)
+                {
+                    sess.tick(16);
+                    *self.dom.borrow_mut() = sess.export_dom_tree();
+                    self.js = Some(sess);
+                } else {
+                    self.js = None;
+                }
             } else {
                 self.js = None;
             }

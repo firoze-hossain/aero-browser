@@ -283,30 +283,27 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     if let Some(ref mode) = js_engine_mode {
         match mode.as_str() {
             "aerojs" => unsafe { std::env::set_var("AERO_JS_ENGINE", "aerojs"); },
-            "boa" => unsafe { std::env::set_var("AERO_JS_ENGINE", "boa"); },
+            "boa" | "both" => {
+                eprintln!("[Aero] Legacy boa_engine has been removed; using AeroJS.");
+                unsafe { std::env::set_var("AERO_JS_ENGINE", "aerojs"); }
+            }
             _ => {}
         }
     }
 
     if let Some(ref url_to_trace) = trace_url {
         if js_engine_mode.as_deref() == Some("both") {
-            unsafe { std::env::set_var("AERO_JS_ENGINE", "boa"); }
-            let (boa_trace, boa_issues, boa_dom) = aero_ui::Tab::trace_live_navigation_with_dom(url_to_trace);
-            unsafe { std::env::set_var("AERO_JS_ENGINE", "aerojs"); }
             let (aero_trace, aero_issues, aero_dom) = aero_ui::Tab::trace_live_navigation_with_dom(url_to_trace);
-            let boa_layout = boa_dom.as_ref().map(|d| aero_engine::dump_dom_layout(d, 1280, 720)).unwrap_or_default();
             let aero_layout = aero_dom.as_ref().map(|d| aero_engine::dump_dom_layout(d, 1280, 720)).unwrap_or_default();
             eprintln!(
-                "[Aero diff] boa issues={} aerojs issues={} layout_match={}",
-                boa_issues.len(),
+                "[Aero diff] boa_engine removed; aerojs issues={} layout_bytes={}",
                 aero_issues.len(),
-                boa_layout == aero_layout
+                aero_layout.len()
             );
             if let Some(ref layout_path) = dump_layout_path {
                 std::fs::write(layout_path, &aero_layout)?;
             }
             println!("{}", aero_trace.to_json());
-            let _ = boa_trace;
             return Ok(());
         }
         let (trace, issues, dom_opt) = aero_ui::Tab::trace_live_navigation_with_dom(url_to_trace);

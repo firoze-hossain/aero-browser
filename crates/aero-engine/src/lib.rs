@@ -46,8 +46,6 @@ pub use extensions::{
     RunAt,
 };
 pub use html::HtmlParser;
-#[cfg(feature = "std")]
-pub use js::JsTabSession;
 pub use layout::{build_layout_tree, Dimensions, EdgeSizes, LayoutBox, Rect};
 pub use media::{DashManifest, ImageSurface, MediaPlayer, PlaybackState};
 pub use net::{BlobStore, CookieJar, DataUri, InternalPages, ResourceCache, ResourceFetcher, Url};
