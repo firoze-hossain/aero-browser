@@ -102,7 +102,17 @@ fn vs_main(@builtin(vertex_index) vid: u32) -> VsOut {
 @fragment
 fn fs_main(in: VsOut) -> @location(0) vec4<f32> {
     let texel = textureSample(layer_tex, layer_samp, in.uv);
-    return vec4<f32>(texel.rgb, texel.a * layer.opacity_pad.x);
+    var alpha = texel.a * layer.opacity_pad.x;
+    let radius = layer.opacity_pad.y;
+    if radius > 0.0 && layer.opacity_pad.z > 0.0 && layer.opacity_pad.w > 0.0 {
+        let half_size = vec2<f32>(layer.opacity_pad.z * 0.5, layer.opacity_pad.w * 0.5);
+        let p = (in.uv - vec2<f32>(0.5, 0.5)) * vec2<f32>(layer.opacity_pad.z, layer.opacity_pad.w);
+        let q = abs(p) - (half_size - vec2<f32>(radius, radius));
+        let dist = length(max(q, vec2<f32>(0.0, 0.0))) + min(max(q.x, q.y), 0.0) - radius;
+        let aa = 1.0 - smoothstep(-0.75, 0.75, dist);
+        alpha = alpha * aa;
+    }
+    return vec4<f32>(texel.rgb, alpha);
 }
 "#;
 

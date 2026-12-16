@@ -340,10 +340,30 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         if js_engine_mode.as_deref() == Some("both") {
             let (aero_trace, aero_issues, aero_dom) = aero_ui::Tab::trace_live_navigation_with_dom(url_to_trace);
             let aero_layout = aero_dom.as_ref().map(|d| aero_engine::dump_dom_layout(d, 1280, 720)).unwrap_or_default();
+            let aero_nodes = aero_dom.as_ref().map(|d| d.nodes.len()).unwrap_or(0);
+            let mut chromium_nodes: Option<usize> = None;
+            let mut chromium_title: Option<String> = None;
+            for bin in ["brave-browser", "chromium", "chromium-browser", "google-chrome"] {
+                if let Ok(out) = std::process::Command::new(bin)
+                    .args(["--headless", "--disable-gpu", "--no-sandbox", "--dump-dom", url_to_trace])
+                    .output()
+                {
+                    if out.status.success() {
+                        let html = String::from_utf8_lossy(&out.stdout);
+                        let cdom = aero_engine::HtmlParser::parse(&html);
+                        chromium_nodes = Some(cdom.nodes.len());
+                        chromium_title = cdom.title();
+                        break;
+                    }
+                }
+            }
             eprintln!(
-                "[Aero diff] boa_engine removed; aerojs issues={} layout_bytes={}",
+                "[Aero diff] aero_nodes={} aero_issues={} layout_bytes={} chromium_nodes={:?} chromium_title={:?}",
+                aero_nodes,
                 aero_issues.len(),
-                aero_layout.len()
+                aero_layout.len(),
+                chromium_nodes,
+                chromium_title
             );
             if let Some(ref layout_path) = dump_layout_path {
                 std::fs::write(layout_path, &aero_layout)?;

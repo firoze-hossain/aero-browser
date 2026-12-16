@@ -107,8 +107,33 @@ pub fn install_extra_web_apis(rt: &mut Runtime) {
         var history = {
             length: 1,
             state: null,
-            pushState(state, _t, url) { this.state = state; this.length = this.length + 1; if (url) location = new URL('' + url, location.href); },
-            replaceState(state, _t, url) { this.state = state; if (url) location = new URL('' + url, location.href); },
+            pushState(state, _t, url) {
+                this.state = state;
+                this.length = this.length + 1;
+                if (url) {
+                    let u = new URL('' + url, location.href);
+                    let s = '' + url;
+                    let qIdx = s.indexOf('?');
+                    let hIdx = s.indexOf('#');
+                    location.href = u.href;
+                    location.pathname = qIdx >= 0 ? s.slice(0, qIdx) : (hIdx >= 0 ? s.slice(0, hIdx) : u.pathname);
+                    location.search = qIdx >= 0 ? (hIdx >= 0 ? s.slice(qIdx, hIdx) : s.slice(qIdx)) : '';
+                    location.hash = hIdx >= 0 ? s.slice(hIdx) : '';
+                }
+            },
+            replaceState(state, _t, url) {
+                this.state = state;
+                if (url) {
+                    let u = new URL('' + url, location.href);
+                    let s = '' + url;
+                    let qIdx = s.indexOf('?');
+                    let hIdx = s.indexOf('#');
+                    location.href = u.href;
+                    location.pathname = qIdx >= 0 ? s.slice(0, qIdx) : (hIdx >= 0 ? s.slice(0, hIdx) : u.pathname);
+                    location.search = qIdx >= 0 ? (hIdx >= 0 ? s.slice(qIdx, hIdx) : s.slice(qIdx)) : '';
+                    location.hash = hIdx >= 0 ? s.slice(hIdx) : '';
+                }
+            },
             back() {},
             forward() {}
         };
@@ -392,6 +417,44 @@ pub fn install_extra_web_apis(rt: &mut Runtime) {
             addSourceBuffer() { let sb = { appendBuffer() {}, updating: false }; this.sourceBuffers.push(sb); return sb; }
             endOfStream() { this.readyState = 'ended'; }
         }
+
+        class DOMMatrixReadOnly {
+            constructor(init) {
+                let arr = Array.isArray(init) ? init : [1, 0, 0, 1, 0, 0];
+                if (arr.length === 6) {
+                    this.a = arr[0]; this.b = arr[1]; this.c = arr[2];
+                    this.d = arr[3]; this.e = arr[4]; this.f = arr[5];
+                } else if (arr.length === 16) {
+                    this.a = arr[0]; this.b = arr[1]; this.c = arr[4];
+                    this.d = arr[5]; this.e = arr[12]; this.f = arr[13];
+                } else {
+                    this.a = 1; this.b = 0; this.c = 0; this.d = 1; this.e = 0; this.f = 0;
+                }
+                this.is2D = true;
+                this.isIdentity = (this.a === 1 && this.b === 0 && this.c === 0 && this.d === 1 && this.e === 0 && this.f === 0);
+            }
+            translate(tx = 0, ty = 0) {
+                return new DOMMatrix([this.a, this.b, this.c, this.d, this.e + this.a * tx + this.c * ty, this.f + this.b * tx + this.d * ty]);
+            }
+            scale(sx = 1, sy = sx) {
+                return new DOMMatrix([this.a * sx, this.b * sx, this.c * sy, this.d * sy, this.e, this.f]);
+            }
+            multiply(o) {
+                return new DOMMatrix([
+                    this.a * o.a + this.c * o.b,
+                    this.b * o.a + this.d * o.b,
+                    this.a * o.c + this.c * o.d,
+                    this.b * o.c + this.d * o.d,
+                    this.a * o.e + this.c * o.f + this.e,
+                    this.b * o.e + this.d * o.f + this.f
+                ]);
+            }
+            transformPoint(p = { x: 0, y: 0 }) {
+                let x = p.x || 0, y = p.y || 0;
+                return { x: this.a * x + this.c * y + this.e, y: this.b * x + this.d * y + this.f, z: 0, w: 1 };
+            }
+        }
+        class DOMMatrix extends DOMMatrixReadOnly {}
         "#,
     )
     .expect("install_extra_web_apis");
