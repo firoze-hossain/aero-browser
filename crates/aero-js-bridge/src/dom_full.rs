@@ -445,9 +445,72 @@ pub fn install_full_dom_webidl(rt: &mut Runtime) {
                 }
                 return out;
             };
-            el.focus = function() {};
-            el.blur = function() {};
-            el.click = function() { this.dispatchEvent(new Event('click', { bubbles: true, cancelable: true })); };
+            el.matches = function(sel) {
+                let s = ('' + sel).trim();
+                if (!s) return false;
+                for (let part of s.split(',')) {
+                    let p = part.trim();
+                    if (!p) continue;
+                    if (p === '*') return true;
+                    if (p.startsWith('#') && this.id === p.slice(1)) return true;
+                    if (p.startsWith('.') && this.classList && this.classList.contains(p.slice(1))) return true;
+                    if (p.startsWith('[') && p.endsWith(']')) {
+                        let inner = p.slice(1, -1);
+                        let eq = inner.indexOf('=');
+                        if (eq < 0) {
+                            if (this.hasAttribute && this.hasAttribute(inner.trim())) return true;
+                        } else {
+                            let k = inner.slice(0, eq).trim();
+                            let v = inner.slice(eq + 1).trim().replace(/^['"]|['"]$/g, '');
+                            if (this.getAttribute && this.getAttribute(k) === v) return true;
+                        }
+                    }
+                    if (this.tagName && this.tagName.toLowerCase() === p.toLowerCase()) return true;
+                }
+                return false;
+            };
+            el.closest = function(sel) {
+                let cur = this;
+                while (cur && cur.nodeType === 1) {
+                    if (typeof cur.matches === 'function' && cur.matches(sel)) return cur;
+                    cur = cur.parentNode;
+                }
+                return null;
+            };
+            el.focus = function() {
+                if (typeof document !== 'undefined') {
+                    let prev = document.activeElement;
+                    if (prev && prev !== this && typeof prev.dispatchEvent === 'function') {
+                        prev.dispatchEvent(new FocusEvent('blur', { bubbles: false, relatedTarget: this }));
+                        prev.dispatchEvent(new FocusEvent('focusout', { bubbles: true, relatedTarget: this }));
+                    }
+                    document.activeElement = this;
+                    this.dispatchEvent(new FocusEvent('focus', { bubbles: false, relatedTarget: prev }));
+                    this.dispatchEvent(new FocusEvent('focusin', { bubbles: true, relatedTarget: prev }));
+                }
+            };
+            el.blur = function() {
+                if (typeof document !== 'undefined' && document.activeElement === this) {
+                    document.activeElement = document.body || null;
+                    this.dispatchEvent(new FocusEvent('blur', { bubbles: false }));
+                    this.dispatchEvent(new FocusEvent('focusout', { bubbles: true }));
+                }
+            };
+            el.scrollIntoView = function() {
+                if (typeof this.getBoundingClientRect === 'function' && typeof window !== 'undefined') {
+                    let r = this.getBoundingClientRect();
+                    window.scrollY = Math.max(0, r.top || 0);
+                }
+            };
+            el.scrollTo = function(x, y) {
+                if (typeof x === 'object' && x) { this.scrollLeft = x.left || 0; this.scrollTop = x.top || 0; }
+                else { this.scrollLeft = +x || 0; this.scrollTop = +y || 0; }
+            };
+            el.scrollBy = function(dx, dy) {
+                this.scrollLeft = (this.scrollLeft || 0) + (+dx || 0);
+                this.scrollTop = (this.scrollTop || 0) + (+dy || 0);
+            };
+            el.click = function() { this.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true })); };
             el.addEventListener = function(type, fn, opts) {
                 let t = '' + type;
                 let list = this.__listeners.get(t);
@@ -629,7 +692,95 @@ pub fn install_full_dom_webidl(rt: &mut Runtime) {
                 }
                 return __aeroEnhanceNode({ tagName: '#document-fragment', nodeType: 11, nodeName: '#document-fragment' });
             };
-            document.createRange = function() { return new Range(); };
+            document.activeElement = null;
+            document.createRange = function() {
+                return {
+                    startContainer: document.body || document.documentElement,
+                    startOffset: 0,
+                    endContainer: document.body || document.documentElement,
+                    endOffset: 0,
+                    collapsed: true,
+                    setStart(n, o) { this.startContainer = n; this.startOffset = o|0; this.collapsed = (this.startContainer === this.endContainer && this.startOffset === this.endOffset); },
+                    setEnd(n, o) { this.endContainer = n; this.endOffset = o|0; this.collapsed = (this.startContainer === this.endContainer && this.startOffset === this.endOffset); },
+                    collapse(toStart) { if (toStart) { this.endContainer = this.startContainer; this.endOffset = this.startOffset; } else { this.startContainer = this.endContainer; this.startOffset = this.endOffset; } this.collapsed = true; },
+                    selectNode(n) { this.startContainer = n; this.startOffset = 0; this.endContainer = n; this.endOffset = 1; this.collapsed = false; },
+                    selectNodeContents(n) { this.startContainer = n; this.startOffset = 0; this.endContainer = n; this.endOffset = (n && n.childNodes ? n.childNodes.length : 0); this.collapsed = this.endOffset === 0; },
+                    cloneRange() { return Object.assign({}, this); },
+                    getBoundingClientRect() { return { top: 0, left: 0, right: 0, bottom: 0, width: 0, height: 0, x: 0, y: 0 }; },
+                    toString() { return this.startContainer && this.startContainer.textContent ? String(this.startContainer.textContent) : ''; }
+                };
+            };
+            var __aeroSelection = {
+                __ranges: [],
+                get rangeCount() { return this.__ranges.length; },
+                get isCollapsed() { return this.__ranges.length === 0 || !!this.__ranges[0].collapsed; },
+                get anchorNode() { return this.__ranges.length ? this.__ranges[0].startContainer : null; },
+                get focusNode() { return this.__ranges.length ? this.__ranges[0].endContainer : null; },
+                getRangeAt(i) { return this.__ranges[i] || document.createRange(); },
+                addRange(r) { if (r) this.__ranges.push(r); },
+                removeAllRanges() { this.__ranges = []; },
+                collapse(n, o) { let r = document.createRange(); r.setStart(n, o|0); r.collapse(true); this.__ranges = [r]; },
+                toString() { return this.__ranges.map(r => r.toString()).join(''); }
+            };
+            document.getSelection = function() { return __aeroSelection; };
+            window.getSelection = function() { return __aeroSelection; };
+            class UIEvent extends Event {
+                constructor(type, init) { super(type, init); this.view = (init && init.view) || window; this.detail = (init && init.detail) || 0; }
+            }
+            class MouseEvent extends UIEvent {
+                constructor(type, init) {
+                    super(type, init);
+                    this.clientX = (init && init.clientX) || 0;
+                    this.clientY = (init && init.clientY) || 0;
+                    this.button = (init && init.button) || 0;
+                    this.buttons = (init && init.buttons) || 0;
+                    this.ctrlKey = !!(init && init.ctrlKey);
+                    this.shiftKey = !!(init && init.shiftKey);
+                    this.altKey = !!(init && init.altKey);
+                    this.metaKey = !!(init && init.metaKey);
+                }
+            }
+            class PointerEvent extends MouseEvent {
+                constructor(type, init) {
+                    super(type, init);
+                    this.pointerId = (init && init.pointerId) || 1;
+                    this.pointerType = (init && init.pointerType) || 'mouse';
+                    this.isPrimary = (init && init.isPrimary !== undefined) ? !!init.isPrimary : true;
+                }
+            }
+            class KeyboardEvent extends UIEvent {
+                constructor(type, init) {
+                    super(type, init);
+                    this.key = (init && init.key) || '';
+                    this.code = (init && init.code) || '';
+                    this.keyCode = (init && init.keyCode) || 0;
+                    this.ctrlKey = !!(init && init.ctrlKey);
+                    this.shiftKey = !!(init && init.shiftKey);
+                    this.altKey = !!(init && init.altKey);
+                    this.metaKey = !!(init && init.metaKey);
+                }
+            }
+            class InputEvent extends UIEvent {
+                constructor(type, init) {
+                    super(type, init);
+                    this.data = (init && init.data !== undefined) ? init.data : null;
+                    this.inputType = (init && init.inputType) || '';
+                    this.isComposing = !!(init && init.isComposing);
+                }
+            }
+            class FocusEvent extends UIEvent {
+                constructor(type, init) { super(type, init); this.relatedTarget = (init && init.relatedTarget) || null; }
+            }
+            class CustomEvent extends Event {
+                constructor(type, init) { super(type, init); this.detail = (init && init.detail !== undefined) ? init.detail : null; }
+            }
+            globalThis.UIEvent = UIEvent;
+            globalThis.MouseEvent = MouseEvent;
+            globalThis.PointerEvent = PointerEvent;
+            globalThis.KeyboardEvent = KeyboardEvent;
+            globalThis.InputEvent = InputEvent;
+            globalThis.FocusEvent = FocusEvent;
+            globalThis.CustomEvent = CustomEvent;
             document.createEvent = function() { return new Event('custom'); };
             document.getElementById = function(id) {
                 if (typeof __aeroLiveGetById === 'function') {

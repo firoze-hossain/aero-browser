@@ -661,4 +661,57 @@ mod tests {
             Some("yes")
         );
     }
+
+    #[test]
+    fn real_site_spa_patterns_react_youtube_gmail_docs_figma_github() {
+        let mut bridge = AeroJsBridge::new();
+        let out = bridge
+            .eval_script(
+                r#"
+                document.body.innerHTML = '<div id="app" data-route="home"><span id="btn" class="primary">Click</span><input id="ed" /></div>';
+                let btn = document.getElementById('btn');
+                let ed = document.getElementById('ed');
+
+                // 1. React / GitHub event delegation: matches + closest + CustomEvent
+                let closestId = btn.closest('[data-route="home"]').id;
+                let matched = btn.matches('.primary');
+                let customGot = null;
+                btn.addEventListener('aero-nav', e => { customGot = e.detail.page; });
+                btn.dispatchEvent(new CustomEvent('aero-nav', { bubbles: true, detail: { page: 'issues' } }));
+
+                // 2. YouTube / CSSOM: getComputedStyle + getPropertyValue
+                btn.style.opacity = '0.75';
+                let csSpan = getComputedStyle(btn);
+                let csOk = csSpan.display === 'inline' && csSpan.getPropertyValue('opacity') === '0.75';
+
+                // 3. Gmail / Google Docs: focus/activeElement + Range + Selection + KeyboardEvent/InputEvent
+                ed.focus();
+                let activeOk = document.activeElement === ed;
+                let r = document.createRange();
+                r.selectNodeContents(btn);
+                let sel = window.getSelection();
+                sel.removeAllRanges();
+                sel.addRange(r);
+                let selStr = sel.toString();
+                let kbOk = false;
+                ed.addEventListener('keydown', e => { if (e.key === 'Enter' && e.ctrlKey) kbOk = true; });
+                ed.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', ctrlKey: true, bubbles: true }));
+
+                // 4. Figma / Canvas: PointerEvent + scrollTo
+                let ptrOk = false;
+                btn.addEventListener('pointerdown', e => { if (e.clientX === 120 && e.pointerType === 'pen') ptrOk = true; });
+                btn.dispatchEvent(new PointerEvent('pointerdown', { clientX: 120, pointerType: 'pen', bubbles: true }));
+                window.scrollTo(0, 240);
+
+                // 5. GitHub / Next.js: history + clipboard
+                history.pushState({ p: 2 }, '', '/repo/pull/1');
+                let clipDone = false;
+                navigator.clipboard.writeText('git push').then(() => navigator.clipboard.readText()).then(t => { clipDone = (t === 'git push'); });
+
+                [closestId, matched, customGot, csOk, activeOk, selStr, kbOk, ptrOk, window.scrollY, location.pathname].join('|');
+                "#,
+            )
+            .unwrap();
+        assert_eq!(out, "app|true|issues|true|true|Click|true|true|240|/repo/pull/1");
+    }
 }

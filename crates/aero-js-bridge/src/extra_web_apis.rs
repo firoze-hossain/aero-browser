@@ -80,7 +80,53 @@ pub fn install_extra_web_apis(rt: &mut Runtime) {
             back() {},
             forward() {}
         };
-        function getComputedStyle(el) { return (el && el.style) ? el.style : {}; }
+        function getComputedStyle(el) {
+            let st = (el && el.style) ? el.style : {};
+            let tag = (el && el.tagName) ? String(el.tagName).toLowerCase() : 'div';
+            let defaultDisplay = (tag === 'span' || tag === 'a' || tag === 'strong' || tag === 'em' || tag === 'b' || tag === 'i')
+                ? 'inline'
+                : (tag === 'script' || tag === 'style' || tag === 'head' || tag === 'meta' || tag === 'link')
+                    ? 'none'
+                    : 'block';
+            let defaults = {
+                display: defaultDisplay,
+                visibility: 'visible',
+                opacity: '1',
+                position: 'static',
+                color: 'rgb(0, 0, 0)',
+                backgroundColor: 'rgba(0, 0, 0, 0)',
+                fontSize: '16px',
+                fontFamily: 'sans-serif',
+                pointerEvents: 'auto',
+                zIndex: 'auto'
+            };
+            let out = Object.assign({}, defaults, st);
+            if (el && el.hidden) out.display = 'none';
+            out.getPropertyValue = function(prop) {
+                let k = String(prop || '');
+                let camel = k.replace(/-([a-z])/g, function(_, c) { return c.toUpperCase(); });
+                if (this[k] !== undefined && this[k] !== '') return String(this[k]);
+                if (this[camel] !== undefined && this[camel] !== '') return String(this[camel]);
+                return '';
+            };
+            return out;
+        }
+        var __aeroClipboardText = '';
+        if (typeof navigator === 'object' && navigator) {
+            navigator.clipboard = {
+                writeText(t) { __aeroClipboardText = '' + t; return Promise.resolve(); },
+                readText() { return Promise.resolve(__aeroClipboardText); }
+            };
+        }
+        if (typeof window === 'object' && window) {
+            window.scrollX = 0;
+            window.scrollY = 0;
+            window.scrollTo = function(x, y) {
+                if (typeof x === 'object' && x) { window.scrollX = x.left || 0; window.scrollY = x.top || 0; }
+                else { window.scrollX = +x || 0; window.scrollY = +y || 0; }
+            };
+            window.scrollBy = function(dx, dy) { window.scrollX += (+dx || 0); window.scrollY += (+dy || 0); };
+        }
         function matchMedia(q) { return { matches: false, media: '' + q, addEventListener() {}, removeEventListener() {} }; }
 
         class XMLHttpRequest {
