@@ -662,6 +662,14 @@ fn match_rules_in_tree(
 
     for order in cand_orders {
         let rule = &index.stylesheet.rules[order];
+        let scope_prox = if let Some((ref root_sels, ref limit_sels)) = rule.scope {
+            match match_scope_proximity(arena, node_id.0 as usize, root_sels, limit_sels.as_deref()) {
+                Some(dist) => dist,
+                None => continue,
+            }
+        } else {
+            usize::MAX
+        };
         let mut best_spec: Option<Specificity> = None;
         if !rule.complex_selectors.is_empty() {
             for sel in &rule.complex_selectors {
@@ -707,17 +715,19 @@ fn match_rules_in_tree(
             matched_rules.push(MatchedRule {
                 layer_rank,
                 specificity,
+                scope_proximity: scope_prox,
                 order,
                 rule,
             });
         }
     }
 
-    // Sort normal rules by (layer_rank, specificity, source order) per CSS Cascade 5
+    // Sort normal rules by (layer_rank, specificity, closer scope_proximity, source order)
     matched_rules.sort_by(|a, b| {
         a.layer_rank
             .cmp(&b.layer_rank)
             .then(a.specificity.cmp(&b.specificity))
+            .then(b.scope_proximity.cmp(&a.scope_proximity))
             .then(a.order.cmp(&b.order))
     });
 
@@ -756,9 +766,39 @@ fn match_rules_in_tree(
     normal_values
 }
 
+fn match_scope_proximity(
+    arena: &ArenaDom,
+    node_idx: usize,
+    root_sels: &[crate::css::ComplexSelector],
+    limit_sels: Option<&[crate::css::ComplexSelector]>,
+) -> Option<usize> {
+    let mut cur = Some(node_idx);
+    let mut dist = 0usize;
+    let mut chain = Vec::new();
+    while let Some(nid) = cur {
+        if root_sels.iter().any(|s| s.matches_in_dom(arena, nid)) {
+            if let Some(limits) = limit_sels {
+                // Ensure no node strictly inside the scope root (and up to elem) matches the limit.
+                let hit_limit = chain
+                    .iter()
+                    .any(|&inner_id| limits.iter().any(|ls| ls.matches_in_dom(arena, inner_id)));
+                if hit_limit {
+                    return None;
+                }
+            }
+            return Some(dist);
+        }
+        chain.push(nid);
+        dist += 1;
+        cur = arena.nodes.get(nid).and_then(|n| n.parent).map(|p| p.0 as usize);
+    }
+    None
+}
+
 struct MatchedRule<'a> {
     layer_rank: usize,
     specificity: Specificity,
+    scope_proximity: usize,
     order: usize,
     rule: &'a Rule,
 }

@@ -818,6 +818,7 @@ pub struct Rule {
     pub complex_selectors: Vec<ComplexSelector>,
     pub declarations: Vec<Declaration>,
     pub layer: Option<String>,
+    pub scope: Option<(Vec<ComplexSelector>, Option<Vec<ComplexSelector>>)>,
 }
 
 /// Parsed `@font-face` rule descriptor.
@@ -1039,6 +1040,35 @@ impl CssParser {
                         for r in &mut inner.rules {
                             if r.layer.is_none() {
                                 r.layer = Some(layer_name.to_owned());
+                            }
+                        }
+                    }
+                    sheet.extend(inner);
+                }
+                "scope" => {
+                    // `@scope (<root>) [to (<limit>)] { ... }`
+                    let trimmed = prelude.trim();
+                    let (root_part, limit_part) = if let Some(to_idx) = trimmed.find(" to ") {
+                        (&trimmed[..to_idx], Some(&trimmed[to_idx + 4..]))
+                    } else {
+                        (trimmed, None)
+                    };
+                    fn strip_parens(s: &str) -> &str {
+                        let t = s.trim();
+                        if t.starts_with('(') && t.ends_with(')') && t.len() >= 2 {
+                            t[1..t.len() - 1].trim()
+                        } else {
+                            t
+                        }
+                    }
+                    let root_sels = Self::parse_selector_list(strip_parens(root_part));
+                    let limit_sels = limit_part.map(|lp| Self::parse_selector_list(strip_parens(lp)));
+                    let mut inner =
+                        Self::parse_with_viewport(&block, self.viewport_w, self.viewport_h);
+                    if !root_sels.is_empty() {
+                        for r in &mut inner.rules {
+                            if r.scope.is_none() {
+                                r.scope = Some((root_sels.clone(), limit_sels.clone()));
                             }
                         }
                     }
@@ -1308,6 +1338,7 @@ impl CssParser {
                                 complex_selectors: complex_selectors.clone(),
                                 declarations: sub_decls,
                                 layer: None,
+                                scope: None,
                             });
                         }
                     }
@@ -1385,6 +1416,7 @@ impl CssParser {
                 complex_selectors,
                 declarations,
                 layer: None,
+                scope: None,
             });
         }
         true

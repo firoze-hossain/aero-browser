@@ -115,6 +115,8 @@ pub struct LayoutBox<'a> {
     pub dimensions: Dimensions,
     pub box_type: BoxType<'a>,
     pub children: Vec<LayoutBox<'a>>,
+    pub subgrid_cols: Vec<f32>,
+    pub subgrid_rows: Vec<f32>,
 }
 
 impl<'a> LayoutBox<'a> {
@@ -123,6 +125,8 @@ impl<'a> LayoutBox<'a> {
             dimensions: Dimensions::default(),
             box_type,
             children: Vec::new(),
+            subgrid_cols: Vec::new(),
+            subgrid_rows: Vec::new(),
         }
     }
 
@@ -1499,7 +1503,13 @@ impl<'a> LayoutBox<'a> {
                 Value::Keyword(k) => Some(k.clone()),
                 _ => None,
             });
-        let col_widths = if let Some(ref sp) = cols_spec {
+        let col_widths = if cols_spec
+            .as_deref()
+            .is_some_and(|s| s.eq_ignore_ascii_case("subgrid"))
+            && !self.subgrid_cols.is_empty()
+        {
+            self.subgrid_cols.clone()
+        } else if let Some(ref sp) = cols_spec {
             resolve_grid_tracks(sp, container_w, col_gap, viewport)
         } else if area_cols > 1 {
             let total_g = col_gap * (area_cols - 1) as f32;
@@ -1516,10 +1526,18 @@ impl<'a> LayoutBox<'a> {
                 Value::Keyword(k) => Some(k.clone()),
                 _ => None,
             });
-        let explicit_rows = rows_spec
+        let explicit_rows = if rows_spec
             .as_deref()
-            .map(|sp| resolve_grid_tracks(sp, container_h_opt.unwrap_or(0.0), row_gap, viewport))
-            .unwrap_or_default();
+            .is_some_and(|s| s.eq_ignore_ascii_case("subgrid"))
+            && !self.subgrid_rows.is_empty()
+        {
+            self.subgrid_rows.clone()
+        } else {
+            rows_spec
+                .as_deref()
+                .map(|sp| resolve_grid_tracks(sp, container_h_opt.unwrap_or(0.0), row_gap, viewport))
+                .unwrap_or_default()
+        };
 
         let justify_items = style
             .map(|s| s.lookup("justify-items", "stretch"))
@@ -1700,6 +1718,8 @@ impl<'a> LayoutBox<'a> {
             cell_cb.content.x = self.dimensions.content.x;
             cell_cb.content.y = self.dimensions.content.y;
             cell_cb.content.width = cell_w;
+            self.children[idx].subgrid_cols = col_widths[c0..c1].to_vec();
+            self.children[idx].subgrid_rows = row_heights[r0..r1].to_vec();
             self.children[idx].layout_with_viewport(cell_cb, viewport);
 
             if r1 == r0 + 1 && explicit_rows.get(r0).copied().unwrap_or(0.0) <= 0.0 {

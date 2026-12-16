@@ -596,10 +596,182 @@ mod svg_skia {
         let tag = elem.tag_name.as_str();
         if matches!(
             tag,
-            "defs" | "title" | "desc" | "metadata" | "clippath" | "mask"
+            "defs" | "title" | "desc" | "metadata" | "clippath" | "mask" | "filter"
         ) {
             return;
         }
+        let filter_id = elem.get_attr("filter").and_then(extract_url_id);
+        let mask_id = elem.get_attr("mask").and_then(extract_url_id);
+        let clip_id = elem
+            .get_attr("clip-path")
+            .or_else(|| elem.get_attr("clipPath"))
+            .and_then(extract_url_id);
+        if filter_id.is_some() || mask_id.is_some() || clip_id.is_some() {
+            if let Some(mut off) = Pixmap::new(pixmap.width(), pixmap.height()) {
+                draw_node_inner(&mut off, arena, node, id, parent_tx, parent_inh, elem, tag);
+                if let Some(cid) = clip_id {
+                    apply_svg_clip(&mut off, arena, cid, parent_tx, parent_inh);
+                }
+                if let Some(mid) = mask_id {
+                    apply_svg_mask(&mut off, arena, mid, parent_tx, parent_inh);
+                }
+                if let Some(fid) = filter_id {
+                    apply_svg_filter(&mut off, arena, fid);
+                }
+                pixmap.draw_pixmap(
+                    0,
+                    0,
+                    off.as_ref(),
+                    &tiny_skia::PixmapPaint::default(),
+                    Transform::identity(),
+                    None,
+                );
+                return;
+            }
+        }
+        draw_node_inner(pixmap, arena, node, id, parent_tx, parent_inh, elem, tag);
+    }
+
+    fn extract_url_id(s: &str) -> Option<&str> {
+        let t = s.trim();
+        let inner = t.strip_prefix("url(")?.strip_suffix(')')?.trim();
+        let inner = inner.trim_matches(|c| c == '"' || c == '\'');
+        inner.strip_prefix('#')
+    }
+
+    fn apply_svg_clip(
+        off: &mut Pixmap,
+        arena: &ArenaDom,
+        clip_id: &str,
+        tx: Transform,
+        inh: SvgInherit,
+    ) {
+        let Some(cid) = arena.get_element_by_id(clip_id) else { return; };
+        let Some(mut cpm) = Pixmap::new(off.width(), off.height()) else { return; };
+        if let Some(node) = arena.get(cid) {
+            for &ch in &node.children {
+                draw_node(&mut cpm, arena, ch, tx, inh);
+            }
+        }
+        let dst = off.data_mut();
+        let mask_data = cpm.data();
+        for (px, mpx) in dst.chunks_exact_mut(4).zip(mask_data.chunks_exact(4)) {
+            let ma = mpx[3] as u32;
+            if ma == 0 {
+                px[0] = 0; px[1] = 0; px[2] = 0; px[3] = 0;
+            } else if ma < 255 {
+                px[0] = ((px[0] as u32 * ma) / 255) as u8;
+                px[1] = ((px[1] as u32 * ma) / 255) as u8;
+                px[2] = ((px[2] as u32 * ma) / 255) as u8;
+                px[3] = ((px[3] as u32 * ma) / 255) as u8;
+            }
+        }
+    }
+
+    fn apply_svg_mask(
+        off: &mut Pixmap,
+        arena: &ArenaDom,
+        mask_id: &str,
+        tx: Transform,
+        inh: SvgInherit,
+    ) {
+        let Some(mid) = arena.get_element_by_id(mask_id) else { return; };
+        let Some(mut mpm) = Pixmap::new(off.width(), off.height()) else { return; };
+        if let Some(node) = arena.get(mid) {
+            for &ch in &node.children {
+                draw_node(&mut mpm, arena, ch, tx, inh);
+            }
+        }
+        let dst = off.data_mut();
+        for (px, mpx) in dst.chunks_exact_mut(4).zip(mpm.pixels()) {
+            let dm = mpx.demultiply();
+            let lum = (0.2126 * dm.red() as f32 + 0.7152 * dm.green() as f32 + 0.0722 * dm.blue() as f32) / 255.0;
+            let factor = (lum * (dm.alpha() as f32 / 255.0)).clamp(0.0, 1.0);
+            px[0] = (px[0] as f32 * factor) as u8;
+            px[1] = (px[1] as f32 * factor) as u8;
+            px[2] = (px[2] as f32 * factor) as u8;
+            px[3] = (px[3] as f32 * factor) as u8;
+        }
+    }
+
+    fn apply_svg_filter(off: &mut Pixmap, arena: &ArenaDom, filter_id: &str) {
+        let Some(fid) = arena.get_element_by_id(filter_id) else { return; };
+        let Some(fnode) = arena.get(fid) else { return; };
+        for &ch in &fnode.children {
+            let Some(el) = arena.element_data(ch) else { continue };
+            if el.tag_name.eq_ignore_ascii_case("fegaussianblur") {
+                let std_dev = el
+                    .get_attr("stddeviation")
+                    .or_else(|| el.get_attr("stdDeviation"))
+                    .and_then(|s| s.split_whitespace().next())
+                    .and_then(|s| s.parse::<f32>().ok())
+                    .unwrap_or(0.0);
+                let radius = (std_dev * 1.5).round().clamp(0.0, 24.0) as usize;
+                if radius > 0 {
+                    box_blur_pixmap(off, radius);
+                }
+            }
+        }
+    }
+
+    fn box_blur_pixmap(pm: &mut Pixmap, radius: usize) {
+        let w = pm.width() as usize;
+        let h = pm.height() as usize;
+        if w == 0 || h == 0 || radius == 0 {
+            return;
+        }
+        let src = pm.data().to_vec();
+        let mut tmp = vec![0u8; src.len()];
+        let win = (radius * 2 + 1) as u32;
+        for y in 0..h {
+            for x in 0..w {
+                let mut acc = [0u32; 4];
+                for dx in -(radius as isize)..=(radius as isize) {
+                    let sx = (x as isize + dx).clamp(0, w as isize - 1) as usize;
+                    let idx = (y * w + sx) * 4;
+                    acc[0] += src[idx] as u32;
+                    acc[1] += src[idx + 1] as u32;
+                    acc[2] += src[idx + 2] as u32;
+                    acc[3] += src[idx + 3] as u32;
+                }
+                let o = (y * w + x) * 4;
+                tmp[o] = (acc[0] / win) as u8;
+                tmp[o + 1] = (acc[1] / win) as u8;
+                tmp[o + 2] = (acc[2] / win) as u8;
+                tmp[o + 3] = (acc[3] / win) as u8;
+            }
+        }
+        let dst = pm.data_mut();
+        for y in 0..h {
+            for x in 0..w {
+                let mut acc = [0u32; 4];
+                for dy in -(radius as isize)..=(radius as isize) {
+                    let sy = (y as isize + dy).clamp(0, h as isize - 1) as usize;
+                    let idx = (sy * w + x) * 4;
+                    acc[0] += tmp[idx] as u32;
+                    acc[1] += tmp[idx + 1] as u32;
+                    acc[2] += tmp[idx + 2] as u32;
+                    acc[3] += tmp[idx + 3] as u32;
+                }
+                let o = (y * w + x) * 4;
+                dst[o] = (acc[0] / win) as u8;
+                dst[o + 1] = (acc[1] / win) as u8;
+                dst[o + 2] = (acc[2] / win) as u8;
+                dst[o + 3] = (acc[3] / win) as u8;
+            }
+        }
+    }
+
+    fn draw_node_inner(
+        pixmap: &mut Pixmap,
+        arena: &ArenaDom,
+        node: &crate::dom::ArenaNode,
+        _id: NodeId,
+        parent_tx: Transform,
+        parent_inh: SvgInherit,
+        elem: &crate::dom::ElementData,
+        tag: &str,
+    ) {
         let local_tx = elem
             .get_attr("transform")
             .map(parse_transform)

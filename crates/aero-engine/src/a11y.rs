@@ -18,11 +18,40 @@ pub enum A11yRole {
     Button,
     TextField,
     CheckBox,
+    Radio,
+    RadioGroup,
+    Switch,
+    Slider,
+    ProgressBar,
+    ComboBox,
+    Option,
     Image,
     List,
     ListItem,
     Navigation,
     Main,
+    Banner,
+    ContentInfo,
+    Complementary,
+    Search,
+    Form,
+    Region,
+    Dialog,
+    Alert,
+    Status,
+    Tooltip,
+    Tab,
+    TabList,
+    TabPanel,
+    Menu,
+    MenuItem,
+    Table,
+    Row,
+    Cell,
+    ColumnHeader,
+    RowHeader,
+    Tree,
+    TreeItem,
     Generic,
 }
 
@@ -36,43 +65,117 @@ impl A11yRole {
             Self::Button => "button",
             Self::TextField => "textbox",
             Self::CheckBox => "checkbox",
+            Self::Radio => "radio",
+            Self::RadioGroup => "radiogroup",
+            Self::Switch => "switch",
+            Self::Slider => "slider",
+            Self::ProgressBar => "progressbar",
+            Self::ComboBox => "combobox",
+            Self::Option => "option",
             Self::Image => "img",
             Self::List => "list",
             Self::ListItem => "listitem",
             Self::Navigation => "navigation",
             Self::Main => "main",
+            Self::Banner => "banner",
+            Self::ContentInfo => "contentinfo",
+            Self::Complementary => "complementary",
+            Self::Search => "search",
+            Self::Form => "form",
+            Self::Region => "region",
+            Self::Dialog => "dialog",
+            Self::Alert => "alert",
+            Self::Status => "status",
+            Self::Tooltip => "tooltip",
+            Self::Tab => "tab",
+            Self::TabList => "tablist",
+            Self::TabPanel => "tabpanel",
+            Self::Menu => "menu",
+            Self::MenuItem => "menuitem",
+            Self::Table => "table",
+            Self::Row => "row",
+            Self::Cell => "cell",
+            Self::ColumnHeader => "columnheader",
+            Self::RowHeader => "rowheader",
+            Self::Tree => "tree",
+            Self::TreeItem => "treeitem",
             Self::Generic => "generic",
         }
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct A11yNode {
     pub dom_id: usize,
     pub role: A11yRole,
     pub name: String,
+    pub description: Option<String>,
     pub focusable: bool,
+    pub disabled: bool,
     pub checked: Option<bool>,
+    pub expanded: Option<bool>,
+    pub selected: Option<bool>,
+    pub pressed: Option<bool>,
+    pub level: Option<u8>,
+    pub live: Option<String>,
+    pub value_min: Option<f64>,
+    pub value_max: Option<f64>,
+    pub value_now: Option<f64>,
+    pub tabindex: Option<i32>,
     pub children: Vec<A11yNode>,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct A11yTree {
     pub root: A11yNode,
 }
 
 fn map_role(tag: &str, aria_role: Option<&str>) -> A11yRole {
     if let Some(r) = aria_role {
-        match r.to_ascii_lowercase().as_str() {
-            "button" => return A11yRole::Button,
-            "link" => return A11yRole::Link,
-            "textbox" => return A11yRole::TextField,
-            "checkbox" => return A11yRole::CheckBox,
-            "heading" => return A11yRole::Heading,
-            "navigation" => return A11yRole::Navigation,
-            "main" => return A11yRole::Main,
-            "img" => return A11yRole::Image,
-            _ => {}
+        for tok in r.split_whitespace() {
+            match tok.to_ascii_lowercase().as_str() {
+                "button" => return A11yRole::Button,
+                "link" => return A11yRole::Link,
+                "textbox" => return A11yRole::TextField,
+                "checkbox" => return A11yRole::CheckBox,
+                "radio" => return A11yRole::Radio,
+                "radiogroup" => return A11yRole::RadioGroup,
+                "switch" => return A11yRole::Switch,
+                "slider" => return A11yRole::Slider,
+                "progressbar" => return A11yRole::ProgressBar,
+                "combobox" => return A11yRole::ComboBox,
+                "option" => return A11yRole::Option,
+                "heading" => return A11yRole::Heading,
+                "navigation" => return A11yRole::Navigation,
+                "main" => return A11yRole::Main,
+                "banner" => return A11yRole::Banner,
+                "contentinfo" => return A11yRole::ContentInfo,
+                "complementary" => return A11yRole::Complementary,
+                "search" => return A11yRole::Search,
+                "form" => return A11yRole::Form,
+                "region" => return A11yRole::Region,
+                "dialog" | "alertdialog" => return A11yRole::Dialog,
+                "alert" => return A11yRole::Alert,
+                "status" => return A11yRole::Status,
+                "tooltip" => return A11yRole::Tooltip,
+                "tab" => return A11yRole::Tab,
+                "tablist" => return A11yRole::TabList,
+                "tabpanel" => return A11yRole::TabPanel,
+                "menu" | "menubar" => return A11yRole::Menu,
+                "menuitem" | "menuitemcheckbox" | "menuitemradio" => return A11yRole::MenuItem,
+                "table" | "grid" => return A11yRole::Table,
+                "row" => return A11yRole::Row,
+                "cell" | "gridcell" => return A11yRole::Cell,
+                "columnheader" => return A11yRole::ColumnHeader,
+                "rowheader" => return A11yRole::RowHeader,
+                "tree" => return A11yRole::Tree,
+                "treeitem" => return A11yRole::TreeItem,
+                "list" => return A11yRole::List,
+                "listitem" => return A11yRole::ListItem,
+                "img" | "image" => return A11yRole::Image,
+                "document" => return A11yRole::Document,
+                _ => {}
+            }
         }
     }
     match tag {
@@ -82,12 +185,51 @@ fn map_role(tag: &str, aria_role: Option<&str>) -> A11yRole {
         "a" => A11yRole::Link,
         "button" => A11yRole::Button,
         "input" | "textarea" => A11yRole::TextField,
+        "select" => A11yRole::ComboBox,
+        "option" => A11yRole::Option,
+        "progress" => A11yRole::ProgressBar,
         "img" => A11yRole::Image,
         "ul" | "ol" => A11yRole::List,
         "li" => A11yRole::ListItem,
         "nav" => A11yRole::Navigation,
         "main" => A11yRole::Main,
+        "header" => A11yRole::Banner,
+        "footer" => A11yRole::ContentInfo,
+        "aside" => A11yRole::Complementary,
+        "form" => A11yRole::Form,
+        "section" => A11yRole::Region,
+        "dialog" => A11yRole::Dialog,
+        "table" => A11yRole::Table,
+        "tr" => A11yRole::Row,
+        "td" => A11yRole::Cell,
+        "th" => A11yRole::ColumnHeader,
         _ => A11yRole::Generic,
+    }
+}
+
+fn resolve_id_refs_text(dom: &ArenaDom, attr_val: Option<&str>) -> Option<String> {
+    let raw = attr_val?;
+    let mut parts = Vec::new();
+    for id in raw.split_whitespace() {
+        if let Some(target) = dom.get_element_by_id(id) {
+            let txt = dom.text_content(target).trim().to_owned();
+            if !txt.is_empty() {
+                parts.push(txt);
+            }
+        }
+    }
+    if parts.is_empty() {
+        None
+    } else {
+        Some(parts.join(" "))
+    }
+}
+
+fn parse_aria_bool(v: Option<&str>) -> Option<bool> {
+    match v?.trim().to_ascii_lowercase().as_str() {
+        "true" => Some(true),
+        "false" => Some(false),
+        _ => None,
     }
 }
 
@@ -104,42 +246,99 @@ fn build_node(dom: &ArenaDom, nid: NodeId) -> Option<A11yNode> {
                 dom_id: nid.0 as usize,
                 role: A11yRole::Document,
                 name: "Document".to_owned(),
+                description: None,
                 focusable: false,
+                disabled: false,
                 checked: None,
+                expanded: None,
+                selected: None,
+                pressed: None,
+                level: None,
+                live: None,
+                value_min: None,
+                value_max: None,
+                value_now: None,
+                tabindex: None,
                 children,
             })
         }
         NodeType::Element(el) => {
             let tag = el.tag_name.as_str();
-            if matches!(tag, "script" | "style" | "head" | "meta" | "link") {
+            if matches!(tag, "script" | "style" | "head" | "meta" | "link" | "template") {
                 return None;
             }
-            if el.get_attr("aria-hidden") == Some("true") {
+            if el.get_attr("aria-hidden") == Some("true") || el.get_attr("hidden").is_some() {
                 return None;
             }
             let input_type = el.get_attr("type").unwrap_or("");
             let mut role = map_role(tag, el.get_attr("role"));
-            if tag == "input" && input_type.eq_ignore_ascii_case("checkbox") {
-                role = A11yRole::CheckBox;
+            if tag == "input" {
+                if input_type.eq_ignore_ascii_case("checkbox") {
+                    role = A11yRole::CheckBox;
+                } else if input_type.eq_ignore_ascii_case("radio") {
+                    role = A11yRole::Radio;
+                } else if input_type.eq_ignore_ascii_case("range") {
+                    role = A11yRole::Slider;
+                } else if matches!(
+                    input_type.to_ascii_lowercase().as_str(),
+                    "button" | "submit" | "reset"
+                ) {
+                    role = A11yRole::Button;
+                }
             }
-            let name = el
-                .get_attr("aria-label")
-                .or_else(|| el.get_attr("alt"))
-                .or_else(|| el.get_attr("title"))
-                .or_else(|| el.get_attr("placeholder"))
-                .map(ToOwned::to_owned)
+            let name = resolve_id_refs_text(dom, el.get_attr("aria-labelledby"))
+                .or_else(|| el.get_attr("aria-label").map(ToOwned::to_owned))
+                .or_else(|| el.get_attr("alt").map(ToOwned::to_owned))
+                .or_else(|| el.get_attr("title").map(ToOwned::to_owned))
+                .or_else(|| el.get_attr("placeholder").map(ToOwned::to_owned))
                 .unwrap_or_else(|| dom.text_content(nid).trim().to_owned());
-            let focusable = matches!(
-                role,
-                A11yRole::Link | A11yRole::Button | A11yRole::TextField | A11yRole::CheckBox
-            ) || el.get_attr("tabindex").is_some();
-            let checked = if role == A11yRole::CheckBox {
-                Some(
-                    el.get_attr("checked").is_some() || el.get_attr("aria-checked") == Some("true"),
-                )
+            let description = resolve_id_refs_text(dom, el.get_attr("aria-describedby"))
+                .or_else(|| el.get_attr("aria-description").map(ToOwned::to_owned));
+            let disabled = el.get_attr("disabled").is_some()
+                || el.get_attr("aria-disabled") == Some("true");
+            let tabindex = el.get_attr("tabindex").and_then(|s| s.trim().parse::<i32>().ok());
+            let focusable = !disabled
+                && (matches!(
+                    role,
+                    A11yRole::Link
+                        | A11yRole::Button
+                        | A11yRole::TextField
+                        | A11yRole::CheckBox
+                        | A11yRole::Radio
+                        | A11yRole::Switch
+                        | A11yRole::Slider
+                        | A11yRole::ComboBox
+                        | A11yRole::Tab
+                        | A11yRole::MenuItem
+                ) || tabindex.is_some());
+            let checked = if matches!(role, A11yRole::CheckBox | A11yRole::Radio | A11yRole::Switch) {
+                parse_aria_bool(el.get_attr("aria-checked"))
+                    .or_else(|| Some(el.get_attr("checked").is_some()))
             } else {
                 None
             };
+            let expanded = parse_aria_bool(el.get_attr("aria-expanded"));
+            let selected = parse_aria_bool(el.get_attr("aria-selected"));
+            let pressed = parse_aria_bool(el.get_attr("aria-pressed"));
+            let level = el
+                .get_attr("aria-level")
+                .and_then(|s| s.trim().parse::<u8>().ok())
+                .or_else(|| match tag {
+                    "h1" => Some(1),
+                    "h2" => Some(2),
+                    "h3" => Some(3),
+                    "h4" => Some(4),
+                    "h5" => Some(5),
+                    "h6" => Some(6),
+                    _ => None,
+                });
+            let live = el.get_attr("aria-live").map(ToOwned::to_owned);
+            let value_min = el.get_attr("aria-valuemin").and_then(|s| s.trim().parse::<f64>().ok());
+            let value_max = el.get_attr("aria-valuemax").and_then(|s| s.trim().parse::<f64>().ok());
+            let value_now = el
+                .get_attr("aria-valuenow")
+                .and_then(|s| s.trim().parse::<f64>().ok())
+                .or_else(|| el.get_attr("value").and_then(|s| s.trim().parse::<f64>().ok()));
             let children = node
                 .children
                 .iter()
@@ -149,8 +348,19 @@ fn build_node(dom: &ArenaDom, nid: NodeId) -> Option<A11yNode> {
                 dom_id: nid.0 as usize,
                 role,
                 name,
+                description,
                 focusable,
+                disabled,
                 checked,
+                expanded,
+                selected,
+                pressed,
+                level,
+                live,
+                value_min,
+                value_max,
+                value_now,
+                tabindex,
                 children,
             })
         }
@@ -163,8 +373,19 @@ pub fn build_a11y_tree(dom: &ArenaDom) -> A11yTree {
         dom_id: 0,
         role: A11yRole::Document,
         name: "Document".to_owned(),
+        description: None,
         focusable: false,
+        disabled: false,
         checked: None,
+        expanded: None,
+        selected: None,
+        pressed: None,
+        level: None,
+        live: None,
+        value_min: None,
+        value_max: None,
+        value_now: None,
+        tabindex: None,
         children: Vec::new(),
     });
     A11yTree { root }

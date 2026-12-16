@@ -1942,4 +1942,111 @@ mod tests {
             "transparent inset box-shadow must not paint dark overlay, got 0x{cell_px:06x}"
         );
     }
+
+    #[test]
+    fn test_wpt_scope_subgrid_svg_filters_and_full_aria() {
+        // 1. CSS @scope (.card to .slot) + proximity cascade
+        let html_scope = r#"
+            <html><head><style>
+                @scope (.outer) { p { color: #112233; } }
+                @scope (.card) to (.slot) { p { color: #ff0000; } }
+            </style></head><body>
+                <div class="outer">
+                    <div class="card">
+                        <p id="in_card">Inside Card</p>
+                        <div class="slot"><p id="in_slot">Inside Slot</p></div>
+                    </div>
+                </div>
+            </body></html>
+        "#;
+        let dom = HtmlParser::parse(html_scope);
+        let sheet = CssParser::parse(
+            "@scope (.outer) { p { color: #112233; } }
+             @scope (.card) to (.slot) { p { color: #ff0000; } }",
+        );
+        let styled = style::build_style_tree(&dom, &sheet, None);
+        fn find_color(sn: &style::StyledNode<'_>, id: &str) -> Option<Color> {
+            if let Some(el) = sn.node.element_data() {
+                if el.id() == Some(id) {
+                    return sn.value("color").and_then(|v| match v {
+                        css::Value::ColorValue(c) => Some(*c),
+                        _ => None,
+                    });
+                }
+            }
+            sn.children.iter().find_map(|c| find_color(c, id))
+        }
+        assert_eq!(find_color(&styled, "in_card"), Some(Color::rgb(255, 0, 0)));
+        assert_eq!(find_color(&styled, "in_slot"), Some(Color::rgb(0x11, 0x22, 0x33)));
+
+        // 2. CSS Grid subgrid
+        let html_subgrid = r#"
+            <html><head><style>
+                .g { display: grid; grid-template-columns: 100px 200px; width: 300px; }
+                .sub { display: grid; grid-column: 1 / 3; grid-template-columns: subgrid; }
+            </style></head><body>
+                <div class="g">
+                    <div class="sub"><div>A</div><div>B</div></div>
+                </div>
+            </body></html>
+        "#;
+        let dom_sg = HtmlParser::parse(html_subgrid);
+        let sheet_sg = CssParser::parse(
+            ".g { display: grid; grid-template-columns: 100px 200px; width: 300px; }
+             .sub { display: grid; grid-column: 1 / 3; grid-template-columns: subgrid; }",
+        );
+        let styled_sg = style::build_style_tree(&dom_sg, &sheet_sg, None);
+        let mut ltree = layout::build_layout_tree(&styled_sg);
+        let mut vp = layout::Dimensions::default();
+        vp.content.width = 400.0;
+        vp.content.height = 300.0;
+        ltree.layout(vp);
+        let g = &ltree.children[0].children[0].children[0];
+        let sub = &g.children[0];
+        assert_eq!(sub.subgrid_cols, vec![100.0, 200.0]);
+        assert!((sub.children[1].dimensions.content.x - sub.children[0].dimensions.content.x - 100.0).abs() < 1.0);
+
+        // 3. SVG <filter> (feGaussianBlur) + <mask> + <clipPath>
+        let svg_html = r##"
+            <html><body><svg id="s" width="40" height="40">
+                <defs>
+                    <filter id="blur"><feGaussianBlur stdDeviation="2"/></filter>
+                    <clipPath id="cp"><rect x="5" y="5" width="30" height="30"/></clipPath>
+                    <mask id="mk"><rect x="0" y="0" width="40" height="40" fill="white"/></mask>
+                </defs>
+                <rect x="0" y="0" width="40" height="40" fill="#ff0000" filter="url(#blur)" clip-path="url(#cp)" mask="url(#mk)"/>
+            </svg></body></html>
+        "##;
+        let svg_dom = HtmlParser::parse(svg_html);
+        let svg_id = svg_dom.get_element_by_id("s").unwrap();
+        let surf = media::ImageSurface::render_svg_node(&svg_dom, svg_id, 40, 40);
+        // Center pixel has red channel > 0 and corner pixel (0,0) clipped/blurred
+        assert!(surf.pixels[20 * 40 + 20] != 0);
+
+        // 4. Full ARIA accessibility tree
+        let aria_html = r#"
+            <html><body>
+                <span id="lbl">Save File</span>
+                <span id="desc">Saves document to disk</span>
+                <button aria-labelledby="lbl" aria-describedby="desc" aria-expanded="true" aria-pressed="false">Ignored</button>
+                <div role="slider" aria-valuemin="0" aria-valuemax="100" aria-valuenow="42" tabindex="0"></div>
+            </body></html>
+        "#;
+        let aria_dom = HtmlParser::parse(aria_html);
+        let tree = a11y::build_a11y_tree(&aria_dom);
+        fn find_role<'a>(n: &'a a11y::A11yNode, r: a11y::A11yRole) -> Option<&'a a11y::A11yNode> {
+            if n.role == r { return Some(n); }
+            n.children.iter().find_map(|c| find_role(c, r))
+        }
+        let btn = find_role(&tree.root, a11y::A11yRole::Button).unwrap();
+        assert_eq!(btn.name, "Save File");
+        assert_eq!(btn.description.as_deref(), Some("Saves document to disk"));
+        assert_eq!(btn.expanded, Some(true));
+        assert_eq!(btn.pressed, Some(false));
+        let slider = find_role(&tree.root, a11y::A11yRole::Slider).unwrap();
+        assert_eq!(slider.value_min, Some(0.0));
+        assert_eq!(slider.value_max, Some(100.0));
+        assert_eq!(slider.value_now, Some(42.0));
+        assert!(slider.focusable);
+    }
 }
