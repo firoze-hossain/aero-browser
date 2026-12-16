@@ -1,0 +1,116 @@
+use aero_js::eval_in_vm;
+use aero_js::interp::Vm;
+
+#[test]
+fn value_jit_floats_strings_objects_arrays_6args_closures_exceptions_and_osr() {
+    let mut vm = Vm::new();
+
+    // 1. Floats & >4 arguments (6 args) compiled by Value-JIT after warm-up
+    let res = eval_in_vm(
+        &mut vm,
+            r#"
+        function sum6(a, b, c, d, e, f) {
+            return a + b + c + d + e + f;
+        }
+        let acc = 0;
+        for (let i = 0; i < 20; i++) {
+            acc = sum6(1.5, 2.25, 3, 4, 5, i * 0.5);
+        }
+        acc;
+    "#,
+        )
+        .unwrap();
+    assert_eq!(res.as_f64(), Some(1.5 + 2.25 + 3.0 + 4.0 + 5.0 + 19.0 * 0.5));
+
+    // 2. String concatenation & constants inside Value-JIT
+    let sres = eval_in_vm(
+        &mut vm,
+            r#"
+        function greet(name, count) {
+            return "hi-" + name + "-" + count;
+        }
+        let out = "";
+        for (let i = 0; i < 15; i++) {
+            out = greet("aero", i);
+        }
+        out;
+    "#,
+        )
+        .unwrap();
+    assert_eq!(vm.format_value(sres), "hi-aero-14");
+
+    // 3. Objects, Arrays, and IC property get/set inside Value-JIT
+    let ores = eval_in_vm(
+        &mut vm,
+            r#"
+        function makePoint(x, y) {
+            let p = { x: x, y: y };
+            let arr = [p.x, p.y];
+            p.sum = arr[0] + arr[1];
+            return p.sum;
+        }
+        let total = 0;
+        for (let i = 0; i < 15; i++) {
+            total += makePoint(i, 2.5);
+        }
+        total;
+    "#,
+        )
+        .unwrap();
+    // sum_{i=0..14} (i + 2.5) = 105 + 37.5 = 142.5
+    assert_eq!(ores.as_f64(), Some(142.5));
+
+    // 4. Closures + nested calls inside Value-JIT
+    let cres = eval_in_vm(
+        &mut vm,
+            r#"
+        function outer(x) {
+            let fn1 = function(y) { return y * 2; };
+            return fn1(x) + 1;
+        }
+        let v = 0;
+        for (let i = 0; i < 15; i++) {
+            v = outer(i);
+        }
+        v;
+    "#,
+        )
+        .unwrap();
+    assert_eq!(cres.as_i32(), Some(29));
+
+    // 5. Exceptions thrown inside Value-JIT caught by caller try/catch
+    let eres = eval_in_vm(
+        &mut vm,
+            r#"
+        function maybeThrow(flag) {
+            if (flag) throw "jit_boom";
+            return 42;
+        }
+        let caught = "";
+        for (let i = 0; i < 12; i++) {
+            try {
+                maybeThrow(i === 11);
+            } catch (e) {
+                caught = e;
+            }
+        }
+        caught;
+    "#,
+        )
+        .unwrap();
+    assert_eq!(vm.format_value(eres), "jit_boom");
+
+    // 6. OSR hot loop (top-level backward jump enters Value-JIT mid-execution)
+    let osr_res = eval_in_vm(
+        &mut vm,
+            r#"
+        let s = 0;
+        for (let i = 0; i < 200; i++) {
+            s = s + 0.5;
+        }
+        s;
+    "#,
+        )
+        .unwrap();
+    assert_eq!(osr_res.as_f64(), Some(100.0));
+}

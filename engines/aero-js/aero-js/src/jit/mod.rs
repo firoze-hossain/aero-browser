@@ -3,6 +3,9 @@
 //! Compiles hot integer-arithmetic functions (including loops and recursive functions)
 //! directly into executable x86_64 or ARM64 (aarch64) machine code on Linux (`std` feature).
 
+pub mod value_jit;
+pub use value_jit::{try_compile_value_tier, CompiledValueJit, JitRuntimeCtx, JitValueVtable};
+
 use crate::bytecode::CodeBlock;
 #[cfg(all(
     feature = "jit",

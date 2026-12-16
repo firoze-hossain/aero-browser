@@ -617,6 +617,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                 col_table: self.col_table,
                 hot_count: 0,
                 jit_code: None,
+                value_jit_code: None,
                 source: self.source,
             },
         )

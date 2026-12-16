@@ -325,6 +325,36 @@ impl Vm {
                 }
             }
         }
+        #[cfg(feature = "jit")]
+        if self.jit_enabled
+            && !is_ctor
+            && !code.is_async
+            && !code.is_generator
+            && code.upvalues.is_empty()
+        {
+            code.hot_count = code.hot_count.saturating_add(1);
+            if code.value_jit_code.is_none() && code.hot_count >= 8 {
+                code.value_jit_code =
+                    crate::jit::try_compile_value_tier(&code, crate::jit::JitTier::Baseline);
+            }
+            if let Some(vjit) = code.value_jit_code {
+                let needed = (code.max_regs as usize).max(args.len() + 2);
+                let mut jit_regs = vec![Value::UNDEFINED; needed];
+                jit_regs[0] = this_arg;
+                for (i, &a) in args.iter().enumerate() {
+                    if i + 1 < needed {
+                        jit_regs[1 + i] = a;
+                    }
+                }
+                return crate::jit::value_jit::invoke_value_jit_safe(
+                    self,
+                    vjit,
+                    code,
+                    &mut jit_regs,
+                    0,
+                );
+            }
+        }
         let is_async = code.is_async;
         if code.is_generator && !is_ctor {
             let needed = (code.max_regs as usize).max(args.len() + 2);
@@ -1108,6 +1138,49 @@ impl Vm {
                 }
                 Op::Jump { target } => {
                     check_steps!();
+                    #[cfg(feature = "jit")]
+                    if (target as usize) < pc
+                        && self.jit_enabled
+                        && self.try_handlers.is_empty()
+                        && self.open_upvalues.is_empty()
+                        && self.with_stack.is_empty()
+                        && code.upvalues.is_empty()
+                        && !self.frames[frame_idx].is_ctor
+                    {
+                        code.hot_count = code.hot_count.saturating_add(1);
+                        if code.value_jit_code.is_none() && code.hot_count >= 8 {
+                            code.value_jit_code = crate::jit::try_compile_value_tier(
+                                &code,
+                                crate::jit::JitTier::Baseline,
+                            );
+                        }
+                        if let Some(vjit) = code.value_jit_code {
+                            let needed = (code.max_regs as usize).max(2);
+                            let mut jit_regs = self.regs[base..base + needed].to_vec();
+                            match crate::jit::value_jit::invoke_value_jit_safe(
+                                self,
+                                vjit,
+                                code,
+                                &mut jit_regs,
+                                target,
+                            ) {
+                                Ok(ret_val) => {
+                                    if let Some(done) = self.pop_frame(ret_val, target_depth) {
+                                        return Ok(done);
+                                    }
+                                    reload_frame!();
+                                    continue;
+                                }
+                                Err(err) => {
+                                    if !self.unwind_exception(err, target_depth) {
+                                        return Err(err);
+                                    }
+                                    reload_frame!();
+                                    continue;
+                                }
+                            }
+                        }
+                    }
                     pc = target as usize;
                     continue;
                 }
@@ -1263,6 +1336,7 @@ impl Vm {
                             col_table: tmpl.col_table.clone(),
                             hot_count: 0,
                             jit_code: None,
+                            value_jit_code: None,
                             source: tmpl.source.clone(),
                         },
                     );
@@ -2527,7 +2601,7 @@ impl Vm {
         Ok(Value::UNDEFINED)
     }
 
-    fn get_prop_with_ic(
+    pub(crate) fn get_prop_with_ic(
         &mut self,
         recv: Value,
         name: crate::string::AtomId,
@@ -4720,4 +4794,194 @@ fn builtin_iter_next(vm: &mut Vm, this: Value, _args: &[Value]) -> Result<Value,
         vm.realm.set_prop_on(res, "done", Value::TRUE);
     }
     Ok(res.as_value())
+}
+
+#[cfg(feature = "jit")]
+impl Vm {
+    pub(crate) fn jit_get_global(&mut self, name_id: u32) -> Result<Value, Value> {
+        let name = crate::string::AtomId(name_id);
+        if let Some(v) = self.realm.get_prop_on(self.realm.global, name) {
+            return Ok(v);
+        }
+        let msg = format!("{} is not defined", self.realm.atoms.get(name));
+        Err(self.make_reference_error(&msg))
+    }
+
+    pub(crate) fn jit_set_global(
+        &mut self,
+        val: Value,
+        name_id: u32,
+        is_strict: bool,
+    ) -> Result<(), Value> {
+        let name = crate::string::AtomId(name_id);
+        if is_strict && self.realm.get_prop_on(self.realm.global, name).is_none() {
+            let msg = format!("{} is not defined", self.realm.atoms.get(name));
+            return Err(self.make_reference_error(&msg));
+        }
+        self.set_prop_by_atom(self.realm.global, name, val, None, None)
+    }
+
+    pub(crate) fn jit_add(&mut self, mut va: Value, mut vb: Value) -> Result<Value, Value> {
+        if let (Some(ia), Some(ib)) = (va.as_i32(), vb.as_i32())
+            && let Some(sum) = ia.checked_add(ib)
+        {
+            return Ok(Value::from_i32(sum));
+        }
+        if va.is_object() {
+            let pref = va
+                .as_object()
+                .is_some_and(|o| matches!(o.kind, ObjectKind::Date(_)));
+            va = self.to_primitive(va, pref)?;
+        }
+        if vb.is_object() {
+            let pref = vb
+                .as_object()
+                .is_some_and(|o| matches!(o.kind, ObjectKind::Date(_)));
+            vb = self.to_primitive(vb, pref)?;
+        }
+        if va.is_string() || vb.is_string() {
+            if va.is_symbol() || vb.is_symbol() {
+                return Err(self.make_type_error("Cannot convert a Symbol value to a string"));
+            }
+            let sa = self.to_js_string(va);
+            let sb = self.to_js_string(vb);
+            return Ok(JsString::concat_rope(&mut self.heap, sa, sb).as_value());
+        }
+        Ok(Value::from_f64(self.to_number(va) + self.to_number(vb)))
+    }
+
+    pub(crate) fn jit_sub(&mut self, va: Value, vb: Value) -> Value {
+        if let (Some(ia), Some(ib)) = (va.as_i32(), vb.as_i32())
+            && let Some(d) = ia.checked_sub(ib)
+        {
+            return Value::from_i32(d);
+        }
+        Value::from_f64(self.to_number(va) - self.to_number(vb))
+    }
+
+    pub(crate) fn jit_mul(&mut self, va: Value, vb: Value) -> Value {
+        if let (Some(ia), Some(ib)) = (va.as_i32(), vb.as_i32())
+            && (ia != 0 && ib != 0)
+            && let Some(p) = ia.checked_mul(ib)
+        {
+            return Value::from_i32(p);
+        }
+        Value::from_f64(self.to_number(va) * self.to_number(vb))
+    }
+
+    pub(crate) fn jit_div(&mut self, va: Value, vb: Value) -> Value {
+        Value::from_f64(self.to_number(va) / self.to_number(vb))
+    }
+
+    pub(crate) fn jit_mod(&mut self, va: Value, vb: Value) -> Value {
+        Value::from_f64(self.to_number(va) % self.to_number(vb))
+    }
+
+    pub(crate) fn jit_cmp_num(&mut self, va: Value, vb: Value, op: u8) -> Value {
+        if let (Some(ia), Some(ib)) = (va.as_i32(), vb.as_i32()) {
+            let b = match op {
+                0 => ia < ib,
+                1 => ia <= ib,
+                2 => ia > ib,
+                _ => ia >= ib,
+            };
+            return Value::from_bool(b);
+        }
+        let na = self.to_number(va);
+        let nb = self.to_number(vb);
+        let b = match op {
+            0 => na < nb,
+            1 => na <= nb,
+            2 => na > nb,
+            _ => na >= nb,
+        };
+        Value::from_bool(b)
+    }
+
+    pub(crate) fn jit_eq(&mut self, va: Value, vb: Value) -> Result<Value, Value> {
+        Ok(Value::from_bool(self.abstract_eq(va, vb)?))
+    }
+
+    pub(crate) fn jit_neg(&mut self, va: Value) -> Value {
+        if let Some(ia) = va.as_i32()
+            && ia != 0
+            && let Some(n) = ia.checked_neg()
+        {
+            return Value::from_i32(n);
+        }
+        Value::from_f64(-self.to_number(va))
+    }
+
+    pub(crate) fn jit_new_obj(&mut self) -> Value {
+        self.heap
+            .alloc(
+                GcKind::Object,
+                JsObject::new(
+                    self.realm.shapes.root(),
+                    Some(self.realm.object_proto),
+                    ObjectKind::Ordinary,
+                ),
+            )
+            .as_value()
+    }
+
+    pub(crate) fn jit_new_arr(&mut self, elems: &[Value]) -> Value {
+        let mut obj = JsObject::new(
+            self.realm.shapes.root(),
+            Some(self.realm.array_proto),
+            ObjectKind::Array,
+        );
+        obj.elements = elems.to_vec();
+        self.heap.alloc(GcKind::Object, obj).as_value()
+    }
+
+    pub(crate) fn jit_set_by_id(
+        &mut self,
+        obj: Value,
+        name_id: u32,
+        val: Value,
+        code: GcPtr<CodeBlock>,
+        ic: u16,
+    ) -> Result<(), Value> {
+        let Some(obj_ptr) = obj.as_object() else {
+            return Err(self.make_type_error("Cannot set property on non-object"));
+        };
+        self.set_prop_by_atom(obj_ptr, crate::string::AtomId(name_id), val, Some(code), Some(ic))
+    }
+
+    pub(crate) fn jit_closure(&mut self, code: GcPtr<CodeBlock>, fn_idx: u16) -> Value {
+        let tmpl = &code.nested_fns[fn_idx as usize];
+        let fn_code = self.heap.alloc(
+            GcKind::CodeBlock,
+            CodeBlock {
+                name: tmpl.name.clone(),
+                arity: tmpl.arity,
+                max_regs: tmpl.max_regs,
+                is_async: tmpl.is_async,
+                is_generator: tmpl.is_generator,
+                is_strict: tmpl.is_strict,
+                is_class_ctor: tmpl.is_class_ctor,
+                ops: tmpl.ops.clone(),
+                consts: tmpl.consts.clone(),
+                upvalues: tmpl.upvalues.clone(),
+                nested_fns: tmpl.nested_fns.clone(),
+                feedback: vec![FeedbackSlot::Uninitialized; tmpl.ic_count as usize],
+                line_table: tmpl.line_table.clone(),
+                col_table: tmpl.col_table.clone(),
+                hot_count: 0,
+                jit_code: None,
+                value_jit_code: None,
+                source: tmpl.source.clone(),
+            },
+        );
+        self.heap
+            .alloc(
+                GcKind::Closure,
+                Closure {
+                    code: fn_code,
+                    upvalues: Vec::new(),
+                },
+            )
+            .as_value()
+    }
 }

@@ -516,6 +516,7 @@ pub fn decode_code_block(
             col_table: Vec::new(),
             hot_count: 0,
             jit_code: None,
+            value_jit_code: None,
             source: None,
         },
     ))
