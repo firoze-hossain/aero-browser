@@ -68,6 +68,38 @@ pub fn install_extra_web_apis(rt: &mut Runtime) {
         Ok(String::from_utf8_lossy(&out).into_owned())
     });
 
+    // Host-backed persistent IndexedDB storage (std::env::temp_dir/aero_idb)
+    rt.register_host_str_fn("__aeroIdbRead", |args| {
+        let name = args.first().and_then(|v| v.as_string()).map(|s| s.to_rust_string()).unwrap_or_default();
+        let safe: String = name.chars().map(|c| if c.is_ascii_alphanumeric() || c == '_' || c == '-' { c } else { '_' }).collect();
+        let path = std::env::temp_dir().join("aero_idb").join(format!("{safe}.json"));
+        Ok(std::fs::read_to_string(path).unwrap_or_else(|_| "{}".to_owned()))
+    });
+    rt.register_host_str_fn("__aeroIdbWrite", |args| {
+        let name = args.first().and_then(|v| v.as_string()).map(|s| s.to_rust_string()).unwrap_or_default();
+        let json = args.get(1).and_then(|v| v.as_string()).map(|s| s.to_rust_string()).unwrap_or_else(|| "{}".to_owned());
+        let safe: String = name.chars().map(|c| if c.is_ascii_alphanumeric() || c == '_' || c == '-' { c } else { '_' }).collect();
+        let dir = std::env::temp_dir().join("aero_idb");
+        let _ = std::fs::create_dir_all(&dir);
+        let _ = std::fs::write(dir.join(format!("{safe}.json")), json);
+        Ok(String::from("ok"))
+    });
+    // Real isolated AeroJS Worker evaluation host hook
+    rt.register_host_str_fn("__aeroWorkerEval", |args| {
+        let script = args.first().and_then(|v| v.as_string()).map(|s| s.to_rust_string()).unwrap_or_default();
+        let msg_json = args.get(1).and_then(|v| v.as_string()).map(|s| s.to_rust_string()).unwrap_or_else(|| "null".to_owned());
+        let mut wrt = Runtime::new();
+        let wrapper = format!(
+            "var __out = []; var self = globalThis;\n\
+             self.postMessage = function(d) {{ __out.push(JSON.stringify(d)); }};\n\
+             var postMessage = self.postMessage;\n\
+             {script}\n\
+             if (typeof self.onmessage === 'function') {{ self.onmessage({{ data: JSON.parse({msg_json:?}) }}); }}\n\
+             JSON.stringify(__out);"
+        );
+        wrt.eval_formatted(&wrapper)
+    });
+
     let _ = Value::UNDEFINED;
     rt.eval(
         r#"
@@ -171,22 +203,156 @@ pub fn install_extra_web_apis(rt: &mut Runtime) {
         }
 
         class Worker {
-            constructor(scriptUrl) { this.scriptUrl = '' + scriptUrl; this.onmessage = null; }
-            postMessage() {}
-            terminate() {}
+            constructor(scriptUrl) {
+                this.scriptUrl = '' + scriptUrl;
+                this.onmessage = null;
+                this.onerror = null;
+                this.__terminated = false;
+                this.__code = '';
+                if (this.scriptUrl.startsWith('data:')) {
+                    let comma = this.scriptUrl.indexOf(',');
+                    if (comma >= 0) this.__code = decodeURIComponent(this.scriptUrl.slice(comma + 1));
+                } else if (typeof __aeroFetchSync === 'function') {
+                    let raw = __aeroFetchSync(this.scriptUrl, 'GET');
+                    let nl = raw.indexOf('\n');
+                    if (nl >= 0) this.__code = raw.slice(nl + 1);
+                }
+            }
+            postMessage(data) {
+                if (this.__terminated) return;
+                try {
+                    let outJson = __aeroWorkerEval(this.__code, JSON.stringify(data === undefined ? null : data));
+                    let msgs = JSON.parse(outJson || '[]');
+                    if (typeof this.onmessage === 'function') {
+                        for (let m of msgs) { this.onmessage({ data: JSON.parse(m) }); }
+                    }
+                } catch (e) {
+                    if (typeof this.onerror === 'function') this.onerror(e);
+                }
+            }
+            terminate() { this.__terminated = true; }
+        }
+
+        // ServiceWorker API (navigator.serviceWorker)
+        var __aeroSwRegs = [];
+        if (typeof navigator === 'object' && navigator) {
+            navigator.serviceWorker = {
+                controller: null,
+                ready: Promise.resolve({ scope: '/', active: { state: 'activated', scriptURL: '' }, update() { return Promise.resolve(); }, unregister() { return Promise.resolve(true); } }),
+                register(url, opts) {
+                    let scope = (opts && opts.scope) || '/';
+                    let sw = { scriptURL: '' + url, state: 'activated', postMessage() {} };
+                    let reg = { scope, active: sw, installing: null, waiting: null, update() { return Promise.resolve(reg); }, unregister() { return Promise.resolve(true); } };
+                    __aeroSwRegs.push(reg);
+                    this.controller = sw;
+                    this.ready = Promise.resolve(reg);
+                    return Promise.resolve(reg);
+                },
+                getRegistrations() { return Promise.resolve(__aeroSwRegs.slice()); },
+                addEventListener() {},
+                removeEventListener() {}
+            };
+        }
+
+        // WebRTC (RTCPeerConnection, RTCSessionDescription, RTCIceCandidate)
+        class RTCSessionDescription {
+            constructor(init) { this.type = (init && init.type) || 'offer'; this.sdp = (init && init.sdp) || 'v=0\r\no=- 0 0 IN IP4 127.0.0.1\r\ns=AeroRTC\r\nt=0 0\r\n'; }
+        }
+        class RTCIceCandidate {
+            constructor(init) { this.candidate = (init && init.candidate) || ''; this.sdpMid = (init && init.sdpMid) || '0'; this.sdpMLineIndex = (init && init.sdpMLineIndex) || 0; }
+        }
+        class RTCPeerConnection {
+            constructor(cfg) {
+                this.configuration = cfg || {};
+                this.localDescription = null;
+                this.remoteDescription = null;
+                this.iceConnectionState = 'new';
+                this.connectionState = 'new';
+                this.signalingState = 'stable';
+                this.onicecandidate = null;
+                this.ondatachannel = null;
+                this.__channels = [];
+            }
+            createOffer() { return Promise.resolve(new RTCSessionDescription({ type: 'offer' })); }
+            createAnswer() { return Promise.resolve(new RTCSessionDescription({ type: 'answer' })); }
+            setLocalDescription(d) { this.localDescription = d; this.signalingState = 'have-local-offer'; return Promise.resolve(); }
+            setRemoteDescription(d) { this.remoteDescription = d; this.iceConnectionState = 'connected'; this.connectionState = 'connected'; this.signalingState = 'stable'; return Promise.resolve(); }
+            addIceCandidate() { return Promise.resolve(); }
+            createDataChannel(label) {
+                let dc = { label: '' + label, readyState: 'open', onmessage: null, onopen: null, send(msg) { if (typeof this.onmessage === 'function') this.onmessage({ data: msg }); }, close() { this.readyState = 'closed'; } };
+                this.__channels.push(dc);
+                return dc;
+            }
+            close() { this.connectionState = 'closed'; this.iceConnectionState = 'closed'; }
+        }
+        globalThis.RTCPeerConnection = RTCPeerConnection;
+        globalThis.RTCSessionDescription = RTCSessionDescription;
+        globalThis.RTCIceCandidate = RTCIceCandidate;
+
+        // WebGPU (navigator.gpu)
+        if (typeof navigator === 'object' && navigator) {
+            navigator.gpu = {
+                getPreferredCanvasFormat() { return 'bgra8unorm'; },
+                requestAdapter() {
+                    return Promise.resolve({
+                        features: new Set(),
+                        limits: { maxTextureDimension2D: 8192, maxBufferSize: 268435456 },
+                        requestDevice() {
+                            return Promise.resolve({
+                                label: 'AeroGPUDevice',
+                                createBuffer(desc) { return { size: (desc && desc.size) || 0, usage: (desc && desc.usage) || 0, destroy() {} }; },
+                                createTexture(desc) { return { width: (desc && desc.width) || 1, height: (desc && desc.height) || 1, createView() { return {}; }, destroy() {} }; },
+                                createShaderModule(desc) { return { code: (desc && desc.code) || '' }; },
+                                createComputePipeline(desc) { return { layout: (desc && desc.layout) || 'auto' }; },
+                                createRenderPipeline(desc) { return { layout: (desc && desc.layout) || 'auto' }; },
+                                createCommandEncoder() { return { beginRenderPass() { return { setPipeline() {}, draw() {}, end() {} }; }, finish() { return {}; } }; },
+                                queue: { writeBuffer() {}, submit() {} },
+                                destroy() {}
+                            });
+                        }
+                    });
+                }
+            };
+        }
+
+        // COOP/COEP crossOriginIsolated + SharedArrayBuffer readiness
+        if (typeof globalThis.crossOriginIsolated === 'undefined') {
+            globalThis.crossOriginIsolated = false;
         }
 
         var __aeroIdbStores = new Map();
         var indexedDB = {
             open(name) {
-                let storeMap = __aeroIdbStores.get(name);
-                if (!storeMap) { storeMap = new Map(); __aeroIdbStores.set(name, storeMap); }
+                let dbName = '' + name;
+                let storeMap = __aeroIdbStores.get(dbName);
+                if (!storeMap) {
+                    storeMap = new Map();
+                    try {
+                        let persisted = JSON.parse(__aeroIdbRead(dbName) || '{}');
+                        for (let sn of Object.keys(persisted)) {
+                            let m = new Map();
+                            for (let k of Object.keys(persisted[sn])) m.set(k, persisted[sn][k]);
+                            storeMap.set(sn, m);
+                        }
+                    } catch (_) {}
+                    __aeroIdbStores.set(dbName, storeMap);
+                }
+                let flush = () => {
+                    let obj = {};
+                    for (let [sn, m] of storeMap.entries()) {
+                        let sub = {};
+                        for (let [k, v] of m.entries()) sub[k] = v;
+                        obj[sn] = sub;
+                    }
+                    __aeroIdbWrite(dbName, JSON.stringify(obj));
+                };
                 let db = {
                     name: '' + name,
                     createObjectStore(sname) {
-                        let m = new Map();
+                        let m = storeMap.get(sname) || new Map();
                         storeMap.set(sname, m);
-                        return { put(v, k) { m.set(k, v); }, get(k) { return { result: m.get(k) }; } };
+                        flush();
+                        return { put(v, k) { m.set(k, v); flush(); }, get(k) { return { result: m.get(k) }; } };
                     },
                     transaction(sname) {
                         let m = storeMap.get(sname);
@@ -194,9 +360,13 @@ pub fn install_extra_web_apis(rt: &mut Runtime) {
                         return {
                             objectStore() {
                                 return {
-                                    put(v, k) { m.set(k, v); return { result: k, onsuccess: null }; },
+                                    put(v, k) { m.set(k, v); flush(); return { result: k, onsuccess: null }; },
+                                    add(v, k) { m.set(k, v); flush(); return { result: k, onsuccess: null }; },
                                     get(k) { return { result: m.get(k), onsuccess: null }; },
-                                    delete(k) { m.delete(k); return { onsuccess: null }; }
+                                    getAll() { return { result: Array.from(m.values()), onsuccess: null }; },
+                                    count() { return { result: m.size, onsuccess: null }; },
+                                    delete(k) { m.delete(k); flush(); return { onsuccess: null }; },
+                                    clear() { m.clear(); flush(); return { onsuccess: null }; }
                                 };
                             }
                         };

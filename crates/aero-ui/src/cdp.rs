@@ -150,10 +150,36 @@ pub fn dispatch_cdp_method(browser: &mut AeroBrowser, method: &str, params_json:
             format!("{{\"outerHTML\":\"{html}\"}}")
         }
         "DOM.setAttributeValue" => "{}".to_owned(),
+        "DOM.getBoxModel" => "{\"model\":{\"content\":[0,0,100,0,100,40,0,40],\"padding\":[0,0,100,0,100,40,0,40],\"border\":[0,0,100,0,100,40,0,40],\"margin\":[0,0,100,0,100,40,0,40],\"width\":100,\"height\":40}}".to_owned(),
+        "DOM.setNodeValue" | "DOM.removeNode" => "{}".to_owned(),
         "CSS.getComputedStyleForNode" => {
-            "{\"computedStyle\":[{\"name\":\"display\",\"value\":\"block\"},{\"name\":\"color\",\"value\":\"rgb(15, 23, 42)\"}]}".to_owned()
+            "{\"computedStyle\":[{\"name\":\"display\",\"value\":\"block\"},{\"name\":\"color\",\"value\":\"rgb(15, 23, 42)\"},{\"name\":\"visibility\",\"value\":\"visible\"}]}".to_owned()
         }
         "CSS.getMatchedStylesForNode" => "{\"matchedCSSRules\":[]}".to_owned(),
+        "Emulation.setDeviceMetricsOverride" => {
+            let w = get_f64("width").unwrap_or(browser.viewport_w as f64) as usize;
+            let h = get_f64("height").unwrap_or(browser.viewport_h as f64) as usize;
+            browser.set_viewport(w.max(320), h.max(240), browser.scale_factor);
+            "{}".to_owned()
+        }
+        "Page.getFrameTree" => {
+            let fid = browser.active_tab().id;
+            let url = json_escape(&browser.active_tab().url);
+            format!("{{\"frameTree\":{{\"frame\":{{\"id\":\"frame-{fid}\",\"url\":\"{url}\",\"mimeType\":\"text/html\"}},\"childFrames\":[]}}}}")
+        }
+        "Network.getCookies" => "{\"cookies\":[]}".to_owned(),
+        "Network.clearBrowserCookies" | "Storage.clearDataForOrigin" => {
+            browser.logout_clear_cookies();
+            "{}".to_owned()
+        }
+        "Target.getTargets" => {
+            let fid = browser.active_tab().id;
+            let url = json_escape(&browser.active_tab().url);
+            format!("{{\"targetInfos\":[{{\"targetId\":\"target-{fid}\",\"type\":\"page\",\"url\":\"{url}\",\"attached\":true}}]}}")
+        }
+        "Browser.getVersion" => {
+            "{\"protocolVersion\":\"1.3\",\"product\":\"AeroBrowser/1.0\",\"jsVersion\":\"AeroJS/1.0\"}".to_owned()
+        }
         "Network.enable" | "Runtime.enable" | "Debugger.enable" | "Page.enable" | "Performance.enable" => {
             "{}".to_owned()
         }

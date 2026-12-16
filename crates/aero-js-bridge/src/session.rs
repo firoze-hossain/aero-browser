@@ -162,6 +162,16 @@ impl AeroJsBridge {
                 let spec = resolved_src
                     .clone()
                     .unwrap_or_else(|| format!("{}#inline-{ran}", self.scheduler.page_url));
+                for (alias, target) in &self.scheduler.import_map {
+                    if let Some(ref http) = self.scheduler.http_fn
+                        && let Some(resp) = http("GET", target, None, &[])
+                        && resp.status < 400
+                    {
+                        let mod_src = String::from_utf8_lossy(&resp.body);
+                        self.runtime.register_module(alias, &mod_src);
+                        self.runtime.register_module(target, &mod_src);
+                    }
+                }
                 self.runtime.register_module(&spec, &code);
                 self.runtime.eval_module(&spec).map(|_| String::new())
             } else {

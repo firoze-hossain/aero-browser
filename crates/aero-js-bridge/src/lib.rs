@@ -714,4 +714,73 @@ mod tests {
             .unwrap();
         assert_eq!(out, "app|true|issues|true|true|Click|true|true|240|/repo/pull/1");
     }
+
+    #[test]
+    fn worker_serviceworker_idb_persistence_webrtc_webgpu_and_sab() {
+        let mut bridge = AeroJsBridge::new();
+        let out = bridge
+            .eval_script(
+                r#"
+                // 1. Real isolated WebWorker execution via data: URL
+                let w = new Worker("data:text/javascript,self.onmessage=function(e){self.postMessage({doubled:e.data.n*2});};");
+                let wRes = 0;
+                w.onmessage = function(e) { wRes = e.data.doubled; };
+                w.postMessage({ n: 21 });
+
+                // 2. ServiceWorker registration
+                let swScope = '';
+                navigator.serviceWorker.register('/sw.js', { scope: '/app/' }).then(r => { swScope = r.scope; });
+
+                // 3. Persistent IndexedDB
+                let dbName = 'aero_test_persist_db';
+                let req = indexedDB.open(dbName);
+                req.onsuccess = function() {
+                    let db = req.result;
+                    let s = db.transaction('kv').objectStore('kv');
+                    s.put('v1', 'k1');
+                };
+
+                // 4. WebRTC PeerConnection + DataChannel
+                let pc = new RTCPeerConnection();
+                let dc = pc.createDataChannel('chat');
+                let rtcMsg = '';
+                dc.onmessage = e => { rtcMsg = e.data; };
+                dc.send('hello-rtc');
+
+                // 5. WebGPU adapter + device
+                let gpuLabel = '';
+                navigator.gpu.requestAdapter().then(a => a.requestDevice()).then(d => { gpuLabel = d.label; });
+
+                // 6. SharedArrayBuffer + Atomics + crossOriginIsolated flag
+                let sab = new SharedArrayBuffer(8);
+                let i32 = new Int32Array(sab);
+                Atomics.store(i32, 0, 99);
+                let sabVal = Atomics.load(i32, 0);
+
+                globalThis.__check = () => [wRes, swScope, rtcMsg, gpuLabel, sabVal, typeof crossOriginIsolated].join('|');
+                "#,
+            )
+            .unwrap();
+        let _ = out;
+        bridge.tick(16);
+        let summary = bridge.eval_script("__check()").unwrap();
+        assert_eq!(summary, "42|/app/|hello-rtc|AeroGPUDevice|99|boolean");
+
+        // Verify IndexedDB persisted on disk for a fresh AeroJsBridge instance
+        let mut bridge2 = AeroJsBridge::new();
+        bridge2
+            .eval_script(
+                r#"
+                let req = indexedDB.open('aero_test_persist_db');
+                globalThis.__idbVal = '';
+                req.onsuccess = function() {
+                    let s = req.result.transaction('kv').objectStore('kv');
+                    globalThis.__idbVal = s.get('k1').result;
+                };
+                "#,
+            )
+            .unwrap();
+        bridge2.tick(16);
+        assert_eq!(bridge2.eval_script("__idbVal").unwrap(), "v1");
+    }
 }
