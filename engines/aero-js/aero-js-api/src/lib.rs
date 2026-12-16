@@ -48,6 +48,10 @@ impl Runtime {
         self.vm.limits.max_heap_bytes = max_heap_bytes;
     }
 
+    pub fn set_max_steps(&mut self, max_steps: u64) {
+        self.vm.limits.max_steps = max_steps;
+    }
+
     pub fn interrupt(&self) {
         self.vm.limits.interrupt.store(true, Ordering::Relaxed);
     }

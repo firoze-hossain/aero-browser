@@ -70,4 +70,9 @@ fn fuzz_js_deep_recursion_and_huge_allocation_contained() {
     let deep_json = format!("JSON.parse('{}');", "{\"a\":".repeat(500));
     let res2 = bridge.eval(&deep_json);
     assert!(res2.is_err(), "malformed/deep JSON must trap cleanly");
+
+    // Infinite loop must trap cleanly via VM step limit
+    bridge.runtime().set_max_steps(10_000);
+    let res3 = bridge.eval("while (true) {}");
+    assert!(res3.is_err(), "infinite loop must trap cleanly via step limit");
 }

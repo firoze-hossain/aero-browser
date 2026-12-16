@@ -127,6 +127,7 @@ impl AeroJsBridge {
         http_fn: Option<SharedHttpFn>,
     ) -> Self {
         let mut runtime = Runtime::new();
+        runtime.set_max_steps(5_000_000);
         let arena = Rc::new(RefCell::new(DomArena::new()));
         let live_arena = Rc::new(RefCell::new(live_dom::LiveArenaState::from_html(html)));
         let scheduler = session::ScriptScheduler::new("", &live_arena.borrow().dom, http_fn);

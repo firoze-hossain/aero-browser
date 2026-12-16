@@ -9,12 +9,28 @@ cargo-fuzz = true
 
 [dependencies]
 libfuzzer-sys = "0.4"
+aero-ipc = { path = "../crates/aero-ipc" }
 aero-engine = { path = "../crates/aero-engine" }
-aero-ui = { path = "../crates/aero-ui" }
+aero-js-bridge = { path = "../crates/aero-js-bridge" }
+aero-engine-js = { package = "aero-engine", path = "../crates/aero-engine" }
+
+[workspace]
+members = ["."]
 
 [[bin]]
-name = "fuzz_html_css_json"
-path = "fuzz_targets/fuzz_html_css_json.rs"
+name = "ipc_decode"
+path = "fuzz_targets/ipc_decode.rs"
 test = false
 doc = false
-bench = false
+
+[[bin]]
+name = "html_css_parse"
+path = "fuzz_targets/html_css_parse.rs"
+test = false
+doc = false
+
+[[bin]]
+name = "js_eval"
+path = "fuzz_targets/js_eval.rs"
+test = false
+doc = false

@@ -88,6 +88,7 @@ impl Vm {
     }
 
     pub fn eval_code(&mut self, code: GcPtr<CodeBlock>) -> Result<Value, String> {
+        self.steps = 0;
         let closure = self.heap.alloc(
             GcKind::Closure,
             Closure {
@@ -531,6 +532,10 @@ impl Vm {
         macro_rules! check_steps {
             () => {{
                 self.steps = self.steps.wrapping_add(1);
+                if self.limits.max_steps > 0 && self.steps >= self.limits.max_steps {
+                    self.frames[frame_idx].pc = pc;
+                    return Err(self.make_range_error("Execution step limit exceeded"));
+                }
                 if (self.steps & 0xFFF) == 0 {
                     if self.limits.interrupt.load(Ordering::Relaxed) {
                         self.frames[frame_idx].pc = pc;
@@ -1143,6 +1148,7 @@ impl Vm {
                     #[cfg(feature = "jit")]
                     if (target as usize) < pc
                         && self.jit_enabled
+                        && self.limits.max_steps == 0
                         && self.try_handlers.is_empty()
                         && self.open_upvalues.is_empty()
                         && self.with_stack.is_empty()

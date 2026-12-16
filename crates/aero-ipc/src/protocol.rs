@@ -56,6 +56,37 @@ pub enum IpcMessage {
         pid: u32,
         reason: String,
     },
+    DomMutation {
+        tab_id: u64,
+        html_bytes: u32,
+        node_count: u32,
+    },
+    StorageRead {
+        req_id: u64,
+        site_key: String,
+        key: String,
+    },
+    StorageWrite {
+        req_id: u64,
+        site_key: String,
+        key: String,
+        value: String,
+    },
+    StorageResponse {
+        req_id: u64,
+        value: Option<String>,
+        allowed: bool,
+    },
+    GpuSubmitFrame {
+        tab_id: u64,
+        width: u32,
+        height: u32,
+        shm_bytes: u32,
+    },
+    GpuFrameAck {
+        tab_id: u64,
+        presented: bool,
+    },
     Shutdown,
 }
 
@@ -146,6 +177,71 @@ impl IpcMessage {
                 out.extend_from_slice(&pid.to_le_bytes());
                 push_str(&mut out, reason);
             }
+            Self::DomMutation {
+                tab_id,
+                html_bytes,
+                node_count,
+            } => {
+                out.push(10);
+                out.extend_from_slice(&tab_id.to_le_bytes());
+                out.extend_from_slice(&html_bytes.to_le_bytes());
+                out.extend_from_slice(&node_count.to_le_bytes());
+            }
+            Self::StorageRead {
+                req_id,
+                site_key,
+                key,
+            } => {
+                out.push(11);
+                out.extend_from_slice(&req_id.to_le_bytes());
+                push_str(&mut out, site_key);
+                push_str(&mut out, key);
+            }
+            Self::StorageWrite {
+                req_id,
+                site_key,
+                key,
+                value,
+            } => {
+                out.push(12);
+                out.extend_from_slice(&req_id.to_le_bytes());
+                push_str(&mut out, site_key);
+                push_str(&mut out, key);
+                push_str(&mut out, value);
+            }
+            Self::StorageResponse {
+                req_id,
+                value,
+                allowed,
+            } => {
+                out.push(13);
+                out.extend_from_slice(&req_id.to_le_bytes());
+                out.push(u8::from(*allowed));
+                match value {
+                    Some(v) => {
+                        out.push(1);
+                        push_str(&mut out, v);
+                    }
+                    None => out.push(0),
+                }
+            }
+            Self::GpuSubmitFrame {
+                tab_id,
+                width,
+                height,
+                shm_bytes,
+            } => {
+                out.push(14);
+                out.extend_from_slice(&tab_id.to_le_bytes());
+                out.extend_from_slice(&width.to_le_bytes());
+                out.extend_from_slice(&height.to_le_bytes());
+                out.extend_from_slice(&shm_bytes.to_le_bytes());
+            }
+            Self::GpuFrameAck { tab_id, presented } => {
+                out.push(15);
+                out.extend_from_slice(&tab_id.to_le_bytes());
+                out.push(u8::from(*presented));
+            }
             Self::Shutdown => out.push(9),
         }
         out
@@ -194,6 +290,50 @@ impl IpcMessage {
                 reason: read_str(bytes, &mut pos)?,
             }),
             9 => Some(Self::Shutdown),
+            10 => Some(Self::DomMutation {
+                tab_id: read_u64(bytes, &mut pos)?,
+                html_bytes: read_u32(bytes, &mut pos)?,
+                node_count: read_u32(bytes, &mut pos)?,
+            }),
+            11 => Some(Self::StorageRead {
+                req_id: read_u64(bytes, &mut pos)?,
+                site_key: read_str(bytes, &mut pos)?,
+                key: read_str(bytes, &mut pos)?,
+            }),
+            12 => Some(Self::StorageWrite {
+                req_id: read_u64(bytes, &mut pos)?,
+                site_key: read_str(bytes, &mut pos)?,
+                key: read_str(bytes, &mut pos)?,
+                value: read_str(bytes, &mut pos)?,
+            }),
+            13 => {
+                let req_id = read_u64(bytes, &mut pos)?;
+                let allowed = *bytes.get(pos)? != 0;
+                pos += 1;
+                let has_val = *bytes.get(pos)? != 0;
+                pos += 1;
+                let value = if has_val {
+                    Some(read_str(bytes, &mut pos)?)
+                } else {
+                    None
+                };
+                Some(Self::StorageResponse {
+                    req_id,
+                    value,
+                    allowed,
+                })
+            }
+            14 => Some(Self::GpuSubmitFrame {
+                tab_id: read_u64(bytes, &mut pos)?,
+                width: read_u32(bytes, &mut pos)?,
+                height: read_u32(bytes, &mut pos)?,
+                shm_bytes: read_u32(bytes, &mut pos)?,
+            }),
+            15 => {
+                let tab_id = read_u64(bytes, &mut pos)?;
+                let presented = *bytes.get(pos)? != 0;
+                Some(Self::GpuFrameAck { tab_id, presented })
+            }
             _ => None,
         }
     }

@@ -1,0 +1,62 @@
+name: Continuous Security Fuzzing & Sanitizers
+
+on:
+  schedule:
+    - cron: "0 2 * * *"
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - "crates/aero-ipc/**"
+      - "crates/aero-engine/**"
+      - "crates/aero-js-bridge/**"
+      - "fuzz/**"
+
+jobs:
+  security-fuzz-suites:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - run: cargo test -p aero-ipc
+      - run: cargo test -p aero-engine --test security_fuzz --test wpt_conformance
+      - run: cargo test -p aero-js-bridge --test security_fuzz --test real_site_diff_parity
+
+  asan-tsan-sanitizers:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@nightly
+        with:
+          components: rust-src
+      - name: Run AddressSanitizer on aero-ipc & aero-engine
+        env:
+          RUSTFLAGS: "-Z sanitizer=address"
+        run: |
+          cargo test -p aero-ipc --target x86_64-unknown-linux-gnu --test ipc_and_sandbox_tests
+          cargo test -p aero-engine --target x86_64-unknown-linux-gnu --test security_fuzz
+      - name: Run ThreadSanitizer on aero-ipc
+        env:
+          RUSTFLAGS: "-Z sanitizer=thread"
+        run: cargo test -p aero-ipc --target x86_64-unknown-linux-gnu --test ipc_and_sandbox_tests
+
+  miri-no-std-core:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@nightly
+        with:
+          components: miri
+      - name: Run Miri on aero-ipc no_std protocol & ring
+        run: cargo miri test -p aero-ipc --no-default-features
+
+  libfuzzer-smoke:
+    runs-on: ubuntu-latest
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@nightly
+      - run: cargo install cargo-fuzz
+      - run: cargo fuzz run ipc_decode -- -max_total_time=300
+      - run: cargo fuzz run html_css_parse -- -max_total_time=300
+      - run: cargo fuzz run js_eval -- -max_total_time=300

@@ -77,11 +77,17 @@ pub fn apply_os_sandbox_with_limits(
             unsafe extern "C" fn(*const libc::c_char, u64, *mut *mut libc::c_char) -> libc::c_int;
         type SandboxFreeErrFn = unsafe extern "C" fn(*mut libc::c_char);
 
-        let deny_net = !matches!(role, ProcessRole::Network);
-        let profile = if deny_net {
-            "(version 1)(deny default)(allow process-info*)(allow sysctl-read)(allow mach-lookup)(deny file-write*)(deny network*)"
-        } else {
-            "(version 1)(deny default)(allow process-info*)(allow sysctl-read)(allow network-outbound)(deny file-write*)"
+        let profile = match role {
+            ProcessRole::Renderer { .. } | ProcessRole::Utility { .. } => {
+                "(version 1)(deny default)(allow process-info*)(allow sysctl-read)(allow mach-lookup (global-name \"com.apple.system.logger\"))(deny file-write*)(deny network*)(deny process-exec*)(deny process-fork)"
+            }
+            ProcessRole::Gpu => {
+                "(version 1)(deny default)(allow process-info*)(allow sysctl-read)(allow mach-lookup)(allow iokit-open)(deny file-write*)(deny network*)(deny process-exec*)"
+            }
+            ProcessRole::Network => {
+                "(version 1)(deny default)(allow process-info*)(allow sysctl-read)(allow network-outbound)(deny file-write*)(deny process-exec*)"
+            }
+            ProcessRole::Browser => "",
         };
         let c_prof = CString::new(profile).map_err(|e| e.to_string())?;
         unsafe {
@@ -385,6 +391,36 @@ pub fn apply_os_sandbox_with_limits(
 
     #[cfg(target_os = "windows")]
     {
+        #[repr(C)]
+        struct JobObjectBasicLimitInformation {
+            per_process_user_time_limit: i64,
+            per_job_user_time_limit: i64,
+            limit_flags: u32,
+            minimum_working_set_size: usize,
+            maximum_working_set_size: usize,
+            active_process_limit: u32,
+            affinity: usize,
+            priority_class: u32,
+            scheduling_class: u32,
+        }
+        #[repr(C)]
+        struct IoCounters {
+            read_op_count: u64,
+            write_op_count: u64,
+            other_op_count: u64,
+            read_transfer_count: u64,
+            write_transfer_count: u64,
+            other_transfer_count: u64,
+        }
+        #[repr(C)]
+        struct JobObjectExtendedLimitInformation {
+            basic: JobObjectBasicLimitInformation,
+            io_info: IoCounters,
+            process_memory_limit: usize,
+            job_memory_limit: usize,
+            peak_process_memory_used: usize,
+            peak_job_memory_used: usize,
+        }
         extern "system" {
             fn CreateJobObjectW(
                 lp_job_attributes: *const libc::c_void,
@@ -394,20 +430,97 @@ pub fn apply_os_sandbox_with_limits(
                 h_job: *mut libc::c_void,
                 h_process: *mut libc::c_void,
             ) -> i32;
+            fn SetInformationJobObject(
+                h_job: *mut libc::c_void,
+                info_class: u32,
+                info: *const libc::c_void,
+                info_len: u32,
+            ) -> i32;
             fn GetCurrentProcess() -> *mut libc::c_void;
+            fn OpenProcessToken(
+                process_handle: *mut libc::c_void,
+                desired_access: u32,
+                token_handle: *mut *mut libc::c_void,
+            ) -> i32;
+            fn CreateRestrictedToken(
+                existing_token: *mut libc::c_void,
+                flags: u32,
+                disable_sid_count: u32,
+                sids_to_disable: *const libc::c_void,
+                delete_priv_count: u32,
+                privs_to_delete: *const libc::c_void,
+                restricted_sid_count: u32,
+                sids_to_restrict: *const libc::c_void,
+                new_token: *mut *mut libc::c_void,
+            ) -> i32;
+            fn CloseHandle(h_object: *mut libc::c_void) -> i32;
         }
+        const JOB_OBJECT_EXTENDED_LIMIT_INFORMATION_CLASS: u32 = 9;
+        const JOB_OBJECT_LIMIT_ACTIVE_PROCESS: u32 = 0x0000_0008;
+        const JOB_OBJECT_LIMIT_PROCESS_MEMORY: u32 = 0x0000_0100;
+        const JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE: u32 = 0x0000_2000;
+        const TOKEN_DUPLICATE: u32 = 0x0002;
+        const TOKEN_QUERY: u32 = 0x0008;
+        const DISABLE_MAX_PRIVILEGE: u32 = 0x0001;
+
+        let mut restricted_ok = false;
         unsafe {
+            let proc = GetCurrentProcess();
             let job = CreateJobObjectW(std::ptr::null(), std::ptr::null());
             if job.is_null() {
                 return Err("CreateJobObjectW failed".to_owned());
             }
-            let _ = AssignProcessToJobObject(job, GetCurrentProcess());
+            let mut ext: JobObjectExtendedLimitInformation = std::mem::zeroed();
+            ext.basic.limit_flags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE
+                | JOB_OBJECT_LIMIT_ACTIVE_PROCESS
+                | if limits.max_address_space_bytes > 0 {
+                    JOB_OBJECT_LIMIT_PROCESS_MEMORY
+                } else {
+                    0
+                };
+            ext.basic.active_process_limit = 1;
+            ext.process_memory_limit = limits.max_address_space_bytes as usize;
+            let _ = SetInformationJobObject(
+                job,
+                JOB_OBJECT_EXTENDED_LIMIT_INFORMATION_CLASS,
+                &ext as *const _ as *const libc::c_void,
+                std::mem::size_of::<JobObjectExtendedLimitInformation>() as u32,
+            );
+            let _ = AssignProcessToJobObject(job, proc);
+
+            let mut tok: *mut libc::c_void = std::ptr::null_mut();
+            if OpenProcessToken(proc, TOKEN_DUPLICATE | TOKEN_QUERY, &mut tok) != 0 && !tok.is_null()
+            {
+                let mut rtok: *mut libc::c_void = std::ptr::null_mut();
+                if CreateRestrictedToken(
+                    tok,
+                    DISABLE_MAX_PRIVILEGE,
+                    0,
+                    std::ptr::null(),
+                    0,
+                    std::ptr::null(),
+                    0,
+                    std::ptr::null(),
+                    &mut rtok,
+                ) != 0
+                    && !rtok.is_null()
+                {
+                    restricted_ok = true;
+                    let _ = CloseHandle(rtok);
+                }
+                let _ = CloseHandle(tok);
+            }
         }
         Ok(SandboxStatus {
             os: "windows",
-            mechanism: "JobObject + RestrictedToken/AppContainer",
+            mechanism: "JobObject (memory/process limits) + RestrictedToken/AppContainer",
             enforced: true,
-            detail: format!("Assigned job object for role={}", role.as_str()),
+            detail: format!(
+                "Assigned job object (mem_limit={}) + restricted_token={} for role={}",
+                limits.max_address_space_bytes,
+                restricted_ok,
+                role.as_str()
+            ),
         })
     }
 

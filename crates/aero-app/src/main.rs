@@ -271,6 +271,34 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                         },
                     );
                 }
+                aero_ipc::IpcMessage::StorageRead {
+                    req_id, site_key, ..
+                }
+                | aero_ipc::IpcMessage::StorageWrite {
+                    req_id, site_key, ..
+                } => {
+                    let allowed = locked_site_key
+                        .as_deref()
+                        .is_none_or(|locked| aero_ipc::enforce_site_lock(locked, &site_key).is_ok());
+                    let _ = aero_ipc::supervisor::write_ipc_frame(
+                        &mut writer,
+                        &aero_ipc::IpcMessage::StorageResponse {
+                            req_id,
+                            value: None,
+                            allowed,
+                        },
+                    );
+                }
+                aero_ipc::IpcMessage::GpuSubmitFrame { tab_id, .. } => {
+                    let _ = aero_ipc::supervisor::write_ipc_frame(
+                        &mut writer,
+                        &aero_ipc::IpcMessage::GpuFrameAck {
+                            tab_id,
+                            presented: true,
+                        },
+                    );
+                }
+                aero_ipc::IpcMessage::DomMutation { .. } => {}
                 aero_ipc::IpcMessage::Shutdown => break,
                 _ => {}
             }
