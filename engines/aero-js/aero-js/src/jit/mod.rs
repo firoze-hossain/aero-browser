@@ -140,6 +140,7 @@ fn check_jit_eligible(code: &CodeBlock, max_regs_limit: u16) -> bool {
             | Op::Jump { .. }
             | Op::JumpIfFalse { .. }
             | Op::JumpIfTrue { .. }
+            | Op::LtImmJumpFalse { .. }
             | Op::Ret { .. } => {}
             Op::GetGlobal { name, .. } => {
                 if self_global.is_none() {
@@ -174,7 +175,8 @@ pub fn optimize_ops_tier2(ops: &[Op], max_regs: u16) -> alloc::vec::Vec<Op> {
         match op {
             Op::Jump { target }
             | Op::JumpIfFalse { target, .. }
-            | Op::JumpIfTrue { target, .. } => {
+            | Op::JumpIfTrue { target, .. }
+            | Op::LtImmJumpFalse { target, .. } => {
                 if (target as usize) <= n {
                     is_label[target as usize] = true;
                 }
@@ -665,6 +667,17 @@ pub fn optimize_ops_tier2(ops: &[Op], max_regs: u16) -> alloc::vec::Vec<Op> {
                 copy_of.fill(None);
                 Some(Op::Jump { target })
             }
+            Op::LtImmJumpFalse { a, imm, target } => {
+                let a = resolve_copy(a, &copy_of);
+                let out = match cval(a, &consts) {
+                    Some(va) if va < imm => None,
+                    Some(_) => Some(Op::Jump { target }),
+                    None => Some(Op::LtImmJumpFalse { a, imm, target }),
+                };
+                consts.fill(None);
+                copy_of.fill(None);
+                out
+            }
             Op::Call {
                 dst,
                 callee,
@@ -701,7 +714,11 @@ pub fn optimize_ops_tier2(ops: &[Op], max_regs: u16) -> alloc::vec::Vec<Op> {
     for pc in (0..n).rev() {
         let Some(op) = cur[pc] else { continue };
         match op {
-            Op::Jump { .. } | Op::JumpIfFalse { .. } | Op::JumpIfTrue { .. } | Op::Call { .. } => {
+            Op::Jump { .. }
+            | Op::JumpIfFalse { .. }
+            | Op::JumpIfTrue { .. }
+            | Op::LtImmJumpFalse { .. }
+            | Op::Call { .. } => {
                 live.fill(true);
             }
             Op::Ret { src } => {
@@ -793,7 +810,8 @@ pub fn optimize_ops_tier2(ops: &[Op], max_regs: u16) -> alloc::vec::Vec<Op> {
         match op {
             Op::Jump { target }
             | Op::JumpIfFalse { target, .. }
-            | Op::JumpIfTrue { target, .. } => {
+            | Op::JumpIfTrue { target, .. }
+            | Op::LtImmJumpFalse { target, .. } => {
                 if let Some(&mapped) = old_to_new.get(*target as usize) {
                     *target = mapped;
                 }
@@ -1051,6 +1069,14 @@ fn compile_x86_64(ops: &[Op], arity: u16, tier: JitTier) -> Option<CompiledJit> 
             Op::JumpIfTrue { cond, target } => {
                 emit_rm_rbp(&mut buf, &[0x8B], 0, cond);
                 buf.extend_from_slice(&[0x85, 0xC0, 0x0F, 0x85]);
+                fixups.push((buf.len(), target as usize));
+                buf.extend_from_slice(&[0, 0, 0, 0]);
+            }
+            Op::LtImmJumpFalse { a, imm, target } => {
+                emit_rm_rbp(&mut buf, &[0x8B], 0, a);
+                buf.push(0x3D);
+                buf.extend_from_slice(&imm.to_le_bytes());
+                buf.extend_from_slice(&[0x0F, 0x8D]);
                 fixups.push((buf.len(), target as usize));
                 buf.extend_from_slice(&[0, 0, 0, 0]);
             }
@@ -1362,6 +1388,12 @@ fn compile_aarch64(ops: &[Op], arity: u16, tier: JitTier) -> Option<CompiledJit>
                 emit(&mut words, 0xB94003A9 | ((reg_off(cond) / 4) << 10));
                 fixups.push((words.len(), target as usize));
                 emit(&mut words, 0x35000009);
+            }
+            Op::LtImmJumpFalse { a, imm, target } if (0..=4095).contains(&imm) => {
+                emit(&mut words, 0xB94003A9 | ((reg_off(a) / 4) << 10));
+                emit(&mut words, 0x7100013F | ((imm as u32) << 10));
+                fixups.push((words.len(), target as usize));
+                emit(&mut words, 0x5400000A);
             }
             Op::GetGlobal { .. } => {}
             Op::Call { dst, arg_start, argc, .. } => {

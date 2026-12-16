@@ -61,8 +61,25 @@ fn run_bench() {
     let res = vm.eval_code(cb).map(|v| vm.format_value(v)).expect("fib(32)");
     let exec_ms = t_e0.elapsed().as_secs_f64() * 1000.0;
     println!(
-        "bench_fib32: {res} (total={:.2} ms, parse_ms={parse_ms:.3}, compile_ms={compile_ms:.3}, exec_ms={exec_ms:.2}, cache_hit=false)",
+        "bench_fib32 (JIT on): {res} (total={:.2} ms, parse_ms={parse_ms:.3}, compile_ms={compile_ms:.3}, exec_ms={exec_ms:.2}, cache_hit=false)",
         parse_ms + compile_ms + exec_ms
+    );
+
+    let mut vm_nojit = aero_js::interp::Vm::new();
+    vm_nojit.jit_enabled = false;
+    let cb_nojit = {
+        let mut ctx = compiler::CompileCtx {
+            heap: &mut vm_nojit.heap,
+            atoms: &mut vm_nojit.realm.atoms,
+        };
+        compiler::compile_program(&ast, &mut ctx).expect("compile")
+    };
+    let t_e1 = Instant::now();
+    let res_nojit = vm_nojit.eval_code(cb_nojit).map(|v| vm_nojit.format_value(v)).expect("fib(32) nojit");
+    let exec_nojit_ms = t_e1.elapsed().as_secs_f64() * 1000.0;
+    println!(
+        "bench_fib32 (JIT off): {res_nojit} (total={:.2} ms, parse_ms={parse_ms:.3}, compile_ms={compile_ms:.3}, exec_ms={exec_nojit_ms:.2}, cache_hit=false)",
+        parse_ms + compile_ms + exec_nojit_ms
     );
 
     let rope_src = "let s = ''; for (let i = 0; i < 1000000; i++) { s += 'x'; } s.length;";

@@ -179,8 +179,19 @@ mod tests {
         assert!(hit2);
 
         let snap = rt2.save_snapshot();
+        assert!(snap.starts_with(b"AEROSNAP2"));
         let mut rt3 = Runtime::from_snapshot(&snap).unwrap();
+        assert_eq!(rt3.code_cache_len(), 1);
+        let (v3, hit3) = rt3.eval_cached("https://example.test/app.js", src).unwrap();
+        assert!(hit3);
+        assert_eq!(rt3.format(v3), "144");
         assert_eq!(rt3.eval_formatted("1 + 2").unwrap(), "3");
+
+        // 10 MB+ bundle preparse throughput & indexing check
+        let big_bundle = "function f(){return 1;}\n".repeat(450_000);
+        assert!(big_bundle.len() > 10 * 1024 * 1024);
+        let fns = rt3.preparse(&big_bundle).unwrap();
+        assert_eq!(fns.len(), 450_000);
         let _ = std::fs::remove_dir_all(&dir);
     }
 

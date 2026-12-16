@@ -10,6 +10,8 @@ use crate::scope::UpvalueDesc;
 use crate::string::AtomId;
 use crate::value::Value;
 
+pub mod codec;
+
 pub type Reg = u16;
 
 #[derive(Debug, Clone, Copy)]
@@ -60,6 +62,7 @@ pub enum Op {
     JumpIfFalse { cond: Reg, target: u32 },
     JumpIfTrue { cond: Reg, target: u32 },
     JumpIfNullish { cond: Reg, target: u32 },
+    LtImmJumpFalse { a: Reg, imm: i32, target: u32 },
 
     NewObj { dst: Reg },
     NewArr { dst: Reg, start: Reg, count: u16 },

@@ -12,7 +12,7 @@
 | Built-ins (`Object`, `Function`, `Array`, `String`, `Number`, `Math`, `Map`/`Set`, `TypedArray`, `BigInt`, `Intl`) | **Partial** | Many prototype/static methods missing or incomplete; tracked under T4 |
 | `eval` / `new Function` | **Missing / Partial** | Dynamic compilation not yet wired to `eval` / `Function` constructor |
 | `Error.stack` & source excerpts | **Missing** | Tracked under T5 |
-| `Bytecode cache & lazy compilation` | **Partial / Stub** | In-memory URL+hash `code_cache` wired (`eval_cached`); no lazy preparser or disk persistence yet (T7) |
+| `Bytecode cache & lazy compilation` | **Wired (`AEROC002` / `AEROSNAP2`)** | Full binary `CodeBlock` codec (`AEROBC01`), zero-parse warm disk cache (`eval_cached_disk`), `save_snapshot`/`from_snapshot`, and O(N) `preparse_summary` tested on 10 MB+ bundles |
 | Multi-Tier JIT (`jit/mod.rs`) | **Wired (Default On, Linux x86_64 & ARM64)** | Tier 1 Baseline (`hot_count >= 8`) + Tier 2 Optimizing IR (`hot_count >= 64`: constant folding, strength reduction, copy propagation, DCE), 0..=4 i32 args, up to 64 regs, div-by-zero deopt fallback to interpreter |
 | Browser Bridge (`crates/aero-js-bridge`) | **Partial** | Layout-driven `IntersectionObserver` + `ResizeObserver`, `MutationObserver` queue, `getBoundingClientRect`, `Blob`, `FormData`, `ReadableStream`, `MessageChannel`, `fetch` request body/headers (T10) |
 

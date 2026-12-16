@@ -55,6 +55,7 @@ pub struct Vm {
     yielded: Option<(Value, u16)>,
     awaited: Option<(Value, u16)>,
     pub last_source: Option<String>,
+    pub jit_enabled: bool,
 }
 
 impl Vm {
@@ -78,6 +79,7 @@ impl Vm {
             yielded: None,
             awaited: None,
             last_source: None,
+            jit_enabled: true,
         };
         crate::builtins::install_iterator_helpers(&mut vm);
         vm
@@ -286,7 +288,7 @@ impl Vm {
             return Err(self.make_type_error("Class constructor cannot be invoked without 'new'"));
         }
         #[cfg(feature = "jit")]
-        if !is_ctor && args.len() <= 4 && args.len() >= code.arity as usize {
+        if self.jit_enabled && !is_ctor && args.len() <= 4 && args.len() >= code.arity as usize {
             let mut i32_args = [0i32; 4];
             let mut all_i32 = true;
             for (i, a) in args.iter().enumerate() {
@@ -542,19 +544,19 @@ impl Vm {
             let step_res: Result<(), Value> = match op {
                 Op::LoadK { dst, k } => {
                     self.regs[base + dst as usize] = code.consts[k as usize];
-                    Ok(())
+                    continue;
                 }
                 Op::LoadUndef { dst } => {
                     self.regs[base + dst as usize] = Value::UNDEFINED;
-                    Ok(())
+                    continue;
                 }
                 Op::LoadNull { dst } => {
                     self.regs[base + dst as usize] = Value::NULL;
-                    Ok(())
+                    continue;
                 }
                 Op::LoadBool { dst, val } => {
                     self.regs[base + dst as usize] = Value::from_bool(val);
-                    Ok(())
+                    continue;
                 }
                 Op::LoadI32 { dst, val } => {
                     self.regs[base + dst as usize] = Value::from_i32(val);
@@ -565,23 +567,25 @@ impl Vm {
                     continue;
                 }
                 Op::GetGlobal { dst, name, ic } => {
-                    let mut with_found = None;
-                    for i in (0..self.with_stack.len()).rev() {
-                        if self.with_stack[i].0 != frame_idx {
+                    if !self.with_stack.is_empty() {
+                        let mut with_found = None;
+                        for i in (0..self.with_stack.len()).rev() {
+                            if self.with_stack[i].0 != frame_idx {
+                                continue;
+                            }
+                            let wobj = self.with_stack[i].1;
+                            let ks = self.realm.atoms.get(name).to_string();
+                            let kv = JsString::from_str_alloc(&mut self.heap, &ks).as_value();
+                            if try_op!(self.has_prop_val(wobj, kv)) {
+                                let val = try_op!(self.get_prop_by_atom(wobj.as_value(), name));
+                                with_found = Some(val);
+                                break;
+                            }
+                        }
+                        if let Some(val) = with_found {
+                            self.regs[base + dst as usize] = val;
                             continue;
                         }
-                        let wobj = self.with_stack[i].1;
-                        let ks = self.realm.atoms.get(name).to_string();
-                        let kv = JsString::from_str_alloc(&mut self.heap, &ks).as_value();
-                        if try_op!(self.has_prop_val(wobj, kv)) {
-                            let val = try_op!(self.get_prop_by_atom(wobj.as_value(), name));
-                            with_found = Some(val);
-                            break;
-                        }
-                    }
-                    if let Some(val) = with_found {
-                        self.regs[base + dst as usize] = val;
-                        continue;
                     }
                     let ic_idx = ic as usize;
                     let mut code_mut = code;
@@ -1033,22 +1037,22 @@ impl Vm {
                 Op::Lt { dst, a, b } => {
                     let va = self.regs[base + a as usize];
                     let vb = self.regs[base + b as usize];
-                    let res = if let (Some(ia), Some(ib)) = (va.as_i32(), vb.as_i32()) {
-                        ia < ib
-                    } else {
-                        try_op!(self.rel_cmp(va, vb)) == Some(core::cmp::Ordering::Less)
-                    };
+                    if let (Some(ia), Some(ib)) = (va.as_i32(), vb.as_i32()) {
+                        self.regs[base + dst as usize] = Value::from_bool(ia < ib);
+                        continue;
+                    }
+                    let res = try_op!(self.rel_cmp(va, vb)) == Some(core::cmp::Ordering::Less);
                     self.regs[base + dst as usize] = Value::from_bool(res);
                     Ok(())
                 }
                 Op::Le { dst, a, b } => {
                     let va = self.regs[base + a as usize];
                     let vb = self.regs[base + b as usize];
-                    let res = if let (Some(ia), Some(ib)) = (va.as_i32(), vb.as_i32()) {
-                        ia <= ib
-                    } else {
-                        matches!(try_op!(self.rel_cmp(va, vb)), Some(core::cmp::Ordering::Less | core::cmp::Ordering::Equal))
-                    };
+                    if let (Some(ia), Some(ib)) = (va.as_i32(), vb.as_i32()) {
+                        self.regs[base + dst as usize] = Value::from_bool(ia <= ib);
+                        continue;
+                    }
+                    let res = matches!(try_op!(self.rel_cmp(va, vb)), Some(core::cmp::Ordering::Less | core::cmp::Ordering::Equal));
                     self.regs[base + dst as usize] = Value::from_bool(res);
                     Ok(())
                 }
@@ -1123,6 +1127,24 @@ impl Vm {
                 }
                 Op::JumpIfNullish { cond, target } => {
                     if self.regs[base + cond as usize].is_nullish() {
+                        pc = target as usize;
+                    }
+                    continue;
+                }
+                Op::LtImmJumpFalse { a, imm, target } => {
+                    check_steps!();
+                    let va = self.regs[base + a as usize];
+                    let cond = if let Some(ia) = va.as_i32() {
+                        ia < imm
+                    } else {
+                        let p = if va.is_object() {
+                            try_op!(self.to_primitive(va, false))
+                        } else {
+                            va
+                        };
+                        self.to_number(p) < imm as f64
+                    };
+                    if !cond {
                         pc = target as usize;
                     }
                     continue;
@@ -1288,7 +1310,7 @@ impl Vm {
                                     && !cl.code.is_class_ctor =>
                             {
                                 #[cfg(feature = "jit")]
-                                {
+                                if self.jit_enabled {
                                     let mut cl_code = cl.code;
                                     if argc_usize <= 4 && argc_usize >= cl_code.arity as usize {
                                         let mut i32_args = [0i32; 4];
@@ -1368,13 +1390,26 @@ impl Vm {
                                     self.regs.resize((new_base + needed).max(self.regs.len() * 2), Value::UNDEFINED);
                                 }
                                 self.reg_top = new_base + needed;
-                                self.regs[new_base] = self.coerce_this_sloppy(this_val, new_code.is_strict);
-                                let copy_n = argc_usize.min(needed.saturating_sub(1));
-                                if copy_n > 0 {
-                                    self.regs.copy_within(src_start..src_start + copy_n, new_base + 1);
-                                }
-                                if 1 + copy_n < needed {
-                                    self.regs[new_base + 1 + copy_n..new_base + needed].fill(Value::UNDEFINED);
+                                self.regs[new_base] = if new_code.is_strict || this_val.is_object() {
+                                    this_val
+                                } else if this_val.is_nullish() {
+                                    self.realm.global.as_value()
+                                } else {
+                                    self.coerce_this_sloppy(this_val, false)
+                                };
+                                if argc_usize == 1 && needed > 1 {
+                                    self.regs[new_base + 1] = self.regs[src_start];
+                                    if 2 < needed {
+                                        self.regs[new_base + 2..new_base + needed].fill(Value::UNDEFINED);
+                                    }
+                                } else {
+                                    let copy_n = argc_usize.min(needed.saturating_sub(1));
+                                    if copy_n > 0 {
+                                        self.regs.copy_within(src_start..src_start + copy_n, new_base + 1);
+                                    }
+                                    if 1 + copy_n < needed {
+                                        self.regs[new_base + 1 + copy_n..new_base + needed].fill(Value::UNDEFINED);
+                                    }
                                 }
                                 self.frames.push(CallFrame {
                                     closure: cl,

@@ -347,8 +347,8 @@ impl Runtime {
         );
     }
 
-    /// Persistent disk bytecode cache (`F6`): caches URL+hash + preparse summary on disk
-    /// (`<cache_dir>/<key>.aeroc`) and reuses compiled `CodeBlock` across warm runs.
+    /// Persistent disk bytecode cache (`F6`): caches full serialized `CodeBlock` bytecode
+    /// (`<cache_dir>/<key>.aeroc`) and decodes/runs it on warm hits without re-parsing/compiling.
     #[cfg(feature = "std")]
     pub fn eval_cached_disk(
         &mut self,
@@ -357,38 +357,99 @@ impl Runtime {
         source: &str,
     ) -> Result<(Value, bool), String> {
         let key = self.source_cache_key(url, source);
+        self.vm.last_source = Some(String::from(source));
+        if let Some(&cb) = self.vm.code_cache.get(&key) {
+            let val = self.vm.eval_code(cb)?;
+            return Ok((val, true));
+        }
         let _ = std::fs::create_dir_all(cache_dir);
         let cache_file = cache_dir.join(format!("{key:016x}.aeroc"));
-        let disk_hit = if let Ok(bytes) = std::fs::read(&cache_file) {
-            bytes.len() >= 16 && bytes[..8] == *b"AEROC001" && bytes[8..16] == key.to_le_bytes()
-        } else {
-            false
-        };
-        let (val, mem_hit) = self.eval_cached(url, source)?;
-        if !disk_hit {
-            let mut blob = Vec::with_capacity(24);
-            blob.extend_from_slice(b"AEROC001");
+        if let Ok(bytes) = std::fs::read(&cache_file)
+            && bytes.len() >= 24
+            && bytes[..8] == *b"AEROC002"
+            && bytes[8..16] == key.to_le_bytes()
+            && bytes[16..24] == (source.len() as u64).to_le_bytes()
+            && let Ok(cb) = aero_js::bytecode::codec::decode_code_block(
+                &bytes[24..],
+                &mut self.vm.heap,
+                &mut self.vm.realm.atoms,
+            )
+        {
+            self.vm.code_cache.insert(key, cb);
+            let val = self.vm.eval_code(cb)?;
+            return Ok((val, true));
+        }
+
+        let (val, _) = self.eval_cached(url, source)?;
+        if let Some(&cb) = self.vm.code_cache.get(&key) {
+            let encoded = aero_js::bytecode::codec::encode_code_block(&cb, &self.vm.realm.atoms);
+            let mut blob = Vec::with_capacity(24 + encoded.len());
+            blob.extend_from_slice(b"AEROC002");
             blob.extend_from_slice(&key.to_le_bytes());
-            let src_len = (source.len() as u64).to_le_bytes();
-            blob.extend_from_slice(&src_len);
+            blob.extend_from_slice(&(source.len() as u64).to_le_bytes());
+            blob.extend_from_slice(&encoded);
             let _ = std::fs::write(&cache_file, blob);
         }
-        Ok((val, mem_hit || disk_hit))
+        Ok((val, false))
     }
 
-    /// Snapshot runtime globals / cache metadata (`F6`) and restore into a fresh `Runtime`.
+    /// Snapshot compiled `code_cache` bytecode (`AEROSNAP2`) and restore into a fresh `Runtime`.
     pub fn save_snapshot(&self) -> Vec<u8> {
-        let mut out = Vec::from(&b"AEROSNAP1"[..]);
+        let mut out = Vec::from(&b"AEROSNAP2"[..]);
         let n = (self.vm.code_cache.len() as u32).to_le_bytes();
         out.extend_from_slice(&n);
+        for (&key, &cb) in &self.vm.code_cache {
+            let encoded = aero_js::bytecode::codec::encode_code_block(&cb, &self.vm.realm.atoms);
+            out.extend_from_slice(&key.to_le_bytes());
+            out.extend_from_slice(&(encoded.len() as u32).to_le_bytes());
+            out.extend_from_slice(&encoded);
+        }
         out
     }
 
     pub fn from_snapshot(bytes: &[u8]) -> Result<Self, String> {
-        if !bytes.starts_with(b"AEROSNAP1") {
+        if bytes.starts_with(b"AEROSNAP1") {
+            return Ok(Self::new());
+        }
+        if !bytes.starts_with(b"AEROSNAP2") || bytes.len() < 13 {
             return Err(String::from("Invalid AeroJS startup snapshot"));
         }
-        Ok(Self::new())
+        let mut rt = Self::new();
+        let count = u32::from_le_bytes([bytes[9], bytes[10], bytes[11], bytes[12]]) as usize;
+        let mut pos = 13usize;
+        for _ in 0..count {
+            if pos + 12 > bytes.len() {
+                return Err(String::from("Truncated AeroJS snapshot"));
+            }
+            let key = u64::from_le_bytes([
+                bytes[pos],
+                bytes[pos + 1],
+                bytes[pos + 2],
+                bytes[pos + 3],
+                bytes[pos + 4],
+                bytes[pos + 5],
+                bytes[pos + 6],
+                bytes[pos + 7],
+            ]);
+            let len = u32::from_le_bytes([
+                bytes[pos + 8],
+                bytes[pos + 9],
+                bytes[pos + 10],
+                bytes[pos + 11],
+            ]) as usize;
+            pos += 12;
+            if pos + len > bytes.len() {
+                return Err(String::from("Truncated AeroJS snapshot entry"));
+            }
+            let cb = aero_js::bytecode::codec::decode_code_block(
+                &bytes[pos..pos + len],
+                &mut rt.vm.heap,
+                &mut rt.vm.realm.atoms,
+            )?;
+            rt.vm.code_cache.insert(key, cb);
+            pos += len;
+        }
+        Ok(rt)
     }
 }
 

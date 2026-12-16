@@ -526,8 +526,76 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         self.cur_col = span.col;
     }
 
+    fn peephole_fuse_ops(&mut self) {
+        let n = self.ops.len();
+        if n < 2 {
+            return;
+        }
+        let mut is_target = vec![false; n + 1];
+        for &op in &self.ops {
+            match op {
+                Op::Jump { target }
+                | Op::JumpIfFalse { target, .. }
+                | Op::JumpIfTrue { target, .. }
+                | Op::JumpIfNullish { target, .. }
+                | Op::LtImmJumpFalse { target, .. }
+                | Op::PushTry { catch_pc: target, .. } => {
+                    if (target as usize) <= n {
+                        is_target[target as usize] = true;
+                    }
+                }
+                _ => {}
+            }
+        }
+        let mut out = Vec::with_capacity(n);
+        let mut out_lines = Vec::with_capacity(n);
+        let mut out_cols = Vec::with_capacity(n);
+        let mut old_to_new = vec![0u32; n + 1];
+        let mut i = 0;
+        while i < n {
+            old_to_new[i] = out.len() as u32;
+            if i + 1 < n
+                && !is_target[i + 1]
+                && let Op::LtImm { dst, a, imm } = self.ops[i]
+                && let Op::JumpIfFalse { cond, target } = self.ops[i + 1]
+                && dst == cond
+            {
+                out.push(Op::LtImmJumpFalse { a, imm, target });
+                out_lines.push(self.line_table.get(i).copied().unwrap_or(0));
+                out_cols.push(self.col_table.get(i).copied().unwrap_or(0));
+                old_to_new[i + 1] = out.len() as u32;
+                i += 2;
+                continue;
+            }
+            out.push(self.ops[i]);
+            out_lines.push(self.line_table.get(i).copied().unwrap_or(0));
+            out_cols.push(self.col_table.get(i).copied().unwrap_or(0));
+            i += 1;
+        }
+        old_to_new[n] = out.len() as u32;
+        for op in &mut out {
+            match op {
+                Op::Jump { target }
+                | Op::JumpIfFalse { target, .. }
+                | Op::JumpIfTrue { target, .. }
+                | Op::JumpIfNullish { target, .. }
+                | Op::LtImmJumpFalse { target, .. }
+                | Op::PushTry { catch_pc: target, .. } => {
+                    if let Some(&mapped) = old_to_new.get(*target as usize) {
+                        *target = mapped;
+                    }
+                }
+                _ => {}
+            }
+        }
+        self.ops = out;
+        self.line_table = out_lines;
+        self.col_table = out_cols;
+    }
+
     fn finish(mut self) -> GcPtr<CodeBlock> {
         self.sync_span(crate::lexer::Span { line: self.cur_line, col: self.cur_col });
+        self.peephole_fuse_ops();
         let feedback = vec![FeedbackSlot::Uninitialized; self.ic_count as usize];
         let upvalues = self.scopes[self.scope_idx].upvalues.clone();
         self.ctx.heap.alloc(
@@ -556,6 +624,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
 
     fn finish_template(mut self) -> FnTemplate {
         self.sync_span(crate::lexer::Span { line: self.cur_line, col: self.cur_col });
+        self.peephole_fuse_ops();
         let upvalues = self.scopes[self.scope_idx].upvalues.clone();
         FnTemplate {
             name: self.name,
