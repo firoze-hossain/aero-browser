@@ -388,6 +388,8 @@ impl AeroBrowser {
 
     /// Initializes a new browser session for an explicit logical viewport & DPR.
     pub fn with_viewport(viewport_w: usize, viewport_h: usize, scale_factor: f64) -> Self {
+        #[cfg(feature = "std")]
+        aero_js_bridge::install_default_backend();
         let viewport_w = viewport_w.max(320);
         let viewport_h = viewport_h.max(240);
         let scale_factor = if scale_factor.is_finite() && scale_factor > 0.0 {

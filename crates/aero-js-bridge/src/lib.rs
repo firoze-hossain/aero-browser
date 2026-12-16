@@ -24,6 +24,16 @@ use aero_js_api::{Runtime, Value};
 
 use crate::dom::{install_webidl_runtime, DomArena};
 
+/// Registers `AeroJsBridge` as the process-wide `JsEngineBackend` factory for `aero-engine`
+/// (`WebPage` and `ExtensionManager`).
+pub fn install_default_backend() {
+    aero_engine::js::register_js_backend_factory(|page_url, html, vw, vh, http_fn| {
+        let mut bridge = AeroJsBridge::new_deferred(page_url, html, vw, vh, 1.0, http_fn, None);
+        let _ = bridge.step_scripts(128);
+        Box::new(bridge)
+    });
+}
+
 pub struct AeroJsBridge {
     runtime: Runtime,
     arena: Rc<RefCell<DomArena>>,
@@ -610,5 +620,45 @@ mod tests {
         assert!(out.contains("io:true"), "got: {out}");
         assert!(out.contains("mc:42"), "got: {out}");
         assert!(out.contains("fetch:POST:https://example.com/api:k=v:X-Test=9"), "got: {out}");
+    }
+
+    #[test]
+    fn webpage_and_extension_backend_factory_e2e() {
+        install_default_backend();
+        let html = r#"
+            <html><body>
+                <div id="msg">Initial</div>
+                <script>
+                    let nums = [1, 2, 3];
+                    let doubled = nums.map(x => x * 2);
+                    document.getElementById("msg").textContent = "Sum=" + doubled.join(",");
+                </script>
+            </body></html>
+        "#;
+        let mut page = aero_engine::WebPage::new();
+        page.load_html(Some("https://novaos.org"), html, None);
+        let msg = {
+            let d = page.dom.borrow();
+            d.text_content(d.get_element_by_id("msg").unwrap())
+        };
+        assert_eq!(msg, "Sum=2,4,6");
+
+        let manifest_json = r#"{
+            "manifest_version": 3,
+            "name": "Aero Test Ext",
+            "version": "1.0.0",
+            "permissions": ["storage", "tabs"],
+            "background": { "service_worker": "bg.js" }
+        }"#;
+        let m = aero_engine::ExtensionManifest::parse("aero-ext", manifest_json).unwrap();
+        let mut ext = aero_engine::InstalledExtension::new(m);
+        ext.add_file("bg.js", "chrome.storage.local.set({ ready: 'yes' });");
+        let mut mgr = aero_engine::ExtensionManager::new();
+        mgr.install(ext);
+        assert!(mgr.run_background_service_worker("aero-ext"));
+        assert_eq!(
+            mgr.extensions[0].storage.get("ready").map(String::as_str),
+            Some("yes")
+        );
     }
 }

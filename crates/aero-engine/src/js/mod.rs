@@ -62,6 +62,12 @@ pub fn register_js_backend_factory(factory: JsBackendFactory) {
     let _ = JS_BACKEND_FACTORY.set(factory);
 }
 
+/// Returns `true` if a `JsEngineBackend` factory has been registered.
+#[cfg(feature = "std")]
+pub fn has_js_backend_factory() -> bool {
+    JS_BACKEND_FACTORY.get().is_some()
+}
+
 /// Instantiates a registered `JsEngineBackend` if a factory has been registered.
 #[cfg(feature = "std")]
 pub fn create_js_backend(

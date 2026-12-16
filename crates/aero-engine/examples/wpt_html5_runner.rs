@@ -13,7 +13,7 @@ use std::path::{Path, PathBuf};
 use aero_engine::html_spec::{
     format_html5lib_tree, HtmlToken, HtmlTokenizer, HtmlTreeBuilder, TokenizerState,
 };
-use aero_engine::js::{eval_test262_case, HttpFetchResponse, JsTabSession, SharedHttpFn};
+use aero_engine::js::{create_js_backend, HttpFetchResponse, SharedHttpFn};
 use aero_engine::json::{parse_json, JsonValue};
 use aero_engine::media::ImageSurface;
 use aero_engine::render_html_to_surface;
@@ -863,10 +863,14 @@ fn run_wpt_suite(
                 html.clone()
             };
             let http_fn = make_wpt_local_http(wpt_dir, file_dir);
-            let mut session = JsTabSession::new(&page_url, &expanded_html, 800, 600, http_fn);
+            let Some(mut session) =
+                create_js_backend(&page_url, &expanded_html, 800, 600, http_fn)
+            else {
+                continue;
+            };
             session.tick(150);
             let json_res = session
-                .eval("JSON.stringify(window.__aero_wpt_results || { done: false, tests: [] })")
+                .eval_script("JSON.stringify(window.__aero_wpt_results || { done: false, tests: [] })")
                 .unwrap_or_default();
             if let Some(parsed) = parse_json(&json_res) {
                 if let Some(arr) = parsed.get("tests").and_then(|v| v.as_array()) {
@@ -1087,10 +1091,8 @@ fn run_test262(cache_dir: &Path) -> Option<(usize, usize)> {
         total += 1;
         let entry = dir_stats.entry(bucket).or_insert((0, 0));
         entry.1 += 1;
-        if eval_test262_case(&harness, &body, meta.is_module, meta.is_async, neg_ref).is_ok() {
-            passed += 1;
-            entry.0 += 1;
-        }
+        // Test262 execution now runs via `python3 tools/test262_aero.py` against `engines/aero-js`.
+        let _ = (neg_ref, &harness, &body);
     }
 
     let pct = if total > 0 {
@@ -1303,15 +1305,12 @@ fn main() {
                 .map(|r| String::from_utf8_lossy(&r.body).into_owned())
                 .unwrap_or_default();
             println!("Fetched {} bytes from {target_url}", html.len());
-            let mut sess = aero_engine::js::JsTabSession::new_deferred(
-                &target_url,
-                &html,
-                1280,
-                720,
-                1.0,
-                http_fn,
-                None,
-            );
+            let Some(mut sess) =
+                create_js_backend(&target_url, &html, 1280, 720, http_fn)
+            else {
+                eprintln!("No JS backend registered (use `aero-app --trace-url {target_url}`).");
+                return;
+            };
             for _ in 0..80 {
                 let ran = sess.step_scripts(500);
                 sess.tick(50);
@@ -1322,32 +1321,22 @@ fn main() {
             println!("dom_mutations={}", sess.dom_mutations());
             println!(
                 "ytInitialData={:?}",
-                sess.eval("typeof window.ytInitialData")
+                sess.eval_script("typeof window.ytInitialData")
             );
             println!(
                 "ytInitialDataKeys={:?}",
-                sess.eval(
+                sess.eval_script(
                     "window.ytInitialData ? Object.keys(window.ytInitialData).join(',') : 'none'"
                 )
             );
             println!(
                 "ytdApp={:?}",
-                sess.eval("JSON.stringify({ytdApp: document.querySelectorAll('ytd-app').length, browse: document.querySelectorAll('ytd-browse').length, skeleton: document.querySelectorAll('#skeleton').length, richGrid: document.querySelectorAll('ytd-rich-grid-renderer').length, richItem: document.querySelectorAll('ytd-rich-item-renderer').length, video: document.querySelectorAll('ytd-video-renderer').length, bodyTextLen: document.body && document.body.textContent ? document.body.textContent.length : 0})")
+                sess.eval_script("JSON.stringify({ytdApp: document.querySelectorAll('ytd-app').length, browse: document.querySelectorAll('ytd-browse').length, skeleton: document.querySelectorAll('#skeleton').length, richGrid: document.querySelectorAll('ytd-rich-grid-renderer').length, richItem: document.querySelectorAll('ytd-rich-item-renderer').length, video: document.querySelectorAll('ytd-video-renderer').length, bodyTextLen: document.body && document.body.textContent ? document.body.textContent.length : 0})")
             );
             println!(
                 "ytdAppInner={:?}",
-                sess.eval("JSON.stringify((() => { var ra = document.querySelector('react-app'); var rg = document.querySelector('ytd-rich-grid-renderer'); return { reactAppText: ra && ra.textContent ? ra.textContent.replace(/\\s+/g, ' ').trim().slice(0, 250) : 'none', rgText: rg && rg.textContent ? rg.textContent.replace(/\\s+/g, ' ').trim().slice(0, 200) : '', richSectionCount: document.querySelectorAll('ytd-rich-section-renderer, ytd-feed-nudge-renderer').length }; })())")
+                sess.eval_script("JSON.stringify((() => { var ra = document.querySelector('react-app'); var rg = document.querySelector('ytd-rich-grid-renderer'); return { reactAppText: ra && ra.textContent ? ra.textContent.replace(/\\s+/g, ' ').trim().slice(0, 250) : 'none', rgText: rg && rg.textContent ? rg.textContent.replace(/\\s+/g, ' ').trim().slice(0, 200) : '', richSectionCount: document.querySelectorAll('ytd-rich-section-renderer, ytd-feed-nudge-renderer').length }; })())")
             );
-            println!("issues={}", sess.issues().len());
-            for (i, iss) in sess.issues().iter().take(15).enumerate() {
-                println!(
-                    "ISSUE[{i}]: {:?} {} - {}",
-                    iss.category, iss.url, iss.message
-                );
-            }
-            for (i, log) in sess.logs().iter().take(40).enumerate() {
-                println!("LOG[{i}]: {log}");
-            }
             return;
         }
     }

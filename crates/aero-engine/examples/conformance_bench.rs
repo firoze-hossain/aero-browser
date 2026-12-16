@@ -7,7 +7,7 @@ use std::time::Instant;
 
 use aero_engine::css::{self, CssParser};
 use aero_engine::html::HtmlParser;
-use aero_engine::js::{hydrate_html_with_js, SharedHttpFn};
+use aero_engine::js::{create_js_backend, SharedHttpFn};
 use aero_engine::{render_html_to_surface, style};
 
 fn main() {
@@ -96,14 +96,19 @@ fn main() {
     </script></body></html>"#;
     let mock_http: SharedHttpFn = std::sync::Arc::new(|_, _, _, _| None);
     let t_js = Instant::now();
-    let (out, logs) =
-        hydrate_html_with_js("https://bench.aero.local/", js_html, 1280, 720, mock_http);
-    let js_ok = out.contains("ALL_OK") && logs.is_empty();
-    println!(
-        "JS/WebIDL check: {} ({:.2?})",
-        if js_ok { "PASS" } else { "FAIL" },
-        t_js.elapsed()
-    );
+    let js_status = match create_js_backend("https://bench.aero.local/", js_html, 1280, 720, mock_http) {
+        Some(mut backend) => {
+            backend.tick(16);
+            let dom = backend.export_dom_tree();
+            if dom.text_content(dom.doc_id).contains("ALL_OK") {
+                "PASS"
+            } else {
+                "FAIL"
+            }
+        }
+        None => "SKIPPED (register aero-js-bridge backend)",
+    };
+    println!("JS/WebIDL check: {js_status} ({:.2?})", t_js.elapsed());
 
     // 5. Synthetic Saved-Page Scroll Benchmark (actual WebPage + RetainedCompositor path)
     let corpus_dir = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
