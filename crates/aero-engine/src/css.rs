@@ -819,6 +819,7 @@ pub struct Rule {
     pub declarations: Vec<Declaration>,
     pub layer: Option<String>,
     pub scope: Option<(Vec<ComplexSelector>, Option<Vec<ComplexSelector>>)>,
+    pub container_query: Option<(Option<String>, String)>,
 }
 
 /// Parsed `@font-face` rule descriptor.
@@ -1018,16 +1019,25 @@ impl CssParser {
                     }
                 }
                 "container" => {
-                    let query = if let Some(paren_idx) = prelude.find('(') {
-                        &prelude[paren_idx..]
+                    let (cname, query) = if let Some(paren_idx) = prelude.find('(') {
+                        let before = prelude[..paren_idx].trim();
+                        let name_opt = if before.is_empty() {
+                            None
+                        } else {
+                            Some(before.to_owned())
+                        };
+                        (name_opt, prelude[paren_idx..].trim().to_owned())
                     } else {
-                        prelude.as_str()
+                        (None, prelude.trim().to_owned())
                     };
-                    if self.eval_media_query(query) {
-                        let inner =
-                            Self::parse_with_viewport(&block, self.viewport_w, self.viewport_h);
-                        sheet.extend(inner);
+                    let mut inner =
+                        Self::parse_with_viewport(&block, self.viewport_w, self.viewport_h);
+                    for r in &mut inner.rules {
+                        if r.container_query.is_none() {
+                            r.container_query = Some((cname.clone(), query.clone()));
+                        }
                     }
+                    sheet.extend(inner);
                 }
                 "layer" => {
                     let layer_name = prelude.trim();
@@ -1339,6 +1349,7 @@ impl CssParser {
                                 declarations: sub_decls,
                                 layer: None,
                                 scope: None,
+                                container_query: None,
                             });
                         }
                     }
@@ -1417,6 +1428,7 @@ impl CssParser {
                 declarations,
                 layer: None,
                 scope: None,
+                container_query: None,
             });
         }
         true
@@ -1734,7 +1746,7 @@ impl CssParser {
         }
     }
 
-    fn parse_declarations(&mut self) -> Vec<Declaration> {
+    pub fn parse_declarations(&mut self) -> Vec<Declaration> {
         let mut declarations = Vec::new();
         loop {
             self.consume_whitespace();

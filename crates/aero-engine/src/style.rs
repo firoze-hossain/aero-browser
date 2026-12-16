@@ -662,6 +662,11 @@ fn match_rules_in_tree(
 
     for order in cand_orders {
         let rule = &index.stylesheet.rules[order];
+        if let Some((ref req_name, ref cquery)) = rule.container_query {
+            if !eval_container_query_for_node(arena, node_id, index, req_name.as_deref(), cquery) {
+                continue;
+            }
+        }
         let scope_prox = if let Some((ref root_sels, ref limit_sels)) = rule.scope {
             match match_scope_proximity(arena, node_id.0 as usize, root_sels, limit_sels.as_deref()) {
                 Some(dist) => dist,
@@ -801,4 +806,151 @@ struct MatchedRule<'a> {
     scope_proximity: usize,
     order: usize,
     rule: &'a Rule,
+}
+
+fn eval_container_query_for_node(
+    arena: &ArenaDom,
+    node_id: NodeId,
+    index: &RuleIndex<'_>,
+    req_name: Option<&str>,
+    query: &str,
+) -> bool {
+    let mut cur = arena.get(node_id).and_then(|n| n.parent);
+    while let Some(anc_id) = cur {
+        let Some(anc_node) = arena.get(anc_id) else {
+            break;
+        };
+        if let NodeType::Element(ref anc_el) = anc_node.node_type {
+            let mut ctype: Option<String> = None;
+            let mut cname: Option<String> = None;
+            let mut width_px: Option<f32> = None;
+            let mut max_width_px: Option<f32> = None;
+            let mut height_px: Option<f32> = None;
+
+            let mut apply_decl = |d: &crate::css::Declaration| {
+                let prop = d.name.as_str();
+                match prop {
+                    "container-type" => {
+                        if let Value::Keyword(ref k) = d.value {
+                            ctype = Some(k.clone());
+                        }
+                    }
+                    "container-name" => {
+                        if let Value::Keyword(ref k) | Value::Text(ref k) = d.value {
+                            cname = Some(k.clone());
+                        }
+                    }
+                    "container" => {
+                        if let Value::Keyword(ref k) | Value::Text(ref k) = d.value {
+                            if let Some((n, t)) = k.split_once('/') {
+                                cname = Some(n.trim().to_owned());
+                                ctype = Some(t.trim().to_owned());
+                            } else {
+                                ctype = Some(k.trim().to_owned());
+                            }
+                        }
+                    }
+                    "width" => {
+                        if let Value::Length(v, crate::css::Unit::Px) = d.value {
+                            width_px = Some(v);
+                        }
+                    }
+                    "max-width" => {
+                        if let Value::Length(v, crate::css::Unit::Px) = d.value {
+                            max_width_px = Some(v);
+                        }
+                    }
+                    "height" => {
+                        if let Value::Length(v, crate::css::Unit::Px) = d.value {
+                            height_px = Some(v);
+                        }
+                    }
+                    _ => {}
+                }
+            };
+
+            for rule in &index.stylesheet.rules {
+                if rule.container_query.is_some() {
+                    continue;
+                }
+                let matched = if !rule.complex_selectors.is_empty() {
+                    rule.complex_selectors
+                        .iter()
+                        .any(|s| s.matches_in_dom(arena, anc_id.0 as usize))
+                } else {
+                    rule.selectors.iter().any(|s| s.matches(anc_el))
+                };
+                if matched {
+                    for d in &rule.declarations {
+                        apply_decl(d);
+                    }
+                }
+            }
+            if let Some(style_attr) = anc_el.get_attr("style") {
+                for d in CssParser::new(style_attr).parse_declarations() {
+                    apply_decl(&d);
+                }
+            }
+
+            let is_container = ctype.as_deref().is_some_and(|t| {
+                let tl = t.trim().to_ascii_lowercase();
+                tl == "inline-size" || tl == "size"
+            });
+            if is_container {
+                let name_ok = match req_name {
+                    None => true,
+                    Some(req) => cname
+                        .as_deref()
+                        .is_some_and(|cn| cn.split_whitespace().any(|tok| tok == req)),
+                };
+                if name_ok {
+                    let cw = width_px.or(max_width_px).unwrap_or(800.0);
+                    let ch = height_px.unwrap_or(600.0);
+                    return eval_container_cond(query, cw, ch);
+                }
+            }
+        }
+        cur = anc_node.parent;
+    }
+    false
+}
+
+fn eval_container_cond(query: &str, cw: f32, ch: f32) -> bool {
+    let parse_px = |s: &str| -> Option<f32> {
+        let t = s.trim().trim_end_matches("px").trim();
+        t.parse::<f32>().ok()
+    };
+    for part in query.split(" and ") {
+        let p = part.trim().trim_start_matches('(').trim_end_matches(')').trim();
+        if let Some((k, v)) = p.split_once(':') {
+            let kl = k.trim().to_ascii_lowercase();
+            let Some(px) = parse_px(v) else { return false; };
+            let ok = match kl.as_str() {
+                "min-width" | "min-inline-size" => cw >= px,
+                "max-width" | "max-inline-size" => cw <= px,
+                "min-height" | "min-block-size" => ch >= px,
+                "max-height" | "max-block-size" => ch <= px,
+                "width" | "inline-size" => (cw - px).abs() < 0.5,
+                _ => true,
+            };
+            if !ok {
+                return false;
+            }
+        } else if let Some((k, v)) = p.split_once(">=") {
+            let kl = k.trim().to_ascii_lowercase();
+            let Some(px) = parse_px(v) else { return false; };
+            let val = if kl.contains("height") || kl.contains("block") { ch } else { cw };
+            if val < px {
+                return false;
+            }
+        } else if let Some((k, v)) = p.split_once("<=") {
+            let kl = k.trim().to_ascii_lowercase();
+            let Some(px) = parse_px(v) else { return false; };
+            let val = if kl.contains("height") || kl.contains("block") { ch } else { cw };
+            if val > px {
+                return false;
+            }
+        }
+    }
+    true
 }
