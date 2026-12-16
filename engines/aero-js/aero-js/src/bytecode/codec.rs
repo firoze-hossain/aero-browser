@@ -59,6 +59,10 @@ impl<'a> Reader<'a> {
         Self { data, pos: 0 }
     }
 
+    fn remaining(&self) -> usize {
+        self.data.len().saturating_sub(self.pos)
+    }
+
     fn take(&mut self, n: usize) -> Result<&'a [u8], String> {
         let end = self.pos.checked_add(n).ok_or_else(|| String::from("Bytecode EOF"))?;
         if end > self.data.len() {
@@ -357,17 +361,26 @@ fn read_fn_template(
     let flags = r.u8()?;
     let ic_count = r.u16()?;
     let ops_len = r.u32()? as usize;
-    let mut ops = Vec::with_capacity(ops_len);
+    if ops_len > r.remaining() {
+        return Err(String::from("Bytecode ops_len exceeds remaining bytes"));
+    }
+    let mut ops = Vec::with_capacity(ops_len.min(4096));
     for _ in 0..ops_len {
         ops.push(read_op(r, atoms)?);
     }
     let consts_len = r.u32()? as usize;
-    let mut consts = Vec::with_capacity(consts_len);
+    if consts_len > r.remaining() {
+        return Err(String::from("Bytecode consts_len exceeds remaining bytes"));
+    }
+    let mut consts = Vec::with_capacity(consts_len.min(4096));
     for _ in 0..consts_len {
         consts.push(read_const(r, heap)?);
     }
     let uvs_len = r.u32()? as usize;
-    let mut upvalues = Vec::with_capacity(uvs_len);
+    if uvs_len > r.remaining() {
+        return Err(String::from("Bytecode uvs_len exceeds remaining bytes"));
+    }
+    let mut upvalues = Vec::with_capacity(uvs_len.min(1024));
     for _ in 0..uvs_len {
         upvalues.push(UpvalueDesc {
             is_local: r.u8()? != 0,
@@ -375,7 +388,10 @@ fn read_fn_template(
         });
     }
     let nf_len = r.u32()? as usize;
-    let mut nested_fns = Vec::with_capacity(nf_len);
+    if nf_len > r.remaining() {
+        return Err(String::from("Bytecode nf_len exceeds remaining bytes"));
+    }
+    let mut nested_fns = Vec::with_capacity(nf_len.min(1024));
     for _ in 0..nf_len {
         nested_fns.push(read_fn_template(r, heap, atoms)?);
     }
@@ -447,17 +463,26 @@ pub fn decode_code_block(
     let flags = r.u8()?;
     let ic_count = r.u16()? as usize;
     let ops_len = r.u32()? as usize;
-    let mut ops = Vec::with_capacity(ops_len);
+    if ops_len > r.remaining() {
+        return Err(String::from("Bytecode ops_len exceeds remaining bytes"));
+    }
+    let mut ops = Vec::with_capacity(ops_len.min(4096));
     for _ in 0..ops_len {
         ops.push(read_op(&mut r, atoms)?);
     }
     let consts_len = r.u32()? as usize;
-    let mut consts = Vec::with_capacity(consts_len);
+    if consts_len > r.remaining() {
+        return Err(String::from("Bytecode consts_len exceeds remaining bytes"));
+    }
+    let mut consts = Vec::with_capacity(consts_len.min(4096));
     for _ in 0..consts_len {
         consts.push(read_const(&mut r, heap)?);
     }
     let uvs_len = r.u32()? as usize;
-    let mut upvalues = Vec::with_capacity(uvs_len);
+    if uvs_len > r.remaining() {
+        return Err(String::from("Bytecode uvs_len exceeds remaining bytes"));
+    }
+    let mut upvalues = Vec::with_capacity(uvs_len.min(1024));
     for _ in 0..uvs_len {
         upvalues.push(UpvalueDesc {
             is_local: r.u8()? != 0,
@@ -465,7 +490,10 @@ pub fn decode_code_block(
         });
     }
     let nf_len = r.u32()? as usize;
-    let mut nested_fns = Vec::with_capacity(nf_len);
+    if nf_len > r.remaining() {
+        return Err(String::from("Bytecode nf_len exceeds remaining bytes"));
+    }
+    let mut nested_fns = Vec::with_capacity(nf_len.min(1024));
     for _ in 0..nf_len {
         nested_fns.push(read_fn_template(&mut r, heap, atoms)?);
     }

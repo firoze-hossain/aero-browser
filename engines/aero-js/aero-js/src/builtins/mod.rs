@@ -3849,7 +3849,17 @@ fn function_ctor_fn(vm: &mut Vm, _this: Value, args: &[Value]) -> Result<Value, 
         for &v in &args[..args.len() - 1] {
             params.push(to_string_or_throw(vm, v)?);
         }
-        let src = alloc::format!("(function({}) {{\n{}\n}})", params.join(","), body);
+        let params_str = params.join(",");
+        // Validate parameter list and body independently so `a) {` in params cannot inject into body.
+        let param_check = alloc::format!("(function({}) {{}})", params_str);
+        if let Err(e) = crate::parser::parse_program(&param_check) {
+            return Err(vm.make_syntax_error(&e));
+        }
+        let body_check = alloc::format!("(function() {{\n{}\n}})", body);
+        if let Err(e) = crate::parser::parse_program(&body_check) {
+            return Err(vm.make_syntax_error(&e));
+        }
+        let src = alloc::format!("(function({}) {{\n{}\n}})", params_str, body);
         eval_source_in_vm(vm, &src)?
     };
     if let Some(fn_obj) = res.as_object() {

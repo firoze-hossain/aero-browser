@@ -2885,12 +2885,25 @@ impl Vm {
         }
         if let (Some(mut cb), Some(ic_id)) = (code, ic) {
             let ic_idx = ic_id as usize;
-            if ic_idx < cb.feedback.len()
-                && let FeedbackSlot::Monomorphic { shape, slot } = cb.feedback[ic_idx]
-                    && obj.shape == shape && (slot as usize) < obj.slots.len() {
+            if ic_idx < cb.feedback.len() {
+                match cb.feedback[ic_idx] {
+                    FeedbackSlot::Monomorphic { shape, slot }
+                        if obj.shape == shape && (slot as usize) < obj.slots.len() =>
+                    {
                         obj.slots[slot as usize] = val;
                         return Ok(());
                     }
+                    FeedbackSlot::Polymorphic { entries, len } => {
+                        for &(sh, slot) in entries.iter().take(len as usize) {
+                            if obj.shape == sh && (slot as usize) < obj.slots.len() {
+                                obj.slots[slot as usize] = val;
+                                return Ok(());
+                            }
+                        }
+                    }
+                    _ => {}
+                }
+            }
             let _ = &mut cb;
         }
 
@@ -2969,13 +2982,36 @@ impl Vm {
 
         if let (Some(mut cb), Some(ic_id)) = (code, ic) {
             let ic_idx = ic_id as usize;
-            if ic_idx < cb.feedback.len()
-                && let FeedbackSlot::Uninitialized = cb.feedback[ic_idx] {
-                    cb.feedback[ic_idx] = FeedbackSlot::Monomorphic {
-                        shape: new_shape,
-                        slot,
-                    };
+            if ic_idx < cb.feedback.len() {
+                match cb.feedback[ic_idx] {
+                    FeedbackSlot::Uninitialized => {
+                        cb.feedback[ic_idx] = FeedbackSlot::Monomorphic {
+                            shape: new_shape,
+                            slot,
+                        };
+                    }
+                    FeedbackSlot::Monomorphic { shape: s0, slot: sl0 } if s0 != new_shape => {
+                        let mut entries = [(s0, sl0); 4];
+                        entries[1] = (new_shape, slot);
+                        cb.feedback[ic_idx] = FeedbackSlot::Polymorphic { entries, len: 2 };
+                    }
+                    FeedbackSlot::Polymorphic { mut entries, len } => {
+                        let n = len as usize;
+                        if !entries[..n].iter().any(|&(sh, _)| sh == new_shape) {
+                            if n < 4 {
+                                entries[n] = (new_shape, slot);
+                                cb.feedback[ic_idx] = FeedbackSlot::Polymorphic {
+                                    entries,
+                                    len: len + 1,
+                                };
+                            } else {
+                                cb.feedback[ic_idx] = FeedbackSlot::Megamorphic;
+                            }
+                        }
+                    }
+                    _ => {}
                 }
+            }
         }
         Ok(())
     }
