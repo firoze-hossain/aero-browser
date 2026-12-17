@@ -350,7 +350,7 @@ impl Vm {
             if let Some(vjit) = code.value_jit_code {
                 let needed = (code.max_regs as usize).max(args.len() + 2);
                 let mut jit_regs = vec![Value::UNDEFINED; needed];
-                jit_regs[0] = this_arg;
+                jit_regs[0] = self.coerce_this_sloppy(this_arg, code.is_strict);
                 for (i, &a) in args.iter().enumerate() {
                     if i + 1 < needed {
                         jit_regs[1 + i] = a;
@@ -5070,15 +5070,34 @@ impl Vm {
         } else {
             self.realm.function_proto
         };
-        self.heap
-            .alloc(
-                GcKind::Object,
-                JsObject::new(
-                    self.realm.shapes.root(),
-                    Some(fn_proto),
-                    ObjectKind::Function(cl),
-                ),
-            )
-            .as_value()
+        let fn_obj = self.heap.alloc(
+            GcKind::Object,
+            JsObject::new(
+                self.realm.shapes.root(),
+                Some(fn_proto),
+                ObjectKind::Function(cl),
+            ),
+        );
+        let proto_obj = self.heap.alloc(
+            GcKind::Object,
+            JsObject::new(
+                self.realm.shapes.root(),
+                Some(self.realm.object_proto),
+                ObjectKind::Ordinary,
+            ),
+        );
+        self.realm.define_prop_with_attrs(
+            fn_obj,
+            "prototype",
+            Some(proto_obj.as_value()),
+            PropAttrs::WRITABLE,
+        );
+        self.realm.define_prop_with_attrs(
+            proto_obj,
+            "constructor",
+            Some(fn_obj.as_value()),
+            PropAttrs::WRITABLE | PropAttrs::CONFIGURABLE,
+        );
+        fn_obj.as_value()
     }
 }

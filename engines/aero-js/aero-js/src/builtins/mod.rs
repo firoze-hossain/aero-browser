@@ -6613,6 +6613,23 @@ fn reflect_own_keys(vm: &mut Vm, _this: Value, args: &[Value]) -> Result<Value, 
                 strings.push(s);
             }
         }
+        if matches!(obj.kind, ObjectKind::Array) {
+            for (idx, v) in obj.elements.iter().enumerate() {
+                if !v.is_tdz() {
+                    let idx_u32 = idx as u32;
+                    if !indices.iter().any(|(i, _)| *i == idx_u32) {
+                        indices.push((idx_u32, idx.to_string()));
+                    }
+                }
+            }
+        } else if let ObjectKind::TypedArray { len, .. } = obj.kind {
+            for idx in 0..len {
+                let idx_u32 = idx as u32;
+                if !indices.iter().any(|(i, _)| *i == idx_u32) {
+                    indices.push((idx_u32, idx.to_string()));
+                }
+            }
+        }
         indices.sort_by_key(|(idx, _)| *idx);
         for (_, s) in indices {
             arr.elements.push(JsString::from_str_alloc(&mut vm.heap, &s).as_value());

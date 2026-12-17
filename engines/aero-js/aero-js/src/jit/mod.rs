@@ -109,19 +109,15 @@ fn check_jit_eligible(code: &CodeBlock, max_regs_limit: u16) -> bool {
         return false;
     }
     let mut self_global = None;
-    for op in &code.ops {
+    for (idx, op) in code.ops.iter().enumerate() {
         match *op {
             Op::LoadI32 { .. }
-            | Op::LoadUndef { .. }
-            | Op::LoadNull { .. }
-            | Op::LoadBool { .. }
             | Op::Move { .. }
             | Op::Add { .. }
             | Op::AddImm { .. }
             | Op::Sub { .. }
             | Op::SubImm { .. }
             | Op::Mul { .. }
-            | Op::Div { .. }
             | Op::Mod { .. }
             | Op::BitAnd { .. }
             | Op::BitOr { .. }
@@ -129,12 +125,7 @@ fn check_jit_eligible(code: &CodeBlock, max_regs_limit: u16) -> bool {
             | Op::Shl { .. }
             | Op::Shr { .. }
             | Op::UShr { .. }
-            | Op::Eq { .. }
-            | Op::StrictEq { .. }
-            | Op::Ne { .. }
-            | Op::StrictNe { .. }
             | Op::Neg { .. }
-            | Op::Not { .. }
             | Op::Lt { .. }
             | Op::LtImm { .. }
             | Op::Le { .. }
@@ -145,6 +136,11 @@ fn check_jit_eligible(code: &CodeBlock, max_regs_limit: u16) -> bool {
             | Op::JumpIfTrue { .. }
             | Op::LtImmJumpFalse { .. }
             | Op::Ret { .. } => {}
+            Op::LoadUndef { dst }
+                if idx >= 1
+                    && idx + 2 == code.ops.len()
+                    && matches!(code.ops[idx - 1], Op::Ret { .. } | Op::Jump { .. })
+                    && matches!(code.ops[idx + 1], Op::Ret { src } if src == dst) => {}
             Op::GetGlobal { name, .. } => {
                 if self_global.is_none() {
                     self_global = Some(name);

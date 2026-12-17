@@ -63,6 +63,20 @@ jobs:
           cargo run --release -p aero-engine --example wpt_html5_runner
           cargo run --release -p aero-gfx --example compositor_4k_gate
 
+  jit-differential:
+    name: AeroJS JIT Differential & Deep-Nesting
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - name: Run JIT vs interpreter & AeroJS tests
+        run: cargo test --manifest-path engines/aero-js/Cargo.toml
+      - name: Run bridge real-site diff parity tests
+        env:
+          RUST_MIN_STACK: "16777216"
+        run: cargo test -p aero-js-bridge --test real_site_diff_parity
+
   security:
     name: Security & License Audit
     runs-on: ubuntu-latest

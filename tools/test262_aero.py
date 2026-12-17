@@ -136,7 +136,7 @@ def load_harness(harness_dir: str) -> dict:
 
 
 def run_one(args):
-    path, cli, harness = args
+    path, cli, harness, no_skip = args
     with open(path, "r", encoding="utf-8", errors="replace") as fh:
         src = fh.read()
 
@@ -144,8 +144,9 @@ def run_one(args):
     flags = set(fm.get("flags") or [])
     features = set(fm.get("features") or [])
 
-    if features & SKIP_FEATURES:
-        return ("skip", "feature")
+    if not no_skip and (features & SKIP_FEATURES):
+        matched = sorted(features & SKIP_FEATURES)
+        return ("skip", ",".join(matched))
 
     parts = []
     if "onlyStrict" in flags and "raw" not in flags:
@@ -290,6 +291,7 @@ def main():
     ap.add_argument("--seed", type=int, default=42)
     ap.add_argument("--workers", type=int, default=8)
     ap.add_argument("--json", default="")
+    ap.add_argument("--no-skip-features", action="store_true")
     ap.add_argument("--update-status", action="store_true")
     args = ap.parse_args()
 
@@ -302,6 +304,7 @@ def main():
     total_pass = 0
     total_ran = 0
 
+    skip_counts: dict[str, int] = {}
     with concurrent.futures.ThreadPoolExecutor(max_workers=args.workers) as pool:
         for d in args.dirs:
             full_dir = os.path.join(args.test262, "test", d)
@@ -311,9 +314,14 @@ def main():
             passed = 0
             ran = 0
             skipped = 0
-            for status, _detail in pool.map(run_one, [(f, args.cli, harness) for f in files]):
+            for status, detail in pool.map(
+                run_one, [(f, args.cli, harness, args.no_skip_features) for f in files]
+            ):
                 if status == "skip":
                     skipped += 1
+                    for feat in detail.split(","):
+                        if feat:
+                            skip_counts[feat] = skip_counts.get(feat, 0) + 1
                 else:
                     ran += 1
                     if status == "pass":
@@ -331,6 +339,9 @@ def main():
 
     overall = (100.0 * total_pass / total_ran) if total_ran else 0.0
     print(f"TOTAL: {total_pass}/{total_ran} ({overall:.1f}%)")
+    if skip_counts:
+        top = ", ".join(f"{k}={v}" for k, v in sorted(skip_counts.items(), key=lambda kv: -kv[1]))
+        print(f"SKIPPED_FEATURES: {top}")
 
     if args.json:
         with open(args.json, "w", encoding="utf-8") as fh:

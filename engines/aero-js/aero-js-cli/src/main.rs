@@ -165,9 +165,15 @@ fn main() {
             args.push(a);
         }
     }
-    let _ = jit_override;
-    if args.is_empty() {
+    let make_runtime = || {
         let mut rt = Runtime::new();
+        if let Some(j) = jit_override {
+            rt.set_jit_enabled(j);
+        }
+        rt
+    };
+    if args.is_empty() {
+        let mut rt = make_runtime();
         let stdin = io::stdin();
         let mut stdout = io::stdout();
         loop {
@@ -213,7 +219,7 @@ fn main() {
                     process::exit(1);
                 }
             };
-            let mut rt = Runtime::new();
+            let mut rt = make_runtime();
             rt.install_test262_host();
             process::exit(run_source(&mut rt, &src, false));
         }
@@ -229,7 +235,7 @@ fn main() {
                     process::exit(1);
                 }
             };
-            let mut rt = Runtime::new();
+            let mut rt = make_runtime();
             rt.register_module(path, &src);
             match rt.eval_module(path) {
                 Ok(_) => {
@@ -246,7 +252,7 @@ fn main() {
         }
         "-e" => {
             let code = args.get(1).map(|s| s.as_str()).unwrap_or("");
-            let mut rt = Runtime::new();
+            let mut rt = make_runtime();
             process::exit(run_source(&mut rt, code, true));
         }
         "--dump-ast" => {
@@ -282,7 +288,7 @@ fn main() {
                     process::exit(1);
                 }
             };
-            let mut rt = Runtime::new();
+            let mut rt = make_runtime();
             process::exit(run_source(&mut rt, &src, false));
         }
     }
