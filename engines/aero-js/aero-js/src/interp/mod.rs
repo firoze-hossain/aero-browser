@@ -81,7 +81,7 @@ impl Vm {
             yielded: None,
             awaited: None,
             last_source: None,
-            jit_enabled: true,
+            jit_enabled: false,
             jit_frames: Vec::new(),
             native_construct_active: false,
         };
@@ -1384,11 +1384,16 @@ impl Vm {
                             upvalues: uvs,
                         },
                     );
+                    let fn_proto = if cl.code.is_async && !cl.code.is_generator {
+                        self.realm.async_fn_proto
+                    } else {
+                        self.realm.function_proto
+                    };
                     let fn_obj = self.heap.alloc(
                         GcKind::Object,
                         JsObject::new(
                             self.realm.shapes.root(),
-                            Some(self.realm.function_proto),
+                            Some(fn_proto),
                             ObjectKind::Function(cl),
                         ),
                     );
@@ -2121,11 +2126,16 @@ impl Vm {
                         Ok(())
                     } else {
                         let cl = self.frames[frame_idx].closure;
+                        let fn_proto = if cl.code.is_async && !cl.code.is_generator {
+                            self.realm.async_fn_proto
+                        } else {
+                            self.realm.function_proto
+                        };
                         let fn_obj = self.heap.alloc(
                             GcKind::Object,
                             JsObject::new(
                                 self.realm.shapes.root(),
-                                Some(self.realm.function_proto),
+                                Some(fn_proto),
                                 ObjectKind::Function(cl),
                             ),
                         );
@@ -4196,6 +4206,7 @@ impl Vm {
         roots.push(self.realm.object_proto.as_value());
         roots.push(self.realm.array_proto.as_value());
         roots.push(self.realm.function_proto.as_value());
+        roots.push(self.realm.async_fn_proto.as_value());
         roots.push(self.realm.string_proto.as_value());
         roots.push(self.realm.number_proto.as_value());
         roots.push(self.realm.boolean_proto.as_value());
@@ -5054,12 +5065,17 @@ impl Vm {
                 upvalues: Vec::new(),
             },
         );
+        let fn_proto = if fn_code.is_async && !fn_code.is_generator {
+            self.realm.async_fn_proto
+        } else {
+            self.realm.function_proto
+        };
         self.heap
             .alloc(
                 GcKind::Object,
                 JsObject::new(
                     self.realm.shapes.root(),
-                    Some(self.realm.function_proto),
+                    Some(fn_proto),
                     ObjectKind::Function(cl),
                 ),
             )

@@ -50,7 +50,32 @@ pub fn install_full_dom_webidl(rt: &mut Runtime) {
         }
 
         var __aeroNodeCache = new Map();
-        class Node {
+        class EventTarget {
+            constructor() { this.__etListeners = {}; }
+            addEventListener(type, fn) {
+                if (typeof fn !== 'function') return;
+                let t = '' + type;
+                if (!this.__etListeners[t]) this.__etListeners[t] = [];
+                if (!this.__etListeners[t].includes(fn)) this.__etListeners[t].push(fn);
+            }
+            removeEventListener(type, fn) {
+                let t = '' + type;
+                if (!this.__etListeners[t]) return;
+                this.__etListeners[t] = this.__etListeners[t].filter(f => f !== fn);
+            }
+            dispatchEvent(ev) {
+                if (!ev) return true;
+                let t = '' + ev.type;
+                if (!ev.target) ev.target = this;
+                ev.currentTarget = this;
+                let list = this.__etListeners && this.__etListeners[t];
+                if (list) {
+                    for (let fn of list.slice()) fn.call(this, ev);
+                }
+                return !ev.defaultPrevented;
+            }
+        }
+        class Node extends EventTarget {
             static ELEMENT_NODE = 1;
             static TEXT_NODE = 3;
             static COMMENT_NODE = 8;
@@ -62,6 +87,14 @@ pub fn install_full_dom_webidl(rt: &mut Runtime) {
         class SVGElement extends Element {}
         class MathMLElement extends Element {}
         class HTMLTemplateElement extends HTMLElement {}
+        class HTMLIFrameElement extends HTMLElement {}
+        class HTMLMediaElement extends HTMLElement {
+            play() { return Promise.resolve(); }
+            pause() {}
+            canPlayType() { return ''; }
+        }
+        class HTMLVideoElement extends HTMLMediaElement {}
+        class HTMLAudioElement extends HTMLMediaElement {}
         class HTMLDivElement extends HTMLElement {}
         class HTMLSpanElement extends HTMLElement {}
         class HTMLInputElement extends HTMLElement {}
@@ -83,6 +116,27 @@ pub fn install_full_dom_webidl(rt: &mut Runtime) {
         class Comment extends CharacterData {}
         function NodeList() { return []; }
         function HTMLCollection() { return []; }
+        class Selection {
+            constructor() {
+                this.__ranges = [];
+                this.anchorNode = null;
+                this.anchorOffset = 0;
+                this.focusNode = null;
+                this.focusOffset = 0;
+                this.isCollapsed = true;
+            }
+            get rangeCount() { return this.__ranges.length; }
+            getRangeAt(i) { return this.__ranges[i] || null; }
+            addRange(r) { if (r) this.__ranges.push(r); }
+            removeRange(r) { this.__ranges = this.__ranges.filter(x => x !== r); }
+            removeAllRanges() { this.__ranges = []; }
+            collapse() { this.isCollapsed = true; }
+            collapseToStart() {}
+            collapseToEnd() {}
+            selectAllChildren() {}
+            toString() { return ''; }
+        }
+        globalThis.getSelection = function() { return new Selection(); };
         class Range {
             setStart() {}
             setEnd() {}
@@ -130,6 +184,11 @@ pub fn install_full_dom_webidl(rt: &mut Runtime) {
                 : nt === 9 ? Document.prototype
                 : nt === 11 ? DocumentFragment.prototype
                 : nm === 'TEMPLATE' ? HTMLTemplateElement.prototype
+                : nm === 'IFRAME' ? HTMLIFrameElement.prototype
+                : nm === 'VIDEO' ? HTMLVideoElement.prototype
+                : nm === 'AUDIO' ? HTMLAudioElement.prototype
+                : nm === 'IMG' ? HTMLImageElement.prototype
+                : nm === 'INPUT' ? HTMLInputElement.prototype
                 : HTMLElement.prototype;
             let el = Object.create(proto);
             el.__nid = key;
@@ -190,6 +249,12 @@ pub fn install_full_dom_webidl(rt: &mut Runtime) {
                 get() {
                     let p = this.parentNode;
                     return p && p.nodeType === 1 ? p : null;
+                }
+            });
+            Object.defineProperty(el, 'isConnected', {
+                configurable: true,
+                get() {
+                    return !!(document.documentElement && document.documentElement.contains(this));
                 }
             });
             Object.defineProperty(el, 'childNodes', {
@@ -294,6 +359,17 @@ pub fn install_full_dom_webidl(rt: &mut Runtime) {
                 let frag = document.createDocumentFragment();
                 el.__tplContent = frag;
                 el.content = frag;
+                if (el.__nid !== undefined && typeof __aeroLiveGetChildren === 'function') {
+                    let raw = __aeroLiveGetChildren(el.__nid);
+                    if (raw) {
+                        for (let cid of raw.split(',')) {
+                            if (cid) {
+                                let child = __aeroWrapNid(parseInt(cid, 10));
+                                if (child) frag.appendChild(child);
+                            }
+                        }
+                    }
+                }
             }
 
             el.hasChildNodes = function() { return this.childNodes.length > 0; };
@@ -333,6 +409,11 @@ pub fn install_full_dom_webidl(rt: &mut Runtime) {
 
             el.appendChild = function(child) {
                 if (!child) return child;
+                if (child.nodeType === 11) {
+                    let kids = child.childNodes.slice();
+                    for (let k of kids) this.appendChild(k);
+                    return child;
+                }
                 if (this.__nid !== undefined && child.__nid !== undefined && typeof __aeroLiveAppendChild === 'function') {
                     __aeroLiveAppendChild(this.__nid, child.__nid);
                 } else {
@@ -358,6 +439,12 @@ pub fn install_full_dom_webidl(rt: &mut Runtime) {
                 return child;
             };
             el.insertBefore = function(newNode, refNode) {
+                if (!newNode) return newNode;
+                if (newNode.nodeType === 11) {
+                    let kids = newNode.childNodes.slice();
+                    for (let k of kids) this.insertBefore(k, refNode);
+                    return newNode;
+                }
                 if (!refNode) return this.appendChild(newNode);
                 if (this.__nid !== undefined && newNode.__nid !== undefined && typeof __aeroLiveInsertBefore === 'function') {
                     __aeroLiveInsertBefore(this.__nid, newNode.__nid, refNode.__nid !== undefined ? refNode.__nid : -1);
@@ -408,26 +495,49 @@ pub fn install_full_dom_webidl(rt: &mut Runtime) {
                 return copy;
             };
             el.contains = function(other) {
+                if (!other) return false;
                 if (this === other) return true;
                 for (let c of this.childNodes) {
                     if (c === other || (c.contains && c.contains(other))) return true;
                 }
                 return false;
             };
+            el.compareDocumentPosition = function(other) {
+                if (this === other) return 0;
+                if (!other) return 1;
+                if (this.contains(other)) return 20; // CONTAINED_BY (16) | FOLLOWING (4)
+                if (other.contains && other.contains(this)) return 10; // CONTAINS (8) | PRECEDING (2)
+                let root = document.documentElement || this.getRootNode();
+                let all = [];
+                (function walk(n) {
+                    if (!n) return;
+                    all.push(n);
+                    for (let c of (n.childNodes || [])) walk(c);
+                })(root);
+                let ia = all.indexOf(this), ib = all.indexOf(other);
+                if (ia < 0 || ib < 0) return 35; // DISCONNECTED (1) | IMPLEMENTATION_SPECIFIC (32) | PRECEDING (2)
+                return ia < ib ? 4 : 2;
+            };
             el.querySelector = function(sel) {
-                if (typeof __aeroLiveQuerySelector === 'function') {
-                    let nid = __aeroLiveQuerySelector('' + sel);
-                    return nid !== null && nid !== undefined ? __aeroWrapNid(nid) : null;
-                }
-                return null;
+                let list = this.querySelectorAll(sel);
+                return list.length > 0 ? list[0] : null;
             };
             el.querySelectorAll = function(sel) {
                 let out = new NodeList();
                 if (typeof __aeroLiveQuerySelectorAll === 'function') {
-                    let raw = __aeroLiveQuerySelectorAll('' + sel);
+                    let isEl = this.nodeType === 1;
+                    let connected = !isEl || (document.documentElement && document.documentElement.contains(this));
+                    let raw = (isEl && !connected && this.__nid !== undefined)
+                        ? __aeroLiveQuerySelectorAll('' + sel, this.__nid)
+                        : __aeroLiveQuerySelectorAll('' + sel);
                     if (raw) {
                         for (let id of raw.split(',')) {
-                            if (id) out.push(__aeroWrapNid(parseInt(id, 10)));
+                            if (id) {
+                                let n = __aeroWrapNid(parseInt(id, 10));
+                                if (n && (!isEl || (n !== this && this.contains(n)))) {
+                                    out.push(n);
+                                }
+                            }
                         }
                     }
                 }
@@ -817,6 +927,68 @@ pub fn install_full_dom_webidl(rt: &mut Runtime) {
                     set(v) { __aeroLiveSetTitle('' + v); }
                 });
             }
+            document.getSelection = globalThis.getSelection;
+            document.contains = function(other) {
+                return other === document || (document.documentElement ? document.documentElement.contains(other) : false);
+            };
+            document.compareDocumentPosition = function(other) {
+                if (other === document) return 0;
+                return document.documentElement ? document.documentElement.compareDocumentPosition(other) : 1;
+            };
+            if (!Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'innerText')) {
+                Object.defineProperty(HTMLElement.prototype, 'innerText', {
+                    get() { return this.textContent; },
+                    set(v) { this.textContent = v; },
+                    configurable: true
+                });
+            }
+            document.importNode = function(node, deep) {
+                return node && node.cloneNode ? node.cloneNode(!!deep) : null;
+            };
+            document.adoptNode = function(node) { return node; };
+            if (!document.location && typeof globalThis.location !== 'undefined') {
+                Object.defineProperty(document, 'location', {
+                    get() { return globalThis.location; },
+                    set(v) { globalThis.location = v; },
+                    configurable: true
+                });
+            }
+            document.implementation = {
+                hasFeature() { return true; },
+                createHTMLDocument(title) {
+                    let sub = Object.create(Document.prototype);
+                    sub.nodeType = 9;
+                    sub.nodeName = '#document';
+                    sub.location = globalThis.location || null;
+                    sub.implementation = document.implementation;
+                    let html = document.createElement('html');
+                    let head = document.createElement('head');
+                    let body = document.createElement('body');
+                    if (title !== undefined) {
+                        let t = document.createElement('title');
+                        t.textContent = '' + title;
+                        head.appendChild(t);
+                    }
+                    html.appendChild(head);
+                    html.appendChild(body);
+                    sub.documentElement = html;
+                    sub.head = head;
+                    sub.body = body;
+                    sub.createElement = function(tag) {
+                        let el = document.createElement(tag);
+                        el.ownerDocument = sub;
+                        return el;
+                    };
+                    sub.createTextNode = function(txt) { return document.createTextNode(txt); };
+                    sub.createComment = function(txt) { return document.createComment(txt); };
+                    sub.createDocumentFragment = function() { return document.createDocumentFragment(); };
+                    sub.querySelector = function(sel) { return html.querySelector(sel); };
+                    sub.querySelectorAll = function(sel) { return html.querySelectorAll(sel); };
+                    sub.getElementsByTagName = function(tag) { return html.getElementsByTagName(tag); };
+                    sub.getElementById = function(id) { return html.querySelector('#' + id); };
+                    return sub;
+                }
+            };
         }
         if (typeof window !== 'undefined' && !window.dispatchEvent) {
             let winListeners = new Map();

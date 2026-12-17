@@ -66,6 +66,7 @@ pub struct Realm {
     pub object_proto: GcPtr<JsObject>,
     pub array_proto: GcPtr<JsObject>,
     pub function_proto: GcPtr<JsObject>,
+    pub async_fn_proto: GcPtr<JsObject>,
     pub string_proto: GcPtr<JsObject>,
     pub number_proto: GcPtr<JsObject>,
     pub boolean_proto: GcPtr<JsObject>,
@@ -125,6 +126,7 @@ impl Trace for Realm {
         tracer.mark_ptr(self.object_proto);
         tracer.mark_ptr(self.array_proto);
         tracer.mark_ptr(self.function_proto);
+        tracer.mark_ptr(self.async_fn_proto);
         tracer.mark_ptr(self.string_proto);
         tracer.mark_ptr(self.number_proto);
         tracer.mark_ptr(self.boolean_proto);
@@ -191,6 +193,10 @@ impl Realm {
         let function_proto = heap.alloc(
             GcKind::Object,
             JsObject::new(root_shape, Some(object_proto), ObjectKind::Native(fp_id)),
+        );
+        let async_fn_proto = heap.alloc(
+            GcKind::Object,
+            JsObject::new(root_shape, Some(function_proto), ObjectKind::Ordinary),
         );
         let array_proto = heap.alloc(
             GcKind::Object,
@@ -302,6 +308,7 @@ impl Realm {
             object_proto,
             array_proto,
             function_proto,
+            async_fn_proto,
             string_proto,
             number_proto,
             boolean_proto,

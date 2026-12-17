@@ -24,9 +24,20 @@ pub struct Runtime {
 
 impl Runtime {
     pub fn new() -> Self {
-        Self {
-            vm: aero_js::interp::Vm::new(),
+        let mut vm = aero_js::interp::Vm::new();
+        #[cfg(feature = "std")]
+        {
+            if std::env::var("AERO_JIT").is_ok_and(|v| v == "1")
+                && !std::env::var("AERO_NOJIT").is_ok_and(|v| v == "1")
+            {
+                vm.jit_enabled = true;
+            }
         }
+        Self { vm }
+    }
+
+    pub fn set_jit_enabled(&mut self, enabled: bool) {
+        self.vm.jit_enabled = enabled;
     }
 
     pub fn eval(&mut self, source: &str) -> Result<Value, String> {

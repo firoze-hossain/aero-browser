@@ -430,10 +430,16 @@ pub fn install_live_arena(rt: &mut Runtime, state: Rc<RefCell<LiveArenaState>>) 
             .and_then(|v| v.as_string())
             .map(|s| s.to_rust_string())
             .unwrap_or_default();
-        let ids = s24
-            .borrow()
-            .dom
-            .query_selector_all(&sel)
+        let start_nid = args
+            .get(1)
+            .and_then(|v| v.as_i32())
+            .map(|i| NodeId(i.max(0) as u32));
+        let st = s24.borrow();
+        let list = match start_nid {
+            Some(nid) => st.dom.query_selector_all_from(nid, &sel),
+            None => st.dom.query_selector_all(&sel),
+        };
+        let ids = list
             .into_iter()
             .map(|n| n.0.to_string())
             .collect::<Vec<_>>()

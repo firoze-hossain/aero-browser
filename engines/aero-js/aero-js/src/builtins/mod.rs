@@ -878,6 +878,11 @@ pub fn install_builtins(realm: &mut Realm, heap: &mut GcHeap) {
     realm.define_prop_with_attrs(fn_ctor, "prototype", Some(realm.function_proto.as_value()), PropAttrs::empty());
     realm.define_prop_with_attrs(realm.function_proto, "constructor", Some(fn_ctor.as_value()), PropAttrs::WRITABLE | PropAttrs::CONFIGURABLE);
     realm.set_global("Function", fn_ctor.as_value());
+    let af_ctor = realm.register_native_ctor(heap, async_fn_ctor_fn, "AsyncFunction", 1);
+    realm.define_prop_with_attrs(af_ctor, "prototype", Some(realm.async_fn_proto.as_value()), PropAttrs::empty());
+    realm.define_prop_with_attrs(realm.async_fn_proto, "constructor", Some(af_ctor.as_value()), PropAttrs::CONFIGURABLE);
+    let af_tag = JsString::from_str_alloc(heap, "AsyncFunction").as_value();
+    realm.define_prop_with_attrs(realm.async_fn_proto, "Symbol(Symbol.toStringTag)", Some(af_tag), PropAttrs::CONFIGURABLE);
     let throw_type_err = realm.register_native_fn(heap, fn_throw_type_error, "", 0).as_value();
     realm.define_accessor_on(realm.function_proto, "caller", throw_type_err, throw_type_err);
     realm.define_accessor_on(realm.function_proto, "arguments", throw_type_err, throw_type_err);
@@ -1890,8 +1895,28 @@ fn array_push(vm: &mut Vm, this: Value, args: &[Value]) -> Result<Value, Value> 
     let Some(mut obj) = this.as_object() else {
         return Ok(Value::from_i32(args.len() as i32));
     };
-    obj.elements.extend_from_slice(args);
-    Ok(Value::from_i32(obj.elements.len() as i32))
+    if matches!(obj.kind, ObjectKind::Array) {
+        let len_atom = vm.realm.atoms.intern("length");
+        if let Some((_, attrs)) = vm.realm.shapes.lookup(obj.shape, len_atom)
+            && !attrs.contains(PropAttrs::WRITABLE)
+        {
+            return Err(vm.make_type_error("Cannot assign to read only property 'length'"));
+        }
+        obj.elements.extend_from_slice(args);
+        return Ok(Value::from_i32(obj.elements.len() as i32));
+    }
+    let mut len = array_like_len(vm, this)?;
+    if len + args.len() > 9007199254740991 {
+        return Err(vm.make_type_error("Invalid array length"));
+    }
+    for &arg in args {
+        let kv = JsString::from_str_alloc(&mut vm.heap, &format!("{len}")).as_value();
+        vm.set_by_val(this, kv, arg)?;
+        len += 1;
+    }
+    let len_k = JsString::from_str_alloc(&mut vm.heap, "length").as_value();
+    vm.set_by_val(this, len_k, Value::from_f64(len as f64))?;
+    Ok(Value::from_f64(len as f64))
 }
 
 fn array_pop(vm: &mut Vm, this: Value, _args: &[Value]) -> Result<Value, Value> {
@@ -3911,6 +3936,34 @@ fn function_ctor_fn(vm: &mut Vm, _this: Value, args: &[Value]) -> Result<Value, 
             return Err(vm.make_syntax_error(&e));
         }
         let src = alloc::format!("(function({}) {{\n{}\n}})", params_str, body);
+        eval_source_in_vm(vm, &src)?
+    };
+    if let Some(fn_obj) = res.as_object() {
+        let anon = JsString::from_str_alloc(&mut vm.heap, "anonymous").as_value();
+        vm.realm.define_prop_with_attrs(fn_obj, "name", Some(anon), PropAttrs::CONFIGURABLE);
+    }
+    Ok(res)
+}
+
+fn async_fn_ctor_fn(vm: &mut Vm, _this: Value, args: &[Value]) -> Result<Value, Value> {
+    let res = if args.is_empty() {
+        eval_source_in_vm(vm, "(async function(){})")?
+    } else {
+        let body = to_string_or_throw(vm, *args.last().unwrap())?;
+        let mut params = Vec::with_capacity(args.len() - 1);
+        for &v in &args[..args.len() - 1] {
+            params.push(to_string_or_throw(vm, v)?);
+        }
+        let params_str = params.join(",");
+        let param_check = alloc::format!("(async function({}) {{}})", params_str);
+        if let Err(e) = crate::parser::parse_program(&param_check) {
+            return Err(vm.make_syntax_error(&e));
+        }
+        let body_check = alloc::format!("(async function() {{\n{}\n}})", body);
+        if let Err(e) = crate::parser::parse_program(&body_check) {
+            return Err(vm.make_syntax_error(&e));
+        }
+        let src = alloc::format!("(async function({}) {{\n{}\n}})", params_str, body);
         eval_source_in_vm(vm, &src)?
     };
     if let Some(fn_obj) = res.as_object() {

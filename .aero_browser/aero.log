@@ -1,0 +1,4 @@
+[TRACE] url=http://localhost:8766/jquery.html html=9.9ms css=19.4ms js=118.1ms total=147.4ms resources=2
+[ERROR][JS] http://localhost:8766/jquery.min.js — TypeError: Cannot read properties of null or undefined
+[ERROR][JS] http://localhost:8766/jquery.html — ReferenceError: $ is not defined
+[TRACE] url=http://localhost:8766/alpine.html html=4.5ms css=16.4ms js=83.3ms total=104.2ms resources=2

@@ -47,6 +47,7 @@ fn run_bench() {
     let parse_ms = t_p0.elapsed().as_secs_f64() * 1000.0;
 
     let mut vm = aero_js::interp::Vm::new();
+    vm.jit_enabled = true;
     let t_c0 = Instant::now();
     let cb = {
         let mut ctx = compiler::CompileCtx {
@@ -152,7 +153,19 @@ fn run_diff(path: &str) -> i32 {
 }
 
 fn main() {
-    let args: Vec<String> = env::args().skip(1).collect();
+    let raw_args: Vec<String> = env::args().skip(1).collect();
+    let mut jit_override: Option<bool> = None;
+    let mut args = Vec::with_capacity(raw_args.len());
+    for a in raw_args {
+        if a == "--jit" {
+            jit_override = Some(true);
+        } else if a == "--no-jit" {
+            jit_override = Some(false);
+        } else {
+            args.push(a);
+        }
+    }
+    let _ = jit_override;
     if args.is_empty() {
         let mut rt = Runtime::new();
         let stdin = io::stdin();
@@ -253,6 +266,7 @@ fn main() {
             let src = fs::read_to_string(path).expect("read file");
             let ast = parser::parse_program(&src).expect("parse");
             let mut vm = aero_js::interp::Vm::new();
+    vm.jit_enabled = true;
             let mut ctx = compiler::CompileCtx {
                 heap: &mut vm.heap,
                 atoms: &mut vm.realm.atoms,

@@ -567,9 +567,13 @@ impl ArenaDom {
 
     /// Returns all descendant elements matching a CSS selector string.
     pub fn query_selector_all(&self, selector: &str) -> Vec<NodeId> {
+        self.query_selector_all_from(self.doc_id, selector)
+    }
+
+    pub fn query_selector_all_from(&self, start: NodeId, selector: &str) -> Vec<NodeId> {
         let parsed = crate::css::CssParser::parse_selector_list(selector);
         let mut results = Vec::new();
-        self.collect_matching_selectors(self.doc_id, &parsed, &mut results, true);
+        self.collect_matching_selectors(start, &parsed, &mut results, true);
         results
     }
 

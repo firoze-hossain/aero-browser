@@ -179,12 +179,23 @@ impl AeroJsBridge {
             };
 
             if let Err(err) = res {
+                let err_url = resolved_src.unwrap_or_else(|| self.scheduler.page_url.clone());
+                let err_line = err
+                    .split(|c: char| c == ':' || c == '(')
+                    .filter_map(|tok| tok.trim().parse::<u32>().ok())
+                    .find(|&n| n > 0)
+                    .unwrap_or(1);
+                let msg = if err.contains(&err_url) {
+                    err
+                } else {
+                    format!("{err_url}:{err_line}: {err}")
+                };
                 self.scheduler.issues.push(BrowserIssue {
                     severity: IssueSeverity::Error,
                     category: IssueCategory::JsException,
-                    message: err,
-                    url: resolved_src.unwrap_or_else(|| self.scheduler.page_url.clone()),
-                    line: 0,
+                    message: msg,
+                    url: err_url,
+                    line: err_line,
                 });
             }
             self.runtime.run_microtasks();

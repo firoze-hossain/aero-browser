@@ -150,6 +150,79 @@ pub fn install_web_apis(rt: &mut Runtime, http_fn: Option<SharedHttpCallback>) {
                 return new Blob([this.__data.slice(start || 0, end)], { type: type || this.type });
             }
         }
+        class File extends Blob {
+            constructor(parts, name, opts) {
+                super(parts, opts);
+                this.name = '' + name;
+                this.lastModified = (opts && opts.lastModified !== undefined) ? Number(opts.lastModified) : Date.now();
+                this.webkitRelativePath = '';
+            }
+        }
+        class Request {
+            constructor(input, init) {
+                let src = (input instanceof Request) ? input : null;
+                this.url = src ? src.url : ('' + input);
+                this.method = ((init && init.method) || (src && src.method) || 'GET').toUpperCase();
+                this.headers = new Headers((init && init.headers) || (src && src.headers) || undefined);
+                this.body = (init && init.body !== undefined) ? init.body : (src ? src.body : null);
+                this.mode = (init && init.mode) || 'cors';
+                this.credentials = (init && init.credentials) || 'same-origin';
+                this.cache = (init && init.cache) || 'default';
+                this.redirect = (init && init.redirect) || 'follow';
+                this.signal = (init && init.signal) || new AbortSignal();
+            }
+            clone() { return new Request(this.url, { method: this.method, headers: this.headers, body: this.body }); }
+            text() { return Promise.resolve(this.body == null ? '' : '' + this.body); }
+            json() { return this.text().then(t => JSON.parse(t || 'null')); }
+            arrayBuffer() { return new Blob([this.body == null ? '' : '' + this.body]).arrayBuffer(); }
+        }
+        class CSSStyleSheet {
+            constructor(opts) {
+                this.cssRules = [];
+                this.rules = this.cssRules;
+                this.disabled = false;
+                this.media = (opts && opts.media) || '';
+            }
+            insertRule(rule, index) {
+                let i = (index === undefined) ? 0 : (index | 0);
+                if (i < 0 || i > this.cssRules.length) throw new RangeError('Invalid rule index');
+                this.cssRules.splice(i, 0, { cssText: '' + rule });
+                return i;
+            }
+            deleteRule(index) {
+                let i = index | 0;
+                if (i < 0 || i >= this.cssRules.length) throw new RangeError('Invalid rule index');
+                this.cssRules.splice(i, 1);
+            }
+            replaceSync(text) {
+                this.cssRules = ('' + text).split('}').map(s => s.trim()).filter(Boolean).map(s => ({ cssText: s + '}' }));
+                this.rules = this.cssRules;
+            }
+            replace(text) {
+                this.replaceSync(text);
+                return Promise.resolve(this);
+            }
+        }
+        globalThis.CSS = {
+            supports(prop, val) { return typeof prop === 'string' && prop.length > 0 && val !== undefined; },
+            escape(s) { return ('' + s).replace(/([^\w-])/g, '\\$1'); }
+        };
+        globalThis.requestIdleCallback = function(cb, opts) {
+            return setTimeout(() => cb({ didTimeout: false, timeRemaining: () => 50 }), 0);
+        };
+        globalThis.cancelIdleCallback = function(id) { clearTimeout(id); };
+        globalThis.Image = function Image(w, h) {
+            let img = document.createElement('img');
+            if (w !== undefined) img.width = w;
+            if (h !== undefined) img.height = h;
+            img.complete = true;
+            return img;
+        };
+        globalThis.Audio = function Audio(src) {
+            let a = document.createElement('audio');
+            if (src !== undefined) a.src = '' + src;
+            return a;
+        };
 
         class FormData {
             constructor() { this.__entries = []; }
@@ -213,11 +286,11 @@ pub fn install_web_apis(rt: &mut Runtime, http_fn: Option<SharedHttpCallback>) {
                     close() {},
                     postMessage(data) {
                         let cloned = structuredClone(data);
-                        Promise.resolve().then(() => {
+                        setTimeout(() => {
                             let ev = { data: cloned, type: 'message', target: peer };
                             if (typeof peer.onmessage === 'function') peer.onmessage(ev);
                             for (let fn of peer.__listeners) fn(ev);
-                        });
+                        }, 0);
                     }
                 });
                 this.port1 = makePort(q1, q2, null);
@@ -226,7 +299,7 @@ pub fn install_web_apis(rt: &mut Runtime, http_fn: Option<SharedHttpCallback>) {
                 let p2 = this.port2;
                 this.port1.postMessage = function(data) {
                     let cloned = structuredClone(data);
-                    Promise.resolve().then(() => {
+                    setTimeout(() => {
                         let ev = { data: cloned, type: 'message', target: p2 };
                         if (typeof p2.onmessage === 'function') p2.onmessage(ev);
                         for (let fn of p2.__listeners) fn(ev);
