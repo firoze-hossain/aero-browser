@@ -14125,11 +14125,17 @@ fn array_from_async(vm: &mut Vm, this: Value, args: &[Value]) -> Result<Value, V
             }
             out.push(v);
         }
-    } else if let Some(io) = items_val.as_object() {
+    } else {
+        let io_val = match to_object_val(vm, items_val) {
+            Ok(v) => v,
+            Err(e) => {
+                vm.settle_promise(pid, false, e);
+                return Ok(p_val);
+            }
+        };
         let len_atom = vm.realm.atoms.intern("length");
-        let len_v = match get_desc_prop(vm, io, len_atom) {
-            Ok(Some(v)) => v,
-            Ok(None) => Value::UNDEFINED,
+        let len_v = match vm.get_prop_by_atom(io_val, len_atom) {
+            Ok(v) => v,
             Err(e) => {
                 vm.settle_promise(pid, false, e);
                 return Ok(p_val);
@@ -14145,8 +14151,8 @@ fn array_from_async(vm: &mut Vm, this: Value, args: &[Value]) -> Result<Value, V
         for i in 0..len {
             let k = format!("{i}");
             let ka = vm.realm.atoms.intern(&k);
-            let el = match get_desc_prop(vm, io, ka) {
-                Ok(v) => v.unwrap_or(Value::UNDEFINED),
+            let el = match vm.get_prop_by_atom(io_val, ka) {
+                Ok(v) => v,
                 Err(e) => {
                     vm.settle_promise(pid, false, e);
                     return Ok(p_val);

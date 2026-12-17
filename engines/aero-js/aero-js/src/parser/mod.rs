@@ -270,6 +270,7 @@ pub fn parse_program(src: &str) -> Result<Vec<Stmt>, String> {
         block_labels: Vec::new(),
         pending_labels: Vec::new(),
         depth: 0,
+        private_env: Vec::new(),
     };
     p.parse_program_inner()
 }
@@ -292,6 +293,7 @@ struct Parser<'a> {
     block_labels: Vec<String>,
     pending_labels: Vec<String>,
     depth: usize,
+    private_env: Vec<Vec<String>>,
 }
 
 impl<'a> Parser<'a> {
@@ -1678,7 +1680,12 @@ impl<'a> Parser<'a> {
                     self.bump();
                     let prop = match self.bump().kind {
                         TokKind::Ident(p) => p,
-                        TokKind::PrivateIdent(p) => format!("__priv_{p}"),
+                        TokKind::PrivateIdent(p) => {
+                            if !self.private_env.iter().any(|env| env.iter().any(|n| n == &p)) {
+                                return Err(format!("SyntaxError: Private field '#{p}' must be declared in an enclosing class"));
+                            }
+                            format!("__priv_{p}")
+                        }
                         TokKind::Kw(k) => k.as_str().to_string(),
                         other => {
                             return Err(format!("SyntaxError: expected property name, got {:?}", other))
@@ -1721,6 +1728,7 @@ impl<'a> Parser<'a> {
                             block_labels: Vec::new(),
                             pending_labels: Vec::new(),
                             depth: self.depth + 1,
+                            private_env: self.private_env.clone(),
                         };
                         parsed.push(sub.parse_expr()?);
                     }
@@ -1739,7 +1747,12 @@ impl<'a> Parser<'a> {
                     } else {
                         let prop = match self.bump().kind {
                             TokKind::Ident(p) => p,
-                            TokKind::PrivateIdent(p) => format!("__priv_{p}"),
+                            TokKind::PrivateIdent(p) => {
+                                if !self.private_env.iter().any(|env| env.iter().any(|n| n == &p)) {
+                                    return Err(format!("SyntaxError: Private field '#{p}' must be declared in an enclosing class"));
+                                }
+                                format!("__priv_{p}")
+                            }
                             TokKind::Kw(k) => k.as_str().to_string(),
                             other => {
                                 return Err(format!(
@@ -1836,6 +1849,7 @@ impl<'a> Parser<'a> {
                         block_labels: Vec::new(),
                         pending_labels: Vec::new(),
                         depth: self.depth + 1,
+                        private_env: self.private_env.clone(),
                     };
                     parsed.push(sub.parse_expr()?);
                 }
@@ -2388,6 +2402,30 @@ impl<'a> Parser<'a> {
             None
         };
         self.expect(&TokKind::LBrace)?;
+        let mut class_privs = Vec::new();
+        {
+            let mut scan = self.pos;
+            let mut bdepth = 0usize;
+            while scan < self.toks.len() {
+                match &self.toks[scan].kind {
+                    TokKind::LBrace => bdepth += 1,
+                    TokKind::RBrace => {
+                        if bdepth == 0 {
+                            break;
+                        }
+                        bdepth -= 1;
+                    }
+                    TokKind::PrivateIdent(pn) if bdepth == 0 => {
+                        if !class_privs.contains(pn) {
+                            class_privs.push(pn.clone());
+                        }
+                    }
+                    _ => {}
+                }
+                scan += 1;
+            }
+        }
+        self.private_env.push(class_privs);
         let mut ctor = None;
         let mut methods = Vec::new();
         let mut inst_fields: Vec<(Option<Expr>, String, Expr)> = Vec::new();
@@ -2556,6 +2594,7 @@ impl<'a> Parser<'a> {
             }
         }
         self.expect(&TokKind::RBrace)?;
+        self.private_env.pop();
         if let Some((ref mut sig, _)) = ctor {
             sig.source = self.slice_from_span(class_sp);
         }

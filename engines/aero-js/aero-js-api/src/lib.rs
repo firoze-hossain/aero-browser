@@ -338,15 +338,100 @@ impl Runtime {
                 Ok(Value::UNDEFINED)
             }, "detachArrayBuffer", 1)
             .as_value();
+        let create_realm_fn = self
+            .vm
+            .realm
+            .register_native_fn(&mut self.vm.heap, |vm, _this, _args| {
+                let child_global = vm.heap.alloc(
+                    GcKind::Object,
+                    JsObject::new(vm.realm.shapes.root(), Some(vm.realm.object_proto), ObjectKind::Ordinary),
+                );
+                vm.realm.set_prop_on(child_global, "globalThis", child_global.as_value());
+                // Distinct Symbol constructor + for/keyFor sharing vm.realm.symbol_registry
+                let sym_for = vm.realm.register_native_fn(&mut vm.heap, |vm, _this, args| {
+                    let arg = args.first().copied().unwrap_or(Value::UNDEFINED);
+                    let key = if let Some(s) = arg.as_string() {
+                        s.to_rust_string()
+                    } else if arg.is_symbol() {
+                        return Err(vm.make_type_error("Cannot convert a Symbol value to a string"));
+                    } else {
+                        vm.format_value(arg)
+                    };
+                    if let Some(&id) = vm.realm.symbol_registry.get(&key) {
+                        return Ok(Value::from_symbol(id));
+                    }
+                    let val = vm.realm.alloc_symbol(Some(&key));
+                    if let Some(id) = val.as_symbol() {
+                        vm.realm.symbol_registry.insert(key, id);
+                    }
+                    Ok(val)
+                }, "for", 1).as_value();
+                let sym_key_for = vm.realm.register_native_fn(&mut vm.heap, |vm, _this, args| {
+                    let Some(sym) = args.first().and_then(|v| v.as_symbol()) else {
+                        return Err(vm.make_type_error("Symbol.keyFor requires a Symbol"));
+                    };
+                    for (k, &id) in &vm.realm.symbol_registry {
+                        if id == sym {
+                            return Ok(JsString::from_str_alloc(&mut vm.heap, k).as_value());
+                        }
+                    }
+                    Ok(Value::UNDEFINED)
+                }, "keyFor", 1).as_value();
+                let sym_obj = vm.heap.alloc(
+                    GcKind::Object,
+                    JsObject::new(vm.realm.shapes.root(), Some(vm.realm.function_proto), ObjectKind::Ordinary),
+                );
+                vm.realm.set_prop_on(sym_obj, "for", sym_for);
+                vm.realm.set_prop_on(sym_obj, "keyFor", sym_key_for);
+                let sym_a = vm.realm.atoms.intern("Symbol");
+                if let Some(orig_sym) = vm.realm.get_prop_on(vm.realm.global, sym_a).and_then(|v| v.as_object()) {
+                    for wk in ["iterator", "asyncIterator", "toStringTag", "toPrimitive", "hasInstance", "species", "match", "matchAll", "replace", "search", "split", "isConcatSpreadable", "unscopables", "prototype"] {
+                        let wa = vm.realm.atoms.intern(wk);
+                        if let Some(wv) = vm.realm.get_prop_on(orig_sym, wa) {
+                            vm.realm.set_prop_on(sym_obj, wk, wv);
+                        }
+                    }
+                }
+                vm.realm.set_prop_on(child_global, "Symbol", sym_obj.as_value());
+                for gname in [
+                    "Object", "Array", "Function", "String", "Number", "Boolean",
+                    "Date", "BigInt", "RegExp", "Map", "Set", "WeakMap", "WeakSet",
+                    "Promise", "JSON", "Math", "Intl", "Proxy", "Reflect",
+                    "ArrayBuffer", "DataView", "Int8Array", "Uint8Array", "Int32Array", "Float64Array",
+                    "Error", "TypeError", "RangeError", "SyntaxError", "ReferenceError", "URIError", "EvalError",
+                    "eval", "parseInt", "parseFloat", "isNaN", "isFinite", "undefined", "NaN", "Infinity",
+                ] {
+                    let ga = vm.realm.atoms.intern(gname);
+                    if let Some(gv) = vm.realm.get_prop_on(vm.realm.global, ga) {
+                        vm.realm.set_prop_on(child_global, gname, gv);
+                    }
+                }
+                let realm_obj = vm.heap.alloc(
+                    GcKind::Object,
+                    JsObject::new(vm.realm.shapes.root(), Some(vm.realm.object_proto), ObjectKind::Ordinary),
+                );
+                vm.realm.set_prop_on(realm_obj, "global", child_global.as_value());
+                let g262_a = vm.realm.atoms.intern("$262");
+                if let Some(g262) = vm.realm.get_prop_on(vm.realm.global, g262_a).and_then(|v| v.as_object()) {
+                    for k in ["evalScript", "gc", "detachArrayBuffer", "createRealm"] {
+                        let ka = vm.realm.atoms.intern(k);
+                        if let Some(kv) = vm.realm.get_prop_on(g262, ka) {
+                            vm.realm.set_prop_on(realm_obj, k, kv);
+                        }
+                    }
+                }
+                Ok(realm_obj.as_value())
+            }, "createRealm", 0)
+            .as_value();
         let obj = self.new_object();
         let g = self.vm.realm.global.as_value();
         self.set_prop(obj, "global", g);
         self.set_prop(obj, "gc", gc_fn);
         self.set_prop(obj, "detachArrayBuffer", detach_fn);
+        self.set_prop(obj, "createRealm", create_realm_fn);
         self.set_global("$262", obj);
         let _ = self.eval(
             "$262.evalScript = function(s) { return eval(s); };\n\
-             $262.createRealm = function() { return { global: globalThis, evalScript: $262.evalScript, gc: $262.gc, detachArrayBuffer: $262.detachArrayBuffer, createRealm: $262.createRealm }; };\n\
              $262.agent = { start: function(){}, broadcast: function(){}, getReport: function(){ return null; }, sleep: function(){} };",
         );
     }
