@@ -246,6 +246,44 @@ fn expr_to_pat(expr: &Expr) -> Result<Pat, String> {
     }
 }
 
+fn collect_pat_bound_names(pat: &Pat, out: &mut Vec<String>) {
+    match pat {
+        Pat::Ident(n) => out.push(n.clone()),
+        Pat::Elision | Pat::Member(_, _) | Pat::Index(_, _) => {}
+        Pat::Default(inner, _) => collect_pat_bound_names(inner, out),
+        Pat::Arr(items) => {
+            for (p, _) in items {
+                collect_pat_bound_names(p, out);
+            }
+        }
+        Pat::Obj(fields) => {
+            for (_, p, _) in fields {
+                collect_pat_bound_names(p, out);
+            }
+        }
+    }
+}
+
+fn check_dup_arrow_params(params: &[ParamSpec], rest: Option<&str>) -> Result<(), String> {
+    let mut seen: Vec<String> = Vec::new();
+    for ps in params {
+        let mut names = Vec::new();
+        collect_pat_bound_names(&ps.pat, &mut names);
+        for n in names {
+            if seen.contains(&n) {
+                return Err(format!("SyntaxError: Duplicate parameter name '{n}' not allowed in arrow function"));
+            }
+            seen.push(n);
+        }
+    }
+    if let Some(r) = rest
+        && seen.iter().any(|n| n == r)
+    {
+        return Err(format!("SyntaxError: Duplicate parameter name '{r}' not allowed in arrow function"));
+    }
+    Ok(())
+}
+
 pub fn parse_program(src: &str) -> Result<Vec<Stmt>, String> {
     let toks = tokenize(src)?;
     let mut line_starts = vec![0usize];
@@ -1266,6 +1304,7 @@ impl<'a> Parser<'a> {
         if *self.cur() == TokKind::LParen && self.is_arrow_params() {
             let (params, rest) = self.parse_params()?;
             self.expect(&TokKind::Arrow)?;
+            check_dup_arrow_params(&params, rest.as_deref())?;
             let body = self.parse_arrow_body(false)?;
             return Ok(Expr::Func(
                 None,
@@ -1943,6 +1982,7 @@ impl<'a> Parser<'a> {
                     if let Ok((params, rest)) = self.parse_params()
                         && self.eat(&TokKind::Arrow)
                     {
+                        check_dup_arrow_params(&params, rest.as_deref())?;
                         let body = self.parse_arrow_body(true)?;
                         return Ok(Expr::Func(
                             None,

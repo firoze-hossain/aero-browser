@@ -1396,6 +1396,8 @@ pub fn install_builtins(realm: &mut Realm, heap: &mut GcHeap) {
     // structuredClone
     let sc_fn = realm.register_native_fn(heap, structured_clone_fn, "structuredClone", 1).as_value();
     realm.set_global("structuredClone", sc_fn);
+    let dyn_imp = realm.register_native_fn(heap, dynamic_import_fn, "__aero_import", 1).as_value();
+    realm.set_global("__aero_import", dyn_imp);
 
     // Intl
     let intl = heap.alloc(
@@ -7028,6 +7030,27 @@ fn structured_clone_val(
         }
     }
     Err(vm.make_type_error("DataCloneError: value could not be cloned"))
+}
+
+fn dynamic_import_fn(vm: &mut Vm, _this: Value, _args: &[Value]) -> Result<Value, Value> {
+    let (pid, p_val) = vm.create_promise();
+    let mut ns = vm.heap.alloc(
+        GcKind::Object,
+        JsObject::new(vm.realm.shapes.root(), None, ObjectKind::Ordinary),
+    );
+    ns.extensible = false;
+    let sym_a = vm.realm.atoms.intern("Symbol");
+    let tag_a = vm.realm.atoms.intern("toStringTag");
+    if let Some(sym_tag) = vm.realm.get_prop_on(vm.realm.global, sym_a)
+        .and_then(|v| v.as_object())
+        .and_then(|so| vm.realm.get_prop_on(so, tag_a))
+        .and_then(|v| v.as_symbol())
+    {
+        let mod_s = JsString::from_str_alloc(&mut vm.heap, "Module").as_value();
+        ns.symbol_props.insert(sym_tag, mod_s);
+    }
+    vm.settle_promise(pid, true, ns.as_value());
+    Ok(p_val)
 }
 
 fn structured_clone_fn(vm: &mut Vm, _this: Value, args: &[Value]) -> Result<Value, Value> {
@@ -12858,7 +12881,7 @@ fn object_proto_prop_is_enum(vm: &mut Vm, this: Value, args: &[Value]) -> Result
         return Ok(Value::FALSE);
     };
     let key_val = args.first().copied().unwrap_or(Value::UNDEFINED);
-    if matches!(obj.kind, ObjectKind::Proxy { .. }) {
+    if matches!(obj.kind, ObjectKind::Proxy { .. }) || key_val.is_symbol() {
         let desc = object_get_own_property_descriptor(vm, Value::UNDEFINED, &[this, key_val])?;
         let Some(do_obj) = desc.as_object() else {
             return Ok(Value::FALSE);

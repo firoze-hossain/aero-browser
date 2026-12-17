@@ -3663,26 +3663,58 @@ impl Vm {
     }
 
     pub fn make_iterator(&mut self, src: Value) -> Result<Value, Value> {
-        // 1. Check [Symbol.iterator]() on object/prototype chain
-        if let Some(obj) = src.as_object() {
+        // 1. Check [Symbol.iterator]() on object/primitive prototype chain
+        let prim_proto = if src.as_bool().is_some() {
+            Some(self.realm.boolean_proto)
+        } else if src.is_number() {
+            Some(self.realm.number_proto)
+        } else if src.is_symbol() {
+            Some(self.realm.symbol_proto)
+        } else {
+            None
+        };
+        if let Some(obj) = src.as_object().or(prim_proto) {
             let sym_atom = self.realm.atoms.intern("Symbol");
-            let iter_atom = self.realm.atoms.intern("iterator");
-            if let Some(sym_ctor) = self.realm.get_prop_on(self.realm.global, sym_atom).and_then(|v| v.as_object())
-                && let Some(sym_iter_val) = self.realm.get_prop_on(sym_ctor, iter_atom)
-                && let Some(sym_iter) = sym_iter_val.as_symbol()
-            {
-                if matches!(obj.kind, ObjectKind::Proxy { .. }) {
-                    let iter_fn = self.get_by_val(src, sym_iter_val)?;
-                    if !iter_fn.is_nullish() {
-                        return self.call_value(iter_fn, src, &[]);
+            let is_async_fn = self.frames.last().is_some_and(|f| f.closure.code.is_async);
+            let iter_names: &[&str] = if is_async_fn {
+                &["asyncIterator", "iterator"]
+            } else {
+                &["iterator"]
+            };
+            if let Some(sym_ctor) = self.realm.get_prop_on(self.realm.global, sym_atom).and_then(|v| v.as_object()) {
+                for iname in iter_names {
+                    let iter_atom = self.realm.atoms.intern(iname);
+                    if let Some(sym_iter_val) = self.realm.get_prop_on(sym_ctor, iter_atom)
+                        && let Some(sym_iter) = sym_iter_val.as_symbol()
+                    {
+                        if matches!(obj.kind, ObjectKind::Proxy { .. }) {
+                            let iter_fn = self.get_by_val(src, sym_iter_val)?;
+                            if !iter_fn.is_nullish() {
+                                return self.call_value(iter_fn, src, &[]);
+                            }
+                        }
+                        let acc_atom = self.realm.symbol_descriptions.get(&sym_iter)
+                            .map(|d| self.realm.atoms.intern(&alloc::format!("Symbol({d})")));
+                        let mut cur = Some(obj);
+                        while let Some(o) = cur {
+                            if let Some(aa) = acc_atom
+                                && let Some(&(getter, _)) = o.accessors.get(&aa)
+                                && !getter.is_undefined()
+                            {
+                                let iter_fn = self.call_value(getter, src, &[])?;
+                                if !iter_fn.is_nullish() {
+                                    return self.call_value(iter_fn, src, &[]);
+                                }
+                                break;
+                            }
+                            if let Some(&iter_fn) = o.symbol_props.get(&sym_iter)
+                                && !iter_fn.is_nullish()
+                            {
+                                return self.call_value(iter_fn, src, &[]);
+                            }
+                            cur = o.prototype;
+                        }
                     }
-                }
-                let mut cur = Some(obj);
-                while let Some(o) = cur {
-                    if let Some(&iter_fn) = o.symbol_props.get(&sym_iter) {
-                        return self.call_value(iter_fn, src, &[]);
-                    }
-                    cur = o.prototype;
                 }
             }
         }
@@ -3699,7 +3731,6 @@ impl Vm {
                 .collect()
         } else if let Some(obj) = src.as_object() {
             match obj.kind {
-                ObjectKind::Array => obj.elements.clone(),
                 ObjectKind::Generator(gid) => {
                     let mut out = Vec::new();
                     loop {

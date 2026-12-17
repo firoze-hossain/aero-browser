@@ -668,37 +668,61 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         let mut param_names = Vec::with_capacity(sig.params.len());
         let mut prelude = Vec::new();
         for (i, ps) in sig.params.iter().enumerate() {
-            let pname = match &ps.pat {
-                Pat::Ident(s) => s.clone(),
+            let has_def = ps.default.is_some();
+            let raw_name = match &ps.pat {
+                Pat::Ident(s) if !has_def => s.clone(),
                 _ => format!("__arg_{i}"),
             };
-            self.scopes[child_idx].declare(&pname, BindingKind::Param);
+            self.scopes[child_idx].declare(&raw_name, BindingKind::Param);
             if let Some(ref def) = ps.default {
-                prelude.push(Stmt::If(
-                    Expr::Binary(
-                        BinOp::StrictEq,
-                        Box::new(Expr::Ident(
-                            pname.clone(),
-                            crate::lexer::Span { line: 1, col: 1 },
+                if let Pat::Ident(ref s) = ps.pat {
+                    prelude.push(Stmt::VarDecl(
+                        VarKind::Let,
+                        s.clone(),
+                        Some(Expr::Ternary(
+                            Box::new(Expr::Binary(
+                                BinOp::StrictEq,
+                                Box::new(Expr::Ident(
+                                    raw_name.clone(),
+                                    crate::lexer::Span { line: 1, col: 1 },
+                                )),
+                                Box::new(Expr::Undefined),
+                            )),
+                            Box::new(def.clone()),
+                            Box::new(Expr::Ident(
+                                raw_name.clone(),
+                                crate::lexer::Span { line: 1, col: 1 },
+                            )),
                         )),
-                        Box::new(Expr::Undefined),
-                    ),
-                    Box::new(Stmt::Expr(Expr::Assign(
-                        pname.clone(),
-                        Box::new(def.clone()),
-                    ))),
-                    None,
-                ));
+                        crate::lexer::Span { line: 1, col: 1 },
+                    ));
+                } else {
+                    prelude.push(Stmt::If(
+                        Expr::Binary(
+                            BinOp::StrictEq,
+                            Box::new(Expr::Ident(
+                                raw_name.clone(),
+                                crate::lexer::Span { line: 1, col: 1 },
+                            )),
+                            Box::new(Expr::Undefined),
+                        ),
+                        Box::new(Stmt::Expr(Expr::Assign(
+                            raw_name.clone(),
+                            Box::new(def.clone()),
+                        ))),
+                        None,
+                    ));
+                }
             }
             if !matches!(ps.pat, Pat::Ident(_)) {
                 prelude.push(Stmt::DeclPat(
                     VarKind::Let,
                     ps.pat.clone(),
-                    Expr::Ident(pname.clone(), crate::lexer::Span { line: 1, col: 1 }),
+                    Expr::Ident(raw_name.clone(), crate::lexer::Span { line: 1, col: 1 }),
                     crate::lexer::Span { line: 1, col: 1 },
                 ));
             }
-            param_names.push(pname);
+            param_names.push(raw_name);
         }
         if let Some(ref rest_n) = sig.rest {
             self.scopes[child_idx].declare(rest_n, BindingKind::Param);
@@ -1570,6 +1594,9 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                 let done_r = self.alloc_temp();
                 self.ops.push(Op::LoadBool { dst: done_r, val: false });
                 let mut had_rest = false;
+                let arr_err_r = self.alloc_temp();
+                let arr_push_idx = self.ops.len();
+                self.ops.push(Op::PushTry { catch_pc: 0, err_reg: arr_err_r });
                 for (sub, is_rest) in items {
                     if *is_rest {
                         had_rest = true;
@@ -1600,6 +1627,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                         self.compile_assign_pat(sub, elem)?;
                     }
                 }
+                self.ops.push(Op::PopTry);
                 if !had_rest {
                     let j_skip = self.ops.len();
                     self.ops.push(Op::JumpIfTrue { cond: done_r, target: 0 });
@@ -1607,6 +1635,25 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                     let end_pc = self.ops.len() as u32;
                     self.ops[j_skip] = Op::JumpIfTrue { cond: done_r, target: end_pc };
                 }
+                let j_ok = self.ops.len();
+                self.ops.push(Op::Jump { target: 0 });
+                let catch_pc = self.ops.len() as u32;
+                self.ops[arr_push_idx] = Op::PushTry { catch_pc, err_reg: arr_err_r };
+                if !had_rest {
+                    let j_done_catch = self.ops.len();
+                    self.ops.push(Op::JumpIfTrue { cond: done_r, target: 0 });
+                    let dummy_err = self.alloc_temp();
+                    let ic_push = self.ops.len();
+                    self.ops.push(Op::PushTry { catch_pc: 0, err_reg: dummy_err });
+                    self.ops.push(Op::IterClose { iter: iter_r });
+                    self.ops.push(Op::PopTry);
+                    let after_ic = self.ops.len() as u32;
+                    self.ops[ic_push] = Op::PushTry { catch_pc: after_ic, err_reg: dummy_err };
+                    self.ops[j_done_catch] = Op::JumpIfTrue { cond: done_r, target: after_ic };
+                }
+                self.ops.push(Op::Throw { src: arr_err_r });
+                let ok_pc = self.ops.len() as u32;
+                self.ops[j_ok] = Op::Jump { target: ok_pc };
             }
             Pat::Obj(fields) => {
                 self.ops.push(Op::RequireObj { src: val_reg });
@@ -1746,6 +1793,9 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                 let done_r = self.alloc_temp();
                 self.ops.push(Op::LoadBool { dst: done_r, val: false });
                 let mut had_rest = false;
+                let arr_err_r = self.alloc_temp();
+                let arr_push_idx = self.ops.len();
+                self.ops.push(Op::PushTry { catch_pc: 0, err_reg: arr_err_r });
                 for (sub, is_rest) in items {
                     if *is_rest {
                         had_rest = true;
@@ -1806,6 +1856,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                         self.compile_pat(kind, sub, elem, is_fn)?;
                     }
                 }
+                self.ops.push(Op::PopTry);
                 if !had_rest {
                     let j_skip = self.ops.len();
                     self.ops.push(Op::JumpIfTrue { cond: done_r, target: 0 });
@@ -1813,6 +1864,25 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                     let end_pc = self.ops.len() as u32;
                     self.ops[j_skip] = Op::JumpIfTrue { cond: done_r, target: end_pc };
                 }
+                let j_ok = self.ops.len();
+                self.ops.push(Op::Jump { target: 0 });
+                let catch_pc = self.ops.len() as u32;
+                self.ops[arr_push_idx] = Op::PushTry { catch_pc, err_reg: arr_err_r };
+                if !had_rest {
+                    let j_done_catch = self.ops.len();
+                    self.ops.push(Op::JumpIfTrue { cond: done_r, target: 0 });
+                    let dummy_err = self.alloc_temp();
+                    let ic_push = self.ops.len();
+                    self.ops.push(Op::PushTry { catch_pc: 0, err_reg: dummy_err });
+                    self.ops.push(Op::IterClose { iter: iter_r });
+                    self.ops.push(Op::PopTry);
+                    let after_ic = self.ops.len() as u32;
+                    self.ops[ic_push] = Op::PushTry { catch_pc: after_ic, err_reg: dummy_err };
+                    self.ops[j_done_catch] = Op::JumpIfTrue { cond: done_r, target: after_ic };
+                }
+                self.ops.push(Op::Throw { src: arr_err_r });
+                let ok_pc = self.ops.len() as u32;
+                self.ops[j_ok] = Op::Jump { target: ok_pc };
             }
             Pat::Obj(fields) => {
                 self.ops.push(Op::RequireObj { src: val_reg });
