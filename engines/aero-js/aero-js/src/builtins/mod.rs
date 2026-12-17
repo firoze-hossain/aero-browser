@@ -3218,6 +3218,9 @@ fn object_keys(vm: &mut Vm, _this: Value, args: &[Value]) -> Result<Value, Value
                 continue;
             }
             let s = vm.realm.atoms.get(atom).to_string();
+            if s.starts_with("__priv_") {
+                continue;
+            }
             if let Ok(idx) = s.parse::<u32>()
                 && idx < u32::MAX
                 && idx.to_string() == s
@@ -6479,6 +6482,9 @@ fn proxy_own_keys(vm: &mut Vm, target: Value) -> Result<Option<Vec<Value>>, Valu
             let mut target_all = Vec::new();
             for &atom in &shape.slot_order {
                 let s = vm.realm.atoms.get(atom).to_string();
+            if s.starts_with("__priv_") {
+                continue;
+            }
                 if s == "__prim__" {
                     continue;
                 }
@@ -6537,6 +6543,9 @@ fn reflect_own_keys(vm: &mut Vm, _this: Value, args: &[Value]) -> Result<Value, 
         let mut strings: Vec<String> = Vec::new();
         for &atom in &shape.slot_order {
             let s = vm.realm.atoms.get(atom).to_string();
+            if s.starts_with("__priv_") {
+                continue;
+            }
             if s == "__prim__" {
                 continue;
             }
@@ -12666,6 +12675,9 @@ fn object_get_own_property_names(vm: &mut Vm, _this: Value, args: &[Value]) -> R
         let shape = vm.realm.shapes.get(obj.shape);
         for &atom in &shape.slot_order {
             let n = vm.realm.atoms.get(atom).to_string();
+            if n.starts_with("__priv_") {
+                continue;
+            }
             if !names.contains(&n) {
                 names.push(n);
             }
@@ -14192,7 +14204,12 @@ fn array_from_async(vm: &mut Vm, this: Value, args: &[Value]) -> Result<Value, V
                 return Ok(p_val);
             }
         };
-        if let Some(arr_obj) = arr_val.as_object() {
+        if let Some(mut arr_obj) = arr_val.as_object() {
+            if matches!(arr_obj.kind, ObjectKind::Array) {
+                arr_obj.elements = out;
+                vm.settle_promise(pid, true, arr_val);
+                return Ok(p_val);
+            }
             for (i, v) in out.into_iter().enumerate() {
                 let k = format!("{i}");
                 let ka = vm.realm.atoms.intern(&k);

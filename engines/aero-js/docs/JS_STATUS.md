@@ -19,19 +19,19 @@
 ## Real TC39 test262 Baseline
 
 <!-- TEST262_START -->
-Last measured: `2026-12-17 00:39 UTC` (`tools/test262_aero.py`, `--sample 150 --seed 42`, 8 workers, 10s timeout)
+Last measured: `2026-12-17 01:02 UTC` (`tools/test262_aero.py`, `--sample 150 --seed 42`, 8 workers, 10s timeout)
 
-**Overall (sampled): 2843/2943 (96.6%)**
+**Overall (sampled): 2846/2943 (96.7%)**
 
 | Directory | Passed | Ran | Skipped | Pass % |
 |---|---:|---:|---:|---:|
 | `language/literals` | 148 | 150 | 0 | 98.7% |
 | `language/function-code` | 148 | 150 | 0 | 98.7% |
-| `language/expressions` | 134 | 148 | 2 | 90.5% |
-| `language/statements` | 142 | 147 | 3 | 96.6% |
+| `language/expressions` | 135 | 148 | 2 | 91.2% |
+| `language/statements` | 143 | 147 | 3 | 97.3% |
 | `built-ins/Object` | 141 | 150 | 0 | 94.0% |
 | `built-ins/Function` | 144 | 150 | 0 | 96.0% |
-| `built-ins/Array` | 139 | 144 | 6 | 96.5% |
+| `built-ins/Array` | 141 | 144 | 6 | 97.9% |
 | `built-ins/String` | 142 | 149 | 1 | 95.3% |
 | `built-ins/Number` | 147 | 150 | 0 | 98.0% |
 | `built-ins/Math` | 147 | 149 | 1 | 98.7% |
@@ -39,7 +39,7 @@ Last measured: `2026-12-17 00:39 UTC` (`tools/test262_aero.py`, `--sample 150 --
 | `built-ins/Map` | 148 | 150 | 0 | 98.7% |
 | `built-ins/Set` | 82 | 82 | 68 | 100.0% |
 | `built-ins/Reflect` | 145 | 150 | 0 | 96.7% |
-| `built-ins/Proxy` | 142 | 150 | 0 | 94.7% |
+| `built-ins/Proxy` | 141 | 150 | 0 | 94.0% |
 | `built-ins/JSON` | 125 | 130 | 20 | 96.2% |
 | `built-ins/RegExp` | 131 | 139 | 11 | 94.2% |
 | `built-ins/Date` | 146 | 147 | 3 | 99.3% |
@@ -48,5 +48,5 @@ Last measured: `2026-12-17 00:39 UTC` (`tools/test262_aero.py`, `--sample 150 --
 | `built-ins/Promise` | 143 | 150 | 0 | 95.3% |
 | `intl402` | 60 | 62 | 88 | 96.8% |
 
-Interpreter microbenchmark (`aero-js-cli --bench`, JIT disabled by default): `bench_fib32 (JIT off): 2178309 (total=952.67 ms, parse_ms=0.064, compile_ms=0.016, exec_ms=952.59, cache_hit=false)`
+Interpreter microbenchmark (`aero-js-cli --bench`, JIT disabled by default): `bench_fib32 (JIT off): 2178309 (total=529.05 ms, parse_ms=0.067, compile_ms=0.029, exec_ms=528.95, cache_hit=false)`
 <!-- TEST262_END -->

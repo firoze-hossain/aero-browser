@@ -488,7 +488,11 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
 
     fn declare_block_local(&mut self, name: &str, kind: BindingKind) -> Reg {
         if let Some(cur_block) = self.block_shadows.last_mut() {
-            if !cur_block.iter().any(|(n, _)| n == name) {
+            if cur_block.iter().any(|(n, _)| n == name) {
+                if let Some(existing) = self.scopes[self.scope_idx].lookup_local(name) {
+                    return existing;
+                }
+            } else {
                 let prev = self.scopes[self.scope_idx].lookup_local(name);
                 cur_block.push((name.to_string(), prev));
             }
