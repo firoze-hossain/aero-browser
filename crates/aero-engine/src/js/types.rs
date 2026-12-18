@@ -82,6 +82,49 @@ pub fn register_mse_pipeline(pipe: crate::media::MseMediaPipeline) -> u64 {
     id
 }
 
+/// Appends a media segment to a registered `MseMediaPipeline`, returning
+/// `(decoded_video_frames, decoded_audio_chunks, latest_width, latest_height)`.
+pub fn append_mse_pipeline(id: u64, bytes: &[u8]) -> (usize, usize, u32, u32) {
+    let Some(map) = MSE_PIPELINES.get() else {
+        return (0, 0, 0, 0);
+    };
+    let Ok(mut guard) = map.lock() else {
+        return (0, 0, 0, 0);
+    };
+    let Some(pipe) = guard.get_mut(&id) else {
+        return (0, 0, 0, 0);
+    };
+    let (v, a) = pipe.append_segment(bytes);
+    let (w, h) = pipe
+        .buffered_video_frames
+        .last()
+        .map(|(_, f)| (f.width, f.height))
+        .unwrap_or((0, 0));
+    (v, a, w, h)
+}
+
+/// Removes buffered frames in `[start_ms, end_ms)` from a registered `MseMediaPipeline`.
+pub fn remove_mse_range(id: u64, start_ms: u64, end_ms: u64) {
+    if let Some(map) = MSE_PIPELINES.get() {
+        if let Ok(mut guard) = map.lock() {
+            if let Some(pipe) = guard.get_mut(&id) {
+                pipe.remove_range_ms(start_ms, end_ms);
+            }
+        }
+    }
+}
+
+/// Updates the mime type of a registered `MseMediaPipeline` (`SourceBuffer.changeType`).
+pub fn change_mse_type(id: u64, mime: &str) {
+    if let Some(map) = MSE_PIPELINES.get() {
+        if let Ok(mut guard) = map.lock() {
+            if let Some(pipe) = guard.get_mut(&id) {
+                pipe.change_type(mime);
+            }
+        }
+    }
+}
+
 /// Returns the latest decoded `(width, height, argb_pixels)` video frame at `target_ms`
 /// from any active MSE `SourceBuffer` pipeline.
 pub fn latest_mse_video_frame(target_ms: u64) -> Option<(u32, u32, Vec<u32>)> {

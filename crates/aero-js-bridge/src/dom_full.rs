@@ -89,11 +89,107 @@ pub fn install_full_dom_webidl(rt: &mut Runtime) {
         class HTMLTemplateElement extends HTMLElement {}
         class HTMLIFrameElement extends HTMLElement {}
         class HTMLMediaElement extends HTMLElement {
-            play() { return Promise.resolve(); }
-            pause() {}
-            canPlayType() { return ''; }
+            constructor() {
+                super();
+                this.__src = '';
+                this.__srcObject = null;
+                this.__paused = true;
+                this.__currentTime = 0;
+                this.__duration = NaN;
+                this.__volume = 1.0;
+                this.__muted = false;
+                this.__playbackRate = 1.0;
+                this.__readyState = 0;
+                this.__networkState = 0;
+            }
+            get src() { return this.__src !== undefined ? this.__src : (this.getAttribute('src') || ''); }
+            set src(v) {
+                this.__src = '' + v;
+                if (this.setAttribute) this.setAttribute('src', this.__src);
+                let ms = (typeof __aeroObjectUrls !== 'undefined') ? __aeroObjectUrls.get(this.__src) : null;
+                if (ms && typeof MediaSource === 'function' && ms instanceof MediaSource) {
+                    this.__srcObject = ms;
+                    this.__readyState = 4;
+                    this.__networkState = 1;
+                    let self = this;
+                    Promise.resolve().then(() => {
+                        ms.dispatchEvent({ type: 'sourceopen', target: ms });
+                        self.dispatchEvent({ type: 'loadedmetadata', target: self });
+                        self.dispatchEvent({ type: 'canplay', target: self });
+                    });
+                } else if (this.__src) {
+                    this.__readyState = 4;
+                    this.__networkState = 1;
+                }
+            }
+            get srcObject() { return this.__srcObject || null; }
+            set srcObject(v) {
+                this.__srcObject = v || null;
+                if (v && typeof MediaSource === 'function' && v instanceof MediaSource) {
+                    this.__readyState = 4;
+                    let self = this;
+                    Promise.resolve().then(() => {
+                        v.dispatchEvent({ type: 'sourceopen', target: v });
+                        self.dispatchEvent({ type: 'loadedmetadata', target: self });
+                        self.dispatchEvent({ type: 'canplay', target: self });
+                    });
+                }
+            }
+            get paused() { return this.__paused !== false; }
+            get ended() { return false; }
+            get currentTime() { return this.__currentTime || 0; }
+            set currentTime(t) {
+                this.__currentTime = +t || 0;
+                if (typeof __aeroMediaSeek === 'function') __aeroMediaSeek(this.__currentTime);
+                this.dispatchEvent({ type: 'seeking', target: this });
+                this.dispatchEvent({ type: 'seeked', target: this });
+                this.dispatchEvent({ type: 'timeupdate', target: this });
+            }
+            get duration() {
+                if (this.__srcObject && typeof this.__srcObject.duration === 'number' && !isNaN(this.__srcObject.duration)) {
+                    return this.__srcObject.duration;
+                }
+                return isNaN(this.__duration) ? 0 : this.__duration;
+            }
+            get readyState() { return this.__readyState || 0; }
+            get networkState() { return this.__networkState || 0; }
+            get volume() { return this.__volume !== undefined ? this.__volume : 1.0; }
+            set volume(v) { this.__volume = Math.max(0, Math.min(1, +v || 0)); }
+            get muted() { return !!this.__muted; }
+            set muted(v) { this.__muted = !!v; }
+            get playbackRate() { return this.__playbackRate || 1.0; }
+            set playbackRate(v) { this.__playbackRate = +v || 1.0; }
+            get buffered() {
+                if (this.__srcObject && this.__srcObject.sourceBuffers && this.__srcObject.sourceBuffers.length > 0) {
+                    return this.__srcObject.sourceBuffers[0].buffered;
+                }
+                return typeof TimeRanges === 'function' ? new TimeRanges([]) : { length: 0 };
+            }
+            get seekable() { return this.buffered; }
+            play() {
+                this.__paused = false;
+                if (typeof __aeroMediaPlay === 'function') __aeroMediaPlay();
+                this.dispatchEvent({ type: 'play', target: this });
+                this.dispatchEvent({ type: 'playing', target: this });
+                return Promise.resolve();
+            }
+            pause() {
+                this.__paused = true;
+                if (typeof __aeroMediaPause === 'function') __aeroMediaPause();
+                this.dispatchEvent({ type: 'pause', target: this });
+            }
+            load() { this.__readyState = 1; }
+            canPlayType(mime) {
+                let m = ('' + (mime || '')).toLowerCase();
+                if (m.includes('mp4') || m.includes('webm') || m.includes('avc1') || m.includes('vp9') || m.includes('av01') || m.includes('opus')) return 'probably';
+                if (m.includes('video/') || m.includes('audio/')) return 'maybe';
+                return '';
+            }
         }
-        class HTMLVideoElement extends HTMLMediaElement {}
+        class HTMLVideoElement extends HTMLMediaElement {
+            get videoWidth() { return typeof __aeroMseVideoWidth === 'function' ? __aeroMseVideoWidth() : 0; }
+            get videoHeight() { return typeof __aeroMseVideoHeight === 'function' ? __aeroMseVideoHeight() : 0; }
+        }
         class HTMLAudioElement extends HTMLMediaElement {}
         class HTMLDivElement extends HTMLElement {}
         class HTMLSpanElement extends HTMLElement {}

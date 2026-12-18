@@ -127,3 +127,38 @@ fn wpt_history_popstate_and_fetch_streams_apis() {
         .unwrap();
     assert_eq!(res, "3|/one:1,/two:2|POST|a.txt|chunk1");
 }
+
+#[test]
+fn day3_mse_video_element_and_media_player_e2e() {
+    let before_pipes = aero_engine::js::active_mse_pipeline_count();
+    let mut b = bridge_with_html("<!doctype html><html><body><video id='v'></video></body></html>");
+    b.eval_script(
+        r#"
+        let events = [];
+        let v = document.getElementById('v');
+        let ms = new MediaSource();
+        ms.addEventListener('sourceopen', () => {
+            events.push('sourceopen');
+            let sb = ms.addSourceBuffer('video/mp4; codecs="avc1.42E01E"');
+            sb.addEventListener('updateend', () => events.push('updateend'));
+            // Minimal ftyp box (16 bytes) passed directly as Uint8Array
+            let seg = new Uint8Array([
+                0,0,0,16, 0x66,0x74,0x79,0x70, 0x69,0x73,0x6f,0x6d, 0,0,0,1
+            ]);
+            sb.appendBuffer(seg);
+        });
+        v.src = URL.createObjectURL(ms);
+        v.play();
+        v.currentTime = 12.5;
+        "#,
+    )
+    .unwrap();
+    let res = b
+        .eval_script("events.join(',') + '|' + v.canPlayType('video/mp4') + '|' + v.paused + '|' + v.currentTime + '|' + v.buffered.length + '|' + v.buffered.end(0)")
+        .unwrap();
+    assert_eq!(res, "sourceopen,updateend|probably|false|12.5|1|10");
+    assert!(aero_engine::js::active_mse_pipeline_count() > before_pipes);
+    assert_eq!(b.mse_audio().borrow().appended_bytes, 16);
+    assert_eq!(b.mse_audio().borrow().parsed_boxes, vec!["ftyp"]);
+    assert!((b.mse_audio().borrow().player.current_time_sec - 12.5).abs() < 0.01);
+}
