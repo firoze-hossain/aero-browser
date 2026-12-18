@@ -1,0 +1,129 @@
+use std::sync::Arc;
+use aero_engine::js::JsEngineBackend;
+use aero_js_bridge::AeroJsBridge;
+
+fn bridge_with_html(html: &str) -> AeroJsBridge {
+    AeroJsBridge::with_page("https://example.test/", html, Arc::new(|_, _, _, _| None), None)
+}
+
+#[test]
+fn wpt_custom_elements_and_shadow_dom_slots() {
+    let mut b = bridge_with_html(
+        "<!doctype html><html><body><my-widget title='init'><span slot='hdr'>H</span><p>Body</p></my-widget></body></html>",
+    );
+    let out = b
+        .eval_script(
+            r#"
+            let log = [];
+            class MyWidget extends HTMLElement {
+                static get observedAttributes() { return ['title', 'data-x']; }
+                connectedCallback() { log.push('conn'); }
+                disconnectedCallback() { log.push('disc'); }
+                attributeChangedCallback(n, o, v) { log.push('attr:' + n + ':' + o + '->' + v); }
+            }
+            let p = customElements.whenDefined('my-widget').then(c => { log.push('when:' + (c === MyWidget)); });
+            customElements.define('my-widget', MyWidget);
+            let el = document.querySelector('my-widget');
+            el.setAttribute('data-x', '42');
+            let sr = el.attachShadow({ mode: 'open' });
+            let slotHdr = document.createElement('slot');
+            slotHdr.setAttribute('name', 'hdr');
+            let slotDef = document.createElement('slot');
+            sr.appendChild(slotHdr);
+            sr.appendChild(slotDef);
+            let hdrNodes = slotHdr.assignedElements().map(n => n.textContent).join(',');
+            let defNodes = slotDef.assignedElements().map(n => n.textContent).join(',');
+            let isSr = (sr instanceof ShadowRoot) && (sr instanceof DocumentFragment) && (sr.host === el);
+            el.remove();
+            log.push('hdr=' + hdrNodes, 'def=' + defNodes, 'sr=' + isSr);
+            p;
+            log.join('|');
+            "#,
+        )
+        .unwrap();
+    let check = b.eval_script("log.join('|')").unwrap();
+    assert!(out.contains("attr:title:null->init"), "got {out}");
+    assert!(out.contains("conn"), "got {out}");
+    assert!(out.contains("attr:data-x:null->42"), "got {out}");
+    assert!(out.contains("disc"), "got {out}");
+    assert!(out.contains("hdr=H|def=Body|sr=true"), "got {out}");
+    assert!(check.contains("when:true"), "got {check}");
+}
+
+#[test]
+fn wpt_mutation_observer_filtering_and_old_value() {
+    let mut b = bridge_with_html("<!doctype html><html><body><div id='a'></div></body></html>");
+    b.eval_script(
+        r#"
+        let records = [];
+        let el = document.getElementById('a');
+        el.setAttribute('data-a', 'v1');
+        let mo = new MutationObserver(rs => {
+            for (let r of rs) records.push(r.type + ':' + r.attributeName + ':' + r.oldValue);
+        });
+        mo.observe(el, { attributes: true, attributeOldValue: true, attributeFilter: ['data-a'] });
+        el.setAttribute('data-a', 'v2');
+        el.setAttribute('data-b', 'ignored');
+        "#,
+    )
+    .unwrap();
+    let res = b.eval_script("records.join('|')").unwrap();
+    assert_eq!(res, "attributes:data-a:v1");
+}
+
+#[test]
+fn wpt_observers_refire_on_viewport_change() {
+    let mut b = bridge_with_html("<!doctype html><html><body><div id='box'></div></body></html>");
+    b.eval_script(
+        r#"
+        let ioLog = [];
+        let roLog = [];
+        let box = document.getElementById('box');
+        box.style.left = '2000px';
+        box.style.top = '0px';
+        box.style.width = '100px';
+        box.style.height = '100px';
+        let io = new IntersectionObserver(entries => {
+            for (let e of entries) ioLog.push(e.isIntersecting);
+        });
+        let ro = new ResizeObserver(entries => {
+            for (let e of entries) roLog.push(e.contentRect.width);
+        });
+        io.observe(box);
+        ro.observe(box);
+        "#,
+    )
+    .unwrap();
+    b.eval_script("box.style.left = '10px'; box.style.width = '250px';").unwrap();
+    b.notify_viewport_change(1280.0, 720.0);
+    let io_res = b.eval_script("ioLog.join(',')").unwrap();
+    let ro_res = b.eval_script("roLog.join(',')").unwrap();
+    assert_eq!(io_res, "false,true");
+    assert_eq!(ro_res, "100,250");
+}
+
+#[test]
+fn wpt_history_popstate_and_fetch_streams_apis() {
+    let mut b = bridge_with_html("<!doctype html><html><body></body></html>");
+    b.eval_script(
+        r#"
+        let pops = [];
+        window.addEventListener('popstate', ev => pops.push(location.pathname + ':' + (ev.state && ev.state.page)));
+        history.pushState({ page: 1 }, '', '/one');
+        history.pushState({ page: 2 }, '', '/two');
+        let len = history.length;
+        history.back();
+        history.forward();
+        let req = new Request('https://example.com/api', { method: 'POST', body: 'hi' });
+        let f = new File(['hello'], 'a.txt', { type: 'text/plain' });
+        let rs = new ReadableStream({ start(c) { c.enqueue('chunk1'); c.close(); } });
+        let out = '';
+        rs.getReader().read().then(r => { out = r.value; });
+        "#,
+    )
+    .unwrap();
+    let res = b
+        .eval_script("len + '|' + pops.join(',') + '|' + req.method + '|' + f.name + '|' + out")
+        .unwrap();
+    assert_eq!(res, "3|/one:1,/two:2|POST|a.txt|chunk1");
+}

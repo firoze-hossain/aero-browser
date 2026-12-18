@@ -33,7 +33,7 @@ pub fn install_full_dom_webidl(rt: &mut Runtime) {
         class CSSStyleDeclaration {
             constructor(el) { this.__el = el; this.__props = new Map(); }
             setProperty(k, v) { this.__props.set('' + k, '' + v); this._sync(); }
-            getPropertyValue(k) { return this.__props.get('' + k) || ''; }
+            getPropertyValue(k) { let ks = '' + k; return this.__props.get(ks) || (this[ks] !== undefined ? '' + this[ks] : ''); }
             removeProperty(k) { this.__props.delete('' + k); this._sync(); }
             _sync() {
                 let parts = [];
@@ -238,7 +238,7 @@ pub fn install_full_dom_webidl(rt: &mut Runtime) {
                 get() {
                     if (this.__nid !== undefined && __aeroHasLive()) {
                         let pid = __aeroLiveGetParent(this.__nid);
-                        return pid !== null && pid !== undefined ? __aeroWrapNid(pid) : null;
+                        if (pid !== null && pid !== undefined) return __aeroWrapNid(pid);
                     }
                     return this.__parent || null;
                 },
@@ -375,11 +375,13 @@ pub fn install_full_dom_webidl(rt: &mut Runtime) {
             el.hasChildNodes = function() { return this.childNodes.length > 0; };
             el.setAttribute = function(k, v) {
                 let ks = '' + k, vs = '' + v;
+                let oldVal = this.getAttribute(ks);
                 this.__attrs.set(ks, vs);
                 if (typeof __aeroLiveSetAttr === 'function' && this.__nid !== undefined) {
                     __aeroLiveSetAttr(this.__nid, ks, vs);
                 }
-                if (typeof __aeroNotifyMutation === 'function') __aeroNotifyMutation('attributes', this, { attributeName: ks });
+                if (typeof __aeroCeAttrChanged === 'function') __aeroCeAttrChanged(this, ks, oldVal, vs);
+                if (typeof __aeroNotifyMutation === 'function') __aeroNotifyMutation('attributes', this, { attributeName: ks, oldValue: oldVal });
             };
             el.getAttribute = function(k) {
                 let ks = '' + k;
@@ -393,17 +395,21 @@ pub fn install_full_dom_webidl(rt: &mut Runtime) {
             el.hasAttribute = function(k) { return this.getAttribute(k) !== null; };
             el.removeAttribute = function(k) {
                 let ks = '' + k;
+                let oldVal = this.getAttribute(ks);
                 this.__attrs.delete(ks);
-                if (this.__nid !== undefined && typeof __aeroLiveRemoveAttr === 'function') {
+                if (typeof __aeroLiveRemoveAttr === 'function' && this.__nid !== undefined) {
                     __aeroLiveRemoveAttr(this.__nid, ks);
                 }
-                if (typeof __aeroNotifyMutation === 'function') __aeroNotifyMutation('attributes', this, { attributeName: ks });
+                if (typeof __aeroCeAttrChanged === 'function') __aeroCeAttrChanged(this, ks, oldVal, null);
+                if (typeof __aeroNotifyMutation === 'function') __aeroNotifyMutation('attributes', this, { attributeName: ks, oldValue: oldVal });
             };
             el.getBoundingClientRect = function() {
-                let w = parseFloat(this.style && this.style.getPropertyValue ? (this.style.getPropertyValue('width') || '0') : '0') || 0;
-                let h = parseFloat(this.style && this.style.getPropertyValue ? (this.style.getPropertyValue('height') || '0') : '0') || 0;
-                let l = parseFloat(this.style && this.style.getPropertyValue ? (this.style.getPropertyValue('left') || '0') : '0') || 0;
-                let t = parseFloat(this.style && this.style.getPropertyValue ? (this.style.getPropertyValue('top') || '0') : '0') || 0;
+                let st = this.style;
+                let g = k => (st && (st[k] || (st.getPropertyValue && st.getPropertyValue(k)))) || '0';
+                let w = parseFloat(g('width')) || 0;
+                let h = parseFloat(g('height')) || 0;
+                let l = parseFloat(g('left')) || 0;
+                let t = parseFloat(g('top')) || 0;
                 return { x: l, y: t, left: l, top: t, width: w, height: h, right: l + w, bottom: t + h };
             };
 
@@ -424,17 +430,22 @@ pub fn install_full_dom_webidl(rt: &mut Runtime) {
                 if (child.tagName === 'SCRIPT' && typeof __aeroLiveQueueScript === 'function') {
                     __aeroLiveQueueScript(child.getAttribute('type') || 'text/javascript', child.getAttribute('src') || '', child.textContent || '');
                 }
+                if (typeof __aeroCeConnected === 'function' && this.isConnected) __aeroCeConnected(child);
+                if (this.shadowRoot && typeof this.shadowRoot.__notifySlotChange === 'function') this.shadowRoot.__notifySlotChange();
                 if (typeof __aeroNotifyMutation === 'function') __aeroNotifyMutation('childList', this, { addedNodes: [child] });
                 return child;
             };
             el.removeChild = function(child) {
                 if (!child) return child;
+                let wasConnected = !!child.isConnected;
                 if (this.__nid !== undefined && child.__nid !== undefined && typeof __aeroLiveRemoveChild === 'function') {
                     __aeroLiveRemoveChild(this.__nid, child.__nid);
                 } else {
                     if (this.__children) this.__children = this.__children.filter(c => c !== child);
                     child.__parent = null;
                 }
+                if (wasConnected && typeof __aeroCeDisconnected === 'function') __aeroCeDisconnected(child);
+                if (this.shadowRoot && typeof this.shadowRoot.__notifySlotChange === 'function') this.shadowRoot.__notifySlotChange();
                 if (typeof __aeroNotifyMutation === 'function') __aeroNotifyMutation('childList', this, { removedNodes: [child] });
                 return child;
             };
@@ -455,6 +466,9 @@ pub fn install_full_dom_webidl(rt: &mut Runtime) {
                     if (idx >= 0) c.splice(idx, 0, newNode);
                     else c.push(newNode);
                 }
+                if (typeof __aeroCeConnected === 'function' && this.isConnected) __aeroCeConnected(newNode);
+                if (this.shadowRoot && typeof this.shadowRoot.__notifySlotChange === 'function') this.shadowRoot.__notifySlotChange();
+                if (typeof __aeroNotifyMutation === 'function') __aeroNotifyMutation('childList', this, { addedNodes: [newNode] });
                 return newNode;
             };
             el.replaceChild = function(newNode, oldNode) {
@@ -493,6 +507,15 @@ pub fn install_full_dom_webidl(rt: &mut Runtime) {
                     for (let c of this.childNodes) copy.appendChild(c.cloneNode(true));
                 }
                 return copy;
+            };
+            el.getRootNode = function(opts) {
+                let cur = this;
+                while (cur) {
+                    if (cur.parentNode) { cur = cur.parentNode; continue; }
+                    if (opts && opts.composed && cur.host) { cur = cur.host; continue; }
+                    break;
+                }
+                return cur;
             };
             el.contains = function(other) {
                 if (!other) return false;
@@ -671,15 +694,60 @@ pub fn install_full_dom_webidl(rt: &mut Runtime) {
             };
             el.attachShadow = function(init) {
                 let sr = __aeroEnhanceNode({
+                    nodeType: 11,
+                    nodeName: '#document-fragment',
                     tagName: '#shadow-root',
                     mode: (init && init.mode) || 'open',
                     host: this,
-                    children: [],
+                    adoptedStyleSheets: [],
                     setAttribute() {}
                 });
+                Object.setPrototypeOf(sr, ShadowRoot.prototype);
+                sr.querySelectorAll = function(sel) {
+                    let out = new NodeList();
+                    (function walk(n) {
+                        for (let c of (n.childNodes || [])) {
+                            if (c.nodeType === 1 && c.matches && c.matches(sel)) out.push(c);
+                            walk(c);
+                        }
+                    })(sr);
+                    return out;
+                };
+                sr.querySelector = function(sel) { let l = sr.querySelectorAll(sel); return l.length ? l[0] : null; };
+                sr.__notifySlotChange = function() {
+                    let slots = sr.querySelectorAll('slot');
+                    for (let s of slots) {
+                        if (typeof s.dispatchEvent === 'function') s.dispatchEvent(new CustomEvent('slotchange', { bubbles: true }));
+                    }
+                };
                 if (!init || init.mode !== 'closed') this.shadowRoot = sr;
                 return sr;
             };
+            if (el.tagName === 'SLOT') {
+                Object.defineProperty(el, 'name', {
+                    configurable: true,
+                    get() { return this.getAttribute('name') || ''; },
+                    set(v) { this.setAttribute('name', '' + v); }
+                });
+                el.assignedNodes = function(opts) {
+                    let root = this.getRootNode ? this.getRootNode() : null;
+                    let host = root && root.host;
+                    if (!host) return [];
+                    let slotName = this.getAttribute('name') || '';
+                    let out = [];
+                    for (let c of host.childNodes) {
+                        let cSlot = (c.nodeType === 1 && c.getAttribute) ? (c.getAttribute('slot') || '') : '';
+                        if (cSlot === slotName) out.push(c);
+                    }
+                    if (out.length === 0 && opts && opts.flatten) {
+                        return Array.from(this.childNodes);
+                    }
+                    return out;
+                };
+                el.assignedElements = function(opts) {
+                    return this.assignedNodes(opts).filter(n => n.nodeType === 1);
+                };
+            }
             Object.defineProperty(el, 'textContent', {
                 configurable: true,
                 get() {
@@ -692,10 +760,14 @@ pub fn install_full_dom_webidl(rt: &mut Runtime) {
                     return s;
                 },
                 set(v) {
+                    let oldVal = (this.nodeType === 3 || this.nodeType === 8) ? this.textContent : null;
                     let txt = v === null || v === undefined ? '' : '' + v;
                     this.__text = txt;
                     if (typeof __aeroLiveSetText === 'function' && this.__nid !== undefined) {
                         __aeroLiveSetText(this.__nid, txt);
+                    }
+                    if ((this.nodeType === 3 || this.nodeType === 8) && typeof __aeroNotifyMutation === 'function') {
+                        __aeroNotifyMutation('characterData', this, { oldValue: oldVal });
                     }
                 }
             });

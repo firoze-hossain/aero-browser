@@ -183,6 +183,13 @@ impl AeroJsBridge {
     pub fn console_output(&self) -> &[String] {
         self.runtime.console_output()
     }
+
+    pub fn notify_viewport_change(&mut self, width: f64, height: f64) {
+        let _ = self.runtime.eval(&format!(
+            "if (typeof window !== 'undefined') {{ window.innerWidth = {width}; window.innerHeight = {height}; }} if (typeof __aeroNotifyLayoutReflow === 'function') {{ __aeroNotifyLayoutReflow({width}, {height}); }}"
+        ));
+        self.runtime.run_microtasks();
+    }
 }
 
 impl Default for AeroJsBridge {
@@ -218,6 +225,13 @@ impl JsEngineBackend for AeroJsBridge {
             let _ = self.runtime.call(cb, Value::UNDEFINED, &[]);
         }
         self.runtime.run_microtasks();
+        if self.live_arena.borrow().dirty {
+            self.live_arena.borrow_mut().dirty = false;
+            let _ = self.runtime.eval(
+                "if (typeof __aeroNotifyLayoutReflow === 'function') { __aeroNotifyLayoutReflow(typeof window !== 'undefined' && window.innerWidth ? window.innerWidth : 1280, typeof window !== 'undefined' && window.innerHeight ? window.innerHeight : 720); }",
+            );
+            self.runtime.run_microtasks();
+        }
     }
 
     fn dispatch_dom_event(&mut self, element_id: &str, event_type: &str) -> bool {
@@ -255,8 +269,9 @@ impl JsEngineBackend for AeroJsBridge {
 
     fn set_viewport(&mut self, viewport_w: usize, viewport_h: usize, dpr: f64) {
         let _ = self.runtime.eval(&format!(
-            "globalThis.innerWidth = {viewport_w}; globalThis.innerHeight = {viewport_h}; globalThis.devicePixelRatio = {dpr};"
+            "globalThis.innerWidth = {viewport_w}; globalThis.innerHeight = {viewport_h}; globalThis.devicePixelRatio = {dpr}; if (typeof __aeroNotifyLayoutReflow === 'function') {{ __aeroNotifyLayoutReflow({viewport_w}, {viewport_h}); }}"
         ));
+        self.runtime.run_microtasks();
     }
 
     fn export_dom_tree(&self) -> aero_engine::dom::ArenaDom {

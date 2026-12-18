@@ -376,21 +376,35 @@ pub fn install_web_apis(rt: &mut Runtime, http_fn: Option<SharedHttpCallback>) {
 
         let __aeroMutationObservers = [];
         function __aeroNotifyMutation(type, target, extra) {
-            let rec = { type: type, target: target, addedNodes: [], removedNodes: [], attributeName: null };
-            if (extra && extra.addedNodes) rec.addedNodes = extra.addedNodes;
-            if (extra && extra.removedNodes) rec.removedNodes = extra.removedNodes;
-            if (extra && extra.attributeName) rec.attributeName = extra.attributeName;
+            let attrName = (extra && extra.attributeName) ? extra.attributeName : null;
+            let rawOld = (extra && extra.oldValue !== undefined) ? extra.oldValue : null;
             for (let oi = 0; oi < __aeroMutationObservers.length; oi++) {
                 let obs = __aeroMutationObservers[oi];
-                let matched = false;
+                let matchedOpts = null;
                 for (let ti = 0; ti < obs.__targets.length; ti++) {
                     let t = obs.__targets[ti];
-                    if (t.target === target || (t.opts && t.opts.subtree && t.target && t.target.contains && t.target.contains(target))) {
-                        matched = true;
-                        break;
-                    }
+                    let isDirect = (t.target === target);
+                    let isSubtree = !!(t.opts && t.opts.subtree && t.target && t.target.contains && t.target.contains(target));
+                    if (!isDirect && !isSubtree) continue;
+                    let o = t.opts || {};
+                    let want = (type === 'childList' && !!o.childList)
+                        || (type === 'attributes' && (!!o.attributes || !!o.attributeOldValue || Array.isArray(o.attributeFilter)))
+                        || (type === 'characterData' && (!!o.characterData || !!o.characterDataOldValue))
+                        || (!o.childList && !o.attributes && !o.attributeOldValue && !o.characterData && !o.characterDataOldValue && !Array.isArray(o.attributeFilter));
+                    if (!want) continue;
+                    if (type === 'attributes' && Array.isArray(o.attributeFilter) && !o.attributeFilter.includes(attrName)) continue;
+                    matchedOpts = o;
+                    break;
                 }
-                if (matched) {
+                if (matchedOpts) {
+                    let rec = {
+                        type: type,
+                        target: target,
+                        addedNodes: (extra && extra.addedNodes) ? extra.addedNodes : [],
+                        removedNodes: (extra && extra.removedNodes) ? extra.removedNodes : [],
+                        attributeName: attrName,
+                        oldValue: ((type === 'attributes' && matchedOpts.attributeOldValue) || (type === 'characterData' && matchedOpts.characterDataOldValue)) ? rawOld : null
+                    };
                     obs.__queue.push(rec);
                     if (!obs.__scheduled) {
                         obs.__scheduled = true;
@@ -556,10 +570,92 @@ pub fn install_web_apis(rt: &mut Runtime, http_fn: Option<SharedHttpCallback>) {
             }
         }
 
+        let __aeroCeRegistry = new Map();
+        let __aeroCePending = new Map();
+        function __aeroCeUpgradeNode(el) {
+            if (!el || el.nodeType !== 1 || el.__ceUpgraded) return;
+            let tag = el.tagName ? String(el.tagName).toLowerCase() : '';
+            let entry = __aeroCeRegistry.get(tag);
+            if (!entry) return;
+            el.__ceUpgraded = true;
+            try {
+                if (entry.ctor && entry.ctor.prototype) Object.setPrototypeOf(el, entry.ctor.prototype);
+            } catch (_) {}
+            if (entry.observed && typeof el.attributeChangedCallback === 'function') {
+                for (let attr of entry.observed) {
+                    let cur = el.getAttribute ? el.getAttribute(attr) : null;
+                    if (cur !== null) el.attributeChangedCallback(attr, null, cur);
+                }
+            }
+            if (el.isConnected && typeof el.connectedCallback === 'function') {
+                el.connectedCallback();
+            }
+        }
+        function __aeroCeConnected(node) {
+            if (!node || node.nodeType !== 1) return;
+            __aeroCeUpgradeNode(node);
+            if (node.__ceUpgraded && node.isConnected && typeof node.connectedCallback === 'function') {
+                node.connectedCallback();
+            }
+            if (node.childNodes) {
+                for (let c of node.childNodes) __aeroCeConnected(c);
+            }
+        }
+        function __aeroCeDisconnected(node) {
+            if (!node || node.nodeType !== 1) return;
+            if (node.__ceUpgraded && typeof node.disconnectedCallback === 'function') {
+                node.disconnectedCallback();
+            }
+            if (node.childNodes) {
+                for (let c of node.childNodes) __aeroCeDisconnected(c);
+            }
+        }
+        function __aeroCeAttrChanged(el, name, oldVal, newVal) {
+            if (!el || !el.__ceUpgraded) return;
+            let tag = el.tagName ? String(el.tagName).toLowerCase() : '';
+            let entry = __aeroCeRegistry.get(tag);
+            if (!entry || !entry.observed.includes(name)) return;
+            if (typeof el.attributeChangedCallback === 'function') {
+                el.attributeChangedCallback(name, oldVal, newVal);
+            }
+        }
         var customElements = {
-            define(name, ctor) { __aeroCustomElDefine('' + name, ctor); },
-            get(name) { return __aeroCustomElGet('' + name); },
-            whenDefined(name) { return Promise.resolve(__aeroCustomElGet('' + name)); }
+            define(name, ctor) {
+                let key = ('' + name).toLowerCase();
+                __aeroCustomElDefine(key, ctor);
+                let observed = Array.isArray(ctor && ctor.observedAttributes) ? ctor.observedAttributes.slice() : [];
+                __aeroCeRegistry.set(key, { ctor: ctor, observed: observed });
+                if (typeof document !== 'undefined' && document.documentElement) {
+                    this.upgrade(document.documentElement);
+                }
+                let waiters = __aeroCePending.get(key);
+                if (waiters) {
+                    __aeroCePending.delete(key);
+                    for (let res of waiters) res(ctor);
+                }
+            },
+            get(name) {
+                let key = ('' + name).toLowerCase();
+                let e = __aeroCeRegistry.get(key);
+                return e ? e.ctor : __aeroCustomElGet(key);
+            },
+            upgrade(root) {
+                if (!root) return;
+                __aeroCeUpgradeNode(root);
+                if (root.childNodes) {
+                    for (let c of root.childNodes) this.upgrade(c);
+                }
+            },
+            whenDefined(name) {
+                let key = ('' + name).toLowerCase();
+                let existing = this.get(key);
+                if (existing) return Promise.resolve(existing);
+                return new Promise(res => {
+                    let arr = __aeroCePending.get(key) || [];
+                    arr.push(res);
+                    __aeroCePending.set(key, arr);
+                });
+            }
         };
 
         class URLSearchParams {
@@ -596,7 +692,14 @@ pub fn install_web_apis(rt: &mut Runtime, http_fn: Option<SharedHttpCallback>) {
                 let full = '' + url;
                 if (base && !full.includes('://')) {
                     let b = '' + base;
-                    full = (b.endsWith('/') ? b.slice(0, b.length - 1) : b) + (full.startsWith('/') ? full : '/' + full);
+                    let bp = b.indexOf('://');
+                    if (full.startsWith('/') && bp >= 0) {
+                        let slash = b.indexOf('/', bp + 3);
+                        let origin = slash >= 0 ? b.slice(0, slash) : b;
+                        full = origin + full;
+                    } else {
+                        full = (b.endsWith('/') ? b.slice(0, b.length - 1) : b) + (full.startsWith('/') ? full : '/' + full);
+                    }
                 }
                 this.href = full;
                 let protoIdx = full.indexOf('://');
