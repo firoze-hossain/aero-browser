@@ -92,7 +92,13 @@ pub fn install_webgl_and_canvas(rt: &mut Runtime) -> Rc<RefCell<GlState>> {
                 bufferData() {},
                 clearColor(r, g, b, a) { __aeroGlClearColor(r, g, b, a); },
                 clear() {},
-                drawArrays(m, f, c) { __aeroGlDrawArrays(m, f, c); }
+                drawArrays(m, f, c) { __aeroGlDrawArrays(m, f, c); },
+                getParameter(p) {
+                    if (p === 37445) return globalThis.__aeroFarbleWebGLVendor || 'AeroGL';
+                    if (p === 37446) return globalThis.__aeroFarbleWebGLRenderer || 'Aero Software WebGL';
+                    return null;
+                },
+                getExtension() { return null; }
             };
         }
         function __aeroCreate2DContext() {
@@ -105,7 +111,15 @@ pub fn install_webgl_and_canvas(rt: &mut Runtime) -> Rc<RefCell<GlState>> {
                 beginPath() {},
                 moveTo() {},
                 lineTo() {},
-                stroke() {}
+                stroke() {},
+                getImageData(x, y, w, h) {
+                    let len = Math.max(0, (w | 0) * (h | 0) * 4);
+                    let data = new Uint8ClampedArray(len);
+                    if (len > 0 && typeof globalThis.__aeroFarbleCanvasDelta === 'number') {
+                        data[0] = (data[0] + globalThis.__aeroFarbleCanvasDelta) & 255;
+                    }
+                    return { width: w | 0, height: h | 0, data };
+                }
             };
         }
         if (typeof document !== 'undefined') {

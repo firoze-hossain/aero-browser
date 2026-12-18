@@ -1420,4 +1420,38 @@ mod tests {
             snap.issues
         );
     }
+
+    #[cfg(feature = "std")]
+    #[test]
+    fn test_day6_brave_ui_vertical_tabs_groups_speedreader_and_tor() {
+        let mut browser = AeroBrowser::new();
+
+        // 1. Vertical tabs + collapsible strip
+        assert_eq!(browser.vertical_tab_strip_width(), 0);
+        browser.toggle_vertical_tabs_collapsed();
+        assert!(browser.vertical_tabs);
+        assert!(browser.vertical_tabs_collapsed);
+        assert_eq!(browser.vertical_tab_strip_width(), 44);
+        browser.toggle_vertical_tabs_collapsed();
+        assert!(!browser.vertical_tabs_collapsed);
+        assert_eq!(browser.vertical_tab_strip_width(), 220);
+
+        // 2. Tab groups with color labels & collapse
+        let gid = browser.create_tab_group("YouTube", 0xFFFF_0000);
+        assert!(browser.assign_tab_to_group(0, Some(gid)));
+        browser.toggle_tab_group_collapse(gid);
+        assert!(browser.tab_groups.iter().find(|g| g.id == gid).unwrap().collapsed);
+
+        // 3. Speedreader auto-extract on article-rich DOM
+        let long_body = "word ".repeat(150);
+        let html = format!("<html><body><article><h1>News</h1><p>{long_body}</p></article></body></html>");
+        browser.active_tab_mut().html_source = html;
+        browser.toggle_speedreader();
+        assert!(browser.speedreader_enabled);
+        assert!(browser.active_tab().reader_mode);
+
+        // 4. Private / Tor-routed window mode
+        browser.new_private_tab(true);
+        assert!(browser.active_tab().is_private && browser.active_tab().is_tor);
+    }
 }

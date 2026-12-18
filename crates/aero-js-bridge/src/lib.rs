@@ -195,6 +195,22 @@ impl AeroJsBridge {
             .set_root_and_origin(root, origin_key.to_string());
     }
 
+    /// Injects Brave-style deterministic fingerprint farbling (`FarbleSeed::to_js_injection`)
+    /// for Canvas, WebGL, AudioContext, and `navigator.hardwareConcurrency` when enabled.
+    pub fn apply_shields_fingerprint_farbling(
+        &mut self,
+        site: &str,
+        session_secret: u64,
+        prevent_fingerprinting: bool,
+    ) {
+        if !prevent_fingerprinting {
+            return;
+        }
+        let seed = aero_engine::shields::FarbleSeed::for_site(site, session_secret);
+        let js = seed.to_js_injection();
+        let _ = self.runtime.eval(&js);
+    }
+
     /// Evaluates HTTP response `Cross-Origin-Opener-Policy` and
     /// `Cross-Origin-Embedder-Policy` headers, updates `globalThis.crossOriginIsolated`,
     /// and gates `SharedArrayBuffer` on `crossOriginIsolated`.
@@ -957,5 +973,19 @@ mod tests {
         }
 
         let _ = std::fs::remove_dir_all(&test_root);
+    }
+
+    #[test]
+    fn test_day6_fingerprint_farbling_injection() {
+        let mut bridge = AeroJsBridge::new();
+        bridge.apply_shields_fingerprint_farbling("youtube.com", 0xCAFE_BABE, true);
+        let hw = bridge.eval_script("navigator.hardwareConcurrency").unwrap();
+        assert!(hw == "2" || hw == "4" || hw == "8");
+        let gl_vendor = bridge
+            .eval_script(
+                "(() => { let c = document.createElement('canvas'); let gl = c.getContext('webgl'); return gl.getParameter(37445); })()",
+            )
+            .unwrap();
+        assert_eq!(gl_vendor, "Aero Privacy WebGL Vendor");
     }
 }

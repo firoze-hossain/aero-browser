@@ -175,6 +175,8 @@ pub struct AeroBrowser {
     pub zoom_pct: u16,
     pub active_profile: String,
     pub vertical_tabs: bool,
+    pub vertical_tabs_collapsed: bool,
+    pub speedreader_enabled: bool,
     pub window_title_override: String,
     pub bookmark_dialog_open: bool,
     pub bookmark_dialog_title: String,
@@ -449,6 +451,8 @@ impl AeroBrowser {
             zoom_pct: 100,
             active_profile: "Default".to_owned(),
             vertical_tabs: false,
+            vertical_tabs_collapsed: false,
+            speedreader_enabled: false,
             window_title_override: String::new(),
             bookmark_dialog_open: false,
             bookmark_dialog_title: String::new(),
@@ -2254,6 +2258,49 @@ impl AeroBrowser {
         if let Some(g) = self.tab_groups.iter_mut().find(|g| g.id == group_id) {
             g.collapsed = !g.collapsed;
         }
+    }
+
+    pub fn toggle_vertical_tabs_collapsed(&mut self) {
+        self.vertical_tabs = true;
+        self.vertical_tabs_collapsed = !self.vertical_tabs_collapsed;
+    }
+
+    pub fn vertical_tab_strip_width(&self) -> usize {
+        if !self.vertical_tabs {
+            0
+        } else if self.vertical_tabs_collapsed {
+            44
+        } else {
+            220
+        }
+    }
+
+    pub fn toggle_speedreader(&mut self) {
+        self.speedreader_enabled = !self.speedreader_enabled;
+        if self.speedreader_enabled {
+            let idx = self.tab_mgr.active_index;
+            self.maybe_apply_speedreader(idx);
+        }
+    }
+
+    pub fn maybe_apply_speedreader(&mut self, tab_idx: usize) -> bool {
+        if !self.speedreader_enabled {
+            return false;
+        }
+        if let Some(tab) = self.tab_mgr.tabs.get_mut(tab_idx) {
+            let parsed = aero_engine::html::HtmlParser::parse(&tab.html_source);
+            let article = aero_engine::reader::ReaderEngine::extract(&parsed);
+            let word_count: usize = article
+                .paragraphs
+                .iter()
+                .map(|p| p.split_whitespace().count())
+                .sum();
+            if word_count >= 120 && !tab.reader_mode {
+                tab.toggle_reader_mode();
+                return true;
+            }
+        }
+        false
     }
 
     pub fn search_tabs(&self, query: &str) -> Vec<(usize, String, String)> {

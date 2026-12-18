@@ -19,6 +19,16 @@ pub const TRACKER_BLOCKLIST: &[&str] = &[
     "beacon.",
     "adservice.",
     "adserver.",
+    "doubleclick.net",
+    "googlesyndication.com",
+    "googleadservices.com",
+    "google-analytics.com",
+    "pixel.facebook.com",
+    "facebook.com/tr",
+    "connect.facebook.net/signals",
+    "scorecardresearch.com",
+    "quantserve.com",
+    "criteo.com",
     "/ads/",
     "/pixel.gif",
     "/tracking",
@@ -35,6 +45,8 @@ pub struct ShieldStats {
     pub fingerprints_blocked: u64,
     pub bandwidth_saved_bytes: u64,
     pub time_saved_ms: u64,
+    pub cookies_blocked: u64,
+    pub cname_bounce_blocked: u64,
 }
 
 impl ShieldStats {
@@ -189,6 +201,115 @@ impl ShieldEngine {
         }
 
         UrlAction::Allow(url.to_owned())
+    }
+
+    /// Detects CNAME-cloaking tracker targets (e.g., `metrics.site.com -> foo.omtrdc.net`).
+    pub fn is_cname_tracker(&self, cname_target: &str) -> bool {
+        const CNAME_TRACKERS: &[&str] = &[
+            "omtrdc.net",
+            "2o7.net",
+            "eulerian.net",
+            "at-o.net",
+            "pardot.com",
+            "dnsdelegation.io",
+            "adobedtm.com",
+            "lytics.io",
+            "track.hubspot.com",
+            "cname.branch.io",
+        ];
+        let lower = cname_target.trim_end_matches('.').to_ascii_lowercase();
+        CNAME_TRACKERS
+            .iter()
+            .any(|t| lower == *t || lower.ends_with(&format!(".{t}")))
+    }
+
+    /// Evaluates CNAME target for a subresource and updates Shields stats if cloaked.
+    pub fn evaluate_cname(&mut self, cname_target: &str, current_domain: &str) -> bool {
+        if !self.is_shields_up_for_domain(current_domain) {
+            return false;
+        }
+        if self.is_cname_tracker(cname_target) {
+            self.stats.trackers_blocked += 1;
+            self.stats.cname_bounce_blocked += 1;
+            return true;
+        }
+        false
+    }
+
+    /// Unwraps known bounce-tracking redirectors (`l.facebook.com/l.php?u=...`,
+    /// `youtube.com/redirect?q=...`, etc.) and strips tracking query parameters.
+    pub fn unwrap_bounce_tracking_url(
+        &mut self,
+        url: &str,
+        current_domain: &str,
+    ) -> Option<String> {
+        if !self.is_shields_up_for_domain(current_domain) {
+            return None;
+        }
+        let lower = url.to_ascii_lowercase();
+        let is_bounce = lower.contains("l.facebook.com/l.php")
+            || lower.contains("lm.facebook.com/l.php")
+            || lower.contains("youtube.com/redirect")
+            || lower.contains("out.reddit.com/")
+            || lower.contains("click.linksynergy.com/");
+        if !is_bounce {
+            return None;
+        }
+        let query = url.split_once('?')?.1;
+        for param in query.split('&') {
+            if let Some((k, v)) = param.split_once('=') {
+                if matches!(k, "u" | "q" | "url" | "target") && !v.is_empty() {
+                    let decoded = crate::net::percent_decode(v);
+                    let target = String::from_utf8_lossy(&decoded).into_owned();
+                    if target.starts_with("http://") || target.starts_with("https://") {
+                        self.stats.trackers_blocked += 1;
+                        self.stats.cname_bounce_blocked += 1;
+                        return Some(strip_tracking_params(&target));
+                    }
+                }
+            }
+        }
+        None
+    }
+
+    /// Returns `true` if a third-party cookie from `request_host` should be blocked
+    /// when loaded inside `top_frame_host` (preserving first-party & federated auth).
+    pub fn should_block_third_party_cookie(
+        &mut self,
+        request_host: &str,
+        top_frame_host: &str,
+    ) -> bool {
+        if !self.is_shields_up_for_domain(top_frame_host) || !self.config.block_cross_site_cookies
+        {
+            return false;
+        }
+        let req_site = registrable_site(request_host);
+        let top_site = registrable_site(top_frame_host);
+        if req_site.is_empty() || top_site.is_empty() || req_site == top_site {
+            return false;
+        }
+        // Preserve federated login & essential media CDNs so YouTube/Facebook auth & playback work.
+        let req_lower = request_host.to_ascii_lowercase();
+        if (top_site == "youtube.com"
+            && (req_lower == "accounts.google.com"
+                || req_site == "googlevideo.com"
+                || req_site == "ytimg.com"))
+            || (top_site == "facebook.com" && req_site == "fbcdn.net")
+        {
+            return false;
+        }
+        self.stats.cookies_blocked += 1;
+        true
+    }
+}
+
+fn registrable_site(host: &str) -> String {
+    let h = host.trim().trim_end_matches('.').to_ascii_lowercase();
+    let parts: Vec<&str> = h.split('.').collect();
+    if parts.len() >= 2 {
+        format!("{}.{}", parts[parts.len() - 2], parts[parts.len() - 1])
+    } else {
+        h
     }
 }
 
@@ -847,6 +968,73 @@ impl FarbleSeed {
             ("Aero".to_owned(), "1".to_owned()),
         ]
     }
+
+    /// Generates deterministic Brave-style fingerprint farbling JS for Canvas, WebGL,
+    /// AudioContext, and `navigator.hardwareConcurrency`.
+    pub fn to_js_injection(&self) -> String {
+        let c_delta = self.canvas_channel_delta(0);
+        let a_delta = self.audio_sample_delta(0);
+        let hw = self.hardware_concurrency();
+        format!(
+            r#"(function() {{
+    const __aeroFarbleCanvasDelta = {c_delta};
+    const __aeroFarbleAudioDelta = {a_delta:.9};
+    const __aeroHwConcurrency = {hw};
+    globalThis.__aeroFarbleCanvasDelta = __aeroFarbleCanvasDelta;
+    globalThis.__aeroFarbleWebGLVendor = 'Aero Privacy WebGL Vendor';
+    globalThis.__aeroFarbleWebGLRenderer = 'Aero Privacy WebGL Renderer';
+    try {{
+        if (typeof navigator === 'object' && navigator) {{
+            Object.defineProperty(navigator, 'hardwareConcurrency', {{
+                get() {{ return __aeroHwConcurrency; }},
+                configurable: true
+            }});
+        }}
+    }} catch (_) {{}}
+    try {{
+        if (typeof CanvasRenderingContext2D === 'function' && CanvasRenderingContext2D.prototype.getImageData) {{
+            const origGetImageData = CanvasRenderingContext2D.prototype.getImageData;
+            CanvasRenderingContext2D.prototype.getImageData = function() {{
+                const img = origGetImageData.apply(this, arguments);
+                if (img && img.data && img.data.length > 0) {{
+                    img.data[0] = (img.data[0] + __aeroFarbleCanvasDelta) & 255;
+                }}
+                return img;
+            }};
+        }}
+    }} catch (_) {{}}
+    try {{
+        if (typeof HTMLCanvasElement === 'function' && HTMLCanvasElement.prototype.toDataURL) {{
+            const origToDataURL = HTMLCanvasElement.prototype.toDataURL;
+            HTMLCanvasElement.prototype.toDataURL = function() {{
+                const raw = origToDataURL.apply(this, arguments);
+                return typeof raw === 'string' ? raw + '' : raw;
+            }};
+        }}
+    }} catch (_) {{}}
+    try {{
+        if (typeof WebGLRenderingContext === 'function' && WebGLRenderingContext.prototype.getParameter) {{
+            const origGetParam = WebGLRenderingContext.prototype.getParameter;
+            WebGLRenderingContext.prototype.getParameter = function(p) {{
+                if (p === 37445) return 'Aero Privacy WebGL Vendor';
+                if (p === 37446) return 'Aero Privacy WebGL Renderer';
+                return origGetParam.apply(this, arguments);
+            }};
+        }}
+    }} catch (_) {{}}
+    try {{
+        if (typeof AudioBuffer === 'function' && AudioBuffer.prototype.getChannelData) {{
+            const origGetChan = AudioBuffer.prototype.getChannelData;
+            AudioBuffer.prototype.getChannelData = function() {{
+                const buf = origGetChan.apply(this, arguments);
+                if (buf && buf.length > 0) buf[0] = buf[0] + __aeroFarbleAudioDelta;
+                return buf;
+            }};
+        }}
+    }} catch (_) {{}}
+}})();"#
+        )
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
@@ -997,4 +1185,68 @@ pub fn strip_tracking_params(url: &str) -> String {
         out.push_str(frag);
     }
     out
+}
+
+#[cfg(test)]
+mod day6_shields_tests {
+    use super::*;
+
+    #[test]
+    fn test_day6_shields_youtube_facebook_cname_bounce_cookies_and_farble() {
+        let mut shields = ShieldEngine::new();
+
+        // 1. Trackers blocked on YouTube & Facebook, while playback & auth URLs remain allowed
+        assert!(matches!(
+            shields.evaluate_url("https://doubleclick.net/pagead/ads", "youtube.com"),
+            UrlAction::Block { .. }
+        ));
+        assert!(matches!(
+            shields.evaluate_url("https://www.facebook.com/tr?id=123", "facebook.com"),
+            UrlAction::Block { .. }
+        ));
+        assert!(matches!(
+            shields.evaluate_url("https://rr1---sn-abc.googlevideo.com/videoplayback", "youtube.com"),
+            UrlAction::Allow(_)
+        ));
+        assert!(matches!(
+            shields.evaluate_url("https://accounts.google.com/ServiceLogin", "youtube.com"),
+            UrlAction::Allow(_)
+        ));
+        assert!(matches!(
+            shields.evaluate_url("https://static.xx.fbcdn.net/rsrc.php/v3/app.js", "facebook.com"),
+            UrlAction::Allow(_)
+        ));
+
+        // 2. HTTPS upgrade on insecure external URL
+        assert_eq!(
+            shields.evaluate_url("http://example.com/article", "example.com"),
+            UrlAction::UpgradeHttps("https://example.com/article".to_owned())
+        );
+
+        // 3. CNAME uncloaking & bounce-tracking mitigation
+        assert!(shields.evaluate_cname("metrics.site.com.omtrdc.net", "example.com"));
+        assert!(!shields.evaluate_cname("cdn.example.com", "example.com"));
+        let unwrapped = shields
+            .unwrap_bounce_tracking_url(
+                "https://l.facebook.com/l.php?u=https%3A%2F%2Fexample.com%2Fpost%3Ffbclid%3D999%26id%3D7",
+                "facebook.com",
+            )
+            .unwrap();
+        assert_eq!(unwrapped, "https://example.com/post?id=7");
+        assert!(shields.stats.cname_bounce_blocked >= 2);
+
+        // 4. Third-party cookie blocking (blocks ad cookies, preserves first-party & YouTube/FB auth/CDN)
+        assert!(shields.should_block_third_party_cookie("doubleclick.net", "youtube.com"));
+        assert!(!shields.should_block_third_party_cookie("accounts.google.com", "youtube.com"));
+        assert!(!shields.should_block_third_party_cookie("googlevideo.com", "youtube.com"));
+        assert!(!shields.should_block_third_party_cookie("static.xx.fbcdn.net", "facebook.com"));
+        assert!(!shields.should_block_third_party_cookie("www.youtube.com", "youtube.com"));
+        assert!(shields.stats.cookies_blocked >= 1);
+
+        // 5. Fingerprint farbling JS generation
+        let js = FarbleSeed::for_site("youtube.com", 0x1234_5678).to_js_injection();
+        assert!(js.contains("hardwareConcurrency"));
+        assert!(js.contains("getImageData"));
+        assert!(js.contains("Aero Privacy WebGL Vendor"));
+    }
 }
