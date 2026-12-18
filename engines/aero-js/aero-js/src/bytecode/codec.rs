@@ -328,7 +328,8 @@ fn write_fn_template(w: &mut Writer, t: &FnTemplate, atoms: &AtomTable) {
     let flags = u8::from(t.is_async)
         | (u8::from(t.is_generator) << 1)
         | (u8::from(t.is_strict) << 2)
-        | (u8::from(t.is_class_ctor) << 3);
+        | (u8::from(t.is_class_ctor) << 3)
+        | (u8::from(t.lazy) << 4);
     w.u8(flags);
     w.u16(t.ic_count);
     w.u32(t.ops.len() as u32);
@@ -347,6 +348,9 @@ fn write_fn_template(w: &mut Writer, t: &FnTemplate, atoms: &AtomTable) {
     w.u32(t.nested_fns.len() as u32);
     for nf in &t.nested_fns {
         write_fn_template(w, nf, atoms);
+    }
+    if t.lazy {
+        w.str(t.source.as_deref().unwrap_or(""));
     }
 }
 
@@ -395,6 +399,8 @@ fn read_fn_template(
     for _ in 0..nf_len {
         nested_fns.push(read_fn_template(r, heap, atoms)?);
     }
+    let lazy = (flags & 16) != 0;
+    let source = if lazy { Some(r.str()?) } else { None };
     Ok(FnTemplate {
         name,
         arity,
@@ -403,6 +409,7 @@ fn read_fn_template(
         is_generator: (flags & 2) != 0,
         is_strict: (flags & 4) != 0,
         is_class_ctor: (flags & 8) != 0,
+        lazy,
         ops,
         consts,
         upvalues,
@@ -410,7 +417,7 @@ fn read_fn_template(
         ic_count,
         line_table: Vec::new(),
         col_table: Vec::new(),
-        source: None,
+        source,
     })
 }
 
@@ -424,7 +431,8 @@ pub fn encode_code_block(cb: &CodeBlock, atoms: &AtomTable) -> Vec<u8> {
     let flags = u8::from(cb.is_async)
         | (u8::from(cb.is_generator) << 1)
         | (u8::from(cb.is_strict) << 2)
-        | (u8::from(cb.is_class_ctor) << 3);
+        | (u8::from(cb.is_class_ctor) << 3)
+        | (u8::from(cb.lazy) << 4);
     w.u8(flags);
     w.u16(cb.feedback.len() as u16);
     w.u32(cb.ops.len() as u32);
@@ -507,6 +515,7 @@ pub fn decode_code_block(
             is_generator: (flags & 2) != 0,
             is_strict: (flags & 4) != 0,
             is_class_ctor: (flags & 8) != 0,
+            lazy: (flags & 16) != 0,
             ops,
             consts,
             upvalues,

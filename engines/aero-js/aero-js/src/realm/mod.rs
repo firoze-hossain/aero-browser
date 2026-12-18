@@ -511,6 +511,7 @@ pub struct RuntimeLimits {
     pub max_regs: usize,
     pub max_heap_bytes: usize,
     pub max_steps: u64,
+    pub max_wall_ms: u64,
     pub interrupt: AtomicBool,
 }
 
@@ -521,6 +522,7 @@ impl Default for RuntimeLimits {
             max_regs: 1_048_576,
             max_heap_bytes: 256 * 1024 * 1024,
             max_steps: 0,
+            max_wall_ms: 0,
             interrupt: AtomicBool::new(false),
         }
     }

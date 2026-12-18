@@ -40,6 +40,7 @@ pub struct JitValueVtable {
     pub closure: extern "C" fn(*mut JitRuntimeCtx, u16) -> u64,
     pub call: extern "C" fn(*mut JitRuntimeCtx, u64, u64, *const u64, u16) -> u64,
     pub throw_val: extern "C" fn(*mut JitRuntimeCtx, u64),
+    pub check_interrupt: extern "C" fn(*mut JitRuntimeCtx),
 }
 
 /// Execution context passed to Value-JIT compiled functions.
@@ -676,10 +677,20 @@ fn compile_value_x86_64(ops: &[Op], tier: JitTier) -> Option<CompiledValueJit> {
                 emit_store_reg(&mut buf, 0, dst);
             }
             Op::Jump { target } => {
+                if (target as usize) <= pc {
+                    buf.extend_from_slice(&[0x4C, 0x89, 0xE7]);
+                    emit_call_vtable(&mut buf, 26);
+                    emit_check_bailout(&mut buf, &mut bailout_fixups);
+                }
                 buf.extend_from_slice(&[0xE9, 0, 0, 0, 0]);
                 fixups.push((buf.len() - 4, target as usize));
             }
             Op::JumpIfFalse { cond, target } | Op::JumpIfTrue { cond, target } => {
+                if (target as usize) <= pc {
+                    buf.extend_from_slice(&[0x4C, 0x89, 0xE7]);
+                    emit_call_vtable(&mut buf, 26);
+                    emit_check_bailout(&mut buf, &mut bailout_fixups);
+                }
                 let is_true = matches!(op, Op::JumpIfTrue { .. });
                 emit_load_reg(&mut buf, 7, cond); // rdi
                 emit_call_vtable(&mut buf, 16); // is_truthy -> eax (0 or 1)
@@ -692,6 +703,11 @@ fn compile_value_x86_64(ops: &[Op], tier: JitTier) -> Option<CompiledValueJit> {
                 fixups.push((buf.len() - 4, target as usize));
             }
             Op::LtImmJumpFalse { a, imm, target } => {
+                if (target as usize) <= pc {
+                    buf.extend_from_slice(&[0x4C, 0x89, 0xE7]);
+                    emit_call_vtable(&mut buf, 26);
+                    emit_check_bailout(&mut buf, &mut bailout_fixups);
+                }
                 // Fast-path TAG_INT check + cmp eax, imm; jge target
                 emit_load_reg(&mut buf, 0, a);
                 buf.extend_from_slice(&[
@@ -1116,10 +1132,20 @@ fn compile_value_aarch64(ops: &[Op], tier: JitTier) -> Option<CompiledValueJit> 
                 emit_str_reg(&mut words, 0, dst);
             }
             Op::Jump { target } => {
+                if (target as usize) <= pc {
+                    emit(&mut words, 0xAA13_03E0);
+                    emit_call_slot(&mut words, 26);
+                    emit_check_bailout(&mut words, &mut bailout_fixups);
+                }
                 fixups.push((words.len(), target as usize));
                 emit(&mut words, 0x1400_0000);
             }
             Op::JumpIfFalse { cond, target } | Op::JumpIfTrue { cond, target } => {
+                if (target as usize) <= pc {
+                    emit(&mut words, 0xAA13_03E0);
+                    emit_call_slot(&mut words, 26);
+                    emit_check_bailout(&mut words, &mut bailout_fixups);
+                }
                 let is_true = matches!(op, Op::JumpIfTrue { .. });
                 emit_ldr_reg(&mut words, 0, cond);
                 emit_call_slot(&mut words, 16);
@@ -1127,6 +1153,11 @@ fn compile_value_aarch64(ops: &[Op], tier: JitTier) -> Option<CompiledValueJit> 
                 emit(&mut words, if is_true { 0x3500_0000 } else { 0x3400_0000 });
             }
             Op::LtImmJumpFalse { a, imm, target } => {
+                if (target as usize) <= pc {
+                    emit(&mut words, 0xAA13_03E0);
+                    emit_call_slot(&mut words, 26);
+                    emit_check_bailout(&mut words, &mut bailout_fixups);
+                }
                 emit(&mut words, 0xAA13_03E0);
                 emit_ldr_reg(&mut words, 1, a);
                 emit_mov_imm64(&mut words, 2, TAG_INT_U64 | ((imm as u32) as u64));
@@ -1296,6 +1327,7 @@ pub(crate) fn invoke_value_jit_safe(
         closure: tramp_closure,
         call: tramp_call,
         throw_val: tramp_throw_val,
+        check_interrupt: tramp_check_interrupt,
     };
     vm.jit_frames.push(regs);
     let regs_ptr = vm
@@ -1416,11 +1448,13 @@ extern "C" fn tramp_add(ctx: *mut JitRuntimeCtx, a: u64, b: u64) -> u64 {
 ))]
 extern "C" fn tramp_sub(ctx: *mut JitRuntimeCtx, a: u64, b: u64) -> u64 {
     let (vm, _) = unsafe { unpack_ctx(ctx) };
-    vm.jit_sub(
-        crate::value::Value::from_raw_bits(a),
-        crate::value::Value::from_raw_bits(b),
+    finish_res(
+        ctx,
+        vm.jit_sub(
+            crate::value::Value::from_raw_bits(a),
+            crate::value::Value::from_raw_bits(b),
+        ),
     )
-    .raw_bits()
 }
 
 #[cfg(all(
@@ -1430,11 +1464,13 @@ extern "C" fn tramp_sub(ctx: *mut JitRuntimeCtx, a: u64, b: u64) -> u64 {
 ))]
 extern "C" fn tramp_mul(ctx: *mut JitRuntimeCtx, a: u64, b: u64) -> u64 {
     let (vm, _) = unsafe { unpack_ctx(ctx) };
-    vm.jit_mul(
-        crate::value::Value::from_raw_bits(a),
-        crate::value::Value::from_raw_bits(b),
+    finish_res(
+        ctx,
+        vm.jit_mul(
+            crate::value::Value::from_raw_bits(a),
+            crate::value::Value::from_raw_bits(b),
+        ),
     )
-    .raw_bits()
 }
 
 #[cfg(all(
@@ -1444,11 +1480,13 @@ extern "C" fn tramp_mul(ctx: *mut JitRuntimeCtx, a: u64, b: u64) -> u64 {
 ))]
 extern "C" fn tramp_div(ctx: *mut JitRuntimeCtx, a: u64, b: u64) -> u64 {
     let (vm, _) = unsafe { unpack_ctx(ctx) };
-    vm.jit_div(
-        crate::value::Value::from_raw_bits(a),
-        crate::value::Value::from_raw_bits(b),
+    finish_res(
+        ctx,
+        vm.jit_div(
+            crate::value::Value::from_raw_bits(a),
+            crate::value::Value::from_raw_bits(b),
+        ),
     )
-    .raw_bits()
 }
 
 #[cfg(all(
@@ -1458,11 +1496,13 @@ extern "C" fn tramp_div(ctx: *mut JitRuntimeCtx, a: u64, b: u64) -> u64 {
 ))]
 extern "C" fn tramp_mod(ctx: *mut JitRuntimeCtx, a: u64, b: u64) -> u64 {
     let (vm, _) = unsafe { unpack_ctx(ctx) };
-    vm.jit_mod(
-        crate::value::Value::from_raw_bits(a),
-        crate::value::Value::from_raw_bits(b),
+    finish_res(
+        ctx,
+        vm.jit_mod(
+            crate::value::Value::from_raw_bits(a),
+            crate::value::Value::from_raw_bits(b),
+        ),
     )
-    .raw_bits()
 }
 
 #[cfg(all(
@@ -1472,12 +1512,14 @@ extern "C" fn tramp_mod(ctx: *mut JitRuntimeCtx, a: u64, b: u64) -> u64 {
 ))]
 extern "C" fn tramp_lt(ctx: *mut JitRuntimeCtx, a: u64, b: u64) -> u64 {
     let (vm, _) = unsafe { unpack_ctx(ctx) };
-    vm.jit_cmp_num(
-        crate::value::Value::from_raw_bits(a),
-        crate::value::Value::from_raw_bits(b),
-        0,
+    finish_res(
+        ctx,
+        vm.jit_cmp_num(
+            crate::value::Value::from_raw_bits(a),
+            crate::value::Value::from_raw_bits(b),
+            0,
+        ),
     )
-    .raw_bits()
 }
 
 #[cfg(all(
@@ -1487,12 +1529,14 @@ extern "C" fn tramp_lt(ctx: *mut JitRuntimeCtx, a: u64, b: u64) -> u64 {
 ))]
 extern "C" fn tramp_le(ctx: *mut JitRuntimeCtx, a: u64, b: u64) -> u64 {
     let (vm, _) = unsafe { unpack_ctx(ctx) };
-    vm.jit_cmp_num(
-        crate::value::Value::from_raw_bits(a),
-        crate::value::Value::from_raw_bits(b),
-        1,
+    finish_res(
+        ctx,
+        vm.jit_cmp_num(
+            crate::value::Value::from_raw_bits(a),
+            crate::value::Value::from_raw_bits(b),
+            1,
+        ),
     )
-    .raw_bits()
 }
 
 #[cfg(all(
@@ -1502,12 +1546,14 @@ extern "C" fn tramp_le(ctx: *mut JitRuntimeCtx, a: u64, b: u64) -> u64 {
 ))]
 extern "C" fn tramp_gt(ctx: *mut JitRuntimeCtx, a: u64, b: u64) -> u64 {
     let (vm, _) = unsafe { unpack_ctx(ctx) };
-    vm.jit_cmp_num(
-        crate::value::Value::from_raw_bits(a),
-        crate::value::Value::from_raw_bits(b),
-        2,
+    finish_res(
+        ctx,
+        vm.jit_cmp_num(
+            crate::value::Value::from_raw_bits(a),
+            crate::value::Value::from_raw_bits(b),
+            2,
+        ),
     )
-    .raw_bits()
 }
 
 #[cfg(all(
@@ -1517,12 +1563,14 @@ extern "C" fn tramp_gt(ctx: *mut JitRuntimeCtx, a: u64, b: u64) -> u64 {
 ))]
 extern "C" fn tramp_ge(ctx: *mut JitRuntimeCtx, a: u64, b: u64) -> u64 {
     let (vm, _) = unsafe { unpack_ctx(ctx) };
-    vm.jit_cmp_num(
-        crate::value::Value::from_raw_bits(a),
-        crate::value::Value::from_raw_bits(b),
-        3,
+    finish_res(
+        ctx,
+        vm.jit_cmp_num(
+            crate::value::Value::from_raw_bits(a),
+            crate::value::Value::from_raw_bits(b),
+            3,
+        ),
     )
-    .raw_bits()
 }
 
 #[cfg(all(
@@ -1562,7 +1610,7 @@ extern "C" fn tramp_strict_eq(ctx: *mut JitRuntimeCtx, a: u64, b: u64) -> u64 {
 ))]
 extern "C" fn tramp_neg(ctx: *mut JitRuntimeCtx, a: u64) -> u64 {
     let (vm, _) = unsafe { unpack_ctx(ctx) };
-    vm.jit_neg(crate::value::Value::from_raw_bits(a)).raw_bits()
+    finish_res(ctx, vm.jit_neg(crate::value::Value::from_raw_bits(a)))
 }
 
 #[cfg(all(
@@ -1735,4 +1783,19 @@ extern "C" fn tramp_call(
 ))]
 extern "C" fn tramp_throw_val(ctx: *mut JitRuntimeCtx, val: u64) {
     let _ = finish_res(ctx, Err(crate::value::Value::from_raw_bits(val)));
+}
+
+#[cfg(all(
+    feature = "jit",
+    feature = "std",
+    any(target_arch = "x86_64", target_arch = "aarch64")
+))]
+extern "C" fn tramp_check_interrupt(ctx: *mut JitRuntimeCtx) {
+    let (vm, _) = unsafe { unpack_ctx(ctx) };
+    vm.steps = vm.steps.wrapping_add(1);
+    if (vm.steps & 0xFF) == 0 || (vm.limits.max_steps > 0 && vm.steps >= vm.limits.max_steps) {
+        if let Err(err) = vm.check_limits_and_gc() {
+            let _ = finish_res(ctx, Err(err));
+        }
+    }
 }

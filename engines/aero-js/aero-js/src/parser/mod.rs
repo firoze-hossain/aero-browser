@@ -109,6 +109,7 @@ pub enum Stmt {
         ctor: Option<(FnSig, Vec<Stmt>)>,
         methods: Vec<ClassMethod>,
     },
+    LazyBody,
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -521,6 +522,23 @@ impl<'a> Parser<'a> {
         Ok(out)
     }
 
+    fn skip_lazy_fn_block(&mut self) -> Result<Vec<Stmt>, String> {
+        self.expect(&TokKind::LBrace)?;
+        let mut brace_depth = 1usize;
+        while brace_depth > 0 && *self.cur() != TokKind::Eof {
+            match self.cur() {
+                TokKind::LBrace => brace_depth += 1,
+                TokKind::RBrace => brace_depth -= 1,
+                _ => {}
+            }
+            self.bump();
+        }
+        if brace_depth != 0 {
+            return Err("SyntaxError: Unterminated function body".to_string());
+        }
+        Ok(vec![Stmt::LazyBody])
+    }
+
     fn parse_params(&mut self) -> Result<(Vec<ParamSpec>, Option<String>), String> {
         self.expect(&TokKind::LParen)?;
         let mut params = Vec::new();
@@ -793,7 +811,11 @@ impl<'a> Parser<'a> {
                 let is_gen = self.eat(&TokKind::Star);
                 let name = self.expect_ident()?;
                 let (params, rest) = self.parse_params()?;
-                let body = self.parse_fn_block(false, is_gen)?;
+                let body = if self.src.len() >= 128 * 1024 && self.in_fn == 0 && !is_gen {
+                    self.skip_lazy_fn_block()?
+                } else {
+                    self.parse_fn_block(false, is_gen)?
+                };
                 Ok(Stmt::FnDecl(
                     name,
                     FnSig {

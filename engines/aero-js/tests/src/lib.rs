@@ -196,6 +196,35 @@ mod tests {
     }
 
     #[test]
+    fn disk_bytecode_cache_10mb_bundle_cold_warm() {
+        let dir = std::env::temp_dir().join("aero_js_10mb_cache_test");
+        let _ = std::fs::remove_dir_all(&dir);
+        let body = "var x=a+b; if(x>10){x-=3;} var o={k:x,m:'str'}; o.k += 1; return o.k;\n".repeat(10);
+        let mut src = String::with_capacity(10_600_000);
+        for i in 0..14500 {
+            src.push_str(&format!("function fn_{i}(a,b){{\n{body}}}\n"));
+        }
+        src.push_str("fn_0(5, 6);");
+        assert!(src.len() > 10 * 1024 * 1024);
+
+        let mut rt_cold = Runtime::new();
+        let t0 = std::time::Instant::now();
+        let (v1, hit1) = rt_cold.eval_cached_disk(&dir, "https://example.test/10mb.js", &src).unwrap();
+        let cold_ms = t0.elapsed().as_millis();
+        assert_eq!(rt_cold.format(v1), "9");
+        assert!(!hit1);
+
+        let mut rt_warm = Runtime::new();
+        let t1 = std::time::Instant::now();
+        let (v2, hit2) = rt_warm.eval_cached_disk(&dir, "https://example.test/10mb.js", &src).unwrap();
+        let warm_ms = t1.elapsed().as_millis();
+        assert_eq!(rt_warm.format(v2), "9");
+        assert!(hit2);
+        eprintln!("10MB_BUNDLE: bytes={} cold_ms={cold_ms} warm_ms={warm_ms}", src.len());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
     fn gc_minor_and_incremental_pause_under_10ms() {
         let mut vm = aero_js::interp::Vm::new();
         for _ in 0..5000 {

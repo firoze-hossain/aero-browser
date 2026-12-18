@@ -30,6 +30,7 @@ pub struct GcHeader {
     pub marked: bool,
     pub generation: u8,
     pub kind: GcKind,
+    pub alloc_bytes: u32,
     pub next: *mut GcHeader,
     pub drop_fn: unsafe fn(*mut GcHeader),
     pub trace_fn: unsafe fn(*mut GcHeader, &mut Tracer),
@@ -149,6 +150,7 @@ impl Default for Tracer {
 pub struct GcHeap {
     head: *mut GcHeader,
     pub alloc_count: usize,
+    pub approx_bytes: usize,
     pub nursery_count: usize,
     pub total_collections: usize,
     pub threshold: usize,
@@ -163,6 +165,7 @@ impl GcHeap {
         Self {
             head: core::ptr::null_mut(),
             alloc_count: 0,
+            approx_bytes: 0,
             nursery_count: 0,
             total_collections: 0,
             threshold: 4096,
@@ -185,11 +188,13 @@ impl GcHeap {
                 cell.data.trace(tracer);
             }
         }
+        let cell_bytes = core::mem::size_of::<GcCell<T>>() as u32;
         let cell = Box::new(GcCell {
             header: GcHeader {
                 marked: false,
                 generation: 0,
                 kind,
+                alloc_bytes: cell_bytes,
                 next: self.head,
                 drop_fn: drop_impl::<T>,
                 trace_fn: trace_impl::<T>,
@@ -199,6 +204,7 @@ impl GcHeap {
         let raw = Box::into_raw(cell);
         self.head = raw.cast::<GcHeader>();
         self.alloc_count += 1;
+        self.approx_bytes = self.approx_bytes.saturating_add(cell_bytes as usize);
         self.nursery_count += 1;
         // SAFETY: Box::into_raw is non-null.
         GcPtr {
@@ -256,10 +262,12 @@ impl GcHeap {
                     prev = &mut (*cur).next;
                 } else {
                     *prev = (*cur).next;
+                    let sz = (*cur).alloc_bytes as usize;
                     let drop_fn = (*cur).drop_fn;
                     drop_fn(cur);
                     freed += 1;
                     self.alloc_count = self.alloc_count.saturating_sub(1);
+                    self.approx_bytes = self.approx_bytes.saturating_sub(sz);
                 }
             }
         }
@@ -291,10 +299,12 @@ impl GcHeap {
                 let cur = *prev;
                 if (*cur).generation == 0 && !(*cur).marked {
                     *prev = (*cur).next;
+                    let sz = (*cur).alloc_bytes as usize;
                     let drop_fn = (*cur).drop_fn;
                     drop_fn(cur);
                     freed += 1;
                     self.alloc_count = self.alloc_count.saturating_sub(1);
+                    self.approx_bytes = self.approx_bytes.saturating_sub(sz);
                 } else {
                     (*cur).marked = false;
                     (*cur).generation = 1;

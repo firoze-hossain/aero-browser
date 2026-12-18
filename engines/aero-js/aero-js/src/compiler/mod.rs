@@ -612,6 +612,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                 is_generator: self.is_generator,
                 is_strict: self.in_strict,
                 is_class_ctor: self.is_class_ctor,
+                lazy: false,
                 ops: self.ops,
                 consts: self.consts,
                 upvalues,
@@ -639,6 +640,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             is_generator: self.is_generator,
             is_strict: self.in_strict,
             is_class_ctor: self.is_class_ctor,
+            lazy: false,
             ops: self.ops,
             consts: self.consts,
             upvalues,
@@ -657,6 +659,41 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         body: &[Stmt],
         is_fn_expr: bool,
     ) -> Result<FnTemplate, String> {
+        let mut owned_body: Option<Vec<Stmt>> = None;
+        if matches!(body, [Stmt::LazyBody]) {
+            let has_top_lexical = self.scopes.len() > 1
+                || self.scopes[0]
+                    .locals
+                    .iter()
+                    .any(|l| matches!(l.kind, BindingKind::Let | BindingKind::Const));
+            if !has_top_lexical && sig.source.is_some() {
+                return Ok(FnTemplate {
+                    name,
+                    arity: sig.params.len() as u16,
+                    max_regs: (sig.params.len() as u16).saturating_add(2),
+                    is_async: sig.is_async,
+                    is_generator: sig.is_generator,
+                    is_strict: self.in_strict,
+                    is_class_ctor: false,
+                    lazy: true,
+                    ops: Vec::new(),
+                    consts: Vec::new(),
+                    upvalues: Vec::new(),
+                    nested_fns: Vec::new(),
+                    ic_count: 0,
+                    line_table: Vec::new(),
+                    col_table: Vec::new(),
+                    source: sig.source.clone(),
+                });
+            }
+            if let Some(ref src) = sig.source {
+                let mut stmts = crate::parser::parse_program(src)?;
+                if let Some(Stmt::FnDecl(_, _, parsed_body, _)) = stmts.pop() {
+                    owned_body = Some(parsed_body);
+                }
+            }
+        }
+        let body = owned_body.as_deref().unwrap_or(body);
         let child_idx = self.scopes.len();
         self.scopes.push(ScopeFrame::new(true));
         if sig.is_arrow {
@@ -1549,6 +1586,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                     self.compile_pat(VarKind::Let, &Pat::Ident(name.clone()), cls_r, is_fn)?;
                 }
             }
+            Stmt::LazyBody => {}
         }
         self.temp_top = saved_temp.max(self.scopes[self.scope_idx].locals.len() as u16);
         Ok(())

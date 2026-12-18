@@ -127,7 +127,9 @@ impl AeroJsBridge {
         http_fn: Option<SharedHttpFn>,
     ) -> Self {
         let mut runtime = Runtime::new();
-        runtime.set_max_steps(5_000_000);
+        runtime.set_max_steps(2_000_000);
+        runtime.set_max_wall_ms(2_000);
+        runtime.set_limits(1024, 1_048_576, 128 * 1024 * 1024);
         let arena = Rc::new(RefCell::new(DomArena::new()));
         let live_arena = Rc::new(RefCell::new(live_dom::LiveArenaState::from_html(html)));
         let scheduler = session::ScriptScheduler::new("", &live_arena.borrow().dom, http_fn);
@@ -168,6 +170,10 @@ impl AeroJsBridge {
 
     pub fn runtime(&mut self) -> &mut Runtime {
         &mut self.runtime
+    }
+
+    pub fn set_max_wall_ms(&mut self, max_wall_ms: u64) {
+        self.runtime.set_max_wall_ms(max_wall_ms);
     }
 
     pub fn arena(&self) -> &Rc<RefCell<DomArena>> {

@@ -28,6 +28,7 @@ pub struct Shape {
     pub slots: HashMap<AtomId, (u32, PropAttrs)>,
     pub slot_order: Vec<AtomId>,
     pub transitions: HashMap<(AtomId, PropAttrs), ShapeId>,
+    pub is_unique: bool,
 }
 
 pub struct ShapeTable {
@@ -48,6 +49,7 @@ impl ShapeTable {
             slots: HashMap::new(),
             slot_order: Vec::new(),
             transitions: HashMap::new(),
+            is_unique: false,
         };
         Self { shapes: alloc::vec![root] }
     }
@@ -68,6 +70,13 @@ impl ShapeTable {
         if let Some((slot, _)) = self.get(id).slots.get(&name).copied() {
             return (id, slot);
         }
+        if self.get(id).is_unique {
+            let sh = &mut self.shapes[id.0 as usize];
+            let slot = sh.slot_order.len() as u32;
+            sh.slots.insert(name, (slot, attrs));
+            sh.slot_order.push(name);
+            return (id, slot);
+        }
         if let Some(&next_id) = self.get(id).transitions.get(&(name, attrs)) {
             let slot = self.get(next_id).slots[&name].0;
             return (next_id, slot);
@@ -78,16 +87,20 @@ impl ShapeTable {
         let slot = slot_order.len() as u32;
         slots.insert(name, (slot, attrs));
         slot_order.push(name);
+        let make_unique = slot_order.len() >= 64;
         self.shapes.push(Shape {
             id: next_id,
             parent: Some(id),
             slots,
             slot_order,
             transitions: HashMap::new(),
+            is_unique: make_unique,
         });
-        self.shapes[id.0 as usize]
-            .transitions
-            .insert((name, attrs), next_id);
+        if !make_unique {
+            self.shapes[id.0 as usize]
+                .transitions
+                .insert((name, attrs), next_id);
+        }
         (next_id, slot)
     }
 
@@ -110,6 +123,7 @@ impl ShapeTable {
                 slots,
                 slot_order,
                 transitions: HashMap::new(),
+                is_unique: false,
             });
             self.shapes[id.0 as usize]
                 .transitions
@@ -136,6 +150,7 @@ impl ShapeTable {
             slots,
             slot_order,
             transitions: HashMap::new(),
+            is_unique: false,
         });
         Some((next_id, removed_slot as usize))
     }

@@ -63,6 +63,10 @@ impl Runtime {
         self.vm.limits.max_steps = max_steps;
     }
 
+    pub fn set_max_wall_ms(&mut self, max_wall_ms: u64) {
+        self.vm.limits.max_wall_ms = max_wall_ms;
+    }
+
     pub fn interrupt(&self) {
         self.vm.limits.interrupt.store(true, Ordering::Relaxed);
     }

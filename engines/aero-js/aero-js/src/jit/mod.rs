@@ -141,7 +141,15 @@ fn check_jit_eligible(code: &CodeBlock, max_regs_limit: u16) -> bool {
                     && idx + 2 == code.ops.len()
                     && matches!(code.ops[idx - 1], Op::Ret { .. } | Op::Jump { .. })
                     && matches!(code.ops[idx + 1], Op::Ret { src } if src == dst) => {}
-            Op::GetGlobal { name, .. } => {
+            Op::GetGlobal { dst, name, .. } => {
+                // Only treat GetGlobal as a self-recursive callee if it is not returned directly
+                // and is actually invoked by an Op::Call in this function.
+                let is_called = code.ops[idx + 1..]
+                    .iter()
+                    .any(|o| matches!(*o, Op::Call { callee, .. } if callee == dst));
+                if !is_called {
+                    return false;
+                }
                 if self_global.is_none() {
                     self_global = Some(name);
                 } else if self_global != Some(name) {

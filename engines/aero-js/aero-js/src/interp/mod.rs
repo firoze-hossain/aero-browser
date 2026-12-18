@@ -51,13 +51,15 @@ pub struct Vm {
     open_upvalues: Vec<GcPtr<Upvalue>>,
     with_stack: Vec<(usize, GcPtr<JsObject>)>,
     reentry_depth: u16,
-    steps: u64,
+    pub(crate) steps: u64,
     yielded: Option<(Value, u16)>,
     awaited: Option<(Value, u16)>,
     pub last_source: Option<String>,
     pub jit_enabled: bool,
     pub(crate) jit_frames: Vec<Vec<Value>>,
     pub native_construct_active: bool,
+    #[cfg(feature = "std")]
+    eval_start: Option<std::time::Instant>,
 }
 
 impl Vm {
@@ -84,13 +86,21 @@ impl Vm {
             jit_enabled: false,
             jit_frames: Vec::new(),
             native_construct_active: false,
+            #[cfg(feature = "std")]
+            eval_start: None,
         };
         crate::builtins::install_iterator_helpers(&mut vm);
         vm
     }
 
     pub fn eval_code(&mut self, code: GcPtr<CodeBlock>) -> Result<Value, String> {
-        self.steps = 0;
+        if self.frames.is_empty() {
+            self.steps = 0;
+            #[cfg(feature = "std")]
+            {
+                self.eval_start = Some(std::time::Instant::now());
+            }
+        }
         let closure = self.heap.alloc(
             GcKind::Closure,
             Closure {
@@ -294,6 +304,9 @@ impl Vm {
         is_ctor: bool,
     ) -> Result<Value, Value> {
         let mut code = closure.code;
+        if code.lazy {
+            self.materialize_lazy_code(code)?;
+        }
         if !is_ctor && code.is_class_ctor {
             return Err(self.make_type_error("Class constructor cannot be invoked without 'new'"));
         }
@@ -539,18 +552,12 @@ impl Vm {
         macro_rules! check_steps {
             () => {{
                 self.steps = self.steps.wrapping_add(1);
-                if self.limits.max_steps > 0 && self.steps >= self.limits.max_steps {
-                    self.frames[frame_idx].pc = pc;
-                    return Err(self.make_range_error("Execution step limit exceeded"));
-                }
-                if (self.steps & 0xFFF) == 0 {
-                    if self.limits.interrupt.load(Ordering::Relaxed) {
+                if (self.limits.max_steps > 0 && self.steps >= self.limits.max_steps)
+                    || (self.steps & 0x3FF) == 0
+                {
+                    if let Err(err) = self.check_limits_and_gc() {
                         self.frames[frame_idx].pc = pc;
-                        return Err(self.make_error("Execution interrupted"));
-                    }
-                    if self.heap.should_collect() {
-                        self.frames[frame_idx].pc = pc;
-                        self.collect_gc();
+                        return Err(err);
                     }
                 }
             }};
@@ -1155,7 +1162,6 @@ impl Vm {
                     #[cfg(feature = "jit")]
                     if (target as usize) < pc
                         && self.jit_enabled
-                        && self.limits.max_steps == 0
                         && self.try_handlers.is_empty()
                         && self.open_upvalues.is_empty()
                         && self.with_stack.is_empty()
@@ -1356,6 +1362,7 @@ impl Vm {
                             is_generator: tmpl.is_generator,
                             is_strict: tmpl.is_strict,
                             is_class_ctor: tmpl.is_class_ctor,
+                            lazy: tmpl.lazy,
                             ops: tmpl.ops.clone(),
                             consts: tmpl.consts.clone(),
                             upvalues: tmpl.upvalues.clone(),
@@ -1438,6 +1445,16 @@ impl Vm {
                                     && !cl.code.is_generator
                                     && !cl.code.is_class_ctor =>
                             {
+                                if cl.code.lazy {
+                                    if let Err(err) = self.materialize_lazy_code(cl.code) {
+                                        self.frames[frame_idx].pc = pc;
+                                        if !self.unwind_exception(err, target_depth) {
+                                            return Err(err);
+                                        }
+                                        reload_frame!();
+                                        continue;
+                                    }
+                                }
                                 #[cfg(feature = "jit")]
                                 if self.jit_enabled {
                                     let mut cl_code = cl.code;
@@ -4880,12 +4897,91 @@ fn builtin_iter_next(vm: &mut Vm, this: Value, _args: &[Value]) -> Result<Value,
     Ok(res.as_value())
 }
 
+impl Vm {
+    pub(crate) fn check_limits_and_gc(&mut self) -> Result<(), Value> {
+        if self.limits.max_steps > 0 && self.steps >= self.limits.max_steps {
+            return Err(self.make_range_error("Execution step limit exceeded"));
+        }
+        if self.limits.interrupt.load(Ordering::Relaxed) {
+            return Err(self.make_error("Execution interrupted"));
+        }
+        #[cfg(feature = "std")]
+        if self.limits.max_wall_ms > 0
+            && let Some(t0) = self.eval_start
+            && (t0.elapsed().as_millis() as u64) >= self.limits.max_wall_ms
+        {
+            return Err(self.make_range_error("Execution time limit exceeded"));
+        }
+        if self.heap.should_collect() {
+            self.collect_gc();
+        }
+        if self.limits.max_heap_bytes > 0 && self.heap.approx_bytes > self.limits.max_heap_bytes {
+            self.collect_gc();
+            if self.heap.approx_bytes > self.limits.max_heap_bytes {
+                return Err(self.make_range_error("Out of memory: heap limit exceeded"));
+            }
+        }
+        Ok(())
+    }
+
+    pub(crate) fn materialize_lazy_code(&mut self, mut code: GcPtr<CodeBlock>) -> Result<(), Value> {
+        if !code.lazy {
+            return Ok(());
+        }
+        let raw_src = code.source.as_deref().unwrap_or("");
+        let full_src;
+        let src = if code.is_strict {
+            full_src = format!("\"use strict\";\n{raw_src}");
+            full_src.as_str()
+        } else {
+            raw_src
+        };
+        let ast = crate::parser::parse_program(src)
+            .map_err(|e| self.make_syntax_error(&e))?;
+        let program_cb = {
+            let mut ctx = crate::compiler::CompileCtx {
+                heap: &mut self.heap,
+                atoms: &mut self.realm.atoms,
+            };
+            crate::compiler::compile_program(&ast, &mut ctx)
+                .map_err(|e| self.make_syntax_error(&e))?
+        };
+        if let Some(tmpl) = program_cb.nested_fns.first() {
+            code.arity = tmpl.arity;
+            code.max_regs = tmpl.max_regs;
+            code.ops = tmpl.ops.clone();
+            code.consts = tmpl.consts.clone();
+            code.upvalues = tmpl.upvalues.clone();
+            code.nested_fns = tmpl.nested_fns.clone();
+            code.feedback = vec![FeedbackSlot::Uninitialized; tmpl.ic_count as usize];
+            code.line_table = tmpl.line_table.clone();
+            code.col_table = tmpl.col_table.clone();
+        }
+        code.lazy = false;
+        Ok(())
+    }
+}
+
 #[cfg(feature = "jit")]
 impl Vm {
     pub(crate) fn jit_get_global(&mut self, name_id: u32) -> Result<Value, Value> {
         let name = crate::string::AtomId(name_id);
-        if let Some(v) = self.realm.get_prop_on(self.realm.global, name) {
-            return Ok(v);
+        let mut cur = Some(self.realm.global);
+        while let Some(o) = cur {
+            if let Some(&(getter, _)) = o.accessors.get(&name) {
+                if getter.is_undefined() {
+                    return Ok(Value::UNDEFINED);
+                }
+                return self.call_value(getter, self.realm.global.as_value(), &[]);
+            }
+            if let Some((slot, _)) = self.realm.shapes.lookup(o.shape, name) {
+                let v = o.slots.get(slot as usize).copied().unwrap_or(Value::UNDEFINED);
+                if v.is_tdz() {
+                    return Err(self.make_reference_error("Cannot access variable before initialization"));
+                }
+                return Ok(v);
+            }
+            cur = o.prototype;
         }
         let msg = format!("{} is not defined", self.realm.atoms.get(name));
         Err(self.make_reference_error(&msg))
@@ -4934,34 +5030,58 @@ impl Vm {
         Ok(Value::from_f64(self.to_number(va) + self.to_number(vb)))
     }
 
-    pub(crate) fn jit_sub(&mut self, va: Value, vb: Value) -> Value {
+    pub(crate) fn jit_sub(&mut self, mut va: Value, mut vb: Value) -> Result<Value, Value> {
         if let (Some(ia), Some(ib)) = (va.as_i32(), vb.as_i32())
             && let Some(d) = ia.checked_sub(ib)
         {
-            return Value::from_i32(d);
+            return Ok(Value::from_i32(d));
         }
-        Value::from_f64(self.to_number(va) - self.to_number(vb))
+        if va.is_object() {
+            va = self.to_primitive_hint(va, "number")?;
+        }
+        if vb.is_object() {
+            vb = self.to_primitive_hint(vb, "number")?;
+        }
+        Ok(Value::from_f64(self.to_number(va) - self.to_number(vb)))
     }
 
-    pub(crate) fn jit_mul(&mut self, va: Value, vb: Value) -> Value {
+    pub(crate) fn jit_mul(&mut self, mut va: Value, mut vb: Value) -> Result<Value, Value> {
         if let (Some(ia), Some(ib)) = (va.as_i32(), vb.as_i32())
             && (ia != 0 && ib != 0)
             && let Some(p) = ia.checked_mul(ib)
         {
-            return Value::from_i32(p);
+            return Ok(Value::from_i32(p));
         }
-        Value::from_f64(self.to_number(va) * self.to_number(vb))
+        if va.is_object() {
+            va = self.to_primitive_hint(va, "number")?;
+        }
+        if vb.is_object() {
+            vb = self.to_primitive_hint(vb, "number")?;
+        }
+        Ok(Value::from_f64(self.to_number(va) * self.to_number(vb)))
     }
 
-    pub(crate) fn jit_div(&mut self, va: Value, vb: Value) -> Value {
-        Value::from_f64(self.to_number(va) / self.to_number(vb))
+    pub(crate) fn jit_div(&mut self, mut va: Value, mut vb: Value) -> Result<Value, Value> {
+        if va.is_object() {
+            va = self.to_primitive_hint(va, "number")?;
+        }
+        if vb.is_object() {
+            vb = self.to_primitive_hint(vb, "number")?;
+        }
+        Ok(Value::from_f64(self.to_number(va) / self.to_number(vb)))
     }
 
-    pub(crate) fn jit_mod(&mut self, va: Value, vb: Value) -> Value {
-        Value::from_f64(self.to_number(va) % self.to_number(vb))
+    pub(crate) fn jit_mod(&mut self, mut va: Value, mut vb: Value) -> Result<Value, Value> {
+        if va.is_object() {
+            va = self.to_primitive_hint(va, "number")?;
+        }
+        if vb.is_object() {
+            vb = self.to_primitive_hint(vb, "number")?;
+        }
+        Ok(Value::from_f64(self.to_number(va) % self.to_number(vb)))
     }
 
-    pub(crate) fn jit_cmp_num(&mut self, va: Value, vb: Value, op: u8) -> Value {
+    pub(crate) fn jit_cmp_num(&mut self, mut va: Value, mut vb: Value, op: u8) -> Result<Value, Value> {
         if let (Some(ia), Some(ib)) = (va.as_i32(), vb.as_i32()) {
             let b = match op {
                 0 => ia < ib,
@@ -4969,7 +5089,13 @@ impl Vm {
                 2 => ia > ib,
                 _ => ia >= ib,
             };
-            return Value::from_bool(b);
+            return Ok(Value::from_bool(b));
+        }
+        if va.is_object() {
+            va = self.to_primitive_hint(va, "number")?;
+        }
+        if vb.is_object() {
+            vb = self.to_primitive_hint(vb, "number")?;
         }
         let na = self.to_number(va);
         let nb = self.to_number(vb);
@@ -4979,21 +5105,24 @@ impl Vm {
             2 => na > nb,
             _ => na >= nb,
         };
-        Value::from_bool(b)
+        Ok(Value::from_bool(b))
     }
 
     pub(crate) fn jit_eq(&mut self, va: Value, vb: Value) -> Result<Value, Value> {
         Ok(Value::from_bool(self.abstract_eq(va, vb)?))
     }
 
-    pub(crate) fn jit_neg(&mut self, va: Value) -> Value {
+    pub(crate) fn jit_neg(&mut self, mut va: Value) -> Result<Value, Value> {
         if let Some(ia) = va.as_i32()
             && ia != 0
             && let Some(n) = ia.checked_neg()
         {
-            return Value::from_i32(n);
+            return Ok(Value::from_i32(n));
         }
-        Value::from_f64(-self.to_number(va))
+        if va.is_object() {
+            va = self.to_primitive_hint(va, "number")?;
+        }
+        Ok(Value::from_f64(-self.to_number(va)))
     }
 
     pub(crate) fn jit_new_obj(&mut self) -> Value {
@@ -5045,6 +5174,7 @@ impl Vm {
                 is_generator: tmpl.is_generator,
                 is_strict: tmpl.is_strict,
                 is_class_ctor: tmpl.is_class_ctor,
+                lazy: tmpl.lazy,
                 ops: tmpl.ops.clone(),
                 consts: tmpl.consts.clone(),
                 upvalues: tmpl.upvalues.clone(),
