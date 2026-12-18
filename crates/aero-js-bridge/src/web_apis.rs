@@ -352,15 +352,26 @@ pub fn install_web_apis(rt: &mut Runtime, http_fn: Option<SharedHttpCallback>) {
 
         function fetch(url, init) {
             let method = (init && init.method) ? ('' + init.method).toUpperCase() : 'GET';
+            let hdrObj = {};
             let hdrLines = '';
             if (init && init.headers) {
                 if (init.headers instanceof Headers && init.headers.__map) {
                     let parts = [];
-                    init.headers.__map.forEach((v, k) => parts.push(k + ': ' + v));
+                    init.headers.__map.forEach((v, k) => {
+                        parts.push(k + ': ' + v);
+                        hdrObj[k] = v;
+                    });
                     hdrLines = parts.join('\n');
                 } else {
-                    hdrLines = Object.keys(init.headers).map(k => k + ': ' + init.headers[k]).join('\n');
+                    hdrLines = Object.keys(init.headers).map(k => {
+                        hdrObj[k] = init.headers[k];
+                        return k + ': ' + init.headers[k];
+                    }).join('\n');
                 }
+            }
+            if (typeof globalThis.__aeroDispatchSwFetch === 'function') {
+                let swResp = globalThis.__aeroDispatchSwFetch('' + url, method, hdrObj);
+                if (swResp) return swResp;
             }
             let body = null;
             if (init && init.body !== undefined && init.body !== null) {

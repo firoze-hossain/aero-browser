@@ -68,22 +68,7 @@ pub fn install_extra_web_apis(rt: &mut Runtime) {
         Ok(String::from_utf8_lossy(&out).into_owned())
     });
 
-    // Host-backed persistent IndexedDB storage (std::env::temp_dir/aero_idb)
-    rt.register_host_str_fn("__aeroIdbRead", |args| {
-        let name = args.first().and_then(|v| v.as_string()).map(|s| s.to_rust_string()).unwrap_or_default();
-        let safe: String = name.chars().map(|c| if c.is_ascii_alphanumeric() || c == '_' || c == '-' { c } else { '_' }).collect();
-        let path = std::env::temp_dir().join("aero_idb").join(format!("{safe}.json"));
-        Ok(std::fs::read_to_string(path).unwrap_or_else(|_| "{}".to_owned()))
-    });
-    rt.register_host_str_fn("__aeroIdbWrite", |args| {
-        let name = args.first().and_then(|v| v.as_string()).map(|s| s.to_rust_string()).unwrap_or_default();
-        let json = args.get(1).and_then(|v| v.as_string()).map(|s| s.to_rust_string()).unwrap_or_else(|| "{}".to_owned());
-        let safe: String = name.chars().map(|c| if c.is_ascii_alphanumeric() || c == '_' || c == '-' { c } else { '_' }).collect();
-        let dir = std::env::temp_dir().join("aero_idb");
-        let _ = std::fs::create_dir_all(&dir);
-        let _ = std::fs::write(dir.join(format!("{safe}.json")), json);
-        Ok(String::from("ok"))
-    });
+    // Host-backed persistent IndexedDB storage is registered by storage::install_storage_apis.
     // Real isolated AeroJS Worker evaluation host hook
     rt.register_host_str_fn("__aeroWorkerEval", |args| {
         let script = args.first().and_then(|v| v.as_string()).map(|s| s.to_rust_string()).unwrap_or_default();
@@ -267,19 +252,93 @@ pub fn install_extra_web_apis(rt: &mut Runtime) {
             terminate() { this.__terminated = true; }
         }
 
-        // ServiceWorker API (navigator.serviceWorker)
+        // ServiceWorker API (navigator.serviceWorker) with real fetch interception
         var __aeroSwRegs = [];
+        var __aeroSwFetchHandlers = [];
+        function __aeroScopeMatches(scope, url) {
+            let s = '' + (scope || '/');
+            let u = '' + (url || '');
+            if (u.startsWith(s)) return true;
+            try {
+                let p = new URL(u, typeof location === 'object' && location ? location.href : 'http://localhost/').pathname;
+                let sp = new URL(s, typeof location === 'object' && location ? location.href : 'http://localhost/').pathname;
+                return p.startsWith(sp);
+            } catch (_) {
+                return u.indexOf(s) >= 0;
+            }
+        }
+        globalThis.__aeroDispatchSwFetch = function(url, method, headersObj) {
+            for (let i = __aeroSwFetchHandlers.length - 1; i >= 0; i--) {
+                let h = __aeroSwFetchHandlers[i];
+                if (!h || typeof h.fn !== 'function') continue;
+                if (!__aeroScopeMatches(h.scope, url)) continue;
+                let responded = false;
+                let respPromise = null;
+                let ev = {
+                    type: 'fetch',
+                    request: { url: '' + url, method: '' + (method || 'GET'), headers: headersObj || {} },
+                    respondWith(p) {
+                        responded = true;
+                        respPromise = Promise.resolve(p);
+                    },
+                    waitUntil() {}
+                };
+                try { h.fn(ev); } catch (_) {}
+                if (responded) return respPromise;
+            }
+            return null;
+        };
         if (typeof navigator === 'object' && navigator) {
             navigator.serviceWorker = {
                 controller: null,
                 ready: Promise.resolve({ scope: '/', active: { state: 'activated', scriptURL: '' }, update() { return Promise.resolve(); }, unregister() { return Promise.resolve(true); } }),
+                __registerFetchHandler(scope, fn) {
+                    if (typeof fn === 'function') {
+                        __aeroSwFetchHandlers.push({ scope: '' + (scope || '/'), fn });
+                    }
+                },
                 register(url, opts) {
                     let scope = (opts && opts.scope) || '/';
-                    let sw = { scriptURL: '' + url, state: 'activated', postMessage() {} };
-                    let reg = { scope, active: sw, installing: null, waiting: null, update() { return Promise.resolve(reg); }, unregister() { return Promise.resolve(true); } };
+                    let scriptUrl = '' + url;
+                    let sw = { scriptURL: scriptUrl, state: 'activated', postMessage() {} };
+                    let reg = {
+                        scope,
+                        active: sw,
+                        installing: null,
+                        waiting: null,
+                        update() { return Promise.resolve(reg); },
+                        unregister() {
+                            __aeroSwRegs = __aeroSwRegs.filter(r => r !== reg);
+                            __aeroSwFetchHandlers = __aeroSwFetchHandlers.filter(h => h.reg !== reg);
+                            return Promise.resolve(true);
+                        }
+                    };
                     __aeroSwRegs.push(reg);
                     this.controller = sw;
                     this.ready = Promise.resolve(reg);
+                    // Evaluate inline data: ServiceWorker scripts immediately
+                    if (scriptUrl.startsWith('data:')) {
+                        let comma = scriptUrl.indexOf(',');
+                        if (comma >= 0) {
+                            let code = decodeURIComponent(scriptUrl.slice(comma + 1));
+                            let swSelf = {
+                                addEventListener(type, fn) {
+                                    if (type === 'fetch' && typeof fn === 'function') {
+                                        __aeroSwFetchHandlers.push({ scope, fn, reg });
+                                    } else if ((type === 'install' || type === 'activate') && typeof fn === 'function') {
+                                        try { fn({ type, waitUntil() {} }); } catch (_) {}
+                                    }
+                                },
+                                skipWaiting() { return Promise.resolve(); },
+                                clients: { claim() { return Promise.resolve(); } },
+                                caches: globalThis.caches
+                            };
+                            try {
+                                let runner = new Function('self', 'caches', code);
+                                runner(swSelf, globalThis.caches);
+                            } catch (_) {}
+                        }
+                    }
                     return Promise.resolve(reg);
                 },
                 getRegistrations() { return Promise.resolve(__aeroSwRegs.slice()); },

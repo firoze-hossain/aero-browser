@@ -12,6 +12,7 @@ pub mod extensions;
 pub mod extra_web_apis;
 pub mod live_dom;
 pub mod session;
+pub mod storage;
 pub mod wasm;
 pub mod web_apis;
 pub mod webgl;
@@ -39,6 +40,7 @@ pub struct AeroJsBridge {
     arena: Rc<RefCell<DomArena>>,
     live_arena: Rc<RefCell<live_dom::LiveArenaState>>,
     scheduler: session::ScriptScheduler,
+    storage: storage::SharedStorageState,
     mse_audio: Rc<RefCell<audio_media::MseAndAudioState>>,
     gl_state: Rc<RefCell<webgl::GlState>>,
 }
@@ -66,6 +68,9 @@ impl AeroJsBridge {
         let mut bridge = Self::create_with_html(html, Some(http_cb), Some(http_fn_clone));
         bridge.arena.borrow_mut().cookies = format!("url={page_url}");
         bridge.scheduler.page_url = page_url.to_string();
+        let origin_key = storage::origin_key_from_url(page_url);
+        let root = bridge.storage.borrow().root.clone();
+        bridge.storage.borrow_mut().set_root_and_origin(root, origin_key);
 
         if let Some(jar) = cookie_jar {
             let jar_get = jar.clone();
@@ -133,12 +138,17 @@ impl AeroJsBridge {
         let arena = Rc::new(RefCell::new(DomArena::new()));
         let live_arena = Rc::new(RefCell::new(live_dom::LiveArenaState::from_html(html)));
         let scheduler = session::ScriptScheduler::new("", &live_arena.borrow().dom, http_fn);
+        let storage = Rc::new(RefCell::new(storage::StorageState::new(
+            storage::default_storage_root(),
+            "default".to_string(),
+        )));
         install_webidl_runtime(&mut runtime, arena.clone());
         live_dom::install_live_arena(&mut runtime, live_arena.clone());
         crypto::install_web_crypto(&mut runtime);
         wasm::install_wasm(&mut runtime);
         web_apis::install_web_apis(&mut runtime, http_cb);
         extra_web_apis::install_extra_web_apis(&mut runtime);
+        storage::install_storage_apis(&mut runtime, storage.clone());
         let mse_audio = audio_media::install_mse_and_webaudio(&mut runtime);
         let gl_state = webgl::install_webgl_and_canvas(&mut runtime);
         dom_full::install_full_dom_webidl(&mut runtime);
@@ -147,6 +157,7 @@ impl AeroJsBridge {
             arena,
             live_arena,
             scheduler,
+            storage,
             mse_audio,
             gl_state,
         }
@@ -174,6 +185,47 @@ impl AeroJsBridge {
 
     pub fn set_max_wall_ms(&mut self, max_wall_ms: u64) {
         self.runtime.set_max_wall_ms(max_wall_ms);
+    }
+
+    /// Configures the per-profile / per-container disk storage root and origin key
+    /// for `localStorage`, `IndexedDB`, and `CacheStorage`, reloading `localStorage`.
+    pub fn set_storage_root(&mut self, root: std::path::PathBuf, origin_key: &str) {
+        self.storage
+            .borrow_mut()
+            .set_root_and_origin(root, origin_key.to_string());
+    }
+
+    /// Evaluates HTTP response `Cross-Origin-Opener-Policy` and
+    /// `Cross-Origin-Embedder-Policy` headers, updates `globalThis.crossOriginIsolated`,
+    /// and gates `SharedArrayBuffer` on `crossOriginIsolated`.
+    pub fn apply_response_security_headers(&mut self, headers: &[(String, String)]) -> bool {
+        use aero_engine::security::{
+            is_cross_origin_isolated, CrossOriginEmbedderPolicy, CrossOriginOpenerPolicy,
+        };
+        let mut coop = CrossOriginOpenerPolicy::UnsafeNone;
+        let mut coep = CrossOriginEmbedderPolicy::UnsafeNone;
+        for (k, v) in headers {
+            if k.eq_ignore_ascii_case("cross-origin-opener-policy") {
+                coop = CrossOriginOpenerPolicy::parse(v);
+            } else if k.eq_ignore_ascii_case("cross-origin-embedder-policy") {
+                coep = CrossOriginEmbedderPolicy::parse(v);
+            }
+        }
+        let isolated = is_cross_origin_isolated(coop, coep);
+        let _ = self.runtime.eval(&format!(
+            "if (!globalThis.__aeroNativeSab && typeof SharedArrayBuffer === 'function') {{
+                globalThis.__aeroNativeSab = SharedArrayBuffer;
+            }}
+            globalThis.crossOriginIsolated = {isolated};
+            if ({isolated}) {{
+                if (globalThis.__aeroNativeSab) globalThis.SharedArrayBuffer = globalThis.__aeroNativeSab;
+            }} else {{
+                globalThis.SharedArrayBuffer = function SharedArrayBuffer() {{
+                    throw new TypeError('SharedArrayBuffer requires crossOriginIsolated (COOP: same-origin + COEP: require-corp)');
+                }};
+            }}"
+        ));
+        isolated
     }
 
     pub fn arena(&self) -> &Rc<RefCell<DomArena>> {
@@ -804,5 +856,106 @@ mod tests {
             .unwrap();
         bridge2.tick(16);
         assert_eq!(bridge2.eval_script("__idbVal").unwrap(), "v1");
+    }
+
+    #[test]
+    fn test_day5_storage_cache_sw_and_coop_coep() {
+        let test_root = std::env::temp_dir().join(format!(
+            "aero_day5_test_{}",
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap_or_default()
+                .as_nanos()
+        ));
+        let _ = std::fs::remove_dir_all(&test_root);
+
+        // 1. First session: write localStorage, sessionStorage, IndexedDB, CacheStorage
+        {
+            let mut b1 = AeroJsBridge::new();
+            b1.set_storage_root(test_root.clone(), "https_example_com");
+            b1.eval_script(
+                r#"
+                localStorage.setItem('theme', 'dark');
+                localStorage.setItem('token', 'abc-123');
+                sessionStorage.setItem('tabOnly', 'ephemeral');
+
+                let req = indexedDB.open('app_db');
+                req.onsuccess = function() {
+                    req.result.transaction('items').objectStore('items').put('saved_item', 'k1');
+                };
+
+                caches.open('v1').then(c => c.put('/app.js', new Response('console.log(1)', { status: 200 })));
+                "#,
+            )
+            .unwrap();
+            b1.tick(16);
+            assert_eq!(b1.eval_script("localStorage.length").unwrap(), "2");
+            assert_eq!(b1.eval_script("sessionStorage.getItem('tabOnly')").unwrap(), "ephemeral");
+        }
+
+        // 2. Restart session: verify localStorage, IndexedDB, CacheStorage persisted, sessionStorage cleared
+        {
+            let mut b2 = AeroJsBridge::new();
+            b2.set_storage_root(test_root.clone(), "https_example_com");
+            b2.eval_script(
+                r#"
+                globalThis.__ls = localStorage.getItem('theme') + '|' + localStorage.getItem('token') + '|' + localStorage.length;
+                globalThis.__ss = String(sessionStorage.getItem('tabOnly'));
+                globalThis.__idb = '';
+                indexedDB.open('app_db').onsuccess = function(e) {
+                    globalThis.__idb = e.target.result.transaction('items').objectStore('items').get('k1').result;
+                };
+                globalThis.__cache = '';
+                caches.match('/app.js').then(r => r ? r.text() : 'miss').then(t => { globalThis.__cache = t; });
+                "#,
+            )
+            .unwrap();
+            b2.tick(16);
+            assert_eq!(b2.eval_script("__ls").unwrap(), "dark|abc-123|2");
+            assert_eq!(b2.eval_script("__ss").unwrap(), "null");
+            assert_eq!(b2.eval_script("__idb").unwrap(), "saved_item");
+            assert_eq!(b2.eval_script("__cache").unwrap(), "console.log(1)");
+
+            // 3. ServiceWorker fetch interception
+            let sw_code = "self.addEventListener('fetch', function(e) { e.respondWith(new Response('sw-intercepted:' + e.request.url, { status: 200 })); });";
+            let sw_url = format!("data:text/javascript,{}", sw_code.replace(' ', "%20"));
+            b2.eval_script(&format!(
+                r#"
+                globalThis.__swFetch = '';
+                navigator.serviceWorker.register({sw_url:?}, {{ scope: '/api/' }});
+                fetch('/api/hello').then(r => r.text()).then(t => {{ globalThis.__swFetch = t; }});
+                "#
+            ))
+            .unwrap();
+            b2.tick(16);
+            assert_eq!(
+                b2.eval_script("__swFetch").unwrap(),
+                "sw-intercepted:/api/hello"
+            );
+
+            // 4. COOP/COEP crossOriginIsolated + SharedArrayBuffer gating
+            let isolated_off = b2.apply_response_security_headers(&[]);
+            assert!(!isolated_off);
+            let sab_blocked = b2
+                .eval_script(
+                    "(() => { try { new SharedArrayBuffer(8); return 'ok'; } catch (e) { return 'blocked:' + crossOriginIsolated; } })()",
+                )
+                .unwrap();
+            assert_eq!(sab_blocked, "blocked:false");
+
+            let isolated_on = b2.apply_response_security_headers(&[
+                ("Cross-Origin-Opener-Policy".to_string(), "same-origin".to_string()),
+                ("Cross-Origin-Embedder-Policy".to_string(), "require-corp".to_string()),
+            ]);
+            assert!(isolated_on);
+            let sab_ok = b2
+                .eval_script(
+                    "(() => { let s = new SharedArrayBuffer(8); return crossOriginIsolated + ':' + s.byteLength; })()",
+                )
+                .unwrap();
+            assert_eq!(sab_ok, "true:8");
+        }
+
+        let _ = std::fs::remove_dir_all(&test_root);
     }
 }
