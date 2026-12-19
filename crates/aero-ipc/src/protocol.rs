@@ -87,6 +87,20 @@ pub enum IpcMessage {
         tab_id: u64,
         presented: bool,
     },
+    ClipboardRead {
+        req_id: u64,
+        site_key: String,
+    },
+    ClipboardWrite {
+        req_id: u64,
+        site_key: String,
+        text: String,
+    },
+    ClipboardResponse {
+        req_id: u64,
+        text: Option<String>,
+        allowed: bool,
+    },
     Shutdown,
 }
 
@@ -242,6 +256,37 @@ impl IpcMessage {
                 out.extend_from_slice(&tab_id.to_le_bytes());
                 out.push(u8::from(*presented));
             }
+            Self::ClipboardRead { req_id, site_key } => {
+                out.push(16);
+                out.extend_from_slice(&req_id.to_le_bytes());
+                push_str(&mut out, site_key);
+            }
+            Self::ClipboardWrite {
+                req_id,
+                site_key,
+                text,
+            } => {
+                out.push(17);
+                out.extend_from_slice(&req_id.to_le_bytes());
+                push_str(&mut out, site_key);
+                push_str(&mut out, text);
+            }
+            Self::ClipboardResponse {
+                req_id,
+                text,
+                allowed,
+            } => {
+                out.push(18);
+                out.extend_from_slice(&req_id.to_le_bytes());
+                out.push(u8::from(*allowed));
+                match text {
+                    Some(t) => {
+                        out.push(1);
+                        push_str(&mut out, t);
+                    }
+                    None => out.push(0),
+                }
+            }
             Self::Shutdown => out.push(9),
         }
         out
@@ -333,6 +378,32 @@ impl IpcMessage {
                 let tab_id = read_u64(bytes, &mut pos)?;
                 let presented = *bytes.get(pos)? != 0;
                 Some(Self::GpuFrameAck { tab_id, presented })
+            }
+            16 => Some(Self::ClipboardRead {
+                req_id: read_u64(bytes, &mut pos)?,
+                site_key: read_str(bytes, &mut pos)?,
+            }),
+            17 => Some(Self::ClipboardWrite {
+                req_id: read_u64(bytes, &mut pos)?,
+                site_key: read_str(bytes, &mut pos)?,
+                text: read_str(bytes, &mut pos)?,
+            }),
+            18 => {
+                let req_id = read_u64(bytes, &mut pos)?;
+                let allowed = *bytes.get(pos)? != 0;
+                pos += 1;
+                let has_txt = *bytes.get(pos)? != 0;
+                pos += 1;
+                let text = if has_txt {
+                    Some(read_str(bytes, &mut pos)?)
+                } else {
+                    None
+                };
+                Some(Self::ClipboardResponse {
+                    req_id,
+                    text,
+                    allowed,
+                })
             }
             _ => None,
         }

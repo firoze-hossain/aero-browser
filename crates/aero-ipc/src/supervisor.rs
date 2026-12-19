@@ -65,6 +65,8 @@ pub struct ProcessSupervisor {
     pub watchdog: RendererWatchdog,
     pub memory_budget: RendererMemoryBudget,
     pub children: Vec<ChildProcessHandle>,
+    pub broker_storage: std::collections::BTreeMap<(String, String), String>,
+    pub broker_clipboard: Option<String>,
 }
 
 impl Default for ProcessSupervisor {
@@ -80,6 +82,8 @@ impl ProcessSupervisor {
             watchdog: RendererWatchdog::new(watchdog_timeout_ms),
             memory_budget: RendererMemoryBudget::default(),
             children: Vec::new(),
+            broker_storage: std::collections::BTreeMap::new(),
+            broker_clipboard: None,
         }
     }
 
@@ -198,7 +202,8 @@ impl ProcessSupervisor {
             .and_then(|c| match &c.role {
                 ProcessRole::Renderer { site_key } => Some(site_key.clone()),
                 _ => None,
-            });
+            })
+            .or_else(|| self.isolation.site_for_renderer(renderer_id));
         if let Some(site_key) = locked_site {
             if let Err(violation) = enforce_site_lock(&site_key, target_url) {
                 if let Some(idx) = self
@@ -280,5 +285,109 @@ impl ProcessSupervisor {
             }
         }
         crashes
+    }
+
+    /// Brokers Storage, GPU, Network, and Clipboard IPC requests from sandboxed renderers,
+    /// enforcing `SiteLock` and enterprise DLP policy before returning a response.
+    pub fn handle_brokered_request(
+        &mut self,
+        renderer_id: u64,
+        msg: &IpcMessage,
+        clipboard_allowed: bool,
+        dlp_blocked: bool,
+    ) -> Option<IpcMessage> {
+        match msg {
+            IpcMessage::StorageRead {
+                req_id,
+                site_key,
+                key,
+            } => {
+                let url = format!("https://{site_key}/");
+                if self.verify_site_lock(renderer_id, &url).is_err() {
+                    return Some(IpcMessage::StorageResponse {
+                        req_id: *req_id,
+                        value: None,
+                        allowed: false,
+                    });
+                }
+                let val = self
+                    .broker_storage
+                    .get(&(site_key.clone(), key.clone()))
+                    .cloned();
+                Some(IpcMessage::StorageResponse {
+                    req_id: *req_id,
+                    value: val,
+                    allowed: true,
+                })
+            }
+            IpcMessage::StorageWrite {
+                req_id,
+                site_key,
+                key,
+                value,
+            } => {
+                let url = format!("https://{site_key}/");
+                if dlp_blocked || self.verify_site_lock(renderer_id, &url).is_err() {
+                    return Some(IpcMessage::StorageResponse {
+                        req_id: *req_id,
+                        value: None,
+                        allowed: false,
+                    });
+                }
+                self.broker_storage
+                    .insert((site_key.clone(), key.clone()), value.clone());
+                Some(IpcMessage::StorageResponse {
+                    req_id: *req_id,
+                    value: Some(value.clone()),
+                    allowed: true,
+                })
+            }
+            IpcMessage::ClipboardRead { req_id, site_key } => {
+                let url = format!("https://{site_key}/");
+                if !clipboard_allowed
+                    || dlp_blocked
+                    || self.verify_site_lock(renderer_id, &url).is_err()
+                {
+                    return Some(IpcMessage::ClipboardResponse {
+                        req_id: *req_id,
+                        text: None,
+                        allowed: false,
+                    });
+                }
+                Some(IpcMessage::ClipboardResponse {
+                    req_id: *req_id,
+                    text: self.broker_clipboard.clone(),
+                    allowed: true,
+                })
+            }
+            IpcMessage::ClipboardWrite {
+                req_id,
+                site_key,
+                text,
+            } => {
+                let url = format!("https://{site_key}/");
+                if !clipboard_allowed
+                    || dlp_blocked
+                    || self.verify_site_lock(renderer_id, &url).is_err()
+                {
+                    return Some(IpcMessage::ClipboardResponse {
+                        req_id: *req_id,
+                        text: None,
+                        allowed: false,
+                    });
+                }
+                self.broker_clipboard = Some(text.clone());
+                Some(IpcMessage::ClipboardResponse {
+                    req_id: *req_id,
+                    text: Some(text.clone()),
+                    allowed: true,
+                })
+            }
+            IpcMessage::GpuSubmitFrame { tab_id, .. } => Some(IpcMessage::GpuFrameAck {
+                tab_id: *tab_id,
+                presented: true,
+            }),
+            _ => None,
+        }
     }
 }

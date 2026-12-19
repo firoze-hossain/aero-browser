@@ -371,3 +371,94 @@ fn fuzz_ipc_decode_and_site_isolation() {
         let _ = enforce_site_lock("https://example.com", &url);
     }
 }
+
+#[test]
+fn test_day9_brokered_storage_clipboard_gpu_and_dlp() {
+    use aero_ipc::supervisor::ProcessSupervisor;
+
+    // 1. Clipboard IPC encode/decode roundtrip
+    let cw = IpcMessage::ClipboardWrite {
+        req_id: 7,
+        site_key: "github.com".to_owned(),
+        text: "copied-snippet".to_owned(),
+    };
+    assert_eq!(IpcMessage::decode(&cw.encode()), Some(cw.clone()));
+
+    let mut sup = ProcessSupervisor::new(5000);
+    let (r_gh, _) = sup.isolation.assign_tab(1, "https://github.com/firoze-hossain");
+    let (r_yt, _) = sup.isolation.assign_tab(2, "https://youtube.com/watch?v=1");
+    assert_ne!(r_gh, r_yt);
+
+    // 2. Same-site storage write/read succeeds; cross-site storage access is denied by SiteLock
+    let sw = IpcMessage::StorageWrite {
+        req_id: 1,
+        site_key: "github.com".to_owned(),
+        key: "theme".to_owned(),
+        value: "dark".to_owned(),
+    };
+    assert_eq!(
+        sup.handle_brokered_request(r_gh, &sw, true, false),
+        Some(IpcMessage::StorageResponse {
+            req_id: 1,
+            value: Some("dark".to_owned()),
+            allowed: true,
+        })
+    );
+    let sr_cross = IpcMessage::StorageRead {
+        req_id: 2,
+        site_key: "github.com".to_owned(),
+        key: "theme".to_owned(),
+    };
+    assert_eq!(
+        sup.handle_brokered_request(r_yt, &sr_cross, true, false),
+        Some(IpcMessage::StorageResponse {
+            req_id: 2,
+            value: None,
+            allowed: false,
+        })
+    );
+
+    // 3. Clipboard DLP enforcement & SiteLock
+    assert_eq!(
+        sup.handle_brokered_request(r_gh, &cw, true, false),
+        Some(IpcMessage::ClipboardResponse {
+            req_id: 7,
+            text: Some("copied-snippet".to_owned()),
+            allowed: true,
+        })
+    );
+    let cr_dlp = IpcMessage::ClipboardRead {
+        req_id: 8,
+        site_key: "github.com".to_owned(),
+    };
+    assert_eq!(
+        sup.handle_brokered_request(r_gh, &cr_dlp, true, true),
+        Some(IpcMessage::ClipboardResponse {
+            req_id: 8,
+            text: None,
+            allowed: false,
+        })
+    );
+
+    // 4. GPU frame submission ack
+    let gpu = IpcMessage::GpuSubmitFrame {
+        tab_id: 1,
+        width: 1280,
+        height: 720,
+        shm_bytes: 1280 * 720 * 4,
+    };
+    assert_eq!(
+        sup.handle_brokered_request(r_gh, &gpu, true, false),
+        Some(IpcMessage::GpuFrameAck {
+            tab_id: 1,
+            presented: true,
+        })
+    );
+
+    // 5. OOM isolation on renderer r_yt leaves r_gh unaffected
+    sup.memory_budget.set_limit(r_yt, 1024);
+    let oom = sup.enforce_memory_limit(r_yt, 2048);
+    assert!(oom.is_some());
+    assert_eq!(sup.isolation.renderer_for_tab(1), Some(r_gh));
+    assert_eq!(sup.isolation.renderer_for_tab(2), None);
+}

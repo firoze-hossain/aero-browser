@@ -161,6 +161,13 @@ impl SiteIsolationManager {
     pub fn renderer_for_tab(&self, tab_id: u64) -> Option<u64> {
         self.tab_to_renderer.get(&tab_id).map(|(rid, _)| *rid)
     }
+
+    pub fn site_for_renderer(&self, renderer_id: u64) -> Option<String> {
+        self.site_to_renderer
+            .iter()
+            .find(|(_, rid)| **rid == renderer_id)
+            .map(|(site, _)| site.clone())
+    }
 }
 
 /// Out-of-Process Iframe (OOPIF) assignment result.
