@@ -3,6 +3,8 @@
 //! Error, Promise (+ microtasks), RegExp, Map, Set, WeakMap, WeakSet,
 //! Proxy, Reflect, Symbol, BigInt, Date, Intl, console.
 
+pub mod temporal;
+
 use alloc::format;
 use alloc::string::{String, ToString};
 use alloc::vec::Vec;
@@ -231,6 +233,7 @@ pub(crate) fn install_iterator_helpers(vm: &mut Vm) {
 })(globalThis);
 "#;
     let _ = eval_source_in_vm(vm, src);
+    let _ = eval_source_in_vm(vm, temporal::TEMPORAL_BOOTSTRAP_JS);
 }
 
 pub fn install_builtins(realm: &mut Realm, heap: &mut GcHeap) {
@@ -648,7 +651,7 @@ pub fn install_builtins(realm: &mut Realm, heap: &mut GcHeap) {
         &'static str,
         fn(&mut Vm, Value, &[Value]) -> Result<Value, Value>,
         usize,
-    ); 11] = [
+    ); 12] = [
         ("Int8Array", int8array_ctor_fn, 1),
         ("Uint8Array", uint8array_ctor_fn, 1),
         ("Uint8ClampedArray", uint8clampedarray_ctor_fn, 1),
@@ -656,6 +659,7 @@ pub fn install_builtins(realm: &mut Realm, heap: &mut GcHeap) {
         ("Uint16Array", uint16array_ctor_fn, 2),
         ("Int32Array", int32array_ctor_fn, 4),
         ("Uint32Array", uint32array_ctor_fn, 4),
+        ("Float16Array", float16array_ctor_fn, 2),
         ("Float32Array", float32array_ctor_fn, 4),
         ("Float64Array", float64array_ctor_fn, 8),
         ("BigInt64Array", bigint64array_ctor_fn, 8),
@@ -894,9 +898,13 @@ pub fn install_builtins(realm: &mut Realm, heap: &mut GcHeap) {
     );
     let json_stringify = realm.register_native_fn(heap, json_stringify_fn, "stringify", 3).as_value();
     let json_parse = realm.register_native_fn(heap, json_parse_fn, "parse", 2).as_value();
+    let json_raw_json = realm.register_native_fn(heap, json_raw_json_fn, "rawJSON", 1).as_value();
+    let json_is_raw_json = realm.register_native_fn(heap, json_is_raw_json_fn, "isRawJSON", 1).as_value();
     let non_enum = PropAttrs::WRITABLE | PropAttrs::CONFIGURABLE;
     realm.define_prop_with_attrs(json, "stringify", Some(json_stringify), non_enum);
     realm.define_prop_with_attrs(json, "parse", Some(json_parse), non_enum);
+    realm.define_prop_with_attrs(json, "rawJSON", Some(json_raw_json), non_enum);
+    realm.define_prop_with_attrs(json, "isRawJSON", Some(json_is_raw_json), non_enum);
     realm.set_global("JSON", json.as_value());
 
     // Promise
@@ -1021,7 +1029,8 @@ pub fn install_builtins(realm: &mut Realm, heap: &mut GcHeap) {
         ("isDisjointFrom", set_is_disjoint_from),
     ] {
         let arity = match name {
-            "add" | "has" | "delete" | "forEach" => 1,
+            "add" | "has" | "delete" | "forEach" | "union" | "intersection" | "difference"
+            | "symmetricDifference" | "isSubsetOf" | "isSupersetOf" | "isDisjointFrom" => 1,
             _ => 0,
         };
         let f = realm.register_native_fn(heap, func, name, arity).as_value();
@@ -1552,6 +1561,7 @@ pub fn install_builtins(realm: &mut Realm, heap: &mut GcHeap) {
     let super_call_fn = realm.register_native_fn(heap, aero_super_call, "__aero_super_call", 2).as_value();
     realm.define_prop_with_attrs(realm.global, "__aero_super_call", Some(super_call_fn), PropAttrs::CONFIGURABLE);
     realm.set_global("Intl", intl.as_value());
+    temporal::install_temporal(realm, heap);
 }
 
 fn console_log(vm: &mut Vm, _this: Value, args: &[Value]) -> Result<Value, Value> {
@@ -3400,7 +3410,13 @@ fn wrap_primitive(vm: &mut Vm, this: Value, prim: Value) -> Value {
 
 fn number_ctor_fn(vm: &mut Vm, this: Value, args: &[Value]) -> Result<Value, Value> {
     let n = match args.first() {
-        Some(&v) => vm.to_number_mut(v)?,
+        Some(&v) => {
+            if let Some(bi) = v.as_bigint() {
+                bi.0 as f64
+            } else {
+                vm.to_number_mut(v)?
+            }
+        }
         None => 0.0,
     };
     let prim = Value::from_f64(n);
@@ -3911,7 +3927,25 @@ fn aero_super_call(vm: &mut Vm, _this: Value, args: &[Value]) -> Result<Value, V
     };
     match obj.kind {
         ObjectKind::Function(cl) => vm.call_super_closure(cl, this_v, call_args),
-        ObjectKind::Native(id) => vm.call_native(id, this_v, call_args),
+        ObjectKind::Native(id) => {
+            let res = vm.call_native(id, this_v, call_args)?;
+            if let (Some(mut this_obj), Some(mut res_obj)) = (this_v.as_object(), res.as_object()) {
+                if matches!(this_obj.kind, ObjectKind::Ordinary)
+                    && !matches!(res_obj.kind, ObjectKind::Ordinary)
+                {
+                    this_obj.kind = res_obj.kind;
+                    if let Some(p) = this_obj.prototype {
+                        res_obj.prototype = Some(p);
+                    }
+                    if !res_obj.symbol_props.is_empty() {
+                        for (&k, &v) in &res_obj.symbol_props {
+                            this_obj.symbol_props.insert(k, v);
+                        }
+                    }
+                }
+            }
+            Ok(res)
+        }
         _ => vm.construct_value(sup, call_args),
     }
 }
@@ -4101,6 +4135,14 @@ fn stringify_val(
         return Err(vm.make_range_error("JSON nesting too deep"));
     }
     if let Some(obj) = v.as_object() {
+        if obj.symbol_props.contains_key(&RAW_JSON_INTERNAL_SYM) {
+            let rj_atom = vm.realm.atoms.intern("rawJSON");
+            if let Some(rj) = vm.realm.get_prop_on(obj, rj_atom)
+                && let Some(s) = rj.as_string()
+            {
+                return Ok(Some(s.to_rust_string()));
+            }
+        }
         let pa = vm.realm.atoms.intern("__prim__");
         if let Some(prim) = vm.realm.get_prop_on(obj, pa) {
             if prim.is_number() {
@@ -4414,7 +4456,58 @@ fn json_revive(vm: &mut Vm, reviver: Value, holder: Value, name: &str) -> Result
             }
         }
     }
-    vm.call_value(reviver, holder, &[key_val, val])
+    let ctx = vm.heap.alloc(
+        GcKind::Object,
+        JsObject::new(vm.realm.shapes.root(), Some(vm.realm.object_proto), ObjectKind::Ordinary),
+    );
+    if !val.is_object() {
+        let src_str = vm.format_value(val);
+        let src_val = if val.as_string().is_some() {
+            format!("\"{}\"", src_str.replace('\\', "\\\\").replace('"', "\\\""))
+        } else {
+            src_str
+        };
+        let sv = JsString::from_str_alloc(&mut vm.heap, &src_val).as_value();
+        vm.realm.set_prop_on(ctx, "source", sv);
+    }
+    vm.call_value(reviver, holder, &[key_val, val, ctx.as_value()])
+}
+
+const RAW_JSON_INTERNAL_SYM: u32 = 0x7FFF_0001;
+
+fn json_raw_json_fn(vm: &mut Vm, _this: Value, args: &[Value]) -> Result<Value, Value> {
+    let text = to_string_or_throw(vm, args.first().copied().unwrap_or(Value::UNDEFINED))?;
+    if text.is_empty()
+        || text.starts_with(|c: char| matches!(c, ' ' | '\t' | '\n' | '\r'))
+        || text.ends_with(|c: char| matches!(c, ' ' | '\t' | '\n' | '\r'))
+    {
+        return Err(vm.make_syntax_error("Invalid rawJSON text"));
+    }
+    let mut p = JsonParser {
+        bytes: text.as_bytes(),
+        pos: 0,
+        depth: 0,
+    };
+    let val = p.parse_value(vm).map_err(|e| vm.make_syntax_error(&e))?;
+    if p.pos < p.bytes.len() || val.is_object() {
+        return Err(vm.make_syntax_error("rawJSON must be a single JSON primitive"));
+    }
+    let mut obj = vm.heap.alloc(
+        GcKind::Object,
+        JsObject::new(vm.realm.shapes.root(), None, ObjectKind::Ordinary),
+    );
+    let raw_val = JsString::from_str_alloc(&mut vm.heap, &text).as_value();
+    vm.realm.define_prop_with_attrs(obj, "rawJSON", Some(raw_val), PropAttrs::ENUMERABLE);
+    obj.symbol_props.insert(RAW_JSON_INTERNAL_SYM, Value::TRUE);
+    obj.extensible = false;
+    Ok(obj.as_value())
+}
+
+fn json_is_raw_json_fn(_vm: &mut Vm, _this: Value, args: &[Value]) -> Result<Value, Value> {
+    let Some(obj) = args.first().copied().unwrap_or(Value::UNDEFINED).as_object() else {
+        return Ok(Value::FALSE);
+    };
+    Ok(Value::from_bool(obj.symbol_props.contains_key(&RAW_JSON_INTERNAL_SYM)))
 }
 
 fn json_parse_fn(vm: &mut Vm, _this: Value, args: &[Value]) -> Result<Value, Value> {
@@ -9100,12 +9193,59 @@ fn intl_date_format_to_parts(vm: &mut Vm, this: Value, args: &[Value]) -> Result
     Ok(arr.as_value())
 }
 
+fn temporal_obj_to_epoch_ms(vm: &mut Vm, obj: GcPtr<JsObject>) -> Option<f64> {
+    let ep_atom = vm.realm.atoms.intern("epochMilliseconds");
+    if let Some(ep) = vm.realm.get_prop_on(obj, ep_atom) {
+        if ep.is_number() {
+            return Some(vm.to_number(ep));
+        }
+    }
+    let iy_atom = vm.realm.atoms.intern("__isoYear");
+    let im_atom = vm.realm.atoms.intern("__isoMonth");
+    let id_atom = vm.realm.atoms.intern("__isoDay");
+    if let (Some(y), Some(m), Some(d)) = (
+        vm.realm.get_prop_on(obj, iy_atom),
+        vm.realm.get_prop_on(obj, im_atom),
+        vm.realm.get_prop_on(obj, id_atom),
+    ) {
+        let y_i = vm.to_number(y) as i64;
+        let m_i = vm.to_number(m) as i64;
+        let d_i = vm.to_number(d) as i64;
+        let days = date_days_from_civil(y_i, m_i, d_i);
+        return Some((days * 86_400_000 + 43_200_000) as f64);
+    }
+    let date_atom = vm.realm.atoms.intern("__date");
+    if let Some(inner) = vm.realm.get_prop_on(obj, date_atom).and_then(|v| v.as_object()) {
+        return temporal_obj_to_epoch_ms(vm, inner);
+    }
+    let d_atom = vm.realm.atoms.intern("__d");
+    if let Some(inner) = vm.realm.get_prop_on(obj, d_atom).and_then(|v| v.as_object()) {
+        return temporal_obj_to_epoch_ms(vm, inner);
+    }
+    let hr_atom = vm.realm.atoms.intern("hour");
+    let min_atom = vm.realm.atoms.intern("minute");
+    let sec_atom = vm.realm.atoms.intern("second");
+    if let (Some(h), Some(m), Some(s)) = (
+        vm.realm.get_prop_on(obj, hr_atom),
+        vm.realm.get_prop_on(obj, min_atom),
+        vm.realm.get_prop_on(obj, sec_atom),
+    ) {
+        let ms = (vm.to_number(h) as i64 * 3600 + vm.to_number(m) as i64 * 60 + vm.to_number(s) as i64) * 1000;
+        return Some(ms as f64);
+    }
+    None
+}
+
 fn intl_date_format_fn(vm: &mut Vm, this: Value, args: &[Value]) -> Result<Value, Value> {
     let arg = args.first().copied().unwrap_or(Value::UNDEFINED);
-    let raw_ms = if let Some(obj) = arg.as_object()
-        && let ObjectKind::Date(d_ms) = obj.kind
-    {
-        d_ms
+    let raw_ms = if let Some(obj) = arg.as_object() {
+        if let ObjectKind::Date(d_ms) = obj.kind {
+            d_ms
+        } else if let Some(t_ms) = temporal_obj_to_epoch_ms(vm, obj) {
+            t_ms
+        } else {
+            vm.to_number_mut(arg)?
+        }
     } else if arg.is_undefined() {
         1_700_000_000_000.0
     } else {
@@ -11008,6 +11148,10 @@ pub fn read_typed_array_elem(kind: crate::object::TypedArrayKind, slice: &[u8], 
         K::Uint16 => Value::from_i32(u16::from_le_bytes([slice[0], slice[1]]) as i32),
         K::Int32 => Value::from_i32(i32::from_le_bytes([slice[0], slice[1], slice[2], slice[3]])),
         K::Uint32 => Value::from_f64(u32::from_le_bytes([slice[0], slice[1], slice[2], slice[3]]) as f64),
+        K::Float16 => {
+            let bits = u16::from_le_bytes([slice[0], slice[1]]);
+            Value::from_f64(f16_bits_to_f64(bits))
+        }
         K::Float32 => Value::from_f64(f32::from_le_bytes([slice[0], slice[1], slice[2], slice[3]]) as f64),
         K::Float64 => Value::from_f64(f64::from_le_bytes([
             slice[0], slice[1], slice[2], slice[3], slice[4], slice[5], slice[6], slice[7],
@@ -11072,6 +11216,9 @@ pub fn write_typed_array_elem(
             let v = if n.is_finite() { libm::trunc(n) as i64 as u16 } else { 0 };
             buf[off..off + 2].copy_from_slice(&v.to_le_bytes());
         }
+        K::Float16 => {
+            buf[off..off + 2].copy_from_slice(&f64_to_f16_bits(n).to_le_bytes());
+        }
         K::Int32 => {
             let v = if n.is_finite() { libm::trunc(n) as i64 as i32 } else { 0 };
             buf[off..off + 4].copy_from_slice(&v.to_le_bytes());
@@ -11090,6 +11237,8 @@ fn typedarray_abstract_ctor(vm: &mut Vm, _this: Value, _args: &[Value]) -> Resul
     Err(vm.make_type_error("Abstract class TypedArray not directly constructable"))
 }
 
+const AUTO_TA_LEN_SYM: u32 = 0x7FFF_0002;
+
 fn make_typed_array(
     vm: &mut Vm,
     kind: crate::object::TypedArrayKind,
@@ -11098,13 +11247,18 @@ fn make_typed_array(
 ) -> Result<Value, Value> {
     let es = kind.elem_size();
     let first = args.first().copied().unwrap_or(Value::UNDEFINED);
+    let mut is_auto_len = false;
     let (buf_id, byte_offset, len) = if let Some(obj) = first.as_object() {
         match obj.kind {
             ObjectKind::ArrayBuffer(bid) => {
                 let blen = vm.realm.buffers.get(bid as usize).map_or(0, Vec::len);
                 let bo = args.get(1).filter(|v| !v.is_undefined()).map_or(0, |&v| vm.to_i32(v).max(0) as usize);
                 let rem = blen.saturating_sub(bo);
-                let l = args.get(2).filter(|v| !v.is_undefined()).map_or(rem / es, |&v| vm.to_i32(v).max(0) as usize);
+                let explicit_len = args.get(2).filter(|v| !v.is_undefined());
+                if explicit_len.is_none() && vm.realm.resizable_buffers.contains_key(&bid) {
+                    is_auto_len = true;
+                }
+                let l = explicit_len.map_or(rem / es, |&v| vm.to_i32(v).max(0) as usize);
                 (bid, bo, l)
             }
             ObjectKind::Array => {
@@ -11176,7 +11330,7 @@ fn make_typed_array(
         (bid, 0, len)
     };
     let use_proto = proto.unwrap_or(vm.realm.uint8array_proto);
-    let obj = vm.heap.alloc(
+    let mut obj = vm.heap.alloc(
         GcKind::Object,
         JsObject::new(
             vm.realm.shapes.root(),
@@ -11189,6 +11343,9 @@ fn make_typed_array(
             },
         ),
     );
+    if is_auto_len {
+        obj.symbol_props.insert(AUTO_TA_LEN_SYM, Value::TRUE);
+    }
     Ok(obj.as_value())
 }
 
@@ -11212,6 +11369,7 @@ fn int16array_ctor_fn(vm: &mut Vm, _t: Value, a: &[Value]) -> Result<Value, Valu
 fn uint16array_ctor_fn(vm: &mut Vm, _t: Value, a: &[Value]) -> Result<Value, Value> { typedarray_ctor_for(vm, crate::object::TypedArrayKind::Uint16, a) }
 fn int32array_ctor_fn(vm: &mut Vm, _t: Value, a: &[Value]) -> Result<Value, Value> { typedarray_ctor_for(vm, crate::object::TypedArrayKind::Int32, a) }
 fn uint32array_ctor_fn(vm: &mut Vm, _t: Value, a: &[Value]) -> Result<Value, Value> { typedarray_ctor_for(vm, crate::object::TypedArrayKind::Uint32, a) }
+fn float16array_ctor_fn(vm: &mut Vm, _t: Value, a: &[Value]) -> Result<Value, Value> { typedarray_ctor_for(vm, crate::object::TypedArrayKind::Float16, a) }
 fn float32array_ctor_fn(vm: &mut Vm, _t: Value, a: &[Value]) -> Result<Value, Value> { typedarray_ctor_for(vm, crate::object::TypedArrayKind::Float32, a) }
 fn float64array_ctor_fn(vm: &mut Vm, _t: Value, a: &[Value]) -> Result<Value, Value> { typedarray_ctor_for(vm, crate::object::TypedArrayKind::Float64, a) }
 fn bigint64array_ctor_fn(vm: &mut Vm, _t: Value, a: &[Value]) -> Result<Value, Value> { typedarray_ctor_for(vm, crate::object::TypedArrayKind::BigInt64, a) }
@@ -11990,7 +12148,22 @@ fn typedarray_info(vm: &mut Vm, this: Value) -> Result<(u32, crate::object::Type
     if vm.realm.detached_buffers.contains(&buf_id) {
         return Err(vm.make_type_error("Cannot perform operation on a detached ArrayBuffer"));
     }
-    Ok((buf_id, kind, byte_offset, len, obj.prototype))
+    let eff_len = if let Some(buf) = vm.realm.buffers.get(buf_id as usize) {
+        if obj.symbol_props.contains_key(&AUTO_TA_LEN_SYM) {
+            if byte_offset > buf.len() {
+                return Err(vm.make_type_error("TypedArray is out of bounds"));
+            }
+            (buf.len() - byte_offset) / kind.elem_size().max(1)
+        } else {
+            if byte_offset > buf.len() || byte_offset.saturating_add(len.saturating_mul(kind.elem_size())) > buf.len() {
+                return Err(vm.make_type_error("TypedArray is out of bounds"));
+            }
+            len
+        }
+    } else {
+        len
+    };
+    Ok((buf_id, kind, byte_offset, eff_len, obj.prototype))
 }
 
 fn ta_read_idx(vm: &mut Vm, buf_id: u32, kind: crate::object::TypedArrayKind, byte_offset: usize, idx: usize) -> Value {
@@ -12256,7 +12429,14 @@ fn typedarray_slice(vm: &mut Vm, this: Value, args: &[Value]) -> Result<Value, V
 }
 
 fn typedarray_subarray(vm: &mut Vm, this: Value, args: &[Value]) -> Result<Value, Value> {
-    let (buf_id, kind, byte_offset, len, proto) = typedarray_info(vm, this)?;
+    let Some(this_obj_raw) = this.as_object() else {
+        return Err(vm.make_type_error("Not a TypedArray"));
+    };
+    let ObjectKind::TypedArray { buf_id, kind, byte_offset, .. } = this_obj_raw.kind else {
+        return Err(vm.make_type_error("Not a TypedArray"));
+    };
+    let proto = this_obj_raw.prototype;
+    let (len, _) = typedarray_effective_len(vm, this_obj_raw);
     let s = to_rel_index(vm, args.first().copied().unwrap_or(Value::UNDEFINED), len, 0)?;
     let e = to_rel_index(vm, args.get(1).copied().unwrap_or(Value::UNDEFINED), len, len)?;
     let count = e.saturating_sub(s);
@@ -13753,6 +13933,7 @@ fn typedarray_to_string_tag_getter(vm: &mut Vm, this: Value, _args: &[Value]) ->
         crate::object::TypedArrayKind::Uint16 => "Uint16Array",
         crate::object::TypedArrayKind::Int32 => "Int32Array",
         crate::object::TypedArrayKind::Uint32 => "Uint32Array",
+        crate::object::TypedArrayKind::Float16 => "Float16Array",
         crate::object::TypedArrayKind::Float32 => "Float32Array",
         crate::object::TypedArrayKind::Float64 => "Float64Array",
         crate::object::TypedArrayKind::BigInt64 => "BigInt64Array",
@@ -13761,34 +13942,62 @@ fn typedarray_to_string_tag_getter(vm: &mut Vm, this: Value, _args: &[Value]) ->
     Ok(JsString::from_str_alloc(&mut vm.heap, name).as_value())
 }
 
+fn typedarray_effective_len(vm: &Vm, obj: GcPtr<JsObject>) -> (usize, usize) {
+    let ObjectKind::TypedArray { buf_id, byte_offset, len, kind } = obj.kind else {
+        return (0, 0);
+    };
+    if vm.realm.detached_buffers.contains(&buf_id) {
+        return (0, 0);
+    }
+    let elem = kind.elem_size().max(1);
+    if let Some(buf) = vm.realm.buffers.get(buf_id as usize) {
+        if byte_offset > buf.len() {
+            return (0, 0);
+        }
+        let avail_elems = (buf.len() - byte_offset) / elem;
+        if obj.symbol_props.contains_key(&AUTO_TA_LEN_SYM) {
+            return (avail_elems, byte_offset);
+        }
+        if len > avail_elems {
+            return (0, 0);
+        }
+        (len, byte_offset)
+    } else {
+        (len, byte_offset)
+    }
+}
+
 fn typedarray_get_byte_length(vm: &mut Vm, this: Value, _args: &[Value]) -> Result<Value, Value> {
     let Some(obj) = this.as_object() else {
         return Err(vm.make_type_error("Not a TypedArray"));
     };
-    let ObjectKind::TypedArray { len, kind, .. } = obj.kind else {
+    let ObjectKind::TypedArray { kind, .. } = obj.kind else {
         return Err(vm.make_type_error("Not a TypedArray"));
     };
-    Ok(Value::from_i32((len * kind.elem_size()) as i32))
+    let (eff_len, _) = typedarray_effective_len(vm, obj);
+    Ok(Value::from_i32((eff_len * kind.elem_size()) as i32))
 }
 
 fn typedarray_get_byte_offset(vm: &mut Vm, this: Value, _args: &[Value]) -> Result<Value, Value> {
     let Some(obj) = this.as_object() else {
         return Err(vm.make_type_error("Not a TypedArray"));
     };
-    let ObjectKind::TypedArray { byte_offset, .. } = obj.kind else {
+    let ObjectKind::TypedArray { .. } = obj.kind else {
         return Err(vm.make_type_error("Not a TypedArray"));
     };
-    Ok(Value::from_i32(byte_offset as i32))
+    let (eff_len, eff_off) = typedarray_effective_len(vm, obj);
+    Ok(Value::from_i32(if eff_len == 0 && eff_off > 0 { 0 } else { eff_off as i32 }))
 }
 
 fn typedarray_get_length(vm: &mut Vm, this: Value, _args: &[Value]) -> Result<Value, Value> {
     let Some(obj) = this.as_object() else {
         return Err(vm.make_type_error("Not a TypedArray"));
     };
-    let ObjectKind::TypedArray { len, .. } = obj.kind else {
+    let ObjectKind::TypedArray { .. } = obj.kind else {
         return Err(vm.make_type_error("Not a TypedArray"));
     };
-    Ok(Value::from_i32(len as i32))
+    let (eff_len, _) = typedarray_effective_len(vm, obj);
+    Ok(Value::from_i32(eff_len as i32))
 }
 
 fn typedarray_get_buffer(vm: &mut Vm, this: Value, _args: &[Value]) -> Result<Value, Value> {

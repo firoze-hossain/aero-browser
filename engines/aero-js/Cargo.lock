@@ -8,6 +8,8 @@ version = "0.1.0"
 dependencies = [
  "bitflags",
  "hashbrown 0.15.5",
+ "icu_calendar",
+ "icu_locale_core",
  "libm",
  "regress",
  "smallvec",
@@ -552,6 +554,7 @@ dependencies = [
  "icu_locale_core",
  "icu_locale_fallback",
  "icu_provider",
+ "ixdtf",
  "tinystr",
  "zerovec",
 ]

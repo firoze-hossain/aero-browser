@@ -5,10 +5,11 @@ edition.workspace = true
 license.workspace = true
 
 [features]
-default = ["std", "jit"]
+default = ["std", "jit", "icu"]
 std = []
 jit = ["std"]
 experimental-jit = ["jit"]
+icu = ["std", "dep:icu_calendar", "dep:icu_locale_core"]
 
 [dependencies]
 hashbrown = { version = "0.15", default-features = false, features = ["default-hasher"] }
@@ -16,3 +17,5 @@ smallvec = { version = "1.13", default-features = false }
 bitflags = { version = "2.6", default-features = false }
 libm = "0.2"
 regress = { version = "0.12", default-features = false, features = ["alloc", "backend-pikevm", "utf16"] }
+icu_calendar = { version = "2.3", optional = true }
+icu_locale_core = { version = "2.4", optional = true }
