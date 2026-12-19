@@ -213,6 +213,8 @@ pub struct Tab {
     pub history: Vec<String>,
     pub history_index: usize,
     pub reader_mode: bool,
+    pub reader_theme: aero_engine::reader::ReaderTheme,
+    pub reader_font_size_px: usize,
     pub has_playing_audio: bool,
     pub is_private: bool,
     pub is_tor: bool,
@@ -266,6 +268,8 @@ impl Tab {
             history: vec![url.to_owned()],
             history_index: 0,
             reader_mode: false,
+            reader_theme: aero_engine::reader::ReaderTheme::Light,
+            reader_font_size_px: 18,
             has_playing_audio: false,
             is_private: false,
             is_tor: false,
@@ -603,6 +607,20 @@ impl Tab {
 
     pub fn toggle_reader_mode(&mut self) {
         self.reader_mode = !self.reader_mode;
+    }
+
+    pub fn set_reader_theme(&mut self, theme: aero_engine::reader::ReaderTheme) {
+        self.reader_theme = theme;
+    }
+
+    pub fn set_reader_font_size(&mut self, px: usize) {
+        self.reader_font_size_px = px.clamp(12, 36);
+    }
+
+    pub fn render_reader_html(&self) -> String {
+        let dom = aero_engine::html::HtmlParser::parse(&self.html_source);
+        let article = aero_engine::reader::ReaderEngine::extract(&dom);
+        article.to_reader_html(self.reader_theme, self.reader_font_size_px)
     }
 
     #[cfg(feature = "std")]

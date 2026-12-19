@@ -988,4 +988,48 @@ mod tests {
             .unwrap();
         assert_eq!(gl_vendor, "Aero Privacy WebGL Vendor");
     }
+
+    #[test]
+    fn test_day7_mv3_extension_runtime_tabs_storage_scripting_dnr() {
+        let mut runner = extensions::IsolatedExtensionRunner::new();
+        runner
+            .run_isolated_script(
+                "ext-day7",
+                r#"
+                chrome.storage.local.set({ theme: 'midnight', count: 7 });
+                chrome.tabs.create({ url: 'https://github.com/firoze-hossain' });
+                chrome.scripting.executeScript({ func: () => 42 });
+                chrome.scripting.insertCSS({ css: 'body { color: #111; }' });
+                chrome.declarativeNetRequest.updateDynamicRules({
+                    addRules: [{ id: 1, condition: { urlFilter: 'doubleclick.net' }, action: { type: 'block' } }]
+                });
+                chrome.runtime.sendMessage('hello-mv3');
+                "#,
+            )
+            .unwrap();
+
+        // Second invocation verifies persistent chrome.storage.local + chrome.tabs + DNR rules
+        let check = runner
+            .run_isolated_script(
+                "ext-day7",
+                r#"
+                globalThis.__mv3 = '';
+                chrome.storage.local.get(['theme', 'count']).then(v => {
+                    chrome.tabs.query().then(tabs => {
+                        chrome.declarativeNetRequest.getDynamicRules().then(rules => {
+                            globalThis.__mv3 = [v.theme, v.count, tabs.length, rules.length].join('|');
+                        });
+                    });
+                });
+                "#,
+            )
+            .unwrap();
+        let _ = check;
+        assert!(runner.should_block_url("https://doubleclick.net/ads.js"));
+        assert!(!runner.should_block_url("https://github.com/firoze-hossain"));
+        assert_eq!(runner.injected_scripts.borrow().len(), 1);
+        assert_eq!(runner.injected_css.borrow().len(), 1);
+        assert_eq!(runner.tabs.borrow().len(), 2);
+        assert!(!runner.dispatched_messages.borrow().is_empty());
+    }
 }

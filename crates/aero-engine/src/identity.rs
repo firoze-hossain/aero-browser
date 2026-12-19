@@ -86,6 +86,18 @@ impl ProfileManager {
             false
         }
     }
+
+    pub fn switch_or_create_profile(&mut self, name: &str) -> u32 {
+        if let Some(p) = self.profiles.iter().find(|p| p.name == name) {
+            let id = p.id;
+            self.active_profile_id = id;
+            id
+        } else {
+            let id = self.create_profile(name, 0xFF25_63EB);
+            self.active_profile_id = id;
+            id
+        }
+    }
 }
 
 /// Stored login credential entry.
@@ -142,6 +154,38 @@ impl PasswordVault {
             .collect()
     }
 
+    /// Saves a credential encrypted with a SHA-256 keystream derived from `master_key` + `origin` + `username`.
+    pub fn save_encrypted_credential(
+        &mut self,
+        origin: &str,
+        username: &str,
+        password: &str,
+        master_key: &[u8],
+    ) {
+        let enc = xor_stream_hex(origin, username, password.as_bytes(), master_key);
+        self.save_credential(origin, username, &format!("AEROENC1:{enc}"));
+    }
+
+    /// Decrypts a stored credential using `master_key`.
+    pub fn decrypt_credential(
+        &self,
+        origin: &str,
+        username: &str,
+        master_key: &[u8],
+    ) -> Option<String> {
+        let entry = self
+            .credentials
+            .iter()
+            .find(|c| c.origin == origin && c.username == username)?;
+        if let Some(hex) = entry.password.strip_prefix("AEROENC1:") {
+            let bytes = unhex_bytes(hex)?;
+            let plain = xor_stream_raw(origin, username, &bytes, master_key);
+            String::from_utf8(plain).ok()
+        } else {
+            Some(entry.password.clone())
+        }
+    }
+
     /// Maps form field names/autocomplete tokens to autofill values.
     pub fn autofill_field_value(&self, field_name: &str) -> Option<&str> {
         let p = self.autofill_profiles.first()?;
@@ -162,6 +206,50 @@ impl PasswordVault {
             None
         }
     }
+}
+
+fn keystream_for(origin: &str, username: &str, master_key: &[u8], len: usize) -> Vec<u8> {
+    let mut out = Vec::with_capacity(len);
+    let mut counter = 0u32;
+    while out.len() < len {
+        let mut msg = Vec::with_capacity(master_key.len() + origin.len() + username.len() + 8);
+        msg.extend_from_slice(master_key);
+        msg.push(b':');
+        msg.extend_from_slice(origin.as_bytes());
+        msg.push(b':');
+        msg.extend_from_slice(username.as_bytes());
+        msg.extend_from_slice(&counter.to_le_bytes());
+        let digest = crate::security::sha256_digest(&msg);
+        out.extend_from_slice(&digest);
+        counter = counter.wrapping_add(1);
+    }
+    out.truncate(len);
+    out
+}
+
+fn xor_stream_raw(origin: &str, username: &str, data: &[u8], master_key: &[u8]) -> Vec<u8> {
+    let ks = keystream_for(origin, username, master_key, data.len());
+    data.iter().zip(ks.iter()).map(|(a, b)| a ^ b).collect()
+}
+
+fn xor_stream_hex(origin: &str, username: &str, data: &[u8], master_key: &[u8]) -> String {
+    let raw = xor_stream_raw(origin, username, data, master_key);
+    let mut hex = String::with_capacity(raw.len() * 2);
+    for b in raw {
+        hex.push_str(&format!("{b:02x}"));
+    }
+    hex
+}
+
+fn unhex_bytes(hex: &str) -> Option<Vec<u8>> {
+    if !hex.len().is_multiple_of(2) {
+        return None;
+    }
+    let mut out = Vec::with_capacity(hex.len() / 2);
+    for i in (0..hex.len()).step_by(2) {
+        out.push(u8::from_str_radix(&hex[i..i + 2], 16).ok()?);
+    }
+    Some(out)
 }
 
 /// Registered WebAuthn / Passkey credential.

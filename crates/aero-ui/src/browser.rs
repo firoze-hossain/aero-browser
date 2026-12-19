@@ -248,6 +248,9 @@ pub struct AeroBrowser {
     pub cookie_jar: aero_engine::net::CookieJar,
     #[cfg(feature = "std")]
     pub shared_jar: aero_engine::js::SharedCookieJar,
+    #[cfg(feature = "std")]
+    pub container_jars: BTreeMap<u32, aero_engine::js::SharedCookieJar>,
+    pub downloads: Vec<DownloadItem>,
     /// Strict site isolation, OOPIF router, and renderer hang watchdog (Phase 8).
     pub site_isolation: aero_ipc::SiteIsolationManager,
     pub oopif_router: aero_ipc::OopifRouter,
@@ -270,6 +273,38 @@ pub struct AeroBrowser {
     /// Phase 10: Enterprise Policy Engine & DLP Audit Log.
     pub policy_catalog: aero_enterprise::PolicyCatalog,
     pub audit_log: aero_enterprise::AuditLog,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DownloadState {
+    Downloading,
+    Paused,
+    Completed,
+    Cancelled,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DownloadItem {
+    pub id: u64,
+    pub url: String,
+    pub filename: String,
+    pub received_bytes: u64,
+    pub total_bytes: u64,
+    pub state: DownloadState,
+}
+
+impl DownloadItem {
+    pub fn progress_pct(&self) -> u8 {
+        if self.total_bytes == 0 {
+            if self.state == DownloadState::Completed {
+                100
+            } else {
+                0
+            }
+        } else {
+            ((self.received_bytes.saturating_mul(100)) / self.total_bytes).min(100) as u8
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -549,6 +584,9 @@ impl AeroBrowser {
             cookie_jar,
             #[cfg(feature = "std")]
             shared_jar,
+            #[cfg(feature = "std")]
+            container_jars: BTreeMap::new(),
+            downloads: Vec::new(),
             site_isolation: aero_ipc::SiteIsolationManager::new(),
             oopif_router: aero_ipc::OopifRouter::new(),
             renderer_watchdog: aero_ipc::RendererWatchdog::new(5000),
@@ -2329,10 +2367,99 @@ impl AeroBrowser {
     pub fn new_tab_in_container(&mut self, url: &str, container_id: u32) -> usize {
         self.new_tab(url);
         let idx = self.tab_mgr.active_index;
+        #[cfg(feature = "std")]
+        let _container_jar = self.jar_for_container(container_id);
         if let Some(tab) = self.tab_mgr.tabs.get_mut(idx) {
             tab.container_id = container_id;
         }
         idx
+    }
+
+    #[cfg(feature = "std")]
+    pub fn jar_for_container(&mut self, container_id: u32) -> aero_engine::js::SharedCookieJar {
+        if container_id == 0 {
+            return self.shared_jar.clone();
+        }
+        self.container_jars
+            .entry(container_id)
+            .or_insert_with(|| {
+                std::sync::Arc::new(std::sync::Mutex::new(aero_engine::net::CookieJar::new()))
+            })
+            .clone()
+    }
+
+    pub fn switch_profile(&mut self, profile_name: &str) {
+        let name = if profile_name.trim().is_empty() {
+            "Default"
+        } else {
+            profile_name.trim()
+        };
+        self.active_profile = name.to_owned();
+        let _ = self.profile_mgr.switch_or_create_profile(name);
+        #[cfg(feature = "std")]
+        {
+            self.shared_jar =
+                std::sync::Arc::new(std::sync::Mutex::new(aero_engine::net::CookieJar::new()));
+            self.container_jars.clear();
+        }
+    }
+
+    pub fn start_download(&mut self, url: &str, filename: &str, total_bytes: u64) -> u64 {
+        let id = self.downloads.iter().map(|d| d.id).max().unwrap_or(0) + 1;
+        self.downloads.push(DownloadItem {
+            id,
+            url: url.to_owned(),
+            filename: filename.to_owned(),
+            received_bytes: 0,
+            total_bytes,
+            state: DownloadState::Downloading,
+        });
+        self.saved_files.push((filename.to_owned(), url.to_owned()));
+        id
+    }
+
+    pub fn advance_download(&mut self, id: u64, bytes: u64) -> bool {
+        if let Some(d) = self.downloads.iter_mut().find(|d| d.id == id) {
+            if d.state != DownloadState::Downloading {
+                return false;
+            }
+            d.received_bytes = d.received_bytes.saturating_add(bytes);
+            if d.total_bytes > 0 && d.received_bytes >= d.total_bytes {
+                d.received_bytes = d.total_bytes;
+                d.state = DownloadState::Completed;
+            }
+            true
+        } else {
+            false
+        }
+    }
+
+    pub fn pause_download(&mut self, id: u64) -> bool {
+        if let Some(d) = self.downloads.iter_mut().find(|d| d.id == id) {
+            if d.state == DownloadState::Downloading {
+                d.state = DownloadState::Paused;
+                return true;
+            }
+        }
+        false
+    }
+
+    pub fn resume_download(&mut self, id: u64) -> bool {
+        if let Some(d) = self.downloads.iter_mut().find(|d| d.id == id) {
+            if d.state == DownloadState::Paused {
+                d.state = DownloadState::Downloading;
+                return true;
+            }
+        }
+        false
+    }
+
+    pub fn cancel_download(&mut self, id: u64) -> bool {
+        if let Some(d) = self.downloads.iter_mut().find(|d| d.id == id) {
+            d.state = DownloadState::Cancelled;
+            return true;
+        }
+        false
     }
 
     pub fn find_in_page(&mut self, query: &str) -> usize {

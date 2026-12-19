@@ -1454,4 +1454,63 @@ mod tests {
         browser.new_private_tab(true);
         assert!(browser.active_tab().is_private && browser.active_tab().is_tor);
     }
+
+    #[cfg(feature = "std")]
+    #[test]
+    fn test_day7_chrome_productivity_cdp_and_firefox_containers() {
+        let mut browser = AeroBrowser::new();
+
+        // 1. Multi-profile switcher
+        browser.switch_profile("WorkProfile");
+        assert_eq!(browser.active_profile, "WorkProfile");
+        assert_eq!(browser.active_profile_badge().as_deref(), Some("WorkProfile"));
+
+        // 2. Download Manager (start, advance, pause, resume, progress, complete)
+        let dl_id = browser.start_download("https://example.com/archive.zip", "archive.zip", 1000);
+        assert!(browser.advance_download(dl_id, 400));
+        assert_eq!(browser.downloads[0].progress_pct(), 40);
+        assert!(browser.pause_download(dl_id));
+        assert!(!browser.advance_download(dl_id, 200));
+        assert!(browser.resume_download(dl_id));
+        assert!(browser.advance_download(dl_id, 600));
+        assert_eq!(browser.downloads[0].state, browser::DownloadState::Completed);
+        assert_eq!(browser.downloads[0].progress_pct(), 100);
+
+        // 3. Encrypted Password Vault + Autofill
+        let master = b"aero-master-key-2026";
+        browser.password_vault.save_encrypted_credential("github.com", "alice", "s3cr3t!", master);
+        let filled = browser.password_vault.decrypt_credential("github.com", "alice", master);
+        assert_eq!(filled.as_deref(), Some("s3cr3t!"));
+        assert_ne!(browser.password_vault.decrypt_credential("github.com", "alice", b"wrong-key").as_deref(), Some("s3cr3t!"));
+
+        // 4. Firefox Multi-Account Containers: 2 isolated GitHub/Gmail tabs side-by-side
+        let t_work = browser.new_tab_in_container("about:blank", 1);
+        let t_personal = browser.new_tab_in_container("about:blank", 2);
+        assert_eq!(browser.tab_mgr.tabs[t_work].container_id, 1);
+        assert_eq!(browser.tab_mgr.tabs[t_personal].container_id, 2);
+
+        let jar_work = browser.jar_for_container(1);
+        let jar_personal = browser.jar_for_container(2);
+        jar_work.lock().unwrap().set_from_header("session=work_acct", "github.com", true, false);
+        jar_personal.lock().unwrap().set_from_header("session=personal_acct", "github.com", true, false);
+        let gh_url = aero_engine::net::Url::parse("https://github.com/").unwrap();
+        assert_eq!(jar_work.lock().unwrap().header_for_url(&gh_url).as_deref(), Some("session=work_acct"));
+        assert_eq!(jar_personal.lock().unwrap().header_for_url(&gh_url).as_deref(), Some("session=personal_acct"));
+
+        // 5. Reader View typography & theme controls
+        browser.active_tab_mut().html_source = "<html><body><article><h1>Doc</h1><p>Reader content paragraph.</p></article></body></html>".to_owned();
+        browser.active_tab_mut().set_reader_theme(aero_engine::reader::ReaderTheme::Sepia);
+        browser.active_tab_mut().set_reader_font_size(22);
+        let reader_html = browser.active_tab().render_reader_html();
+        assert!(reader_html.contains("22px"));
+        assert!(reader_html.contains("Reader content paragraph."));
+
+        // 6. Chrome DevTools / CDP live DOM, Console REPL, Network & Metrics
+        let dom = cdp::dispatch_cdp_method(&mut browser, "DOM.getDocument", "{}");
+        assert!(dom.contains("root"));
+        let eval = cdp::dispatch_cdp_method(&mut browser, "Runtime.evaluate", r#"{"expression":"6*7"}"#);
+        assert!(eval.contains("42"));
+        let net = cdp::dispatch_cdp_method(&mut browser, "Network.getResponseBody", "{}");
+        assert!(net.contains("body"));
+    }
 }
