@@ -178,7 +178,7 @@ pub fn install_extra_web_apis(rt: &mut Runtime) {
             };
             window.scrollBy = function(dx, dy) { window.scrollX += (+dx || 0); window.scrollY += (+dy || 0); };
         }
-        function matchMedia(q) { return { matches: false, media: '' + q, addEventListener() {}, removeEventListener() {} }; }
+        function matchMedia(q) { return { matches: false, media: '' + q, onchange: null, addListener() {}, removeListener() {}, addEventListener() {}, removeEventListener() {}, dispatchEvent() { return true; } }; }
 
         class XMLHttpRequest {
             constructor() {

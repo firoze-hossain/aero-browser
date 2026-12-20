@@ -2369,7 +2369,7 @@ impl<'a> Parser<'a> {
             ns_local = Some(self.expect_ident()?);
         } else if self.eat(&TokKind::LBrace) {
             while *self.cur() != TokKind::RBrace && *self.cur() != TokKind::Eof {
-                let imported = self.expect_ident()?;
+                let imported = self.expect_module_export_name()?;
                 let local = if matches!(self.cur(), TokKind::Ident(s) if s == "as") {
                     self.bump();
                     self.expect_ident()?
@@ -2398,6 +2398,19 @@ impl<'a> Parser<'a> {
         })
     }
 
+    fn expect_module_export_name(&mut self) -> Result<String, String> {
+        let t = self.bump();
+        match t.kind {
+            TokKind::Ident(s) => Ok(s),
+            TokKind::Kw(k) => Ok(k.as_str().to_string()),
+            TokKind::Str(s) => Ok(s),
+            other => Err(format!(
+                "SyntaxError ({}:{}): expected identifier, got {:?}",
+                t.span.line, t.span.col, other
+            )),
+        }
+    }
+
     fn parse_export(&mut self) -> Result<Stmt, String> {
         self.bump(); // consume `export`
         if self.eat(&TokKind::Kw(Kw::Default)) {
@@ -2405,13 +2418,28 @@ impl<'a> Parser<'a> {
             self.eat(&TokKind::Semi);
             return Ok(Stmt::ExportDefault(expr));
         }
+        if self.eat(&TokKind::Star) {
+            let mut pairs = Vec::new();
+            if matches!(self.cur(), TokKind::Ident(s) if s == "as") {
+                self.bump();
+                let exported = self.expect_module_export_name()?;
+                pairs.push((String::from("*"), exported));
+            }
+            self.expect_kw_or_ident("from")?;
+            let _src = match self.bump().kind {
+                TokKind::Str(s) => s,
+                other => return Err(format!("SyntaxError: expected module specifier string, got {other:?}")),
+            };
+            self.eat(&TokKind::Semi);
+            return Ok(Stmt::ExportNamed(pairs));
+        }
         if self.eat(&TokKind::LBrace) {
             let mut pairs = Vec::new();
             while *self.cur() != TokKind::RBrace && *self.cur() != TokKind::Eof {
-                let local = self.expect_ident()?;
+                let local = self.expect_module_export_name()?;
                 let exported = if matches!(self.cur(), TokKind::Ident(s) if s == "as") {
                     self.bump();
-                    self.expect_ident()?
+                    self.expect_module_export_name()?
                 } else {
                     local.clone()
                 };
@@ -2421,6 +2449,13 @@ impl<'a> Parser<'a> {
                 }
             }
             self.expect(&TokKind::RBrace)?;
+            if matches!(self.cur(), TokKind::Ident(s) if s == "from") {
+                self.bump();
+                let _src = match self.bump().kind {
+                    TokKind::Str(s) => s,
+                    other => return Err(format!("SyntaxError: expected module specifier string, got {other:?}")),
+                };
+            }
             self.eat(&TokKind::Semi);
             return Ok(Stmt::ExportNamed(pairs));
         }
@@ -2506,6 +2541,24 @@ impl<'a> Parser<'a> {
                 );
             if is_static {
                 self.bump();
+                if *self.cur() == TokKind::LBrace {
+                    let body = self.parse_block()?;
+                    let block_fn = Expr::Func(
+                        None,
+                        FnSig {
+                            params: Vec::new(),
+                            rest: None,
+                            is_async: false,
+                            is_generator: false,
+                            is_arrow: true,
+                            source: None,
+                        },
+                        body,
+                    );
+                    let call_expr = Expr::Call(Box::new(block_fn), Vec::new());
+                    static_fields.push((None, String::from("__aero_static_block__"), call_expr));
+                    continue;
+                }
             }
             let m_sp = self.cur_span();
             let is_async = matches!(self.cur(), TokKind::Kw(Kw::Async))
@@ -2723,6 +2776,8 @@ impl<'a> Parser<'a> {
                 .map(|(cname, fname, init)| {
                     if let Some(kexpr) = cname {
                         Stmt::Expr(Expr::SetIndex(Box::new(Expr::This), Box::new(kexpr), Box::new(init)))
+                    } else if fname == "__aero_static_block__" {
+                        Stmt::Expr(init)
                     } else {
                         Stmt::Expr(Expr::SetMember(Box::new(Expr::This), fname, Box::new(init)))
                     }

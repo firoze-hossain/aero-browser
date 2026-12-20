@@ -158,6 +158,16 @@ impl AeroJsBridge {
                 continue;
             }
 
+            let cur_src_js = resolved_src
+                .as_deref()
+                .unwrap_or("")
+                .replace('\\', "\\\\")
+                .replace('\'', "\\'");
+            let _ = self.runtime.eval_formatted(&format!(
+                "if (typeof document !== 'undefined') {{ document.currentScript = document.querySelector(\"script[src='{}']\") || {{ tagName: 'SCRIPT', nodeName: 'SCRIPT', src: '{}', async: false, defer: {}, dataset: {{}}, getAttribute(k) {{ return k === 'src' ? (this.src || null) : null; }}, hasAttribute(k) {{ return k === 'src' && !!this.src; }} }}; }}",
+                cur_src_js, cur_src_js, entry.is_defer
+            ));
+
             let res = if entry.script_type == "module" {
                 let spec = resolved_src
                     .clone()
@@ -177,6 +187,9 @@ impl AeroJsBridge {
             } else {
                 self.runtime.eval_formatted(&code)
             };
+            let _ = self
+                .runtime
+                .eval_formatted("if (typeof document !== 'undefined') document.currentScript = null;");
 
             if let Err(err) = res {
                 let err_url = resolved_src.unwrap_or_else(|| self.scheduler.page_url.clone());

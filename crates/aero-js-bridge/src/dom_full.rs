@@ -1002,6 +1002,78 @@ pub fn install_full_dom_webidl(rt: &mut Runtime) {
             };
             document.getSelection = function() { return __aeroSelection; };
             window.getSelection = function() { return __aeroSelection; };
+            globalThis.NodeFilter = {
+                FILTER_ACCEPT: 1,
+                FILTER_REJECT: 2,
+                FILTER_SKIP: 3,
+                SHOW_ALL: 0xFFFFFFFF,
+                SHOW_ELEMENT: 0x1,
+                SHOW_ATTRIBUTE: 0x2,
+                SHOW_TEXT: 0x4,
+                SHOW_CDATA_SECTION: 0x8,
+                SHOW_ENTITY_REFERENCE: 0x10,
+                SHOW_ENTITY: 0x20,
+                SHOW_PROCESSING_INSTRUCTION: 0x40,
+                SHOW_COMMENT: 0x80,
+                SHOW_DOCUMENT: 0x100,
+                SHOW_DOCUMENT_TYPE: 0x200,
+                SHOW_DOCUMENT_FRAGMENT: 0x400,
+                SHOW_NOTATION: 0x800
+            };
+            function __aeroCollectWalk(root, whatToShow, filter) {
+                let out = [];
+                if (!root) return out;
+                let show = (whatToShow === undefined || whatToShow === null) ? 0xFFFFFFFF : (whatToShow >>> 0);
+                function visit(n) {
+                    if (!n) return;
+                    let nt = n.nodeType || 1;
+                    let bit = (nt >= 1 && nt <= 12) ? (1 << (nt - 1)) : 0xFFFFFFFF;
+                    let accept = (show === 0xFFFFFFFF) || ((show & bit) !== 0);
+                    let fRes = 1;
+                    if (accept && filter) {
+                        if (typeof filter === 'function') fRes = filter(n);
+                        else if (typeof filter.acceptNode === 'function') fRes = filter.acceptNode(n);
+                    }
+                    if (accept && fRes === 1) out.push(n);
+                    if (fRes === 2) return;
+                    let ch = n.childNodes || [];
+                    for (let i = 0; i < ch.length; i++) visit(ch[i]);
+                }
+                visit(root);
+                return out;
+            }
+            document.createTreeWalker = function(root, whatToShow, filter) {
+                let nodes = __aeroCollectWalk(root, whatToShow, filter);
+                let idx = 0;
+                return {
+                    root: root || null,
+                    whatToShow: (whatToShow === undefined) ? 0xFFFFFFFF : (whatToShow >>> 0),
+                    filter: filter || null,
+                    get currentNode() { return nodes[idx] || root || null; },
+                    set currentNode(v) { let p = nodes.indexOf(v); if (p >= 0) idx = p; },
+                    parentNode() { if (idx > 0) { idx = 0; return nodes[0]; } return null; },
+                    firstChild() { if (idx + 1 < nodes.length) { idx++; return nodes[idx]; } return null; },
+                    lastChild() { if (nodes.length > 1) { idx = nodes.length - 1; return nodes[idx]; } return null; },
+                    nextSibling() { if (idx + 1 < nodes.length) { idx++; return nodes[idx]; } return null; },
+                    previousSibling() { if (idx > 0) { idx--; return nodes[idx]; } return null; },
+                    nextNode() { if (idx + 1 < nodes.length) { idx++; return nodes[idx]; } return null; },
+                    previousNode() { if (idx > 0) { idx--; return nodes[idx]; } return null; }
+                };
+            };
+            document.createNodeIterator = function(root, whatToShow, filter) {
+                let nodes = __aeroCollectWalk(root, whatToShow, filter);
+                let idx = -1;
+                return {
+                    root: root || null,
+                    whatToShow: (whatToShow === undefined) ? 0xFFFFFFFF : (whatToShow >>> 0),
+                    filter: filter || null,
+                    get referenceNode() { return idx >= 0 ? (nodes[idx] || null) : (root || null); },
+                    pointerBeforeReferenceNode: true,
+                    nextNode() { if (idx + 1 < nodes.length) { idx++; return nodes[idx]; } return null; },
+                    previousNode() { if (idx > 0) { idx--; return nodes[idx]; } return null; },
+                    detach() {}
+                };
+            };
             class UIEvent extends Event {
                 constructor(type, init) { super(type, init); this.view = (init && init.view) || window; this.detail = (init && init.detail) || 0; }
             }
