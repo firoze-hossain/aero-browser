@@ -235,6 +235,7 @@ struct RuleIndex<'a> {
     by_class: BTreeMap<String, Vec<usize>>,
     by_tag: BTreeMap<String, Vec<usize>>,
     universal: Vec<usize>,
+    container_rules: Vec<usize>,
 }
 
 impl<'a> RuleIndex<'a> {
@@ -243,8 +244,17 @@ impl<'a> RuleIndex<'a> {
         let mut by_class: BTreeMap<String, Vec<usize>> = BTreeMap::new();
         let mut by_tag: BTreeMap<String, Vec<usize>> = BTreeMap::new();
         let mut universal: Vec<usize> = Vec::new();
+        let mut container_rules: Vec<usize> = Vec::new();
 
         for (order, rule) in stylesheet.rules.iter().enumerate() {
+            if rule.container_query.is_none()
+                && rule
+                    .declarations
+                    .iter()
+                    .any(|d| d.name == "container-type" || d.name == "container")
+            {
+                container_rules.push(order);
+            }
             if !rule.complex_selectors.is_empty() {
                 // If a rule has multiple selectors, index each unique bucket
                 let mut added_univ = false;
@@ -298,7 +308,31 @@ impl<'a> RuleIndex<'a> {
             by_class,
             by_tag,
             universal,
+            container_rules,
         }
+    }
+
+    fn candidate_orders(&self, elem: &crate::dom::ElementData) -> Vec<usize> {
+        let mut cand_orders: Vec<usize> = Vec::with_capacity(64);
+        cand_orders.extend_from_slice(&self.universal);
+        if let Some(list) = self.by_tag.get(&elem.tag_name.to_lowercase()) {
+            cand_orders.extend_from_slice(list);
+        }
+        if let Some(id) = elem.id() {
+            if let Some(list) = self.by_id.get(id) {
+                cand_orders.extend_from_slice(list);
+            }
+        }
+        if !self.by_class.is_empty() {
+            for cls in elem.classes() {
+                if let Some(list) = self.by_class.get(cls) {
+                    cand_orders.extend_from_slice(list);
+                }
+            }
+        }
+        cand_orders.sort_unstable();
+        cand_orders.dedup();
+        cand_orders
     }
 }
 
@@ -638,25 +672,7 @@ fn match_rules_in_tree(
         return Vec::new();
     };
 
-    let mut cand_orders: Vec<usize> = Vec::with_capacity(64);
-    cand_orders.extend_from_slice(&index.universal);
-    if let Some(list) = index.by_tag.get(&elem.tag_name.to_lowercase()) {
-        cand_orders.extend_from_slice(list);
-    }
-    if let Some(id) = elem.id() {
-        if let Some(list) = index.by_id.get(id) {
-            cand_orders.extend_from_slice(list);
-        }
-    }
-    if !index.by_class.is_empty() {
-        for cls in elem.classes() {
-            if let Some(list) = index.by_class.get(cls) {
-                cand_orders.extend_from_slice(list);
-            }
-        }
-    }
-    cand_orders.sort_unstable();
-    cand_orders.dedup();
+    let cand_orders = index.candidate_orders(elem);
 
     let mut matched_rules: Vec<MatchedRule> = Vec::new();
 
@@ -821,11 +837,44 @@ fn eval_container_query_for_node(
             break;
         };
         if let NodeType::Element(ref anc_el) = anc_node.node_type {
+            let inline_has_container = anc_el
+                .get_attr("style")
+                .is_some_and(|s| s.contains("container"));
+            if index.container_rules.is_empty() && !inline_has_container {
+                cur = anc_node.parent;
+                continue;
+            }
+
             let mut ctype: Option<String> = None;
             let mut cname: Option<String> = None;
             let mut width_px: Option<f32> = None;
             let mut max_width_px: Option<f32> = None;
             let mut height_px: Option<f32> = None;
+
+            let rule_matches_anc = |rule: &crate::css::Rule| -> bool {
+                if !rule.complex_selectors.is_empty() {
+                    rule.complex_selectors
+                        .iter()
+                        .any(|s| s.matches_in_dom(arena, anc_id.0 as usize))
+                } else {
+                    rule.selectors.iter().any(|s| s.matches(anc_el))
+                }
+            };
+
+            let mut maybe_container = inline_has_container;
+            if !index.container_rules.is_empty() {
+                for &order in &index.container_rules {
+                    let rule = &index.stylesheet.rules[order];
+                    if rule_matches_anc(rule) {
+                        maybe_container = true;
+                        break;
+                    }
+                }
+            }
+            if !maybe_container {
+                cur = anc_node.parent;
+                continue;
+            }
 
             let mut apply_decl = |d: &crate::css::Declaration| {
                 let prop = d.name.as_str();
@@ -869,18 +918,12 @@ fn eval_container_query_for_node(
                 }
             };
 
-            for rule in &index.stylesheet.rules {
+            for order in index.candidate_orders(anc_el) {
+                let rule = &index.stylesheet.rules[order];
                 if rule.container_query.is_some() {
                     continue;
                 }
-                let matched = if !rule.complex_selectors.is_empty() {
-                    rule.complex_selectors
-                        .iter()
-                        .any(|s| s.matches_in_dom(arena, anc_id.0 as usize))
-                } else {
-                    rule.selectors.iter().any(|s| s.matches(anc_el))
-                };
-                if matched {
+                if rule_matches_anc(rule) {
                     for d in &rule.declarations {
                         apply_decl(d);
                     }

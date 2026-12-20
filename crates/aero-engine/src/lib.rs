@@ -427,6 +427,8 @@ pub fn render_dom_to_surface_with_images(
     scroll_y: f32,
     image_resolver: Option<ImageResolver<'_>>,
 ) -> (f32, DisplayList) {
+    let prof = std::env::var_os("AERO_PROFILE_RENDER").is_some();
+    let t_start = std::time::Instant::now();
     // 1. Load default user-agent stylesheet + extract embedded <style> rules
     let mut stylesheet = css::default_user_agent_stylesheet();
     extract_embedded_styles_with_viewport(
@@ -435,26 +437,45 @@ pub fn render_dom_to_surface_with_images(
         viewport_w as f32,
         viewport_h as f32,
     );
+    if prof {
+        eprintln!("[prof] css_extract: {:.1}ms ({} rules)", t_start.elapsed().as_secs_f64() * 1000.0, stylesheet.rules.len());
+    }
 
     // 2. Resolve CSS styling cascade to build StyledNode tree
+    let t_style = std::time::Instant::now();
     let styled_root = build_style_tree(dom_root, &stylesheet, None);
+    if prof {
+        eprintln!("[prof] build_style_tree: {:.1}ms", t_style.elapsed().as_secs_f64() * 1000.0);
+    }
 
     // 4. Construct Layout Box tree
+    let t_lbuild = std::time::Instant::now();
     let mut layout_root = build_layout_tree(&styled_root);
+    if prof {
+        eprintln!("[prof] build_layout_tree: {:.1}ms", t_lbuild.elapsed().as_secs_f64() * 1000.0);
+    }
 
     // 5. Compute layout dimensions using real viewport width & height
+    let t_layout = std::time::Instant::now();
     let mut viewport_dims = Dimensions::default();
     viewport_dims.content.width = viewport_w as f32;
     viewport_dims.content.height = viewport_h as f32;
     layout_root.layout_with_viewport(viewport_dims, (viewport_w as f32, viewport_h as f32));
+    if prof {
+        eprintln!("[prof] layout_with_viewport: {:.1}ms", t_layout.elapsed().as_secs_f64() * 1000.0);
+    }
 
     let total_content_height = layout_root.dimensions.content.height.max(viewport_h as f32);
 
     // 6. Generate Display List (with optional external image resolver)
+    let t_dl = std::time::Instant::now();
     let display_list = match image_resolver {
         Some(resolver) => build_display_list_with_images(&layout_root, resolver),
         None => build_display_list(&layout_root),
     };
+    if prof {
+        eprintln!("[prof] build_display_list: {:.1}ms ({} items)", t_dl.elapsed().as_secs_f64() * 1000.0, display_list.items.len());
+    }
 
     // 7. Clear surface with page background color (#0b0f19 dark mode or body bg)
     let bg_color = styled_root
