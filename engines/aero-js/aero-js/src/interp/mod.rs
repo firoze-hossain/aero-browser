@@ -1629,9 +1629,39 @@ impl Vm {
                                     Err(e) => Err(e),
                                 }
                             }
-                            _ => Err(self.make_type_error("value is not a function")),
+                            _ => {
+                                let hint = pc
+                                    .checked_sub(2)
+                                    .and_then(|pi| code.ops.get(pi))
+                                    .and_then(|op| match op {
+                                        Op::GetById { name, .. } | Op::GetGlobal { name, .. } => {
+                                            Some(self.realm.atoms.get(*name).to_string())
+                                        }
+                                        _ => None,
+                                    });
+                                let msg = match hint {
+                                    Some(h) => format!("'{h}' is not a function"),
+                                    None => String::from("value is not a function"),
+                                };
+                                Err(self.make_type_error(&msg))
+                            }
                         },
-                        None => Err(self.make_type_error("value is not a function")),
+                        None => {
+                            let hint = pc
+                                .checked_sub(2)
+                                .and_then(|pi| code.ops.get(pi))
+                                .and_then(|op| match op {
+                                    Op::GetById { name, .. } | Op::GetGlobal { name, .. } => {
+                                        Some(self.realm.atoms.get(*name).to_string())
+                                    }
+                                    _ => None,
+                                });
+                            let msg = match hint {
+                                Some(h) => format!("'{h}' is not a function"),
+                                None => String::from("value is not a function"),
+                            };
+                            Err(self.make_type_error(&msg))
+                        }
                     }
                 }
                 Op::CallSpread {
@@ -2669,7 +2699,10 @@ impl Vm {
         ic: u16,
     ) -> Result<Value, Value> {
         if recv.is_nullish() {
-            return Err(self.make_type_error("Cannot read properties of null or undefined"));
+            let prop_name = self.realm.atoms.get(name);
+            let recv_kind = if recv.is_null() { "null" } else { "undefined" };
+            let msg = format!("Cannot read properties of {recv_kind} (reading '{prop_name}')");
+            return Err(self.make_type_error(&msg));
         }
         if let Some(s) = recv.as_string() {
             if self.realm.atoms.get(name) == "length" {
@@ -3194,7 +3227,15 @@ impl Vm {
 
     pub(crate) fn get_by_val(&mut self, recv: Value, key: Value) -> Result<Value, Value> {
         if recv.is_nullish() {
-            return Err(self.make_type_error("Cannot read properties of null or undefined"));
+            let recv_kind = if recv.is_null() { "null" } else { "undefined" };
+            let msg = if let Some(s) = key.as_string() {
+                format!("Cannot read properties of {recv_kind} (reading '{}')", s.to_rust_string())
+            } else if let Some(i) = key.as_i32() {
+                format!("Cannot read properties of {recv_kind} (reading '{i}')")
+            } else {
+                format!("Cannot read properties of {recv_kind}")
+            };
+            return Err(self.make_type_error(&msg));
         }
         let key = if key.is_object() {
             self.to_primitive(key, true)?

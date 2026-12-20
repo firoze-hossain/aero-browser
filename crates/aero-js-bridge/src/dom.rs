@@ -170,6 +170,30 @@ pub fn install_webidl_runtime(rt: &mut Runtime, arena: Rc<RefCell<DomArena>>) {
     });
     rt.set_prop(perf, "now", perf_now);
     rt.set_global("performance", perf);
+    let _ = rt.eval(
+        r#"(function(p){
+            var __entries = [];
+            p.timeOrigin = Date.now();
+            p.timing = { navigationStart: p.timeOrigin, fetchStart: p.timeOrigin, domLoading: p.timeOrigin, domInteractive: p.timeOrigin, domComplete: p.timeOrigin, loadEventEnd: p.timeOrigin };
+            p.mark = function(name, opts) {
+                var e = { name: String(name), entryType: 'mark', startTime: (opts && opts.startTime !== undefined) ? opts.startTime : p.now(), duration: 0, detail: opts ? opts.detail : null };
+                __entries.push(e);
+                return e;
+            };
+            p.measure = function(name, startOrOpts, endMark) {
+                var e = { name: String(name), entryType: 'measure', startTime: 0, duration: 0, detail: (startOrOpts && typeof startOrOpts === 'object') ? startOrOpts.detail : null };
+                __entries.push(e);
+                return e;
+            };
+            p.clearMarks = function(name) { __entries = name ? __entries.filter(function(e){ return !(e.entryType === 'mark' && e.name === name); }) : __entries.filter(function(e){ return e.entryType !== 'mark'; }); };
+            p.clearMeasures = function(name) { __entries = name ? __entries.filter(function(e){ return !(e.entryType === 'measure' && e.name === name); }) : __entries.filter(function(e){ return e.entryType !== 'measure'; }); };
+            p.clearResourceTimings = function() {};
+            p.setResourceTimingBufferSize = function() {};
+            p.getEntries = function() { return __entries.slice(); };
+            p.getEntriesByType = function(t) { return __entries.filter(function(e){ return e.entryType === t; }); };
+            p.getEntriesByName = function(n, t) { return __entries.filter(function(e){ return e.name === n && (!t || e.entryType === t); }); };
+        })(performance);"#,
+    );
 
     let nav = rt.new_object();
     let ua = rt.new_string("Mozilla/5.0 (X11; Linux x86_64) AeroBrowser/1.0 (AeroJS)");

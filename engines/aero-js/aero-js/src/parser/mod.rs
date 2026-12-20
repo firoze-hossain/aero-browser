@@ -1977,7 +1977,10 @@ impl<'a> Parser<'a> {
                     ));
                 }
                 self.bump();
-                Ok(Expr::Object(Vec::new()))
+                Ok(Expr::Object(vec![ObjEntry::Prop(
+                    "url".to_string(),
+                    Expr::Ident("__aero_import_meta_url".to_string(), sp),
+                )]))
             }
             TokKind::Kw(Kw::Async) => {
                 if self.eat(&TokKind::Kw(Kw::Function)) {

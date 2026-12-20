@@ -164,8 +164,9 @@ impl AeroJsBridge {
                 .replace('\\', "\\\\")
                 .replace('\'', "\\'");
             let _ = self.runtime.eval_formatted(&format!(
-                "if (typeof document !== 'undefined') {{ document.currentScript = document.querySelector(\"script[src='{}']\") || {{ tagName: 'SCRIPT', nodeName: 'SCRIPT', src: '{}', async: false, defer: {}, dataset: {{}}, getAttribute(k) {{ return k === 'src' ? (this.src || null) : null; }}, hasAttribute(k) {{ return k === 'src' && !!this.src; }} }}; }}",
-                cur_src_js, cur_src_js, entry.is_defer
+                "globalThis.__aero_import_meta_url = '{}'; if (typeof document !== 'undefined') {{ var __cs = document.querySelector(\"script[src='{}']\"); if (__cs) {{ try {{ Object.defineProperty(__cs, 'src', {{ value: '{}', writable: true, configurable: true }}); }} catch(_e) {{ __cs.src = '{}'; }} document.currentScript = __cs; }} else {{ document.currentScript = {{ tagName: 'SCRIPT', nodeName: 'SCRIPT', src: '{}', async: false, defer: {}, dataset: {{}}, getAttribute(k) {{ return k === 'src' ? (this.src || null) : null; }}, hasAttribute(k) {{ return k === 'src' && !!this.src; }} }}; }} }}",
+                if cur_src_js.is_empty() { self.scheduler.page_url.replace('\'', "\\'") } else { cur_src_js.clone() },
+                cur_src_js, cur_src_js, cur_src_js, cur_src_js, entry.is_defer
             ));
 
             let res = if entry.script_type == "module" {
@@ -183,6 +184,11 @@ impl AeroJsBridge {
                     }
                 }
                 self.runtime.register_module(&spec, &code);
+                let mut visited = std::collections::HashSet::new();
+                visited.insert(spec.clone());
+                if let Some(ref http) = self.scheduler.http_fn {
+                    preload_esm_deps(&mut self.runtime, http, &spec, &code, &mut visited, 0);
+                }
                 self.runtime.eval_module(&spec).map(|_| String::new())
             } else {
                 self.runtime.eval_formatted(&code)
@@ -287,6 +293,76 @@ impl AeroJsBridge {
 }
 
 /// Pure-Rust `AeroJS` replacement for `aero_engine::js::hydrate_html_with_js`.
+fn extract_esm_specifiers(src: &str) -> Vec<String> {
+    let mut specs = Vec::new();
+    let bytes = src.as_bytes();
+    let mut i = 0usize;
+    while i < bytes.len() {
+        let is_from = bytes[i..].starts_with(b"from")
+            && (i == 0 || !bytes[i - 1].is_ascii_alphanumeric())
+            && bytes.get(i + 4).is_some_and(|b| b.is_ascii_whitespace() || *b == b'"' || *b == b'\'');
+        let is_import = !is_from
+            && bytes[i..].starts_with(b"import")
+            && (i == 0 || !bytes[i - 1].is_ascii_alphanumeric())
+            && bytes.get(i + 6).is_some_and(|b| b.is_ascii_whitespace() || *b == b'"' || *b == b'\'');
+        if is_from || is_import {
+            let mut j = i + if is_from { 4 } else { 6 };
+            while j < bytes.len() && bytes[j].is_ascii_whitespace() {
+                j += 1;
+            }
+            if j < bytes.len() && (bytes[j] == b'"' || bytes[j] == b'\'') {
+                let quote = bytes[j];
+                let start = j + 1;
+                let mut end = start;
+                while end < bytes.len() && bytes[end] != quote && bytes[end] != b'\n' {
+                    end += 1;
+                }
+                if end < bytes.len() && bytes[end] == quote {
+                    if let Ok(s) = std::str::from_utf8(&bytes[start..end]) {
+                        if s.starts_with("./") || s.starts_with("../") || s.starts_with('/') || s.starts_with("http://") || s.starts_with("https://") {
+                            specs.push(s.to_owned());
+                        }
+                    }
+                    i = end + 1;
+                    continue;
+                }
+            }
+        }
+        i += 1;
+    }
+    specs
+}
+
+fn preload_esm_deps(
+    runtime: &mut aero_js_api::Runtime,
+    http: &SharedHttpFn,
+    base_url: &str,
+    code: &str,
+    visited: &mut std::collections::HashSet<String>,
+    depth: usize,
+) {
+    if depth >= 8 || visited.len() >= 64 {
+        return;
+    }
+    for raw_spec in extract_esm_specifiers(code) {
+        let resolved = aero_engine::net::Url::parse(base_url)
+            .and_then(|u| u.resolve(&raw_spec))
+            .map(|u| u.raw)
+            .unwrap_or_else(|| raw_spec.clone());
+        if !visited.insert(resolved.clone()) {
+            continue;
+        }
+        if let Some(resp) = http("GET", &resolved, None, &[])
+            && resp.status < 400
+        {
+            let mod_src = String::from_utf8_lossy(&resp.body).into_owned();
+            runtime.register_module(&raw_spec, &mod_src);
+            runtime.register_module(&resolved, &mod_src);
+            preload_esm_deps(runtime, http, &resolved, &mod_src, visited, depth + 1);
+        }
+    }
+}
+
 pub fn hydrate_html_with_js(page_url: &str, html: &str, http_fn: SharedHttpFn) -> ArenaDom {
     let mut bridge = AeroJsBridge::new_deferred(page_url, html, 1280, 720, 1.0, http_fn, None);
     let _ = bridge.step_scripts(512);

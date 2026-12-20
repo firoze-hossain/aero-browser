@@ -874,6 +874,8 @@ pub fn install_builtins(realm: &mut Realm, heap: &mut GcHeap) {
     realm.set_prop_on(realm.eval_error_proto, "constructor", eval_err_ctor.as_value());
     realm.set_global("EvalError", eval_err_ctor.as_value());
     realm.set_global("globalThis", realm.global.as_value());
+    let im_url = JsString::from_str_alloc(heap, "").as_value();
+    realm.set_global("__aero_import_meta_url", im_url);
     let print_fn = realm.register_native_fn(heap, console_log, "print", 1).as_value();
     realm.set_global("print", print_fn);
     let eval_fn_obj = realm.register_native_fn(heap, builtin_eval_fn, "eval", 1);

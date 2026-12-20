@@ -921,8 +921,16 @@ pub fn install_full_dom_webidl(rt: &mut Runtime) {
                 document.nodeName = '#document';
                 __aeroNodeCache.set(rids[0], document);
                 document.documentElement = __aeroWrapNid(rids[1]);
-                document.head = __aeroWrapNid(rids[2]);
-                document.body = __aeroWrapNid(rids[3]);
+                document.head = __aeroWrapNid(rids[2]) || document.querySelector('head') || document.documentElement;
+                document.body = __aeroWrapNid(rids[3]) || document.querySelector('body') || document.documentElement;
+            }
+            if (!('cookie' in document)) {
+                let __cookieVal = '';
+                Object.defineProperty(document, 'cookie', {
+                    get() { return __cookieVal; },
+                    set(v) { __cookieVal = String(v); },
+                    configurable: true
+                });
             }
             __aeroEnhanceNode(document);
 
@@ -1002,6 +1010,9 @@ pub fn install_full_dom_webidl(rt: &mut Runtime) {
             };
             document.getSelection = function() { return __aeroSelection; };
             window.getSelection = function() { return __aeroSelection; };
+            if (typeof globalThis.__aero_import_meta_url !== 'string') {
+                globalThis.__aero_import_meta_url = (typeof location !== 'undefined' && location.href) ? String(location.href) : '';
+            }
             globalThis.NodeFilter = {
                 FILTER_ACCEPT: 1,
                 FILTER_REJECT: 2,
