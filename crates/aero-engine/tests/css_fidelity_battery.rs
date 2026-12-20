@@ -147,4 +147,11 @@ fn css_fidelity_battery_p0_and_modern_css() {
         "in", 1280.0, 720.0,
         |b: &LayoutBox| assert!(approx(b.dimensions.content.width, 250.0), "@container w={}", b.dimensions.content.width)
     );
+
+    // font shorthand + light-dark() + margin: auto centering (01_example_org pattern)
+    check_box!(
+        "<html><style>html{background:light-dark(#eee,#222)}body{font:16px/1.6 system-ui,sans-serif;width:416px;margin:auto}#p{margin:0}</style><body><p id=p>Example Domain</p></body></html>",
+        "p", 1280.0, 720.0,
+        |b: &LayoutBox| assert!(b.dimensions.content.x >= 400.0 && b.dimensions.content.width <= 420.0, "centered body p={:?}", b.dimensions.content)
+    );
 }

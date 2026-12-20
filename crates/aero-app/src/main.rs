@@ -197,6 +197,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         let stdout = std::io::stdout();
         let mut reader = stdin.lock();
         let mut writer = stdout.lock();
+        let mut renderer_tabs: std::collections::HashMap<u64, aero_engine::dom::ArenaDom> =
+            std::collections::HashMap::new();
+        let offline_http: aero_engine::js::SharedHttpFn =
+            std::sync::Arc::new(|_m, _u, _b, _h| None);
         while let Ok(Some(msg)) = aero_ipc::supervisor::read_ipc_frame(&mut reader) {
             match msg {
                 aero_ipc::IpcMessage::Ping(seq) => {
@@ -221,12 +225,53 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                             continue;
                         }
                     }
+                    let html = if let Some(rest) = url.strip_prefix("data:text/html,") {
+                        rest.to_owned()
+                    } else if let Some(path) = url.strip_prefix("file://") {
+                        std::fs::read_to_string(path).unwrap_or_else(|_| {
+                            format!("<!doctype html><html><head><title>{url}</title></head><body></body></html>")
+                        })
+                    } else {
+                        format!("<!doctype html><html><head><title>{url}</title></head><body><main>{url}</main></body></html>")
+                    };
+                    let dom = if let Some(mut backend) = aero_engine::js::create_js_backend(
+                        &url,
+                        &html,
+                        1280,
+                        720,
+                        offline_http.clone(),
+                    ) {
+                        backend.tick(16);
+                        backend.export_dom_tree()
+                    } else {
+                        aero_engine::HtmlParser::parse(&html)
+                    };
+                    let mut title = url.clone();
+                    for node in &dom.nodes {
+                        if let aero_engine::dom::NodeType::Element(ref el) = node.node_type {
+                            if el.tag_name.eq_ignore_ascii_case("title") {
+                                let t: String = node
+                                    .children
+                                    .iter()
+                                    .filter_map(|&cid| match &dom.node(cid).node_type {
+                                        aero_engine::dom::NodeType::Text(s) => Some(s.as_str()),
+                                        _ => None,
+                                    })
+                                    .collect();
+                                if !t.trim().is_empty() {
+                                    title = t.trim().to_owned();
+                                    break;
+                                }
+                            }
+                        }
+                    }
+                    renderer_tabs.insert(tab_id, dom);
                     let _ = aero_ipc::supervisor::write_ipc_frame(
                         &mut writer,
                         &aero_ipc::IpcMessage::NavigationReady {
                             tab_id,
-                            title: format!("Renderer: {url}"),
-                            html_len: url.len() as u32,
+                            title,
+                            html_len: html.len() as u32,
                         },
                     );
                 }
@@ -234,15 +279,21 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                     tab_id,
                     width,
                     height,
-                    frame_seq,
+                    frame_seq: _,
                 } => {
+                    let w = width.max(1) as usize;
+                    let h = height.max(1) as usize;
+                    let mut surface = vec![0u32; w.saturating_mul(h)];
+                    if let Some(dom) = renderer_tabs.get(&tab_id) {
+                        let _ = aero_engine::render_dom_to_surface(dom, &mut surface, w, h, 0.0);
+                    }
                     let _ = aero_ipc::supervisor::write_ipc_frame(
                         &mut writer,
-                        &aero_ipc::IpcMessage::RenderFrame {
+                        &aero_ipc::IpcMessage::GpuSubmitFrame {
                             tab_id,
                             width,
                             height,
-                            frame_seq,
+                            shm_bytes: (surface.len() * 4) as u32,
                         },
                     );
                 }

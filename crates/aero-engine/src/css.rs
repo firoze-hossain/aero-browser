@@ -152,6 +152,29 @@ impl Color {
             }
         } else {
             #[cfg(feature = "std")]
+            if s.starts_with("light-dark(") && s.ends_with(')') {
+                let inner = &s[11..s.len() - 1];
+                let mut depth = 0usize;
+                let mut comma_pos = None;
+                for (i, ch) in inner.char_indices() {
+                    match ch {
+                        '(' => depth += 1,
+                        ')' => depth = depth.saturating_sub(1),
+                        ',' if depth == 0 => {
+                            comma_pos = Some(i);
+                            break;
+                        }
+                        _ => {}
+                    }
+                }
+                if let Some(cp) = comma_pos {
+                    // Default color-scheme is light, so resolve to the first argument.
+                    if let Some(light_col) = Color::parse(inner[..cp].trim()) {
+                        return Some(light_col);
+                    }
+                }
+            }
+            #[cfg(feature = "std")]
             if s.starts_with("color-mix(") && s.ends_with(')') {
                 if let Some(mixed) = parse_color_mix(&s[10..s.len() - 1]) {
                     return Some(mixed);
@@ -2020,6 +2043,86 @@ impl CssParser {
                     value: left,
                     important,
                 });
+            }
+        } else if name == "font" {
+            let mut style_val: Option<&str> = None;
+            let mut weight_val: Option<&str> = None;
+            let mut size_val: Option<Value> = None;
+            let mut lh_val: Option<Value> = None;
+            let mut family_start: Option<usize> = None;
+            for (idx, part) in parts.iter().enumerate() {
+                let lp = part.to_ascii_lowercase();
+                if size_val.is_none() {
+                    if lp == "italic" || lp == "oblique" {
+                        style_val = Some(*part);
+                        continue;
+                    }
+                    if lp == "bold"
+                        || lp == "bolder"
+                        || lp == "lighter"
+                        || (lp.len() == 3 && lp.chars().all(|c| c.is_ascii_digit()))
+                    {
+                        weight_val = Some(*part);
+                        continue;
+                    }
+                    if lp == "normal" || lp == "small-caps" {
+                        continue;
+                    }
+                    if let Some((sz_s, lh_s)) = part.split_once('/') {
+                        if let Some(sz) = Self::try_parse_length(sz_s) {
+                            size_val = Some(sz);
+                            if let Some(lh) = Self::try_parse_length(lh_s) {
+                                lh_val = Some(lh);
+                            } else if let Ok(n) = lh_s.parse::<f32>() {
+                                lh_val = Some(Value::Number(n));
+                            }
+                            family_start = Some(idx + 1);
+                            break;
+                        }
+                    } else if let Some(sz) = Self::try_parse_length(part) {
+                        size_val = Some(sz);
+                        family_start = Some(idx + 1);
+                        break;
+                    }
+                }
+            }
+            if let Some(st) = style_val {
+                declarations.push(Declaration {
+                    name: "font-style".to_owned(),
+                    value: Value::Keyword(st.to_owned()),
+                    important,
+                });
+            }
+            if let Some(wt) = weight_val {
+                declarations.push(Declaration {
+                    name: "font-weight".to_owned(),
+                    value: Value::Keyword(wt.to_owned()),
+                    important,
+                });
+            }
+            if let Some(sz) = size_val {
+                declarations.push(Declaration {
+                    name: "font-size".to_owned(),
+                    value: sz,
+                    important,
+                });
+            }
+            if let Some(lh) = lh_val {
+                declarations.push(Declaration {
+                    name: "line-height".to_owned(),
+                    value: lh,
+                    important,
+                });
+            }
+            if let Some(fs_idx) = family_start {
+                if fs_idx < parts.len() {
+                    let fam = parts[fs_idx..].join(" ");
+                    declarations.push(Declaration {
+                        name: "font-family".to_owned(),
+                        value: Value::Text(fam),
+                        important,
+                    });
+                }
             }
         } else if name == "border-start-start-radius"
             || name == "border-start-end-radius"

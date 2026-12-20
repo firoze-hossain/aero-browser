@@ -229,20 +229,25 @@ impl<'a> StyledNode<'a> {
     }
 }
 
+#[cfg(feature = "std")]
+type RuleMap = std::collections::HashMap<String, Vec<usize>>;
+#[cfg(not(feature = "std"))]
+type RuleMap = BTreeMap<String, Vec<usize>>;
+
 struct RuleIndex<'a> {
     stylesheet: &'a StyleSheet,
-    by_id: BTreeMap<String, Vec<usize>>,
-    by_class: BTreeMap<String, Vec<usize>>,
-    by_tag: BTreeMap<String, Vec<usize>>,
+    by_id: RuleMap,
+    by_class: RuleMap,
+    by_tag: RuleMap,
     universal: Vec<usize>,
     container_rules: Vec<usize>,
 }
 
 impl<'a> RuleIndex<'a> {
     fn new(stylesheet: &'a StyleSheet) -> Self {
-        let mut by_id: BTreeMap<String, Vec<usize>> = BTreeMap::new();
-        let mut by_class: BTreeMap<String, Vec<usize>> = BTreeMap::new();
-        let mut by_tag: BTreeMap<String, Vec<usize>> = BTreeMap::new();
+        let mut by_id = RuleMap::default();
+        let mut by_class = RuleMap::default();
+        let mut by_tag = RuleMap::default();
         let mut universal: Vec<usize> = Vec::new();
         let mut container_rules: Vec<usize> = Vec::new();
 
