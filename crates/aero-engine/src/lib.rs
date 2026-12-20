@@ -2049,4 +2049,86 @@ mod tests {
         assert_eq!(slider.value_now, Some(42.0));
         assert!(slider.focusable);
     }
+
+    #[test]
+    fn test_p0_css_layout_fidelity_l1_to_l10() {
+        fn find_box<'a>(b: &'a LayoutBox<'a>, id: &str) -> Option<&'a LayoutBox<'a>> {
+            if let Some(s) = b.get_styled_node() {
+                if s.node.element_data().and_then(|e| e.id()) == Some(id) {
+                    return Some(b);
+                }
+            }
+            b.children.iter().find_map(|c| find_box(c, id))
+        }
+        let layout_html = |html: &str, css: &str| -> (f32, f32, f32, f32) {
+            let dom = HtmlParser::parse(html);
+            let sheet = CssParser::parse_with_viewport(css, 1280.0, 720.0);
+            let styled = style::build_style_tree(&dom, &sheet, None);
+            let mut ltree = build_layout_tree(&styled);
+            ltree.layout_with_viewport(
+                Dimensions {
+                    content: Rect { x: 0.0, y: 0.0, width: 1280.0, height: 720.0 },
+                    ..Default::default()
+                },
+                (1280.0, 720.0),
+            );
+            let t = find_box(&ltree, "t").expect("#t box");
+            let bb = t.dimensions.border_box();
+            (bb.x, bb.y, bb.width, bb.height)
+        };
+
+        // L1: 100vh, min-height: 100vh, calc(100vh - 50px), 100dvh
+        assert!((layout_html("<div id='t'></div>", "#t { height: 100vh; }").3 - 720.0).abs() < 1.0);
+        assert!((layout_html("<div id='t'></div>", "#t { min-height: 100vh; }").3 - 720.0).abs() < 1.0);
+        assert!((layout_html("<div id='t'></div>", "#t { height: calc(100vh - 50px); }").3 - 670.0).abs() < 1.0);
+        assert!((layout_html("<div id='t'></div>", "#t { height: 100dvh; }").3 - 720.0).abs() < 1.0);
+
+        // L2: vw in font-size produces non-zero height
+        assert!(layout_html("<div id='t'>Hello</div>", "#t { font-size: 2vw; }").3 > 20.0);
+
+        // L3: aspect-ratio: 16/9
+        let (_, _, aw, ah) = layout_html("<div id='t'></div>", "#t { width: 320px; aspect-ratio: 16/9; }");
+        assert!((aw - 320.0).abs() < 1.0 && (ah - 180.0).abs() < 1.0);
+
+        // L4: width: fit-content / max-content / min-content
+        let (_, _, fw, _) = layout_html("<div id='t'>Hello World</div>", "#t { width: fit-content; }");
+        let (_, _, mw, _) = layout_html("<div id='t'>Hello World</div>", "#t { width: min-content; }");
+        assert!(fw > 50.0 && fw < 300.0);
+        assert!(mw > 20.0 && mw < fw);
+
+        // L5 & L6: position:absolute inset:0 & bottom:0 relative to padding box
+        let (_, _, iw, ih) = layout_html(
+            "<div style='position:relative;width:200px;height:120px;padding:10px'><div id='t'></div></div>",
+            "#t { position: absolute; inset: 0; }",
+        );
+        assert!((iw - 220.0).abs() < 1.0 && (ih - 140.0).abs() < 1.0);
+        let (_, by, _, bh) = layout_html(
+            "<div style='position:relative;width:200px;height:100px'><div id='t' style='height:10px'></div></div>",
+            "#t { position: absolute; bottom: 0; }",
+        );
+        assert!((by + bh - 100.0).abs() < 1.0);
+
+        // L7: padding-top: 56.25% resolves against containing block width (1280 -> 720)
+        let (_, _, _, ph) = layout_html("<div id='t'></div>", "#t { padding-top: 56.25%; }");
+        assert!((ph - 720.0).abs() < 1.5);
+
+        // L8: Grid with fixed height stretches auto rows
+        let (_, _, _, gh) = layout_html(
+            "<div style='display:grid;height:300px;grid-template-columns:1fr'><div id='t'>A</div></div>",
+            "",
+        );
+        assert!((gh - 300.0).abs() < 1.5);
+
+        // L9: :has(> .x) child combinator matches direct child only
+        let dom = HtmlParser::parse("<div id='p1'><span class='x'></span></div><div id='p2'><div><span class='x'></span></div></div>");
+        let sheet = CssParser::parse("div:has(> .x) { width: 123px; }");
+        let styled = style::build_style_tree(&dom, &sheet, None);
+        let mut ltree = build_layout_tree(&styled);
+        ltree.layout_with_viewport(
+            Dimensions { content: Rect { x: 0.0, y: 0.0, width: 1280.0, height: 720.0 }, ..Default::default() },
+            (1280.0, 720.0),
+        );
+        assert!((find_box(&ltree, "p1").unwrap().dimensions.content.width - 123.0).abs() < 1.0);
+        assert!((find_box(&ltree, "p2").unwrap().dimensions.content.width - 1280.0).abs() < 1.0);
+    }
 }

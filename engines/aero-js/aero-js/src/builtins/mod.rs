@@ -765,7 +765,7 @@ pub fn install_builtins(realm: &mut Realm, heap: &mut GcHeap) {
     realm.define_prop_with_attrs(num_ctor, "isSafeInteger", Some(n_issafe), PropAttrs::WRITABLE | PropAttrs::CONFIGURABLE);
     let num_proto = realm.number_proto;
     let num_ts = realm.register_native_fn(heap, number_to_string, "toString", 1).as_value();
-    let num_tls = realm.register_native_fn(heap, number_to_string, "toLocaleString", 0).as_value();
+    let num_tls = realm.register_native_fn(heap, number_to_locale_string, "toLocaleString", 0).as_value();
     let num_tf = realm.register_native_fn(heap, number_to_fixed, "toFixed", 1).as_value();
     let num_te = realm.register_native_fn(heap, number_to_exponential, "toExponential", 1).as_value();
     let num_tp = realm.register_native_fn(heap, number_to_precision, "toPrecision", 1).as_value();
@@ -1335,9 +1335,9 @@ pub fn install_builtins(realm: &mut Realm, heap: &mut GcHeap) {
         ("toDateString", date_to_date_string),
         ("toTimeString", date_to_time_string),
         ("toUTCString", date_to_utc_string),
-        ("toLocaleString", date_to_string),
-        ("toLocaleDateString", date_to_date_string),
-        ("toLocaleTimeString", date_to_time_string),
+        ("toLocaleString", date_to_locale_string),
+        ("toLocaleDateString", date_to_locale_date_string),
+        ("toLocaleTimeString", date_to_locale_time_string),
         ("getUTCFullYear", date_get_utc_full_year),
         ("getFullYear", date_get_utc_full_year),
         ("getUTCMonth", date_get_utc_month),
@@ -2256,10 +2256,18 @@ fn string_index_of(vm: &mut Vm, this: Value, args: &[Value]) -> Result<Value, Va
         }
         _ => 0,
     };
-    let start_byte = hay.char_indices().nth(pos).map(|(i, _)| i).unwrap_or(hay.len());
-    let found = hay[start_byte..].find(&needle).map(|off| {
-        hay[..start_byte + off].chars().count() as i32
-    });
+    let (start_byte, found) = if hay.is_ascii() {
+        let sb = pos.min(hay.len());
+        let f = hay[sb..].find(&needle).map(|off| (sb + off) as i32);
+        (sb, f)
+    } else {
+        let sb = hay.char_indices().nth(pos).map(|(i, _)| i).unwrap_or(hay.len());
+        let f = hay[sb..].find(&needle).map(|off| {
+            hay[..sb + off].chars().count() as i32
+        });
+        (sb, f)
+    };
+    let _ = start_byte;
     Ok(Value::from_i32(found.unwrap_or(-1)))
 }
 
@@ -2795,23 +2803,17 @@ fn string_match(vm: &mut Vm, this: Value, args: &[Value]) -> Result<Value, Value
         if let Some(re) = vm.realm.regexps.get(id as usize).cloned()
             && re.global
         {
-            let chars: Vec<char> = hay.chars().collect();
+            let matches = re.find_all_global(&hay);
+            if matches.is_empty() {
+                return Ok(Value::NULL);
+            }
             let mut arr = vm.heap.alloc(
                 GcKind::Object,
                 JsObject::new(vm.realm.shapes.root(), Some(vm.realm.array_proto), ObjectKind::Array),
             );
-            let mut pos = 0usize;
-            while pos <= chars.len() {
-                if let Some((s, e, _)) = re.exec_at(&hay, pos) {
-                    let matched: String = chars[s..e].iter().collect();
-                    arr.elements.push(JsString::from_str_alloc(&mut vm.heap, &matched).as_value());
-                    pos = if e == s { e + 1 } else { e };
-                } else {
-                    break;
-                }
-            }
-            if arr.elements.is_empty() {
-                return Ok(Value::NULL);
+            arr.elements.reserve(matches.len());
+            for (s, e) in matches {
+                arr.elements.push(JsString::from_str_alloc(&mut vm.heap, &hay[s..e]).as_value());
             }
             return Ok(arr.as_value());
         }
@@ -11645,6 +11647,103 @@ fn format_int_radix(mut n: u128, neg: bool, radix: u32) -> String {
     out.into_iter().rev().collect()
 }
 
+fn number_to_locale_string(vm: &mut Vm, this: Value, args: &[Value]) -> Result<Value, Value> {
+    let n = if this.is_number() {
+        vm.to_number(this)
+    } else if let Some(obj) = this.as_object() {
+        let prim_a = vm.realm.atoms.intern("__prim__");
+        if let Some(prim) = vm.realm.get_prop_on(obj, prim_a)
+            && prim.is_number()
+        {
+            vm.to_number(prim)
+        } else {
+            return Err(vm.make_type_error("Number.prototype.toLocaleString requires a Number"));
+        }
+    } else {
+        return Err(vm.make_type_error("Number.prototype.toLocaleString requires a Number"));
+    };
+    let intl_a = vm.realm.atoms.intern("Intl");
+    let nf_a = vm.realm.atoms.intern("NumberFormat");
+    if let Some(intl) = vm.realm.get_prop_on(vm.realm.global, intl_a).and_then(|v| v.as_object())
+        && let Some(nf_ctor) = vm.realm.get_prop_on(intl, nf_a)
+    {
+        let nf = vm.construct_value(nf_ctor, args)?;
+        return intl_number_format_fn(vm, nf, &[Value::from_f64(n)]);
+    }
+    number_to_string(vm, this, &[])
+}
+
+fn date_to_locale_via_intl(
+    vm: &mut Vm,
+    this: Value,
+    args: &[Value],
+    default_opts: &[(&str, &str)],
+) -> Result<Value, Value> {
+    let Some(obj) = this.as_object() else {
+        return Err(vm.make_type_error("Date.prototype.toLocale* called on non-Date"));
+    };
+    let ObjectKind::Date(ms) = obj.kind else {
+        return Err(vm.make_type_error("Date.prototype.toLocale* called on non-Date"));
+    };
+    if !ms.is_finite() {
+        return Ok(JsString::from_str_alloc(&mut vm.heap, "Invalid Date").as_value());
+    }
+    let locales = args.first().copied().unwrap_or(Value::UNDEFINED);
+    let opts = if let Some(&o) = args.get(1)
+        && !o.is_undefined()
+    {
+        o
+    } else if !default_opts.is_empty() {
+        let o = vm.heap.alloc(
+            GcKind::Object,
+            JsObject::new(vm.realm.shapes.root(), Some(vm.realm.object_proto), ObjectKind::Ordinary),
+        );
+        for &(k, v) in default_opts {
+            let val = JsString::from_str_alloc(&mut vm.heap, v).as_value();
+            vm.realm.set_prop_on(o, k, val);
+        }
+        o.as_value()
+    } else {
+        Value::UNDEFINED
+    };
+    let intl_a = vm.realm.atoms.intern("Intl");
+    let df_a = vm.realm.atoms.intern("DateTimeFormat");
+    if let Some(intl) = vm.realm.get_prop_on(vm.realm.global, intl_a).and_then(|v| v.as_object())
+        && let Some(df_ctor) = vm.realm.get_prop_on(intl, df_a)
+    {
+        let df = vm.construct_value(df_ctor, &[locales, opts])?;
+        let fmt_a = vm.realm.atoms.intern("format");
+        if let Some(df_obj) = df.as_object()
+            && let Some(fmt_fn) = vm.realm.get_prop_on(df_obj, fmt_a)
+        {
+            return vm.call_value(fmt_fn, df, &[this]);
+        }
+    }
+    date_to_string(vm, this, &[])
+}
+
+fn date_to_locale_string(vm: &mut Vm, this: Value, args: &[Value]) -> Result<Value, Value> {
+    date_to_locale_via_intl(vm, this, args, &[])
+}
+
+fn date_to_locale_date_string(vm: &mut Vm, this: Value, args: &[Value]) -> Result<Value, Value> {
+    date_to_locale_via_intl(
+        vm,
+        this,
+        args,
+        &[("year", "numeric"), ("month", "numeric"), ("day", "numeric")],
+    )
+}
+
+fn date_to_locale_time_string(vm: &mut Vm, this: Value, args: &[Value]) -> Result<Value, Value> {
+    date_to_locale_via_intl(
+        vm,
+        this,
+        args,
+        &[("hour", "numeric"), ("minute", "numeric"), ("second", "numeric")],
+    )
+}
+
 fn number_to_string(vm: &mut Vm, this: Value, args: &[Value]) -> Result<Value, Value> {
     let val = box_prim_value_of(vm, this, &[])?;
     let n = vm.to_number(val);
@@ -11734,6 +11833,57 @@ fn bigint_to_string(vm: &mut Vm, this: Value, args: &[Value]) -> Result<Value, V
     Ok(JsString::from_str_alloc(&mut vm.heap, &s).as_value())
 }
 
+fn merge_sort_with_cmp(
+    vm: &mut Vm,
+    cmp_fn: Value,
+    src: &mut [Value],
+    scratch: &mut [Value],
+) -> Result<(), Value> {
+    let n = src.len();
+    if n <= 16 {
+        for i in 1..n {
+            let mut j = i;
+            while j > 0 {
+                let c = vm.call_value(cmp_fn, Value::UNDEFINED, &[src[j - 1], src[j]])?;
+                if vm.to_number(c) > 0.0 {
+                    src.swap(j - 1, j);
+                    j -= 1;
+                } else {
+                    break;
+                }
+            }
+        }
+        return Ok(());
+    }
+    let mid = n / 2;
+    merge_sort_with_cmp(vm, cmp_fn, &mut src[..mid], &mut scratch[..mid])?;
+    merge_sort_with_cmp(vm, cmp_fn, &mut src[mid..], &mut scratch[mid..])?;
+    let (left, right) = src.split_at(mid);
+    let mut i = 0usize;
+    let mut j = 0usize;
+    let mut k = 0usize;
+    while i < left.len() && j < right.len() {
+        let c = vm.call_value(cmp_fn, Value::UNDEFINED, &[left[i], right[j]])?;
+        if vm.to_number(c) <= 0.0 {
+            scratch[k] = left[i];
+            i += 1;
+        } else {
+            scratch[k] = right[j];
+            j += 1;
+        }
+        k += 1;
+    }
+    if i < left.len() {
+        scratch[k..k + (left.len() - i)].copy_from_slice(&left[i..]);
+        k += left.len() - i;
+    }
+    if j < right.len() {
+        scratch[k..k + (right.len() - j)].copy_from_slice(&right[j..]);
+    }
+    src.copy_from_slice(&scratch[..n]);
+    Ok(())
+}
+
 fn array_sort(vm: &mut Vm, this: Value, args: &[Value]) -> Result<Value, Value> {
     let Some(mut obj) = this.as_object() else {
         return Err(vm.make_type_error("Array.prototype.sort called on non-object"));
@@ -11741,19 +11891,20 @@ fn array_sort(vm: &mut Vm, this: Value, args: &[Value]) -> Result<Value, Value> 
     let cmp = args.first().copied().filter(|v| !v.is_undefined());
     let mut elems = obj.elements.clone();
     if let Some(cmp_fn) = cmp {
-        let len = elems.len();
-        for i in 1..len {
-            let mut j = i;
-            while j > 0 {
-                let c = vm.call_value(cmp_fn, Value::UNDEFINED, &[elems[j - 1], elems[j]])?;
-                if vm.to_number(c) > 0.0 {
-                    elems.swap(j - 1, j);
-                    j -= 1;
-                } else {
-                    break;
-                }
+        // Partition undefined elements to the end per ES spec, then stable merge-sort defined elements.
+        let mut defined = Vec::with_capacity(elems.len());
+        let mut undef_count = 0usize;
+        for v in elems {
+            if v.is_undefined() {
+                undef_count += 1;
+            } else {
+                defined.push(v);
             }
         }
+        let mut scratch = alloc::vec![Value::UNDEFINED; defined.len()];
+        merge_sort_with_cmp(vm, cmp_fn, &mut defined, &mut scratch)?;
+        defined.resize(defined.len() + undef_count, Value::UNDEFINED);
+        elems = defined;
     } else {
         elems.sort_by(|&a, &b| {
             if a.is_undefined() && b.is_undefined() {

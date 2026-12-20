@@ -146,18 +146,53 @@ impl CompiledRegExp {
         }
     }
 
+    pub fn find_all_global(&self, input: &str) -> Vec<(usize, usize)> {
+        let mut out = Vec::new();
+        let mut byte_pos = 0usize;
+        while byte_pos <= input.len() {
+            let Some(m) = self.regex.find_from(input, byte_pos).next() else {
+                break;
+            };
+            let s = m.start();
+            let e = m.end();
+            out.push((s, e));
+            if e > s {
+                byte_pos = e;
+            } else if byte_pos < input.len() {
+                let ch_len = input[byte_pos..].chars().next().map_or(1, char::len_utf8);
+                byte_pos += ch_len;
+            } else {
+                break;
+            }
+        }
+        out
+    }
+
     pub fn exec_at(
         &self,
         input: &str,
         start_char_idx: usize,
     ) -> Option<(usize, usize, Vec<Option<String>>)> {
-        let byte_start = char_idx_to_byte(input, start_char_idx)?;
+        let ascii = input.is_ascii();
+        let byte_start = if ascii {
+            if start_char_idx > input.len() {
+                return None;
+            }
+            start_char_idx
+        } else {
+            char_idx_to_byte(input, start_char_idx)?
+        };
         let m = self.regex.find_from(input, byte_start).next()?;
         if self.sticky && m.start() != byte_start {
             return None;
         }
-        let s_char = input[..m.start()].chars().count();
-        let e_char = s_char + input[m.start()..m.end()].chars().count();
+        let (s_char, e_char) = if ascii {
+            (m.start(), m.end())
+        } else {
+            let s = input[..m.start()].chars().count();
+            let e = s + input[m.start()..m.end()].chars().count();
+            (s, e)
+        };
         let mut groups = Vec::with_capacity(m.captures.len());
         for cap in &m.captures {
             groups.push(cap.as_ref().map(|r| input[r.clone()].to_string()));

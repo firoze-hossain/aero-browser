@@ -470,7 +470,7 @@ pub enum PseudoClass {
     NotList(Vec<ComplexSelector>),
     Is(Vec<ComplexSelector>),
     Where(Vec<ComplexSelector>),
-    Has(Vec<ComplexSelector>),
+    Has(Vec<(Combinator, ComplexSelector)>),
     Hover,
     Focus,
     FocusWithin,
@@ -513,8 +513,15 @@ impl SimpleSelector {
                     b += ib;
                     c += ic;
                 }
-                PseudoClass::NotList(list) | PseudoClass::Is(list) | PseudoClass::Has(list) => {
+                PseudoClass::NotList(list) | PseudoClass::Is(list) => {
                     if let Some((ia, ib, ic)) = list.iter().map(|cs| cs.specificity()).max() {
+                        a += ia;
+                        b += ib;
+                        c += ic;
+                    }
+                }
+                PseudoClass::Has(list) => {
+                    if let Some((ia, ib, ic)) = list.iter().map(|(_, cs)| cs.specificity()).max() {
                         a += ia;
                         b += ib;
                         c += ic;
@@ -1674,11 +1681,11 @@ impl CssParser {
                     }
                 }
                 "has" => {
-                    let list = CssParser::parse_selector_list(inner_trim);
-                    if list.is_empty() {
+                    let rel_list = parse_has_selector_list(inner_trim);
+                    if rel_list.is_empty() {
                         Some(PseudoClass::Unsupported)
                     } else {
-                        Some(PseudoClass::Has(list))
+                        Some(PseudoClass::Has(rel_list))
                     }
                 }
                 "not" => {
@@ -2385,7 +2392,7 @@ impl CssParser {
         ident
     }
 
-    fn try_parse_length(s: &str) -> Option<Value> {
+    pub(crate) fn try_parse_length(s: &str) -> Option<Value> {
         let trimmed = s.trim();
         if trimmed.is_empty() {
             return None;
@@ -2395,8 +2402,20 @@ impl CssParser {
             ("pt", Unit::Pt),
             ("rem", Unit::Rem),
             ("em", Unit::Em),
+            ("dvmin", Unit::Vmin),
+            ("svmin", Unit::Vmin),
+            ("lvmin", Unit::Vmin),
+            ("dvmax", Unit::Vmax),
+            ("svmax", Unit::Vmax),
+            ("lvmax", Unit::Vmax),
             ("vmin", Unit::Vmin),
             ("vmax", Unit::Vmax),
+            ("dvw", Unit::Vw),
+            ("svw", Unit::Vw),
+            ("lvw", Unit::Vw),
+            ("dvh", Unit::Vh),
+            ("svh", Unit::Vh),
+            ("lvh", Unit::Vh),
             ("vw", Unit::Vw),
             ("vh", Unit::Vh),
             ("fr", Unit::Fr),
@@ -2930,16 +2949,48 @@ fn parse_color_mix(inner: &str) -> Option<Color> {
     Some(Color::rgba(r, g, b, a))
 }
 
-fn matches_has_list<D: DomTreeView>(dom: &D, anchor_id: usize, list: &[ComplexSelector]) -> bool {
-    fn walk_descendants<D: DomTreeView>(dom: &D, node_id: usize, list: &[ComplexSelector]) -> bool {
+fn parse_has_selector_list(input: &str) -> Vec<(Combinator, ComplexSelector)> {
+    let mut out = Vec::new();
+    for raw in split_top_level_commas(input) {
+        let t = raw.trim();
+        if t.is_empty() {
+            continue;
+        }
+        let (comb, rest) = if let Some(r) = t.strip_prefix('>') {
+            (Combinator::Child, r.trim())
+        } else if let Some(r) = t.strip_prefix('+') {
+            (Combinator::AdjacentSibling, r.trim())
+        } else if let Some(r) = t.strip_prefix('~') {
+            (Combinator::GeneralSibling, r.trim())
+        } else {
+            (Combinator::Descendant, t)
+        };
+        let mut parsed = CssParser::parse_selector_list(rest);
+        if let Some(cs) = parsed.pop() {
+            out.push((comb, cs));
+        }
+    }
+    out
+}
+
+fn matches_has_list<D: DomTreeView>(
+    dom: &D,
+    anchor_id: usize,
+    list: &[(Combinator, ComplexSelector)],
+) -> bool {
+    fn walk_descendants<D: DomTreeView>(
+        dom: &D,
+        node_id: usize,
+        cs: &ComplexSelector,
+    ) -> bool {
         let n = dom.view_children_count(node_id);
         for i in 0..n {
             if let Some(cid) = dom.view_child_at(node_id, i) {
                 if dom.view_is_element(cid) {
-                    if list.iter().any(|cs| cs.matches_in_dom(dom, cid)) {
+                    if cs.matches_in_dom(dom, cid) {
                         return true;
                     }
-                    if walk_descendants(dom, cid, list) {
+                    if walk_descendants(dom, cid, cs) {
                         return true;
                     }
                 }
@@ -2947,7 +2998,60 @@ fn matches_has_list<D: DomTreeView>(dom: &D, anchor_id: usize, list: &[ComplexSe
         }
         false
     }
-    walk_descendants(dom, anchor_id, list)
+
+    for (comb, cs) in list {
+        match comb {
+            Combinator::Child => {
+                let n = dom.view_children_count(anchor_id);
+                for i in 0..n {
+                    if let Some(cid) = dom.view_child_at(anchor_id, i) {
+                        if dom.view_is_element(cid) && cs.matches_in_dom(dom, cid) {
+                            return true;
+                        }
+                    }
+                }
+            }
+            Combinator::AdjacentSibling => {
+                if let Some(pid) = dom.view_parent_id(anchor_id) {
+                    let n = dom.view_children_count(pid);
+                    let mut saw_anchor = false;
+                    for i in 0..n {
+                        if let Some(cid) = dom.view_child_at(pid, i) {
+                            if cid == anchor_id {
+                                saw_anchor = true;
+                            } else if saw_anchor && dom.view_is_element(cid) {
+                                if cs.matches_in_dom(dom, cid) {
+                                    return true;
+                                }
+                                break;
+                            }
+                        }
+                    }
+                }
+            }
+            Combinator::GeneralSibling => {
+                if let Some(pid) = dom.view_parent_id(anchor_id) {
+                    let n = dom.view_children_count(pid);
+                    let mut saw_anchor = false;
+                    for i in 0..n {
+                        if let Some(cid) = dom.view_child_at(pid, i) {
+                            if cid == anchor_id {
+                                saw_anchor = true;
+                            } else if saw_anchor && dom.view_is_element(cid) && cs.matches_in_dom(dom, cid) {
+                                return true;
+                            }
+                        }
+                    }
+                }
+            }
+            Combinator::Descendant => {
+                if walk_descendants(dom, anchor_id, cs) {
+                    return true;
+                }
+            }
+        }
+    }
+    false
 }
 
 fn eval_supports_condition(cond: &str) -> bool {

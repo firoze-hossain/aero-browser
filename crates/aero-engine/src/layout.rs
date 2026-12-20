@@ -144,6 +144,30 @@ impl<'a> LayoutBox<'a> {
     }
 
     /// Recursively translates this box and all its children along the X axis.
+    fn estimate_min_intrinsic_width_with_viewport(&self, viewport: (f32, f32)) -> f32 {
+        if let Some(s) = self.get_styled_node() {
+            if let NodeType::Text(ref text) = s.node.node_type {
+                let fs = s
+                    .value("font-size")
+                    .map(|v| v.to_px_with_context(16.0, viewport.0, viewport.1, 16.0))
+                    .unwrap_or(16.0);
+                let bold = s.value("font-weight").is_some_and(|v| match v {
+                    Value::Keyword(k) => matches!(k.to_ascii_lowercase().as_str(), "bold" | "bolder"),
+                    Value::Number(n) => *n >= 600.0,
+                    _ => false,
+                });
+                return text
+                    .split_whitespace()
+                    .map(|w| crate::font::measure_text_styled(w, fs, bold).0)
+                    .fold(0.0f32, f32::max);
+            }
+        }
+        self.children
+            .iter()
+            .map(|c| c.estimate_min_intrinsic_width_with_viewport(viewport))
+            .fold(0.0f32, f32::max)
+    }
+
     pub fn translate_x(&mut self, dx: f32) {
         self.dimensions.content.x += dx;
         for child in &mut self.children {
@@ -303,25 +327,14 @@ impl<'a> LayoutBox<'a> {
             }
             Position::Absolute | Position::Fixed => {
                 let is_fixed = style.position() == Position::Fixed;
-                let anchor_x = if is_fixed {
-                    0.0
-                } else {
-                    containing_block.content.x
-                };
-                let anchor_y = if is_fixed {
-                    0.0
-                } else {
-                    containing_block.content.y
-                };
-                let anchor_w = if is_fixed {
-                    viewport.0.max(1.0)
-                } else {
-                    containing_block.content.width
-                };
+                let pb = containing_block.padding_box();
+                let anchor_x = if is_fixed { 0.0 } else { pb.x };
+                let anchor_y = if is_fixed { 0.0 } else { pb.y };
+                let anchor_w = if is_fixed { viewport.0.max(1.0) } else { pb.width };
                 let anchor_h = if is_fixed {
                     viewport.1.max(1.0)
-                } else if containing_block.content.height > 0.0 {
-                    containing_block.content.height
+                } else if pb.height > 0.0 {
+                    pb.height
                 } else {
                     self.dimensions.content.height
                 };
@@ -477,14 +490,18 @@ impl<'a> LayoutBox<'a> {
 
     fn layout_block_with_viewport(&mut self, containing_block: Dimensions, viewport: (f32, f32)) {
         self.calculate_block_width_with_viewport(containing_block, viewport);
-        self.calculate_block_position(containing_block);
-        self.layout_block_children_with_viewport(viewport);
-        self.calculate_block_height();
+        self.calculate_block_position_with_viewport(containing_block, viewport);
+        let abs_children = self.layout_block_children_with_viewport(viewport);
+        self.calculate_block_height_with_viewport(viewport);
+        for abs_idx in abs_children {
+            let child_cb = self.dimensions;
+            self.children[abs_idx].layout_with_viewport(child_cb, viewport);
+        }
     }
 
     fn layout_flex_with_viewport(&mut self, containing_block: Dimensions, viewport: (f32, f32)) {
         self.calculate_block_width_with_viewport(containing_block, viewport);
-        self.calculate_block_position(containing_block);
+        self.calculate_block_position_with_viewport(containing_block, viewport);
 
         let style = self.get_styled_node();
         let kw_prop = |prop: &str, default: &str| -> String {
@@ -1352,7 +1369,7 @@ impl<'a> LayoutBox<'a> {
             };
         }
 
-        self.calculate_block_height();
+        self.calculate_block_height_with_viewport(viewport);
 
         // Lay out out-of-flow (`position: absolute | fixed`) children with flex static position
         for abs_idx in abs_indices {
@@ -1445,7 +1462,7 @@ impl<'a> LayoutBox<'a> {
 
     fn layout_grid_with_viewport(&mut self, containing_block: Dimensions, viewport: (f32, f32)) {
         self.calculate_block_width_with_viewport(containing_block, viewport);
-        self.calculate_block_position(containing_block);
+        self.calculate_block_position_with_viewport(containing_block, viewport);
 
         let style = self.get_styled_node();
         let container_w = self.dimensions.content.width;
@@ -1728,6 +1745,37 @@ impl<'a> LayoutBox<'a> {
             }
         }
 
+        // Distribute remaining definite container height across auto rows when align-content is normal/stretch
+        let align_content = style
+            .map(|s| s.lookup("align-content", "normal"))
+            .and_then(|v| match v {
+                Value::Keyword(k) => Some(k.to_ascii_lowercase()),
+                _ => None,
+            })
+            .unwrap_or_else(|| "normal".to_owned());
+        if let Some(ch) = container_h_opt {
+            if matches!(align_content.as_str(), "normal" | "stretch") {
+                let gaps_total = if num_rows > 1 {
+                    row_gap * (num_rows - 1) as f32
+                } else {
+                    0.0
+                };
+                let used_h: f32 = row_heights.iter().sum::<f32>() + gaps_total;
+                let extra = (ch - used_h).max(0.0);
+                if extra > 0.0 {
+                    let auto_rows: Vec<usize> = (0..num_rows)
+                        .filter(|&r| explicit_rows.get(r).copied().unwrap_or(0.0) <= 0.0)
+                        .collect();
+                    if !auto_rows.is_empty() {
+                        let add = extra / (auto_rows.len() as f32);
+                        for r in auto_rows {
+                            row_heights[r] += add;
+                        }
+                    }
+                }
+            }
+        }
+
         // Precompute track offsets
         let mut col_x = Vec::with_capacity(num_cols);
         let mut cx = self.dimensions.content.x;
@@ -1816,7 +1864,7 @@ impl<'a> LayoutBox<'a> {
             0.0
         };
         self.dimensions.content.height = container_h_opt.unwrap_or(total_rows_h);
-        self.calculate_block_height();
+        self.calculate_block_height_with_viewport(viewport);
 
         for abs_idx in abs_children {
             let child_cb = self.dimensions;
@@ -1826,7 +1874,7 @@ impl<'a> LayoutBox<'a> {
 
     fn layout_table_with_viewport(&mut self, containing_block: Dimensions, viewport: (f32, f32)) {
         self.calculate_block_width_with_viewport(containing_block, viewport);
-        self.calculate_block_position(containing_block);
+        self.calculate_block_position_with_viewport(containing_block, viewport);
 
         let mut max_cols = 1usize;
         for row in &self.children {
@@ -1907,7 +1955,7 @@ impl<'a> LayoutBox<'a> {
             cur_y += row_h;
         }
         self.dimensions.content.height = (cur_y - self.dimensions.content.y).max(0.0);
-        self.calculate_block_height();
+        self.calculate_block_height_with_viewport(viewport);
     }
 
     fn layout_inline_with_viewport(&mut self, containing_block: Dimensions, viewport: (f32, f32)) {
@@ -1925,7 +1973,10 @@ impl<'a> LayoutBox<'a> {
 
         if let Some(s) = style {
             if let NodeType::Text(ref text) = s.node.node_type {
-                let font_size = s.value("font-size").map(|v| v.to_px()).unwrap_or(16.0);
+                let font_size = s
+                    .value("font-size")
+                    .map(|v| v.to_px_with_context(16.0, viewport.0, viewport.1, 16.0))
+                    .unwrap_or(16.0);
                 let bold = s.value("font-weight").is_some_and(|v| match v {
                     Value::Keyword(k) => {
                         matches!(k.to_ascii_lowercase().as_str(), "bold" | "bolder")
@@ -1982,7 +2033,14 @@ impl<'a> LayoutBox<'a> {
                             containing_block.content.width,
                         )
                     });
-                    let css_h = s.value("height").map(|v| v.to_px());
+                    let css_h = s.value("height").map(|v| {
+                        v.to_px_with_context(
+                            16.0,
+                            viewport.0,
+                            viewport.1,
+                            containing_block.content.height,
+                        )
+                    });
 
                     let (def_w, def_h) = match tag {
                         "input" => {
@@ -2010,10 +2068,16 @@ impl<'a> LayoutBox<'a> {
                         "svg" => (24.0, 24.0),
                         _ => (300.0, 150.0),
                     };
-                    self.dimensions.content.width =
-                        css_w.filter(|&w| w > 0.0).or(attr_w).unwrap_or(def_w);
-                    self.dimensions.content.height =
-                        css_h.filter(|&h| h > 0.0).or(attr_h).unwrap_or(def_h);
+                    let ar = parse_aspect_ratio(s);
+                    let mut final_w = css_w.filter(|&w| w > 0.0).or(attr_w);
+                    let mut final_h = css_h.filter(|&h| h > 0.0).or(attr_h);
+                    match (final_w, final_h, ar) {
+                        (Some(w), None, Some(r)) if r > 0.0 => final_h = Some(w / r),
+                        (None, Some(h), Some(r)) if r > 0.0 => final_w = Some(h * r),
+                        _ => {}
+                    }
+                    self.dimensions.content.width = final_w.unwrap_or(def_w);
+                    self.dimensions.content.height = final_h.unwrap_or(def_h);
                     return;
                 }
             }
@@ -2058,8 +2122,12 @@ impl<'a> LayoutBox<'a> {
                 }
             }
             if let Some(h) = s.value("height") {
-                let eh = (h.to_px()
-                    - if is_border_box {
+                let eh = (h.to_px_with_context(
+                    16.0,
+                    viewport.0,
+                    viewport.1,
+                    containing_block.content.height,
+                ) - if is_border_box {
                         self.dimensions.padding.top
                             + self.dimensions.padding.bottom
                             + self.dimensions.border.top
@@ -2240,14 +2308,14 @@ impl<'a> LayoutBox<'a> {
             .or_else(|| style.and_then(|s| s.value("margin-inline-start")))
             .or_else(|| style.and_then(|s| s.value("margin")))
             .unwrap_or(&zero)
-            .to_px();
+            .to_px_with_context(16.0, viewport.0, viewport.1, containing_block.content.width);
 
         let mut margin_right = style
             .and_then(|s| s.value("margin-right"))
             .or_else(|| style.and_then(|s| s.value("margin-inline-end")))
             .or_else(|| style.and_then(|s| s.value("margin")))
             .unwrap_or(&zero)
-            .to_px();
+            .to_px_with_context(16.0, viewport.0, viewport.1, containing_block.content.width);
 
         let border_left = style
             .and_then(|s| s.value("border-left-width"))
@@ -2265,13 +2333,13 @@ impl<'a> LayoutBox<'a> {
             .and_then(|s| s.value("padding-left"))
             .or_else(|| style.and_then(|s| s.value("padding")))
             .unwrap_or(&zero)
-            .to_px();
+            .to_px_with_context(16.0, viewport.0, viewport.1, containing_block.content.width);
 
         let padding_right = style
             .and_then(|s| s.value("padding-right"))
             .or_else(|| style.and_then(|s| s.value("padding")))
             .unwrap_or(&zero)
-            .to_px();
+            .to_px_with_context(16.0, viewport.0, viewport.1, containing_block.content.width);
 
         let total_non_content =
             margin_left + margin_right + border_left + border_right + padding_left + padding_right;
@@ -2338,11 +2406,35 @@ impl<'a> LayoutBox<'a> {
                 if matches!(
                     k.trim().to_ascii_lowercase().as_str(),
                     "fit-content" | "max-content" | "min-content"
-                ) =>
+                ) || k.trim().to_ascii_lowercase().starts_with("fit-content(") =>
             {
+                let kl = k.trim().to_ascii_lowercase();
                 let max_avail = (containing_block.content.width - total_non_content).max(0.0);
-                self.estimate_intrinsic_width_with_viewport(max_avail, viewport)
-                    .min(max_avail)
+                let intrinsic_outer = self.estimate_intrinsic_width_with_viewport(max_avail, viewport);
+                let intrinsic_content = (intrinsic_outer - box_non_content).max(0.0);
+                if kl == "max-content" {
+                    intrinsic_content
+                } else if kl == "min-content" {
+                    self.estimate_min_intrinsic_width_with_viewport(viewport)
+                        .min(intrinsic_content)
+                } else if let Some(inner) = kl
+                    .strip_prefix("fit-content(")
+                    .and_then(|s| s.strip_suffix(')'))
+                {
+                    let limit = crate::css::CssParser::try_parse_length(inner)
+                        .map(|v| {
+                            v.to_px_with_context(
+                                16.0,
+                                viewport.0,
+                                viewport.1,
+                                containing_block.content.width,
+                            )
+                        })
+                        .unwrap_or(max_avail);
+                    intrinsic_content.min(limit)
+                } else {
+                    intrinsic_content.min(max_avail)
+                }
             }
             _ => (containing_block.content.width - total_non_content).max(0.0),
         };
@@ -2402,7 +2494,11 @@ impl<'a> LayoutBox<'a> {
         self.dimensions.margin.right = margin_right;
     }
 
-    pub(crate) fn calculate_block_position(&mut self, containing_block: Dimensions) {
+    pub(crate) fn calculate_block_position_with_viewport(
+        &mut self,
+        containing_block: Dimensions,
+        viewport: (f32, f32),
+    ) {
         let style = self.get_styled_node();
         let zero = Value::Length(0.0, Unit::Px);
 
@@ -2411,13 +2507,13 @@ impl<'a> LayoutBox<'a> {
             .or_else(|| style.and_then(|s| s.value("margin-block-start")))
             .or_else(|| style.and_then(|s| s.value("margin")))
             .unwrap_or(&zero)
-            .to_px();
+            .to_px_with_context(16.0, viewport.0, viewport.1, containing_block.content.width);
         let margin_bottom = style
             .and_then(|s| s.value("margin-bottom"))
             .or_else(|| style.and_then(|s| s.value("margin-block-end")))
             .or_else(|| style.and_then(|s| s.value("margin")))
             .unwrap_or(&zero)
-            .to_px();
+            .to_px_with_context(16.0, viewport.0, viewport.1, containing_block.content.width);
         let border_top = style
             .and_then(|s| s.value("border-top-width"))
             .or_else(|| style.and_then(|s| s.value("border-width")))
@@ -2432,12 +2528,12 @@ impl<'a> LayoutBox<'a> {
             .and_then(|s| s.value("padding-top"))
             .or_else(|| style.and_then(|s| s.value("padding")))
             .unwrap_or(&zero)
-            .to_px();
+            .to_px_with_context(16.0, viewport.0, viewport.1, containing_block.content.width);
         let padding_bottom = style
             .and_then(|s| s.value("padding-bottom"))
             .or_else(|| style.and_then(|s| s.value("padding")))
             .unwrap_or(&zero)
-            .to_px();
+            .to_px_with_context(16.0, viewport.0, viewport.1, containing_block.content.width);
 
         self.dimensions.margin.top = margin_top;
         self.dimensions.margin.bottom = margin_bottom;
@@ -2472,6 +2568,12 @@ impl<'a> LayoutBox<'a> {
             .iter()
             .map(|&i| children[i].dimensions.margin_box().height)
             .fold(0.0f32, f32::max);
+        let has_replaced_inline = row_indices.iter().any(|&i| {
+            children[i]
+                .get_styled_node()
+                .and_then(|s| s.node.tag_name())
+                .is_some_and(|t| matches!(t, "svg" | "img"))
+        });
         for &i in row_indices {
             let ch = children[i].dimensions.margin_box().height;
             let valign = children[i]
@@ -2487,7 +2589,13 @@ impl<'a> LayoutBox<'a> {
                 "sub" => (max_h * 0.25).max(2.0),
                 "super" => -(max_h * 0.2).max(2.0),
                 "top" | "text-top" => 0.0,
-                _ => (max_h - ch).max(0.0), // baseline approximation for mixed inline heights
+                _ => {
+                    if has_replaced_inline {
+                        ((max_h - ch) * 0.5).max(0.0)
+                    } else {
+                        (max_h - ch).max(0.0)
+                    }
+                }
             };
             if dy.abs() > 0.5 {
                 children[i].translate_y(dy);
@@ -2522,7 +2630,8 @@ impl<'a> LayoutBox<'a> {
         }
     }
 
-    fn layout_block_children_with_viewport(&mut self, viewport: (f32, f32)) {
+    fn layout_block_children_with_viewport(&mut self, viewport: (f32, f32)) -> Vec<usize> {
+        let mut abs_children = Vec::new();
         let mut cur_y = self.dimensions.content.y;
         let start_x = self.dimensions.content.x;
         let avail_w = self.dimensions.content.width;
@@ -2570,8 +2679,7 @@ impl<'a> LayoutBox<'a> {
                 .get_styled_node()
                 .is_some_and(|s| matches!(s.position(), Position::Absolute | Position::Fixed));
             if is_out_of_flow {
-                let child_cb = self.dimensions;
-                self.children[idx].layout_with_viewport(child_cb, viewport);
+                abs_children.push(idx);
                 continue;
             }
 
@@ -2810,18 +2918,31 @@ impl<'a> LayoutBox<'a> {
 
         let end_y = cur_y.max(float_left_bottom).max(float_right_bottom);
         self.dimensions.content.height = (end_y - self.dimensions.content.y).max(0.0);
+        abs_children
     }
 
-    pub(crate) fn calculate_block_height(&mut self) {
+    pub(crate) fn calculate_block_height_with_viewport(&mut self, viewport: (f32, f32)) {
         if let Some(style) = self.get_styled_node() {
+            let has_explicit_h = style.value("height").is_some_and(|v| {
+                !matches!(v, Value::Keyword(k) if k.eq_ignore_ascii_case("auto"))
+            });
             if let Some(h_val) = style.value("height") {
-                if !matches!(h_val, Value::Length(_, Unit::Percent)) {
-                    let h = h_val.to_px();
+                if !matches!(h_val, Value::Length(_, Unit::Percent))
+                    && !matches!(h_val, Value::Keyword(k) if k.eq_ignore_ascii_case("auto"))
+                {
+                    let h = h_val.to_px_with_context(16.0, viewport.0, viewport.1, 0.0);
                     if h > 0.0 {
                         self.dimensions.content.height = h;
                     }
                 }
-            } else if self.dimensions.content.height == 0.0 {
+            } else if let Some(ar) = parse_aspect_ratio(style) {
+                if ar > 0.0 && self.dimensions.content.width > 0.0 {
+                    let ar_h = self.dimensions.content.width / ar;
+                    if self.dimensions.content.height < ar_h {
+                        self.dimensions.content.height = ar_h;
+                    }
+                }
+            } else if !has_explicit_h && self.dimensions.content.height == 0.0 {
                 if let Some(tag) = style.node.tag_name() {
                     match tag {
                         "h1" => self.dimensions.content.height = 42.0,
@@ -2837,7 +2958,7 @@ impl<'a> LayoutBox<'a> {
             }
             if let Some(min_h) = style.value("min-height") {
                 if !matches!(min_h, Value::Length(_, Unit::Percent)) {
-                    let mh = min_h.to_px();
+                    let mh = min_h.to_px_with_context(16.0, viewport.0, viewport.1, 0.0);
                     if self.dimensions.content.height < mh {
                         self.dimensions.content.height = mh;
                     }
@@ -2845,7 +2966,7 @@ impl<'a> LayoutBox<'a> {
             }
             if let Some(max_h) = style.value("max-height") {
                 if !matches!(max_h, Value::Length(_, Unit::Percent)) {
-                    let mh = max_h.to_px();
+                    let mh = max_h.to_px_with_context(16.0, viewport.0, viewport.1, 0.0);
                     if mh > 0.0 && self.dimensions.content.height > mh {
                         self.dimensions.content.height = mh;
                     }
@@ -2912,12 +3033,23 @@ impl<'a> LayoutBox<'a> {
 
         if let Some(s) = style {
             if let Some(w) = s.value("width") {
-                if !matches!(w, Value::Keyword(k) if k == "auto") {
+                let is_intrinsic_kw = matches!(
+                    w,
+                    Value::Keyword(k)
+                        if matches!(
+                            k.trim().to_ascii_lowercase().as_str(),
+                            "auto" | "fit-content" | "max-content" | "min-content"
+                        ) || k.trim().to_ascii_lowercase().starts_with("fit-content(")
+                );
+                if !is_intrinsic_kw {
                     return w.to_px_with_context(16.0, viewport.0, viewport.1, max_w) + pad_border;
                 }
             }
             if let NodeType::Text(ref text) = s.node.node_type {
-                let fs = s.value("font-size").map(|v| v.to_px()).unwrap_or(16.0);
+                let fs = s
+                    .value("font-size")
+                    .map(|v| v.to_px_with_context(16.0, viewport.0, viewport.1, 16.0))
+                    .unwrap_or(16.0);
                 let bold = s.value("font-weight").is_some_and(|v| match v {
                     Value::Keyword(k) => {
                         matches!(k.to_ascii_lowercase().as_str(), "bold" | "bolder")
@@ -3417,4 +3549,33 @@ pub fn build_layout_tree<'a>(root: &'a StyledNode<'a>) -> LayoutBox<'a> {
         }
     }
     root_box
+}
+
+fn parse_aspect_ratio(style: &StyledNode<'_>) -> Option<f32> {
+    let val = style.value("aspect-ratio")?;
+    match val {
+        Value::Number(n) if *n > 0.0 => Some(*n),
+        Value::Keyword(k) => {
+            let mut s = k.trim().to_ascii_lowercase();
+            if let Some(rest) = s.strip_prefix("auto ") {
+                s = rest.trim().to_owned();
+            }
+            if s == "auto" {
+                return None;
+            }
+            if let Some((w_s, h_s)) = s.split_once('/') {
+                let w = w_s.trim().parse::<f32>().ok()?;
+                let h = h_s.trim().parse::<f32>().ok()?;
+                if w > 0.0 && h > 0.0 {
+                    return Some(w / h);
+                }
+            } else if let Ok(r) = s.parse::<f32>() {
+                if r > 0.0 {
+                    return Some(r);
+                }
+            }
+            None
+        }
+        _ => None,
+    }
 }
