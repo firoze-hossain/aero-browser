@@ -174,6 +174,10 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
 
     fn predeclare_block_tdz(&mut self, stmts: &[Stmt], is_fn: bool) {
         for s in stmts {
+            let s = match s {
+                Stmt::ExportDecl(inner) => inner.as_ref(),
+                other => other,
+            };
             match s {
                 Stmt::FnDecl(name, _, _, _) if self.in_strict && !self.block_shadows.is_empty() => {
                     if is_fn || self.scope_idx > 0 {
@@ -253,6 +257,10 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
     fn predeclare_tdz(&mut self, stmts: &[Stmt], is_fn: bool) {
         // Pass 0: declare all bindings in this scope before compiling any hoisted FnDecl bodies.
         for s in stmts {
+            let s = match s {
+                Stmt::ExportDecl(inner) => inner.as_ref(),
+                other => other,
+            };
             match s {
                 Stmt::VarDecl(kind, name, _, _) => {
                     let bk = match kind {

@@ -87,7 +87,37 @@ pub fn install_full_dom_webidl(rt: &mut Runtime) {
         class SVGElement extends Element {}
         class MathMLElement extends Element {}
         class HTMLTemplateElement extends HTMLElement {}
+        class HTMLSlotElement extends HTMLElement {}
+        class HTMLDivElement extends HTMLElement {}
+        class HTMLSpanElement extends HTMLElement {}
+        class HTMLAnchorElement extends HTMLElement {}
+        class HTMLImageElement extends HTMLElement {}
+        class HTMLScriptElement extends HTMLElement {}
+        class HTMLStyleElement extends HTMLElement {}
+        class HTMLLinkElement extends HTMLElement {}
+        class HTMLFormElement extends HTMLElement {}
+        class HTMLInputElement extends HTMLElement {}
+        class HTMLButtonElement extends HTMLElement {}
+        class HTMLSelectElement extends HTMLElement {}
+        class HTMLTextAreaElement extends HTMLElement {}
         class HTMLIFrameElement extends HTMLElement {}
+        class Document extends Node {}
+        class XMLDocument extends Document {}
+        class CustomElementRegistry {
+            constructor() { this.__defs = new Map(); }
+        }
+        if (typeof window !== 'undefined') {
+            window.EventTarget = EventTarget;
+            window.Node = Node;
+            window.Element = Element;
+            window.HTMLElement = HTMLElement;
+            window.SVGElement = SVGElement;
+            window.HTMLTemplateElement = HTMLTemplateElement;
+            window.HTMLSlotElement = HTMLSlotElement;
+            window.Document = Document;
+            window.XMLDocument = XMLDocument;
+            window.CustomElementRegistry = CustomElementRegistry;
+        }
         class HTMLMediaElement extends HTMLElement {
             constructor() {
                 super();
@@ -207,9 +237,26 @@ pub fn install_full_dom_webidl(rt: &mut Runtime) {
         class Document extends Node {}
         class DocumentFragment extends Node {}
         class ShadowRoot extends DocumentFragment {}
+        if (typeof window !== 'undefined') {
+            window.DocumentFragment = DocumentFragment;
+            window.ShadowRoot = ShadowRoot;
+        }
         class CharacterData extends Node {}
         class Text extends CharacterData {}
+        class CDATASection extends Text {}
         class Comment extends CharacterData {}
+        class ProcessingInstruction extends CharacterData {}
+        class DocumentType extends Node {}
+        class Attr extends Node {}
+        if (typeof window !== 'undefined') {
+            window.CharacterData = CharacterData;
+            window.Text = Text;
+            window.CDATASection = CDATASection;
+            window.Comment = Comment;
+            window.ProcessingInstruction = ProcessingInstruction;
+            window.DocumentType = DocumentType;
+            window.Attr = Attr;
+        }
         function NodeList() { return []; }
         function HTMLCollection() { return []; }
         class Selection {
@@ -1142,7 +1189,16 @@ pub fn install_full_dom_webidl(rt: &mut Runtime) {
             globalThis.InputEvent = InputEvent;
             globalThis.FocusEvent = FocusEvent;
             globalThis.CustomEvent = CustomEvent;
-            document.createEvent = function() { return new Event('custom'); };
+            document.createEvent = function(type) {
+                let ev = (String(type || '').toLowerCase() === 'customevent')
+                    ? new CustomEvent('custom', { detail: null })
+                    : new Event(String(type || 'custom'));
+                if (!ev.initEvent) ev.initEvent = function(t, b, c) { this.type = String(t); this.bubbles = !!b; this.cancelable = !!c; };
+                if (!ev.initCustomEvent) ev.initCustomEvent = function(t, b, c, d) { this.type = String(t); this.bubbles = !!b; this.cancelable = !!c; this.detail = d; };
+                if (!ev.initUIEvent) ev.initUIEvent = function(t, b, c, v, d) { this.type = String(t); this.bubbles = !!b; this.cancelable = !!c; this.view = v; this.detail = d; };
+                if (!ev.initMouseEvent) ev.initMouseEvent = function(t, b, c) { this.type = String(t); this.bubbles = !!b; this.cancelable = !!c; };
+                return ev;
+            };
             document.getElementById = function(id) {
                 if (typeof __aeroLiveGetById === 'function') {
                     let nid = __aeroLiveGetById('' + id);
@@ -1241,17 +1297,65 @@ pub fn install_full_dom_webidl(rt: &mut Runtime) {
                 }
             };
         }
-        if (typeof window !== 'undefined' && !window.dispatchEvent) {
+        if (typeof window !== 'undefined' && !window.addEventListener) {
             let winListeners = new Map();
             window.addEventListener = function(t, fn) {
                 let l = winListeners.get(t) || [];
-                l.push(fn);
+                if (!l.includes(fn)) l.push(fn);
                 winListeners.set(t, l);
+            };
+            window.removeEventListener = function(t, fn) {
+                let l = winListeners.get(t);
+                if (l) winListeners.set(t, l.filter(x => x !== fn));
             };
             window.dispatchEvent = function(ev) {
                 let l = winListeners.get(ev.type) || [];
                 for (let fn of l) fn(ev);
                 return true;
+            };
+        }
+        if (typeof window !== 'undefined') {
+            if (!window.removeEventListener) {
+                window.removeEventListener = function() {};
+            }
+            if (!window.visualViewport) {
+                window.visualViewport = {
+                    width: window.innerWidth || 1280,
+                    height: window.innerHeight || 720,
+                    scale: 1, offsetLeft: 0, offsetTop: 0, pageLeft: 0, pageTop: 0,
+                    addEventListener() {}, removeEventListener() {}, dispatchEvent() { return true; }
+                };
+            }
+            if (typeof Window === 'undefined') {
+                globalThis.Window = function Window() {};
+                globalThis.Window.prototype = window;
+            }
+        }
+        if (typeof document !== 'undefined') {
+            if (!document.fonts) {
+                document.fonts = {
+                    ready: Promise.resolve(),
+                    status: 'loaded',
+                    addEventListener() {}, removeEventListener() {},
+                    check() { return true; },
+                    load() { return Promise.resolve([]); }
+                };
+            }
+            if (typeof HTMLDocument === 'undefined') {
+                globalThis.HTMLDocument = function HTMLDocument() {};
+                globalThis.HTMLDocument.prototype = document;
+            }
+        }
+        if (typeof navigator !== 'undefined' && !navigator.connection) {
+            navigator.connection = {
+                effectiveType: '4g', rtt: 50, downlink: 10, saveData: false,
+                addEventListener() {}, removeEventListener() {}
+            };
+        }
+        if (typeof screen !== 'undefined' && !screen.orientation) {
+            screen.orientation = {
+                type: 'landscape-primary', angle: 0,
+                addEventListener() {}, removeEventListener() {}
             };
         }
         "#,

@@ -206,15 +206,33 @@ pub fn install_extra_web_apis(rt: &mut Runtime) {
             constructor(name) {
                 this.name = '' + name;
                 this.onmessage = null;
+                this.__listeners = {};
                 let list = __aeroChannels.get(this.name);
                 if (!list) { list = []; __aeroChannels.set(this.name, list); }
                 list.push(this);
             }
+            addEventListener(type, fn) {
+                if (typeof fn !== 'function') return;
+                let t = '' + type;
+                if (!this.__listeners[t]) this.__listeners[t] = [];
+                if (!this.__listeners[t].includes(fn)) this.__listeners[t].push(fn);
+            }
+            removeEventListener(type, fn) {
+                let t = '' + type;
+                if (this.__listeners[t]) this.__listeners[t] = this.__listeners[t].filter(f => f !== fn);
+            }
+            dispatchEvent(ev) {
+                let ls = (this.__listeners[ev.type] || []).slice();
+                for (let fn of ls) fn(ev);
+                return true;
+            }
             postMessage(data) {
                 let list = __aeroChannels.get(this.name) || [];
                 for (let ch of list) {
-                    if (ch !== this && typeof ch.onmessage === 'function') {
-                        ch.onmessage({ data: data });
+                    if (ch !== this) {
+                        let ev = { type: 'message', data: data };
+                        if (typeof ch.onmessage === 'function') ch.onmessage(ev);
+                        ch.dispatchEvent(ev);
                     }
                 }
             }

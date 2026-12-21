@@ -520,7 +520,7 @@ impl Default for RuntimeLimits {
         Self {
             max_frames: 1024,
             max_regs: 1_048_576,
-            max_heap_bytes: 256 * 1024 * 1024,
+            max_heap_bytes: 512 * 1024 * 1024,
             max_steps: 0,
             max_wall_ms: 0,
             interrupt: AtomicBool::new(false),

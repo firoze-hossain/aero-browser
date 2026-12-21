@@ -122,7 +122,12 @@ impl Vm {
         args: &[Value],
     ) -> Result<Value, Value> {
         let Some(obj) = callee.as_object() else {
-            return Err(self.make_type_error("value is not a function"));
+            let hint = self.frames.last().map(|f| {
+                let n = &f.closure.code.name;
+                format!(" in '{n}' pc={}", f.pc)
+            }).unwrap_or_default();
+            let msg = format!("value is not a function{hint}");
+            return Err(self.make_type_error(&msg));
         };
         match obj.kind {
             ObjectKind::Function(cl) => self.call_closure(cl, this_arg, args, false),
@@ -158,7 +163,14 @@ impl Vm {
                 }
                 self.call_value(target, this_arg, args)
             }
-            _ => Err(self.make_type_error("value is not a function")),
+            _ => {
+                let hint = self.frames.last().map(|f| {
+                    let n = &f.closure.code.name;
+                    format!(" in '{n}' pc={}", f.pc)
+                }).unwrap_or_default();
+                let msg = format!("value is not a function{hint}");
+                Err(self.make_type_error(&msg))
+            }
         }
     }
 
@@ -1630,35 +1642,37 @@ impl Vm {
                                 }
                             }
                             _ => {
-                                let hint = pc
-                                    .checked_sub(2)
-                                    .and_then(|pi| code.ops.get(pi))
-                                    .and_then(|op| match op {
-                                        Op::GetById { name, .. } | Op::GetGlobal { name, .. } => {
+                                let hint = code.ops[..pc.saturating_sub(1)]
+                                    .iter()
+                                    .rev()
+                                    .take(12)
+                                    .find_map(|op| match op {
+                                        Op::GetById { dst, name, .. } | Op::GetGlobal { dst, name, .. } if *dst == callee => {
                                             Some(self.realm.atoms.get(*name).to_string())
                                         }
                                         _ => None,
                                     });
                                 let msg = match hint {
-                                    Some(h) => format!("'{h}' is not a function"),
-                                    None => String::from("value is not a function"),
+                                    Some(h) => format!("'{h}' is not a function in '{}'", code.name),
+                                    None => format!("value is not a function in '{}' pc={}", code.name, pc),
                                 };
                                 Err(self.make_type_error(&msg))
                             }
                         },
                         None => {
-                            let hint = pc
-                                .checked_sub(2)
-                                .and_then(|pi| code.ops.get(pi))
-                                .and_then(|op| match op {
-                                    Op::GetById { name, .. } | Op::GetGlobal { name, .. } => {
+                            let hint = code.ops[..pc.saturating_sub(1)]
+                                .iter()
+                                .rev()
+                                .take(12)
+                                .find_map(|op| match op {
+                                    Op::GetById { dst, name, .. } | Op::GetGlobal { dst, name, .. } if *dst == callee => {
                                         Some(self.realm.atoms.get(*name).to_string())
                                     }
                                     _ => None,
                                 });
                             let msg = match hint {
-                                Some(h) => format!("'{h}' is not a function"),
-                                None => String::from("value is not a function"),
+                                Some(h) => format!("'{h}' is not a function in '{}'", code.name),
+                                None => format!("value is not a function in '{}' pc={}", code.name, pc),
                             };
                             Err(self.make_type_error(&msg))
                         }
@@ -2701,7 +2715,23 @@ impl Vm {
         if recv.is_nullish() {
             let prop_name = self.realm.atoms.get(name);
             let recv_kind = if recv.is_null() { "null" } else { "undefined" };
-            let msg = format!("Cannot read properties of {recv_kind} (reading '{prop_name}')");
+            let on_hint = self
+                .frames
+                .last()
+                .and_then(|f| {
+                    let ops = &f.closure.code.ops;
+                    ops.get(f.pc.saturating_sub(2)).or_else(|| ops.get(f.pc.saturating_sub(1)))
+                })
+                .and_then(|op| match op {
+                    Op::GetById { name: n, .. } | Op::GetGlobal { name: n, .. } => {
+                        Some(self.realm.atoms.get(*n))
+                    }
+                    _ => None,
+                });
+            let msg = match on_hint {
+                Some(h) => format!("Cannot read properties of {recv_kind} (reading '{prop_name}' on '{h}')"),
+                None => format!("Cannot read properties of {recv_kind} (reading '{prop_name}')"),
+            };
             return Err(self.make_type_error(&msg));
         }
         if let Some(s) = recv.as_string() {
