@@ -653,6 +653,15 @@ impl Vm {
                     let ic_idx = ic as usize;
                     let mut code_mut = code;
                     let g = self.realm.global;
+                    if let Some((getter, _setter)) = g.accessors.get(&name).copied() {
+                        let val = if !getter.is_undefined() {
+                            try_op!(self.call_value(getter, g.as_value(), &[]))
+                        } else {
+                            Value::UNDEFINED
+                        };
+                        self.regs[base + dst as usize] = val;
+                        continue;
+                    }
                     if ic_idx < code_mut.feedback.len()
                         && let FeedbackSlot::Monomorphic { shape, slot } = code_mut.feedback[ic_idx]
                         && g.shape == shape
@@ -698,19 +707,29 @@ impl Vm {
                     }
                 }
                 Op::TypeOfGlobal { dst, name } => {
-                    let s = match self.realm.get_prop_on(self.realm.global, name) {
-                        None => "undefined",
-                        Some(val) => {
-                            if val.is_tdz() {
-                                let err = self.make_reference_error("Cannot access variable before initialization");
-                                self.frames[frame_idx].pc = pc;
-                                if !self.unwind_exception(err, target_depth) {
-                                    return Err(err);
+                    let g = self.realm.global;
+                    let s = if let Some((getter, _setter)) = g.accessors.get(&name).copied() {
+                        let val = if !getter.is_undefined() {
+                            try_op!(self.call_value(getter, g.as_value(), &[]))
+                        } else {
+                            Value::UNDEFINED
+                        };
+                        self.typeof_str(val)
+                    } else {
+                        match self.realm.get_prop_on(g, name) {
+                            None => "undefined",
+                            Some(val) => {
+                                if val.is_tdz() {
+                                    let err = self.make_reference_error("Cannot access variable before initialization");
+                                    self.frames[frame_idx].pc = pc;
+                                    if !self.unwind_exception(err, target_depth) {
+                                        return Err(err);
+                                    }
+                                    reload_frame!();
+                                    continue;
                                 }
-                                reload_frame!();
-                                continue;
+                                self.typeof_str(val)
                             }
-                            self.typeof_str(val)
                         }
                     };
                     let js_s = JsString::from_str_alloc(&mut self.heap, s).as_value();

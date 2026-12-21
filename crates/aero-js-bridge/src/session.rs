@@ -170,9 +170,11 @@ impl AeroJsBridge {
             ));
 
             let res = if entry.script_type == "module" {
-                let spec = resolved_src
-                    .clone()
-                    .unwrap_or_else(|| format!("{}#inline-{ran}", self.scheduler.page_url));
+                let spec = normalize_esm_url(
+                    &resolved_src
+                        .clone()
+                        .unwrap_or_else(|| format!("{}#inline-{ran}", self.scheduler.page_url)),
+                );
                 for (alias, target) in &self.scheduler.import_map {
                     if let Some(ref http) = self.scheduler.http_fn
                         && let Some(resp) = http("GET", target, None, &[])
@@ -333,6 +335,25 @@ fn extract_esm_specifiers(src: &str) -> Vec<String> {
     specs
 }
 
+fn normalize_esm_url(url: &str) -> String {
+    if let Some(rest) = url.strip_prefix("https://") {
+        if let Some(slash) = rest.find('/') {
+            let host = &rest[..slash];
+            if let Some(h) = host.strip_suffix(":443") {
+                return format!("https://{h}{}", &rest[slash..]);
+            }
+        }
+    } else if let Some(rest) = url.strip_prefix("http://") {
+        if let Some(slash) = rest.find('/') {
+            let host = &rest[..slash];
+            if let Some(h) = host.strip_suffix(":80") {
+                return format!("http://{h}{}", &rest[slash..]);
+            }
+        }
+    }
+    url.to_owned()
+}
+
 fn preload_esm_deps(
     runtime: &mut aero_js_api::Runtime,
     http: &SharedHttpFn,
@@ -341,14 +362,15 @@ fn preload_esm_deps(
     visited: &mut std::collections::HashSet<String>,
     depth: usize,
 ) {
-    if depth >= 8 || visited.len() >= 64 {
+    if depth >= 12 || visited.len() >= 256 {
         return;
     }
     for raw_spec in extract_esm_specifiers(code) {
-        let resolved = aero_engine::net::Url::parse(base_url)
+        let resolved_raw = aero_engine::net::Url::parse(base_url)
             .and_then(|u| u.resolve(&raw_spec))
             .map(|u| u.raw)
             .unwrap_or_else(|| raw_spec.clone());
+        let resolved = normalize_esm_url(&resolved_raw);
         if !visited.insert(resolved.clone()) {
             continue;
         }
@@ -356,7 +378,6 @@ fn preload_esm_deps(
             && resp.status < 400
         {
             let mod_src = String::from_utf8_lossy(&resp.body).into_owned();
-            runtime.register_module(&raw_spec, &mod_src);
             runtime.register_module(&resolved, &mod_src);
             preload_esm_deps(runtime, http, &resolved, &mod_src, visited, depth + 1);
         }

@@ -39,6 +39,12 @@ impl ModuleRegistry {
     }
 
     pub fn register(&mut self, specifier: &str, source: &str) {
+        if let Some(existing) = self.modules.get(specifier)
+            && existing.status != ModuleStatus::Unlinked
+            && existing.source == source
+        {
+            return;
+        }
         self.modules.insert(
             specifier.to_string(),
             ModuleRecord {
