@@ -164,9 +164,9 @@ impl AeroJsBridge {
                 .replace('\\', "\\\\")
                 .replace('\'', "\\'");
             let _ = self.runtime.eval_formatted(&format!(
-                "globalThis.__aero_import_meta_url = '{}'; if (typeof document !== 'undefined') {{ var __cs = document.querySelector(\"script[src='{}']\"); if (__cs) {{ try {{ Object.defineProperty(__cs, 'src', {{ value: '{}', writable: true, configurable: true }}); }} catch(_e) {{ __cs.src = '{}'; }} document.currentScript = __cs; }} else {{ document.currentScript = {{ tagName: 'SCRIPT', nodeName: 'SCRIPT', src: '{}', async: false, defer: {}, dataset: {{}}, getAttribute(k) {{ return k === 'src' ? (this.src || null) : null; }}, hasAttribute(k) {{ return k === 'src' && !!this.src; }} }}; }} }}",
+                "globalThis.__aero_import_meta_url = '{}'; if (typeof document !== 'undefined') {{ var __cs = (typeof __aeroScriptsBySrc !== 'undefined' && __aeroScriptsBySrc.get('{}')) || document.querySelector(\"script[src='{}']\"); if (__cs) {{ try {{ Object.defineProperty(__cs, 'src', {{ value: '{}', writable: true, configurable: true }}); }} catch(_e) {{ __cs.src = '{}'; }} document.currentScript = __cs; }} else {{ document.currentScript = {{ tagName: 'SCRIPT', nodeName: 'SCRIPT', src: '{}', async: false, defer: {}, dataset: {{}}, getAttribute(k) {{ return k === 'src' ? (this.src || null) : null; }}, hasAttribute(k) {{ return k === 'src' && !!this.src; }} }}; }} }}",
                 if cur_src_js.is_empty() { self.scheduler.page_url.replace('\'', "\\'") } else { cur_src_js.clone() },
-                cur_src_js, cur_src_js, cur_src_js, cur_src_js, entry.is_defer
+                cur_src_js, cur_src_js, cur_src_js, cur_src_js, cur_src_js, entry.is_defer
             ));
 
             let res = if entry.script_type == "module" {
@@ -197,7 +197,10 @@ impl AeroJsBridge {
             };
             let _ = self
                 .runtime
-                .eval_formatted("if (typeof document !== 'undefined') document.currentScript = null;");
+                .eval_formatted(&format!(
+                    "if (typeof document !== 'undefined') {{ var __doneCs = document.currentScript; document.currentScript = null; if (__doneCs && {}) {{ __doneCs.readyState = 'complete'; var __ev = new Event('load'); if (typeof __doneCs.onload === 'function') try {{ __doneCs.onload(__ev); }} catch(_e) {{}} if (typeof __doneCs.onreadystatechange === 'function') try {{ __doneCs.onreadystatechange(new Event('readystatechange')); }} catch(_e) {{}} if (typeof __doneCs.dispatchEvent === 'function') try {{ __doneCs.dispatchEvent(__ev); }} catch(_e) {{}} }} }}",
+                    if res.is_ok() { "true" } else { "false" }
+                ));
 
             if let Err(err) = res {
                 let err_url = resolved_src.unwrap_or_else(|| self.scheduler.page_url.clone());
@@ -220,6 +223,16 @@ impl AeroJsBridge {
                 });
             }
             self.runtime.run_microtasks();
+            for rej in self.runtime.drain_unhandled_rejections() {
+                let err_url = self.scheduler.page_url.clone();
+                self.scheduler.issues.push(BrowserIssue {
+                    severity: IssueSeverity::Error,
+                    category: IssueCategory::JsException,
+                    message: format!("{err_url}:1: UnhandledPromiseRejection: {rej}"),
+                    url: err_url,
+                    line: 1,
+                });
+            }
         }
 
         if self.scheduler.pending_scripts.is_empty() && !self.scheduler.lifecycle_done {
@@ -227,14 +240,28 @@ impl AeroJsBridge {
             let _ = self.runtime.eval(
                 "document.readyState = 'interactive';
                  if (typeof document.dispatchEvent === 'function') {
+                     document.dispatchEvent(new Event('readystatechange'));
                      document.dispatchEvent(new Event('DOMContentLoaded'));
                  }
                  document.readyState = 'complete';
+                 if (typeof document.dispatchEvent === 'function') {
+                     document.dispatchEvent(new Event('readystatechange'));
+                 }
                  if (typeof window.dispatchEvent === 'function') {
                      window.dispatchEvent(new Event('load'));
                  }",
             );
             self.runtime.run_microtasks();
+            for rej in self.runtime.drain_unhandled_rejections() {
+                let err_url = self.scheduler.page_url.clone();
+                self.scheduler.issues.push(BrowserIssue {
+                    severity: IssueSeverity::Error,
+                    category: IssueCategory::JsException,
+                    message: format!("{err_url}:1: UnhandledPromiseRejection: {rej}"),
+                    url: err_url,
+                    line: 1,
+                });
+            }
         }
 
         ran

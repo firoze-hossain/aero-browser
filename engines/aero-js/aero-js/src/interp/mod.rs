@@ -58,6 +58,8 @@ pub struct Vm {
     pub jit_enabled: bool,
     pub(crate) jit_frames: Vec<Vec<Value>>,
     pub native_construct_active: bool,
+    pub pending_rejections: Vec<(u32, Value)>,
+    pub unhandled_rejections: Vec<String>,
     #[cfg(feature = "std")]
     eval_start: Option<std::time::Instant>,
 }
@@ -86,6 +88,8 @@ impl Vm {
             jit_enabled: false,
             jit_frames: Vec::new(),
             native_construct_active: false,
+            pending_rejections: Vec::new(),
+            unhandled_rejections: Vec::new(),
             #[cfg(feature = "std")]
             eval_start: None,
         };
@@ -305,7 +309,12 @@ impl Vm {
         args: &[Value],
     ) -> Result<Value, Value> {
         self.push_frame(closure, None, this_arg, args, 0, false)?;
-        self.run_until_depth(self.frames.len() - 1)
+        if let Some(f) = self.frames.last_mut() {
+            f.is_ctor = true;
+            f.ctor_obj = this_arg.as_object();
+        }
+        let res = self.run_until_depth(self.frames.len() - 1)?;
+        Ok(if res.as_object().is_some() { res } else { this_arg })
     }
 
     pub fn call_closure(
@@ -536,7 +545,7 @@ impl Vm {
     }
 
     fn run_until_depth(&mut self, target_depth: usize) -> Result<Value, Value> {
-        if self.reentry_depth >= 60 {
+        if self.reentry_depth >= 128 {
             return Err(self.make_range_error("Maximum call stack size exceeded"));
         }
         self.reentry_depth += 1;
@@ -761,7 +770,11 @@ impl Vm {
                         && self.realm.shapes.lookup(g.shape, name).is_none()
                         && !g.accessors.contains_key(&name)
                     {
-                        return Err(self.make_reference_error("Assignment to undeclared variable in strict mode"));
+                        let vname = self.realm.atoms.get(name).to_string();
+                        let fn_name = &self.frames[frame_idx].closure.code.name;
+                        return Err(self.make_reference_error(&format!(
+                            "Assignment to undeclared variable '{vname}' in strict mode in '{fn_name}'"
+                        )));
                     }
                     try_op!(self.set_prop_by_atom(g, name, v, None, None));
                     Ok(())
@@ -2386,10 +2399,13 @@ impl Vm {
         }
         self.reg_top = frame.base;
 
-        if frame.is_ctor && !ret_val.is_object()
-            && let Some(obj) = frame.ctor_obj {
+        if frame.is_ctor && !ret_val.is_object() {
+            if self.regs[frame.base].is_object() {
+                ret_val = self.regs[frame.base];
+            } else if let Some(obj) = frame.ctor_obj {
                 ret_val = obj.as_value();
             }
+        }
 
         if self.frames.len() == target_depth {
             Some(ret_val)
@@ -3613,6 +3629,9 @@ impl Vm {
             PromiseState::Rejected(val)
         };
         let reactions = core::mem::take(&mut rec.reactions);
+        if !fulfilled && reactions.is_empty() {
+            self.pending_rejections.push((pid, val));
+        }
         for r in reactions {
             let cb = if fulfilled { r.on_fulfilled } else { r.on_rejected };
             if cb.is_nullish() {
@@ -3690,6 +3709,11 @@ impl Vm {
                     Err(e) => self.settle_promise(child_pid, false, e),
                 }
             }
+        }
+        let pending = core::mem::take(&mut self.pending_rejections);
+        for (_pid, reason) in pending {
+            let msg = self.format_value(reason);
+            self.unhandled_rejections.push(msg);
         }
     }
 
@@ -4468,6 +4492,16 @@ impl Vm {
     pub fn make_error(&mut self, msg: &str) -> Value {
         let proto = self.realm.error_proto;
         self.make_named_error("Error", msg, proto)
+    }
+
+    pub fn reset_step_budget_if_idle(&mut self) {
+        if self.frames.is_empty() {
+            self.steps = 0;
+            #[cfg(feature = "std")]
+            {
+                self.eval_start = Some(std::time::Instant::now());
+            }
+        }
     }
 
     pub fn make_type_error(&mut self, msg: &str) -> Value {

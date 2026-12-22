@@ -257,7 +257,25 @@ impl Runtime {
         true
     }
 
+    pub fn is_callable(&self, v: Value) -> bool {
+        let mut cur = v;
+        for _ in 0..32 {
+            let Some(o) = cur.as_object() else {
+                return false;
+            };
+            match o.kind {
+                ObjectKind::Function(_)
+                | ObjectKind::Native(_)
+                | ObjectKind::BoundFunction { .. } => return true,
+                ObjectKind::Proxy { target, .. } => cur = target,
+                _ => return false,
+            }
+        }
+        false
+    }
+
     pub fn call(&mut self, callee: Value, this_arg: Value, args: &[Value]) -> Result<Value, String> {
+        self.vm.reset_step_budget_if_idle();
         self.vm
             .call_value(callee, this_arg, args)
             .map_err(|e| self.vm.format_value(e))
@@ -343,6 +361,10 @@ impl Runtime {
 
     pub fn run_microtasks(&mut self) {
         self.vm.run_microtasks();
+    }
+
+    pub fn drain_unhandled_rejections(&mut self) -> Vec<String> {
+        core::mem::take(&mut self.vm.unhandled_rejections)
     }
 
     pub fn code_cache_len(&self) -> usize {

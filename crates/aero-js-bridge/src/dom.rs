@@ -24,7 +24,7 @@ pub struct DomArena {
     pub body_id: usize,
     pub cookies: String,
     pub storage: HashMap<String, String>,
-    pub timers: Vec<(u32, Value, u64, bool)>,
+    pub timers: Vec<(u32, Value, u64, u64)>,
     pub next_timer_id: u32,
     pub listeners: HashMap<(usize, String), Vec<Value>>,
     pub now_ms: u64,
@@ -202,7 +202,7 @@ pub fn install_webidl_runtime(rt: &mut Runtime, arena: Rc<RefCell<DomArena>>) {
     rt.set_prop(nav, "language", lang);
     rt.set_global("navigator", nav);
 
-    // 2. Timers: setTimeout, clearTimeout, queueMicrotask, requestAnimationFrame
+    // 2. Timers: setTimeout, clearTimeout, setInterval, clearInterval, queueMicrotask, requestAnimationFrame, cancelAnimationFrame
     let a_st = arena.clone();
     rt.register_host_fn("setTimeout", move |args| {
         let cb = args.first().copied().unwrap_or(Value::UNDEFINED);
@@ -210,8 +210,10 @@ pub fn install_webidl_runtime(rt: &mut Runtime, arena: Rc<RefCell<DomArena>>) {
         let mut ar = a_st.borrow_mut();
         let id = ar.next_timer_id;
         ar.next_timer_id += 1;
-        let due = ar.now_ms.saturating_add(delay);
-        ar.timers.push((id, cb, due, false));
+        if cb.is_object() {
+            let due = ar.now_ms.saturating_add(delay);
+            ar.timers.push((id, cb, due, 0));
+        }
         Ok(Value::from_i32(id as i32))
     });
 
@@ -222,15 +224,45 @@ pub fn install_webidl_runtime(rt: &mut Runtime, arena: Rc<RefCell<DomArena>>) {
         Ok(Value::UNDEFINED)
     });
 
+    let a_si = arena.clone();
+    rt.register_host_fn("setInterval", move |args| {
+        let cb = args.first().copied().unwrap_or(Value::UNDEFINED);
+        let delay = args.get(1).and_then(|v| v.as_i32()).unwrap_or(10).max(1) as u64;
+        let mut ar = a_si.borrow_mut();
+        let id = ar.next_timer_id;
+        ar.next_timer_id += 1;
+        if cb.is_object() {
+            let due = ar.now_ms.saturating_add(delay);
+            ar.timers.push((id, cb, due, delay));
+        }
+        Ok(Value::from_i32(id as i32))
+    });
+
+    let a_ci = arena.clone();
+    rt.register_host_fn("clearInterval", move |args| {
+        let id = args.first().and_then(|v| v.as_i32()).unwrap_or(0) as u32;
+        a_ci.borrow_mut().timers.retain(|(tid, _, _, _)| *tid != id);
+        Ok(Value::UNDEFINED)
+    });
+
     let a_raf = arena.clone();
     rt.register_host_fn("requestAnimationFrame", move |args| {
         let cb = args.first().copied().unwrap_or(Value::UNDEFINED);
         let mut ar = a_raf.borrow_mut();
         let id = ar.next_timer_id;
         ar.next_timer_id += 1;
-        let due = ar.now_ms.saturating_add(16);
-        ar.timers.push((id, cb, due, false));
+        if cb.is_object() {
+            let due = ar.now_ms.saturating_add(16);
+            ar.timers.push((id, cb, due, 0));
+        }
         Ok(Value::from_i32(id as i32))
+    });
+
+    let a_caf = arena.clone();
+    rt.register_host_fn("cancelAnimationFrame", move |args| {
+        let id = args.first().and_then(|v| v.as_i32()).unwrap_or(0) as u32;
+        a_caf.borrow_mut().timers.retain(|(tid, _, _, _)| *tid != id);
+        Ok(Value::UNDEFINED)
     });
 
     // 3. localStorage

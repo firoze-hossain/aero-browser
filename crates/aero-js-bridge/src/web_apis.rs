@@ -102,14 +102,89 @@ pub fn install_web_apis(rt: &mut Runtime, http_fn: Option<SharedHttpCallback>) {
             }
         }
 
+        if (typeof globalThis.reportError !== 'function') {
+            globalThis.reportError = function(err) {
+                if (typeof console !== 'undefined' && console.error) console.error(err);
+            };
+        }
         class AbortSignal {
-            constructor() { this.aborted = false; this.reason = undefined; }
+            constructor() {
+                this.aborted = false;
+                this.reason = undefined;
+                this.onabort = null;
+                this.__listeners = new Map();
+            }
+            addEventListener(type, fn, opts) {
+                if (typeof fn !== 'function') return;
+                let list = this.__listeners.get(type);
+                if (!list) { list = []; this.__listeners.set(type, list); }
+                if (!list.some(l => l.fn === fn)) list.push({ fn, once: !!(opts && opts.once) });
+            }
+            removeEventListener(type, fn) {
+                let list = this.__listeners.get(type);
+                if (list) this.__listeners.set(type, list.filter(l => l.fn !== fn));
+            }
+            dispatchEvent(ev) {
+                let list = this.__listeners.get(ev && ev.type);
+                if (list) {
+                    let copy = list.slice();
+                    this.__listeners.set(ev.type, list.filter(l => !l.once));
+                    for (let l of copy) { try { l.fn.call(this, ev); } catch (_) {} }
+                }
+                if (ev && ev.type === 'abort' && typeof this.onabort === 'function') {
+                    try { this.onabort.call(this, ev); } catch (_) {}
+                }
+                return true;
+            }
+            throwIfAborted() {
+                if (this.aborted) throw this.reason;
+            }
+            static abort(reason) {
+                let s = new AbortSignal();
+                s.aborted = true;
+                s.reason = reason === undefined ? new Error('AbortError') : reason;
+                return s;
+            }
+            static timeout(ms) {
+                let s = new AbortSignal();
+                if (typeof setTimeout === 'function') {
+                    setTimeout(() => {
+                        if (!s.aborted) {
+                            s.aborted = true;
+                            s.reason = new Error('TimeoutError');
+                            s.dispatchEvent({ type: 'abort', target: s });
+                        }
+                    }, ms);
+                }
+                return s;
+            }
+            static any(signals) {
+                let out = new AbortSignal();
+                if (signals) {
+                    for (let s of signals) {
+                        if (!s) continue;
+                        if (s.aborted) { out.aborted = true; out.reason = s.reason; return out; }
+                        if (typeof s.addEventListener === 'function') {
+                            s.addEventListener('abort', () => {
+                                if (!out.aborted) {
+                                    out.aborted = true;
+                                    out.reason = s.reason;
+                                    out.dispatchEvent({ type: 'abort', target: out });
+                                }
+                            }, { once: true });
+                        }
+                    }
+                }
+                return out;
+            }
         }
         class AbortController {
             constructor() { this.signal = new AbortSignal(); }
             abort(reason) {
+                if (this.signal.aborted) return;
                 this.signal.aborted = true;
                 this.signal.reason = reason === undefined ? new Error('AbortError') : reason;
+                this.signal.dispatchEvent({ type: 'abort', target: this.signal });
             }
         }
 
@@ -351,34 +426,49 @@ pub fn install_web_apis(rt: &mut Runtime, http_fn: Option<SharedHttpCallback>) {
         }
 
         function fetch(url, init) {
-            let method = (init && init.method) ? ('' + init.method).toUpperCase() : 'GET';
+            let reqObj = (url && typeof url === 'object' && typeof url.url === 'string') ? url : null;
+            let urlStr = reqObj ? reqObj.url : ('' + url);
+            let method = (init && init.method) ? ('' + init.method).toUpperCase()
+                : (reqObj && reqObj.method) ? ('' + reqObj.method).toUpperCase() : 'GET';
             let hdrObj = {};
             let hdrLines = '';
-            if (init && init.headers) {
-                if (init.headers instanceof Headers && init.headers.__map) {
+            let rawHeaders = (init && init.headers) ? init.headers : (reqObj && reqObj.headers ? reqObj.headers : null);
+            if (rawHeaders) {
+                if (rawHeaders instanceof Headers && rawHeaders.__map) {
                     let parts = [];
-                    init.headers.__map.forEach((v, k) => {
+                    rawHeaders.__map.forEach((v, k) => {
                         parts.push(k + ': ' + v);
                         hdrObj[k] = v;
                     });
                     hdrLines = parts.join('\n');
                 } else {
-                    hdrLines = Object.keys(init.headers).map(k => {
-                        hdrObj[k] = init.headers[k];
-                        return k + ': ' + init.headers[k];
+                    hdrLines = Object.keys(rawHeaders).map(k => {
+                        hdrObj[k] = rawHeaders[k];
+                        return k + ': ' + rawHeaders[k];
                     }).join('\n');
                 }
             }
             if (typeof globalThis.__aeroDispatchSwFetch === 'function') {
-                let swResp = globalThis.__aeroDispatchSwFetch('' + url, method, hdrObj);
+                let swResp = globalThis.__aeroDispatchSwFetch(urlStr, method, hdrObj);
                 if (swResp) return swResp;
             }
+            let rawBody = (init && init.body !== undefined && init.body !== null) ? init.body
+                : (reqObj && reqObj.body !== undefined && reqObj.body !== null) ? reqObj.body : null;
             let body = null;
-            if (init && init.body !== undefined && init.body !== null) {
-                body = (init.body instanceof FormData) ? init.body.toString() :
-                       (init.body instanceof Blob) ? init.body.__data : ('' + init.body);
+            if (rawBody !== null) {
+                if (rawBody instanceof FormData || (typeof URLSearchParams !== 'undefined' && rawBody instanceof URLSearchParams)) {
+                    body = rawBody.toString();
+                } else if (rawBody instanceof Blob) {
+                    body = rawBody.__data;
+                } else if (rawBody instanceof ArrayBuffer || ArrayBuffer.isView(rawBody)) {
+                    body = typeof TextDecoder !== 'undefined' ? new TextDecoder().decode(rawBody) : ('' + rawBody);
+                } else if (typeof rawBody === 'object') {
+                    try { body = JSON.stringify(rawBody); } catch (_) { body = '' + rawBody; }
+                } else {
+                    body = '' + rawBody;
+                }
             }
-            let raw = __aeroFetchSync('' + url, method, hdrLines, body);
+            let raw = __aeroFetchSync(urlStr, method, hdrLines, body);
             let nl = raw.indexOf('\n');
             let status = parseInt(nl >= 0 ? raw.slice(0, nl) : raw, 10);
             let respBody = nl >= 0 ? raw.slice(nl + 1) : '';
@@ -422,7 +512,7 @@ pub fn install_web_apis(rt: &mut Runtime, http_fn: Option<SharedHttpCallback>) {
                         let cbObs = obs;
                         Promise.resolve().then(() => {
                             cbObs.__scheduled = false;
-                            let batch = cbObs.__queue.slice();
+                            let batch = cbObs.__queue ? cbObs.__queue.slice() : [];
                             cbObs.__queue = [];
                             if (batch.length > 0 && typeof cbObs.__cb === 'function') cbObs.__cb(batch, cbObs);
                         });
@@ -591,6 +681,15 @@ pub fn install_web_apis(rt: &mut Runtime, http_fn: Option<SharedHttpCallback>) {
             el.__ceUpgraded = true;
             try {
                 if (entry.ctor && entry.ctor.prototype) Object.setPrototypeOf(el, entry.ctor.prototype);
+                if (typeof entry.ctor === 'function') {
+                    let prev = globalThis.__aeroCeUpgradingEl;
+                    globalThis.__aeroCeUpgradingEl = el;
+                    try {
+                        Reflect.construct(entry.ctor, [], entry.ctor);
+                    } finally {
+                        globalThis.__aeroCeUpgradingEl = prev;
+                    }
+                }
             } catch (_) {}
             if (entry.observed && typeof el.attributeChangedCallback === 'function') {
                 for (let attr of entry.observed) {
@@ -637,7 +736,29 @@ pub fn install_web_apis(rt: &mut Runtime, http_fn: Option<SharedHttpCallback>) {
                 let observed = Array.isArray(ctor && ctor.observedAttributes) ? ctor.observedAttributes.slice() : [];
                 __aeroCeRegistry.set(key, { ctor: ctor, observed: observed });
                 if (typeof document !== 'undefined' && document.documentElement) {
-                    this.upgrade(document.documentElement);
+                    if (!globalThis.__aeroCeInitialIndex) {
+                        globalThis.__aeroCeInitialIndex = new Map();
+                        const stack = [document.documentElement];
+                        while (stack.length > 0) {
+                            const cur = stack.pop();
+                            if (!cur || cur.nodeType !== 1) continue;
+                            const tn = cur.tagName ? String(cur.tagName).toLowerCase() : '';
+                            if (tn.indexOf('-') !== -1) {
+                                let bucket = globalThis.__aeroCeInitialIndex.get(tn);
+                                if (!bucket) { bucket = []; globalThis.__aeroCeInitialIndex.set(tn, bucket); }
+                                bucket.push(cur);
+                            }
+                            const kids = cur.children;
+                            if (kids && kids.length) {
+                                for (let i = kids.length - 1; i >= 0; i--) stack.push(kids[i]);
+                            }
+                        }
+                    }
+                    const matches = globalThis.__aeroCeInitialIndex.get(key);
+                    if (matches) {
+                        globalThis.__aeroCeInitialIndex.delete(key);
+                        for (let el of matches) __aeroCeUpgradeNode(el);
+                    }
                 }
                 let waiters = __aeroCePending.get(key);
                 if (waiters) {
@@ -695,6 +816,11 @@ pub fn install_web_apis(rt: &mut Runtime, http_fn: Option<SharedHttpCallback>) {
                 this.__pairs.push(['' + k, '' + v]);
             }
             has(k) { return this.get(k) !== null; }
+            entries() { return this.__pairs.map(p => [p[0], p[1]])[Symbol.iterator](); }
+            keys() { return this.__pairs.map(p => p[0])[Symbol.iterator](); }
+            values() { return this.__pairs.map(p => p[1])[Symbol.iterator](); }
+            forEach(fn, thisArg) { for (let p of this.__pairs) fn.call(thisArg, p[1], p[0], this); }
+            [Symbol.iterator]() { return this.entries(); }
             toString() { return this.__pairs.map(p => p[0] + '=' + p[1]).join('&'); }
         }
 
@@ -740,6 +866,7 @@ pub fn install_web_apis(rt: &mut Runtime, http_fn: Option<SharedHttpCallback>) {
         class TextDecoder {
             decode(bytes) {
                 if (!bytes) return '';
+                if (bytes instanceof ArrayBuffer) bytes = new Uint8Array(bytes);
                 let s = '';
                 for (let i = 0; i < bytes.length; i++) s += String.fromCharCode(bytes[i]);
                 return s;

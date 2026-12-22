@@ -1873,7 +1873,7 @@ fn array_ctor_fn(vm: &mut Vm, _this: Value, args: &[Value]) -> Result<Value, Val
         && let Some(len) = args[0].as_i32()
         && len >= 0
     {
-        obj.elements.resize(len as usize, Value::UNDEFINED);
+        obj.elements.resize(len as usize, Value::TDZ);
         return Ok(obj.as_value());
     }
     obj.elements.extend_from_slice(args);
@@ -2082,8 +2082,11 @@ fn array_map(vm: &mut Vm, this: Value, args: &[Value]) -> Result<Value, Value> {
     let this_arg = args.get(1).copied().unwrap_or(Value::UNDEFINED);
     let mut out = Vec::with_capacity(len.min(65536));
     for i in 0..len {
-        let elem = array_like_get(vm, o_this, i)?.unwrap_or(Value::UNDEFINED);
-        out.push(vm.call_value(cb, this_arg, &[elem, Value::from_i32(i as i32), o_this])?);
+        if let Some(elem) = array_like_get(vm, o_this, i)? {
+            out.push(vm.call_value(cb, this_arg, &[elem, Value::from_i32(i as i32), o_this])?);
+        } else {
+            out.push(Value::TDZ);
+        }
     }
     let mut res = vm.heap.alloc(
         GcKind::Object,
@@ -2822,16 +2825,10 @@ fn string_match(vm: &mut Vm, this: Value, args: &[Value]) -> Result<Value, Value
         return regexp_exec_on_str(vm, id, &hay);
     }
     let pat_s = if pat.is_undefined() { String::new() } else { to_string_or_throw(vm, pat)? };
-    if hay.contains(&pat_s) {
-        let mut arr = vm.heap.alloc(
-            GcKind::Object,
-            JsObject::new(vm.realm.shapes.root(), Some(vm.realm.array_proto), ObjectKind::Array),
-        );
-        arr.elements.push(JsString::from_str_alloc(&mut vm.heap, &pat_s).as_value());
-        Ok(arr.as_value())
-    } else {
-        Ok(Value::NULL)
-    }
+    let rx = CompiledRegExp::compile(&pat_s, "").map_err(|e| vm.make_syntax_error(&e))?;
+    let id = vm.realm.regexps.len() as u32;
+    vm.realm.regexps.push(rx);
+    regexp_exec_on_str(vm, id, &hay)
 }
 
 fn string_search(vm: &mut Vm, this: Value, args: &[Value]) -> Result<Value, Value> {
@@ -3929,8 +3926,8 @@ fn aero_super_call(vm: &mut Vm, _this: Value, args: &[Value]) -> Result<Value, V
     let Some(obj) = sup.as_object() else {
         return Err(vm.make_type_error("Super constructor is not a constructor"));
     };
-    match obj.kind {
-        ObjectKind::Function(cl) => vm.call_super_closure(cl, this_v, call_args),
+    let res = match obj.kind {
+        ObjectKind::Function(cl) => vm.call_super_closure(cl, this_v, call_args)?,
         ObjectKind::Native(id) => {
             let res = vm.call_native(id, this_v, call_args)?;
             if let (Some(mut this_obj), Some(mut res_obj)) = (this_v.as_object(), res.as_object()) {
@@ -3948,10 +3945,11 @@ fn aero_super_call(vm: &mut Vm, _this: Value, args: &[Value]) -> Result<Value, V
                     }
                 }
             }
-            Ok(res)
+            res
         }
-        _ => vm.construct_value(sup, call_args),
-    }
+        _ => vm.construct_value(sup, call_args)?,
+    };
+    Ok(if res.as_object().is_some() { res } else { this_v })
 }
 
 fn function_ctor_fn(vm: &mut Vm, _this: Value, args: &[Value]) -> Result<Value, Value> {
@@ -9787,12 +9785,16 @@ fn define_property_from_desc(vm: &mut Vm, mut obj: GcPtr<JsObject>, key: &str, d
                 obj.elements.resize(idx + 1, Value::TDZ);
             }
         }
-        vm.realm.define_accessor_on(
-            obj,
-            key,
-            getter.unwrap_or(Value::UNDEFINED),
-            setter.unwrap_or(Value::UNDEFINED),
-        );
+        let atom = vm.realm.atoms.intern(key);
+        let (prev_g, prev_s) = obj
+            .accessors
+            .get(&atom)
+            .copied()
+            .unwrap_or((Value::UNDEFINED, Value::UNDEFINED));
+        let final_g = getter.unwrap_or(prev_g);
+        let final_s = setter.unwrap_or(prev_s);
+        let mut obj_mut = obj;
+        obj_mut.accessors.insert(atom, (final_g, final_s));
         vm.realm.define_prop_with_attrs(obj, key, None, attrs);
     } else {
         if let Some(w) = writable_opt {
@@ -13368,7 +13370,11 @@ fn function_to_string(vm: &mut Vm, this: Value, _args: &[Value]) -> Result<Value
                 src.replace("\r\n", "\n").replace('\r', "\n")
             } else {
                 let n = if cl.code.name == "<anon>" { "" } else { cl.code.name.as_str() };
-                format!("function {n}() {{ [bytecode] }}")
+                if cl.code.is_class_ctor {
+                    format!("class {n} {{ [bytecode] }}")
+                } else {
+                    format!("function {n}() {{ [bytecode] }}")
+                }
             }
         }
         ObjectKind::Native(id) => {

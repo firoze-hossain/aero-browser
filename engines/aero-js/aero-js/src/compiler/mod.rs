@@ -392,6 +392,13 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         };
         match stmt {
             Stmt::VarDecl(VarKind::Var, name, _, _) => declare_var(name),
+            Stmt::DeclPat(VarKind::Var, pat, _, _) => {
+                let mut names = Vec::new();
+                collect_pat_idents(pat, &mut names);
+                for name in names {
+                    declare_var(&name);
+                }
+            }
             Stmt::Block(ss) | Stmt::Multi(ss) => {
                 for s in ss {
                     self.hoist_nested_vars(s, is_fn);
@@ -403,12 +410,16 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                     self.hoist_nested_vars(eb, is_fn);
                 }
             }
-            Stmt::While(_, b)
-            | Stmt::DoWhile(b, _)
-            | Stmt::ForOf(_, _, b)
-            | Stmt::ForAwaitOf(_, _, b)
-            | Stmt::ForIn(_, _, b)
-            | Stmt::With(_, b)
+            Stmt::While(_, b) | Stmt::DoWhile(b, _) => self.hoist_nested_vars(b, is_fn),
+            Stmt::ForOf(kind, name, _, b)
+            | Stmt::ForAwaitOf(kind, name, _, b)
+            | Stmt::ForIn(kind, name, _, b) => {
+                if matches!(kind, Some(VarKind::Var)) {
+                    declare_var(name);
+                }
+                self.hoist_nested_vars(b, is_fn);
+            }
+            Stmt::With(_, b)
             | Stmt::Labeled(_, b) => self.hoist_nested_vars(b, is_fn),
             Stmt::For(init, _, _, b) => {
                 if let Some(i) = init {
@@ -518,6 +529,9 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
     }
 
     fn alloc_ic(&mut self) -> u16 {
+        if self.ic_count >= u16::MAX {
+            return u16::MAX;
+        }
         let id = self.ic_count;
         self.ic_count += 1;
         id
@@ -792,7 +806,11 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         sub.in_strict = self.in_strict
             || matches!(body.first(), Some(Stmt::Expr(Expr::Str(s))) if s == "use strict");
         sub.super_var = self.super_var.clone();
-        if !sig.is_arrow && stmts_mention_ident(body, "arguments") {
+        if !sig.is_arrow
+            && (stmts_mention_ident(&prelude, "arguments")
+                || stmts_mention_ident(body, "arguments")
+                || stmts_mention_ident(body, "eval"))
+        {
             let arg_r = sub.declare_local("arguments", BindingKind::Var);
             sub.ops.push(Op::LoadArguments { dst: arg_r });
         }
@@ -911,7 +929,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                     self.compile_stmt(s, is_fn)?;
                 }
                 if is_fn || self.scope_idx > 0 {
-                    self.pop_block_scope();
+                    self.pop_block_scope_closing_upvals();
                 }
             }
             Stmt::If(cond, tb, eb) => {
@@ -1085,7 +1103,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                     self.ops[b] = Op::Jump { target: exit_pc };
                 }
             }
-            Stmt::ForOf(var_name, iter_expr, body) => {
+            Stmt::ForOf(kind, var_name, iter_expr, body) => {
                 let iter_src = self.compile_expr(iter_expr)?;
                 let it_r = self.alloc_temp();
                 self.ops.push(Op::GetIter { dst: it_r, src: iter_src });
@@ -1106,7 +1124,10 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                 if is_fn || self.scope_idx > 0 {
                     self.push_block_scope();
                 }
-                self.compile_pat(VarKind::Let, &Pat::Ident(var_name.clone()), val_r, is_fn)?;
+                match kind {
+                    Some(k) => self.compile_pat(*k, &Pat::Ident(var_name.clone()), val_r, is_fn)?,
+                    None => self.compile_assign_pat(&Pat::Ident(var_name.clone()), val_r)?,
+                }
                 self.loop_stack.push(LoopCtx {
                     label,
                     breaks: Vec::new(),
@@ -1132,7 +1153,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                     }
                 }
             }
-            Stmt::ForAwaitOf(var_name, iter_expr, body) => {
+            Stmt::ForAwaitOf(kind, var_name, iter_expr, body) => {
                 let iter_src = self.compile_expr(iter_expr)?;
                 let it_r = self.alloc_temp();
                 self.ops.push(Op::GetIter { dst: it_r, src: iter_src });
@@ -1162,7 +1183,10 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                 if is_fn || self.scope_idx > 0 {
                     self.push_block_scope();
                 }
-                self.compile_pat(VarKind::Let, &Pat::Ident(var_name.clone()), val_r, is_fn)?;
+                match kind {
+                    Some(k) => self.compile_pat(*k, &Pat::Ident(var_name.clone()), val_r, is_fn)?,
+                    None => self.compile_assign_pat(&Pat::Ident(var_name.clone()), val_r)?,
+                }
                 self.loop_stack.push(LoopCtx {
                     label,
                     breaks: Vec::new(),
@@ -1185,7 +1209,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                     }
                 }
             }
-            Stmt::ForIn(var_name, obj_expr, body) => {
+            Stmt::ForIn(kind, var_name, obj_expr, body) => {
                 let obj_r = self.compile_expr(obj_expr)?;
                 let keys_r = self.alloc_temp();
                 self.ops.push(Op::ForInKeys { dst: keys_r, obj: obj_r });
@@ -1208,7 +1232,10 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                 if is_fn || self.scope_idx > 0 {
                     self.push_block_scope();
                 }
-                self.compile_pat(VarKind::Var, &Pat::Ident(var_name.clone()), val_r, is_fn)?;
+                match kind {
+                    Some(k) => self.compile_pat(*k, &Pat::Ident(var_name.clone()), val_r, is_fn)?,
+                    None => self.compile_assign_pat(&Pat::Ident(var_name.clone()), val_r)?,
+                }
                 self.loop_stack.push(LoopCtx {
                     label,
                     breaks: Vec::new(),
@@ -1348,6 +1375,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                         | Stmt::For(..)
                         | Stmt::ForOf(..)
                         | Stmt::ForAwaitOf(..)
+                        | Stmt::ForIn(..)
                         | Stmt::Switch(..)
                 );
                 if is_loop_or_switch {
@@ -1476,7 +1504,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                 }
                 self.try_depth -= 1;
                 if is_fn || self.scope_idx > 0 {
-                    self.pop_block_scope();
+                    self.pop_block_scope_closing_upvals();
                 }
                 self.ops.push(Op::PopTry);
                 let j_after = self.ops.len();
@@ -1792,10 +1820,11 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                     }
                 } else {
                     let atom = self.ctx.atoms.intern(n);
+                    let ic = self.alloc_ic();
                     self.ops.push(Op::SetGlobal {
                         src: val_reg,
                         name: atom,
-                        ic: u16::MAX,
+                        ic,
                     });
                 }
             }
@@ -2465,9 +2494,10 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                 }
             }
             Expr::Array(items) => {
-                if items.iter().any(|(_, spread)| *spread) {
+                if items.len() > 64 || items.iter().any(|(_, spread)| *spread) {
                     self.compile_array_with_spread(dst, items)?;
                 } else {
+                    let saved_top = self.temp_top;
                     let mut item_regs = Vec::with_capacity(items.len());
                     for (it, _) in items {
                         item_regs.push(self.compile_expr(it)?);
@@ -2484,11 +2514,14 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                         start,
                         count: items.len() as u16,
                     });
+                    self.temp_top = saved_top;
                 }
             }
             Expr::Object(entries) => {
                 self.ops.push(Op::NewObj { dst });
+                let saved_top = self.temp_top;
                 for ent in entries {
+                    self.temp_top = saved_top;
                     match ent {
                         ObjEntry::Prop(k, v) => {
                             let vr = self.compile_expr(v)?;
@@ -2968,6 +3001,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                         call_args,
                     );
                     let r = self.compile_expr(&call_expr)?;
+                    self.ops.push(Op::Move { dst: 0, src: r });
                     self.ops.push(Op::Move { dst, src: r });
                     self.super_called_reg = saved_sc;
                     if let Some(sc) = self.super_called_reg {
@@ -3058,11 +3092,19 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
     ) -> Result<Reg, String> {
         let _sp = crate::lexer::Span { line: 1, col: 1 };
         let sup_var_name = if let Some(sc) = super_class {
-            let vn = format!("__aero_super_{}", self.ops.len());
+            static NEXT_SUPER_ID: core::sync::atomic::AtomicUsize =
+                core::sync::atomic::AtomicUsize::new(1);
+            let uid = NEXT_SUPER_ID.fetch_add(1, core::sync::atomic::Ordering::Relaxed);
+            let vn = format!("__aero_super_{uid}");
             let sr = self.compile_expr(sc)?;
-            let atom = self.ctx.atoms.intern(&vn);
-            let ic = self.alloc_ic();
-            self.ops.push(Op::SetGlobal { src: sr, name: atom, ic });
+            if self.scope_idx > 0 {
+                let lr = self.declare_local(&vn, BindingKind::Var);
+                self.ops.push(Op::Move { dst: lr, src: sr });
+            } else {
+                let atom = self.ctx.atoms.intern(&vn);
+                let ic = self.alloc_ic();
+                self.ops.push(Op::SetGlobal { src: sr, name: atom, ic });
+            }
             Some(vn)
         } else {
             None
@@ -3128,10 +3170,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         });
 
         if let Some(ref sv) = sup_var_name {
-            let sup_r = self.alloc_temp();
-            let s_atom = self.ctx.atoms.intern(sv);
-            let s_ic = self.alloc_ic();
-            self.ops.push(Op::GetGlobal { dst: sup_r, name: s_atom, ic: s_ic });
+            let sup_r = self.compile_expr(&Expr::Ident(sv.clone(), _sp))?;
             let sup_proto_r = self.alloc_temp();
             let sp_ic = self.alloc_ic();
             self.ops.push(Op::GetById { dst: sup_proto_r, obj: sup_r, name: proto_atom, ic: sp_ic });
@@ -3241,7 +3280,9 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             start: 0,
             count: 0,
         });
+        let saved_top = self.temp_top;
         for (it, is_spread) in items {
+            self.temp_top = saved_top;
             let ir = self.compile_expr(it)?;
             if *is_spread {
                 let it_r = self.alloc_temp();
@@ -3420,7 +3461,7 @@ fn stmt_mentions_ident(stmt: &Stmt, target: &str) -> bool {
                 || s.as_ref().is_some_and(|se| expr_mentions_ident(se, target))
                 || stmt_mentions_ident(b, target)
         }
-        Stmt::ForOf(_, e, b) | Stmt::ForAwaitOf(_, e, b) | Stmt::ForIn(_, e, b) => {
+        Stmt::ForOf(_, _, e, b) | Stmt::ForAwaitOf(_, _, e, b) | Stmt::ForIn(_, _, e, b) => {
             expr_mentions_ident(e, target) || stmt_mentions_ident(b, target)
         }
         Stmt::Switch(d, cs) => {
@@ -3448,13 +3489,28 @@ fn expr_mentions_ident(expr: &Expr, target: &str) -> bool {
         | Expr::Await(e)
         | Expr::Yield(Some(e))
         | Expr::YieldStar(e)
-        | Expr::DeleteProp(e, _)
+        | Expr::SuperIndex(e)
         | Expr::Member(e, _)
         | Expr::OptMember(e, _)
         | Expr::Assign(_, e)
         | Expr::AssignPat(_, e)
         | Expr::Update(e, _, _)
         | Expr::CompoundAssign(_, _, e) => expr_mentions_ident(e, target),
+        Expr::DeleteProp(a, b) => {
+            expr_mentions_ident(a, target) || expr_mentions_ident(b, target)
+        }
+        Expr::Func(_, sig, body) => {
+            sig.is_arrow
+                && (sig
+                    .params
+                    .iter()
+                    .any(|p| p.default.as_ref().is_some_and(|d| expr_mentions_ident(d, target)))
+                    || stmts_mention_ident(body, target))
+        }
+        Expr::SuperCall(args) => args.iter().any(|(a, _)| expr_mentions_ident(a, target)),
+        Expr::ClassExpr { super_class, .. } => super_class
+            .as_deref()
+            .is_some_and(|e| expr_mentions_ident(e, target)),
         Expr::Binary(_, a, b)
         | Expr::Index(a, b)
         | Expr::OptIndex(a, b)

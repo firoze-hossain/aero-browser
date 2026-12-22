@@ -82,9 +82,9 @@ pub enum Stmt {
     DoWhile(Box<Stmt>, Expr),
     Switch(Expr, Vec<(Option<Expr>, Vec<Stmt>)>),
     For(Option<Box<Stmt>>, Option<Expr>, Option<Expr>, Box<Stmt>),
-    ForOf(String, Expr, Box<Stmt>),
-    ForAwaitOf(String, Expr, Box<Stmt>),
-    ForIn(String, Expr, Box<Stmt>),
+    ForOf(Option<VarKind>, String, Expr, Box<Stmt>),
+    ForAwaitOf(Option<VarKind>, String, Expr, Box<Stmt>),
+    ForIn(Option<VarKind>, String, Expr, Box<Stmt>),
     Break(Option<String>),
     Continue(Option<String>),
     Labeled(String, Box<Stmt>),
@@ -937,7 +937,7 @@ impl<'a> Parser<'a> {
                             let sp = Span { line: 0, col: 0 };
                             let decl = Stmt::DeclPat(kind, pat, Expr::Ident(tmp.clone(), sp), sp);
                             let wrapped = Stmt::Block(vec![decl, body]);
-                            return Ok(Stmt::ForIn(tmp, obj, Box::new(wrapped)));
+                            return Ok(Stmt::ForIn(Some(VarKind::Let), tmp, obj, Box::new(wrapped)));
                         }
                         if matches!(self.cur(), TokKind::Ident(s) if s == "of") {
                             self.bump();
@@ -951,9 +951,9 @@ impl<'a> Parser<'a> {
                             let decl = Stmt::DeclPat(kind, pat, Expr::Ident(tmp.clone(), sp), sp);
                             let wrapped = Stmt::Block(vec![decl, body]);
                             return Ok(if is_await {
-                                Stmt::ForAwaitOf(tmp, iter, Box::new(wrapped))
+                                Stmt::ForAwaitOf(Some(VarKind::Let), tmp, iter, Box::new(wrapped))
                             } else {
-                                Stmt::ForOf(tmp, iter, Box::new(wrapped))
+                                Stmt::ForOf(Some(VarKind::Let), tmp, iter, Box::new(wrapped))
                             });
                         }
                     }
@@ -973,7 +973,7 @@ impl<'a> Parser<'a> {
                             let sp = Span { line: 0, col: 0 };
                             let assign = Stmt::AssignPat(pat, Expr::Ident(tmp.clone(), sp));
                             let wrapped = Stmt::Block(vec![assign, body]);
-                            return Ok(Stmt::ForIn(tmp, obj, Box::new(wrapped)));
+                            return Ok(Stmt::ForIn(Some(VarKind::Let), tmp, obj, Box::new(wrapped)));
                         }
                         if matches!(self.cur(), TokKind::Ident(s) if s == "of") {
                             self.bump();
@@ -987,9 +987,9 @@ impl<'a> Parser<'a> {
                             let assign = Stmt::AssignPat(pat, Expr::Ident(tmp.clone(), sp));
                             let wrapped = Stmt::Block(vec![assign, body]);
                             return Ok(if is_await {
-                                Stmt::ForAwaitOf(tmp, iter, Box::new(wrapped))
+                                Stmt::ForAwaitOf(Some(VarKind::Let), tmp, iter, Box::new(wrapped))
                             } else {
-                                Stmt::ForOf(tmp, iter, Box::new(wrapped))
+                                Stmt::ForOf(Some(VarKind::Let), tmp, iter, Box::new(wrapped))
                             });
                         }
                     }
@@ -1000,6 +1000,11 @@ impl<'a> Parser<'a> {
                     TokKind::Kw(Kw::Let) | TokKind::Kw(Kw::Const) | TokKind::Kw(Kw::Var)
                 )
                     && let TokKind::Ident(var_name) = self.peek(1).clone() {
+                        let kind = match self.cur() {
+                            TokKind::Kw(Kw::Let) => VarKind::Let,
+                            TokKind::Kw(Kw::Const) => VarKind::Const,
+                            _ => VarKind::Var,
+                        };
                         if *self.peek(2) == TokKind::Kw(Kw::In) {
                             self.bump();
                             self.bump();
@@ -1009,7 +1014,7 @@ impl<'a> Parser<'a> {
                             self.in_loop += 1;
                             let body = Box::new(self.parse_stmt()?);
                             self.in_loop -= 1;
-                            return Ok(Stmt::ForIn(var_name, obj, body));
+                            return Ok(Stmt::ForIn(Some(kind), var_name, obj, body));
                         }
                         if matches!(self.peek(2), TokKind::Ident(s) if s == "of") {
                             self.bump();
@@ -1022,9 +1027,9 @@ impl<'a> Parser<'a> {
                             let body = Box::new(self.parse_stmt()?);
                             self.in_loop -= 1;
                             return Ok(if is_await {
-                                Stmt::ForAwaitOf(var_name, iter, body)
+                                Stmt::ForAwaitOf(Some(kind), var_name, iter, body)
                             } else {
-                                Stmt::ForOf(var_name, iter, body)
+                                Stmt::ForOf(Some(kind), var_name, iter, body)
                             });
                         }
                     }
@@ -1037,7 +1042,7 @@ impl<'a> Parser<'a> {
                         self.in_loop += 1;
                         let body = Box::new(self.parse_stmt()?);
                         self.in_loop -= 1;
-                        return Ok(Stmt::ForIn(var_name, obj, body));
+                        return Ok(Stmt::ForIn(None, var_name, obj, body));
                     }
                     if matches!(self.peek(1), TokKind::Ident(s) if s == "of") {
                         self.bump();
@@ -1049,9 +1054,9 @@ impl<'a> Parser<'a> {
                         let body = Box::new(self.parse_stmt()?);
                         self.in_loop -= 1;
                         return Ok(if is_await {
-                            Stmt::ForAwaitOf(var_name, iter, body)
+                            Stmt::ForAwaitOf(None, var_name, iter, body)
                         } else {
-                            Stmt::ForOf(var_name, iter, body)
+                            Stmt::ForOf(None, var_name, iter, body)
                         });
                     }
                 }
@@ -1085,9 +1090,9 @@ impl<'a> Parser<'a> {
                             *body,
                         ]);
                         return Ok(if is_await {
-                            Stmt::ForAwaitOf(tmp, iter, Box::new(wrapped))
+                            Stmt::ForAwaitOf(Some(VarKind::Let), tmp, iter, Box::new(wrapped))
                         } else {
-                            Stmt::ForOf(tmp, iter, Box::new(wrapped))
+                            Stmt::ForOf(Some(VarKind::Let), tmp, iter, Box::new(wrapped))
                         });
                     }
                     self.pos = save_pos;

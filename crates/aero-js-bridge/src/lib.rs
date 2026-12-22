@@ -132,9 +132,9 @@ impl AeroJsBridge {
         http_fn: Option<SharedHttpFn>,
     ) -> Self {
         let mut runtime = Runtime::new();
-        runtime.set_max_steps(2_000_000);
-        runtime.set_max_wall_ms(2_000);
-        runtime.set_limits(1024, 1_048_576, 128 * 1024 * 1024);
+        runtime.set_max_steps(500_000_000);
+        runtime.set_max_wall_ms(150_000);
+        runtime.set_limits(4096, 2_097_152, 512 * 1024 * 1024);
         let arena = Rc::new(RefCell::new(DomArena::new()));
         let live_arena = Rc::new(RefCell::new(live_dom::LiveArenaState::from_html(html)));
         let scheduler = session::ScriptScheduler::new("", &live_arena.borrow().dom, http_fn);
@@ -279,10 +279,15 @@ impl JsEngineBackend for AeroJsBridge {
             ar.now_ms = ar.now_ms.saturating_add(delta_ms);
             let now = ar.now_ms;
             let mut ready = Vec::new();
-            ar.timers.retain(|(_, cb, due, _)| {
+            ar.timers.retain_mut(|(_, cb, due, interval)| {
                 if *due <= now {
                     ready.push(*cb);
-                    false
+                    if *interval > 0 {
+                        *due = now.saturating_add(*interval);
+                        true
+                    } else {
+                        false
+                    }
                 } else {
                     true
                 }
@@ -290,7 +295,18 @@ impl JsEngineBackend for AeroJsBridge {
             ready
         };
         for cb in due_cbs {
-            let _ = self.runtime.call(cb, Value::UNDEFINED, &[]);
+            if !self.runtime.is_callable(cb) {
+                continue;
+            }
+            if let Err(err) = self.runtime.call(cb, Value::UNDEFINED, &[]) {
+                self.scheduler.issues.push(aero_engine::diagnostics::BrowserIssue {
+                    severity: aero_engine::diagnostics::IssueSeverity::Error,
+                    category: aero_engine::diagnostics::IssueCategory::JsException,
+                    message: format!("async timer: {err}"),
+                    url: self.scheduler.page_url.clone(),
+                    line: 1,
+                });
+            }
         }
         self.runtime.run_microtasks();
         if self.live_arena.borrow().dirty {

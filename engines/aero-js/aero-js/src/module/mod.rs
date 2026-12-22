@@ -3,6 +3,7 @@
 use alloc::boxed::Box;
 use alloc::format;
 use alloc::string::{String, ToString};
+use alloc::vec;
 use alloc::vec::Vec;
 use hashbrown::HashMap;
 
@@ -10,7 +11,7 @@ use crate::compiler::{self, CompileCtx};
 use crate::heap::{GcKind, GcPtr};
 use crate::interp::Vm;
 use crate::object::{JsObject, ObjectKind};
-use crate::parser::{self, Expr, Stmt};
+use crate::parser::{self, Expr, FnSig, ParamSpec, Pat, Stmt};
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum ModuleStatus {
@@ -130,8 +131,23 @@ pub fn evaluate_module(vm: &mut Vm, specifier: &str) -> Result<GcPtr<JsObject>, 
 
     let stmts = parser::parse_program(&source)?;
 
-    // 1. Evaluate dependencies first and collect bindings so later deps don't clobber globals.
-    let mut pending_bindings: Vec<(String, crate::value::Value)> = Vec::new();
+    // 1. Evaluate dependencies first and collect module-local import bindings.
+    //    Each module executes in its own isolated function scope so minified top-level
+    //    variables (`e`, `t`, `r`, `n`, `o`) never clobber other modules or globals.
+    let mut import_params: Vec<ParamSpec> = vec![ParamSpec {
+        pat: Pat::Ident("__aero_cur_ns".to_string()),
+        default: None,
+    }];
+    let mut import_values: Vec<crate::value::Value> = vec![ns.as_value()];
+    let mut import_arg_exprs: Vec<(Expr, bool)> = vec![(
+        Expr::Ident(
+            "__aero_cur_ns_arg".to_string(),
+            crate::lexer::Span { line: 1, col: 1 },
+        ),
+        false,
+    )];
+    let mut seen_locals: Vec<String> = vec!["__aero_cur_ns".to_string()];
+
     for stmt in &stmts {
         if let Stmt::Import {
             specifiers,
@@ -147,16 +163,31 @@ pub fn evaluate_module(vm: &mut Vm, specifier: &str) -> Result<GcPtr<JsObject>, 
                 dep_spec.as_str()
             };
             let dep_ns = evaluate_module(vm, target_spec)?;
+            let mut push_binding = |local: String, val: crate::value::Value| {
+                if !seen_locals.contains(&local) {
+                    let arg_name = format!("__aero_imp_{}", import_values.len());
+                    seen_locals.push(local.clone());
+                    import_params.push(ParamSpec {
+                        pat: Pat::Ident(local),
+                        default: None,
+                    });
+                    import_values.push(val);
+                    import_arg_exprs.push((
+                        Expr::Ident(arg_name, crate::lexer::Span { line: 1, col: 1 }),
+                        false,
+                    ));
+                }
+            };
             if let Some(def_name) = default_local {
                 let def_atom = vm.realm.atoms.intern("default");
                 let val = vm
                     .realm
                     .get_prop_on(dep_ns, def_atom)
                     .unwrap_or(crate::value::Value::UNDEFINED);
-                pending_bindings.push((def_name.clone(), val));
+                push_binding(def_name.clone(), val);
             }
             if let Some(ns_name) = ns_local {
-                pending_bindings.push((ns_name.clone(), dep_ns.as_value()));
+                push_binding(ns_name.clone(), dep_ns.as_value());
             }
             for (imported, local) in specifiers {
                 let imp_atom = vm.realm.atoms.intern(imported);
@@ -164,58 +195,51 @@ pub fn evaluate_module(vm: &mut Vm, specifier: &str) -> Result<GcPtr<JsObject>, 
                     .realm
                     .get_prop_on(dep_ns, imp_atom)
                     .unwrap_or(crate::value::Value::UNDEFINED);
-                pending_bindings.push((local.clone(), val));
+                push_binding(local.clone(), val);
             }
         }
     }
-    for (local, val) in pending_bindings {
-        vm.realm.set_global(&local, val);
-    }
 
-    // 2. Rewrite export statements so live bindings populate `ns` immediately as they execute
-    //    (needed for self-imports like `import * as o from "./self.js"; t.C(o)`).
-    let cur_ns_atom = vm.realm.atoms.intern("__aero_cur_ns");
-    let prev_ns = vm.realm.get_prop_on(vm.realm.global, cur_ns_atom);
-    vm.realm.set_global("__aero_cur_ns", ns.as_value());
-
-    let mut exec_stmts: Vec<Stmt> = Vec::with_capacity(stmts.len() * 2);
+    // 2. Rewrite export statements so live bindings populate `ns` immediately as they execute.
+    let mut body_stmts: Vec<Stmt> = Vec::with_capacity(stmts.len() * 2 + 1);
+    body_stmts.push(Stmt::Expr(Expr::Str("use strict".to_string())));
     for stmt in &stmts {
-        exec_stmts.push(stmt.clone());
         match stmt {
-            Stmt::ExportDecl(inner) => match inner.as_ref() {
-                Stmt::VarDecl(_, name, _, _)
-                | Stmt::FnDecl(name, _, _, _)
-                | Stmt::ClassDecl { name, .. } => {
-                    exec_stmts.push(Stmt::Expr(Expr::SetMember(
-                        Box::new(Expr::Ident(
-                            "__aero_cur_ns".to_string(),
-                            crate::lexer::Span { line: 1, col: 1 },
-                        )),
-                        name.clone(),
-                        Box::new(Expr::Ident(
+            Stmt::Import { .. } => {}
+            Stmt::ExportDecl(inner) => {
+                body_stmts.push(inner.as_ref().clone());
+                match inner.as_ref() {
+                    Stmt::VarDecl(_, name, _, _)
+                    | Stmt::FnDecl(name, _, _, _)
+                    | Stmt::ClassDecl { name, .. } => {
+                        body_stmts.push(Stmt::Expr(Expr::SetMember(
+                            Box::new(Expr::Ident(
+                                "__aero_cur_ns".to_string(),
+                                crate::lexer::Span { line: 1, col: 1 },
+                            )),
                             name.clone(),
-                            crate::lexer::Span { line: 1, col: 1 },
-                        )),
-                    )));
+                            Box::new(Expr::Ident(
+                                name.clone(),
+                                crate::lexer::Span { line: 1, col: 1 },
+                            )),
+                        )));
+                    }
+                    _ => {}
                 }
-                _ => {}
-            },
-            Stmt::ExportDefault(_) => {
-                exec_stmts.push(Stmt::Expr(Expr::SetMember(
+            }
+            Stmt::ExportDefault(expr) => {
+                body_stmts.push(Stmt::Expr(Expr::SetMember(
                     Box::new(Expr::Ident(
                         "__aero_cur_ns".to_string(),
                         crate::lexer::Span { line: 1, col: 1 },
                     )),
                     "default".to_string(),
-                    Box::new(Expr::Ident(
-                        "__export_default__".to_string(),
-                        crate::lexer::Span { line: 1, col: 1 },
-                    )),
+                    Box::new(expr.clone()),
                 )));
             }
             Stmt::ExportNamed(pairs) => {
                 for (local, exported) in pairs {
-                    exec_stmts.push(Stmt::Expr(Expr::SetMember(
+                    body_stmts.push(Stmt::Expr(Expr::SetMember(
                         Box::new(Expr::Ident(
                             "__aero_cur_ns".to_string(),
                             crate::lexer::Span { line: 1, col: 1 },
@@ -228,60 +252,42 @@ pub fn evaluate_module(vm: &mut Vm, specifier: &str) -> Result<GcPtr<JsObject>, 
                     )));
                 }
             }
-            _ => {}
+            other => body_stmts.push(other.clone()),
         }
     }
 
-    // 3. Compile & execute module body
+    // Bind import arguments on global right before invoking the module wrapper function.
+    vm.realm.set_global("__aero_cur_ns_arg", import_values[0]);
+    for (idx, val) in import_values.iter().enumerate().skip(1) {
+        let arg_name = format!("__aero_imp_{idx}");
+        vm.realm.set_global(&arg_name, *val);
+    }
+
+    let wrapper = Stmt::Expr(Expr::Call(
+        Box::new(Expr::Func(
+            Some(format!("module:{specifier}")),
+            FnSig {
+                params: import_params,
+                rest: None,
+                is_async: false,
+                is_generator: false,
+                is_arrow: false,
+                source: None,
+            },
+            body_stmts,
+        )),
+        import_arg_exprs,
+    ));
+
+    // 3. Compile & execute isolated module body
     let code = {
         let mut ctx = CompileCtx {
             heap: &mut vm.heap,
             atoms: &mut vm.realm.atoms,
         };
-        compiler::compile_program(&exec_stmts, &mut ctx)?
+        compiler::compile_program(&[wrapper], &mut ctx)?
     };
-    let eval_res = vm.eval_code(code);
-    if let Some(p) = prev_ns {
-        vm.realm.set_global("__aero_cur_ns", p);
-    }
-    eval_res?;
-
-    // 4. Ensure exported bindings are synced onto namespace object
-    for stmt in &stmts {
-        match stmt {
-            Stmt::ExportDecl(inner) => match inner.as_ref() {
-                Stmt::VarDecl(_, name, _, _)
-                | Stmt::FnDecl(name, _, _, _)
-                | Stmt::ClassDecl { name, .. } => {
-                    let atom = vm.realm.atoms.intern(name);
-                    let val = vm
-                        .realm
-                        .get_prop_on(vm.realm.global, atom)
-                        .unwrap_or(crate::value::Value::UNDEFINED);
-                    vm.realm.set_prop_on(ns, name, val);
-                }
-                _ => {}
-            },
-            Stmt::ExportDefault(_) => {
-                let atom = vm.realm.atoms.intern("__export_default__");
-                let val = vm
-                    .realm
-                    .get_prop_on(vm.realm.global, atom)
-                    .unwrap_or(crate::value::Value::UNDEFINED);
-                vm.realm.set_prop_on(ns, "default", val);
-            }
-            Stmt::ExportNamed(pairs) => {
-                for (local, exported) in pairs {
-                    let atom = vm.realm.atoms.intern(local);
-                    let val = vm
-                        .realm.get_prop_on(vm.realm.global, atom)
-                        .unwrap_or(crate::value::Value::UNDEFINED);
-                    vm.realm.set_prop_on(ns, exported, val);
-                }
-            }
-            _ => {}
-        }
-    }
+    vm.eval_code(code)?;
 
     if let Some(rec) = vm.realm.modules.modules.get_mut(specifier) {
         rec.status = ModuleStatus::Evaluated;
