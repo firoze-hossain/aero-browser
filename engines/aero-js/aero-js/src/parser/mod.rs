@@ -286,11 +286,34 @@ fn check_dup_arrow_params(params: &[ParamSpec], rest: Option<&str>) -> Result<()
 }
 
 pub fn parse_program(src: &str) -> Result<Vec<Stmt>, String> {
+    parse_program_with_async(src, false)
+}
+
+pub fn parse_module(src: &str) -> Result<Vec<Stmt>, String> {
+    parse_program_with_async(src, true)
+}
+
+fn parse_program_with_async(src: &str, in_async: bool) -> Result<Vec<Stmt>, String> {
     let toks = tokenize(src)?;
     let mut line_starts = vec![0usize];
-    for (idx, b) in src.bytes().enumerate() {
+    let bytes = src.as_bytes();
+    let mut idx = 0usize;
+    while idx < bytes.len() {
+        let b = bytes[idx];
         if b == b'\n' {
-            line_starts.push(idx + 1);
+            idx += 1;
+            line_starts.push(idx);
+        } else if b == b'\r' {
+            idx += 1;
+            if idx < bytes.len() && bytes[idx] == b'\n' {
+                idx += 1;
+            }
+            line_starts.push(idx);
+        } else if b == 0xE2 && idx + 2 < bytes.len() && bytes[idx + 1] == 0x80 && (bytes[idx + 2] == 0xA8 || bytes[idx + 2] == 0xA9) {
+            idx += 3;
+            line_starts.push(idx);
+        } else {
+            idx += 1;
         }
     }
     let mut p = Parser {
@@ -301,7 +324,7 @@ pub fn parse_program(src: &str) -> Result<Vec<Stmt>, String> {
         in_loop: 0,
         in_switch: 0,
         in_fn: 0,
-        in_async: false,
+        in_async,
         in_generator: false,
         in_strict: false,
         last_params_simple: true,
@@ -343,12 +366,11 @@ impl<'a> Parser<'a> {
         let line_idx = (sp.line as usize).saturating_sub(1);
         let base = self.line_starts.get(line_idx).copied().unwrap_or(self.src.len());
         let col_off = (sp.col as usize).saturating_sub(1);
-        for (ci, (byte_i, _)) in self.src[base..].char_indices().enumerate() {
-            if ci == col_off {
-                return base + byte_i;
-            }
+        let mut off = base.saturating_add(col_off).min(self.src.len());
+        while off > base && !self.src.is_char_boundary(off) {
+            off -= 1;
         }
-        self.src.len()
+        off
     }
 
     fn slice_from_span(&self, start: Span) -> Option<String> {

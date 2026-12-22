@@ -1726,7 +1726,7 @@ impl Tab {
         dns_override: Option<(&str, &[std::net::SocketAddr])>,
     ) -> reqwest::blocking::Client {
         let mut builder = reqwest::blocking::Client::builder()
-            .timeout(std::time::Duration::from_secs(10))
+            .timeout(std::time::Duration::from_secs(30))
             .redirect(reqwest::redirect::Policy::limited(8))
             .http2_adaptive_window(true);
 

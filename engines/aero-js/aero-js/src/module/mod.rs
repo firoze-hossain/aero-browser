@@ -129,7 +129,7 @@ pub fn evaluate_module(vm: &mut Vm, specifier: &str) -> Result<GcPtr<JsObject>, 
         rec.namespace = Some(ns);
     }
 
-    let stmts = parser::parse_program(&source)?;
+    let stmts = parser::parse_module(&source)?;
 
     // 1. Evaluate dependencies first and collect module-local import bindings.
     //    Each module executes in its own isolated function scope so minified top-level

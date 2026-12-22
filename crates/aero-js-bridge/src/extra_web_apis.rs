@@ -168,6 +168,21 @@ pub fn install_extra_web_apis(rt: &mut Runtime) {
                 writeText(t) { __aeroClipboardText = '' + t; return Promise.resolve(); },
                 readText() { return Promise.resolve(__aeroClipboardText); }
             };
+            if (typeof navigator.sendBeacon !== 'function') {
+                navigator.sendBeacon = function(url, data) {
+                    try {
+                        let u = '' + url;
+                        if (u && !u.includes('://') && !u.startsWith('data:') && !u.startsWith('blob:') && typeof location !== 'undefined' && location.href) {
+                            u = new URL(u, location.href).href;
+                        }
+                        let body = (data === undefined || data === null) ? null : (typeof data === 'string' ? data : (typeof data.toString === 'function' ? data.toString() : '' + data));
+                        if (typeof __aeroFetchSync === 'function') __aeroFetchSync(u, 'POST', '', body);
+                        return true;
+                    } catch (_) {
+                        return false;
+                    }
+                };
+            }
         }
         if (typeof window === 'object' && window) {
             window.scrollX = 0;
@@ -184,20 +199,58 @@ pub fn install_extra_web_apis(rt: &mut Runtime) {
             constructor() {
                 this.readyState = 0;
                 this.status = 0;
+                this.statusText = '';
                 this.responseText = '';
+                this.response = '';
+                this.responseType = '';
+                this.responseURL = '';
                 this.__url = '';
                 this.__method = 'GET';
+                this.__headers = {};
+                this.__listeners = {};
                 this.onload = null;
+                this.onerror = null;
+                this.onreadystatechange = null;
+                this.upload = { addEventListener() {}, removeEventListener() {}, dispatchEvent() { return true; }, onprogress: null, onload: null, onerror: null, onabort: null };
             }
-            open(method, url) { this.__method = '' + method; this.__url = '' + url; this.readyState = 1; }
-            setRequestHeader() {}
-            send() {
-                let raw = __aeroFetchSync(this.__url, this.__method);
+            addEventListener(type, fn) {
+                if (typeof fn !== 'function') return;
+                if (!this.__listeners[type]) this.__listeners[type] = [];
+                this.__listeners[type].push(fn);
+            }
+            removeEventListener(type, fn) {
+                if (this.__listeners[type]) this.__listeners[type] = this.__listeners[type].filter(f => f !== fn);
+            }
+            __emit(type, ev) {
+                let h = this['on' + type];
+                if (typeof h === 'function') h.call(this, ev);
+                let ls = this.__listeners[type];
+                if (ls) for (let fn of ls.slice()) fn.call(this, ev);
+            }
+            open(method, url) {
+                this.__method = ('' + method).toUpperCase();
+                let u = '' + url;
+                if (u && !u.includes('://') && !u.startsWith('data:') && !u.startsWith('blob:') && typeof location !== 'undefined' && location.href) {
+                    try { u = new URL(u, location.href).href; } catch (_) {}
+                }
+                this.__url = u;
+                this.responseURL = u;
+                this.readyState = 1;
+            }
+            setRequestHeader(k, v) { this.__headers['' + k] = '' + v; }
+            getResponseHeader() { return null; }
+            getAllResponseHeaders() { return ''; }
+            abort() { this.readyState = 0; }
+            send(body) {
+                let hdrLines = Object.keys(this.__headers).map(k => k + ': ' + this.__headers[k]).join('\n');
+                let raw = __aeroFetchSync(this.__url, this.__method, hdrLines, body === undefined || body === null ? null : '' + body);
                 let nl = raw.indexOf('\n');
-                this.status = parseInt(nl >= 0 ? raw.slice(0, nl) : raw, 10);
+                this.status = parseInt(nl >= 0 ? raw.slice(0, nl) : raw, 10) || 0;
                 this.responseText = nl >= 0 ? raw.slice(nl + 1) : '';
+                this.response = this.responseText;
                 this.readyState = 4;
-                if (typeof this.onload === 'function') this.onload();
+                this.__emit('readystatechange', { type: 'readystatechange', target: this });
+                this.__emit('load', { type: 'load', target: this });
             }
         }
 

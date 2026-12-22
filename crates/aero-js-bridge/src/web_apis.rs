@@ -831,15 +831,42 @@ pub fn install_web_apis(rt: &mut Runtime, http_fn: Option<SharedHttpCallback>) {
         class URL {
             constructor(url, base) {
                 let full = '' + url;
-                if (base && !full.includes('://')) {
+                if (base && !full.includes('://') && !full.startsWith('data:') && !full.startsWith('blob:') && !full.startsWith('about:')) {
                     let b = '' + base;
                     let bp = b.indexOf('://');
-                    if (full.startsWith('/') && bp >= 0) {
+                    if (full.startsWith('//')) {
+                        let proto = bp >= 0 ? b.slice(0, bp + 1) : 'https:';
+                        full = proto + full;
+                    } else if (bp >= 0) {
                         let slash = b.indexOf('/', bp + 3);
                         let origin = slash >= 0 ? b.slice(0, slash) : b;
-                        full = origin + full;
-                    } else {
-                        full = (b.endsWith('/') ? b.slice(0, b.length - 1) : b) + (full.startsWith('/') ? full : '/' + full);
+                        if (full.startsWith('/')) {
+                            full = origin + full;
+                        } else if (full.startsWith('?') || full.startsWith('#')) {
+                            let qOrH = full.startsWith('?') ? b.indexOf('?') : b.indexOf('#');
+                            let prefix = qOrH >= 0 ? b.slice(0, qOrH) : b;
+                            full = prefix + full;
+                        } else {
+                            let basePath = slash >= 0 ? b.slice(slash) : '/';
+                            let qIdx0 = basePath.indexOf('?');
+                            if (qIdx0 >= 0) basePath = basePath.slice(0, qIdx0);
+                            let hIdx0 = basePath.indexOf('#');
+                            if (hIdx0 >= 0) basePath = basePath.slice(0, hIdx0);
+                            let lastSlash = basePath.lastIndexOf('/');
+                            let dir = lastSlash >= 0 ? basePath.slice(0, lastSlash + 1) : '/';
+                            let combined = dir + full;
+                            let qPart = '';
+                            let qPos = combined.indexOf('?');
+                            if (qPos >= 0) { qPart = combined.slice(qPos); combined = combined.slice(0, qPos); }
+                            let segs = combined.split('/');
+                            let norm = [];
+                            for (let s of segs) {
+                                if (s === '' || s === '.') continue;
+                                if (s === '..') { if (norm.length > 0) norm.pop(); }
+                                else norm.push(s);
+                            }
+                            full = origin + '/' + norm.join('/') + qPart;
+                        }
                     }
                 }
                 this.href = full;

@@ -566,16 +566,19 @@ pub fn tokenize(src: &str) -> Result<Vec<Token>, String> {
                                 i += 1;
                             }
                             line += 1;
+                            line_start = i;
                         }
                         b'\n' => {
                             i += 1;
                             line += 1;
+                            line_start = i;
                         }
                         _ => {
                             let ch = src[i..].chars().next().unwrap();
                             if ch == '\u{2028}' || ch == '\u{2029}' {
                                 i += ch.len_utf8();
                                 line += 1;
+                                line_start = i;
                             } else {
                                 s.push(ch);
                                 i += ch.len_utf8();
