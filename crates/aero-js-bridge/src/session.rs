@@ -131,7 +131,9 @@ impl AeroJsBridge {
                 }
             });
             let code = if let Some(ref src_url) = resolved_src {
-                if let Some(ref http) = self.scheduler.http_fn {
+                if let Some(decoded) = decode_data_url(src_url) {
+                    decoded
+                } else if let Some(ref http) = self.scheduler.http_fn {
                     match http("GET", src_url, None, &[]) {
                         Some(resp) if resp.status < 400 => {
                             String::from_utf8_lossy(&resp.body).into_owned()
@@ -401,6 +403,11 @@ fn preload_esm_deps(
         if !visited.insert(resolved.clone()) {
             continue;
         }
+        if let Some(mod_src) = decode_data_url(&resolved) {
+            runtime.register_module(&resolved, &mod_src);
+            preload_esm_deps(runtime, http, &resolved, &mod_src, visited, depth + 1);
+            continue;
+        }
         if let Some(resp) = http("GET", &resolved, None, &[])
             && resp.status < 400
         {
@@ -423,4 +430,63 @@ pub fn eval_test262_case(source: &str) -> Result<String, String> {
     let out = rt.eval_formatted(source)?;
     rt.run_microtasks();
     Ok(out)
+}
+
+fn decode_data_url(url: &str) -> Option<String> {
+    let rest = url.strip_prefix("data:")?;
+    let (meta, payload) = rest.split_once(',')?;
+    let is_base64 = meta
+        .split(';')
+        .any(|p| p.trim().eq_ignore_ascii_case("base64"));
+    if is_base64 {
+        let mut bytes = Vec::with_capacity(payload.len() * 3 / 4);
+        let mut buf: u32 = 0;
+        let mut bits: u8 = 0;
+        for b in payload.bytes() {
+            let val = match b {
+                b'A'..=b'Z' => b - b'A',
+                b'a'..=b'z' => b - b'a' + 26,
+                b'0'..=b'9' => b - b'0' + 52,
+                b'+' => 62,
+                b'/' => 63,
+                b'=' => break,
+                b' ' | b'\t' | b'\r' | b'\n' => continue,
+                b'%' => continue,
+                _ => continue,
+            };
+            buf = (buf << 6) | (val as u32);
+            bits += 6;
+            if bits >= 8 {
+                bits -= 8;
+                bytes.push((buf >> bits) as u8);
+            }
+        }
+        Some(String::from_utf8_lossy(&bytes).into_owned())
+    } else {
+        let mut bytes = Vec::with_capacity(payload.len());
+        let raw = payload.as_bytes();
+        let mut i = 0;
+        while i < raw.len() {
+            if raw[i] == b'%'
+                && i + 2 < raw.len()
+                && let (Some(hi), Some(lo)) = (hex_val(raw[i + 1]), hex_val(raw[i + 2]))
+            {
+                bytes.push((hi << 4) | lo);
+                i += 3;
+                continue;
+            }
+            bytes.push(raw[i]);
+            i += 1;
+        }
+        Some(String::from_utf8_lossy(&bytes).into_owned())
+    }
+}
+
+fn hex_val(b: u8) -> Option<u8> {
+    match b {
+        b'0'..=b'9' => Some(b - b'0'),
+        b'a'..=b'f' => Some(b - b'a' + 10),
+        b'A'..=b'F' => Some(b - b'A' + 10),
+        _ => None,
+    }
 }

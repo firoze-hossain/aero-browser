@@ -106,7 +106,7 @@ impl<'a> StyledNode<'a> {
             _ => {
                 if let Some(tag) = self.node.tag_name() {
                     match tag.to_lowercase().as_str() {
-                        "head" | "title" | "meta" | "link" | "style" | "script" | "template" => {
+                        "head" | "title" | "meta" | "link" | "style" | "script" | "template" | "noscript" => {
                             Display::None
                         }
                         "div" | "p" | "h1" | "h2" | "h3" | "h4" | "h5" | "h6" | "header"

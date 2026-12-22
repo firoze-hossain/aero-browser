@@ -480,6 +480,49 @@ pub fn install_full_dom_webidl(rt: &mut Runtime) {
             get() { return this.getAttribute('class') || ''; },
             set(v) { this.setAttribute('class', '' + v); }
         });
+        class DOMStringMap {}
+        if (typeof globalThis.DOMStringMap === 'undefined') globalThis.DOMStringMap = DOMStringMap;
+        if (typeof window !== 'undefined' && window.DOMStringMap === undefined) window.DOMStringMap = DOMStringMap;
+        Object.defineProperty(Element.prototype, 'dataset', {
+            configurable: true,
+            get() {
+                const el = this;
+                if (el.__datasetProxy) return el.__datasetProxy;
+                const toAttr = (p) => 'data-' + String(p).replace(/[A-Z]/g, m => '-' + m.toLowerCase());
+                const toProp = (a) => a.slice(5).replace(/-([a-z])/g, (_, c) => c.toUpperCase());
+                el.__datasetProxy = new Proxy(Object.create(DOMStringMap.prototype), {
+                    get(_t, p) {
+                        if (typeof p === 'symbol') return undefined;
+                        let v = el.getAttribute ? el.getAttribute(toAttr(p)) : null;
+                        return v === null ? undefined : v;
+                    },
+                    set(_t, p, v) {
+                        if (typeof p !== 'symbol' && el.setAttribute) el.setAttribute(toAttr(p), '' + v);
+                        return true;
+                    },
+                    has(_t, p) {
+                        return typeof p !== 'symbol' && el.hasAttribute ? el.hasAttribute(toAttr(p)) : false;
+                    },
+                    deleteProperty(_t, p) {
+                        if (typeof p !== 'symbol' && el.removeAttribute) el.removeAttribute(toAttr(p));
+                        return true;
+                    },
+                    ownKeys() {
+                        let out = [];
+                        for (let a of (el.attributes || [])) {
+                            if (a && a.name && a.name.startsWith('data-')) out.push(toProp(a.name));
+                        }
+                        return out;
+                    },
+                    getOwnPropertyDescriptor(_t, p) {
+                        if (typeof p === 'symbol') return undefined;
+                        let v = el.getAttribute ? el.getAttribute(toAttr(p)) : null;
+                        return v === null ? undefined : { value: v, writable: true, enumerable: true, configurable: true };
+                    }
+                });
+                return el.__datasetProxy;
+            }
+        });
         for (const __attrProp of ['name', 'title', 'rel', 'target', 'alt', 'type']) {
             if (!(__attrProp in Element.prototype)) {
                 Object.defineProperty(Element.prototype, __attrProp, {

@@ -427,7 +427,8 @@ pub fn install_web_apis(rt: &mut Runtime, http_fn: Option<SharedHttpCallback>) {
 
         function fetch(url, init) {
             let reqObj = (url && typeof url === 'object' && typeof url.url === 'string') ? url : null;
-            let urlStr = reqObj ? reqObj.url : ('' + url);
+            let rawUrlStr = reqObj ? reqObj.url : ('' + url);
+            let urlStr = rawUrlStr;
             let method = (init && init.method) ? ('' + init.method).toUpperCase()
                 : (reqObj && reqObj.method) ? ('' + reqObj.method).toUpperCase() : 'GET';
             let hdrObj = {};
@@ -449,8 +450,11 @@ pub fn install_web_apis(rt: &mut Runtime, http_fn: Option<SharedHttpCallback>) {
                 }
             }
             if (typeof globalThis.__aeroDispatchSwFetch === 'function') {
-                let swResp = globalThis.__aeroDispatchSwFetch(urlStr, method, hdrObj);
+                let swResp = globalThis.__aeroDispatchSwFetch(rawUrlStr, method, hdrObj);
                 if (swResp) return swResp;
+            }
+            if (urlStr && !urlStr.includes('://') && !urlStr.startsWith('data:') && !urlStr.startsWith('blob:') && typeof location !== 'undefined' && location.href) {
+                try { urlStr = new URL(urlStr, location.href).href; } catch (_) {}
             }
             let rawBody = (init && init.body !== undefined && init.body !== null) ? init.body
                 : (reqObj && reqObj.body !== undefined && reqObj.body !== null) ? reqObj.body : null;

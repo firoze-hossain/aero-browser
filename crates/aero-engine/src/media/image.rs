@@ -546,7 +546,7 @@ mod svg_skia {
         };
 
         for &cid in &svg_node.children {
-            draw_node(&mut pixmap, arena, cid, base_tx, root_inherit);
+            draw_node(&mut pixmap, arena, cid, base_tx, root_inherit, 0);
         }
 
         let mut pixels = Vec::with_capacity((w * h) as usize);
@@ -586,7 +586,11 @@ mod svg_skia {
         id: NodeId,
         parent_tx: Transform,
         parent_inh: SvgInherit,
+        depth: usize,
     ) {
+        if depth > 64 {
+            return;
+        }
         let Some(node) = arena.get(id) else {
             return;
         };
@@ -608,12 +612,12 @@ mod svg_skia {
             .and_then(extract_url_id);
         if filter_id.is_some() || mask_id.is_some() || clip_id.is_some() {
             if let Some(mut off) = Pixmap::new(pixmap.width(), pixmap.height()) {
-                draw_node_inner(&mut off, arena, node, id, parent_tx, parent_inh, elem, tag);
+                draw_node_inner(&mut off, arena, node, id, parent_tx, parent_inh, elem, tag, depth);
                 if let Some(cid) = clip_id {
-                    apply_svg_clip(&mut off, arena, cid, parent_tx, parent_inh);
+                    apply_svg_clip(&mut off, arena, cid, parent_tx, parent_inh, depth + 1);
                 }
                 if let Some(mid) = mask_id {
-                    apply_svg_mask(&mut off, arena, mid, parent_tx, parent_inh);
+                    apply_svg_mask(&mut off, arena, mid, parent_tx, parent_inh, depth + 1);
                 }
                 if let Some(fid) = filter_id {
                     apply_svg_filter(&mut off, arena, fid);
@@ -629,7 +633,7 @@ mod svg_skia {
                 return;
             }
         }
-        draw_node_inner(pixmap, arena, node, id, parent_tx, parent_inh, elem, tag);
+        draw_node_inner(pixmap, arena, node, id, parent_tx, parent_inh, elem, tag, depth);
     }
 
     fn extract_url_id(s: &str) -> Option<&str> {
@@ -645,12 +649,13 @@ mod svg_skia {
         clip_id: &str,
         tx: Transform,
         inh: SvgInherit,
+        depth: usize,
     ) {
         let Some(cid) = arena.get_element_by_id(clip_id) else { return; };
         let Some(mut cpm) = Pixmap::new(off.width(), off.height()) else { return; };
         if let Some(node) = arena.get(cid) {
             for &ch in &node.children {
-                draw_node(&mut cpm, arena, ch, tx, inh);
+                draw_node(&mut cpm, arena, ch, tx, inh, depth + 1);
             }
         }
         let dst = off.data_mut();
@@ -674,12 +679,13 @@ mod svg_skia {
         mask_id: &str,
         tx: Transform,
         inh: SvgInherit,
+        depth: usize,
     ) {
         let Some(mid) = arena.get_element_by_id(mask_id) else { return; };
         let Some(mut mpm) = Pixmap::new(off.width(), off.height()) else { return; };
         if let Some(node) = arena.get(mid) {
             for &ch in &node.children {
-                draw_node(&mut mpm, arena, ch, tx, inh);
+                draw_node(&mut mpm, arena, ch, tx, inh, depth + 1);
             }
         }
         let dst = off.data_mut();
@@ -771,6 +777,7 @@ mod svg_skia {
         parent_inh: SvgInherit,
         elem: &crate::dom::ElementData,
         tag: &str,
+        depth: usize,
     ) {
         let local_tx = elem
             .get_attr("transform")
@@ -909,7 +916,7 @@ mod svg_skia {
         }
 
         for &cid in &node.children {
-            draw_node(pixmap, arena, cid, tx, inh);
+            draw_node(pixmap, arena, cid, tx, inh, depth + 1);
         }
     }
 
