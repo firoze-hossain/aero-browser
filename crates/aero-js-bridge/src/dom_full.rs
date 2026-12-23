@@ -714,6 +714,19 @@ pub fn install_full_dom_webidl(rt: &mut Runtime) {
                 return s || null;
             }
         });
+        Object.defineProperty(Element.prototype, 'shadowRoot', {
+            configurable: true,
+            get() { return this.__shadowRoot || null; },
+            set(v) { this.__shadowRoot = v; }
+        });
+        Element.prototype.closest = function(sel) {
+            let cur = this;
+            while (cur && cur.nodeType === 1) {
+                if (typeof cur.matches === 'function' && cur.matches(sel)) return cur;
+                cur = cur.parentNode;
+            }
+            return null;
+        };
         Object.defineProperty(Element.prototype, 'localName', {
             configurable: true,
             get() { return this.tagName ? String(this.tagName).toLowerCase() : ''; }
@@ -1093,7 +1106,6 @@ pub fn install_full_dom_webidl(rt: &mut Runtime) {
             el.__listeners = new Map();
             el.classList = new DOMTokenList(el);
             el.style = new CSSStyleDeclaration(el);
-            el.shadowRoot = null;
             el.__attrs = el.__attrs || new Map();
             if (el.__nid !== undefined) __aeroNodeCache.set(Number(el.__nid), el);
             if (el.nodeType === undefined) {
@@ -1225,39 +1237,7 @@ pub fn install_full_dom_webidl(rt: &mut Runtime) {
             };
             // cloneNode inherited from Node.prototype
             // getRootNode, contains, compareDocumentPosition inherited from Node.prototype
-            // querySelector, querySelectorAll, getElementsByTagName inherited from Element.prototype
-            el.matches = function(sel) {
-                let s = ('' + sel).trim();
-                if (!s) return false;
-                for (let part of s.split(',')) {
-                    let p = part.trim();
-                    if (!p) continue;
-                    if (p === '*') return true;
-                    if (p.startsWith('#') && this.id === p.slice(1)) return true;
-                    if (p.startsWith('.') && this.classList && this.classList.contains(p.slice(1))) return true;
-                    if (p.startsWith('[') && p.endsWith(']')) {
-                        let inner = p.slice(1, -1);
-                        let eq = inner.indexOf('=');
-                        if (eq < 0) {
-                            if (this.hasAttribute && this.hasAttribute(inner.trim())) return true;
-                        } else {
-                            let k = inner.slice(0, eq).trim();
-                            let v = inner.slice(eq + 1).trim().replace(/^['"]|['"]$/g, '');
-                            if (this.getAttribute && this.getAttribute(k) === v) return true;
-                        }
-                    }
-                    if (this.tagName && this.tagName.toLowerCase() === p.toLowerCase()) return true;
-                }
-                return false;
-            };
-            el.closest = function(sel) {
-                let cur = this;
-                while (cur && cur.nodeType === 1) {
-                    if (typeof cur.matches === 'function' && cur.matches(sel)) return cur;
-                    cur = cur.parentNode;
-                }
-                return null;
-            };
+            // querySelector, querySelectorAll, getElementsByTagName, matches, closest inherited from Element.prototype
             el.focus = function() {
                 if (typeof document !== 'undefined') {
                     let prev = document.activeElement;

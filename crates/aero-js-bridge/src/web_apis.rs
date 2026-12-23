@@ -659,7 +659,9 @@ pub fn install_web_apis(rt: &mut Runtime, http_fn: Option<SharedHttpCallback>) {
             let iy1 = Math.min(rect.bottom, rb.bottom);
             let iw = Math.max(0, ix1 - ix0);
             let ih = Math.max(0, iy1 - iy0);
-            let hasOverlap = rect.right > rb.left && rect.left < rb.right && rect.bottom > rb.top && rect.top < rb.bottom;
+            let hasOverlap = (rect.width === 0 || rect.height === 0)
+                ? (rect.left >= rb.left && rect.left <= rb.right && rect.top >= rb.top && rect.top <= rb.bottom)
+                : (rect.right > rb.left && rect.left < rb.right && rect.bottom > rb.top && rect.top < rb.bottom);
             let area = rect.width * rect.height;
             let interArea = iw * ih;
             let ratio = area > 0 ? Math.min(1.0, interArea / area) : (hasOverlap ? 1.0 : 0.0);
