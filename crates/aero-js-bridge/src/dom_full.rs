@@ -386,7 +386,13 @@ pub fn install_full_dom_webidl(rt: &mut Runtime) {
         Object.defineProperty(Node.prototype, 'isConnected', {
             configurable: true,
             get() {
-                return !!(document.documentElement && document.documentElement.contains(this));
+                let cur = this;
+                let docEl = typeof document !== 'undefined' ? document.documentElement : null;
+                while (cur) {
+                    if (cur === docEl || cur === document) return true;
+                    cur = cur.parentNode || cur.host || null;
+                }
+                return false;
             }
         });
         Object.defineProperty(Node.prototype, 'childNodes', {
@@ -928,10 +934,11 @@ pub fn install_full_dom_webidl(rt: &mut Runtime) {
                 return cur;
             };
             el.contains = function(other) {
-                if (!other) return false;
-                if (this === other) return true;
-                for (let c of this.childNodes) {
-                    if (c === other || (c.contains && c.contains(other))) return true;
+                if (!other || typeof other !== 'object') return false;
+                let cur = other;
+                while (cur) {
+                    if (cur === this) return true;
+                    cur = cur.parentNode;
                 }
                 return false;
             };

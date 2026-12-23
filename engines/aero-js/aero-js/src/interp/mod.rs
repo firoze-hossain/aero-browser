@@ -62,6 +62,8 @@ pub struct Vm {
     pub unhandled_rejections: Vec<String>,
     #[cfg(feature = "std")]
     eval_start: Option<std::time::Instant>,
+    mat_us: u64,
+    mat_count: u64,
 }
 
 impl Vm {
@@ -92,6 +94,8 @@ impl Vm {
             unhandled_rejections: Vec::new(),
             #[cfg(feature = "std")]
             eval_start: None,
+            mat_us: 0,
+            mat_count: 0,
         };
         crate::builtins::install_iterator_helpers(&mut vm);
         vm
@@ -487,6 +491,16 @@ impl Vm {
         is_ctor: bool,
     ) -> Result<(), Value> {
         if self.frames.len() >= self.limits.max_frames {
+            #[cfg(feature = "std")]
+            if std::env::var_os("AERO_DEBUG_TRACE").is_some() {
+                let top: Vec<String> = self.frames.iter().rev().take(10).map(|f| {
+                    let pc = f.pc.saturating_sub(1);
+                    let ln = f.closure.code.line_table.get(pc).copied().unwrap_or(0);
+                    let sn: String = f.closure.code.source.as_deref().unwrap_or("").chars().take(60).collect();
+                    format!("{}:{}:{}({sn:?})", f.closure.code.name, ln, pc)
+                }).collect();
+                std::eprintln!("[STACK_ERR_490] top10={top:?}");
+            }
             return Err(self.make_range_error("Maximum call stack size exceeded"));
         }
         let code = closure.code;
@@ -1564,6 +1578,16 @@ impl Vm {
                                 check_steps!();
                                 self.frames[frame_idx].pc = pc;
                                 if self.frames.len() >= self.limits.max_frames {
+                                    #[cfg(feature = "std")]
+                                    if std::env::var_os("AERO_DEBUG_TRACE").is_some() {
+                                        let top: Vec<String> = self.frames.iter().rev().take(10).map(|f| {
+                                            let fpc = f.pc.saturating_sub(1);
+                                            let ln = f.closure.code.line_table.get(fpc).copied().unwrap_or(0);
+                                            let sn: String = f.closure.code.source.as_deref().unwrap_or("").chars().take(60).collect();
+                                            format!("{}:{}:{}({sn:?})", f.closure.code.name, ln, fpc)
+                                        }).collect();
+                                        std::eprintln!("[STACK_ERR_1567] top10={top:?}");
+                                    }
                                     let err = self.make_range_error("Maximum call stack size exceeded");
                                     if !self.unwind_exception(err, target_depth) {
                                         return Err(err);
@@ -5075,7 +5099,8 @@ impl Vm {
                     let sn: String = f.closure.code.source.as_deref().unwrap_or("").chars().take(80).collect();
                     format!("{}:{}:{}({sn:?})", f.closure.code.name, fln, fpc)
                 }).collect();
-                std::eprintln!("[WALL_LIMIT] steps={} gc={} live={} stack={stack:?}", self.steps, self.heap.collections(), self.heap.live_count());
+                let (_, p50, p95, max) = self.heap.pause_histogram();
+                std::eprintln!("[WALL_LIMIT] steps={} gc={} (p50={}us p95={}us max={}us) mat={} ({}ms) live={} stack={stack:?}", self.steps, self.heap.collections(), p50, p95, max, self.mat_count, self.mat_us / 1000, self.heap.live_count());
             }
             return Err(self.make_range_error(&format!("Execution time limit exceeded{loc}")));
         }
@@ -5095,6 +5120,8 @@ impl Vm {
         if !code.lazy {
             return Ok(());
         }
+        #[cfg(feature = "std")]
+        let mat_t0 = std::time::Instant::now();
         let raw_src = code.source.as_deref().unwrap_or("");
         let full_src;
         let src = if code.is_strict {
@@ -5125,6 +5152,11 @@ impl Vm {
             code.col_table = tmpl.col_table.clone();
         }
         code.lazy = false;
+        #[cfg(feature = "std")]
+        {
+            self.mat_us = self.mat_us.saturating_add(mat_t0.elapsed().as_micros() as u64);
+            self.mat_count += 1;
+        }
         Ok(())
     }
 }
