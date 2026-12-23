@@ -225,6 +225,19 @@ impl GcHeap {
         self.total_collections
     }
 
+    pub fn live_ptr_set(&self) -> hashbrown::HashSet<usize> {
+        let mut set = hashbrown::HashSet::with_capacity(self.alloc_count);
+        let mut cur = self.head;
+        // SAFETY: Traversing intrusive linked list of live GcCells.
+        unsafe {
+            while !cur.is_null() {
+                set.insert(cur as usize);
+                cur = (*cur).next;
+            }
+        }
+        set
+    }
+
     pub fn contains_ptr(&self, target: *mut GcHeader) -> bool {
         let mut cur = self.head;
         // SAFETY: Traversing intrusive linked list of live GcCells.

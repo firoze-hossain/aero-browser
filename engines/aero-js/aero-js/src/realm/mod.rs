@@ -107,8 +107,8 @@ pub struct Realm {
     pub map_buckets: Vec<HashMap<u64, Vec<usize>>>,
     pub sets: Vec<Vec<Value>>,
     pub set_buckets: Vec<HashMap<u64, Vec<usize>>>,
-    pub weak_maps: Vec<Vec<(u64, Value)>>,
-    pub weak_sets: Vec<Vec<u64>>,
+    pub weak_maps: Vec<hashbrown::HashMap<u64, Value>>,
+    pub weak_sets: Vec<hashbrown::HashSet<u64>>,
     pub regexps: Vec<CompiledRegExp>,
     pub rng_state: u64,
     pub jobs: JobQueue,
@@ -166,7 +166,7 @@ impl Trace for Realm {
             }
         }
         for wm in &self.weak_maps {
-            for &(_, v) in wm {
+            for (_, &v) in wm {
                 tracer.mark_value(v);
             }
         }

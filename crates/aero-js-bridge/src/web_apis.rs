@@ -192,15 +192,36 @@ pub fn install_web_apis(rt: &mut Runtime, http_fn: Option<SharedHttpCallback>) {
             constructor(init) {
                 this.__map = new Map();
                 if (init) {
-                    for (let k of Object.keys(init)) {
-                        this.__map.set(('' + k).toLowerCase(), '' + init[k]);
+                    if (init.__map && typeof init.__map.forEach === 'function') {
+                        init.__map.forEach((v, k) => this.__map.set(k, v));
+                    } else if (Array.isArray(init)) {
+                        for (let i = 0; i < init.length; i++) {
+                            let pair = init[i];
+                            if (pair && pair.length >= 2) this.append(pair[0], pair[1]);
+                        }
+                    } else if (typeof init.forEach === 'function') {
+                        init.forEach((v, k) => this.__map.set(('' + k).toLowerCase(), '' + v));
+                    } else {
+                        for (let k of Object.keys(init)) {
+                            this.__map.set(('' + k).toLowerCase(), '' + init[k]);
+                        }
                     }
                 }
+            }
+            append(k, v) {
+                let key = ('' + k).toLowerCase();
+                let prev = this.__map.get(key);
+                this.__map.set(key, prev !== undefined ? (prev + ', ' + v) : ('' + v));
             }
             get(k) { let v = this.__map.get(('' + k).toLowerCase()); return v === undefined ? null : v; }
             set(k, v) { this.__map.set(('' + k).toLowerCase(), '' + v); }
             has(k) { return this.__map.has(('' + k).toLowerCase()); }
             delete(k) { return this.__map.delete(('' + k).toLowerCase()); }
+            forEach(cb, thisArg) { this.__map.forEach((v, k) => cb.call(thisArg, v, k, this)); }
+            entries() { return this.__map.entries(); }
+            keys() { return this.__map.keys(); }
+            values() { return this.__map.values(); }
+            [Symbol.iterator]() { return this.__map.entries(); }
         }
 
         class Blob {

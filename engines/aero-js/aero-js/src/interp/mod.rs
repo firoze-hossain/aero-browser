@@ -4416,7 +4416,7 @@ impl Vm {
             }
         }
         for wm in &self.realm.weak_maps {
-            for &(_, v) in wm {
+            for (_, &v) in wm {
                 roots.push(v);
             }
         }
@@ -4434,20 +4434,25 @@ impl Vm {
             roots.extend_from_slice(jf);
         }
         let freed = self.heap.collect(&roots);
-        // Prune dead ephemeron keys from WeakMap and WeakSet
-        for wm in &mut self.realm.weak_maps {
-            wm.retain(|(bits, _)| {
-                Value::from_raw_bits(*bits)
-                    .as_gc_ptr()
-                    .is_some_and(|p| self.heap.contains_ptr(p.as_ptr()))
-            });
-        }
-        for ws in &mut self.realm.weak_sets {
-            ws.retain(|bits| {
-                Value::from_raw_bits(*bits)
-                    .as_gc_ptr()
-                    .is_some_and(|p| self.heap.contains_ptr(p.as_ptr()))
-            });
+        // Prune dead ephemeron keys from WeakMap and WeakSet in O(Heap + WeakKeys)
+        let has_weak = self.realm.weak_maps.iter().any(|m| !m.is_empty())
+            || self.realm.weak_sets.iter().any(|s| !s.is_empty());
+        if has_weak {
+            let live_ptrs = self.heap.live_ptr_set();
+            for wm in &mut self.realm.weak_maps {
+                wm.retain(|bits, _| {
+                    Value::from_raw_bits(*bits)
+                        .as_gc_ptr()
+                        .is_some_and(|p| live_ptrs.contains(&(p.as_ptr() as usize)))
+                });
+            }
+            for ws in &mut self.realm.weak_sets {
+                ws.retain(|bits| {
+                    Value::from_raw_bits(*bits)
+                        .as_gc_ptr()
+                        .is_some_and(|p| live_ptrs.contains(&(p.as_ptr() as usize)))
+                });
+            }
         }
         freed
     }
@@ -5053,6 +5058,7 @@ impl Vm {
         }
         #[cfg(feature = "std")]
         if self.limits.max_wall_ms > 0
+            && (self.steps & 1023) == 0
             && let Some(t0) = self.eval_start
             && (t0.elapsed().as_millis() as u64) >= self.limits.max_wall_ms
         {

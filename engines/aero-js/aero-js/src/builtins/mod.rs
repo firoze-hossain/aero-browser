@@ -6318,7 +6318,7 @@ fn set_is_disjoint_from(vm: &mut Vm, this: Value, args: &[Value]) -> Result<Valu
 
 fn weakmap_ctor_fn(vm: &mut Vm, _this: Value, _args: &[Value]) -> Result<Value, Value> {
     let id = vm.realm.weak_maps.len() as u32;
-    vm.realm.weak_maps.push(Vec::new());
+    vm.realm.weak_maps.push(hashbrown::HashMap::new());
     let obj = vm.heap.alloc(
         GcKind::Object,
         JsObject::new(vm.realm.shapes.root(), Some(vm.realm.weakmap_proto), ObjectKind::WeakMap(id)),
@@ -6335,11 +6335,7 @@ fn weakmap_set(vm: &mut Vm, this: Value, args: &[Value]) -> Result<Value, Value>
     }
     let v = args.get(1).copied().unwrap_or(Value::UNDEFINED);
     let wm = &mut vm.realm.weak_maps[id as usize];
-    if let Some(e) = wm.iter_mut().find(|(ek, _)| *ek == k.raw_bits()) {
-        e.1 = v;
-    } else {
-        wm.push((k.raw_bits(), v));
-    }
+    wm.insert(k.raw_bits(), v);
     Ok(this)
 }
 
@@ -6347,14 +6343,14 @@ fn weakmap_get(vm: &mut Vm, this: Value, args: &[Value]) -> Result<Value, Value>
     let Some(obj) = this.as_object() else { return Err(vm.make_type_error("Not a WeakMap")); };
     let ObjectKind::WeakMap(id) = obj.kind else { return Err(vm.make_type_error("Not a WeakMap")); };
     let k = args.first().copied().unwrap_or(Value::UNDEFINED);
-    Ok(vm.realm.weak_maps[id as usize].iter().find(|(ek, _)| *ek == k.raw_bits()).map_or(Value::UNDEFINED, |&(_, v)| v))
+    Ok(vm.realm.weak_maps[id as usize].get(&k.raw_bits()).copied().unwrap_or(Value::UNDEFINED))
 }
 
 fn weakmap_has(vm: &mut Vm, this: Value, args: &[Value]) -> Result<Value, Value> {
     let Some(obj) = this.as_object() else { return Err(vm.make_type_error("Not a WeakMap")); };
     let ObjectKind::WeakMap(id) = obj.kind else { return Err(vm.make_type_error("Not a WeakMap")); };
     let k = args.first().copied().unwrap_or(Value::UNDEFINED);
-    Ok(Value::from_bool(vm.realm.weak_maps[id as usize].iter().any(|(ek, _)| *ek == k.raw_bits())))
+    Ok(Value::from_bool(vm.realm.weak_maps[id as usize].contains_key(&k.raw_bits())))
 }
 
 fn weakmap_delete(vm: &mut Vm, this: Value, args: &[Value]) -> Result<Value, Value> {
@@ -6362,17 +6358,12 @@ fn weakmap_delete(vm: &mut Vm, this: Value, args: &[Value]) -> Result<Value, Val
     let ObjectKind::WeakMap(id) = obj.kind else { return Err(vm.make_type_error("Not a WeakMap")); };
     let k = args.first().copied().unwrap_or(Value::UNDEFINED);
     let wm = &mut vm.realm.weak_maps[id as usize];
-    if let Some(pos) = wm.iter().position(|(ek, _)| *ek == k.raw_bits()) {
-        wm.remove(pos);
-        Ok(Value::TRUE)
-    } else {
-        Ok(Value::FALSE)
-    }
+    Ok(Value::from_bool(wm.remove(&k.raw_bits()).is_some()))
 }
 
 fn weakset_ctor_fn(vm: &mut Vm, _this: Value, _args: &[Value]) -> Result<Value, Value> {
     let id = vm.realm.weak_sets.len() as u32;
-    vm.realm.weak_sets.push(Vec::new());
+    vm.realm.weak_sets.push(hashbrown::HashSet::new());
     let obj = vm.heap.alloc(
         GcKind::Object,
         JsObject::new(vm.realm.shapes.root(), Some(vm.realm.weakset_proto), ObjectKind::WeakSet(id)),
@@ -6388,9 +6379,7 @@ fn weakset_add(vm: &mut Vm, this: Value, args: &[Value]) -> Result<Value, Value>
         return Err(vm.make_type_error("Invalid value used in weak set"));
     }
     let ws = &mut vm.realm.weak_sets[id as usize];
-    if !ws.contains(&k.raw_bits()) {
-        ws.push(k.raw_bits());
-    }
+    ws.insert(k.raw_bits());
     Ok(this)
 }
 
@@ -6406,12 +6395,7 @@ fn weakset_delete(vm: &mut Vm, this: Value, args: &[Value]) -> Result<Value, Val
     let ObjectKind::WeakSet(id) = obj.kind else { return Err(vm.make_type_error("Not a WeakSet")); };
     let k = args.first().copied().unwrap_or(Value::UNDEFINED);
     let ws = &mut vm.realm.weak_sets[id as usize];
-    if let Some(pos) = ws.iter().position(|x| *x == k.raw_bits()) {
-        ws.remove(pos);
-        Ok(Value::TRUE)
-    } else {
-        Ok(Value::FALSE)
-    }
+    Ok(Value::from_bool(ws.remove(&k.raw_bits())))
 }
 
 // --- Proxy & Reflect ---
