@@ -2068,7 +2068,23 @@ impl<'a> LayoutBox<'a> {
                         "svg" => (24.0, 24.0),
                         _ => (300.0, 150.0),
                     };
-                    let ar = parse_aspect_ratio(s);
+                    let mut ar = parse_aspect_ratio(s);
+                    if ar.is_none() && tag == "svg" {
+                        if let Some(vb) = s
+                            .node
+                            .element_data()
+                            .and_then(|e| e.get_attr("viewbox").or_else(|| e.get_attr("viewBox")))
+                        {
+                            let nums: Vec<f32> = vb
+                                .split(|c: char| c.is_ascii_whitespace() || c == ',')
+                                .filter(|p| !p.is_empty())
+                                .filter_map(|p| p.parse::<f32>().ok())
+                                .collect();
+                            if nums.len() == 4 && nums[2] > 0.0 && nums[3] > 0.0 {
+                                ar = Some(nums[2] / nums[3]);
+                            }
+                        }
+                    }
                     let mut final_w = css_w.filter(|&w| w > 0.0).or(attr_w);
                     let mut final_h = css_h.filter(|&h| h > 0.0).or(attr_h);
                     match (final_w, final_h, ar) {
@@ -2096,6 +2112,7 @@ impl<'a> LayoutBox<'a> {
         };
 
         let mut explicit_width = 0.0f32;
+        let mut has_explicit_height = false;
         if let Some(s) = style {
             if let Some(w) = s.value("width") {
                 let raw_w = match w {
@@ -2138,6 +2155,7 @@ impl<'a> LayoutBox<'a> {
                 .max(0.0);
                 if eh > 0.0 {
                     self.dimensions.content.height = eh;
+                    has_explicit_height = true;
                 }
             }
         }
@@ -2179,7 +2197,9 @@ impl<'a> LayoutBox<'a> {
                 max_w = max_w.max(mb.width);
             }
             self.dimensions.content.width = max_w.max(self.dimensions.content.width);
-            self.dimensions.content.height = (cur_y - self.dimensions.content.y).max(30.0);
+            if !has_explicit_height {
+                self.dimensions.content.height = (cur_y - self.dimensions.content.y).max(30.0);
+            }
             return;
         }
 
@@ -2285,7 +2305,7 @@ impl<'a> LayoutBox<'a> {
         } else {
             self.dimensions.content.width = max_w;
         }
-        if self.dimensions.content.height == 0.0 {
+        if !has_explicit_height {
             self.dimensions.content.height =
                 (cur_y + max_row_h - self.dimensions.content.y).max(16.0);
         }

@@ -62,11 +62,28 @@ pub fn install_web_apis(rt: &mut Runtime, http_fn: Option<SharedHttpCallback>) {
                 Some((k.trim().to_string(), v.trim().to_string()))
             })
             .collect();
+        let is_hex = args.get(4).is_some_and(|v| v.to_boolean());
         let body_opt = args
             .get(3)
             .filter(|v| !v.is_nullish())
             .and_then(|v| v.as_string())
-            .map(|s| s.to_rust_string().into_bytes());
+            .map(|s| {
+                let rs = s.to_rust_string();
+                if is_hex {
+                    let bytes = rs.as_bytes();
+                    let mut out = Vec::with_capacity(bytes.len() / 2);
+                    for pair in bytes.chunks_exact(2) {
+                        if let Ok(s2) = core::str::from_utf8(pair)
+                            && let Ok(b) = u8::from_str_radix(s2, 16)
+                        {
+                            out.push(b);
+                        }
+                    }
+                    out
+                } else {
+                    rs.into_bytes()
+                }
+            });
         if let Some(ref cb) = http_cb {
             match cb(&method, &url, body_opt.as_deref(), &headers) {
                 Ok((status, _ct, body)) => {
@@ -490,29 +507,43 @@ pub fn install_web_apis(rt: &mut Runtime, http_fn: Option<SharedHttpCallback>) {
             let rawBody = (init && init.body !== undefined && init.body !== null) ? init.body
                 : (reqObj && reqObj.body !== undefined && reqObj.body !== null) ? reqObj.body : null;
             let body = null;
+            let bodyIsHex = false;
             if (rawBody !== null) {
                 if (rawBody instanceof FormData || (typeof URLSearchParams !== 'undefined' && rawBody instanceof URLSearchParams)) {
                     body = rawBody.toString();
                 } else if (rawBody instanceof Blob) {
                     body = rawBody.__data;
                 } else if (typeof ReadableStream !== 'undefined' && rawBody instanceof ReadableStream) {
-                    let parts = [];
-                    let td = typeof TextDecoder !== 'undefined' ? new TextDecoder() : null;
-                    for (let ch of rawBody.__chunks || []) {
-                        if (typeof ch === 'string') parts.push(ch);
-                        else if (td && (ch instanceof ArrayBuffer || ArrayBuffer.isView(ch))) parts.push(td.decode(ch));
-                        else parts.push('' + ch);
+                    let chunks = rawBody.__chunks || [];
+                    if (chunks.every(ch => typeof ch === 'string')) {
+                        body = chunks.join('');
+                    } else {
+                        let hex = [];
+                        for (let ch of chunks) {
+                            if (typeof ch === 'string') {
+                                let enc = typeof TextEncoder !== 'undefined' ? new TextEncoder().encode(ch) : [];
+                                for (let i = 0; i < enc.length; i++) hex.push((enc[i] < 16 ? '0' : '') + enc[i].toString(16));
+                            } else if (ch instanceof ArrayBuffer || ArrayBuffer.isView(ch)) {
+                                let u8 = ch instanceof Uint8Array ? ch : (ArrayBuffer.isView(ch) ? new Uint8Array(ch.buffer, ch.byteOffset, ch.byteLength) : new Uint8Array(ch));
+                                for (let i = 0; i < u8.length; i++) hex.push((u8[i] < 16 ? '0' : '') + u8[i].toString(16));
+                            }
+                        }
+                        body = hex.join('');
+                        bodyIsHex = true;
                     }
-                    body = parts.join('');
                 } else if (rawBody instanceof ArrayBuffer || ArrayBuffer.isView(rawBody)) {
-                    body = typeof TextDecoder !== 'undefined' ? new TextDecoder().decode(rawBody) : ('' + rawBody);
+                    let u8 = rawBody instanceof Uint8Array ? rawBody : (ArrayBuffer.isView(rawBody) ? new Uint8Array(rawBody.buffer, rawBody.byteOffset, rawBody.byteLength) : new Uint8Array(rawBody));
+                    let hex = [];
+                    for (let i = 0; i < u8.length; i++) hex.push((u8[i] < 16 ? '0' : '') + u8[i].toString(16));
+                    body = hex.join('');
+                    bodyIsHex = true;
                 } else if (typeof rawBody === 'object') {
                     try { body = JSON.stringify(rawBody); } catch (_) { body = '' + rawBody; }
                 } else {
                     body = '' + rawBody;
                 }
             }
-            let raw = __aeroFetchSync(urlStr, method, hdrLines, body);
+            let raw = __aeroFetchSync(urlStr, method, hdrLines, body, bodyIsHex);
             let nl = raw.indexOf('\n');
             let status = parseInt(nl >= 0 ? raw.slice(0, nl) : raw, 10);
             let respBody = nl >= 0 ? raw.slice(nl + 1) : '';

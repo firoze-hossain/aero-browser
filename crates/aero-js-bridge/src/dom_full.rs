@@ -990,6 +990,17 @@ pub fn install_full_dom_webidl(rt: &mut Runtime) {
             }
         }
         Document.prototype.createRange = function() { return new Range(); };
+        Object.defineProperty(Document.prototype, 'baseURI', {
+            configurable: true,
+            get() {
+                let b = this.querySelector ? this.querySelector('base[href]') : null;
+                let loc = (typeof location !== 'undefined' && location.href) || 'about:blank';
+                if (b) {
+                    try { return new URL(b.getAttribute('href'), loc).href; } catch (_) {}
+                }
+                return loc;
+            }
+        });
         function __aeroAnchorUrl(el) {
             let raw = el.getAttribute ? el.getAttribute('href') : null;
             if (!raw) return null;
