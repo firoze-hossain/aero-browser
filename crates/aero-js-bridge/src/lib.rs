@@ -136,7 +136,7 @@ impl AeroJsBridge {
         let max_wall_ms = std::env::var("AERO_MAX_WALL_MS")
             .ok()
             .and_then(|v| v.parse::<u64>().ok())
-            .unwrap_or(150_000);
+            .unwrap_or(30_000);
         runtime.set_max_wall_ms(max_wall_ms);
         runtime.set_limits(4096, 2_097_152, 512 * 1024 * 1024);
         let arena = Rc::new(RefCell::new(DomArena::new()));

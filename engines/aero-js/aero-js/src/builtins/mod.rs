@@ -7209,7 +7209,8 @@ fn dynamic_import_fn(vm: &mut Vm, _this: Value, args: &[Value]) -> Result<Value,
         },
         None => String::new(),
     };
-    let resolved = vm.realm.modules.resolve_specifier(&raw_spec);
+    let caller_base = vm.current_module_url();
+    let resolved = vm.realm.modules.resolve_specifier_with_base(&raw_spec, caller_base.as_deref());
     if vm.realm.modules.fetch_if_missing(&resolved) {
         match crate::module::evaluate_module(vm, &resolved) {
             Ok(ns) => {

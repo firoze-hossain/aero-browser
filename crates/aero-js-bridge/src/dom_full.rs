@@ -603,7 +603,54 @@ pub fn install_full_dom_webidl(rt: &mut Runtime) {
             if (!init || init.mode !== 'closed') this.shadowRoot = sr;
             return sr;
         };
+        function __aeroToNodesFrag(args) {
+            let frag = document.createDocumentFragment();
+            for (let i = 0; i < args.length; i++) {
+                let item = args[i];
+                if (item && typeof item === 'object' && item.nodeType) {
+                    frag.appendChild(item);
+                } else {
+                    frag.appendChild(document.createTextNode(item === undefined ? 'undefined' : '' + item));
+                }
+            }
+            return frag;
+        }
+        for (let proto of [Element.prototype, Document.prototype, DocumentFragment.prototype]) {
+            if (typeof proto.append !== 'function') {
+                proto.append = function(...nodes) {
+                    this.appendChild(__aeroToNodesFrag(nodes));
+                };
+            }
+            if (typeof proto.prepend !== 'function') {
+                proto.prepend = function(...nodes) {
+                    this.insertBefore(__aeroToNodesFrag(nodes), this.firstChild || null);
+                };
+            }
+            if (typeof proto.replaceChildren !== 'function') {
+                proto.replaceChildren = function(...nodes) {
+                    while (this.firstChild) this.removeChild(this.firstChild);
+                    if (nodes.length) this.appendChild(__aeroToNodesFrag(nodes));
+                };
+            }
+        }
         class CharacterData extends Node {}
+        for (let proto of [Element.prototype, CharacterData.prototype]) {
+            if (typeof proto.before !== 'function') {
+                proto.before = function(...nodes) {
+                    if (this.parentNode) this.parentNode.insertBefore(__aeroToNodesFrag(nodes), this);
+                };
+            }
+            if (typeof proto.after !== 'function') {
+                proto.after = function(...nodes) {
+                    if (this.parentNode) this.parentNode.insertBefore(__aeroToNodesFrag(nodes), this.nextSibling || null);
+                };
+            }
+            if (typeof proto.replaceWith !== 'function') {
+                proto.replaceWith = function(...nodes) {
+                    if (this.parentNode) this.parentNode.replaceChild(__aeroToNodesFrag(nodes), this);
+                };
+            }
+        }
         class Text extends CharacterData {}
         class CDATASection extends Text {}
         class Comment extends CharacterData {}

@@ -393,10 +393,17 @@ pub fn install_web_apis(rt: &mut Runtime, http_fn: Option<SharedHttpCallback>) {
             return out;
         }
 
+        class DOMException extends Error {
+            constructor(message, name) {
+                super(message === undefined ? '' : '' + message);
+                this.name = name || 'Error';
+            }
+        }
+
         class Response {
             constructor(body, init) {
                 this.__body = body === undefined || body === null ? '' : '' + body;
-                this.status = (init && init.status) ? init.status : 200;
+                this.status = (init && init.status !== undefined) ? init.status : 200;
                 this.ok = this.status >= 200 && this.status < 300;
                 this.headers = new Headers(init && init.headers);
                 let raw = this.__body;
@@ -423,6 +430,9 @@ pub fn install_web_apis(rt: &mut Runtime, http_fn: Option<SharedHttpCallback>) {
                 }
                 return Promise.resolve(buf);
             }
+            clone() {
+                return new Response(this.__body, { status: this.status, headers: this.headers });
+            }
         }
 
         function fetch(url, init) {
@@ -435,7 +445,7 @@ pub fn install_web_apis(rt: &mut Runtime, http_fn: Option<SharedHttpCallback>) {
             let hdrLines = '';
             let rawHeaders = (init && init.headers) ? init.headers : (reqObj && reqObj.headers ? reqObj.headers : null);
             if (rawHeaders) {
-                if (rawHeaders instanceof Headers && rawHeaders.__map) {
+                if (rawHeaders.__map && typeof rawHeaders.__map.forEach === 'function') {
                     let parts = [];
                     rawHeaders.__map.forEach((v, k) => {
                         parts.push(k + ': ' + v);

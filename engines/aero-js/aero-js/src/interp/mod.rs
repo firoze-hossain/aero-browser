@@ -1423,6 +1423,7 @@ impl Vm {
                             jit_code: None,
                             value_jit_code: None,
                             source: tmpl.source.clone(),
+                            module_url: tmpl.module_url.clone(),
                         },
                     );
                     let mut uvs = Vec::with_capacity(tmpl.upvalues.len());
@@ -1717,7 +1718,8 @@ impl Vm {
                             #[cfg(feature = "std")]
                             if std::env::var_os("AERO_DEBUG_TRACE").is_some() {
                                 let stack: Vec<String> = self.frames.iter().map(|f| format!("{}:{}", f.closure.code.name, f.closure.code.line_table.get(f.pc.saturating_sub(1)).copied().unwrap_or(0))).collect();
-                                std::eprintln!("[CALL_ERR] {msg} | stack={stack:?}");
+                                let src_snip: String = code.source.as_deref().unwrap_or("").chars().take(160).collect();
+                                std::eprintln!("[CALL_ERR] {msg} | callee={:?} | src={src_snip:?} | stack={stack:?}", callee_val);
                             }
                             Err(self.make_type_error(&msg))
                         }
@@ -5035,6 +5037,13 @@ fn builtin_iter_next(vm: &mut Vm, this: Value, _args: &[Value]) -> Result<Value,
 }
 
 impl Vm {
+    pub(crate) fn current_module_url(&self) -> Option<String> {
+        self.frames
+            .iter()
+            .rev()
+            .find_map(|f| f.closure.code.module_url.clone())
+    }
+
     pub(crate) fn check_limits_and_gc(&mut self) -> Result<(), Value> {
         if self.limits.max_steps > 0 && self.steps >= self.limits.max_steps {
             return Err(self.make_range_error("Execution step limit exceeded"));
@@ -5052,6 +5061,16 @@ impl Vm {
                 let ln = f.closure.code.line_table.get(pc).copied().unwrap_or(0);
                 format!(" in '{}' pc={} line={}", f.closure.code.name, pc, ln)
             }).unwrap_or_default();
+            #[cfg(feature = "std")]
+            if std::env::var_os("AERO_DEBUG_TRACE").is_some() {
+                let stack: Vec<String> = self.frames.iter().rev().take(8).map(|f| {
+                    let fpc = f.pc.saturating_sub(1);
+                    let fln = f.closure.code.line_table.get(fpc).copied().unwrap_or(0);
+                    let sn: String = f.closure.code.source.as_deref().unwrap_or("").chars().take(80).collect();
+                    format!("{}:{}:{}({sn:?})", f.closure.code.name, fln, fpc)
+                }).collect();
+                std::eprintln!("[WALL_LIMIT] steps={} gc={} live={} stack={stack:?}", self.steps, self.heap.collections(), self.heap.live_count());
+            }
             return Err(self.make_range_error(&format!("Execution time limit exceeded{loc}")));
         }
         if self.heap.should_collect() {
@@ -5328,6 +5347,7 @@ impl Vm {
                 jit_code: None,
                 value_jit_code: None,
                 source: tmpl.source.clone(),
+                module_url: tmpl.module_url.clone(),
             },
         );
         let cl = self.heap.alloc(

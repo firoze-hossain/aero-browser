@@ -418,6 +418,7 @@ fn read_fn_template(
         line_table: Vec::new(),
         col_table: Vec::new(),
         source,
+        module_url: None,
     })
 }
 
@@ -527,6 +528,7 @@ pub fn decode_code_block(
             jit_code: None,
             value_jit_code: None,
             source: None,
+            module_url: None,
         },
     ))
 }

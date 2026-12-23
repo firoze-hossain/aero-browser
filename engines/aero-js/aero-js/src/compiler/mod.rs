@@ -22,10 +22,29 @@ pub fn compile_program(
     stmts: &[Stmt],
     ctx: &mut CompileCtx<'_>,
 ) -> Result<GcPtr<CodeBlock>, String> {
+    compile_program_with_live_imports(stmts, ctx, &[], None)
+}
+
+pub fn compile_module_program(
+    stmts: &[Stmt],
+    ctx: &mut CompileCtx<'_>,
+    live_imports: &[(String, String, String)],
+    module_url: Option<String>,
+) -> Result<GcPtr<CodeBlock>, String> {
+    compile_program_with_live_imports(stmts, ctx, live_imports, module_url)
+}
+
+fn compile_program_with_live_imports(
+    stmts: &[Stmt],
+    ctx: &mut CompileCtx<'_>,
+    live_imports: &[(String, String, String)],
+    module_url: Option<String>,
+) -> Result<GcPtr<CodeBlock>, String> {
     let mut scopes = vec![ScopeFrame::new(true)];
     // Reg 0 = this
     scopes[0].declare("this", BindingKind::Param);
-    let mut c = FnCompiler::new("<main>".to_string(), 0, &mut scopes, 0, ctx);
+    let mut c = FnCompiler::new("<main>".to_string(), 0, &mut scopes, 0, ctx, live_imports);
+    c.module_url = module_url;
     if matches!(stmts.first(), Some(Stmt::Expr(Expr::Str(s))) if s == "use strict") {
         c.in_strict = true;
     }
@@ -87,6 +106,8 @@ struct FnCompiler<'a, 'b> {
     super_called_reg: Option<Reg>,
     next_fn_needs_super: bool,
     block_shadows: Vec<Vec<(String, Option<u16>)>>,
+    live_imports: &'a [(String, String, String)],
+    module_url: Option<String>,
     depth: usize,
 }
 
@@ -99,6 +120,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         scopes: &'a mut Vec<ScopeFrame>,
         scope_idx: usize,
         ctx: &'a mut CompileCtx<'b>,
+        live_imports: &'a [(String, String, String)],
     ) -> Self {
         let locals_len = scopes[scope_idx].locals.len() as u16;
         Self {
@@ -131,6 +153,8 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             super_called_reg: None,
             next_fn_needs_super: false,
             block_shadows: Vec::new(),
+            live_imports,
+            module_url: None,
             depth: 0,
         }
     }
@@ -646,6 +670,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                 jit_code: None,
                 value_jit_code: None,
                 source: self.source,
+                module_url: self.module_url,
             },
         )
     }
@@ -671,6 +696,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             line_table: self.line_table,
             col_table: self.col_table,
             source: self.source,
+            module_url: self.module_url,
         }
     }
 
@@ -706,6 +732,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                     line_table: Vec::new(),
                     col_table: Vec::new(),
                     source: sig.source.clone(),
+                    module_url: self.module_url.clone(),
                 });
             }
             if let Some(ref src) = sig.source {
@@ -793,10 +820,12 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             self.scopes,
             child_idx,
             self.ctx,
+            self.live_imports,
         );
         sub.is_async = sig.is_async;
         sub.is_generator = sig.is_generator;
         sub.source = sig.source.clone();
+        sub.module_url = self.module_url.clone();
         if self.next_fn_needs_super {
             self.next_fn_needs_super = false;
             let sc = sub.alloc_temp();
@@ -2181,6 +2210,12 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                     return Ok(local);
                 } else if let Some(uv) = resolve_upvalue(self.scopes, self.scope_idx, name) {
                     self.ops.push(Op::GetUpval { dst, uv });
+                } else if let Some((_, ns_param, imp_name)) = self.live_imports.iter().find(|(loc, _, _)| loc == name) {
+                    let m = Expr::Member(
+                        Box::new(Expr::Ident(ns_param.clone(), *span)),
+                        imp_name.clone(),
+                    );
+                    return self.compile_expr(&m);
                 } else {
                     let atom = self.ctx.atoms.intern(name);
                     let ic = self.alloc_ic();

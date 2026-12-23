@@ -50,10 +50,14 @@ impl ModuleRegistry {
     }
 
     pub fn resolve_specifier(&self, raw: &str) -> String {
+        self.resolve_specifier_with_base(raw, None)
+    }
+
+    pub fn resolve_specifier_with_base(&self, raw: &str, base_override: Option<&str>) -> String {
         if raw.starts_with("http://") || raw.starts_with("https://") || raw.starts_with("data:") {
             return raw.to_string();
         }
-        let Some(base) = self.current_specifier.as_deref() else {
+        let Some(base) = base_override.or(self.current_specifier.as_deref()) else {
             return raw.to_string();
         };
         let Some(bp) = base.find("://") else {
@@ -218,6 +222,8 @@ pub fn evaluate_module(vm: &mut Vm, specifier: &str) -> Result<GcPtr<JsObject>, 
         false,
     )];
     let mut seen_locals: Vec<String> = vec!["__aero_cur_ns".to_string()];
+    let mut live_imports: Vec<(String, String, String)> = Vec::new();
+    let mut ns_idx = 0usize;
 
     for stmt in &stmts {
         if let Stmt::Import {
@@ -234,39 +240,39 @@ pub fn evaluate_module(vm: &mut Vm, specifier: &str) -> Result<GcPtr<JsObject>, 
                 dep_spec.as_str()
             };
             let dep_ns = evaluate_module(vm, target_spec)?;
-            let mut push_binding = |local: String, val: crate::value::Value| {
-                if !seen_locals.contains(&local) {
+            let ns_param_name = format!("__aero_imp_ns_{ns_idx}");
+            ns_idx += 1;
+            let arg_name = format!("__aero_imp_{}", import_values.len());
+            seen_locals.push(ns_param_name.clone());
+            import_params.push(ParamSpec {
+                pat: Pat::Ident(ns_param_name.clone()),
+                default: None,
+            });
+            import_values.push(dep_ns.as_value());
+            import_arg_exprs.push((
+                Expr::Ident(arg_name, crate::lexer::Span { line: 1, col: 1 }),
+                false,
+            ));
+            if let Some(def_name) = default_local {
+                live_imports.push((def_name.clone(), ns_param_name.clone(), "default".to_string()));
+            }
+            if let Some(ns_name) = ns_local {
+                if !seen_locals.contains(ns_name) {
                     let arg_name = format!("__aero_imp_{}", import_values.len());
-                    seen_locals.push(local.clone());
+                    seen_locals.push(ns_name.clone());
                     import_params.push(ParamSpec {
-                        pat: Pat::Ident(local),
+                        pat: Pat::Ident(ns_name.clone()),
                         default: None,
                     });
-                    import_values.push(val);
+                    import_values.push(dep_ns.as_value());
                     import_arg_exprs.push((
                         Expr::Ident(arg_name, crate::lexer::Span { line: 1, col: 1 }),
                         false,
                     ));
                 }
-            };
-            if let Some(def_name) = default_local {
-                let def_atom = vm.realm.atoms.intern("default");
-                let val = vm
-                    .realm
-                    .get_prop_on(dep_ns, def_atom)
-                    .unwrap_or(crate::value::Value::UNDEFINED);
-                push_binding(def_name.clone(), val);
-            }
-            if let Some(ns_name) = ns_local {
-                push_binding(ns_name.clone(), dep_ns.as_value());
             }
             for (imported, local) in specifiers {
-                let imp_atom = vm.realm.atoms.intern(imported);
-                let val = vm
-                    .realm
-                    .get_prop_on(dep_ns, imp_atom)
-                    .unwrap_or(crate::value::Value::UNDEFINED);
-                push_binding(local.clone(), val);
+                live_imports.push((local.clone(), ns_param_name.clone(), imported.clone()));
             }
         }
     }
@@ -309,18 +315,37 @@ pub fn evaluate_module(vm: &mut Vm, specifier: &str) -> Result<GcPtr<JsObject>, 
                 )));
             }
             Stmt::ExportNamed(pairs) => {
+                let sp = crate::lexer::Span { line: 1, col: 1 };
                 for (local, exported) in pairs {
-                    body_stmts.push(Stmt::Expr(Expr::SetMember(
-                        Box::new(Expr::Ident(
-                            "__aero_cur_ns".to_string(),
-                            crate::lexer::Span { line: 1, col: 1 },
+                    let getter = Expr::Func(
+                        None,
+                        FnSig {
+                            params: Vec::new(),
+                            rest: None,
+                            is_async: false,
+                            is_generator: false,
+                            is_arrow: false,
+                            source: None,
+                        },
+                        vec![Stmt::Return(Some(Expr::Ident(local.clone(), sp)))],
+                    );
+                    let desc = Expr::Object(vec![
+                        crate::parser::ObjEntry::Prop("get".to_string(), getter),
+                        crate::parser::ObjEntry::Prop("enumerable".to_string(), Expr::Bool(true)),
+                        crate::parser::ObjEntry::Prop("configurable".to_string(), Expr::Bool(true)),
+                    ]);
+                    let def_call = Expr::Call(
+                        Box::new(Expr::Member(
+                            Box::new(Expr::Ident("Object".to_string(), sp)),
+                            "defineProperty".to_string(),
                         )),
-                        exported.clone(),
-                        Box::new(Expr::Ident(
-                            local.clone(),
-                            crate::lexer::Span { line: 1, col: 1 },
-                        )),
-                    )));
+                        vec![
+                            (Expr::Ident("__aero_cur_ns".to_string(), sp), false),
+                            (Expr::Str(exported.clone()), false),
+                            (desc, false),
+                        ],
+                    );
+                    body_stmts.push(Stmt::Expr(def_call));
                 }
             }
             other => body_stmts.push(other.clone()),
@@ -356,7 +381,7 @@ pub fn evaluate_module(vm: &mut Vm, specifier: &str) -> Result<GcPtr<JsObject>, 
             heap: &mut vm.heap,
             atoms: &mut vm.realm.atoms,
         };
-        compiler::compile_program(&[wrapper], &mut ctx)?
+        compiler::compile_module_program(&[wrapper], &mut ctx, &live_imports, Some(specifier.to_string()))?
     };
     let prev_spec = vm.realm.modules.current_specifier.replace(specifier.to_string());
     let eval_res = vm.eval_code(code);
