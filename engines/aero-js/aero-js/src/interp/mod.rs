@@ -3868,6 +3868,16 @@ impl Vm {
         let pending = core::mem::take(&mut self.pending_rejections);
         for (_pid, reason) in pending {
             let msg = self.format_value(reason);
+            #[cfg(feature = "std")]
+            if std::env::var_os("AERO_DEBUG_TRACE").is_some() {
+                let stack_atom = self.realm.atoms.intern("stack");
+                let stk = self
+                    .get_prop_by_atom(reason, stack_atom)
+                    .ok()
+                    .map(|v| self.format_value(v))
+                    .unwrap_or_default();
+                std::eprintln!("[UNHANDLED_REJ] {msg} | stack={stk}");
+            }
             self.unhandled_rejections.push(msg);
         }
     }

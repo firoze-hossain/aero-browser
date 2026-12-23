@@ -962,9 +962,25 @@ pub fn install_full_dom_webidl(rt: &mut Runtime) {
         }
         globalThis.getSelection = function() { return new Selection(); };
         class Range {
-            setStart() {}
-            setEnd() {}
-            selectNodeContents() {}
+            constructor() {
+                this.startContainer = (typeof document !== 'undefined' && (document.body || document.documentElement)) || null;
+                this.startOffset = 0;
+                this.endContainer = this.startContainer;
+                this.endOffset = 0;
+                this.collapsed = true;
+            }
+            setStart(n, o) { this.startContainer = n; this.startOffset = o|0; this.collapsed = (this.startContainer === this.endContainer && this.startOffset === this.endOffset); }
+            setEnd(n, o) { this.endContainer = n; this.endOffset = o|0; this.collapsed = (this.startContainer === this.endContainer && this.startOffset === this.endOffset); }
+            collapse(toStart) { if (toStart) { this.endContainer = this.startContainer; this.endOffset = this.startOffset; } else { this.startContainer = this.endContainer; this.startOffset = this.endOffset; } this.collapsed = true; }
+            selectNode(n) { this.startContainer = n; this.startOffset = 0; this.endContainer = n; this.endOffset = 1; this.collapsed = false; }
+            selectNodeContents(n) { this.startContainer = n; this.startOffset = 0; this.endContainer = n; this.endOffset = (n && n.childNodes ? n.childNodes.length : 0); this.collapsed = this.endOffset === 0; }
+            cloneRange() { let r = new Range(); r.startContainer = this.startContainer; r.startOffset = this.startOffset; r.endContainer = this.endContainer; r.endOffset = this.endOffset; r.collapsed = this.collapsed; return r; }
+            getBoundingClientRect() { return { top: 0, left: 0, right: 0, bottom: 0, width: 0, height: 0, x: 0, y: 0 }; }
+            getClientRects() { return []; }
+            detach() {}
+            insertNode(n) { if (this.startContainer && this.startContainer.insertBefore) this.startContainer.insertBefore(n, this.startContainer.childNodes[this.startOffset] || null); }
+            deleteContents() {}
+            toString() { return this.startContainer && this.startContainer.textContent ? String(this.startContainer.textContent) : ''; }
             createContextualFragment(html) {
                 let frag = document.createDocumentFragment();
                 let tmp = document.createElement('div');
@@ -972,6 +988,27 @@ pub fn install_full_dom_webidl(rt: &mut Runtime) {
                 while (tmp.firstChild) frag.appendChild(tmp.firstChild);
                 return frag;
             }
+        }
+        Document.prototype.createRange = function() { return new Range(); };
+        function __aeroAnchorUrl(el) {
+            let raw = el.getAttribute ? el.getAttribute('href') : null;
+            if (!raw) return null;
+            let base = (typeof document !== 'undefined' && document.baseURI) || (typeof location !== 'undefined' && location.href) || 'https://localhost/';
+            try { return new URL(raw, base); } catch (_) { return null; }
+        }
+        for (const __uProp of ['protocol', 'host', 'hostname', 'port', 'pathname', 'search', 'hash', 'origin']) {
+            Object.defineProperty(HTMLAnchorElement.prototype, __uProp, {
+                configurable: true,
+                get() {
+                    let u = __aeroAnchorUrl(this);
+                    return u ? (u[__uProp] || '') : '';
+                },
+                set(v) {
+                    if (__uProp === 'origin') return;
+                    let u = __aeroAnchorUrl(this);
+                    if (u) { u[__uProp] = '' + v; this.setAttribute('href', u.href); }
+                }
+            });
         }
         class DOMParser {
             parseFromString(str, _type) {
@@ -1013,6 +1050,7 @@ pub fn install_full_dom_webidl(rt: &mut Runtime) {
                 : nm === 'AUDIO' ? HTMLAudioElement.prototype
                 : nm === 'IMG' ? HTMLImageElement.prototype
                 : nm === 'INPUT' ? HTMLInputElement.prototype
+                : nm === 'A' ? HTMLAnchorElement.prototype
                 : HTMLElement.prototype;
             let el = Object.create(proto);
             el.__nid = key;
@@ -1371,23 +1409,7 @@ pub fn install_full_dom_webidl(rt: &mut Runtime) {
                 return __aeroEnhanceNode({ tagName: '#document-fragment', nodeType: 11, nodeName: '#document-fragment' });
             };
             document.activeElement = null;
-            document.createRange = function() {
-                return {
-                    startContainer: document.body || document.documentElement,
-                    startOffset: 0,
-                    endContainer: document.body || document.documentElement,
-                    endOffset: 0,
-                    collapsed: true,
-                    setStart(n, o) { this.startContainer = n; this.startOffset = o|0; this.collapsed = (this.startContainer === this.endContainer && this.startOffset === this.endOffset); },
-                    setEnd(n, o) { this.endContainer = n; this.endOffset = o|0; this.collapsed = (this.startContainer === this.endContainer && this.startOffset === this.endOffset); },
-                    collapse(toStart) { if (toStart) { this.endContainer = this.startContainer; this.endOffset = this.startOffset; } else { this.startContainer = this.endContainer; this.startOffset = this.endOffset; } this.collapsed = true; },
-                    selectNode(n) { this.startContainer = n; this.startOffset = 0; this.endContainer = n; this.endOffset = 1; this.collapsed = false; },
-                    selectNodeContents(n) { this.startContainer = n; this.startOffset = 0; this.endContainer = n; this.endOffset = (n && n.childNodes ? n.childNodes.length : 0); this.collapsed = this.endOffset === 0; },
-                    cloneRange() { return Object.assign({}, this); },
-                    getBoundingClientRect() { return { top: 0, left: 0, right: 0, bottom: 0, width: 0, height: 0, x: 0, y: 0 }; },
-                    toString() { return this.startContainer && this.startContainer.textContent ? String(this.startContainer.textContent) : ''; }
-                };
-            };
+            document.createRange = function() { return new Range(); };
             var __aeroSelection = {
                 __ranges: [],
                 get rangeCount() { return this.__ranges.length; },
