@@ -2325,7 +2325,7 @@ impl<'a> Parser<'a> {
                         entries.push(ObjEntry::Prop(
                             key.clone(),
                             Expr::Func(
-                                Some(key),
+                                None,
                                 FnSig {
                                     params,
                                     rest,
@@ -2766,22 +2766,35 @@ impl<'a> Parser<'a> {
                 })
                 .collect();
             let (sig, mut body) = ctor.unwrap_or_else(|| {
-                let b = if super_class.is_some() {
-                    vec![Stmt::Expr(Expr::SuperCall(Vec::new()))]
+                if super_class.is_some() {
+                    let sp = crate::lexer::Span { line: 1, col: 1 };
+                    (
+                        FnSig {
+                            params: Vec::new(),
+                            rest: Some("__super_args".to_string()),
+                            is_async: false,
+                            is_generator: false,
+                            is_arrow: false,
+                            source: None,
+                        },
+                        vec![Stmt::Expr(Expr::SuperCall(vec![(
+                            Expr::Ident("__super_args".to_string(), sp),
+                            true,
+                        )]))],
+                    )
                 } else {
-                    Vec::new()
-                };
-                (
-                    FnSig {
-                        params: Vec::new(),
-                        rest: None,
-                        is_async: false,
-                        is_generator: false,
-                        is_arrow: false,
-                        source: None,
-                    },
-                    b,
-                )
+                    (
+                        FnSig {
+                            params: Vec::new(),
+                            rest: None,
+                            is_async: false,
+                            is_generator: false,
+                            is_arrow: false,
+                            source: None,
+                        },
+                        Vec::new(),
+                    )
+                }
             });
             if matches!(body.first(), Some(Stmt::Expr(Expr::SuperCall(_)))) {
                 let tail = body.split_off(1);
@@ -2801,6 +2814,28 @@ impl<'a> Parser<'a> {
                 }
                 new_body.extend(tail);
                 body = new_body;
+            } else if super_class.is_some() {
+                fn has_super_expr(e: &Expr) -> bool {
+                    match e {
+                        Expr::SuperCall(_) => true,
+                        Expr::Assign(_, r) | Expr::Unary(_, r) | Expr::Await(r) => has_super_expr(r),
+                        Expr::Seq(items) => items.iter().any(has_super_expr),
+                        Expr::Binary(_, l, r) => has_super_expr(l) || has_super_expr(r),
+                        _ => false,
+                    }
+                }
+                let super_pos = body.iter().position(|s| match s {
+                    Stmt::Expr(e) => has_super_expr(e),
+                    Stmt::VarDecl(_, _, Some(e), _) => has_super_expr(e),
+                    _ => false,
+                });
+                if let Some(pos) = super_pos {
+                    let tail = body.split_off(pos + 1);
+                    body.extend(field_stmts);
+                    body.extend(tail);
+                } else {
+                    body.extend(field_stmts);
+                }
             } else {
                 let tail = body;
                 body = field_stmts;

@@ -234,6 +234,9 @@ pub fn evaluate_module(vm: &mut Vm, specifier: &str) -> Result<GcPtr<JsObject>, 
         } = stmt
         {
             let resolved_dep = resolve_module_specifier(specifier, dep_spec);
+            if !vm.realm.modules.modules.contains_key(&resolved_dep) {
+                vm.realm.modules.fetch_if_missing(&resolved_dep);
+            }
             let target_spec = if vm.realm.modules.modules.contains_key(&resolved_dep) {
                 resolved_dep.as_str()
             } else {

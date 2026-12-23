@@ -2559,7 +2559,16 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                     self.temp_top = saved_top;
                     match ent {
                         ObjEntry::Prop(k, v) => {
-                            let vr = self.compile_expr(v)?;
+                            let vr = if let Expr::Func(None, sig, body) = v {
+                                let tmpl = self.compile_fn_template(k.clone(), sig, body, false)?;
+                                let fn_idx = self.nested_fns.len() as u16;
+                                self.nested_fns.push(tmpl);
+                                let fd = self.alloc_temp();
+                                self.ops.push(Op::Closure { dst: fd, fn_idx });
+                                fd
+                            } else {
+                                self.compile_expr(v)?
+                            };
                             let atom = self.ctx.atoms.intern(k);
                             let ic = self.alloc_ic();
                             self.ops.push(Op::SetById {
@@ -3150,7 +3159,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
 
         let class_scope_reg = if let Some(ref cname) = name {
             self.push_block_scope();
-            Some(self.declare_local(cname, BindingKind::Let))
+            Some(self.declare_block_local(cname, BindingKind::Let))
         } else {
             None
         };

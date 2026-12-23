@@ -560,6 +560,16 @@ impl Vm {
 
     fn run_until_depth(&mut self, target_depth: usize) -> Result<Value, Value> {
         if self.reentry_depth >= 128 {
+            #[cfg(feature = "std")]
+            if std::env::var_os("AERO_DEBUG_TRACE").is_some() {
+                let top: Vec<String> = self.frames.iter().rev().take(12).map(|f| {
+                    let fpc = f.pc.saturating_sub(1);
+                    let ln = f.closure.code.line_table.get(fpc).copied().unwrap_or(0);
+                    let sn: String = f.closure.code.source.as_deref().unwrap_or("").chars().take(50).collect();
+                    format!("{}:{}:{}({sn:?})", f.closure.code.name, ln, fpc)
+                }).collect();
+                std::eprintln!("[STACK_ERR_REENTRY] depth={} frames={} top12={top:?}", self.reentry_depth, self.frames.len());
+            }
             return Err(self.make_range_error("Maximum call stack size exceeded"));
         }
         self.reentry_depth += 1;

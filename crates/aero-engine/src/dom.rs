@@ -413,6 +413,11 @@ impl ArenaDom {
 
     /// Extracts concatenated text content under `id`.
     pub fn text_content(&self, id: NodeId) -> String {
+        if let Some(node) = self.get(id) {
+            if let NodeType::Comment(c) = &node.node_type {
+                return c.clone();
+            }
+        }
         let mut out = String::new();
         self.collect_text(id, &mut out);
         out
