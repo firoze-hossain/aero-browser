@@ -1066,6 +1066,17 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             }
             Stmt::For(init, cond, step, body) => {
                 let label = self.pending_label.take();
+                let has_lexical_init = init.as_deref().is_some_and(|i| match i {
+                    Stmt::VarDecl(VarKind::Let | VarKind::Const, ..)
+                    | Stmt::DeclPat(VarKind::Let | VarKind::Const, ..) => true,
+                    Stmt::Multi(ss) => ss
+                        .iter()
+                        .any(|s| matches!(s, Stmt::VarDecl(VarKind::Let | VarKind::Const, ..))),
+                    _ => false,
+                });
+                if has_lexical_init {
+                    self.push_block_scope();
+                }
                 let mut let_loop_reg = None;
                 if let Some(i) = init {
                     if let Stmt::VarDecl(VarKind::Let, lname, init_expr, _) = i.as_ref() {
@@ -1076,7 +1087,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                             self.ops.push(Op::LoadUndef { dst: u });
                             u
                         };
-                        let lreg = self.declare_local(lname, BindingKind::Let);
+                        let lreg = self.declare_block_local(lname, BindingKind::Let);
                         if r != lreg {
                             self.ops.push(Op::Move { dst: lreg, src: r });
                         }
@@ -1130,6 +1141,9 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                 }
                 for b in lctx.breaks {
                     self.ops[b] = Op::Jump { target: exit_pc };
+                }
+                if has_lexical_init {
+                    self.pop_block_scope_closing_upvals();
                 }
             }
             Stmt::ForOf(kind, var_name, iter_expr, body) => {

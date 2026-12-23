@@ -60,6 +60,7 @@ pub struct Vm {
     pub native_construct_active: bool,
     pub pending_rejections: Vec<(u32, Value)>,
     pub unhandled_rejections: Vec<String>,
+    pub(crate) temp_roots: Vec<Value>,
     #[cfg(feature = "std")]
     eval_start: Option<std::time::Instant>,
     mat_us: u64,
@@ -92,6 +93,7 @@ impl Vm {
             native_construct_active: false,
             pending_rejections: Vec::new(),
             unhandled_rejections: Vec::new(),
+            temp_roots: Vec::new(),
             #[cfg(feature = "std")]
             eval_start: None,
             mat_us: 0,
@@ -419,6 +421,7 @@ impl Vm {
                 regs: gen_regs,
                 pc: 0,
                 resume_dst: None,
+                upvalues: Vec::new(),
                 done: false,
             });
             let gen_obj = self.heap.alloc(
@@ -1753,7 +1756,14 @@ impl Vm {
                             if std::env::var_os("AERO_DEBUG_TRACE").is_some() {
                                 let stack: Vec<String> = self.frames.iter().map(|f| format!("{}:{}", f.closure.code.name, f.closure.code.line_table.get(f.pc.saturating_sub(1)).copied().unwrap_or(0))).collect();
                                 let src_snip: String = code.source.as_deref().unwrap_or("").chars().take(160).collect();
-                                std::eprintln!("[CALL_ERR] {msg} | callee={:?} | src={src_snip:?} | stack={stack:?}", callee_val);
+                                let this_v = self.regs.get(base + this_reg as usize).copied().unwrap_or(Value::UNDEFINED);
+                                let this_desc = if let Some(o) = this_v.as_object() {
+                                    format!("is_promise={} has_proto={} proto_is_promise={}", matches!(o.kind, ObjectKind::Promise(_)), o.prototype.is_some(), o.prototype == Some(self.realm.promise_proto))
+                                } else {
+                                    format!("{:?}", this_v)
+                                };
+                                let op_slice = &code.ops[pc.saturating_sub(6)..pc.min(code.ops.len())];
+                                std::eprintln!("[CALL_ERR] {msg} | callee={:?} | this=({this_desc}) | ops={op_slice:?} | src={src_snip:?} | stack={stack:?}", callee_val);
                             }
                             Err(self.make_type_error(&msg))
                         }
@@ -2816,6 +2826,12 @@ impl Vm {
                 Some(h) => format!("Cannot read properties of {recv_kind} (reading '{prop_name}' on '{h}')"),
                 None => format!("Cannot read properties of {recv_kind} (reading '{prop_name}')"),
             };
+            #[cfg(feature = "std")]
+            if std::env::var_os("AERO_DEBUG_TRACE").is_some() {
+                let stack: Vec<String> = self.frames.iter().map(|f| format!("{}:{}", f.closure.code.name, f.closure.code.line_table.get(f.pc.saturating_sub(1)).copied().unwrap_or(0))).collect();
+                let src_snip: String = self.frames.last().and_then(|f| f.closure.code.source.as_deref()).unwrap_or("").chars().take(200).collect();
+                std::eprintln!("[GET_NULL_ERR] {msg} | src={src_snip:?} | stack={stack:?}");
+            }
             return Err(self.make_type_error(&msg));
         }
         if let Some(s) = recv.as_string() {
@@ -3666,6 +3682,43 @@ impl Vm {
     }
 
     pub fn settle_promise(&mut self, pid: u32, fulfilled: bool, val: Value) {
+        if !self
+            .realm
+            .promises
+            .get(pid as usize)
+            .is_some_and(|rec| matches!(rec.state, PromiseState::Pending))
+        {
+            return;
+        }
+        if fulfilled
+            && let Some(p_obj) = val.as_object()
+            && let ObjectKind::Promise(inner_pid) = p_obj.kind
+        {
+            if inner_pid == pid {
+                let err = self.make_type_error("Chaining cycle detected for promise");
+                self.settle_promise(pid, false, err);
+                return;
+            }
+            match self.realm.promises.get(inner_pid as usize).map(|p| p.state.clone()) {
+                Some(PromiseState::Fulfilled(iv)) => {
+                    self.settle_promise(pid, true, iv);
+                    return;
+                }
+                Some(PromiseState::Rejected(ie)) => {
+                    self.settle_promise(pid, false, ie);
+                    return;
+                }
+                Some(PromiseState::Pending) => {
+                    self.realm.promises[inner_pid as usize].reactions.push(PromiseReaction {
+                        on_fulfilled: Value::UNDEFINED,
+                        on_rejected: Value::UNDEFINED,
+                        child_promise: pid,
+                    });
+                    return;
+                }
+                None => {}
+            }
+        }
         let Some(rec) = self.realm.promises.get_mut(pid as usize) else {
             return;
         };
@@ -4060,6 +4113,7 @@ impl Vm {
         let saved_regs = g.regs.clone();
         let saved_pc = g.pc;
         let resume_dst = g.resume_dst;
+        let saved_upvals = g.upvalues.clone();
 
         let entry_depth = self.frames.len();
         let base = self.reg_top;
@@ -4068,6 +4122,16 @@ impl Vm {
         }
         self.regs[base..base + saved_regs.len()].copy_from_slice(&saved_regs);
         self.reg_top = base + saved_regs.len();
+        for (rel, mut uv) in saved_upvals {
+            let abs = base + rel as usize;
+            if uv.location.is_none() {
+                self.regs[abs] = uv.closed;
+            }
+            uv.location = Some(abs);
+            if !self.open_upvalues.contains(&uv) {
+                self.open_upvalues.push(uv);
+            }
+        }
         if mode == 0 && let Some(dst) = resume_dst {
             self.regs[base + dst as usize] = sent;
         }
@@ -4094,11 +4158,26 @@ impl Vm {
             let frame = self.frames.pop().unwrap();
             let new_pc = frame.pc;
             let new_regs = self.regs[frame.base..self.reg_top].to_vec();
+            let gen_upvals: Vec<(u16, GcPtr<Upvalue>)> = self
+                .open_upvalues
+                .iter()
+                .filter_map(|&uv| {
+                    uv.location.and_then(|loc| {
+                        if loc >= frame.base {
+                            Some(((loc - frame.base) as u16, uv))
+                        } else {
+                            None
+                        }
+                    })
+                })
+                .collect();
+            self.close_upvalues_from(frame.base);
             self.reg_top = frame.base;
             if let Some(gs) = self.realm.generators.get_mut(gid as usize) {
                 gs.pc = new_pc;
                 gs.regs = new_regs;
                 gs.resume_dst = Some(ydst);
+                gs.upvalues = gen_upvals;
             }
             let res = self.heap.alloc(
                 GcKind::Object,
@@ -4417,6 +4496,9 @@ impl Vm {
             for &r in &g.regs {
                 roots.push(r);
             }
+            for &(_, uv) in &g.upvalues {
+                roots.push(uv.as_value());
+            }
         }
         for af in &self.realm.async_frames {
             if !af.done {
@@ -4428,6 +4510,9 @@ impl Vm {
         }
         for &cb in self.code_cache.values() {
             roots.push(cb.as_value());
+        }
+        for &v in &self.temp_roots {
+            roots.push(v);
         }
         for p in &self.realm.promises {
             if let PromiseState::Fulfilled(v) | PromiseState::Rejected(v) = p.state {
@@ -5076,6 +5161,14 @@ fn builtin_iter_next(vm: &mut Vm, this: Value, _args: &[Value]) -> Result<Value,
 }
 
 impl Vm {
+    pub(crate) fn push_gc_root(&mut self, v: Value) {
+        self.temp_roots.push(v);
+    }
+
+    pub(crate) fn pop_gc_root(&mut self) {
+        self.temp_roots.pop();
+    }
+
     pub(crate) fn current_module_url(&self) -> Option<String> {
         self.frames
             .iter()

@@ -47,6 +47,7 @@ pub struct GeneratorState {
     pub regs: Vec<Value>,
     pub pc: usize,
     pub resume_dst: Option<u16>,
+    pub upvalues: Vec<(u16, GcPtr<crate::object::Upvalue>)>,
     pub done: bool,
 }
 

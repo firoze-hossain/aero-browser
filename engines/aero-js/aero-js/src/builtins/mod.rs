@@ -776,6 +776,10 @@ pub fn install_builtins(realm: &mut Realm, heap: &mut GcHeap) {
     realm.define_prop_with_attrs(num_proto, "toLocaleString", Some(num_tls), PropAttrs::WRITABLE | PropAttrs::CONFIGURABLE);
     realm.define_prop_with_attrs(num_proto, "toFixed", Some(num_tf), PropAttrs::WRITABLE | PropAttrs::CONFIGURABLE);
     realm.define_prop_with_attrs(num_proto, "valueOf", Some(num_vo), PropAttrs::WRITABLE | PropAttrs::CONFIGURABLE);
+    let n_pi = realm.register_native_fn(heap, global_parse_int, "parseInt", 2).as_value();
+    let n_pf = realm.register_native_fn(heap, global_parse_float, "parseFloat", 1).as_value();
+    realm.define_prop_with_attrs(num_ctor, "parseInt", Some(n_pi), PropAttrs::WRITABLE | PropAttrs::CONFIGURABLE);
+    realm.define_prop_with_attrs(num_ctor, "parseFloat", Some(n_pf), PropAttrs::WRITABLE | PropAttrs::CONFIGURABLE);
     realm.define_prop_with_attrs(num_ctor, "prototype", Some(num_proto.as_value()), PropAttrs::empty());
     realm.define_prop_with_attrs(num_proto, "constructor", Some(num_ctor.as_value()), PropAttrs::WRITABLE | PropAttrs::CONFIGURABLE);
     realm.set_global("Number", num_ctor.as_value());
@@ -2079,21 +2083,29 @@ fn array_map(vm: &mut Vm, this: Value, args: &[Value]) -> Result<Value, Value> {
     if len > u32::MAX as usize {
         return Err(vm.make_range_error("Invalid array length"));
     }
-    let this_arg = args.get(1).copied().unwrap_or(Value::UNDEFINED);
-    let mut out = Vec::with_capacity(len.min(65536));
-    for i in 0..len {
-        if let Some(elem) = array_like_get(vm, o_this, i)? {
-            out.push(vm.call_value(cb, this_arg, &[elem, Value::from_i32(i as i32), o_this])?);
-        } else {
-            out.push(Value::TDZ);
-        }
-    }
     let mut res = vm.heap.alloc(
         GcKind::Object,
         JsObject::new(vm.realm.shapes.root(), Some(vm.realm.array_proto), ObjectKind::Array),
     );
-    res.elements = out;
-    Ok(res.as_value())
+    let res_val = res.as_value();
+    vm.push_gc_root(res_val);
+    let this_arg = args.get(1).copied().unwrap_or(Value::UNDEFINED);
+    for i in 0..len {
+        let elem_res = if let Some(elem) = array_like_get(vm, o_this, i)? {
+            vm.call_value(cb, this_arg, &[elem, Value::from_i32(i as i32), o_this])
+        } else {
+            Ok(Value::TDZ)
+        };
+        match elem_res {
+            Ok(v) => res.elements.push(v),
+            Err(e) => {
+                vm.pop_gc_root();
+                return Err(e);
+            }
+        }
+    }
+    vm.pop_gc_root();
+    Ok(res_val)
 }
 
 fn array_filter(vm: &mut Vm, this: Value, args: &[Value]) -> Result<Value, Value> {
@@ -2158,20 +2170,43 @@ fn array_filter(vm: &mut Vm, this: Value, args: &[Value]) -> Result<Value, Value
             )
             .as_value()
     };
+    vm.push_gc_root(res);
     let mut out_idx = 0usize;
     for i in 0..len {
-        if let Some(elem) = array_like_get(vm, o_this, i)?
-            && vm.call_value(cb, this_arg, &[elem, Value::from_i32(i as i32), o_this])?.to_boolean()
-        {
+        let elem = match array_like_get(vm, o_this, i) {
+            Ok(Some(e)) => e,
+            Ok(None) => continue,
+            Err(e) => {
+                vm.pop_gc_root();
+                return Err(e);
+            }
+        };
+        let keep = match vm.call_value(cb, this_arg, &[elem, Value::from_i32(i as i32), o_this]) {
+            Ok(v) => v.to_boolean(),
+            Err(e) => {
+                vm.pop_gc_root();
+                return Err(e);
+            }
+        };
+        if keep {
             let k_str = format!("{out_idx}");
             let k_val = JsString::from_str_alloc(&mut vm.heap, &k_str).as_value();
             let desc_obj = make_data_desc(vm, elem, true, true, true);
-            if !reflect_define_property(vm, Value::UNDEFINED, &[res, k_val, desc_obj])?.to_boolean() {
-                return Err(vm.make_type_error("Cannot define property on filter result"));
+            match reflect_define_property(vm, Value::UNDEFINED, &[res, k_val, desc_obj]) {
+                Ok(ok) if ok.to_boolean() => {}
+                Ok(_) => {
+                    vm.pop_gc_root();
+                    return Err(vm.make_type_error("Cannot define property on filter result"));
+                }
+                Err(e) => {
+                    vm.pop_gc_root();
+                    return Err(e);
+                }
             }
             out_idx += 1;
         }
     }
+    vm.pop_gc_root();
     Ok(res)
 }
 
@@ -7196,7 +7231,10 @@ fn dynamic_import_fn(vm: &mut Vm, _this: Value, args: &[Value]) -> Result<Value,
     let caller_base = vm.current_module_url();
     let resolved = vm.realm.modules.resolve_specifier_with_base(&raw_spec, caller_base.as_deref());
     if vm.realm.modules.fetch_if_missing(&resolved) {
-        match crate::module::evaluate_module(vm, &resolved) {
+        vm.push_gc_root(p_val);
+        let eval_res = crate::module::evaluate_module(vm, &resolved);
+        vm.pop_gc_root();
+        match eval_res {
             Ok(ns) => {
                 vm.settle_promise(pid, true, ns.as_value());
                 return Ok(p_val);

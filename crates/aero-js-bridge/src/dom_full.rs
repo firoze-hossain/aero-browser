@@ -882,6 +882,22 @@ pub fn install_full_dom_webidl(rt: &mut Runtime) {
                 if (typeof __aeroCeAttrChanged === 'function') __aeroCeAttrChanged(this, ks, oldVal, null);
                 if (typeof __aeroNotifyMutation === 'function') __aeroNotifyMutation('attributes', this, { attributeName: ks, oldValue: oldVal });
             };
+            el.getAttributeNode = function(k) {
+                let ks = '' + k;
+                let v = this.getAttribute(ks);
+                if (v === null) return null;
+                return { name: ks, nodeName: ks, value: v, nodeValue: v, specified: true, ownerElement: this };
+            };
+            el.setAttributeNode = function(attr) {
+                if (!attr || !attr.name) return null;
+                let prev = this.getAttributeNode(attr.name);
+                this.setAttribute(attr.name, attr.value === undefined || attr.value === null ? '' : '' + attr.value);
+                return prev;
+            };
+            el.removeAttributeNode = function(attr) {
+                if (attr && attr.name) this.removeAttribute(attr.name);
+                return attr || null;
+            };
             el.getBoundingClientRect = function() {
                 let st = this.style;
                 let g = k => (st && (st[k] || (st.getPropertyValue && st.getPropertyValue(k)))) || '0';
@@ -890,6 +906,12 @@ pub fn install_full_dom_webidl(rt: &mut Runtime) {
                 let l = parseFloat(g('left')) || 0;
                 let t = parseFloat(g('top')) || 0;
                 return { x: l, y: t, left: l, top: t, width: w, height: h, right: l + w, bottom: t + h };
+            };
+            el.getClientRects = function() {
+                if (!this.isConnected) return [];
+                let st = this.style;
+                if (st && st.display === 'none') return [];
+                return [this.getBoundingClientRect()];
             };
             el.replaceChildren = function(...nodes) {
                 while (this.firstChild) this.removeChild(this.firstChild);
@@ -1675,6 +1697,24 @@ pub fn install_full_dom_webidl(rt: &mut Runtime) {
                     get() { return (typeof location !== 'undefined' && location.hostname) ? location.hostname : ''; },
                     set(_v) {}
                 });
+            }
+            if (typeof Document !== 'undefined' && !Document.prototype.hasFocus) {
+                Document.prototype.hasFocus = function() { return true; };
+            }
+            if (typeof document.hasFocus !== 'function') {
+                document.hasFocus = function() { return true; };
+            }
+            if (document.visibilityState === undefined) {
+                Object.defineProperty(document, 'visibilityState', { configurable: true, get() { return 'visible'; } });
+            }
+            if (document.hidden === undefined) {
+                Object.defineProperty(document, 'hidden', { configurable: true, get() { return false; } });
+            }
+            if (document.referrer === undefined) {
+                Object.defineProperty(document, 'referrer', { configurable: true, get() { return ''; } });
+            }
+            if (document.defaultView === undefined) {
+                Object.defineProperty(document, 'defaultView', { configurable: true, get() { return typeof window !== 'undefined' ? window : globalThis; } });
             }
             if (!document.fonts) {
                 document.fonts = {

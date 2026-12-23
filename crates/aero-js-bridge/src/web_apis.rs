@@ -825,6 +825,14 @@ pub fn install_web_apis(rt: &mut Runtime, http_fn: Option<SharedHttpCallback>) {
             }
         };
 
+        class PerformanceObserver {
+            constructor(cb) { this.__cb = cb; this.__entries = []; }
+            observe(_opts) {}
+            disconnect() {}
+            takeRecords() { let e = this.__entries; this.__entries = []; return e; }
+        }
+        PerformanceObserver.supportedEntryTypes = ['mark', 'measure', 'navigation', 'resource', 'paint', 'longtask'];
+
         class URLSearchParams {
             constructor(init) {
                 this.__pairs = [];
@@ -843,12 +851,35 @@ pub fn install_web_apis(rt: &mut Runtime, http_fn: Option<SharedHttpCallback>) {
                 }
             }
             get(k) {
-                for (let p of this.__pairs) { if (p[0] === k) return p[1]; }
+                let ks = '' + k;
+                for (let p of this.__pairs) { if (p[0] === ks) return p[1]; }
                 return null;
             }
+            getAll(k) {
+                let ks = '' + k;
+                let out = [];
+                for (let p of this.__pairs) { if (p[0] === ks) out.push(p[1]); }
+                return out;
+            }
+            append(k, v) { this.__pairs.push(['' + k, '' + v]); }
+            delete(k) {
+                let ks = '' + k;
+                this.__pairs = this.__pairs.filter(p => p[0] !== ks);
+            }
             set(k, v) {
-                for (let p of this.__pairs) { if (p[0] === k) { p[1] = '' + v; return; } }
-                this.__pairs.push(['' + k, '' + v]);
+                let ks = '' + k;
+                let vs = '' + v;
+                let found = false;
+                let next = [];
+                for (let p of this.__pairs) {
+                    if (p[0] === ks) {
+                        if (!found) { next.push([ks, vs]); found = true; }
+                    } else {
+                        next.push(p);
+                    }
+                }
+                if (!found) next.push([ks, vs]);
+                this.__pairs = next;
             }
             has(k) { return this.get(k) !== null; }
             entries() { return this.__pairs.map(p => [p[0], p[1]])[Symbol.iterator](); }
@@ -906,11 +937,16 @@ pub fn install_web_apis(rt: &mut Runtime, http_fn: Option<SharedHttpCallback>) {
                 let rest = protoIdx >= 0 ? full.slice(protoIdx + 3) : full;
                 let slashIdx = rest.indexOf('/');
                 this.host = slashIdx >= 0 ? rest.slice(0, slashIdx) : rest;
-                this.hostname = this.host;
+                let colonIdx = this.host.indexOf(':');
+                this.hostname = colonIdx >= 0 ? this.host.slice(0, colonIdx) : this.host;
+                this.port = colonIdx >= 0 ? this.host.slice(colonIdx + 1) : '';
                 let pathAndQ = slashIdx >= 0 ? rest.slice(slashIdx) : '/';
-                let qIdx = pathAndQ.indexOf('?');
-                this.pathname = qIdx >= 0 ? pathAndQ.slice(0, qIdx) : pathAndQ;
-                this.search = qIdx >= 0 ? pathAndQ.slice(qIdx) : '';
+                let hIdx = pathAndQ.indexOf('#');
+                this.hash = (hIdx >= 0 && hIdx < pathAndQ.length - 1) ? pathAndQ.slice(hIdx) : '';
+                let pathNoHash = hIdx >= 0 ? pathAndQ.slice(0, hIdx) : pathAndQ;
+                let qIdx = pathNoHash.indexOf('?');
+                this.pathname = qIdx >= 0 ? pathNoHash.slice(0, qIdx) : pathNoHash;
+                this.search = (qIdx >= 0 && qIdx < pathNoHash.length - 1) ? pathNoHash.slice(qIdx) : '';
                 this.searchParams = new URLSearchParams(this.search);
                 this.origin = this.protocol + '//' + this.host;
             }
