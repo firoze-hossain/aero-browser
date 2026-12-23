@@ -495,6 +495,15 @@ pub fn install_web_apis(rt: &mut Runtime, http_fn: Option<SharedHttpCallback>) {
                     body = rawBody.toString();
                 } else if (rawBody instanceof Blob) {
                     body = rawBody.__data;
+                } else if (typeof ReadableStream !== 'undefined' && rawBody instanceof ReadableStream) {
+                    let parts = [];
+                    let td = typeof TextDecoder !== 'undefined' ? new TextDecoder() : null;
+                    for (let ch of rawBody.__chunks || []) {
+                        if (typeof ch === 'string') parts.push(ch);
+                        else if (td && (ch instanceof ArrayBuffer || ArrayBuffer.isView(ch))) parts.push(td.decode(ch));
+                        else parts.push('' + ch);
+                    }
+                    body = parts.join('');
                 } else if (rawBody instanceof ArrayBuffer || ArrayBuffer.isView(rawBody)) {
                     body = typeof TextDecoder !== 'undefined' ? new TextDecoder().decode(rawBody) : ('' + rawBody);
                 } else if (typeof rawBody === 'object') {
