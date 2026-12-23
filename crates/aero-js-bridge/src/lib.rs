@@ -136,7 +136,7 @@ impl AeroJsBridge {
         let max_wall_ms = std::env::var("AERO_MAX_WALL_MS")
             .ok()
             .and_then(|v| v.parse::<u64>().ok())
-            .unwrap_or(5_000);
+            .unwrap_or(25_000);
         runtime.set_max_wall_ms(max_wall_ms);
         runtime.set_limits(4096, 2_097_152, 512 * 1024 * 1024);
         let arena = Rc::new(RefCell::new(DomArena::new()));
@@ -310,6 +310,11 @@ impl JsEngineBackend for AeroJsBridge {
             });
             ready
         };
+        let timer_wall_ms = std::env::var("AERO_TIMER_WALL_MS")
+            .ok()
+            .and_then(|v| v.parse::<u64>().ok())
+            .unwrap_or(4_000);
+        self.runtime.set_max_wall_ms(timer_wall_ms);
         for cb in due_cbs {
             if !self.runtime.is_callable(cb) {
                 continue;
@@ -325,6 +330,11 @@ impl JsEngineBackend for AeroJsBridge {
             }
         }
         self.runtime.run_microtasks();
+        let restore_wall_ms = std::env::var("AERO_MAX_WALL_MS")
+            .ok()
+            .and_then(|v| v.parse::<u64>().ok())
+            .unwrap_or(25_000);
+        self.runtime.set_max_wall_ms(restore_wall_ms);
         if self.live_arena.borrow().dirty {
             self.live_arena.borrow_mut().dirty = false;
             let _ = self.runtime.eval(

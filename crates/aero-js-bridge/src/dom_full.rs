@@ -476,6 +476,10 @@ pub fn install_full_dom_webidl(rt: &mut Runtime) {
                 return s || null;
             }
         });
+        Object.defineProperty(Element.prototype, 'localName', {
+            configurable: true,
+            get() { return this.tagName ? String(this.tagName).toLowerCase() : ''; }
+        });
         Object.defineProperty(Element.prototype, 'id', {
             configurable: true,
             get() { return this.getAttribute('id') || ''; },
@@ -621,6 +625,34 @@ pub fn install_full_dom_webidl(rt: &mut Runtime) {
             }
             return frag;
         }
+        Element.prototype.matches = function(sel) {
+            let s = ('' + sel).trim();
+            if (!s) return false;
+            for (let part of s.split(',')) {
+                let p = part.trim();
+                if (!p) continue;
+                if (p === '*') return true;
+                if (p.startsWith('#') && this.id === p.slice(1)) return true;
+                if (p.startsWith('.') && this.classList && this.classList.contains(p.slice(1))) return true;
+                if (p.startsWith('[') && p.endsWith(']')) {
+                    let inner = p.slice(1, -1);
+                    let eq = inner.indexOf('=');
+                    if (eq < 0) {
+                        if (this.hasAttribute && this.hasAttribute(inner.trim())) return true;
+                    } else {
+                        let k = inner.slice(0, eq).trim();
+                        let v = inner.slice(eq + 1).trim().replace(/^['"]|['"]$/g, '');
+                        if (this.getAttribute && this.getAttribute(k) === v) return true;
+                    }
+                }
+                if (this.tagName && this.tagName.toLowerCase() === p.toLowerCase()) return true;
+            }
+            return false;
+        };
+        Element.prototype.webkitMatchesSelector = Element.prototype.matches;
+        Element.prototype.mozMatchesSelector = Element.prototype.matches;
+        Element.prototype.msMatchesSelector = Element.prototype.matches;
+
         for (let proto of [Element.prototype, Document.prototype, DocumentFragment.prototype]) {
             if (typeof proto.append !== 'function') {
                 proto.append = function(...nodes) {
