@@ -3113,6 +3113,13 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         let prev_super = self.super_var.clone();
         self.super_var = sup_var_name.clone();
 
+        let class_scope_reg = if let Some(ref cname) = name {
+            self.push_block_scope();
+            Some(self.declare_local(cname, BindingKind::Let))
+        } else {
+            None
+        };
+
         let (ctor_sig, ctor_body) = match ctor {
             Some((s, b)) => (s.clone(), b.clone()),
             None => {
@@ -3158,6 +3165,9 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         self.nested_fns.push(ctor_tmpl);
         let cls_r = self.alloc_temp();
         self.ops.push(Op::Closure { dst: cls_r, fn_idx });
+        if let Some(cr) = class_scope_reg {
+            self.ops.push(Op::Move { dst: cr, src: cls_r });
+        }
 
         let proto_atom = self.ctx.atoms.intern("prototype");
         let ic_p = self.alloc_ic();
@@ -3270,6 +3280,9 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             self.ops.push(Op::Call { dst: dummy, callee: init_r, this_reg: cls_r, arg_start, argc: 0 });
         }
 
+        if class_scope_reg.is_some() {
+            self.pop_block_scope_closing_upvals();
+        }
         self.super_var = prev_super;
         Ok(cls_r)
     }

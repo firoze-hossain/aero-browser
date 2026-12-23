@@ -693,6 +693,11 @@ impl Vm {
                         v
                     } else {
                         let n = self.realm.atoms.get(name).to_string();
+                        #[cfg(feature = "std")]
+                        if std::env::var_os("AERO_DEBUG_TRACE").is_some() {
+                            let stack: Vec<String> = self.frames.iter().map(|f| format!("{}:{}", f.closure.code.name, f.closure.code.line_table.get(f.pc.saturating_sub(1)).copied().unwrap_or(0))).collect();
+                            std::eprintln!("[REF_ERR] {n} is not defined | stack={stack:?}");
+                        }
                         self.regs[base + dst as usize] = Value::UNDEFINED;
                         let err = self.make_reference_error(&format!("{n} is not defined"));
                         self.frames[frame_idx].pc = pc;
@@ -1700,12 +1705,20 @@ impl Vm {
                                     Op::GetById { dst, name, .. } | Op::GetGlobal { dst, name, .. } if *dst == callee => {
                                         Some(self.realm.atoms.get(*name).to_string())
                                     }
+                                    Op::GetUpval { dst, uv } if *dst == callee => {
+                                        Some(format!("upval[{uv}]"))
+                                    }
                                     _ => None,
                                 });
                             let msg = match hint {
-                                Some(h) => format!("'{h}' is not a function in '{}'", code.name),
-                                None => format!("value is not a function in '{}' pc={}", code.name, pc),
+                                Some(h) => format!("'{h}' is not a function in '{}' pc={} line={}", code.name, pc, code.line_table.get(pc.saturating_sub(1)).copied().unwrap_or(0)),
+                                None => format!("value is not a function in '{}' pc={} line={}", code.name, pc, code.line_table.get(pc.saturating_sub(1)).copied().unwrap_or(0)),
                             };
+                            #[cfg(feature = "std")]
+                            if std::env::var_os("AERO_DEBUG_TRACE").is_some() {
+                                let stack: Vec<String> = self.frames.iter().map(|f| format!("{}:{}", f.closure.code.name, f.closure.code.line_table.get(f.pc.saturating_sub(1)).copied().unwrap_or(0))).collect();
+                                std::eprintln!("[CALL_ERR] {msg} | stack={stack:?}");
+                            }
                             Err(self.make_type_error(&msg))
                         }
                     }
@@ -5034,7 +5047,12 @@ impl Vm {
             && let Some(t0) = self.eval_start
             && (t0.elapsed().as_millis() as u64) >= self.limits.max_wall_ms
         {
-            return Err(self.make_range_error("Execution time limit exceeded"));
+            let loc = self.frames.last().map(|f| {
+                let pc = f.pc.saturating_sub(1);
+                let ln = f.closure.code.line_table.get(pc).copied().unwrap_or(0);
+                format!(" in '{}' pc={} line={}", f.closure.code.name, pc, ln)
+            }).unwrap_or_default();
+            return Err(self.make_range_error(&format!("Execution time limit exceeded{loc}")));
         }
         if self.heap.should_collect() {
             self.collect_gc();

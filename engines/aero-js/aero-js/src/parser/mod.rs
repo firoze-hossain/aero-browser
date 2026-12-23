@@ -286,14 +286,14 @@ fn check_dup_arrow_params(params: &[ParamSpec], rest: Option<&str>) -> Result<()
 }
 
 pub fn parse_program(src: &str) -> Result<Vec<Stmt>, String> {
-    parse_program_with_async(src, false)
+    parse_program_with_async(src, false, false)
 }
 
 pub fn parse_module(src: &str) -> Result<Vec<Stmt>, String> {
-    parse_program_with_async(src, true)
+    parse_program_with_async(src, true, true)
 }
 
-fn parse_program_with_async(src: &str, in_async: bool) -> Result<Vec<Stmt>, String> {
+fn parse_program_with_async(src: &str, in_async: bool, in_module: bool) -> Result<Vec<Stmt>, String> {
     let toks = tokenize(src)?;
     let mut line_starts = vec![0usize];
     let bytes = src.as_bytes();
@@ -325,6 +325,7 @@ fn parse_program_with_async(src: &str, in_async: bool) -> Result<Vec<Stmt>, Stri
         in_switch: 0,
         in_fn: 0,
         in_async,
+        in_module,
         in_generator: false,
         in_strict: false,
         last_params_simple: true,
@@ -340,7 +341,7 @@ fn parse_program_with_async(src: &str, in_async: bool) -> Result<Vec<Stmt>, Stri
 #[cfg(debug_assertions)]
 const MAX_PARSE_DEPTH: usize = 32;
 #[cfg(not(debug_assertions))]
-const MAX_PARSE_DEPTH: usize = 128;
+const MAX_PARSE_DEPTH: usize = 512;
 
 struct Parser<'a> {
     src: &'a str,
@@ -351,6 +352,7 @@ struct Parser<'a> {
     in_switch: usize,
     in_fn: usize,
     in_async: bool,
+    in_module: bool,
     in_generator: bool,
     in_strict: bool,
     last_params_simple: bool,
@@ -363,6 +365,9 @@ struct Parser<'a> {
 
 impl<'a> Parser<'a> {
     fn span_offset(&self, sp: Span) -> usize {
+        if let Ok(idx) = self.toks.binary_search_by_key(&(sp.line, sp.col), |t| (t.span.line, t.span.col)) {
+            return (self.toks[idx].offset as usize).min(self.src.len());
+        }
         let line_idx = (sp.line as usize).saturating_sub(1);
         let base = self.line_starts.get(line_idx).copied().unwrap_or(self.src.len());
         let col_off = (sp.col as usize).saturating_sub(1);
@@ -376,7 +381,7 @@ impl<'a> Parser<'a> {
     fn slice_from_span(&self, start: Span) -> Option<String> {
         let s = self.span_offset(start);
         let end_tok = self.toks.get(self.pos.saturating_sub(1))?;
-        let e_start = self.span_offset(end_tok.span);
+        let e_start = (end_tok.offset as usize).min(self.src.len());
         let tail = &self.src[e_start..];
         let tok_len = match &end_tok.kind {
             TokKind::RBrace | TokKind::RParen | TokKind::RBracket | TokKind::Semi => 1,
@@ -410,6 +415,7 @@ impl<'a> Parser<'a> {
             .unwrap_or(Token {
                 kind: TokKind::Eof,
                 span: Span { line: 1, col: 1 },
+                offset: 0,
             });
         if self.pos + 1 < self.toks.len() {
             self.pos += 1;
@@ -833,7 +839,7 @@ impl<'a> Parser<'a> {
                 let is_gen = self.eat(&TokKind::Star);
                 let name = self.expect_ident()?;
                 let (params, rest) = self.parse_params()?;
-                let body = if self.src.len() >= 128 * 1024 && self.in_fn == 0 && !is_gen {
+                let body = if self.src.len() >= 128 * 1024 && self.in_fn == 0 && !self.in_module && !is_gen {
                     self.skip_lazy_fn_block()?
                 } else {
                     self.parse_fn_block(false, is_gen)?
@@ -1812,6 +1818,7 @@ impl<'a> Parser<'a> {
                             in_switch: self.in_switch,
                             in_fn: self.in_fn,
                             in_async: self.in_async,
+                            in_module: self.in_module,
                             in_generator: self.in_generator,
                             in_strict: self.in_strict,
             last_params_simple: true,
@@ -1933,6 +1940,7 @@ impl<'a> Parser<'a> {
                         in_switch: self.in_switch,
                         in_fn: self.in_fn,
                         in_async: self.in_async,
+                        in_module: self.in_module,
                         in_generator: self.in_generator,
                         in_strict: self.in_strict,
             last_params_simple: true,

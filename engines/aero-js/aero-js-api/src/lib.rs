@@ -344,6 +344,10 @@ impl Runtime {
         self.vm.realm.modules.register(specifier, source);
     }
 
+    pub fn set_module_fetcher(&mut self, fetcher: alloc::boxed::Box<dyn FnMut(&str) -> Option<(String, String)>>) {
+        self.vm.realm.modules.set_fetcher(fetcher);
+    }
+
     pub fn eval_module(&mut self, specifier: &str) -> Result<Value, String> {
         let ns = aero_js::module::evaluate_module(&mut self.vm, specifier)?;
         Ok(ns.as_value())

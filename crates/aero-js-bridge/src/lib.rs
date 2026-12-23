@@ -133,11 +133,27 @@ impl AeroJsBridge {
     ) -> Self {
         let mut runtime = Runtime::new();
         runtime.set_max_steps(500_000_000);
-        runtime.set_max_wall_ms(150_000);
+        let max_wall_ms = std::env::var("AERO_MAX_WALL_MS")
+            .ok()
+            .and_then(|v| v.parse::<u64>().ok())
+            .unwrap_or(150_000);
+        runtime.set_max_wall_ms(max_wall_ms);
         runtime.set_limits(4096, 2_097_152, 512 * 1024 * 1024);
         let arena = Rc::new(RefCell::new(DomArena::new()));
         let live_arena = Rc::new(RefCell::new(live_dom::LiveArenaState::from_html(html)));
-        let scheduler = session::ScriptScheduler::new("", &live_arena.borrow().dom, http_fn);
+        let scheduler = session::ScriptScheduler::new("", &live_arena.borrow().dom, http_fn.clone());
+        if let Some(http) = http_fn {
+            runtime.set_module_fetcher(Box::new(move |spec: &str| {
+                if let Some(src) = session::decode_data_url_pub(spec) {
+                    return Some((spec.to_string(), src));
+                }
+                let resp = http("GET", spec, None, &[])?;
+                if resp.status >= 400 {
+                    return None;
+                }
+                Some((spec.to_string(), String::from_utf8_lossy(&resp.body).into_owned()))
+            }));
+        }
         let storage = Rc::new(RefCell::new(storage::StorageState::new(
             storage::default_storage_root(),
             "default".to_string(),

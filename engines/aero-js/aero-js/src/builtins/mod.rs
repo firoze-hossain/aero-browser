@@ -7197,8 +7197,32 @@ fn structured_clone_val(
     Err(vm.make_type_error("DataCloneError: value could not be cloned"))
 }
 
-fn dynamic_import_fn(vm: &mut Vm, _this: Value, _args: &[Value]) -> Result<Value, Value> {
+fn dynamic_import_fn(vm: &mut Vm, _this: Value, args: &[Value]) -> Result<Value, Value> {
     let (pid, p_val) = vm.create_promise();
+    let raw_spec = match args.first().copied() {
+        Some(v) => match to_string_or_throw(vm, v) {
+            Ok(s) => s,
+            Err(e) => {
+                vm.settle_promise(pid, false, e);
+                return Ok(p_val);
+            }
+        },
+        None => String::new(),
+    };
+    let resolved = vm.realm.modules.resolve_specifier(&raw_spec);
+    if vm.realm.modules.fetch_if_missing(&resolved) {
+        match crate::module::evaluate_module(vm, &resolved) {
+            Ok(ns) => {
+                vm.settle_promise(pid, true, ns.as_value());
+                return Ok(p_val);
+            }
+            Err(msg) => {
+                let err = vm.make_type_error(&msg);
+                vm.settle_promise(pid, false, err);
+                return Ok(p_val);
+            }
+        }
+    }
     let mut ns = vm.heap.alloc(
         GcKind::Object,
         JsObject::new(vm.realm.shapes.root(), None, ObjectKind::Ordinary),

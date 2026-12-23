@@ -27,16 +27,87 @@ pub struct ModuleRecord {
     pub namespace: Option<GcPtr<JsObject>>,
 }
 
+pub type ModuleFetcher = Box<dyn FnMut(&str) -> Option<(String, String)>>;
+
 #[derive(Default)]
 pub struct ModuleRegistry {
     modules: HashMap<String, ModuleRecord>,
+    pub current_specifier: Option<String>,
+    fetcher: Option<ModuleFetcher>,
 }
 
 impl ModuleRegistry {
     pub fn new() -> Self {
         Self {
             modules: HashMap::new(),
+            current_specifier: None,
+            fetcher: None,
         }
+    }
+
+    pub fn set_fetcher(&mut self, fetcher: ModuleFetcher) {
+        self.fetcher = Some(fetcher);
+    }
+
+    pub fn resolve_specifier(&self, raw: &str) -> String {
+        if raw.starts_with("http://") || raw.starts_with("https://") || raw.starts_with("data:") {
+            return raw.to_string();
+        }
+        let Some(base) = self.current_specifier.as_deref() else {
+            return raw.to_string();
+        };
+        let Some(bp) = base.find("://") else {
+            return raw.to_string();
+        };
+        let proto = &base[..bp + 1];
+        if raw.starts_with("//") {
+            return format!("{proto}{raw}");
+        }
+        let rest = &base[bp + 3..];
+        let slash = rest.find('/').map(|i| bp + 3 + i).unwrap_or(base.len());
+        let origin = &base[..slash];
+        if raw.starts_with('/') {
+            return format!("{origin}{raw}");
+        }
+        let base_path = if slash < base.len() { &base[slash..] } else { "/" };
+        let base_path = base_path.split(['?', '#']).next().unwrap_or("/");
+        let dir = match base_path.rfind('/') {
+            Some(pos) => &base_path[..=pos],
+            None => "/",
+        };
+        let (path_part, q_part) = match raw.find(['?', '#']) {
+            Some(pos) => (&raw[..pos], &raw[pos..]),
+            None => (raw, ""),
+        };
+        let combined = format!("{dir}{path_part}");
+        let mut norm: Vec<&str> = Vec::new();
+        for seg in combined.split('/') {
+            if seg.is_empty() || seg == "." {
+                continue;
+            }
+            if seg == ".." {
+                norm.pop();
+            } else {
+                norm.push(seg);
+            }
+        }
+        format!("{origin}/{}{q_part}", norm.join("/"))
+    }
+
+    pub fn fetch_if_missing(&mut self, specifier: &str) -> bool {
+        if self.modules.contains_key(specifier) {
+            return true;
+        }
+        if let Some(ref mut f) = self.fetcher
+            && let Some((resolved, src)) = f(specifier)
+        {
+            self.register(&resolved, &src);
+            if resolved != specifier {
+                self.register(specifier, &src);
+            }
+            return true;
+        }
+        false
     }
 
     pub fn register(&mut self, specifier: &str, source: &str) {
@@ -287,7 +358,10 @@ pub fn evaluate_module(vm: &mut Vm, specifier: &str) -> Result<GcPtr<JsObject>, 
         };
         compiler::compile_program(&[wrapper], &mut ctx)?
     };
-    vm.eval_code(code)?;
+    let prev_spec = vm.realm.modules.current_specifier.replace(specifier.to_string());
+    let eval_res = vm.eval_code(code);
+    vm.realm.modules.current_specifier = prev_spec;
+    eval_res?;
 
     if let Some(rec) = vm.realm.modules.modules.get_mut(specifier) {
         rec.status = ModuleStatus::Evaluated;

@@ -175,6 +175,7 @@ impl Kw {
 pub struct Token {
     pub kind: TokKind,
     pub span: Span,
+    pub offset: u32,
 }
 
 pub fn tokenize(src: &str) -> Result<Vec<Token>, String> {
@@ -232,6 +233,7 @@ pub fn tokenize(src: &str) -> Result<Vec<Token>, String> {
             continue;
         }
 
+        let tok_offset = i as u32;
         let span = Span {
             line,
             col: (i - line_start + 1) as u32,
@@ -306,6 +308,7 @@ pub fn tokenize(src: &str) -> Result<Vec<Token>, String> {
             out.push(Token {
                 kind: TokKind::RegExp(pat, flags),
                 span,
+                offset: tok_offset,
             });
             continue;
         }
@@ -452,6 +455,7 @@ pub fn tokenize(src: &str) -> Result<Vec<Token>, String> {
             out.push(Token {
                 kind: TokKind::Template(parts, exprs),
                 span,
+                offset: tok_offset,
             });
             continue;
         }
@@ -588,8 +592,8 @@ pub fn tokenize(src: &str) -> Result<Vec<Token>, String> {
                 } else {
                     if b[i] == b'\n' || b[i] == b'\r' {
                         return Err(format!(
-                            "SyntaxError ({}:{}): unterminated string",
-                            span.line, span.col
+                            "SyntaxError ({}:{}): unterminated string (near: {:?})",
+                            span.line, span.col, &src[src.len().min(i.saturating_sub(20))..src.len().min(i + 20)]
                         ));
                     }
                     let ch = src[i..].chars().next().unwrap();
@@ -599,14 +603,15 @@ pub fn tokenize(src: &str) -> Result<Vec<Token>, String> {
             }
             if i >= b.len() {
                 return Err(format!(
-                    "SyntaxError ({}:{}): unterminated string",
-                    span.line, span.col
+                    "SyntaxError ({}:{}): unterminated string (near: {:?})",
+                    span.line, span.col, &src[..src.len().min(80)]
                 ));
             }
             i += 1;
             out.push(Token {
                 kind: if is_legacy_esc { TokKind::LegacyStr(s) } else { TokKind::Str(s) },
                 span,
+                offset: tok_offset,
             });
             continue;
         }
@@ -655,6 +660,7 @@ pub fn tokenize(src: &str) -> Result<Vec<Token>, String> {
                     out.push(Token {
                         kind: TokKind::BigInt(format!("{prefix_str}{clean}")),
                         span,
+                        offset: tok_offset,
                     });
                     continue;
                 }
@@ -666,6 +672,7 @@ pub fn tokenize(src: &str) -> Result<Vec<Token>, String> {
                 out.push(Token {
                     kind: TokKind::Num(val as f64),
                     span,
+                    offset: tok_offset,
                 });
                 continue;
             }
@@ -756,6 +763,7 @@ pub fn tokenize(src: &str) -> Result<Vec<Token>, String> {
                 out.push(Token {
                     kind: TokKind::BigInt(clean),
                     span,
+                    offset: tok_offset,
                 });
                 continue;
             }
@@ -776,6 +784,7 @@ pub fn tokenize(src: &str) -> Result<Vec<Token>, String> {
                 out.push(Token {
                     kind: TokKind::LegacyOctalNum(n),
                     span,
+                    offset: tok_offset,
                 });
                 continue;
             }
@@ -785,6 +794,7 @@ pub fn tokenize(src: &str) -> Result<Vec<Token>, String> {
             out.push(Token {
                 kind: TokKind::Num(n),
                 span,
+                offset: tok_offset,
             });
             continue;
         }
@@ -837,6 +847,7 @@ pub fn tokenize(src: &str) -> Result<Vec<Token>, String> {
             out.push(Token {
                 kind: TokKind::PrivateIdent(pid),
                 span,
+                offset: tok_offset,
             });
             continue;
         }
@@ -932,6 +943,7 @@ pub fn tokenize(src: &str) -> Result<Vec<Token>, String> {
                     None => TokKind::Ident(word),
                 },
                 span,
+                offset: tok_offset,
             });
             continue;
         }
@@ -1054,7 +1066,7 @@ pub fn tokenize(src: &str) -> Result<Vec<Token>, String> {
             }
             _ => {}
         }
-        out.push(Token { kind, span });
+        out.push(Token { kind, span, offset: tok_offset });
     }
     out.push(Token {
         kind: TokKind::Eof,
@@ -1062,6 +1074,7 @@ pub fn tokenize(src: &str) -> Result<Vec<Token>, String> {
             line,
             col: (i - line_start + 1) as u32,
         },
+        offset: i as u32,
     });
     Ok(out)
 }

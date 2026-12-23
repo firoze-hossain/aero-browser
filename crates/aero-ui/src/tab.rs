@@ -2579,9 +2579,13 @@ impl Tab {
                     http_fn,
                     None,
                 );
-                for _ in 0..20 {
+                let dbg = std::env::var_os("AERO_DEBUG_TRACE").is_some();
+                for iter in 0..20 {
+                    if dbg { eprintln!("[DEBUG_TRACE] iter={iter} step_scripts start elapsed={}ms", t_js.elapsed().as_millis()); }
                     sess.step_scripts(100);
+                    if dbg { eprintln!("[DEBUG_TRACE] iter={iter} tick start elapsed={}ms", t_js.elapsed().as_millis()); }
                     sess.tick(50);
+                    if dbg { eprintln!("[DEBUG_TRACE] iter={iter} done elapsed={}ms pending={}", t_js.elapsed().as_millis(), sess.has_pending_work()); }
                     if !sess.has_pending_work() {
                         break;
                     }

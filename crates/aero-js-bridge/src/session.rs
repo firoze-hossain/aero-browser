@@ -195,7 +195,14 @@ impl AeroJsBridge {
                 }
                 self.runtime.eval_module(&spec).map(|_| String::new())
             } else {
-                self.runtime.eval_formatted(&code)
+                if std::env::var_os("AERO_DEBUG_TRACE").is_some() {
+                    eprintln!("[DEBUG_TRACE] eval_script ran={ran} len={} src={:?}", code.len(), resolved_src);
+                }
+                let r = self.runtime.eval_formatted(&code);
+                if std::env::var_os("AERO_DEBUG_TRACE").is_some() {
+                    eprintln!("[DEBUG_TRACE] eval_script_done ran={ran} ok={}", r.is_ok());
+                }
+                r
             };
             let _ = self
                 .runtime
@@ -381,6 +388,10 @@ fn normalize_esm_url(url: &str) -> String {
         }
     }
     url.to_owned()
+}
+
+pub(crate) fn decode_data_url_pub(url: &str) -> Option<String> {
+    decode_data_url(url)
 }
 
 fn preload_esm_deps(
