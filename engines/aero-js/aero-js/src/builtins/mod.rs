@@ -10598,11 +10598,37 @@ fn string_char_at(vm: &mut Vm, this: Value, args: &[Value]) -> Result<Value, Val
     if this.is_nullish() {
         return Err(vm.make_type_error("String.prototype.charAt called on null or undefined"));
     }
-    let s = to_string_or_throw(vm, this)?;
     let idx = match args.first() {
         Some(&v) => vm.to_i32_mut(v)?,
         None => 0,
     };
+    if let Some(js_str) = this.as_string() {
+        let out = if idx >= 0 {
+            if let Some(unit) = js_str.utf16_at(idx as usize) {
+                if let Some(c) = char::from_u32(u32::from(unit)) {
+                    let mut buf = [0u8; 4];
+                    let s = c.encode_utf8(&mut buf);
+                    return Ok(JsString::from_str_alloc(&mut vm.heap, s).as_value());
+                } else {
+                    return Ok(vm
+                        .heap
+                        .alloc(
+                            crate::heap::GcKind::String,
+                            JsString {
+                                data: crate::string::JsStringData::Utf16(alloc::vec![unit]),
+                            },
+                        )
+                        .as_value());
+                }
+            } else {
+                ""
+            }
+        } else {
+            ""
+        };
+        return Ok(JsString::from_str_alloc(&mut vm.heap, out).as_value());
+    }
+    let s = to_string_or_throw(vm, this)?;
     let out = if idx >= 0 {
         s.chars().nth(idx as usize).map(|c| c.to_string()).unwrap_or_default()
     } else {
@@ -10615,11 +10641,19 @@ fn string_char_code_at(vm: &mut Vm, this: Value, args: &[Value]) -> Result<Value
     if this.is_nullish() {
         return Err(vm.make_type_error("String.prototype.charCodeAt called on null or undefined"));
     }
-    let s = to_string_or_throw(vm, this)?;
     let idx = match args.first() {
         Some(&v) => vm.to_i32_mut(v)?,
         None => 0,
     };
+    if let Some(js_str) = this.as_string() {
+        let code = if idx >= 0 {
+            js_str.utf16_at(idx as usize).map_or(f64::NAN, f64::from)
+        } else {
+            f64::NAN
+        };
+        return Ok(Value::from_f64(code));
+    }
+    let s = to_string_or_throw(vm, this)?;
     let code = if idx >= 0 {
         s.encode_utf16().nth(idx as usize).map_or(f64::NAN, f64::from)
     } else {

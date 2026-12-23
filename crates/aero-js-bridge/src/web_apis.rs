@@ -747,8 +747,9 @@ pub fn install_web_apis(rt: &mut Runtime, http_fn: Option<SharedHttpCallback>) {
         }
         function __aeroCeConnected(node) {
             if (!node || node.nodeType !== 1) return;
+            let wasUpgraded = !!node.__ceUpgraded;
             __aeroCeUpgradeNode(node);
-            if (node.__ceUpgraded && node.isConnected && typeof node.connectedCallback === 'function') {
+            if (wasUpgraded && node.__ceUpgraded && node.isConnected && typeof node.connectedCallback === 'function') {
                 node.connectedCallback();
             }
             if (node.childNodes) {

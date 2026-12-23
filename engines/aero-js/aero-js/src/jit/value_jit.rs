@@ -261,7 +261,7 @@ fn is_value_jit_eligible(code: &CodeBlock) -> bool {
     {
         return false;
     }
-    for op in &code.ops {
+    for op in code.ops.iter() {
         match *op {
             Op::LoadK { .. }
             | Op::LoadUndef { .. }

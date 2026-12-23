@@ -2,6 +2,7 @@
 
 use alloc::format;
 use alloc::string::String;
+use alloc::sync::Arc;
 use alloc::vec::Vec;
 
 use crate::heap::{Trace, Tracer};
@@ -135,13 +136,13 @@ pub struct FnTemplate {
     pub is_strict: bool,
     pub is_class_ctor: bool,
     pub lazy: bool,
-    pub ops: Vec<Op>,
-    pub consts: Vec<Value>,
+    pub ops: Arc<Vec<Op>>,
+    pub consts: Arc<Vec<Value>>,
     pub upvalues: Vec<UpvalueDesc>,
-    pub nested_fns: Vec<FnTemplate>,
+    pub nested_fns: Arc<Vec<FnTemplate>>,
     pub ic_count: u16,
-    pub line_table: Vec<u32>,
-    pub col_table: Vec<u32>,
+    pub line_table: Arc<Vec<u32>>,
+    pub col_table: Arc<Vec<u32>>,
     pub source: Option<String>,
     pub module_url: Option<String>,
 }
@@ -155,13 +156,13 @@ pub struct CodeBlock {
     pub is_strict: bool,
     pub is_class_ctor: bool,
     pub lazy: bool,
-    pub ops: Vec<Op>,
-    pub consts: Vec<Value>,
+    pub ops: Arc<Vec<Op>>,
+    pub consts: Arc<Vec<Value>>,
     pub upvalues: Vec<UpvalueDesc>,
-    pub nested_fns: Vec<FnTemplate>,
+    pub nested_fns: Arc<Vec<FnTemplate>>,
     pub feedback: Vec<FeedbackSlot>,
-    pub line_table: Vec<u32>,
-    pub col_table: Vec<u32>,
+    pub line_table: Arc<Vec<u32>>,
+    pub col_table: Arc<Vec<u32>>,
     pub hot_count: u32,
     pub jit_code: Option<crate::jit::CompiledJit>,
     pub value_jit_code: Option<crate::jit::CompiledValueJit>,
@@ -171,10 +172,10 @@ pub struct CodeBlock {
 
 impl Trace for FnTemplate {
     fn trace(&self, tracer: &mut Tracer) {
-        for &c in &self.consts {
+        for &c in self.consts.iter() {
             tracer.mark_value(c);
         }
-        for nf in &self.nested_fns {
+        for nf in self.nested_fns.iter() {
             nf.trace(tracer);
         }
     }
@@ -182,10 +183,10 @@ impl Trace for FnTemplate {
 
 impl Trace for CodeBlock {
     fn trace(&self, tracer: &mut Tracer) {
-        for &c in &self.consts {
+        for &c in self.consts.iter() {
             tracer.mark_value(c);
         }
-        for nf in &self.nested_fns {
+        for nf in self.nested_fns.iter() {
             nf.trace(tracer);
         }
     }

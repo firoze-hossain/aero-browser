@@ -333,11 +333,11 @@ fn write_fn_template(w: &mut Writer, t: &FnTemplate, atoms: &AtomTable) {
     w.u8(flags);
     w.u16(t.ic_count);
     w.u32(t.ops.len() as u32);
-    for op in &t.ops {
+    for op in t.ops.iter() {
         write_op(w, op, atoms);
     }
     w.u32(t.consts.len() as u32);
-    for &c in &t.consts {
+    for &c in t.consts.iter() {
         write_const(w, c);
     }
     w.u32(t.upvalues.len() as u32);
@@ -346,7 +346,7 @@ fn write_fn_template(w: &mut Writer, t: &FnTemplate, atoms: &AtomTable) {
         w.u16(uv.index);
     }
     w.u32(t.nested_fns.len() as u32);
-    for nf in &t.nested_fns {
+    for nf in t.nested_fns.iter() {
         write_fn_template(w, nf, atoms);
     }
     if t.lazy {
@@ -410,13 +410,13 @@ fn read_fn_template(
         is_strict: (flags & 4) != 0,
         is_class_ctor: (flags & 8) != 0,
         lazy,
-        ops,
-        consts,
+        ops: alloc::sync::Arc::new(ops),
+        consts: alloc::sync::Arc::new(consts),
         upvalues,
-        nested_fns,
+        nested_fns: alloc::sync::Arc::new(nested_fns),
         ic_count,
-        line_table: Vec::new(),
-        col_table: Vec::new(),
+        line_table: alloc::sync::Arc::new(Vec::new()),
+        col_table: alloc::sync::Arc::new(Vec::new()),
         source,
         module_url: None,
     })
@@ -437,11 +437,11 @@ pub fn encode_code_block(cb: &CodeBlock, atoms: &AtomTable) -> Vec<u8> {
     w.u8(flags);
     w.u16(cb.feedback.len() as u16);
     w.u32(cb.ops.len() as u32);
-    for op in &cb.ops {
+    for op in cb.ops.iter() {
         write_op(&mut w, op, atoms);
     }
     w.u32(cb.consts.len() as u32);
-    for &c in &cb.consts {
+    for &c in cb.consts.iter() {
         write_const(&mut w, c);
     }
     w.u32(cb.upvalues.len() as u32);
@@ -450,7 +450,7 @@ pub fn encode_code_block(cb: &CodeBlock, atoms: &AtomTable) -> Vec<u8> {
         w.u16(uv.index);
     }
     w.u32(cb.nested_fns.len() as u32);
-    for nf in &cb.nested_fns {
+    for nf in cb.nested_fns.iter() {
         write_fn_template(&mut w, nf, atoms);
     }
     w.buf
@@ -517,13 +517,13 @@ pub fn decode_code_block(
             is_strict: (flags & 4) != 0,
             is_class_ctor: (flags & 8) != 0,
             lazy: (flags & 16) != 0,
-            ops,
-            consts,
+            ops: alloc::sync::Arc::new(ops),
+            consts: alloc::sync::Arc::new(consts),
             upvalues,
-            nested_fns,
+            nested_fns: alloc::sync::Arc::new(nested_fns),
             feedback: vec![FeedbackSlot::Uninitialized; ic_count],
-            line_table: Vec::new(),
-            col_table: Vec::new(),
+            line_table: alloc::sync::Arc::new(Vec::new()),
+            col_table: alloc::sync::Arc::new(Vec::new()),
             hot_count: 0,
             jit_code: None,
             value_jit_code: None,

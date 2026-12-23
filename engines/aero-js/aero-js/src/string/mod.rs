@@ -105,6 +105,29 @@ impl JsString {
         }
     }
 
+    pub fn utf16_at(&self, idx: usize) -> Option<u16> {
+        let mut cur = self;
+        let mut i = idx;
+        loop {
+            match &cur.data {
+                JsStringData::Latin1(b) => return b.get(i).copied().map(u16::from),
+                JsStringData::Utf16(u) => return u.get(i).copied(),
+                JsStringData::Rope { left, right, len } => {
+                    if i >= *len {
+                        return None;
+                    }
+                    let left_len = left.len_utf16();
+                    if i < left_len {
+                        cur = &**left;
+                    } else {
+                        i -= left_len;
+                        cur = &**right;
+                    }
+                }
+            }
+        }
+    }
+
     pub fn is_empty(&self) -> bool {
         self.len_utf16() == 0
     }

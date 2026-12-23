@@ -65,6 +65,12 @@ pub struct Vm {
     eval_start: Option<std::time::Instant>,
     mat_us: u64,
     mat_count: u64,
+    #[cfg(feature = "std")]
+    pub(crate) prof_enabled: bool,
+    #[cfg(feature = "std")]
+    pub(crate) native_prof: Vec<(u64, u64)>,
+    #[cfg(feature = "std")]
+    pub(crate) total_ops: u64,
 }
 
 impl Vm {
@@ -98,6 +104,12 @@ impl Vm {
             eval_start: None,
             mat_us: 0,
             mat_count: 0,
+            #[cfg(feature = "std")]
+            prof_enabled: std::env::var_os("AERO_DEBUG_TRACE").is_some(),
+            #[cfg(feature = "std")]
+            native_prof: Vec::new(),
+            #[cfg(feature = "std")]
+            total_ops: 0,
         };
         crate::builtins::install_iterator_helpers(&mut vm);
         vm
@@ -287,8 +299,14 @@ impl Vm {
         args: &[Value],
     ) -> Result<Value, Value> {
         let idx = id as usize;
+        #[cfg(feature = "std")]
+        let prof_t0 = if self.prof_enabled {
+            Some(std::time::Instant::now())
+        } else {
+            None
+        };
         // Temporarily swap out Host closure if needed to avoid double &mut self borrow.
-        match self.realm.natives.get(idx) {
+        let out = match self.realm.natives.get(idx) {
             Some(NativeCallable::Static(f)) => {
                 let func = *f;
                 func(self, this_arg, args)
@@ -305,7 +323,16 @@ impl Vm {
                 res
             }
             None => Err(self.make_type_error("invalid native function")),
+        };
+        #[cfg(feature = "std")]
+        if let Some(t0) = prof_t0 {
+            if self.native_prof.len() <= idx {
+                self.native_prof.resize(idx + 1, (0, 0));
+            }
+            self.native_prof[idx].0 = self.native_prof[idx].0.saturating_add(t0.elapsed().as_micros() as u64);
+            self.native_prof[idx].1 += 1;
         }
+        out
     }
 
     pub(crate) fn call_super_closure(
@@ -623,6 +650,10 @@ impl Vm {
 
             let op = code.ops[pc];
             pc += 1;
+            #[cfg(feature = "std")]
+            if self.prof_enabled {
+                self.total_ops = self.total_ops.wrapping_add(1);
+            }
 
             macro_rules! try_op {
                 ($e:expr) => {{
@@ -1875,7 +1906,10 @@ impl Vm {
                 Op::Ret { src } => {
                     let ret_val = self.regs[base + src as usize];
                     if frame_idx > target_depth
-                        && self.open_upvalues.is_empty()
+                        && self
+                            .open_upvalues
+                            .last()
+                            .is_none_or(|uv| uv.location.is_none_or(|s| s < base))
                         && self.try_handlers.is_empty()
                         && self.args_spill.is_empty()
                         && !self.frames[frame_idx].is_ctor
@@ -2197,18 +2231,13 @@ impl Vm {
                 }
                 Op::CloseUpval { reg } => {
                     let slot = base + reg as usize;
-                    let mut i = 0;
-                    while i < self.open_upvalues.len() {
-                        let mut uv = self.open_upvalues[i];
-                        if let Some(s) = uv.location
-                            && s == slot
-                        {
-                            uv.closed = self.regs[s];
-                            uv.location = None;
-                            self.open_upvalues.swap_remove(i);
-                            continue;
-                        }
-                        i += 1;
+                    if let Ok(idx) = self
+                        .open_upvalues
+                        .binary_search_by_key(&slot, |uv| uv.location.unwrap_or(usize::MAX))
+                    {
+                        let mut uv = self.open_upvalues.remove(idx);
+                        uv.closed = self.regs[slot];
+                        uv.location = None;
                     }
                     Ok(())
                 }
@@ -2499,34 +2528,47 @@ impl Vm {
     }
 
     fn capture_upvalue(&mut self, slot: usize) -> GcPtr<Upvalue> {
-        for &uv in &self.open_upvalues {
-            if uv.location == Some(slot) {
-                return uv;
+        match self
+            .open_upvalues
+            .binary_search_by_key(&slot, |uv| uv.location.unwrap_or(usize::MAX))
+        {
+            Ok(idx) => self.open_upvalues[idx],
+            Err(idx) => {
+                let uv = self.heap.alloc(
+                    GcKind::Upvalue,
+                    Upvalue {
+                        location: Some(slot),
+                        closed: Value::UNDEFINED,
+                    },
+                );
+                self.open_upvalues.insert(idx, uv);
+                uv
             }
         }
-        let uv = self.heap.alloc(
-            GcKind::Upvalue,
-            Upvalue {
-                location: Some(slot),
-                closed: Value::UNDEFINED,
-            },
-        );
-        self.open_upvalues.push(uv);
-        uv
+    }
+
+    fn insert_open_upvalue(&mut self, uv: GcPtr<Upvalue>, slot: usize) {
+        if let Err(idx) = self
+            .open_upvalues
+            .binary_search_by_key(&slot, |u| u.location.unwrap_or(usize::MAX))
+        {
+            self.open_upvalues.insert(idx, uv);
+        }
     }
 
     fn close_upvalues_from(&mut self, base: usize) {
-        let mut i = 0;
-        while i < self.open_upvalues.len() {
-            let mut uv = self.open_upvalues[i];
-            if let Some(slot) = uv.location
-                && slot >= base {
-                    uv.closed = self.regs[slot];
-                    uv.location = None;
-                    self.open_upvalues.swap_remove(i);
-                    continue;
-                }
-            i += 1;
+        while let Some(&uv) = self.open_upvalues.last() {
+            let Some(slot) = uv.location else {
+                self.open_upvalues.pop();
+                continue;
+            };
+            if slot < base {
+                break;
+            }
+            let mut uv = uv;
+            uv.closed = self.regs[slot];
+            uv.location = None;
+            self.open_upvalues.pop();
         }
     }
 
@@ -3208,7 +3250,11 @@ impl Vm {
             if !setter.is_undefined() {
                 self.call_value(setter, obj.as_value(), &[val])?;
             } else if self.frames.last().is_some_and(|f| f.closure.code.is_strict) {
-                return Err(self.make_type_error("Cannot set property which has only a getter"));
+                let pname = self.realm.atoms.get(name).to_string();
+                return Err(self.make_type_error(&alloc::format!(
+                    "Cannot set property '{}' which has only a getter",
+                    pname
+                )));
             }
             return Ok(());
         }
@@ -3243,7 +3289,11 @@ impl Vm {
                     if !setter.is_undefined() {
                         self.call_value(setter, receiver, &[val])?;
                     } else if self.frames.last().is_some_and(|f| f.closure.code.is_strict) {
-                        return Err(self.make_type_error("Cannot set property which has only a getter"));
+                        let pname = self.realm.atoms.get(name).to_string();
+                        return Err(self.make_type_error(&alloc::format!(
+                            "Cannot set property '{}' which has only a getter",
+                            pname
+                        )));
                     }
                     return Ok(());
                 }
@@ -3750,6 +3800,9 @@ impl Vm {
     }
 
     pub fn run_microtasks(&mut self) {
+        if !self.realm.jobs.is_empty() {
+            self.reset_step_budget_if_idle();
+        }
         while let Some(job) = self.realm.jobs.pop() {
             let res = self.call_value(job.callback, job.this_arg, &job.args);
             if let Some(child_pid) = job.resolve_promise {
@@ -4128,9 +4181,7 @@ impl Vm {
                 self.regs[abs] = uv.closed;
             }
             uv.location = Some(abs);
-            if !self.open_upvalues.contains(&uv) {
-                self.open_upvalues.push(uv);
-            }
+            self.insert_open_upvalue(uv, abs);
         }
         if mode == 0 && let Some(dst) = resume_dst {
             self.regs[base + dst as usize] = sent;
@@ -4385,9 +4436,7 @@ impl Vm {
                 self.regs[abs] = uv.closed;
             }
             uv.location = Some(abs);
-            if !self.open_upvalues.contains(&uv) {
-                self.open_upvalues.push(uv);
-            }
+            self.insert_open_upvalue(uv, abs);
         }
         self.frames.push(CallFrame {
             closure,

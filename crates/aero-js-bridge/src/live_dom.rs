@@ -281,6 +281,58 @@ pub fn install_live_arena(rt: &mut Runtime, state: Rc<RefCell<LiveArenaState>>) 
         Ok(Value::from_i32(new_id.0 as i32))
     });
 
+    let s_fc = state.clone();
+    rt.register_host_fn("__aeroLiveGetFirstChild", move |args| {
+        let nid = NodeId(args.first().and_then(|v| v.as_i32()).unwrap_or(0).max(0) as u32);
+        let st = s_fc.borrow();
+        let id = st.dom.get(nid).and_then(|n| n.children.first().copied());
+        Ok(Value::from_i32(id.map(|c| c.0 as i32).unwrap_or(-1)))
+    });
+
+    let s_lc = state.clone();
+    rt.register_host_fn("__aeroLiveGetLastChild", move |args| {
+        let nid = NodeId(args.first().and_then(|v| v.as_i32()).unwrap_or(0).max(0) as u32);
+        let st = s_lc.borrow();
+        let id = st.dom.get(nid).and_then(|n| n.children.last().copied());
+        Ok(Value::from_i32(id.map(|c| c.0 as i32).unwrap_or(-1)))
+    });
+
+    let s_ns = state.clone();
+    rt.register_host_fn("__aeroLiveGetNextSibling", move |args| {
+        let nid = NodeId(args.first().and_then(|v| v.as_i32()).unwrap_or(0).max(0) as u32);
+        let st = s_ns.borrow();
+        let next = st
+            .dom
+            .get(nid)
+            .and_then(|n| n.parent)
+            .and_then(|pid| st.dom.get(pid))
+            .and_then(|p| {
+                p.children
+                    .iter()
+                    .position(|&c| c == nid)
+                    .and_then(|idx| p.children.get(idx + 1).copied())
+            });
+        Ok(Value::from_i32(next.map(|c| c.0 as i32).unwrap_or(-1)))
+    });
+
+    let s_ps = state.clone();
+    rt.register_host_fn("__aeroLiveGetPrevSibling", move |args| {
+        let nid = NodeId(args.first().and_then(|v| v.as_i32()).unwrap_or(0).max(0) as u32);
+        let st = s_ps.borrow();
+        let prev = st
+            .dom
+            .get(nid)
+            .and_then(|n| n.parent)
+            .and_then(|pid| st.dom.get(pid))
+            .and_then(|p| {
+                p.children
+                    .iter()
+                    .position(|&c| c == nid)
+                    .and_then(|idx| idx.checked_sub(1).and_then(|pi| p.children.get(pi).copied()))
+            });
+        Ok(Value::from_i32(prev.map(|c| c.0 as i32).unwrap_or(-1)))
+    });
+
     let s14 = state.clone();
     rt.register_host_str_fn("__aeroLiveNodeInfo", move |args| {
         let nid = NodeId(args.first().and_then(|v| v.as_i32()).unwrap_or(0).max(0) as u32);
