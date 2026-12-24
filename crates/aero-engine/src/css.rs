@@ -2875,7 +2875,6 @@ head, title, meta, link, style, script, template, option, optgroup, datalist, [h
 html {
     margin: 0;
     padding: 0;
-    background-color: #ffffff;
     color: #111827;
     font-size: 16px;
     line-height: 1.5;
@@ -2883,7 +2882,6 @@ html {
 body {
     margin: 8px;
     padding: 0;
-    background-color: #ffffff;
     color: #111827;
     font-size: 16px;
     line-height: 1.5;

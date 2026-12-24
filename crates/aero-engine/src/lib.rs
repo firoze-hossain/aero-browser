@@ -505,18 +505,25 @@ pub fn render_dom_to_surface_with_images(
     // 7. Clear surface with page background color (#0b0f19 dark mode or body bg)
     let bg_color = styled_root
         .background_color()
+        .filter(|c| c.a > 0)
         .or_else(|| {
+            // CSS Backgrounds §2.11: canvas background propagates from <html> first, then <body>.
             for c in &styled_root.children {
-                if c.node.tag_name() == Some("body") {
-                    if let Some(bg) = c.background_color() {
+                if c.node.tag_name() == Some("html") {
+                    if let Some(bg) = c.background_color().filter(|bg| bg.a > 0) {
                         return Some(bg);
                     }
-                }
-                for gc in &c.children {
-                    if gc.node.tag_name() == Some("body") {
-                        if let Some(bg) = gc.background_color() {
-                            return Some(bg);
+                    for gc in &c.children {
+                        if gc.node.tag_name() == Some("body") {
+                            if let Some(bg) = gc.background_color().filter(|bg| bg.a > 0) {
+                                return Some(bg);
+                            }
                         }
+                    }
+                }
+                if c.node.tag_name() == Some("body") {
+                    if let Some(bg) = c.background_color().filter(|bg| bg.a > 0) {
+                        return Some(bg);
                     }
                 }
             }
