@@ -24,6 +24,16 @@ fn clone_subtree_into(src: &ArenaDom, src_id: NodeId, dst: &mut ArenaDom) -> Nod
 }
 
 fn move_or_append(dom: &mut ArenaDom, pid: NodeId, cid: NodeId, ref_id: Option<NodeId>) {
+    if pid == cid {
+        return;
+    }
+    let mut anc = dom.get(pid).and_then(|n| n.parent);
+    while let Some(a) = anc {
+        if a == cid {
+            return;
+        }
+        anc = dom.get(a).and_then(|n| n.parent);
+    }
     let is_frag = cid != dom.doc_id
         && dom
             .get(cid)
@@ -59,7 +69,36 @@ pub struct LiveArenaState {
     pub body_id: NodeId,
     pub dirty: bool,
     pub mutations: usize,
+    pub style_mutations: usize,
     pub pending_dynamic_scripts: Vec<(String, Option<String>, String)>,
+    pub stylesheet_cache: Option<(usize, usize, usize, StyleSheet)>,
+    pub layout_cache: Option<(
+        usize,
+        usize,
+        usize,
+        usize,
+        std::collections::BTreeMap<NodeId, aero_engine::ComputedLayoutRect>,
+    )>,
+}
+
+fn is_style_node(dom: &ArenaDom, id: NodeId) -> bool {
+    let mut cur = Some(id);
+    for _ in 0..3 {
+        let Some(nid) = cur else { break };
+        if let Some(n) = dom.get(nid) {
+            if let Some(el) = n.element_data() {
+                if el.tag_name.eq_ignore_ascii_case("style")
+                    || el.tag_name.eq_ignore_ascii_case("link")
+                {
+                    return true;
+                }
+            }
+            cur = n.parent;
+        } else {
+            break;
+        }
+    }
+    false
 }
 
 impl LiveArenaState {
@@ -79,7 +118,10 @@ impl LiveArenaState {
             body_id,
             dirty: true,
             mutations: 0,
+            style_mutations: 0,
             pending_dynamic_scripts: Vec::new(),
+            stylesheet_cache: None,
+            layout_cache: None,
         }
     }
 
@@ -134,6 +176,10 @@ pub fn install_live_arena(rt: &mut Runtime, state: Rc<RefCell<LiveArenaState>>) 
         if let Some(el) = st.dom.get_mut(nid).and_then(|n| n.element_data_mut()) {
             el.set_attr(&k, &v);
             st.dirty = true;
+            st.mutations += 1;
+            if is_style_node(&st.dom, nid) {
+                st.style_mutations += 1;
+            }
         }
         Ok(Value::UNDEFINED)
     });
@@ -559,6 +605,68 @@ pub fn install_live_arena(rt: &mut Runtime, state: Rc<RefCell<LiveArenaState>>) 
             .pending_dynamic_scripts
             .push((stype, src, code));
         Ok(Value::UNDEFINED)
+    });
+
+    let s29 = state.clone();
+    rt.register_host_str_fn("__aeroLiveGetLayoutRect", move |args| {
+        let Some(nid) = args.first().and_then(|v| v.as_i32()).filter(|&n| n >= 0) else {
+            return Ok(String::new());
+        };
+        let vp_w = args
+            .get(1)
+            .and_then(|v| v.as_i32())
+            .filter(|&w| w > 0)
+            .map(|w| w as usize)
+            .unwrap_or(1280);
+        let vp_h = args
+            .get(2)
+            .and_then(|v| v.as_i32())
+            .filter(|&h| h > 0)
+            .map(|h| h as usize)
+            .unwrap_or(720);
+        let mut st = s29.borrow_mut();
+        let key_id = NodeId(nid as u32);
+        let needs_recompute = match &st.layout_cache {
+            Some((m, sm, cw, ch, rects)) => {
+                *sm != st.style_mutations
+                    || *cw != vp_w
+                    || *ch != vp_h
+                    || (!rects.contains_key(&key_id) && *m != st.mutations)
+                    || st.mutations.saturating_sub(*m) >= 512
+            }
+            None => true,
+        };
+        if needs_recompute {
+            let need_sheet = match &st.stylesheet_cache {
+                Some((sm, cw, ch, _)) => *sm != st.style_mutations || *cw != vp_w || *ch != vp_h,
+                None => true,
+            };
+            if need_sheet {
+                let mut sheet = aero_engine::css::default_user_agent_stylesheet();
+                aero_engine::extract_embedded_styles_with_viewport(
+                    &st.dom,
+                    &mut sheet,
+                    vp_w as f32,
+                    vp_h as f32,
+                );
+                st.stylesheet_cache = Some((st.style_mutations, vp_w, vp_h, sheet));
+            }
+            let rects = if let Some((_, _, _, ref sheet)) = st.stylesheet_cache {
+                aero_engine::compute_dom_layout_and_styles_with_sheet(&st.dom, vp_w, vp_h, sheet).0
+            } else {
+                std::collections::BTreeMap::new()
+            };
+            st.layout_cache = Some((st.mutations, st.style_mutations, vp_w, vp_h, rects));
+        }
+        if let Some((_, _, _, _, ref rects)) = st.layout_cache {
+            if let Some(r) = rects.get(&key_id) {
+                return Ok(format!(
+                    "{},{},{},{},{},{}",
+                    r.border.0, r.border.1, r.border.2, r.border.3, r.padding_wh.0, r.padding_wh.1
+                ));
+            }
+        }
+        Ok(String::new())
     });
 
     let s26 = state;

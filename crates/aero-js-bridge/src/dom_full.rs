@@ -166,6 +166,9 @@ pub fn install_full_dom_webidl(rt: &mut Runtime) {
         class CustomElementRegistry {
             constructor() { this.__defs = new Map(); }
         }
+        if (typeof XMLHttpRequest === 'function') {
+            Object.setPrototypeOf(XMLHttpRequest.prototype, EventTarget.prototype);
+        }
         if (typeof window !== 'undefined') {
             window.EventTarget = EventTarget;
             window.Node = Node;
@@ -1199,6 +1202,19 @@ pub fn install_full_dom_webidl(rt: &mut Runtime) {
                 return attr || null;
             };
             el.getBoundingClientRect = function() {
+                if (this.__nid !== undefined && typeof __aeroLiveGetLayoutRect === 'function') {
+                    let vpW = (typeof window !== 'undefined' && window.innerWidth) ? window.innerWidth : 1280;
+                    let vpH = (typeof window !== 'undefined' && window.innerHeight) ? window.innerHeight : 720;
+                    let raw = __aeroLiveGetLayoutRect(this.__nid, vpW, vpH);
+                    if (raw) {
+                        let p = raw.split(',');
+                        let x = parseFloat(p[0]) || 0;
+                        let y = parseFloat(p[1]) || 0;
+                        let w = parseFloat(p[2]) || 0;
+                        let h = parseFloat(p[3]) || 0;
+                        return { x, y, left: x, top: y, width: w, height: h, right: x + w, bottom: y + h };
+                    }
+                }
                 let st = this.style;
                 let g = k => (st && (st[k] || (st.getPropertyValue && st.getPropertyValue(k)))) || '0';
                 let w = parseFloat(g('width')) || 0;
@@ -1207,6 +1223,42 @@ pub fn install_full_dom_webidl(rt: &mut Runtime) {
                 let t = parseFloat(g('top')) || 0;
                 return { x: l, y: t, left: l, top: t, width: w, height: h, right: l + w, bottom: t + h };
             };
+            if (!Object.getOwnPropertyDescriptor(el, 'clientWidth')) {
+                const _getRectParts = (node) => {
+                    if (node && node.__nid !== undefined && typeof __aeroLiveGetLayoutRect === 'function') {
+                        let vpW = (typeof window !== 'undefined' && window.innerWidth) ? window.innerWidth : 1280;
+                        let vpH = (typeof window !== 'undefined' && window.innerHeight) ? window.innerHeight : 720;
+                        let raw = __aeroLiveGetLayoutRect(node.__nid, vpW, vpH);
+                        if (raw) return raw.split(',').map(v => parseFloat(v) || 0);
+                    }
+                    let r = node && node.getBoundingClientRect ? node.getBoundingClientRect() : { left: 0, top: 0, width: 0, height: 0 };
+                    return [r.left, r.top, r.width, r.height, r.width, r.height];
+                };
+                Object.defineProperty(el, 'offsetWidth', { configurable: true, get() { return Math.round(_getRectParts(this)[2]); } });
+                Object.defineProperty(el, 'offsetHeight', { configurable: true, get() { return Math.round(_getRectParts(this)[3]); } });
+                Object.defineProperty(el, 'offsetLeft', { configurable: true, get() { return Math.round(_getRectParts(this)[0]); } });
+                Object.defineProperty(el, 'offsetTop', { configurable: true, get() { return Math.round(_getRectParts(this)[1]); } });
+                Object.defineProperty(el, 'clientWidth', {
+                    configurable: true,
+                    get() {
+                        if (typeof document !== 'undefined' && this === document.documentElement && typeof window !== 'undefined') {
+                            return Math.round(_getRectParts(this)[4]) || window.innerWidth || 1280;
+                        }
+                        return Math.round(_getRectParts(this)[4]);
+                    }
+                });
+                Object.defineProperty(el, 'clientHeight', {
+                    configurable: true,
+                    get() {
+                        if (typeof document !== 'undefined' && this === document.documentElement && typeof window !== 'undefined') {
+                            return Math.round(_getRectParts(this)[5]) || window.innerHeight || 720;
+                        }
+                        return Math.round(_getRectParts(this)[5]);
+                    }
+                });
+                Object.defineProperty(el, 'scrollWidth', { configurable: true, get() { return this.clientWidth; } });
+                Object.defineProperty(el, 'scrollHeight', { configurable: true, get() { return this.clientHeight; } });
+            }
             el.getClientRects = function() {
                 if (!this.isConnected) return [];
                 let st = this.style;
@@ -1326,11 +1378,13 @@ pub fn install_full_dom_webidl(rt: &mut Runtime) {
                 get() { return (this.nodeType === 3 || this.nodeType === 8) ? this.textContent : null; },
                 set(v) { if (this.nodeType === 3 || this.nodeType === 8) this.textContent = v; }
             });
-            Object.defineProperty(el, 'data', {
-                configurable: true,
-                get() { return this.textContent; },
-                set(v) { this.textContent = v; }
-            });
+            if (el.nodeType === 3 || el.nodeType === 8) {
+                Object.defineProperty(el, 'data', {
+                    configurable: true,
+                    get() { return this.textContent; },
+                    set(v) { this.textContent = v; }
+                });
+            }
             return el;
         }
 
@@ -1365,11 +1419,18 @@ pub fn install_full_dom_webidl(rt: &mut Runtime) {
                         let legacy = prevCE(tag);
                         if (legacy && legacy.getContext) w.getContext = legacy.getContext;
                     }
+                    if (t.indexOf('-') !== -1 && typeof __aeroCeUpgradeNode === 'function') {
+                        __aeroCeUpgradeNode(w);
+                    }
                     return w;
                 }
                 let el = prevCE(tag);
                 el.tagName = ('' + tag).toUpperCase();
-                return __aeroEnhanceNode(el);
+                let out = __aeroEnhanceNode(el);
+                if (t.indexOf('-') !== -1 && typeof __aeroCeUpgradeNode === 'function') {
+                    __aeroCeUpgradeNode(out);
+                }
+                return out;
             };
             document.createElementNS = function(_ns, tag) { return document.createElement(tag); };
             let prevCT = document.createTextNode;

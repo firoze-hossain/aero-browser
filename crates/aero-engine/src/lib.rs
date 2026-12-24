@@ -60,7 +60,7 @@ pub use security::{
 pub use shields::{ShieldConfig, ShieldEngine, ShieldStats, UrlAction};
 pub use style::{build_style_tree, Display, Overflow, Position, StyledNode};
 
-pub(crate) fn extract_embedded_styles_with_viewport(
+pub fn extract_embedded_styles_with_viewport(
     arena: &ArenaDom,
     stylesheet: &mut StyleSheet,
     viewport_w: f32,
@@ -138,13 +138,13 @@ pub(crate) fn extract_embedded_styles(arena: &ArenaDom, stylesheet: &mut StyleSh
 
 #[cfg(feature = "std")]
 #[derive(Debug, Clone, Copy)]
-pub(crate) struct ComputedLayoutRect {
+pub struct ComputedLayoutRect {
     pub border: (f64, f64, f64, f64),
     pub padding_wh: (f64, f64),
 }
 
 #[cfg(feature = "std")]
-pub(crate) fn compute_dom_layout_and_styles(
+pub fn compute_dom_layout_and_styles(
     dom_root: &ArenaDom,
     viewport_w: usize,
     viewport_h: usize,
@@ -152,8 +152,6 @@ pub(crate) fn compute_dom_layout_and_styles(
     std::collections::BTreeMap<NodeId, ComputedLayoutRect>,
     std::collections::BTreeMap<NodeId, std::collections::BTreeMap<String, String>>,
 ) {
-    use std::collections::BTreeMap;
-
     let mut stylesheet = css::default_user_agent_stylesheet();
     extract_embedded_styles_with_viewport(
         dom_root,
@@ -161,7 +159,22 @@ pub(crate) fn compute_dom_layout_and_styles(
         viewport_w as f32,
         viewport_h as f32,
     );
-    let styled_root = build_style_tree(dom_root, &stylesheet, None);
+    compute_dom_layout_and_styles_with_sheet(dom_root, viewport_w, viewport_h, &stylesheet)
+}
+
+#[cfg(feature = "std")]
+pub fn compute_dom_layout_and_styles_with_sheet(
+    dom_root: &ArenaDom,
+    viewport_w: usize,
+    viewport_h: usize,
+    stylesheet: &StyleSheet,
+) -> (
+    std::collections::BTreeMap<NodeId, ComputedLayoutRect>,
+    std::collections::BTreeMap<NodeId, std::collections::BTreeMap<String, String>>,
+) {
+    use std::collections::BTreeMap;
+
+    let styled_root = build_style_tree(dom_root, stylesheet, None);
 
     let mut styles_map: BTreeMap<NodeId, BTreeMap<String, String>> = BTreeMap::new();
     fn collect_styles(sn: &StyledNode<'_>, out: &mut BTreeMap<NodeId, BTreeMap<String, String>>) {

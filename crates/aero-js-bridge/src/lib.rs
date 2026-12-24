@@ -534,6 +534,21 @@ mod tests {
             )
             .unwrap();
         assert_eq!(res, "AeroJS:200:ping:48000:true");
+        bridge
+            .eval_script(
+                "globalThis.__xhrLoaded = 0;
+                 let xhr2 = new XMLHttpRequest();
+                 xhr2.responseType = 'json';
+                 xhr2.addEventListener('load', (e) => {
+                     globalThis.__xhrLoaded = (e && e.target === xhr2 ? xhr2.status : -1);
+                 });
+                 xhr2.open('GET', 'https://example.com/data');
+                 xhr2.send();",
+            )
+            .unwrap();
+        bridge.tick(10);
+        let xhr_loaded = bridge.eval_script("'' + globalThis.__xhrLoaded").unwrap();
+        assert_eq!(xhr_loaded, "200");
     }
 
     #[test]

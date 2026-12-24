@@ -445,14 +445,13 @@ pub fn install_web_apis(rt: &mut Runtime, http_fn: Option<SharedHttpCallback>) {
                 this.ok = this.status >= 200 && this.status < 300;
                 this.headers = new Headers(init && init.headers);
                 let raw = this.__body;
+                let bytes = new TextEncoder().encode(raw);
                 this.body = new ReadableStream({
                     start(ctrl) {
                         const CHUNK = 65536;
-                        for (let off = 0; off < raw.length; off += CHUNK) {
-                            let end = Math.min(off + CHUNK, raw.length);
-                            let u8 = new Uint8Array(end - off);
-                            for (let i = off; i < end; i++) u8[i - off] = raw.charCodeAt(i) & 0xff;
-                            ctrl.enqueue(u8);
+                        for (let off = 0; off < bytes.length; off += CHUNK) {
+                            let end = Math.min(off + CHUNK, bytes.length);
+                            ctrl.enqueue(bytes.subarray(off, end));
                         }
                         ctrl.close();
                     }
@@ -462,11 +461,7 @@ pub fn install_web_apis(rt: &mut Runtime, http_fn: Option<SharedHttpCallback>) {
             json() { return Promise.resolve(JSON.parse(this.__body)); }
             blob() { return Promise.resolve(new Blob([this.__body])); }
             arrayBuffer() {
-                let buf = new Uint8Array(this.__body.length);
-                for (let i = 0; i < this.__body.length; i++) {
-                    buf[i] = this.__body.charCodeAt(i) & 0xff;
-                }
-                return Promise.resolve(buf);
+                return Promise.resolve(new TextEncoder().encode(this.__body).buffer);
             }
             clone() {
                 return new Response(this.__body, { status: this.status, headers: this.headers });
@@ -780,14 +775,13 @@ pub fn install_web_apis(rt: &mut Runtime, http_fn: Option<SharedHttpCallback>) {
         }
         function __aeroCeConnected(node) {
             if (!node || node.nodeType !== 1) return;
+            let kids = node.childNodes ? node.childNodes.slice() : [];
             let wasUpgraded = !!node.__ceUpgraded;
             __aeroCeUpgradeNode(node);
             if (wasUpgraded && node.__ceUpgraded && node.isConnected && typeof node.connectedCallback === 'function') {
                 node.connectedCallback();
             }
-            if (node.childNodes) {
-                for (let c of node.childNodes) __aeroCeConnected(c);
-            }
+            for (let c of kids) __aeroCeConnected(c);
         }
         function __aeroCeDisconnected(node) {
             if (!node || node.nodeType !== 1) return;
@@ -997,20 +991,102 @@ pub fn install_web_apis(rt: &mut Runtime, http_fn: Option<SharedHttpCallback>) {
         }
 
         class TextEncoder {
+            constructor() { this.encoding = 'utf-8'; }
             encode(str) {
                 let s = '' + (str === undefined ? '' : str);
-                let out = new Uint8Array(s.length);
-                for (let i = 0; i < s.length; i++) out[i] = s.charCodeAt(i) & 0xff;
-                return out;
+                let arr = [];
+                for (let i = 0; i < s.length; i++) {
+                    let c = s.charCodeAt(i);
+                    if (c < 0x80) {
+                        arr.push(c);
+                    } else if (c < 0x800) {
+                        arr.push(0xc0 | (c >> 6), 0x80 | (c & 0x3f));
+                    } else if (c >= 0xd800 && c <= 0xdbff) {
+                        if (i + 1 < s.length) {
+                            let c2 = s.charCodeAt(i + 1);
+                            if (c2 >= 0xdc00 && c2 <= 0xdfff) {
+                                let cp = 0x10000 + ((c - 0xd800) << 10) + (c2 - 0xdc00);
+                                arr.push(
+                                    0xf0 | (cp >> 18),
+                                    0x80 | ((cp >> 12) & 0x3f),
+                                    0x80 | ((cp >> 6) & 0x3f),
+                                    0x80 | (cp & 0x3f)
+                                );
+                                i++;
+                                continue;
+                            }
+                        }
+                        arr.push(0xef, 0xbf, 0xbd);
+                    } else if (c >= 0xdc00 && c <= 0xdfff) {
+                        arr.push(0xef, 0xbf, 0xbd);
+                    } else {
+                        arr.push(0xe0 | (c >> 12), 0x80 | ((c >> 6) & 0x3f), 0x80 | (c & 0x3f));
+                    }
+                }
+                return new Uint8Array(arr);
             }
         }
         class TextDecoder {
+            constructor(label, opts) {
+                this.encoding = label ? ('' + label).toLowerCase() : 'utf-8';
+                this.fatal = !!(opts && opts.fatal);
+                this.ignoreBOM = !!(opts && opts.ignoreBOM);
+            }
             decode(bytes) {
                 if (!bytes) return '';
-                if (bytes instanceof ArrayBuffer) bytes = new Uint8Array(bytes);
-                let s = '';
-                for (let i = 0; i < bytes.length; i++) s += String.fromCharCode(bytes[i]);
-                return s;
+                if (bytes instanceof ArrayBuffer) {
+                    bytes = new Uint8Array(bytes);
+                } else if (typeof ArrayBuffer !== 'undefined' && ArrayBuffer.isView && ArrayBuffer.isView(bytes) && !(bytes instanceof Uint8Array)) {
+                    bytes = new Uint8Array(bytes.buffer, bytes.byteOffset || 0, bytes.byteLength || 0);
+                }
+                let out = '';
+                let i = 0;
+                let n = bytes.length || 0;
+                if (!this.ignoreBOM && n >= 3 && bytes[0] === 0xef && bytes[1] === 0xbb && bytes[2] === 0xbf) {
+                    i = 3;
+                }
+                while (i < n) {
+                    let b0 = bytes[i++];
+                    if (b0 < 0x80) {
+                        out += String.fromCharCode(b0);
+                    } else if ((b0 & 0xe0) === 0xc0 && i < n) {
+                        let b1 = bytes[i++];
+                        if ((b1 & 0xc0) === 0x80) {
+                            let cp = ((b0 & 0x1f) << 6) | (b1 & 0x3f);
+                            out += cp >= 0x80 ? String.fromCharCode(cp) : '\ufffd';
+                        } else {
+                            out += '\ufffd';
+                            i--;
+                        }
+                    } else if ((b0 & 0xf0) === 0xe0 && i + 1 < n) {
+                        let b1 = bytes[i++];
+                        let b2 = bytes[i++];
+                        if ((b1 & 0xc0) === 0x80 && (b2 & 0xc0) === 0x80) {
+                            let cp = ((b0 & 0x0f) << 12) | ((b1 & 0x3f) << 6) | (b2 & 0x3f);
+                            out += (cp >= 0x800 && !(cp >= 0xd800 && cp <= 0xdfff)) ? String.fromCharCode(cp) : '\ufffd';
+                        } else {
+                            out += '\ufffd';
+                        }
+                    } else if ((b0 & 0xf8) === 0xf0 && i + 2 < n) {
+                        let b1 = bytes[i++];
+                        let b2 = bytes[i++];
+                        let b3 = bytes[i++];
+                        if ((b1 & 0xc0) === 0x80 && (b2 & 0xc0) === 0x80 && (b3 & 0xc0) === 0x80) {
+                            let cp = ((b0 & 0x07) << 18) | ((b1 & 0x3f) << 12) | ((b2 & 0x3f) << 6) | (b3 & 0x3f);
+                            if (cp >= 0x10000 && cp <= 0x10ffff) {
+                                cp -= 0x10000;
+                                out += String.fromCharCode(0xd800 + (cp >> 10), 0xdc00 + (cp & 0x3ff));
+                            } else {
+                                out += '\ufffd';
+                            }
+                        } else {
+                            out += '\ufffd';
+                        }
+                    } else {
+                        out += '\ufffd';
+                    }
+                }
+                return out;
             }
         }
 

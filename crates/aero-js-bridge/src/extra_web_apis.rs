@@ -207,27 +207,21 @@ pub fn install_extra_web_apis(rt: &mut Runtime) {
                 this.__url = '';
                 this.__method = 'GET';
                 this.__headers = {};
-                this.__listeners = {};
                 this.onload = null;
                 this.onerror = null;
                 this.onreadystatechange = null;
                 this.upload = { addEventListener() {}, removeEventListener() {}, dispatchEvent() { return true; }, onprogress: null, onload: null, onerror: null, onabort: null };
             }
-            addEventListener(type, fn) {
-                if (typeof fn !== 'function') return;
-                if (!this.__listeners[type]) this.__listeners[type] = [];
-                this.__listeners[type].push(fn);
-            }
-            removeEventListener(type, fn) {
-                if (this.__listeners[type]) this.__listeners[type] = this.__listeners[type].filter(f => f !== fn);
-            }
             __emit(type, ev) {
                 let h = this['on' + type];
                 if (typeof h === 'function') h.call(this, ev);
-                let ls = this.__listeners[type];
-                if (ls) for (let fn of ls.slice()) fn.call(this, ev);
+                if (typeof this.dispatchEvent === 'function') {
+                    let eObj = (typeof Event === 'function') ? new Event(type) : ev;
+                    try { Object.defineProperty(eObj, 'target', { value: this, configurable: true }); } catch (_) {}
+                    this.dispatchEvent(eObj);
+                }
             }
-            open(method, url) {
+            open(method, url, async) {
                 this.__method = ('' + method).toUpperCase();
                 let u = '' + url;
                 if (u && !u.includes('://') && !u.startsWith('data:') && !u.startsWith('blob:') && typeof location !== 'undefined' && location.href) {
@@ -235,7 +229,9 @@ pub fn install_extra_web_apis(rt: &mut Runtime) {
                 }
                 this.__url = u;
                 this.responseURL = u;
+                this.__async = async === undefined ? true : !!async;
                 this.readyState = 1;
+                this.__emit('readystatechange', { type: 'readystatechange', target: this });
             }
             setRequestHeader(k, v) { this.__headers['' + k] = '' + v; }
             getResponseHeader() { return null; }
@@ -246,13 +242,34 @@ pub fn install_extra_web_apis(rt: &mut Runtime) {
                 let raw = __aeroFetchSync(this.__url, this.__method, hdrLines, body === undefined || body === null ? null : '' + body);
                 let nl = raw.indexOf('\n');
                 this.status = parseInt(nl >= 0 ? raw.slice(0, nl) : raw, 10) || 0;
+                this.statusText = (this.status >= 200 && this.status < 300) ? 'OK' : '';
                 this.responseText = nl >= 0 ? raw.slice(nl + 1) : '';
-                this.response = this.responseText;
-                this.readyState = 4;
-                this.__emit('readystatechange', { type: 'readystatechange', target: this });
-                this.__emit('load', { type: 'load', target: this });
+                if (this.responseType === 'json') {
+                    try { this.response = JSON.parse(this.responseText); } catch (_) { this.response = null; }
+                } else if (this.responseType === 'arraybuffer' && typeof TextEncoder !== 'undefined') {
+                    this.response = new TextEncoder().encode(this.responseText).buffer;
+                } else {
+                    this.response = this.responseText;
+                }
+                this.readyState = 1;
+                const finish = () => {
+                    this.readyState = 4;
+                    this.__emit('readystatechange', { type: 'readystatechange', target: this });
+                    this.__emit('load', { type: 'load', target: this });
+                    this.__emit('loadend', { type: 'loadend', target: this });
+                };
+                if (this.__async && typeof setTimeout === 'function') {
+                    setTimeout(finish, 0);
+                } else {
+                    finish();
+                }
             }
         }
+        XMLHttpRequest.UNSENT = XMLHttpRequest.prototype.UNSENT = 0;
+        XMLHttpRequest.OPENED = XMLHttpRequest.prototype.OPENED = 1;
+        XMLHttpRequest.HEADERS_RECEIVED = XMLHttpRequest.prototype.HEADERS_RECEIVED = 2;
+        XMLHttpRequest.LOADING = XMLHttpRequest.prototype.LOADING = 3;
+        XMLHttpRequest.DONE = XMLHttpRequest.prototype.DONE = 4;
 
         var __aeroChannels = new Map();
         class BroadcastChannel {

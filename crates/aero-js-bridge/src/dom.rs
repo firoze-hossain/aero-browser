@@ -265,6 +265,66 @@ pub fn install_webidl_runtime(rt: &mut Runtime, arena: Rc<RefCell<DomArena>>) {
         Ok(Value::UNDEFINED)
     });
 
+    // Root all pending timer/rAF callbacks in a JS Map so GcHeap never sweeps them
+    // while they are waiting in DomArena::timers, and forward extra args / rAF timestamp.
+    let _ = rt.eval(
+        r#"
+        (function() {
+            const cbs = new Map();
+            globalThis.__aeroTimerCbs = cbs;
+            const rawST = setTimeout;
+            const rawCT = clearTimeout;
+            const rawSI = setInterval;
+            const rawCI = clearInterval;
+            const rawRAF = requestAnimationFrame;
+            const rawCAF = cancelAnimationFrame;
+            globalThis.setTimeout = function(fn, d, ...args) {
+                if (typeof fn !== 'function') return 0;
+                let id = 0;
+                let wrapped = args.length
+                    ? function() { cbs.delete(id); return fn.apply(globalThis, args); }
+                    : function() { cbs.delete(id); return fn(); };
+                id = rawST(wrapped, d);
+                cbs.set(id, wrapped);
+                return id;
+            };
+            globalThis.clearTimeout = function(id) {
+                cbs.delete(id);
+                return rawCT(id);
+            };
+            globalThis.setInterval = function(fn, d, ...args) {
+                if (typeof fn !== 'function') return 0;
+                let wrapped = args.length ? function() { return fn.apply(globalThis, args); } : fn;
+                let id = rawSI(wrapped, d);
+                cbs.set(id, wrapped);
+                return id;
+            };
+            globalThis.clearInterval = function(id) {
+                cbs.delete(id);
+                return rawCI(id);
+            };
+            globalThis.requestAnimationFrame = function(fn) {
+                if (typeof fn !== 'function') return 0;
+                let id = 0;
+                let wrapped = function() {
+                    cbs.delete(id);
+                    let ts = (typeof performance !== 'undefined' && performance && typeof performance.now === 'function')
+                        ? performance.now()
+                        : Date.now();
+                    return fn(ts);
+                };
+                id = rawRAF(wrapped);
+                cbs.set(id, wrapped);
+                return id;
+            };
+            globalThis.cancelAnimationFrame = function(id) {
+                cbs.delete(id);
+                return rawCAF(id);
+            };
+        })();
+        "#,
+    );
+
     // 3. localStorage
     let ls = rt.new_object();
     let a_ls_get = arena.clone();
