@@ -288,15 +288,20 @@ impl ShieldEngine {
         if req_site.is_empty() || top_site.is_empty() || req_site == top_site {
             return false;
         }
-        // Preserve federated login & essential media CDNs so YouTube/Facebook auth & playback work.
+        // Preserve federated login & essential media CDNs via data-driven allowlist rules.
+        const ESSENTIAL_THIRD_PARTY_RULES: &[(&str, &[&str])] = &[
+            ("youtube.com", &["accounts.google.com", "googlevideo.com", "ytimg.com"]),
+            ("facebook.com", &["fbcdn.net"]),
+        ];
         let req_lower = request_host.to_ascii_lowercase();
-        if (top_site == "youtube.com"
-            && (req_lower == "accounts.google.com"
-                || req_site == "googlevideo.com"
-                || req_site == "ytimg.com"))
-            || (top_site == "facebook.com" && req_site == "fbcdn.net")
-        {
-            return false;
+        for &(site, allowed) in ESSENTIAL_THIRD_PARTY_RULES {
+            if top_site == site
+                && allowed
+                    .iter()
+                    .any(|&h| req_lower == h || req_site == h)
+            {
+                return false;
+            }
         }
         self.stats.cookies_blocked += 1;
         true

@@ -1064,6 +1064,43 @@ impl<'a> LayoutBox<'a> {
             })
             .collect();
 
+        let is_inline_flex = style.is_some_and(|s| s.display() == Display::InlineFlex);
+        let has_auto_w = style.is_none_or(|s| {
+            s.value("width").is_none_or(|v| {
+                matches!(v, Value::Keyword(k) if k.eq_ignore_ascii_case("auto"))
+            })
+        });
+        let container_w = if is_inline_flex && has_auto_w && !lines.is_empty() {
+            let max_line_main = lines
+                .iter()
+                .map(|line| {
+                    let g = if line.len() > 1 {
+                        main_gap * (line.len() - 1) as f32
+                    } else {
+                        0.0
+                    };
+                    line.iter()
+                        .map(|&ii| items[ii].target_main + items[ii].main_edges)
+                        .sum::<f32>()
+                        + g
+                })
+                .fold(0.0f32, f32::max);
+            let shrunk = if is_row {
+                max_line_main.min(self.dimensions.content.width)
+            } else {
+                let cgaps = if lines.len() > 1 {
+                    cross_gap * (lines.len() - 1) as f32
+                } else {
+                    0.0
+                };
+                line_cross_sizes.iter().sum::<f32>() + cgaps
+            };
+            self.dimensions.content.width = shrunk;
+            shrunk
+        } else {
+            self.dimensions.content.width
+        };
+
         let container_cross = if is_row { eff_container_h } else { container_w };
         let has_definite_cross = if is_row {
             container_h_opt.is_some() || min_h_px > 0.0
@@ -2739,7 +2776,7 @@ impl<'a> LayoutBox<'a> {
                         }
                         "select" => (180.0, 16.0),
                         "textarea" => (280.0, 80.0),
-                        "svg" => (24.0, 24.0),
+                        "svg" => (300.0, 150.0),
                         _ => (300.0, 150.0),
                     };
                     let mut ar = parse_aspect_ratio(s);
@@ -3816,7 +3853,7 @@ impl<'a> LayoutBox<'a> {
                         .and_then(|e| e.get_attr("width"))
                         .and_then(|v| v.trim_end_matches("px").parse::<f32>().ok());
                     let def = match tag {
-                        "svg" => 24.0,
+                        "svg" => 300.0,
                         "input" | "select" => 220.0,
                         "textarea" => 280.0,
                         _ => 120.0,

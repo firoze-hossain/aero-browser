@@ -195,18 +195,46 @@ impl ImageSurface {
                     let dom = crate::html::HtmlParser::parse(svg_str);
                     if let Some(svg_id) = dom.get_elements_by_tag_name("svg").into_iter().next() {
                         let elem = dom.element_data(svg_id);
-                        let w = elem
+                        let vb_ar = elem
+                            .and_then(|e| e.get_attr("viewbox").or_else(|| e.get_attr("viewBox")))
+                            .and_then(|vb| {
+                                let nums: Vec<f32> = vb
+                                    .split(|c: char| c.is_ascii_whitespace() || c == ',')
+                                    .filter(|p| !p.is_empty())
+                                    .filter_map(|p| p.parse::<f32>().ok())
+                                    .collect();
+                                if nums.len() == 4 && nums[2] > 0.0 && nums[3] > 0.0 {
+                                    Some((nums[2] / nums[3], nums[2], nums[3]))
+                                } else {
+                                    None
+                                }
+                            });
+                        let aw = elem
                             .and_then(|e| e.get_attr("width"))
-                            .and_then(|v| v.trim_end_matches("px").parse::<usize>().ok())
-                            .unwrap_or(64)
-                            .clamp(1, 2048);
-                        let h = elem
+                            .and_then(|v| v.trim_end_matches("px").parse::<usize>().ok());
+                        let ah = elem
                             .and_then(|e| e.get_attr("height"))
-                            .and_then(|v| v.trim_end_matches("px").parse::<usize>().ok())
-                            .unwrap_or(64)
-                            .clamp(1, 2048);
-                        return Some(Self::render_svg_node(&dom, svg_id, w, h));
+                            .and_then(|v| v.trim_end_matches("px").parse::<usize>().ok());
+                        let (w, h) = match (aw, ah, vb_ar) {
+                            (Some(w), Some(h), _) => (w, h),
+                            (Some(w), None, Some((ar, _, _))) => (w, ((w as f32 / ar).round() as usize).max(1)),
+                            (None, Some(h), Some((ar, _, _))) => (((h as f32 * ar).round() as usize).max(1), h),
+                            (None, None, Some((_, vw, vh))) => ((vw.round() as usize).max(1), (vh.round() as usize).max(1)),
+                            (Some(w), None, None) => (w, 150),
+                            (None, Some(h), None) => (300, h),
+                            (None, None, None) => (300, 150),
+                        };
+                        return Some(Self::render_svg_node(&dom, svg_id, w.clamp(1, 2048), h.clamp(1, 2048)));
                     }
+                }
+            }
+            // AVIF (ISOBMFF `ftypavif` / `ftypavis`) via rav1d AV1 decoder
+            if data.len() > 16
+                && &data[4..8] == b"ftyp"
+                && (&data[8..12] == b"avif" || &data[8..12] == b"avis")
+            {
+                if let Some(surf) = decode_avif_isobmff(data) {
+                    return Some(surf);
                 }
             }
             if let Ok(dyn_img) = image::load_from_memory(data) {
@@ -423,8 +451,31 @@ impl ImageSurface {
         height: usize,
         current_color: Color,
     ) -> Self {
+        Self::render_svg_node_with_css(arena, svg_id, width, height, current_color, None, None, None)
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub fn render_svg_node_with_css(
+        arena: &crate::dom::ArenaDom,
+        svg_id: crate::dom::NodeId,
+        width: usize,
+        height: usize,
+        current_color: Color,
+        css_fill: Option<Option<Color>>,
+        css_stroke: Option<Option<Color>>,
+        css_stroke_width: Option<f32>,
+    ) -> Self {
         #[cfg(feature = "std")]
-        if let Some(surf) = svg_skia::render_svg(arena, svg_id, width, height, current_color) {
+        if let Some(surf) = svg_skia::render_svg_with_css(
+            arena,
+            svg_id,
+            width,
+            height,
+            current_color,
+            css_fill,
+            css_stroke,
+            css_stroke_width,
+        ) {
             return surf;
         }
         let mut surf = ImageSurface::new(width.max(1), height.max(1), Color::TRANSPARENT);
@@ -496,12 +547,16 @@ mod svg_skia {
         current_color: Color,
     }
 
-    pub fn render_svg(
+    #[allow(clippy::too_many_arguments)]
+    pub fn render_svg_with_css(
         arena: &ArenaDom,
         svg_id: NodeId,
         width: usize,
         height: usize,
         current_color: Color,
+        css_fill: Option<Option<Color>>,
+        css_stroke: Option<Option<Color>>,
+        css_stroke_width: Option<f32>,
     ) -> Option<ImageSurface> {
         let svg_node = arena.get(svg_id)?;
         let w = width.clamp(1, 2048) as u32;
@@ -526,21 +581,23 @@ mod svg_skia {
             }
         }
 
+        let attr_fill = svg_node
+            .element_data()
+            .and_then(|e| e.get_attr("fill"))
+            .map(|s| parse_svg_paint(s, current_color));
+        let attr_stroke = svg_node
+            .element_data()
+            .and_then(|e| e.get_attr("stroke"))
+            .map(|s| parse_svg_paint(s, current_color));
+        let attr_sw = svg_node
+            .element_data()
+            .and_then(|e| e.get_attr("stroke-width"))
+            .and_then(|s| s.trim_end_matches("px").parse::<f32>().ok());
+
         let root_inherit = SvgInherit {
-            fill: svg_node
-                .element_data()
-                .and_then(|e| e.get_attr("fill"))
-                .map(|s| parse_svg_paint(s, current_color))
-                .unwrap_or(Some(current_color)),
-            stroke: svg_node
-                .element_data()
-                .and_then(|e| e.get_attr("stroke"))
-                .and_then(|s| parse_svg_paint(s, current_color)),
-            stroke_width: svg_node
-                .element_data()
-                .and_then(|e| e.get_attr("stroke-width"))
-                .and_then(|s| s.trim_end_matches("px").parse::<f32>().ok())
-                .unwrap_or(1.0),
+            fill: css_fill.or(attr_fill).unwrap_or(Some(current_color)),
+            stroke: css_stroke.or(attr_stroke).flatten(),
+            stroke_width: css_stroke_width.or(attr_sw).unwrap_or(1.0),
             opacity: 1.0,
             current_color,
         };
@@ -2043,4 +2100,43 @@ fn idct_8x8(coeffs: &[i32; 64]) -> [i32; 64] {
         }
     }
     out
+}
+
+#[cfg(feature = "std")]
+fn decode_avif_isobmff(data: &[u8]) -> Option<ImageSurface> {
+    // Walk top-level ISOBMFF boxes to locate `mdat` AV1 OBU payload
+    let mut pos = 0usize;
+    while pos + 8 <= data.len() {
+        let mut box_size = u32::from_be_bytes([data[pos], data[pos + 1], data[pos + 2], data[pos + 3]]) as usize;
+        let box_type = &data[pos + 4..pos + 8];
+        let mut hdr_len = 8usize;
+        if box_size == 1 && pos + 16 <= data.len() {
+            box_size = u64::from_be_bytes([
+                data[pos + 8], data[pos + 9], data[pos + 10], data[pos + 11],
+                data[pos + 12], data[pos + 13], data[pos + 14], data[pos + 15],
+            ]) as usize;
+            hdr_len = 16;
+        } else if box_size == 0 {
+            box_size = data.len() - pos;
+        }
+        if box_size < hdr_len || pos + box_size > data.len() {
+            break;
+        }
+        if box_type == b"mdat" {
+            let payload = &data[pos + hdr_len..pos + box_size];
+            if !payload.is_empty() {
+                if let Some(mut dec) = super::video_codecs::PureAv1Decoder::new() {
+                    if let Some(frame) = dec.decode_obu_to_argb(payload) {
+                        return Some(ImageSurface {
+                            width: frame.width as usize,
+                            height: frame.height as usize,
+                            pixels: frame.argb,
+                        });
+                    }
+                }
+            }
+        }
+        pos += box_size;
+    }
+    None
 }

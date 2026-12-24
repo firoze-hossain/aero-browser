@@ -1039,10 +1039,7 @@ fn render_background(
                 });
             } else if let Some(url_str) = extract_css_url(bg_img) {
                 if let Some(img) = resolve_image_source(url_str, image_resolver) {
-                    list.push(DisplayItem::Image {
-                        rect: border_box,
-                        surface: img,
-                    });
+                    emit_background_image(list, styled, border_box, img);
                 }
             }
         }
@@ -1820,14 +1817,36 @@ fn render_content(
                     bold: true,
                 });
             } else if tag == "svg" {
-                let w = (layout_box.dimensions.content.width as usize).max(12);
-                let h = (layout_box.dimensions.content.height as usize).max(12);
-                let svg_surf = crate::media::ImageSurface::render_svg_node_with_color(
+                let w = (layout_box.dimensions.content.width as usize).max(1);
+                let h = (layout_box.dimensions.content.height as usize).max(1);
+                let parse_css_paint = |prop: &str| -> Option<Option<Color>> {
+                    match styled.value(prop)? {
+                        Value::ColorValue(c) => Some(Some(*c)),
+                        Value::Keyword(k) => {
+                            let kl = k.trim().to_ascii_lowercase();
+                            if kl == "none" || kl == "transparent" {
+                                Some(None)
+                            } else if kl == "currentcolor" {
+                                Some(Some(color))
+                            } else {
+                                Color::parse(&kl).map(Some)
+                            }
+                        }
+                        _ => None,
+                    }
+                };
+                let css_fill = parse_css_paint("fill");
+                let css_stroke = parse_css_paint("stroke");
+                let css_sw = styled.value("stroke-width").map(|v| v.to_px()).filter(|&x| x > 0.0);
+                let svg_surf = crate::media::ImageSurface::render_svg_node_with_css(
                     styled.arena,
                     styled.id,
                     w,
                     h,
                     color,
+                    css_fill,
+                    css_stroke,
+                    css_sw,
                 );
                 list.push(DisplayItem::Image {
                     rect: layout_box.dimensions.content,
@@ -1835,17 +1854,16 @@ fn render_content(
                 });
             } else if tag == "img" {
                 if let Some(elem) = styled.node.element_data() {
-                    let src_opt = elem.src().or_else(|| {
-                        elem.get_attr("srcset")
-                            .and_then(|ss| ss.split(',').next())
-                            .and_then(|first| first.split_whitespace().next())
-                    });
-                    if let Some(src) = src_opt {
-                        if let Some(img) = resolve_image_source(src, image_resolver) {
-                            list.push(DisplayItem::Image {
-                                rect: layout_box.dimensions.content,
-                                surface: img,
-                            });
+                    let is_lazy_offscreen = elem
+                        .get_attr("loading")
+                        .is_some_and(|v| v.trim().eq_ignore_ascii_case("lazy"))
+                        && layout_box.dimensions.content.y > 2000.0;
+                    if !is_lazy_offscreen {
+                        let src_opt = select_img_src_or_srcset(elem, layout_box.dimensions.content.width);
+                        if let Some(src) = src_opt {
+                            if let Some(img) = resolve_image_source(&src, image_resolver) {
+                                emit_object_fit_image(list, styled, layout_box.dimensions.content, img);
+                            }
                         }
                     }
                 }
@@ -2138,4 +2156,192 @@ fn fill_gradient(
             surface[row_start + cx] = xrgb;
         }
     }
+}
+
+fn select_img_src_or_srcset(elem: &crate::dom::ElementData, target_w: f32) -> Option<String> {
+    if let Some(srcset) = elem.get_attr("srcset") {
+        let desired_w = if target_w > 1.0 { target_w } else { 300.0 };
+        let mut best: Option<(f32, String)> = None;
+        for cand in srcset.split(',') {
+            let parts: Vec<&str> = cand.split_whitespace().collect();
+            let Some(&url) = parts.first() else { continue };
+            if url.is_empty() {
+                continue;
+            }
+            let score = if let Some(&desc) = parts.get(1) {
+                if let Some(w_str) = desc.strip_suffix('w') {
+                    let w = w_str.parse::<f32>().unwrap_or(desired_w);
+                    (w - desired_w).abs()
+                } else if let Some(x_str) = desc.strip_suffix('x') {
+                    let x = x_str.parse::<f32>().unwrap_or(1.0);
+                    (x - 1.0).abs() * 100.0
+                } else {
+                    0.0
+                }
+            } else {
+                0.0
+            };
+            if best.as_ref().is_none_or(|(bs, _)| score < *bs) {
+                best = Some((score, url.to_owned()));
+            }
+        }
+        if let Some((_, url)) = best {
+            return Some(url);
+        }
+    }
+    elem.src().map(str::to_owned)
+}
+
+fn parse_pos_axis(tok: &str, box_dim: f32, img_dim: f32) -> f32 {
+    let t = tok.trim().to_ascii_lowercase();
+    match t.as_str() {
+        "left" | "top" => 0.0,
+        "center" => (box_dim - img_dim) * 0.5,
+        "right" | "bottom" => box_dim - img_dim,
+        _ => {
+            if let Some(p) = t.strip_suffix('%') {
+                let pct = p.parse::<f32>().unwrap_or(50.0) / 100.0;
+                (box_dim - img_dim) * pct
+            } else {
+                t.trim_end_matches("px").parse::<f32>().unwrap_or(0.0)
+            }
+        }
+    }
+}
+
+fn emit_object_fit_image(
+    list: &mut DisplayList,
+    styled: &crate::style::StyledNode<'_>,
+    box_rect: Rect,
+    img: ImageSurface,
+) {
+    let fit = styled
+        .value("object-fit")
+        .and_then(|v| match v {
+            Value::Keyword(k) => Some(k.trim().to_ascii_lowercase()),
+            _ => None,
+        })
+        .unwrap_or_else(|| "fill".to_owned());
+    if fit == "fill" || img.width == 0 || img.height == 0 || box_rect.width <= 0.0 || box_rect.height <= 0.0 {
+        list.push(DisplayItem::Image { rect: box_rect, surface: img });
+        return;
+    }
+    let iw = img.width as f32;
+    let ih = img.height as f32;
+    let (dw, dh) = match fit.as_str() {
+        "contain" => {
+            let s = (box_rect.width / iw).min(box_rect.height / ih);
+            (iw * s, ih * s)
+        }
+        "cover" => {
+            let s = (box_rect.width / iw).max(box_rect.height / ih);
+            (iw * s, ih * s)
+        }
+        "none" => (iw, ih),
+        "scale-down" => {
+            let s = (box_rect.width / iw).min(box_rect.height / ih).min(1.0);
+            (iw * s, ih * s)
+        }
+        _ => (box_rect.width, box_rect.height),
+    };
+    let pos_str = styled
+        .value("object-position")
+        .and_then(|v| match v {
+            Value::Keyword(k) => Some(k.as_str()),
+            _ => None,
+        })
+        .unwrap_or("50% 50%");
+    let toks: Vec<&str> = pos_str.split_whitespace().collect();
+    let ox = parse_pos_axis(toks.first().copied().unwrap_or("50%"), box_rect.width, dw);
+    let oy = parse_pos_axis(toks.get(1).copied().unwrap_or("50%"), box_rect.height, dh);
+    let dst = Rect {
+        x: box_rect.x + ox,
+        y: box_rect.y + oy,
+        width: dw,
+        height: dh,
+    };
+    let needs_clip = dw > box_rect.width + 0.5 || dh > box_rect.height + 0.5;
+    if needs_clip {
+        list.push(DisplayItem::PushClip { rect: box_rect });
+    }
+    list.push(DisplayItem::Image { rect: dst, surface: img });
+    if needs_clip {
+        list.push(DisplayItem::PopClip);
+    }
+}
+
+fn emit_background_image(
+    list: &mut DisplayList,
+    styled: &crate::style::StyledNode<'_>,
+    box_rect: Rect,
+    img: ImageSurface,
+) {
+    if img.width == 0 || img.height == 0 || box_rect.width <= 0.0 || box_rect.height <= 0.0 {
+        return;
+    }
+    let iw = img.width as f32;
+    let ih = img.height as f32;
+    let bg_size = styled
+        .value("background-size")
+        .and_then(|v| match v {
+            Value::Keyword(k) => Some(k.trim().to_ascii_lowercase()),
+            Value::Length(px, crate::css::Unit::Px) => Some(format!("{px}px")),
+            Value::Length(pct, crate::css::Unit::Percent) => Some(format!("{pct}%")),
+            _ => None,
+        })
+        .unwrap_or_else(|| "auto".to_owned());
+
+    let (dw, dh) = if bg_size == "cover" {
+        let s = (box_rect.width / iw).max(box_rect.height / ih);
+        (iw * s, ih * s)
+    } else if bg_size == "contain" {
+        let s = (box_rect.width / iw).min(box_rect.height / ih);
+        (iw * s, ih * s)
+    } else if bg_size == "auto" {
+        (iw, ih)
+    } else {
+        let parts: Vec<&str> = bg_size.split_whitespace().collect();
+        let parse_dim = |t: &str, basis: f32| -> Option<f32> {
+            if t == "auto" {
+                None
+            } else if let Some(p) = t.strip_suffix('%') {
+                p.parse::<f32>().ok().map(|v| basis * v / 100.0)
+            } else {
+                t.trim_end_matches("px").parse::<f32>().ok()
+            }
+        };
+        let w_opt = parts.first().and_then(|t| parse_dim(t, box_rect.width));
+        let h_opt = parts.get(1).and_then(|t| parse_dim(t, box_rect.height));
+        match (w_opt, h_opt) {
+            (Some(w), Some(h)) => (w, h),
+            (Some(w), None) => (w, w * (ih / iw)),
+            (None, Some(h)) => (h * (iw / ih), h),
+            (None, None) => (iw, ih),
+        }
+    };
+
+    let bg_pos: String = styled
+        .value("background-position")
+        .and_then(|v| match v {
+            Value::Keyword(k) => Some(k.clone()),
+            Value::Length(px, crate::css::Unit::Px) => Some(format!("{px}px")),
+            Value::Length(pct, crate::css::Unit::Percent) => Some(format!("{pct}%")),
+            _ => None,
+        })
+        .unwrap_or_else(|| "0% 0%".to_owned());
+    let ptoks: Vec<&str> = bg_pos.split_whitespace().collect();
+    let ox = parse_pos_axis(ptoks.first().copied().unwrap_or("0%"), box_rect.width, dw);
+    let oy = parse_pos_axis(ptoks.get(1).copied().unwrap_or("0%"), box_rect.height, dh);
+
+    list.push(DisplayItem::PushClip { rect: box_rect });
+    list.push(DisplayItem::Image {
+        rect: Rect {
+            x: box_rect.x + ox,
+            y: box_rect.y + oy,
+            width: dw,
+            height: dh,
+        },
+        surface: img,
+    });
+    list.push(DisplayItem::PopClip);
 }

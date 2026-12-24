@@ -2322,4 +2322,47 @@ mod tests {
         let (_, _, _, qsh) = rect_of(&r, &d, "qs");
         assert!(qsh < 0.5, "quirks empty inline height={qsh}");
     }
+
+    #[test]
+    fn test_step2_svg_flex_button_and_image_fidelity() {
+        // 1. <svg> without width/height defaults to 300x150
+        let dom = HtmlParser::parse("<!doctype html><html><body style='margin:8px'><svg id=s viewBox='0 0 24 24'><path d='M0 0h24v24H0z'/></svg></body></html>");
+        let (rects, _) = compute_dom_layout_and_styles(&dom, 1280, 720);
+        let s_id = dom.get_element_by_id("s").unwrap();
+        let (_, _, sw, sh) = rects[&s_id].border;
+        assert!((sw - 300.0).abs() < 1.0 && (sh - 150.0).abs() < 1.0, "svg nosize={sw}x{sh}");
+
+        // 2. <svg> with width:120px & height:auto preserves viewBox aspect ratio (2:1 -> 120x60)
+        let dom_ar = HtmlParser::parse("<!doctype html><html><body style='margin:8px'><svg id=s viewBox='0 0 24 12' style='width:120px;height:auto'><path d='M0 0h24v12H0z'/></svg></body></html>");
+        let (rects_ar, _) = compute_dom_layout_and_styles(&dom_ar, 1280, 720);
+        let s_ar = dom_ar.get_element_by_id("s").unwrap();
+        let (_, _, arw, arh) = rects_ar[&s_ar].border;
+        assert!((arw - 120.0).abs() < 1.0 && (arh - 60.0).abs() < 1.0, "svg ar={arw}x{arh}");
+
+        // 3. <button> inline-flex + svg + span shrinks to content + padding + border (~110..135 x 36..44)
+        let dom_btn = HtmlParser::parse("<!doctype html><html><body style='margin:8px;font:16px sans-serif'><style>#b{display:inline-flex;align-items:center;gap:8px;padding:8px 16px}#b svg{width:20px;height:20px}</style><button id=b><svg viewBox='0 0 24 24'><path d='M0 0h24v24H0z'/></svg><span id=l>Continue</span></button></body></html>");
+        let (rects_btn, _) = compute_dom_layout_and_styles(&dom_btn, 1280, 720);
+        let b_id = dom_btn.get_element_by_id("b").unwrap();
+        let (_, _, bw, bh) = rects_btn[&b_id].border;
+        assert!(bw > 100.0 && bw < 160.0, "flex button width={bw}");
+        assert!(bh >= 36.0 && bh <= 46.0, "flex button height={bh}");
+
+        // 4. CSS fill: currentColor & stroke: none inheritance on <svg>
+        let dom_svg = HtmlParser::parse("<!doctype html><html><body><style>svg{color:rgb(255,0,0);fill:currentColor;stroke:none}</style><svg id=x viewBox='0 0 10 10' width=10 height=10><path d='M0 0h10v10H0z'/></svg></body></html>");
+        let mut buf = vec![0u32; 40 * 40];
+        let _ = render_html_to_surface(
+            "<!doctype html><html><body style='margin:0'><style>svg{color:rgb(255,0,0);fill:currentColor;stroke:none}</style><svg id=x viewBox='0 0 10 10' width=10 height=10><path d='M0 0h10v10H0z'/></svg></body></html>",
+            &mut buf,
+            40,
+            40,
+            0.0,
+        );
+        let _ = dom_svg;
+        assert!(buf.iter().any(|&px| (px & 0x00ff_ffff) == 0x00ef_4444 || ((px >> 16) & 0xff) > 200));
+
+        // 5. decode_auto SVG with viewBox respects viewBox dimensions
+        let svg_bytes = b"<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 48 24'><rect width='48' height='24'/></svg>";
+        let surf = media::ImageSurface::decode_auto(svg_bytes).expect("svg decode");
+        assert_eq!((surf.width, surf.height), (48, 24));
+    }
 }

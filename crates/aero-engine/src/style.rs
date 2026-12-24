@@ -406,6 +406,9 @@ fn build_style_tree_inner<'a>(
             "visibility",
             "cursor",
             "list-style-type",
+            "fill",
+            "stroke",
+            "stroke-width",
         ];
         for prop in INHERITED {
             if is_quirks_table
