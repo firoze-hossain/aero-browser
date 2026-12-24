@@ -181,8 +181,20 @@ pub fn install_extra_web_apis(rt: &mut Runtime) {
                         if (u && !u.includes('://') && !u.startsWith('data:') && !u.startsWith('blob:') && typeof location !== 'undefined' && location.href) {
                             u = new URL(u, location.href).href;
                         }
-                        let body = (data === undefined || data === null) ? null : (typeof data === 'string' ? data : (typeof data.toString === 'function' ? data.toString() : '' + data));
-                        if (typeof __aeroFetchSync === 'function') __aeroFetchSync(u, 'POST', '', body);
+                        let body = null;
+                        let bodyIsHex = false;
+                        if (data !== undefined && data !== null) {
+                            if (typeof __aeroToUint8Array === 'function' && (data instanceof ArrayBuffer || ArrayBuffer.isView(data) || (typeof Blob !== 'undefined' && data instanceof Blob))) {
+                                let u8 = __aeroToUint8Array(data);
+                                let hex = [];
+                                for (let i = 0; i < u8.length; i++) hex.push((u8[i] < 16 ? '0' : '') + u8[i].toString(16));
+                                body = hex.join('');
+                                bodyIsHex = true;
+                            } else {
+                                body = typeof data === 'string' ? data : (typeof data.toString === 'function' ? data.toString() : '' + data);
+                            }
+                        }
+                        if (typeof __aeroFetchSync === 'function') __aeroFetchSync(u, 'POST', '', body, bodyIsHex);
                         return true;
                     } catch (_) {
                         return false;
@@ -245,7 +257,22 @@ pub fn install_extra_web_apis(rt: &mut Runtime) {
             abort() { this.readyState = 0; }
             send(body) {
                 let hdrLines = Object.keys(this.__headers).map(k => k + ': ' + this.__headers[k]).join('\n');
-                let raw = __aeroFetchSync(this.__url, this.__method, hdrLines, body === undefined || body === null ? null : '' + body);
+                let sendBody = null;
+                let bodyIsHex = false;
+                if (body !== undefined && body !== null) {
+                    if (typeof __aeroToUint8Array === 'function' && (body instanceof ArrayBuffer || ArrayBuffer.isView(body) || (typeof Blob !== 'undefined' && body instanceof Blob))) {
+                        let u8 = __aeroToUint8Array(body);
+                        let hex = [];
+                        for (let i = 0; i < u8.length; i++) hex.push((u8[i] < 16 ? '0' : '') + u8[i].toString(16));
+                        sendBody = hex.join('');
+                        bodyIsHex = true;
+                    } else if ((typeof FormData !== 'undefined' && body instanceof FormData) || (typeof URLSearchParams !== 'undefined' && body instanceof URLSearchParams)) {
+                        sendBody = body.toString();
+                    } else {
+                        sendBody = '' + body;
+                    }
+                }
+                let raw = __aeroFetchSync(this.__url, this.__method, hdrLines, sendBody, bodyIsHex);
                 let nl = raw.indexOf('\n');
                 this.status = parseInt(nl >= 0 ? raw.slice(0, nl) : raw, 10) || 0;
                 this.statusText = (this.status >= 200 && this.status < 300) ? 'OK' : '';

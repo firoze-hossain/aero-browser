@@ -1264,5 +1264,39 @@ mod tests {
         assert!(dump.contains("origin=https://example.test"), "dump={dump}");
         assert!(dump.contains("sec-fetch-site=cross-site"), "dump={dump}");
         assert_eq!(bridge.eval_script("__abortedOk").unwrap(), "true");
+
+        // 4. XHR binary body + cache='only-if-cached' guard + ReadableStream getReader()
+        bridge
+            .eval_script(
+                r#"
+                globalThis.__xhrBinOk = false;
+                globalThis.__cacheGuardOk = false;
+                globalThis.__streamOk = false;
+                const xhr = new XMLHttpRequest();
+                xhr.open('POST', 'https://example.test/echo-bin', false);
+                xhr.send(new Uint8Array([0x1f, 0x8b, 0x08, 0x00, 0xff]));
+                globalThis.__xhrBinOk = (xhr.status === 200 && xhr.responseText.charCodeAt(0) === 0x1f);
+
+                fetch('https://other.test/c', { cache: 'only-if-cached', mode: 'cors' })
+                    .catch(e => { globalThis.__cacheGuardOk = (e instanceof TypeError); });
+
+                fetch('https://example.test/api').then(r => {
+                    const reader = r.body.getReader();
+                    return reader.read().then(res => {
+                        globalThis.__streamOk = (!res.done && res.value instanceof Uint8Array && res.value.length > 0);
+                    });
+                });
+                "#,
+            )
+            .unwrap();
+        for _ in 0..10 {
+            bridge.tick(20);
+            if !bridge.has_pending_work() {
+                break;
+            }
+        }
+        assert_eq!(bridge.eval_script("__xhrBinOk").unwrap(), "true");
+        assert_eq!(bridge.eval_script("__cacheGuardOk").unwrap(), "true");
+        assert_eq!(bridge.eval_script("__streamOk").unwrap(), "true");
     }
 }

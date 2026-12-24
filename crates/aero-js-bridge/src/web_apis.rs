@@ -795,6 +795,13 @@ pub fn install_web_apis(rt: &mut Runtime, http_fn: Option<SharedHttpCallback>) -
             let hdrs = new Headers();
             if (ct) hdrs.set('content-type', ct);
             let rType = entry.crossOrigin ? (entry.mode === 'no-cors' ? 'opaque' : 'cors') : 'basic';
+            if (entry.redirectMode === 'error' && status >= 300 && status < 400) {
+                entry.reject(new TypeError('Unexpected redirect for ' + entry.url));
+                return;
+            }
+            if (entry.redirectMode === 'manual' && status >= 300 && status < 400) {
+                rType = 'opaqueredirect';
+            }
             entry.resolve(new Response(bytes, { status: status, headers: hdrs, url: entry.url, type: rType }));
         };
 
@@ -808,8 +815,13 @@ pub fn install_web_apis(rt: &mut Runtime, http_fn: Option<SharedHttpCallback>) -
             let method = ((init && init.method) || (reqObj && reqObj.method) || 'GET').toUpperCase();
             let mode = (init && init.mode) || (reqObj && reqObj.mode) || 'cors';
             let credentials = (init && init.credentials) || (reqObj && reqObj.credentials) || 'same-origin';
+            let cacheMode = (init && init.cache) || (reqObj && reqObj.cache) || 'default';
+            let redirectMode = (init && init.redirect) || (reqObj && reqObj.redirect) || 'follow';
             let referrerPolicy = (init && init.referrerPolicy) || (reqObj && reqObj.referrerPolicy) || '';
             let signal = (init && init.signal) || (reqObj && reqObj.signal) || null;
+            if (cacheMode === 'only-if-cached' && mode !== 'same-origin') {
+                return Promise.reject(new TypeError("Request with cache='only-if-cached' requires mode='same-origin'"));
+            }
             if (signal && signal.aborted) {
                 return Promise.reject(signal.reason !== undefined ? signal.reason : new DOMException('The operation was aborted.', 'AbortError'));
             }
@@ -851,6 +863,9 @@ pub fn install_web_apis(rt: &mut Runtime, http_fn: Option<SharedHttpCallback>) -
             if (credentials === 'omit') {
                 hdrs.delete('cookie');
             }
+            if ((cacheMode === 'no-store' || cacheMode === 'no-cache' || cacheMode === 'reload') && !hdrs.has('cache-control')) {
+                hdrs.set('cache-control', cacheMode === 'no-store' ? 'no-store' : 'no-cache');
+            }
 
             let hdrObj = {};
             let hdrParts = [];
@@ -888,7 +903,7 @@ pub fn install_web_apis(rt: &mut Runtime, http_fn: Option<SharedHttpCallback>) -
 
             return new Promise((resolve, reject) => {
                 let id = __aeroFetchStart(urlStr, method, hdrLines, body, bodyIsHex);
-                let entry = { resolve, reject, url: urlStr, mode, crossOrigin: !sameOrigin, aborted: false };
+                let entry = { resolve, reject, url: urlStr, mode, redirectMode, crossOrigin: !sameOrigin, aborted: false };
                 globalThis.__aeroPendingFetches.set(id, entry);
                 if (signal && typeof signal.addEventListener === 'function') {
                     signal.addEventListener('abort', () => {
