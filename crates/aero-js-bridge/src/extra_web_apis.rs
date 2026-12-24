@@ -13,7 +13,13 @@ pub fn install_extra_web_apis(rt: &mut Runtime) {
             .and_then(|v| v.as_string())
             .map(|s| s.to_rust_string())
             .unwrap_or_default();
-        let bytes = input.as_bytes();
+        let mut bytes = Vec::with_capacity(input.len());
+        for ch in input.chars() {
+            if (ch as u32) > 0xFF {
+                return Err("InvalidCharacterError: The string to be encoded contains characters outside of the Latin1 range.".to_string());
+            }
+            bytes.push(ch as u8);
+        }
         let mut out = String::new();
         for chunk in bytes.chunks(3) {
             let b0 = chunk[0] as u32;
@@ -65,7 +71,7 @@ pub fn install_extra_web_apis(rt: &mut Runtime) {
                 }
             }
         }
-        Ok(String::from_utf8_lossy(&out).into_owned())
+        Ok(out.into_iter().map(char::from).collect())
     });
 
     // Host-backed persistent IndexedDB storage is registered by storage::install_storage_apis.

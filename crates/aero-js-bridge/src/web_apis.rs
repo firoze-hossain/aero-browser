@@ -6,13 +6,105 @@
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::rc::Rc;
+use std::sync::{mpsc, Arc};
 
 use aero_js_api::{Runtime, Value};
 
-pub type SharedHttpCallback =
-    Rc<dyn Fn(&str, &str, Option<&[u8]>, &[(String, String)]) -> Result<(u16, String, Vec<u8>), String>>;
+pub type SharedHttpCallback = Arc<
+    dyn Fn(&str, &str, Option<&[u8]>, &[(String, String)]) -> Result<(u16, String, Vec<u8>), String>
+        + Send
+        + Sync,
+>;
 
-pub fn install_web_apis(rt: &mut Runtime, http_fn: Option<SharedHttpCallback>) {
+pub struct FetchCompletion {
+    pub id: u64,
+    pub result: Result<(u16, String, Vec<u8>), String>,
+}
+
+pub struct AsyncFetchState {
+    pub next_id: u64,
+    pub in_flight: usize,
+    pub tx: mpsc::Sender<FetchCompletion>,
+    pub rx: mpsc::Receiver<FetchCompletion>,
+}
+
+impl Default for AsyncFetchState {
+    fn default() -> Self {
+        let (tx, rx) = mpsc::channel();
+        Self {
+            next_id: 1,
+            in_flight: 0,
+            tx,
+            rx,
+        }
+    }
+}
+
+pub type SharedAsyncFetchState = Rc<RefCell<AsyncFetchState>>;
+
+fn encode_base64(input: &[u8]) -> String {
+    const TABLE: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    let mut out = String::with_capacity(input.len().div_ceil(3) * 4);
+    for chunk in input.chunks(3) {
+        let b0 = chunk[0] as usize;
+        let b1 = if chunk.len() > 1 { chunk[1] as usize } else { 0 };
+        let b2 = if chunk.len() > 2 { chunk[2] as usize } else { 0 };
+        out.push(TABLE[b0 >> 2] as char);
+        out.push(TABLE[((b0 & 0x03) << 4) | (b1 >> 4)] as char);
+        out.push(if chunk.len() > 1 { TABLE[((b1 & 0x0f) << 2) | (b2 >> 6)] as char } else { '=' });
+        out.push(if chunk.len() > 2 { TABLE[b2 & 0x3f] as char } else { '=' });
+    }
+    out
+}
+
+pub fn poll_async_fetches(
+    rt: &mut Runtime,
+    state: &SharedAsyncFetchState,
+    wait_ms: u64,
+) -> usize {
+    let mut ready = Vec::new();
+    {
+        let mut st = state.borrow_mut();
+        while let Ok(item) = st.rx.try_recv() {
+            st.in_flight = st.in_flight.saturating_sub(1);
+            ready.push(item);
+        }
+        if ready.is_empty() && st.in_flight > 0 && wait_ms > 0 {
+            if let Ok(item) = st
+                .rx
+                .recv_timeout(std::time::Duration::from_millis(wait_ms))
+            {
+                st.in_flight = st.in_flight.saturating_sub(1);
+                ready.push(item);
+                while let Ok(more) = st.rx.try_recv() {
+                    st.in_flight = st.in_flight.saturating_sub(1);
+                    ready.push(more);
+                }
+            }
+        }
+    }
+    let count = ready.len();
+    for item in ready {
+        let js = match item.result {
+            Ok((status, ct, body)) => {
+                let b64 = encode_base64(&body);
+                format!(
+                    "if (typeof globalThis.__aeroResolveFetch === 'function') globalThis.__aeroResolveFetch({}, true, {}, {:?}, {:?}, '');",
+                    item.id, status, ct, b64
+                )
+            }
+            Err(err) => format!(
+                "if (typeof globalThis.__aeroResolveFetch === 'function') globalThis.__aeroResolveFetch({}, false, 0, '', '', {:?});",
+                item.id, err
+            ),
+        };
+        let _ = rt.eval(&js);
+    }
+    count
+}
+
+pub fn install_web_apis(rt: &mut Runtime, http_fn: Option<SharedHttpCallback>) -> SharedAsyncFetchState {
+    let async_state: SharedAsyncFetchState = Rc::new(RefCell::new(AsyncFetchState::default()));
     let custom_elems: Rc<RefCell<HashMap<String, Value>>> = Rc::new(RefCell::new(HashMap::new()));
 
     let ce_def = custom_elems.clone();
@@ -37,8 +129,78 @@ pub fn install_web_apis(rt: &mut Runtime, http_fn: Option<SharedHttpCallback>) {
         Ok(ce_get.borrow().get(&tag).copied().unwrap_or(Value::UNDEFINED))
     });
 
-    // fetch bridge
-    let http_cb = http_fn;
+    // fetch bridge (sync for legacy/XHR-sync + async non-blocking worker for fetch())
+    let http_cb = http_fn.clone();
+    let http_cb_async = http_fn;
+    let async_start = async_state.clone();
+    rt.register_host_fn("__aeroFetchStart", move |args| {
+        let url = args
+            .first()
+            .and_then(|v| v.as_string())
+            .map(|s| s.to_rust_string())
+            .unwrap_or_default();
+        let method = args
+            .get(1)
+            .and_then(|v| v.as_string())
+            .map(|s| s.to_rust_string())
+            .unwrap_or_else(|| "GET".to_string());
+        let headers_raw = args
+            .get(2)
+            .and_then(|v| v.as_string())
+            .map(|s| s.to_rust_string())
+            .unwrap_or_default();
+        let headers: Vec<(String, String)> = headers_raw
+            .lines()
+            .filter_map(|line| {
+                let (k, v) = line.split_once(':')?;
+                Some((k.trim().to_string(), v.trim().to_string()))
+            })
+            .collect();
+        let is_hex = args.get(4).is_some_and(|v| v.to_boolean());
+        let body_opt = args
+            .get(3)
+            .filter(|v| !v.is_nullish())
+            .and_then(|v| v.as_string())
+            .map(|s| {
+                let rs = s.to_rust_string();
+                if is_hex {
+                    let bytes = rs.as_bytes();
+                    let mut out = Vec::with_capacity(bytes.len() / 2);
+                    for pair in bytes.chunks_exact(2) {
+                        if let Ok(s2) = core::str::from_utf8(pair)
+                            && let Ok(b) = u8::from_str_radix(s2, 16)
+                        {
+                            out.push(b);
+                        }
+                    }
+                    out
+                } else {
+                    rs.into_bytes()
+                }
+            });
+
+        let (id, tx) = {
+            let mut st = async_start.borrow_mut();
+            let id = st.next_id;
+            st.next_id += 1;
+            st.in_flight += 1;
+            (id, st.tx.clone())
+        };
+
+        if let Some(cb) = http_cb_async.clone() {
+            std::thread::spawn(move || {
+                let result = cb(&method, &url, body_opt.as_deref(), &headers);
+                let _ = tx.send(FetchCompletion { id, result });
+            });
+        } else {
+            let _ = tx.send(FetchCompletion {
+                id,
+                result: Ok((200, "application/json".to_string(), b"{}".to_vec())),
+            });
+        }
+        Ok(Value::from_i32(id as i32))
+    });
+
     rt.register_host_str_fn("__aeroFetchSync", move |args| {
         let url = args
             .first()
@@ -208,32 +370,50 @@ pub fn install_web_apis(rt: &mut Runtime, http_fn: Option<SharedHttpCallback>) {
         class Headers {
             constructor(init) {
                 this.__map = new Map();
+                this.__setCookies = [];
                 if (init) {
-                    if (init.__map && typeof init.__map.forEach === 'function') {
-                        init.__map.forEach((v, k) => this.__map.set(k, v));
+                    if (init instanceof Headers || (init.__map && typeof init.__map.forEach === 'function')) {
+                        init.__map.forEach((v, k) => this.append(k, v));
+                        if (Array.isArray(init.__setCookies)) this.__setCookies = init.__setCookies.slice();
                     } else if (Array.isArray(init)) {
                         for (let i = 0; i < init.length; i++) {
                             let pair = init[i];
                             if (pair && pair.length >= 2) this.append(pair[0], pair[1]);
                         }
+                    } else if (typeof Symbol !== 'undefined' && typeof init[Symbol.iterator] === 'function') {
+                        for (let pair of init) {
+                            if (pair && pair.length >= 2) this.append(pair[0], pair[1]);
+                        }
                     } else if (typeof init.forEach === 'function') {
-                        init.forEach((v, k) => this.__map.set(('' + k).toLowerCase(), '' + v));
+                        init.forEach((v, k) => this.append(k, v));
                     } else {
                         for (let k of Object.keys(init)) {
-                            this.__map.set(('' + k).toLowerCase(), '' + init[k]);
+                            this.append(k, init[k]);
                         }
                     }
                 }
             }
             append(k, v) {
-                let key = ('' + k).toLowerCase();
+                let key = ('' + k).trim().toLowerCase();
+                let val = ('' + v).trim();
+                if (key === 'set-cookie') this.__setCookies.push(val);
                 let prev = this.__map.get(key);
-                this.__map.set(key, prev !== undefined ? (prev + ', ' + v) : ('' + v));
+                this.__map.set(key, prev !== undefined ? (prev + ', ' + val) : val);
             }
-            get(k) { let v = this.__map.get(('' + k).toLowerCase()); return v === undefined ? null : v; }
-            set(k, v) { this.__map.set(('' + k).toLowerCase(), '' + v); }
-            has(k) { return this.__map.has(('' + k).toLowerCase()); }
-            delete(k) { return this.__map.delete(('' + k).toLowerCase()); }
+            get(k) { let v = this.__map.get(('' + k).trim().toLowerCase()); return v === undefined ? null : v; }
+            getSetCookie() { return this.__setCookies.slice(); }
+            set(k, v) {
+                let key = ('' + k).trim().toLowerCase();
+                let val = ('' + v).trim();
+                if (key === 'set-cookie') this.__setCookies = [val];
+                this.__map.set(key, val);
+            }
+            has(k) { return this.__map.has(('' + k).trim().toLowerCase()); }
+            delete(k) {
+                let key = ('' + k).trim().toLowerCase();
+                if (key === 'set-cookie') this.__setCookies = [];
+                return this.__map.delete(key);
+            }
             forEach(cb, thisArg) { this.__map.forEach((v, k) => cb.call(thisArg, v, k, this)); }
             entries() { return this.__map.entries(); }
             keys() { return this.__map.keys(); }
@@ -241,26 +421,61 @@ pub fn install_web_apis(rt: &mut Runtime, http_fn: Option<SharedHttpCallback>) {
             [Symbol.iterator]() { return this.__map.entries(); }
         }
 
+        function __aeroToUint8Array(val) {
+            if (val === null || val === undefined) return new Uint8Array(0);
+            if (val instanceof Uint8Array) return val.slice();
+            if (val instanceof ArrayBuffer) return new Uint8Array(val.slice(0));
+            if (typeof ArrayBuffer !== 'undefined' && ArrayBuffer.isView && ArrayBuffer.isView(val)) {
+                return new Uint8Array(val.buffer, val.byteOffset || 0, val.byteLength || 0).slice();
+            }
+            if (typeof Blob !== 'undefined' && val instanceof Blob) return val.__bytes ? val.__bytes.slice() : new TextEncoder().encode(val.__data || '');
+            if (typeof FormData !== 'undefined' && val instanceof FormData) return new TextEncoder().encode(val.toString());
+            if (typeof URLSearchParams !== 'undefined' && val instanceof URLSearchParams) return new TextEncoder().encode(val.toString());
+            if (typeof ReadableStream !== 'undefined' && val instanceof ReadableStream) {
+                let chunks = val.__chunks || [];
+                let parts = [];
+                let total = 0;
+                for (let ch of chunks) {
+                    let u = __aeroToUint8Array(ch);
+                    parts.push(u);
+                    total += u.length;
+                }
+                let out = new Uint8Array(total);
+                let off = 0;
+                for (let p of parts) { out.set(p, off); off += p.length; }
+                return out;
+            }
+            return new TextEncoder().encode('' + val);
+        }
+
         class Blob {
             constructor(parts, opts) {
-                let s = '';
+                let bufs = [];
+                let total = 0;
                 if (parts) {
                     for (let p of parts) {
-                        s += (p instanceof Blob) ? p.__data : ('' + p);
+                        let u = __aeroToUint8Array(p);
+                        bufs.push(u);
+                        total += u.length;
                     }
                 }
-                this.__data = s;
-                this.size = s.length;
-                this.type = (opts && opts.type) ? ('' + opts.type) : '';
+                let merged = new Uint8Array(total);
+                let off = 0;
+                for (let b of bufs) { merged.set(b, off); off += b.length; }
+                this.__bytes = merged;
+                this.__data = new TextDecoder().decode(merged);
+                this.size = merged.length;
+                this.type = (opts && opts.type) ? ('' + opts.type).toLowerCase() : '';
             }
-            text() { return Promise.resolve(this.__data); }
-            arrayBuffer() {
-                let buf = new Uint8Array(this.__data.length);
-                for (let i = 0; i < this.__data.length; i++) buf[i] = this.__data.charCodeAt(i) & 0xff;
-                return Promise.resolve(buf);
+            text() { return Promise.resolve(new TextDecoder().decode(this.__bytes)); }
+            bytes() { return Promise.resolve(this.__bytes.slice()); }
+            arrayBuffer() { return Promise.resolve(this.__bytes.slice().buffer); }
+            stream() {
+                let u = this.__bytes;
+                return new ReadableStream({ start(c) { if (u.length) c.enqueue(u.slice()); c.close(); } });
             }
             slice(start, end, type) {
-                return new Blob([this.__data.slice(start || 0, end)], { type: type || this.type });
+                return new Blob([this.__bytes.slice(start || 0, end)], { type: type || this.type });
             }
         }
         class File extends Blob {
@@ -275,19 +490,48 @@ pub fn install_web_apis(rt: &mut Runtime, http_fn: Option<SharedHttpCallback>) {
             constructor(input, init) {
                 let src = (input instanceof Request) ? input : null;
                 this.url = src ? src.url : ('' + input);
+                if (this.url && !this.url.includes('://') && !this.url.startsWith('data:') && !this.url.startsWith('blob:') && typeof location !== 'undefined' && location.href) {
+                    try { this.url = new URL(this.url, location.href).href; } catch (_) {}
+                }
                 this.method = ((init && init.method) || (src && src.method) || 'GET').toUpperCase();
                 this.headers = new Headers((init && init.headers) || (src && src.headers) || undefined);
-                this.body = (init && init.body !== undefined) ? init.body : (src ? src.body : null);
-                this.mode = (init && init.mode) || 'cors';
-                this.credentials = (init && init.credentials) || 'same-origin';
-                this.cache = (init && init.cache) || 'default';
-                this.redirect = (init && init.redirect) || 'follow';
-                this.signal = (init && init.signal) || new AbortSignal();
+                if (init && init.body !== undefined) {
+                    this.__rawBody = init.body;
+                    this.__bodyBytes = init.body === null ? null : __aeroToUint8Array(init.body);
+                } else if (src) {
+                    this.__rawBody = src.__rawBody;
+                    this.__bodyBytes = src.__bodyBytes ? src.__bodyBytes.slice() : null;
+                } else {
+                    this.__rawBody = null;
+                    this.__bodyBytes = null;
+                }
+                this.body = this.__bodyBytes
+                    ? new ReadableStream({ start: c => { if (this.__bodyBytes.length) c.enqueue(this.__bodyBytes.slice()); c.close(); } })
+                    : null;
+                this.bodyUsed = false;
+                this.mode = (init && init.mode) || (src && src.mode) || 'cors';
+                this.credentials = (init && init.credentials) || (src && src.credentials) || 'same-origin';
+                this.cache = (init && init.cache) || (src && src.cache) || 'default';
+                this.redirect = (init && init.redirect) || (src && src.redirect) || 'follow';
+                this.referrer = (init && init.referrer) || (src && src.referrer) || 'about:client';
+                this.referrerPolicy = (init && init.referrerPolicy) || (src && src.referrerPolicy) || '';
+                this.keepalive = !!(init && init.keepalive !== undefined ? init.keepalive : (src && src.keepalive));
+                this.signal = (init && init.signal) || (src && src.signal) || new AbortSignal();
             }
-            clone() { return new Request(this.url, { method: this.method, headers: this.headers, body: this.body }); }
-            text() { return Promise.resolve(this.body == null ? '' : '' + this.body); }
+            clone() {
+                if (this.bodyUsed) throw new TypeError('Cannot clone a Request whose body is already used');
+                return new Request(this);
+            }
+            __consumeBytes() {
+                if (this.bodyUsed) return Promise.reject(new TypeError('Body already used'));
+                this.bodyUsed = true;
+                return Promise.resolve(this.__bodyBytes ? this.__bodyBytes.slice() : new Uint8Array(0));
+            }
+            bytes() { return this.__consumeBytes(); }
+            arrayBuffer() { return this.__consumeBytes().then(u => u.buffer); }
+            text() { return this.__consumeBytes().then(u => new TextDecoder().decode(u)); }
             json() { return this.text().then(t => JSON.parse(t || 'null')); }
-            arrayBuffer() { return new Blob([this.body == null ? '' : '' + this.body]).arrayBuffer(); }
+            blob() { return this.__consumeBytes().then(u => new Blob([u], { type: this.headers.get('content-type') || '' })); }
         }
         class CSSStyleSheet {
             constructor(opts) {
@@ -362,27 +606,48 @@ pub fn install_web_apis(rt: &mut Runtime, http_fn: Option<SharedHttpCallback>) {
             constructor(underlyingSource) {
                 this.__chunks = [];
                 this.__closed = false;
+                this.__pull = underlyingSource && typeof underlyingSource.pull === 'function' ? underlyingSource.pull : null;
+                this.__cancel = underlyingSource && typeof underlyingSource.cancel === 'function' ? underlyingSource.cancel : null;
+                this.locked = false;
                 let self = this;
+                this.__ctrl = {
+                    enqueue: (c) => { self.__chunks.push(c); },
+                    close: () => { self.__closed = true; },
+                    error: () => { self.__closed = true; }
+                };
                 if (underlyingSource && typeof underlyingSource.start === 'function') {
-                    let ctrl = {
-                        enqueue: (c) => { self.__chunks.push(c); },
-                        close: () => { self.__closed = true; },
-                        error: () => { self.__closed = true; }
-                    };
-                    underlyingSource.start(ctrl);
+                    underlyingSource.start(this.__ctrl);
                 }
             }
             getReader() {
+                if (this.locked) throw new TypeError('ReadableStream is locked');
+                this.locked = true;
                 let self = this;
                 return {
                     read() {
+                        if (self.__chunks.length === 0 && !self.__closed && self.__pull) {
+                            try { self.__pull(self.__ctrl); } catch (_) {}
+                        }
                         if (self.__chunks.length > 0) {
                             return Promise.resolve({ value: self.__chunks.shift(), done: false });
                         }
                         return Promise.resolve({ value: undefined, done: true });
                     },
-                    releaseLock() {},
-                    cancel() { self.__chunks = []; self.__closed = true; return Promise.resolve(); }
+                    releaseLock() { self.locked = false; },
+                    cancel(reason) {
+                        self.__chunks = [];
+                        self.__closed = true;
+                        self.locked = false;
+                        if (self.__cancel) try { self.__cancel(reason); } catch (_) {}
+                        return Promise.resolve();
+                    }
+                };
+            }
+            [Symbol.asyncIterator]() {
+                let reader = this.getReader();
+                return {
+                    next() { return reader.read(); },
+                    return() { reader.releaseLock(); return Promise.resolve({ done: true }); }
                 };
             }
         }
@@ -438,111 +703,201 @@ pub fn install_web_apis(rt: &mut Runtime, http_fn: Option<SharedHttpCallback>) {
             }
         }
 
+        const __AERO_STATUS_TEXT = {
+            200: 'OK', 201: 'Created', 202: 'Accepted', 204: 'No Content',
+            206: 'Partial Content', 301: 'Moved Permanently', 302: 'Found',
+            304: 'Not Modified', 307: 'Temporary Redirect', 308: 'Permanent Redirect',
+            400: 'Bad Request', 401: 'Unauthorized', 403: 'Forbidden', 404: 'Not Found',
+            405: 'Method Not Allowed', 408: 'Request Timeout', 429: 'Too Many Requests',
+            500: 'Internal Server Error', 502: 'Bad Gateway', 503: 'Service Unavailable', 504: 'Gateway Timeout'
+        };
+
         class Response {
             constructor(body, init) {
-                this.__body = body === undefined || body === null ? '' : '' + body;
+                this.__bytes = (body === undefined || body === null)
+                    ? new Uint8Array(0)
+                    : __aeroToUint8Array(body);
+                this.__body = new TextDecoder().decode(this.__bytes);
                 this.status = (init && init.status !== undefined) ? init.status : 200;
+                this.statusText = (init && init.statusText !== undefined)
+                    ? ('' + init.statusText)
+                    : (__AERO_STATUS_TEXT[this.status] || '');
                 this.ok = this.status >= 200 && this.status < 300;
                 this.headers = new Headers(init && init.headers);
-                let raw = this.__body;
-                let bytes = new TextEncoder().encode(raw);
+                this.url = (init && init.url) ? ('' + init.url) : '';
+                this.redirected = !!(init && init.redirected);
+                this.type = (init && init.type) || 'basic';
+                this.bodyUsed = false;
+                let self = this;
+                let bytes = this.__bytes;
+                let offset = 0;
+                const CHUNK = 65536;
                 this.body = new ReadableStream({
-                    start(ctrl) {
-                        const CHUNK = 65536;
-                        for (let off = 0; off < bytes.length; off += CHUNK) {
-                            let end = Math.min(off + CHUNK, bytes.length);
-                            ctrl.enqueue(bytes.subarray(off, end));
+                    pull(ctrl) {
+                        if (offset < bytes.length) {
+                            let end = Math.min(offset + CHUNK, bytes.length);
+                            ctrl.enqueue(bytes.subarray(offset, end));
+                            offset = end;
                         }
-                        ctrl.close();
+                        if (offset >= bytes.length) ctrl.close();
                     }
                 });
             }
-            text() { return Promise.resolve(this.__body); }
-            json() { return Promise.resolve(JSON.parse(this.__body)); }
-            blob() { return Promise.resolve(new Blob([this.__body])); }
-            arrayBuffer() {
-                return Promise.resolve(new TextEncoder().encode(this.__body).buffer);
+            __consume() {
+                if (this.bodyUsed) return Promise.reject(new TypeError('Body already used'));
+                this.bodyUsed = true;
+                return Promise.resolve(this.__bytes);
+            }
+            bytes() { return this.__consume().then(b => b.slice()); }
+            arrayBuffer() { return this.__consume().then(b => b.slice().buffer); }
+            text() { return this.__consume().then(b => new TextDecoder().decode(b)); }
+            json() { return this.text().then(t => JSON.parse(t)); }
+            blob() { return this.__consume().then(b => new Blob([b], { type: this.headers.get('content-type') || '' })); }
+            formData() {
+                return this.text().then(t => {
+                    let fd = new FormData();
+                    for (let [k, v] of new URLSearchParams(t)) fd.append(k, v);
+                    return fd;
+                });
             }
             clone() {
-                return new Response(this.__body, { status: this.status, headers: this.headers });
+                if (this.bodyUsed) throw new TypeError('Cannot clone a Response whose body is already used');
+                return new Response(this.__bytes.slice(), {
+                    status: this.status,
+                    statusText: this.statusText,
+                    headers: this.headers,
+                    url: this.url,
+                    redirected: this.redirected,
+                    type: this.type
+                });
             }
         }
 
+        function __aeroB64ToU8(b64) {
+            if (!b64) return new Uint8Array(0);
+            let bin = atob(b64);
+            let u8 = new Uint8Array(bin.length);
+            for (let i = 0; i < bin.length; i++) u8[i] = bin.charCodeAt(i);
+            return u8;
+        }
+
+        globalThis.__aeroPendingFetches = new Map();
+        globalThis.__aeroResolveFetch = function(id, ok, status, ct, bodyB64, errMsg) {
+            let entry = globalThis.__aeroPendingFetches.get(id);
+            if (!entry) return;
+            globalThis.__aeroPendingFetches.delete(id);
+            if (entry.aborted) return;
+            if (!ok) {
+                entry.reject(new TypeError(errMsg || ('Failed to fetch ' + entry.url)));
+                return;
+            }
+            let bytes = __aeroB64ToU8(bodyB64);
+            let hdrs = new Headers();
+            if (ct) hdrs.set('content-type', ct);
+            let rType = entry.crossOrigin ? (entry.mode === 'no-cors' ? 'opaque' : 'cors') : 'basic';
+            entry.resolve(new Response(bytes, { status: status, headers: hdrs, url: entry.url, type: rType }));
+        };
+
         function fetch(url, init) {
-            let reqObj = (url && typeof url === 'object' && typeof url.url === 'string') ? url : null;
+            let reqObj = (url instanceof Request) ? url : ((url && typeof url === 'object' && typeof url.url === 'string') ? url : null);
             let rawUrlStr = reqObj ? reqObj.url : ('' + url);
             let urlStr = rawUrlStr;
-            let method = (init && init.method) ? ('' + init.method).toUpperCase()
-                : (reqObj && reqObj.method) ? ('' + reqObj.method).toUpperCase() : 'GET';
-            let hdrObj = {};
-            let hdrLines = '';
-            let rawHeaders = (init && init.headers) ? init.headers : (reqObj && reqObj.headers ? reqObj.headers : null);
-            if (rawHeaders) {
-                if (rawHeaders.__map && typeof rawHeaders.__map.forEach === 'function') {
-                    let parts = [];
-                    rawHeaders.__map.forEach((v, k) => {
-                        parts.push(k + ': ' + v);
-                        hdrObj[k] = v;
-                    });
-                    hdrLines = parts.join('\n');
-                } else {
-                    hdrLines = Object.keys(rawHeaders).map(k => {
-                        hdrObj[k] = rawHeaders[k];
-                        return k + ': ' + rawHeaders[k];
-                    }).join('\n');
+            if (urlStr && !urlStr.includes('://') && !urlStr.startsWith('data:') && !urlStr.startsWith('blob:') && typeof location !== 'undefined' && location.href) {
+                try { urlStr = new URL(urlStr, location.href).href; } catch (_) {}
+            }
+            let method = ((init && init.method) || (reqObj && reqObj.method) || 'GET').toUpperCase();
+            let mode = (init && init.mode) || (reqObj && reqObj.mode) || 'cors';
+            let credentials = (init && init.credentials) || (reqObj && reqObj.credentials) || 'same-origin';
+            let referrerPolicy = (init && init.referrerPolicy) || (reqObj && reqObj.referrerPolicy) || '';
+            let signal = (init && init.signal) || (reqObj && reqObj.signal) || null;
+            if (signal && signal.aborted) {
+                return Promise.reject(signal.reason !== undefined ? signal.reason : new DOMException('The operation was aborted.', 'AbortError'));
+            }
+
+            let hdrs = new Headers((init && init.headers) ? init.headers : (reqObj && reqObj.headers ? reqObj.headers : undefined));
+            let sameOrigin = true;
+            let sameSite = true;
+            let pageOrigin = '';
+            try {
+                if (typeof location !== 'undefined' && location.href && urlStr.startsWith('http')) {
+                    let pu = new URL(location.href);
+                    let tu = new URL(urlStr);
+                    pageOrigin = pu.origin;
+                    sameOrigin = (pu.origin === tu.origin);
+                    sameSite = sameOrigin || tu.hostname.endsWith('.' + pu.hostname) || pu.hostname.endsWith('.' + tu.hostname);
+                }
+            } catch (_) {}
+            if (mode === 'same-origin' && !sameOrigin) {
+                return Promise.reject(new TypeError('Fetch API cannot load ' + urlStr + ' with mode=same-origin'));
+            }
+            if (mode === 'no-cors') {
+                const safelist = new Set(['accept', 'accept-language', 'content-language', 'content-type']);
+                for (let k of Array.from(hdrs.keys())) {
+                    if (!safelist.has(k)) hdrs.delete(k);
                 }
             }
+            if (pageOrigin && (!sameOrigin || (method !== 'GET' && method !== 'HEAD')) && !hdrs.has('origin')) {
+                hdrs.set('origin', pageOrigin);
+            }
+            if (!hdrs.has('sec-fetch-dest')) hdrs.set('sec-fetch-dest', 'empty');
+            if (!hdrs.has('sec-fetch-mode')) hdrs.set('sec-fetch-mode', mode);
+            if (!hdrs.has('sec-fetch-site')) hdrs.set('sec-fetch-site', sameOrigin ? 'same-origin' : (sameSite ? 'same-site' : 'cross-site'));
+            if (!hdrs.has('sec-ch-ua')) hdrs.set('sec-ch-ua', '"Chromium";v="131", "Not_A Brand";v="24"');
+            if (!hdrs.has('sec-ch-ua-mobile')) hdrs.set('sec-ch-ua-mobile', '?0');
+            if (!hdrs.has('sec-ch-ua-platform')) hdrs.set('sec-ch-ua-platform', '"Linux"');
+            if (referrerPolicy !== 'no-referrer' && !hdrs.has('referer') && typeof location !== 'undefined' && location.href && location.href.startsWith('http')) {
+                hdrs.set('referer', referrerPolicy === 'origin' ? pageOrigin + '/' : location.href);
+            }
+            if (credentials === 'omit') {
+                hdrs.delete('cookie');
+            }
+
+            let hdrObj = {};
+            let hdrParts = [];
+            hdrs.forEach((v, k) => {
+                hdrObj[k] = v;
+                hdrParts.push(k + ': ' + v);
+            });
+            let hdrLines = hdrParts.join('\n');
+
             if (typeof globalThis.__aeroDispatchSwFetch === 'function') {
                 let swResp = globalThis.__aeroDispatchSwFetch(rawUrlStr, method, hdrObj);
                 if (swResp) return swResp;
             }
-            if (urlStr && !urlStr.includes('://') && !urlStr.startsWith('data:') && !urlStr.startsWith('blob:') && typeof location !== 'undefined' && location.href) {
-                try { urlStr = new URL(urlStr, location.href).href; } catch (_) {}
-            }
-            let rawBody = (init && init.body !== undefined && init.body !== null) ? init.body
+
+            let rawBody = (init && init.body !== undefined) ? init.body
+                : (reqObj && reqObj.__bodyBytes !== undefined && reqObj.__bodyBytes !== null) ? reqObj.__bodyBytes
                 : (reqObj && reqObj.body !== undefined && reqObj.body !== null) ? reqObj.body : null;
             let body = null;
             let bodyIsHex = false;
-            if (rawBody !== null) {
-                if (rawBody instanceof FormData || (typeof URLSearchParams !== 'undefined' && rawBody instanceof URLSearchParams)) {
-                    body = rawBody.toString();
-                } else if (rawBody instanceof Blob) {
-                    body = rawBody.__data;
-                } else if (typeof ReadableStream !== 'undefined' && rawBody instanceof ReadableStream) {
-                    let chunks = rawBody.__chunks || [];
-                    if (chunks.every(ch => typeof ch === 'string')) {
-                        body = chunks.join('');
-                    } else {
-                        let hex = [];
-                        for (let ch of chunks) {
-                            if (typeof ch === 'string') {
-                                let enc = typeof TextEncoder !== 'undefined' ? new TextEncoder().encode(ch) : [];
-                                for (let i = 0; i < enc.length; i++) hex.push((enc[i] < 16 ? '0' : '') + enc[i].toString(16));
-                            } else if (ch instanceof ArrayBuffer || ArrayBuffer.isView(ch)) {
-                                let u8 = ch instanceof Uint8Array ? ch : (ArrayBuffer.isView(ch) ? new Uint8Array(ch.buffer, ch.byteOffset, ch.byteLength) : new Uint8Array(ch));
-                                for (let i = 0; i < u8.length; i++) hex.push((u8[i] < 16 ? '0' : '') + u8[i].toString(16));
-                            }
-                        }
-                        body = hex.join('');
-                        bodyIsHex = true;
-                    }
-                } else if (rawBody instanceof ArrayBuffer || ArrayBuffer.isView(rawBody)) {
-                    let u8 = rawBody instanceof Uint8Array ? rawBody : (ArrayBuffer.isView(rawBody) ? new Uint8Array(rawBody.buffer, rawBody.byteOffset, rawBody.byteLength) : new Uint8Array(rawBody));
+            if (rawBody !== null && rawBody !== undefined) {
+                if (rawBody instanceof ArrayBuffer || ArrayBuffer.isView(rawBody) || rawBody instanceof Blob || (typeof ReadableStream !== 'undefined' && rawBody instanceof ReadableStream)) {
+                    let u8 = __aeroToUint8Array(rawBody);
                     let hex = [];
                     for (let i = 0; i < u8.length; i++) hex.push((u8[i] < 16 ? '0' : '') + u8[i].toString(16));
                     body = hex.join('');
                     bodyIsHex = true;
+                } else if (rawBody instanceof FormData || (typeof URLSearchParams !== 'undefined' && rawBody instanceof URLSearchParams)) {
+                    body = rawBody.toString();
                 } else if (typeof rawBody === 'object') {
                     try { body = JSON.stringify(rawBody); } catch (_) { body = '' + rawBody; }
                 } else {
                     body = '' + rawBody;
                 }
             }
-            let raw = __aeroFetchSync(urlStr, method, hdrLines, body, bodyIsHex);
-            let nl = raw.indexOf('\n');
-            let status = parseInt(nl >= 0 ? raw.slice(0, nl) : raw, 10);
-            let respBody = nl >= 0 ? raw.slice(nl + 1) : '';
-            return Promise.resolve(new Response(respBody, { status: status }));
+
+            return new Promise((resolve, reject) => {
+                let id = __aeroFetchStart(urlStr, method, hdrLines, body, bodyIsHex);
+                let entry = { resolve, reject, url: urlStr, mode, crossOrigin: !sameOrigin, aborted: false };
+                globalThis.__aeroPendingFetches.set(id, entry);
+                if (signal && typeof signal.addEventListener === 'function') {
+                    signal.addEventListener('abort', () => {
+                        entry.aborted = true;
+                        globalThis.__aeroPendingFetches.delete(id);
+                        reject(signal.reason !== undefined ? signal.reason : new DOMException('The operation was aborted.', 'AbortError'));
+                    }, { once: true });
+                }
+            });
         }
 
         let __aeroMutationObservers = [];
@@ -1201,4 +1556,5 @@ pub fn install_web_apis(rt: &mut Runtime, http_fn: Option<SharedHttpCallback>) {
         "#,
     )
     .expect("install_web_apis");
+    async_state
 }

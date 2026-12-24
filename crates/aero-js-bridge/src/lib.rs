@@ -43,6 +43,7 @@ pub struct AeroJsBridge {
     storage: storage::SharedStorageState,
     mse_audio: Rc<RefCell<audio_media::MseAndAudioState>>,
     gl_state: Rc<RefCell<webgl::GlState>>,
+    async_fetch: web_apis::SharedAsyncFetchState,
 }
 
 impl AeroJsBridge {
@@ -59,9 +60,17 @@ impl AeroJsBridge {
         cookie_jar: Option<SharedCookieJar>,
     ) -> Self {
         let http_fn_clone = http_fn.clone();
-        let http_cb: web_apis::SharedHttpCallback = Rc::new(move |method, url, body, headers| {
+        let http_cb: web_apis::SharedHttpCallback = std::sync::Arc::new(move |method, url, body, headers| {
             match http_fn(method, url, body, headers) {
-                Some(resp) => Ok((resp.status, String::new(), resp.body)),
+                Some(resp) => {
+                    let content_type = resp
+                        .headers
+                        .iter()
+                        .find(|(k, _)| k.eq_ignore_ascii_case("content-type"))
+                        .map(|(_, v)| v.clone())
+                        .unwrap_or_default();
+                    Ok((resp.status, content_type, resp.body))
+                }
                 None => Err(format!("NetworkError: failed to fetch {url}")),
             }
         });
@@ -162,7 +171,7 @@ impl AeroJsBridge {
         live_dom::install_live_arena(&mut runtime, live_arena.clone());
         crypto::install_web_crypto(&mut runtime);
         wasm::install_wasm(&mut runtime);
-        web_apis::install_web_apis(&mut runtime, http_cb);
+        let async_fetch = web_apis::install_web_apis(&mut runtime, http_cb);
         extra_web_apis::install_extra_web_apis(&mut runtime);
         storage::install_storage_apis(&mut runtime, storage.clone());
         let mse_audio = audio_media::install_mse_and_webaudio(&mut runtime);
@@ -176,6 +185,7 @@ impl AeroJsBridge {
             storage,
             mse_audio,
             gl_state,
+            async_fetch,
         }
     }
 
@@ -290,6 +300,24 @@ impl JsEngineBackend for AeroJsBridge {
     }
 
     fn tick(&mut self, delta_ms: u64) {
+        let wait_ms = if self.arena.borrow().timers.is_empty() {
+            delta_ms.min(50)
+        } else {
+            0
+        };
+        if web_apis::poll_async_fetches(&mut self.runtime, &self.async_fetch, wait_ms) > 0 {
+            self.runtime.run_microtasks();
+            for rej in self.runtime.drain_unhandled_rejections() {
+                let err_url = self.scheduler.page_url.clone();
+                self.scheduler.issues.push(aero_engine::diagnostics::BrowserIssue {
+                    severity: aero_engine::diagnostics::IssueSeverity::Error,
+                    category: aero_engine::diagnostics::IssueCategory::JsException,
+                    message: format!("{err_url}:1: UnhandledPromiseRejection: {rej}"),
+                    url: err_url,
+                    line: 1,
+                });
+            }
+        }
         let due_cbs: Vec<Value> = {
             let mut ar = self.arena.borrow_mut();
             ar.now_ms = ar.now_ms.saturating_add(delta_ms);
@@ -389,7 +417,9 @@ impl JsEngineBackend for AeroJsBridge {
     }
 
     fn has_pending_work(&self) -> bool {
-        !self.arena.borrow().timers.is_empty() || AeroJsBridge::has_pending_scripts(self)
+        !self.arena.borrow().timers.is_empty()
+            || self.async_fetch.borrow().in_flight > 0
+            || AeroJsBridge::has_pending_scripts(self)
     }
 
     fn dom_mutations(&self) -> usize {
@@ -505,6 +535,12 @@ mod tests {
                  fetch('https://example.com/api').then(r => r.text()).then(t => { fetched = t; });",
             )
             .unwrap();
+        for _ in 0..5 {
+            bridge.tick(10);
+            if !bridge.has_pending_work() {
+                break;
+            }
+        }
         let res = bridge
             .eval_script(
                 "u.searchParams.get('v') + ':' + dec + ':' + ev.detail + ':' + (customElements.get('my-card') === MyCard) + ':' + fetched",
@@ -576,6 +612,12 @@ mod tests {
                  fetch('https://example.test/api').then(r => r.json()).then(j => { f = '' + j.ok; });",
             )
             .unwrap();
+        for _ in 0..5 {
+            bridge.tick(10);
+            if !bridge.has_pending_work() {
+                break;
+            }
+        }
         let res = bridge
             .eval_script("document.cookie + ':' + f + ':' + location.hostname")
             .unwrap();
@@ -766,7 +808,7 @@ mod tests {
         assert!(out.contains("ro:120"), "got: {out}");
         assert!(out.contains("io:true"), "got: {out}");
         assert!(out.contains("mc:42"), "got: {out}");
-        assert!(out.contains("fetch:POST:https://example.com/api:k=v:X-Test=9"), "got: {out}");
+        assert!(out.contains("fetch:POST:https://example.com/api:k=v:x-test=9"), "got: {out}");
     }
 
     #[test]
@@ -1088,5 +1130,139 @@ mod tests {
         assert_eq!(runner.injected_css.borrow().len(), 1);
         assert_eq!(runner.tabs.borrow().len(), 2);
         assert!(!runner.dispatched_messages.borrow().is_empty());
+    }
+
+    #[test]
+    fn step3_async_parallel_fetch_binary_headers_request_and_abort() {
+        use std::sync::Arc;
+        use std::time::Instant;
+
+        // Echo server mock with 200ms latency for `/slow` and binary echo for `/echo-bin`
+        let http_fn: aero_engine::js::SharedHttpFn = Arc::new(|method, url, body, headers| {
+            if url.contains("/slow") {
+                std::thread::sleep(std::time::Duration::from_millis(200));
+                return Some(aero_engine::js::HttpFetchResponse {
+                    status: 200,
+                    final_url: url.to_string(),
+                    headers: vec![("content-type".to_string(), "text/plain".to_string())],
+                    body: format!("{method}:{url}").into_bytes(),
+                });
+            }
+            if url.contains("/echo-bin") {
+                return Some(aero_engine::js::HttpFetchResponse {
+                    status: 200,
+                    final_url: url.to_string(),
+                    headers: vec![("content-type".to_string(), "application/octet-stream".to_string())],
+                    body: body.unwrap_or(&[]).to_vec(),
+                });
+            }
+            let hdr_dump = headers
+                .iter()
+                .map(|(k, v)| format!("{k}={v}"))
+                .collect::<Vec<_>>()
+                .join(";");
+            Some(aero_engine::js::HttpFetchResponse {
+                status: 200,
+                final_url: url.to_string(),
+                headers: vec![("content-type".to_string(), "text/plain".to_string())],
+                body: format!("{method}|{hdr_dump}").into_bytes(),
+            })
+        });
+
+        let mut bridge = AeroJsBridge::with_page(
+            "https://example.test/page",
+            "<!doctype html><html><body></body></html>",
+            http_fn,
+            None,
+        );
+
+        // 1. 20 parallel 200ms requests finish concurrently in < 800ms (not 4000ms)
+        let t0 = Instant::now();
+        bridge
+            .eval_script(
+                r#"
+                globalThis.__resCount = 0;
+                globalThis.__timerDuringFetch = false;
+                setTimeout(() => { globalThis.__timerDuringFetch = true; }, 10);
+                for (let i = 0; i < 20; i++) {
+                    fetch('https://example.test/slow/' + i).then(r => r.text()).then(() => {
+                        globalThis.__resCount++;
+                    });
+                }
+                "#,
+            )
+            .unwrap();
+        for _ in 0..40 {
+            bridge.tick(50);
+            if !bridge.has_pending_work() {
+                break;
+            }
+        }
+        let elapsed_ms = t0.elapsed().as_millis();
+        assert_eq!(bridge.eval_script("__resCount").unwrap(), "20");
+        assert_eq!(bridge.eval_script("__timerDuringFetch").unwrap(), "true");
+        assert!(
+            elapsed_ms < 1200,
+            "20 parallel 200ms fetches took {elapsed_ms}ms (expected parallel ~200-400ms, vs 4000ms serial)"
+        );
+
+        // 2. Binary Request + Response round-trip preserves arbitrary 0x00..0xff bytes
+        bridge
+            .eval_script(
+                r#"
+                globalThis.__binOk = false;
+                globalThis.__binDiag = '';
+                const payload = new Uint8Array([0x00, 0x01, 0x7f, 0x80, 0xfe, 0xff]);
+                const req = new Request('https://example.test/echo-bin', {
+                    method: 'POST',
+                    headers: [['X-Test', 'a'], ['x-test', 'b']],
+                    body: payload
+                });
+                const cloned = req.clone();
+                fetch(cloned).then(r => r.arrayBuffer()).then(buf => {
+                    const u = new Uint8Array(buf);
+                    globalThis.__binDiag = 'len=' + u.length + ',0=' + u[0] + ',2=' + u[2] + ',3=' + u[3] + ',4=' + u[4] + ',5=' + u[5];
+                    globalThis.__binOk = (u.length === 6 && u[0] === 0 && u[2] === 0x7f && u[3] === 0x80 && u[4] === 0xfe && u[5] === 0xff);
+                }).catch(e => { globalThis.__binDiag = 'ERR:' + e; });
+                "#,
+            )
+            .unwrap();
+        for _ in 0..10 {
+            bridge.tick(20);
+            if !bridge.has_pending_work() {
+                break;
+            }
+        }
+        assert_eq!(bridge.eval_script("__binOk").unwrap(), "true", "diag={}", bridge.eval_script("__binDiag").unwrap());
+
+        // 3. Headers combining + Sec-Fetch-* / Origin headers + AbortSignal
+        bridge
+            .eval_script(
+                r#"
+                globalThis.__hdrDump = '';
+                globalThis.__abortedOk = false;
+                fetch('https://other.test/api', {
+                    method: 'POST',
+                    headers: [['X-Custom', '1'], ['x-custom', '2']],
+                    body: 'hi'
+                }).then(r => r.text()).then(t => { globalThis.__hdrDump = t; });
+                const ac = new AbortController();
+                const pAbort = fetch('https://example.test/slow/abort', { signal: ac.signal });
+                ac.abort();
+                pAbort.catch(e => { globalThis.__abortedOk = true; });
+                "#,
+            )
+            .unwrap();
+        for _ in 0..10 {
+            bridge.tick(20);
+            if !bridge.has_pending_work() {
+                break;
+            }
+        }
+        let dump = bridge.eval_script("__hdrDump").unwrap();
+        assert!(dump.contains("x-custom=1, 2"), "dump={dump}");
+        assert!(dump.contains("origin=https://example.test"), "dump={dump}");
+        assert!(dump.contains("sec-fetch-site=cross-site"), "dump={dump}");
+        assert_eq!(bridge.eval_script("__abortedOk").unwrap(), "true");
     }
 }

@@ -244,6 +244,20 @@ impl AeroJsBridge {
             }
         }
 
+        if ran >= max_steps && !self.scheduler.pending_scripts.is_empty() {
+            let err_url = self.scheduler.page_url.clone();
+            self.scheduler.issues.push(BrowserIssue {
+                severity: IssueSeverity::Warning,
+                category: IssueCategory::JsException,
+                message: format!(
+                    "Script scheduler step budget reached ({max_steps} scripts executed, {} remaining)",
+                    self.scheduler.pending_scripts.len()
+                ),
+                url: err_url,
+                line: 1,
+            });
+        }
+
         if self.scheduler.pending_scripts.is_empty() && !self.scheduler.lifecycle_done {
             self.scheduler.lifecycle_done = true;
             let _ = self.runtime.eval(
