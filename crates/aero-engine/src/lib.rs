@@ -214,7 +214,11 @@ pub fn compute_dom_layout_and_styles_with_sheet(
     let mut viewport_dims = Dimensions::default();
     viewport_dims.content.width = viewport_w as f32;
     viewport_dims.content.height = viewport_h as f32;
-    layout_root.layout_with_viewport(viewport_dims, (viewport_w as f32, viewport_h as f32));
+    layout_root.layout_with_quirks(
+        viewport_dims,
+        (viewport_w as f32, viewport_h as f32),
+        dom_root.quirks_mode,
+    );
 
     let mut rects_map: BTreeMap<NodeId, ComputedLayoutRect> = BTreeMap::new();
     fn collect_rects(
@@ -305,7 +309,11 @@ pub fn dump_dom_layout(dom_root: &ArenaDom, viewport_w: usize, viewport_h: usize
     let mut viewport_dims = Dimensions::default();
     viewport_dims.content.width = viewport_w as f32;
     viewport_dims.content.height = viewport_h as f32;
-    layout_root.layout_with_viewport(viewport_dims, (viewport_w as f32, viewport_h as f32));
+    layout_root.layout_with_quirks(
+        viewport_dims,
+        (viewport_w as f32, viewport_h as f32),
+        dom_root.quirks_mode,
+    );
 
     fn fmt_box(lb: &layout::LayoutBox<'_>, depth: usize, out: &mut String) {
         for _ in 0..depth {
@@ -473,7 +481,11 @@ pub fn render_dom_to_surface_with_images(
     let mut viewport_dims = Dimensions::default();
     viewport_dims.content.width = viewport_w as f32;
     viewport_dims.content.height = viewport_h as f32;
-    layout_root.layout_with_viewport(viewport_dims, (viewport_w as f32, viewport_h as f32));
+    layout_root.layout_with_quirks(
+        viewport_dims,
+        (viewport_w as f32, viewport_h as f32),
+        dom_root.quirks_mode,
+    );
     if prof {
         eprintln!("[prof] layout_with_viewport: {:.1}ms", t_layout.elapsed().as_secs_f64() * 1000.0);
     }
@@ -2164,5 +2176,150 @@ mod tests {
         );
         assert!((find_box(&ltree, "p1").unwrap().dimensions.content.width - 123.0).abs() < 1.0);
         assert!((find_box(&ltree, "p2").unwrap().dimensions.content.width - 1280.0).abs() < 1.0);
+    }
+
+    #[test]
+    fn test_step1_table_presentational_hints_and_quirks() {
+        fn run_doc(html: &str) -> (
+            std::collections::BTreeMap<dom::NodeId, ComputedLayoutRect>,
+            std::collections::BTreeMap<dom::NodeId, std::collections::BTreeMap<String, String>>,
+            dom::ArenaDom,
+        ) {
+            let dom = HtmlParser::parse(html);
+            let (rects, styles) = compute_dom_layout_and_styles(&dom, 1280, 720);
+            (rects, styles, dom)
+        }
+        fn rect_of(
+            rects: &std::collections::BTreeMap<dom::NodeId, ComputedLayoutRect>,
+            dom: &dom::ArenaDom,
+            id: &str,
+        ) -> (f64, f64, f64, f64) {
+            let nid = dom.get_element_by_id(id).unwrap_or_else(|| panic!("missing #{id}"));
+            rects.get(&nid).unwrap_or_else(|| panic!("no rect for #{id}")).border
+        }
+
+        // 1. t_bgcolor
+        let (r, s, d) = run_doc("<!doctype html><html><body style='margin:8px;font:16px sans-serif'><table id=t width=100% bgcolor='#ff6600' cellpadding=2 cellspacing=0><tr><td id=a>x</td><td id=b>y</td></tr></table></body></html>");
+        let (_, _, tw, _) = rect_of(&r, &d, "t");
+        assert!((tw - 1264.0).abs() < 1.5, "t_bgcolor width={tw}");
+        let t_nid = d.get_element_by_id("t").unwrap();
+        assert_eq!(s[&t_nid].get("background-color").map(String::as_str), Some("rgb(255, 102, 0)"));
+        let a_nid = d.get_element_by_id("a").unwrap();
+        assert_eq!(s[&a_nid].get("padding-left").map(String::as_str), Some("2px"));
+
+        // 2. t_colspan
+        let (r, _, d) = run_doc("<!doctype html><html><body style='margin:8px;font:16px sans-serif'><table id=t width=300 cellspacing=0 border=0><tr><td id=a colspan=2>wide</td></tr><tr><td id=b>l</td><td id=c>r</td></tr></table></body></html>");
+        let (ax, ay, aw, _) = rect_of(&r, &d, "a");
+        let (bx, by, _, _) = rect_of(&r, &d, "b");
+        let (cx, cy, _, _) = rect_of(&r, &d, "c");
+        assert!((aw - 300.0).abs() < 1.5, "t_colspan a.w={aw}");
+        assert!((by - cy).abs() < 0.5 && cx > bx && bx >= ax && by > ay);
+
+        // 3. t_fixed_layout
+        let (r, _, d) = run_doc("<!doctype html><html><body style='margin:8px;font:16px sans-serif'><style>table{table-layout:fixed;width:400px}</style><table id=t><tr><td id=a style='width:100px'>a</td><td id=b>b</td></tr></table></body></html>");
+        let (_, _, tw, _) = rect_of(&r, &d, "t");
+        let (_, _, aw, _) = rect_of(&r, &d, "a");
+        let (_, _, bw, _) = rect_of(&r, &d, "b");
+        assert!((tw - 400.0).abs() < 1.5, "fixed t.w={tw}");
+        assert!((aw - 102.0).abs() < 3.0, "fixed a.w={aw}");
+        assert!(bw > 250.0, "fixed b.w={bw}");
+
+        // 4. t_img_attrs (shrink-to-fit table)
+        let (r, _, d) = run_doc("<!doctype html><html><body style='margin:8px;font:16px sans-serif'><table id=t><tr><td><img id=i width=18 height=18 src='data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7'></td><td id=b>t</td></tr></table></body></html>");
+        let (_, _, tw, _) = rect_of(&r, &d, "t");
+        let (ix, _, iw, ih) = rect_of(&r, &d, "i");
+        let (bx, _, _, _) = rect_of(&r, &d, "b");
+        assert!((iw - 18.0).abs() < 1.0 && (ih - 18.0).abs() < 1.0, "img={iw}x{ih}");
+        assert!(tw < 100.0, "t_img_attrs table should shrink-to-fit, got {tw}");
+        assert!(bx > ix + 17.0);
+
+        // 5. t_nested (outer 100%, inner shrink-to-fit)
+        let (r, _, d) = run_doc("<!doctype html><html><body style='margin:8px;font:16px sans-serif'><table id=o width=100%><tr><td><table id=i><tr><td id=a>a</td><td id=b>b</td></tr></table></td></tr></table></body></html>");
+        let (_, _, ow, _) = rect_of(&r, &d, "o");
+        let (_, _, iw, _) = rect_of(&r, &d, "i");
+        assert!((ow - 1264.0).abs() < 1.5, "nested outer={ow}");
+        assert!(iw < 100.0, "nested inner should shrink-to-fit, got {iw}");
+
+        // 6. t_rows_span
+        let (r, _, d) = run_doc("<!doctype html><html><body style='margin:8px;font:16px sans-serif'><table id=t cellspacing=0><tr><td id=a rowspan=2>1.</td><td id=b>title</td></tr><tr><td id=c>sub</td></tr></table></body></html>");
+        let (_, _, tw, _) = rect_of(&r, &d, "t");
+        let (ax, _, aw, ah) = rect_of(&r, &d, "a");
+        let (bx, by, _, bh) = rect_of(&r, &d, "b");
+        let (cx, cy, _, ch) = rect_of(&r, &d, "c");
+        assert!(tw < 120.0, "t_rows_span shrink-to-fit got {tw}");
+        assert!((cx - bx).abs() < 0.5 && bx >= ax + aw - 0.5, "c.x={cx} b.x={bx}");
+        assert!(cy > by && (ah - (bh + ch)).abs() < 1.5, "a.h={ah} b+c={}", bh + ch);
+
+        // 7. t_valign
+        let (r, _, d) = run_doc("<!doctype html><html><body style='margin:8px;font:16px sans-serif'><table id=t cellspacing=0 height=100><tr><td id=a valign=top>t</td><td id=b valign=bottom>b</td></tr></table></body></html>");
+        let (_, ty, _, th) = rect_of(&r, &d, "t");
+        assert!((th - 100.0).abs() < 1.5, "t_valign t.h={th}");
+        let dom = HtmlParser::parse("<!doctype html><html><body style='margin:8px;font:16px sans-serif'><table id=t cellspacing=0 height=100><tr><td id=a valign=top>t</td><td id=b valign=bottom>b</td></tr></table></body></html>");
+        let sheet = css::default_user_agent_stylesheet();
+        let styled = style::build_style_tree(&dom, &sheet, None);
+        let mut ltree = build_layout_tree(&styled);
+        ltree.layout_with_quirks(Dimensions { content: Rect { x: 0.0, y: 0.0, width: 1280.0, height: 720.0 }, ..Default::default() }, (1280.0, 720.0), dom.quirks_mode);
+        let box_a = {
+            fn fb<'a>(b: &'a layout::LayoutBox<'a>, id: &str) -> Option<&'a layout::LayoutBox<'a>> {
+                if b.get_styled_node().and_then(|s| s.node.element_data()).and_then(|e| e.id()) == Some(id) {
+                    return Some(b);
+                }
+                b.children.iter().find_map(|c| fb(c, id))
+            }
+            fb(&ltree, "a").unwrap()
+        };
+        let box_b = {
+            fn fb<'a>(b: &'a layout::LayoutBox<'a>, id: &str) -> Option<&'a layout::LayoutBox<'a>> {
+                if b.get_styled_node().and_then(|s| s.node.element_data()).and_then(|e| e.id()) == Some(id) {
+                    return Some(b);
+                }
+                b.children.iter().find_map(|c| fb(c, id))
+            }
+            fb(&ltree, "b").unwrap()
+        };
+        assert!(box_b.children[0].dimensions.content.y > box_a.children[0].dimensions.content.y + 50.0, "valign bottom child y={} vs top={}", box_b.children[0].dimensions.content.y, box_a.children[0].dimensions.content.y);
+        let _ = ty;
+
+        // 8. t_width_attr (85% + align=center + width=30)
+        let (r, _, d) = run_doc("<!doctype html><html><body style='margin:8px;font:16px sans-serif'><table id=t width=85% align=center cellpadding=0 cellspacing=0><tr><td id=a width=30>1.</td><td id=b>title text here</td></tr></table></body></html>");
+        let (tx, _, tw, _) = rect_of(&r, &d, "t");
+        let (_, _, aw, _) = rect_of(&r, &d, "a");
+        assert!((tw - 1264.0 * 0.85).abs() < 2.0, "t_width_attr t.w={tw}");
+        assert!((tx - (8.0 + (1264.0 - tw) * 0.5)).abs() < 2.0, "t_width_attr centered t.x={tx}");
+        assert!((aw - 30.0).abs() < 1.5, "t_width_attr a.w={aw}");
+
+        // 9. table_basic
+        let (r, _, d) = run_doc("<!doctype html><html><head><style>body{margin:0;font:16px/1.5 sans-serif}table{width:600px;border-collapse:collapse}td,th{padding:6px 12px;border:1px solid #000}</style></head><body><table id=t><tr><th id=h1>Name</th><th>Size</th></tr><tr><td id=c1>readme.md</td><td id=c2>2 KB</td></tr></table></body></html>");
+        let (_, _, tw, _) = rect_of(&r, &d, "t");
+        let (c1x, _, _, _) = rect_of(&r, &d, "c1");
+        let (c2x, _, _, _) = rect_of(&r, &d, "c2");
+        assert!((tw - 600.0).abs() < 1.5 && c2x > c1x);
+
+        // 10. center_tag
+        let (r, _, d) = run_doc("<!doctype html><html><body style='margin:8px;font:16px sans-serif'><center id=c><div id=d style='width:100px;height:10px'></div></center></body></html>");
+        let (dx, _, dw, _) = rect_of(&r, &d, "d");
+        assert!((dw - 100.0).abs() < 1.0 && (dx - 590.0).abs() < 1.5, "center_tag d.x={dx}");
+
+        // 11. font_color_attr
+        let (_, s, d) = run_doc("<!doctype html><html><body style='margin:8px;font:16px sans-serif'><p id=p><font id=f color=red size=5>hi</font></p></body></html>");
+        let f_nid = d.get_element_by_id("f").unwrap();
+        assert_eq!(s[&f_nid].get("color").map(String::as_str), Some("rgb(239, 68, 68)"));
+        assert_eq!(s[&f_nid].get("font-size").map(String::as_str), Some("24px"));
+
+        // 12. td_class_nowrap
+        let (r, _, d) = run_doc("<!doctype html><html><body style='margin:8px;font:16px sans-serif'><table><tr><td id=a nowrap>a long label that should not wrap</td></tr></table></body></html>");
+        let (_, _, aw, ah) = rect_of(&r, &d, "a");
+        assert!(aw > 180.0 && ah < 30.0, "nowrap a={aw}x{ah}");
+
+        // 13. Quirks mode (no doctype -> body fills viewport height, table resets font-size, empty inline collapses)
+        let (r, s, d) = run_doc("<html><body style='font-size:24px'><span id=qs></span><table id=qt><tr><td id=qd>q</td></tr></table></body></html>");
+        assert_eq!(d.quirks_mode, dom::QuirksMode::Quirks);
+        let body_nid = d.get_elements_by_tag_name("body")[0];
+        let (_, _, _, bh) = r[&body_nid].border;
+        assert!((bh - 704.0).abs() < 2.0, "quirks body.h={bh}");
+        let qt_nid = d.get_element_by_id("qt").unwrap();
+        assert_eq!(s[&qt_nid].get("font-size").map(String::as_str), Some("16px"));
+        let (_, _, _, qsh) = rect_of(&r, &d, "qs");
+        assert!(qsh < 0.5, "quirks empty inline height={qsh}");
     }
 }

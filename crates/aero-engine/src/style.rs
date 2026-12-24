@@ -106,14 +106,14 @@ impl<'a> StyledNode<'a> {
             _ => {
                 if let Some(tag) = self.node.tag_name() {
                     match tag.to_lowercase().as_str() {
-                        "head" | "title" | "meta" | "link" | "style" | "script" | "template" | "noscript" => {
+                        "head" | "title" | "meta" | "link" | "style" | "script" | "template" | "noscript" | "col" | "colgroup" => {
                             Display::None
                         }
                         "div" | "p" | "h1" | "h2" | "h3" | "h4" | "h5" | "h6" | "header"
                         | "footer" | "section" | "article" | "nav" | "main" | "aside" | "ul"
                         | "ol" | "li" | "dl" | "dt" | "dd" | "form" | "fieldset" | "figure"
                         | "figcaption" | "pre" | "blockquote" | "hr" | "html" | "body"
-                        | "address" | "details" | "summary" => Display::Block,
+                        | "address" | "details" | "summary" | "center" | "caption" => Display::Block,
                         "table" => Display::Table,
                         "tbody" | "thead" | "tfoot" => Display::TableRowGroup,
                         "tr" => Display::TableRow,
@@ -383,8 +383,12 @@ fn build_style_tree_inner<'a>(
         }
     }
 
-    // Inherit standard inheritable properties
+    // Inherit standard inheritable properties (with Quirks Mode table font reset)
     if let Some(parent) = parent_style {
+        let is_quirks_table = arena.quirks_mode == crate::dom::QuirksMode::Quirks
+            && node
+                .tag_name()
+                .is_some_and(|t| t.eq_ignore_ascii_case("table"));
         const INHERITED: &[&str] = &[
             "color",
             "direction",
@@ -404,7 +408,31 @@ fn build_style_tree_inner<'a>(
             "list-style-type",
         ];
         for prop in INHERITED {
+            if is_quirks_table
+                && matches!(
+                    *prop,
+                    "font-size" | "font-weight" | "font-family" | "font-style" | "line-height"
+                )
+            {
+                continue;
+            }
             inherit_property(&mut specified_values, parent, prop);
+        }
+        if is_quirks_table {
+            if !specified_values.iter().any(|(k, _)| k == "font-size") {
+                set_property(
+                    &mut specified_values,
+                    "font-size".to_owned(),
+                    Value::Length(16.0, crate::css::Unit::Px),
+                );
+            }
+            if !specified_values.iter().any(|(k, _)| k == "line-height") {
+                set_property(
+                    &mut specified_values,
+                    "line-height".to_owned(),
+                    Value::Number(1.2),
+                );
+            }
         }
     }
 
@@ -760,12 +788,29 @@ fn match_rules_in_tree(
     let mut normal_values: Vec<(String, Value)> = Vec::new();
     let mut important_rules: Vec<MatchedRule<'_>> = Vec::new();
 
+    // Cascade order:
+    // 1. User-Agent normal rules
+    for matched in &matched_rules {
+        if !matched.rule.is_ua {
+            continue;
+        }
+        for decl in &matched.rule.declarations {
+            if !decl.important {
+                set_property(&mut normal_values, decl.name.clone(), decl.value.clone());
+            }
+        }
+    }
+
+    // 2. HTML Standard §15 presentational hints (beat UA defaults, lose to author CSS)
+    apply_presentational_hints(arena, node_id, elem, &mut normal_values);
+
+    // 3. Author normal rules (and collect all `!important` rules)
     for matched in matched_rules {
         let mut has_important = false;
         for decl in &matched.rule.declarations {
             if decl.important {
                 has_important = true;
-            } else {
+            } else if !matched.rule.is_ua {
                 set_property(&mut normal_values, decl.name.clone(), decl.value.clone());
             }
         }
@@ -1001,4 +1046,330 @@ fn eval_container_cond(query: &str, cw: f32, ch: f32) -> bool {
         }
     }
     true
+}
+
+fn parse_html_dimension(raw: &str, allow_zero: bool) -> Option<Value> {
+    let s = raw.trim();
+    if s.is_empty() {
+        return None;
+    }
+    if let Some(pct_str) = s.strip_suffix('%') {
+        let val = pct_str.trim().parse::<f32>().ok()?;
+        if val > 0.0 || (allow_zero && val >= 0.0) {
+            return Some(Value::Length(val, crate::css::Unit::Percent));
+        }
+        return None;
+    }
+    let num_str = s.trim_end_matches("px").trim();
+    let val = num_str.parse::<f32>().ok()?;
+    if val > 0.0 || (allow_zero && val >= 0.0) {
+        Some(Value::Length(val, crate::css::Unit::Px))
+    } else {
+        None
+    }
+}
+
+fn parse_legacy_html_color(raw: &str) -> Option<crate::css::Color> {
+    let s = raw.trim();
+    if s.is_empty() {
+        return None;
+    }
+    if let Some(c) = crate::css::Color::parse(s) {
+        return Some(c);
+    }
+    // Legacy HTML allows bare 6-digit hex without `#`
+    if s.len() == 6 && s.chars().all(|c| c.is_ascii_hexdigit()) {
+        return crate::css::Color::parse(&format!("#{s}"));
+    }
+    None
+}
+
+fn find_ancestor_table<'a>(
+    arena: &'a ArenaDom,
+    node_id: NodeId,
+) -> Option<&'a crate::dom::ElementData> {
+    let mut cur = arena.get(node_id).and_then(|n| n.parent);
+    for _ in 0..4 {
+        let nid = cur?;
+        let n = arena.get(nid)?;
+        if let Some(el) = n.element_data() {
+            if el.tag_name.eq_ignore_ascii_case("table") {
+                return Some(el);
+            }
+            if !matches!(
+                el.tag_name.to_ascii_lowercase().as_str(),
+                "tr" | "tbody" | "thead" | "tfoot"
+            ) {
+                return None;
+            }
+        }
+        cur = n.parent;
+    }
+    None
+}
+
+fn find_ancestor_body<'a>(
+    arena: &'a ArenaDom,
+    node_id: NodeId,
+) -> Option<&'a crate::dom::ElementData> {
+    let mut cur = arena.get(node_id).and_then(|n| n.parent);
+    while let Some(nid) = cur {
+        let n = arena.get(nid)?;
+        if let Some(el) = n.element_data() {
+            if el.tag_name.eq_ignore_ascii_case("body") {
+                return Some(el);
+            }
+        }
+        cur = n.parent;
+    }
+    None
+}
+
+/// Applies HTML Standard §15 presentational hints at specificity 0 (after UA rules, before author CSS).
+fn apply_presentational_hints(
+    arena: &ArenaDom,
+    node_id: NodeId,
+    elem: &crate::dom::ElementData,
+    normal_values: &mut Vec<(String, Value)>,
+) {
+    let tag = elem.tag_name.to_ascii_lowercase();
+
+    // `bgcolor` on body, table, tr, td, th
+    if matches!(tag.as_str(), "body" | "table" | "tr" | "td" | "th") {
+        if let Some(bg) = elem.get_attr("bgcolor").and_then(parse_legacy_html_color) {
+            set_property(normal_values, "background-color".to_owned(), Value::ColorValue(bg));
+        }
+    }
+
+    // `background` attribute on body, table, td, th
+    if matches!(tag.as_str(), "body" | "table" | "td" | "th") {
+        if let Some(bg_url) = elem.get_attr("background").map(str::trim).filter(|s| !s.is_empty()) {
+            set_property(
+                normal_values,
+                "background-image".to_owned(),
+                Value::Keyword(format!("url({bg_url})")),
+            );
+        }
+    }
+
+    // `text` on body -> color; `link` on body -> inherited by `<a>`
+    if tag == "body" {
+        if let Some(c) = elem.get_attr("text").and_then(parse_legacy_html_color) {
+            set_property(normal_values, "color".to_owned(), Value::ColorValue(c));
+        }
+    } else if tag == "a" {
+        if let Some(body) = find_ancestor_body(arena, node_id) {
+            if let Some(c) = body.get_attr("link").and_then(parse_legacy_html_color) {
+                set_property(normal_values, "color".to_owned(), Value::ColorValue(c));
+            }
+        }
+    }
+
+    // `<font color size face>`
+    if tag == "font" {
+        if let Some(c) = elem.get_attr("color").and_then(parse_legacy_html_color) {
+            set_property(normal_values, "color".to_owned(), Value::ColorValue(c));
+        }
+        if let Some(face) = elem.get_attr("face").map(str::trim).filter(|s| !s.is_empty()) {
+            set_property(
+                normal_values,
+                "font-family".to_owned(),
+                Value::Keyword(face.to_owned()),
+            );
+        }
+        if let Some(size_raw) = elem.get_attr("size").map(str::trim) {
+            let level: i32 = if let Some(rel) = size_raw.strip_prefix('+') {
+                3 + rel.trim().parse::<i32>().unwrap_or(0)
+            } else if let Some(rel) = size_raw.strip_prefix('-') {
+                3 - rel.trim().parse::<i32>().unwrap_or(0)
+            } else {
+                size_raw.parse::<i32>().unwrap_or(3)
+            };
+            let px = match level.clamp(1, 7) {
+                1 => 10.0,
+                2 => 13.0,
+                3 => 16.0,
+                4 => 18.0,
+                5 => 24.0,
+                6 => 32.0,
+                _ => 48.0,
+            };
+            set_property(
+                normal_values,
+                "font-size".to_owned(),
+                Value::Length(px, crate::css::Unit::Px),
+            );
+        }
+    }
+
+    // `<hr color size width align>`
+    if tag == "hr" {
+        if let Some(c) = elem.get_attr("color").and_then(parse_legacy_html_color) {
+            set_property(normal_values, "border-color".to_owned(), Value::ColorValue(c));
+            set_property(normal_values, "background-color".to_owned(), Value::ColorValue(c));
+        }
+        if let Some(sz) = elem.get_attr("size").and_then(|s| s.trim().parse::<f32>().ok()) {
+            if sz > 0.0 {
+                set_property(
+                    normal_values,
+                    "height".to_owned(),
+                    Value::Length(sz, crate::css::Unit::Px),
+                );
+            }
+        }
+    }
+
+    // `<br clear="left|right|all|both">`
+    if tag == "br" {
+        if let Some(cl) = elem.get_attr("clear").map(|s| s.trim().to_ascii_lowercase()) {
+            let mapped = match cl.as_str() {
+                "left" => Some("left"),
+                "right" => Some("right"),
+                "all" | "both" => Some("both"),
+                _ => None,
+            };
+            if let Some(m) = mapped {
+                set_property(normal_values, "clear".to_owned(), Value::Keyword(m.to_owned()));
+            }
+        }
+    }
+
+    // `width` & `height` attributes on replaced/table/hr elements
+    if matches!(
+        tag.as_str(),
+        "table" | "td" | "th" | "tr" | "col" | "colgroup" | "img" | "video" | "canvas" | "iframe" | "hr"
+    ) {
+        if let Some(w) = elem.get_attr("width").and_then(|s| parse_html_dimension(s, false)) {
+            set_property(normal_values, "width".to_owned(), w);
+        }
+    }
+    if matches!(
+        tag.as_str(),
+        "table" | "td" | "th" | "tr" | "img" | "video" | "canvas" | "iframe"
+    ) {
+        if let Some(h) = elem.get_attr("height").and_then(|s| parse_html_dimension(s, false)) {
+            set_property(normal_values, "height".to_owned(), h);
+        }
+    }
+
+    // `hspace` / `vspace` on img, table, iframe, object
+    if matches!(tag.as_str(), "img" | "table" | "iframe" | "object") {
+        if let Some(hs) = elem.get_attr("hspace").and_then(|s| parse_html_dimension(s, true)) {
+            set_property(normal_values, "margin-left".to_owned(), hs.clone());
+            set_property(normal_values, "margin-right".to_owned(), hs);
+        }
+        if let Some(vs) = elem.get_attr("vspace").and_then(|s| parse_html_dimension(s, true)) {
+            set_property(normal_values, "margin-top".to_owned(), vs.clone());
+            set_property(normal_values, "margin-bottom".to_owned(), vs);
+        }
+    }
+
+    // `align` attribute
+    if let Some(align) = elem.get_attr("align").map(|s| s.trim().to_ascii_lowercase()) {
+        match tag.as_str() {
+            "table" => match align.as_str() {
+                "center" => {
+                    set_property(normal_values, "margin-left".to_owned(), Value::Keyword("auto".to_owned()));
+                    set_property(normal_values, "margin-right".to_owned(), Value::Keyword("auto".to_owned()));
+                }
+                "left" => {
+                    set_property(normal_values, "float".to_owned(), Value::Keyword("left".to_owned()));
+                }
+                "right" => {
+                    set_property(normal_values, "float".to_owned(), Value::Keyword("right".to_owned()));
+                }
+                _ => {}
+            },
+            "img" | "iframe" => match align.as_str() {
+                "left" => {
+                    set_property(normal_values, "float".to_owned(), Value::Keyword("left".to_owned()));
+                }
+                "right" => {
+                    set_property(normal_values, "float".to_owned(), Value::Keyword("right".to_owned()));
+                }
+                "top" | "middle" | "bottom" => {
+                    set_property(normal_values, "vertical-align".to_owned(), Value::Keyword(align));
+                }
+                _ => {}
+            },
+            "p" | "div" | "h1" | "h2" | "h3" | "h4" | "h5" | "h6" | "td" | "th" | "tr"
+            | "thead" | "tbody" | "tfoot" | "caption" => {
+                if matches!(align.as_str(), "left" | "right" | "center" | "justify") {
+                    set_property(normal_values, "text-align".to_owned(), Value::Keyword(align));
+                }
+            }
+            _ => {}
+        }
+    }
+
+    // `valign` on table parts
+    if matches!(tag.as_str(), "tr" | "td" | "th" | "thead" | "tbody" | "tfoot") {
+        if let Some(valign) = elem.get_attr("valign").map(|s| s.trim().to_ascii_lowercase()) {
+            if matches!(valign.as_str(), "top" | "middle" | "bottom" | "baseline") {
+                set_property(normal_values, "vertical-align".to_owned(), Value::Keyword(valign));
+            }
+        }
+    }
+
+    // `nowrap` on td/th
+    if matches!(tag.as_str(), "td" | "th") && elem.get_attr("nowrap").is_some() {
+        set_property(
+            normal_values,
+            "white-space".to_owned(),
+            Value::Keyword("nowrap".to_owned()),
+        );
+    }
+
+    // `cellspacing` & `border` on `table`
+    if tag == "table" {
+        if let Some(cs) = elem.get_attr("cellspacing").and_then(|s| parse_html_dimension(s, true)) {
+            set_property(normal_values, "border-spacing".to_owned(), cs);
+        }
+        if let Some(b_raw) = elem.get_attr("border") {
+            let b_px = if b_raw.trim().is_empty() {
+                1.0
+            } else {
+                b_raw.trim().parse::<f32>().unwrap_or(0.0)
+            };
+            if b_px > 0.0 {
+                let len = Value::Length(b_px, crate::css::Unit::Px);
+                for side in ["border-top-width", "border-right-width", "border-bottom-width", "border-left-width"] {
+                    set_property(normal_values, side.to_owned(), len.clone());
+                }
+                for side in ["border-top-style", "border-right-style", "border-bottom-style", "border-left-style"] {
+                    set_property(normal_values, side.to_owned(), Value::Keyword("outset".to_owned()));
+                }
+            }
+        }
+    }
+
+    // `cellpadding` & `border` inherited from ancestor `table` onto `td`/`th`
+    if matches!(tag.as_str(), "td" | "th") {
+        if let Some(table_el) = find_ancestor_table(arena, node_id) {
+            if let Some(cp) = table_el
+                .get_attr("cellpadding")
+                .and_then(|s| parse_html_dimension(s, true))
+            {
+                for side in ["padding-top", "padding-right", "padding-bottom", "padding-left"] {
+                    set_property(normal_values, side.to_owned(), cp.clone());
+                }
+            }
+            if let Some(b_raw) = table_el.get_attr("border") {
+                let b_px = if b_raw.trim().is_empty() {
+                    1.0
+                } else {
+                    b_raw.trim().parse::<f32>().unwrap_or(0.0)
+                };
+                if b_px > 0.0 {
+                    let len = Value::Length(1.0, crate::css::Unit::Px);
+                    for side in ["border-top-width", "border-right-width", "border-bottom-width", "border-left-width"] {
+                        set_property(normal_values, side.to_owned(), len.clone());
+                    }
+                    for side in ["border-top-style", "border-right-style", "border-bottom-style", "border-left-style"] {
+                        set_property(normal_values, side.to_owned(), Value::Keyword("inset".to_owned()));
+                    }
+                }
+            }
+        }
+    }
 }

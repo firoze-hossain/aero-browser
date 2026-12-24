@@ -850,6 +850,7 @@ pub struct Rule {
     pub layer: Option<String>,
     pub scope: Option<(Vec<ComplexSelector>, Option<Vec<ComplexSelector>>)>,
     pub container_query: Option<(Option<String>, String)>,
+    pub is_ua: bool,
 }
 
 /// Parsed `@font-face` rule descriptor.
@@ -1380,6 +1381,7 @@ impl CssParser {
                                 layer: None,
                                 scope: None,
                                 container_query: None,
+                                is_ua: false,
                             });
                         }
                     }
@@ -1459,6 +1461,7 @@ impl CssParser {
                 layer: None,
                 scope: None,
                 container_query: None,
+                is_ua: false,
             });
         }
         true
@@ -2962,17 +2965,30 @@ ul, ol {
 }
 table {
     border-collapse: separate;
-    border-spacing: 0;
+    border-spacing: 2px;
 }
 th, td {
     padding: 1px;
+    vertical-align: middle;
 }
 th {
     font-weight: bold;
     text-align: center;
 }
+center {
+    display: block;
+    text-align: center;
+}
+caption {
+    display: block;
+    text-align: center;
+}
 ";
-    CssParser::parse(css)
+    let mut sheet = CssParser::parse(css);
+    for rule in &mut sheet.rules {
+        rule.is_ua = true;
+    }
+    sheet
 }
 
 #[cfg(feature = "std")]

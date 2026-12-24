@@ -363,7 +363,11 @@ impl WebPage {
             let mut viewport_dims = Dimensions::default();
             viewport_dims.content.width = viewport_w as f32;
             viewport_dims.content.height = viewport_h as f32;
-            layout_root.layout_with_viewport(viewport_dims, (viewport_w as f32, viewport_h as f32));
+            layout_root.layout_with_quirks(
+                viewport_dims,
+                (viewport_w as f32, viewport_h as f32),
+                dom_ref.quirks_mode,
+            );
 
             self.content_height = layout_root.dimensions.content.height.max(viewport_h as f32);
             self.cached_display_list = match image_resolver {
