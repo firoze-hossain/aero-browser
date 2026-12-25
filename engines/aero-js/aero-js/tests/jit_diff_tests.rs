@@ -63,6 +63,51 @@ fn jit_differential_fuzz_120_programs() {
 }
 
 #[test]
+#[ignore]
+fn jit_differential_fuzz_1m_programs() {
+    let mut seed: u64 = 0x9E37_79B9_7F4A_7C15;
+    let mut next_u32 = || -> u32 {
+        seed ^= seed << 13;
+        seed ^= seed >> 7;
+        seed ^= seed << 17;
+        (seed >> 32) as u32
+    };
+    let ops = ["+", "-", "*", "%", "|", "&", "^", "<", "<=", ">", ">=", "==", "===", "!=", "!=="];
+    let total = 1_000_000usize;
+    let batch = 5_000usize;
+    for b_idx in 0..(total / batch) {
+        let mut vm_i = Vm::new();
+        vm_i.jit_enabled = false;
+        let mut vm_j = Vm::new();
+        vm_j.jit_enabled = true;
+        for j in 0..batch {
+            let i = b_idx * batch + j;
+            let a = (next_u32() % 40) as i32 - 20;
+            let b = (next_u32() % 40) as i32 - 20;
+            let op1 = ops[(next_u32() as usize) % ops.len()];
+            let op2 = ops[(next_u32() as usize) % ops.len()];
+            let iters = 10 + (next_u32() % 12);
+            let src = format!(
+                "(function(){{ var acc = 0; for(var k=0;k<{iters};k++){{ var x = ({a}+k) {op1} ({b}-(k&3)); acc += (x {op2} k) ? 1 : 2; }} return acc; }})();"
+            );
+            let ast = parser::parse_program(&src).unwrap();
+            let cb_i = {
+                let mut ctx = compiler::CompileCtx { heap: &mut vm_i.heap, atoms: &mut vm_i.realm.atoms };
+                compiler::compile_program(&ast, &mut ctx).unwrap()
+            };
+            let cb_j = {
+                let mut ctx = compiler::CompileCtx { heap: &mut vm_j.heap, atoms: &mut vm_j.realm.atoms };
+                compiler::compile_program(&ast, &mut ctx).unwrap()
+            };
+            let ri = vm_i.eval_code(cb_i).map(|v| vm_i.format_value(v));
+            let rj = vm_j.eval_code(cb_j).map(|v| vm_j.format_value(v));
+            assert_eq!(ri, rj, "1M fuzz case {i} diverged: interp={ri:?} jit={rj:?}\n{src}");
+        }
+    }
+    eprintln!("jit_differential_fuzz_1m_programs: {total} programs, 0 divergences");
+}
+
+#[test]
 fn infinite_loop_and_oom_abort_under_200ms() {
     for jit in [false, true] {
         let ast = parser::parse_program("while (true) {}").unwrap();
