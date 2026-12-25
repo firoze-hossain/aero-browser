@@ -183,18 +183,24 @@ pub fn install_extra_web_apis(rt: &mut Runtime) {
                         }
                         let body = null;
                         let bodyIsHex = false;
+                        let hdrs = '';
                         if (data !== undefined && data !== null) {
                             if (typeof __aeroToUint8Array === 'function' && (data instanceof ArrayBuffer || ArrayBuffer.isView(data) || (typeof Blob !== 'undefined' && data instanceof Blob))) {
+                                if (typeof Blob !== 'undefined' && data instanceof Blob && data.type) {
+                                    hdrs = 'content-type: ' + data.type;
+                                }
                                 let u8 = __aeroToUint8Array(data);
                                 let hex = [];
                                 for (let i = 0; i < u8.length; i++) hex.push((u8[i] < 16 ? '0' : '') + u8[i].toString(16));
                                 body = hex.join('');
                                 bodyIsHex = true;
                             } else {
+                                if (typeof data === 'string') hdrs = 'content-type: text/plain;charset=UTF-8';
                                 body = typeof data === 'string' ? data : (typeof data.toString === 'function' ? data.toString() : '' + data);
                             }
                         }
-                        if (typeof __aeroFetchSync === 'function') __aeroFetchSync(u, 'POST', '', body, bodyIsHex);
+                        if (typeof __aeroFetchStart === 'function') __aeroFetchStart(u, 'POST', hdrs, body, bodyIsHex);
+                        else if (typeof __aeroFetchSync === 'function') __aeroFetchSync(u, 'POST', hdrs, body, bodyIsHex);
                         return true;
                     } catch (_) {
                         return false;

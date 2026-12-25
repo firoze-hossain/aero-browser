@@ -6877,7 +6877,7 @@ fn to_number_checked(vm: &mut Vm, v: Value) -> Result<f64, Value> {
 fn current_epoch_ms() -> f64 {
     std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
-        .map(|d| d.as_secs_f64() * 1000.0)
+        .map(|d| (d.as_millis() as u64) as f64)
         .unwrap_or(0.0)
 }
 
@@ -7233,7 +7233,13 @@ fn dynamic_import_fn(vm: &mut Vm, _this: Value, args: &[Value]) -> Result<Value,
         },
         None => String::new(),
     };
-    let caller_base = vm.current_module_url();
+    let caller_base = vm.current_module_url().or_else(|| {
+        let im_atom = vm.realm.atoms.intern("__aero_import_meta_url");
+        vm.get_prop_by_atom(vm.realm.global.as_value(), im_atom)
+            .ok()
+            .and_then(|v| v.as_string().map(|s| s.to_rust_string()))
+            .filter(|s| s.contains("://"))
+    });
     let resolved = vm.realm.modules.resolve_specifier_with_base(&raw_spec, caller_base.as_deref());
     if vm.realm.modules.fetch_if_missing(&resolved) {
         vm.push_gc_root(p_val);

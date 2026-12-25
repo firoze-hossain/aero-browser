@@ -1193,6 +1193,25 @@ pub fn install_full_dom_webidl(rt: &mut Runtime) {
                     }
                 }
             }
+            if (el.tagName === 'META' || el.__nodeName === 'META') {
+                Object.defineProperty(el, 'content', {
+                    get() { return this.getAttribute('content') || ''; },
+                    set(v) { this.setAttribute('content', '' + v); },
+                    configurable: true
+                });
+                Object.defineProperty(el, 'httpEquiv', {
+                    get() { return this.getAttribute('http-equiv') || ''; },
+                    set(v) { this.setAttribute('http-equiv', '' + v); },
+                    configurable: true
+                });
+            }
+            if (el.tagName === 'META' || el.tagName === 'INPUT' || el.tagName === 'SELECT' || el.tagName === 'TEXTAREA' || el.tagName === 'BUTTON' || el.tagName === 'FORM' || el.tagName === 'A' || el.tagName === 'IFRAME') {
+                Object.defineProperty(el, 'name', {
+                    get() { return this.getAttribute('name') || ''; },
+                    set(v) { this.setAttribute('name', '' + v); },
+                    configurable: true
+                });
+            }
 
             // hasChildNodes, cloneNode, getRootNode, contains, compareDocumentPosition,
             // setAttribute, getAttribute, hasAttribute, removeAttribute,
