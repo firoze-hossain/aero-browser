@@ -1867,6 +1867,15 @@ pub fn install_full_dom_webidl(rt: &mut Runtime) {
             document.getElementsByTagName = function(tag) {
                 return document.documentElement ? document.documentElement.getElementsByTagName(tag) : new HTMLCollection();
             };
+            document.getElementsByName = function(name) {
+                let ns = '' + name;
+                let out = new NodeList();
+                if (!document.documentElement) return out;
+                for (let el of document.documentElement.querySelectorAll('[name]')) {
+                    if (el.getAttribute && el.getAttribute('name') === ns) out.push(el);
+                }
+                return out;
+            };
             document.write = function(html) {
                 let s = '' + html;
                 let tmp = document.createElement('div');
