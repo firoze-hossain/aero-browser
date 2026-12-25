@@ -2984,7 +2984,7 @@ impl<'a> LayoutBox<'a> {
             }
             self.dimensions.content.width = max_w.max(self.dimensions.content.width);
             if !has_explicit_height {
-                self.dimensions.content.height = (cur_y - self.dimensions.content.y).max(30.0);
+                self.dimensions.content.height = (cur_y - self.dimensions.content.y).max(0.0);
             }
             return;
         }
