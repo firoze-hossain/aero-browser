@@ -5955,13 +5955,13 @@ fn map_set(vm: &mut Vm, this: Value, args: &[Value]) -> Result<Value, Value> {
     let idx = id as usize;
     let m = &mut vm.realm.maps[idx];
     let buckets = &mut vm.realm.map_buckets[idx];
-    if let Some(&pos) = buckets.find(h, |&pos| same_value_zero(m[pos as usize].0, k)) {
+    if let Some(&(_, pos)) = buckets.find(h, |&(eh, pos)| eh == h && same_value_zero(m[pos as usize].0, k)) {
         m[pos as usize].1 = v;
         return Ok(this);
     }
     let pos = m.len() as u32;
     m.push((k, v));
-    buckets.insert_unique(h, pos, |&p| value_hash(m[p as usize].0));
+    buckets.insert_unique(h, (h, pos), |&(eh, _)| eh);
     Ok(this)
 }
 
@@ -5972,7 +5972,7 @@ fn map_get(vm: &mut Vm, this: Value, args: &[Value]) -> Result<Value, Value> {
     let h = value_hash(k);
     let idx = id as usize;
     let m = &vm.realm.maps[idx];
-    if let Some(&pos) = vm.realm.map_buckets[idx].find(h, |&pos| same_value_zero(m[pos as usize].0, k)) {
+    if let Some(&(_, pos)) = vm.realm.map_buckets[idx].find(h, |&(eh, pos)| eh == h && same_value_zero(m[pos as usize].0, k)) {
         return Ok(m[pos as usize].1);
     }
     Ok(Value::UNDEFINED)
@@ -5987,7 +5987,7 @@ fn map_has(vm: &mut Vm, this: Value, args: &[Value]) -> Result<Value, Value> {
     let m = &vm.realm.maps[idx];
     Ok(Value::from_bool(
         vm.realm.map_buckets[idx]
-            .find(h, |&pos| same_value_zero(m[pos as usize].0, k))
+            .find(h, |&(eh, pos)| eh == h && same_value_zero(m[pos as usize].0, k))
             .is_some(),
     ))
 }
@@ -6000,8 +6000,8 @@ fn map_delete(vm: &mut Vm, this: Value, args: &[Value]) -> Result<Value, Value> 
     let idx = id as usize;
     let m = &mut vm.realm.maps[idx];
     let buckets = &mut vm.realm.map_buckets[idx];
-    if let Ok(entry) = buckets.find_entry(h, |&pos| same_value_zero(m[pos as usize].0, k)) {
-        let pos = *entry.get() as usize;
+    if let Ok(entry) = buckets.find_entry(h, |&(eh, pos)| eh == h && same_value_zero(m[pos as usize].0, k)) {
+        let pos = entry.get().1 as usize;
         entry.remove();
         m[pos] = (Value::TDZ, Value::TDZ);
         Ok(Value::TRUE)
@@ -6089,10 +6089,10 @@ fn set_add(vm: &mut Vm, this: Value, args: &[Value]) -> Result<Value, Value> {
     let idx = id as usize;
     let s = &mut vm.realm.sets[idx];
     let buckets = &mut vm.realm.set_buckets[idx];
-    if buckets.find(h, |&pos| same_value_zero(s[pos as usize], v)).is_none() {
+    if buckets.find(h, |&(eh, pos)| eh == h && same_value_zero(s[pos as usize], v)).is_none() {
         let pos = s.len() as u32;
         s.push(v);
-        buckets.insert_unique(h, pos, |&p| value_hash(s[p as usize]));
+        buckets.insert_unique(h, (h, pos), |&(eh, _)| eh);
     }
     Ok(this)
 }
@@ -6106,7 +6106,7 @@ fn set_has(vm: &mut Vm, this: Value, args: &[Value]) -> Result<Value, Value> {
     let s = &vm.realm.sets[idx];
     Ok(Value::from_bool(
         vm.realm.set_buckets[idx]
-            .find(h, |&pos| same_value_zero(s[pos as usize], v))
+            .find(h, |&(eh, pos)| eh == h && same_value_zero(s[pos as usize], v))
             .is_some(),
     ))
 }
@@ -6119,11 +6119,11 @@ fn set_delete(vm: &mut Vm, this: Value, args: &[Value]) -> Result<Value, Value> 
     let idx = id as usize;
     let s = &mut vm.realm.sets[idx];
     let buckets = &mut vm.realm.set_buckets[idx];
-    if let Ok(entry) = buckets.find_entry(h, |&pos| same_value_zero(s[pos as usize], v)) {
-        let pos = *entry.get() as usize;
+    if let Ok(entry) = buckets.find_entry(h, |&(eh, pos)| eh == h && same_value_zero(s[pos as usize], v)) {
+        let pos = entry.get().1 as usize;
         entry.remove();
         s.remove(pos);
-        for p in buckets.iter_mut() {
+        for (_, p) in buckets.iter_mut() {
             if (*p as usize) > pos {
                 *p -= 1;
             }
@@ -6218,7 +6218,7 @@ fn make_new_set_with(vm: &mut Vm, items: Vec<Value>) -> Value {
     let mut table = hashbrown::HashTable::with_capacity(items.len());
     for (pos, &v) in items.iter().enumerate() {
         let h = value_hash(v);
-        table.insert_unique(h, pos as u32, |&p| value_hash(items[p as usize]));
+        table.insert_unique(h, (h, pos as u32), |&(eh, _)| eh);
     }
     vm.realm.sets.push(items);
     vm.realm.set_buckets.push(table);
@@ -7168,8 +7168,8 @@ fn structured_clone_val(
                     let ck = structured_clone_val(vm, k, seen)?;
                     let cv = structured_clone_val(vm, val, seen)?;
                     let h = value_hash(ck);
+                    vm.realm.map_buckets[new_id as usize].insert_unique(h, (h, pos as u32), |&(eh, _)| eh);
                     new_entries.push((ck, cv));
-                    vm.realm.map_buckets[new_id as usize].insert_unique(h, pos as u32, |&p| value_hash(new_entries[p as usize].0));
                 }
                 vm.realm.maps[new_id as usize] = new_entries;
                 return Ok(cloned.as_value());
@@ -7188,8 +7188,8 @@ fn structured_clone_val(
                 for (pos, item) in items.into_iter().enumerate() {
                     let ci = structured_clone_val(vm, item, seen)?;
                     let h = value_hash(ci);
+                    vm.realm.set_buckets[new_id as usize].insert_unique(h, (h, pos as u32), |&(eh, _)| eh);
                     new_items.push(ci);
-                    vm.realm.set_buckets[new_id as usize].insert_unique(h, pos as u32, |&p| value_hash(new_items[p as usize]));
                 }
                 vm.realm.sets[new_id as usize] = new_items;
                 return Ok(cloned.as_value());
@@ -14042,7 +14042,7 @@ fn map_get_or_insert(vm: &mut Vm, this: Value, args: &[Value]) -> Result<Value, 
     let key = if k.as_f64() == Some(-0.0) { Value::from_i32(0) } else { k };
     let h = value_hash(key);
     let m = &vm.realm.maps[id as usize];
-    if let Some(&idx) = vm.realm.map_buckets[id as usize].find(h, |&idx| same_value_zero(m[idx as usize].0, key)) {
+    if let Some(&(_, idx)) = vm.realm.map_buckets[id as usize].find(h, |&(eh, idx)| eh == h && same_value_zero(m[idx as usize].0, key)) {
         return Ok(m[idx as usize].1);
     }
     let default_val = args.get(1).copied().unwrap_or(Value::UNDEFINED);
@@ -14066,7 +14066,7 @@ fn map_get_or_insert_computed(vm: &mut Vm, this: Value, args: &[Value]) -> Resul
     let h = value_hash(key);
     {
         let m = &vm.realm.maps[id as usize];
-        if let Some(&idx) = vm.realm.map_buckets[id as usize].find(h, |&idx| same_value_zero(m[idx as usize].0, key)) {
+        if let Some(&(_, idx)) = vm.realm.map_buckets[id as usize].find(h, |&(eh, idx)| eh == h && same_value_zero(m[idx as usize].0, key)) {
             return Ok(m[idx as usize].1);
         }
     }
