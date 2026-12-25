@@ -1299,7 +1299,7 @@ mod ttf {
         let scaled = eng.regular[0]
             .arc
             .as_scaled(css_px_to_ab_scale(&eng.regular[0].arc, px));
-        let line_h = (scaled.ascent() - scaled.descent() + scaled.line_gap()).max(font_size * 1.25);
+        let line_h = (scaled.ascent() - scaled.descent() + scaled.line_gap()).max(font_size * 1.15);
         let char_w = scaled
             .h_advance(eng.regular[0].arc.glyph_id('M'))
             .max(font_size * 0.55);

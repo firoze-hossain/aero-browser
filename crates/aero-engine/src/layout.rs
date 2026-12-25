@@ -3673,7 +3673,43 @@ impl<'a> LayoutBox<'a> {
                 }
                 }
                 row_indices.push(idx);
-                cur_x += self.children[idx].dimensions.margin_box().width;
+                let mut advanced_multiline = false;
+                if let Some(st) = self.children[idx].get_styled_node() {
+                    if let NodeType::Text(ref text) = st.node.node_type {
+                        let nowrap = matches!(st.value("white-space"), Some(Value::Keyword(k)) if k.eq_ignore_ascii_case("nowrap"));
+                        if !nowrap && !text.trim().is_empty() {
+                            let font_size = st
+                                .value("font-size")
+                                .map(|v| v.to_px_with_context(16.0, viewport.0, viewport.1, 16.0))
+                                .unwrap_or(16.0);
+                            let bold = st.value("font-weight").is_some_and(|v| match v {
+                                Value::Keyword(k) => matches!(k.to_ascii_lowercase().as_str(), "bold" | "bolder"),
+                                Value::Number(n) => *n >= 600.0,
+                                _ => false,
+                            });
+                            let avail_tw = self.children[idx].dimensions.content.width.max(1.0);
+                            let single = crate::font::measure_text_styled(text, font_size, bold);
+                            if single.0 > avail_tw {
+                                let lines = crate::font::wrap_text_styled(text, font_size, avail_tw, bold);
+                                if lines.len() > 1 {
+                                    let lh = st.explicit_line_height(font_size)
+                                        .unwrap_or_else(|| crate::font::font_cell_size(font_size).1);
+                                    let last_w = lines.last()
+                                        .map(|l| crate::font::measure_text_styled(l, font_size, bold).0)
+                                        .unwrap_or(0.0);
+                                    cur_y += (lines.len() - 1) as f32 * lh;
+                                    cur_x = self.children[idx].dimensions.content.x + last_w;
+                                    row_h = lh;
+                                    row_indices.clear();
+                                    advanced_multiline = true;
+                                }
+                            }
+                        }
+                    }
+                }
+                if !advanced_multiline {
+                    cur_x += self.children[idx].dimensions.margin_box().width;
+                }
                 prev_block_margin_bottom = None;
             } else {
                 if !row_indices.is_empty() || row_h > 0.0 {
