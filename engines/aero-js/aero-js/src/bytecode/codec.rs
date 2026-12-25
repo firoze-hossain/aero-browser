@@ -191,6 +191,7 @@ fn write_op(w: &mut Writer, op: &Op, atoms: &AtomTable) {
         Op::PopWith => { w.u8(80); }
         Op::LoadRest { dst, start } => { w.u8(81); w.u16(dst); w.u16(start); }
         Op::DeleteGlobal { dst, name } => { w.u8(82); w.u16(dst); w.str(atoms.get(name)); }
+        Op::UpdateLocal { dst, reg, delta, is_prefix } => { w.u8(83); w.u16(dst); w.u16(reg); w.u8(delta as u8); w.u8(u8::from(is_prefix)); }
     }
 }
 
@@ -280,6 +281,7 @@ fn read_op(r: &mut Reader<'_>, atoms: &mut AtomTable) -> Result<Op, String> {
         80 => Op::PopWith,
         81 => Op::LoadRest { dst: r.u16()?, start: r.u16()? },
         82 => { let dst = r.u16()?; let s = r.str()?; Op::DeleteGlobal { dst, name: atoms.intern(&s) } }
+        83 => Op::UpdateLocal { dst: r.u16()?, reg: r.u16()?, delta: r.u8()? as i8, is_prefix: r.u8()? != 0 },
         _ => return Err(String::from("Unknown bytecode op tag")),
     })
 }

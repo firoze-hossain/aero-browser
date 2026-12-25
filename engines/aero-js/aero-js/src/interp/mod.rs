@@ -73,6 +73,27 @@ pub struct Vm {
     pub(crate) total_ops: u64,
 }
 
+#[inline]
+fn fmt_i32_ascii(n: i32, buf: &mut [u8; 16]) -> &[u8] {
+    if n == 0 {
+        buf[0] = b'0';
+        return &buf[..1];
+    }
+    let neg = n < 0;
+    let mut v = n.unsigned_abs();
+    let mut pos = 16;
+    while v > 0 {
+        pos -= 1;
+        buf[pos] = b'0' + (v % 10) as u8;
+        v /= 10;
+    }
+    if neg {
+        pos -= 1;
+        buf[pos] = b'-';
+    }
+    &buf[pos..]
+}
+
 impl Vm {
     pub fn new() -> Self {
         let mut heap = GcHeap::new();
@@ -628,7 +649,7 @@ impl Vm {
             () => {{
                 self.steps = self.steps.wrapping_add(1);
                 if (self.limits.max_steps > 0 && self.steps >= self.limits.max_steps)
-                    || (self.steps & 0x3FF) == 0
+                    || (self.steps & 0x3FFF) == 0
                 {
                     if let Err(err) = self.check_limits_and_gc() {
                         self.frames[frame_idx].pc = pc;
@@ -697,86 +718,23 @@ impl Vm {
                     continue;
                 }
                 Op::GetGlobal { dst, name, ic } => {
-                    if !self.with_stack.is_empty() {
-                        let mut with_found = None;
-                        for i in (0..self.with_stack.len()).rev() {
-                            if self.with_stack[i].0 != frame_idx {
+                    if self.with_stack.is_empty() && self.realm.global.accessors.is_empty() {
+                        let g = self.realm.global;
+                        let ic_idx = ic as usize;
+                        if ic_idx < code.feedback.len()
+                            && let FeedbackSlot::Monomorphic { shape, slot } = code.feedback[ic_idx]
+                            && g.shape == shape
+                        {
+                            let val = *g.slots.get(slot as usize).unwrap_or(&Value::UNDEFINED);
+                            if !val.is_tdz() {
+                                self.regs[base + dst as usize] = val;
                                 continue;
                             }
-                            let wobj = self.with_stack[i].1;
-                            let ks = self.realm.atoms.get(name).to_string();
-                            let kv = JsString::from_str_alloc(&mut self.heap, &ks).as_value();
-                            if try_op!(self.has_prop_val(wobj, kv)) {
-                                let val = try_op!(self.get_prop_by_atom(wobj.as_value(), name));
-                                with_found = Some(val);
-                                break;
-                            }
-                        }
-                        if let Some(val) = with_found {
-                            self.regs[base + dst as usize] = val;
-                            continue;
                         }
                     }
-                    let ic_idx = ic as usize;
-                    let mut code_mut = code;
-                    let g = self.realm.global;
-                    if let Some((getter, _setter)) = g.accessors.get(&name).copied() {
-                        let val = if !getter.is_undefined() {
-                            try_op!(self.call_value(getter, g.as_value(), &[]))
-                        } else {
-                            Value::UNDEFINED
-                        };
-                        self.regs[base + dst as usize] = val;
-                        continue;
-                    }
-                    if ic_idx < code_mut.feedback.len()
-                        && let FeedbackSlot::Monomorphic { shape, slot } = code_mut.feedback[ic_idx]
-                        && g.shape == shape
-                    {
-                        let val = g.slots.get(slot as usize).copied().unwrap_or(Value::UNDEFINED);
-                        if !val.is_tdz() {
-                            self.regs[base + dst as usize] = val;
-                            continue;
-                        }
-                    }
-                    let val = if let Some((slot, _)) = self.realm.shapes.lookup(g.shape, name) {
-                        if ic_idx < code_mut.feedback.len() {
-                            code_mut.feedback[ic_idx] = FeedbackSlot::Monomorphic {
-                                shape: g.shape,
-                                slot,
-                            };
-                        }
-                        g.slots.get(slot as usize).copied().unwrap_or(Value::UNDEFINED)
-                    } else if let Some(v) = self.realm.get_prop_on(g, name) {
-                        v
-                    } else {
-                        let n = self.realm.atoms.get(name).to_string();
-                        #[cfg(feature = "std")]
-                        if std::env::var_os("AERO_DEBUG_TRACE").is_some() {
-                            let stack: Vec<String> = self.frames.iter().map(|f| format!("{}:{}", f.closure.code.name, f.closure.code.line_table.get(f.pc.saturating_sub(1)).copied().unwrap_or(0))).collect();
-                            std::eprintln!("[REF_ERR] {n} is not defined | stack={stack:?}");
-                        }
-                        self.regs[base + dst as usize] = Value::UNDEFINED;
-                        let err = self.make_reference_error(&format!("{n} is not defined"));
-                        self.frames[frame_idx].pc = pc;
-                        if !self.unwind_exception(err, target_depth) {
-                            return Err(err);
-                        }
-                        reload_frame!();
-                        continue;
-                    };
-                    if val.is_tdz() {
-                        let err = self.make_reference_error("Cannot access variable before initialization");
-                        self.frames[frame_idx].pc = pc;
-                        if !self.unwind_exception(err, target_depth) {
-                            return Err(err);
-                        }
-                        reload_frame!();
-                        continue;
-                    } else {
-                        self.regs[base + dst as usize] = val;
-                        Ok(())
-                    }
+                    let val = try_op!(self.op_get_global_slow(frame_idx, code, name, ic));
+                    self.regs[base + dst as usize] = val;
+                    continue;
                 }
                 Op::TypeOfGlobal { dst, name } => {
                     let g = self.realm.global;
@@ -863,71 +821,34 @@ impl Vm {
                     }
                     Ok(())
                 }
+                Op::UpdateLocal { dst, reg, delta, is_prefix } => {
+                    let v = self.regs[base + reg as usize];
+                    if let Some(i) = v.as_i32()
+                        && let Some(next) = i.checked_add(delta as i32)
+                    {
+                        let nv = Value::from_i32(next);
+                        self.regs[base + reg as usize] = nv;
+                        self.regs[base + dst as usize] = if is_prefix { nv } else { v };
+                        continue;
+                    }
+                    let val = try_op!(self.op_update_local_slow(base, reg, delta, is_prefix));
+                    self.regs[base + dst as usize] = val;
+                    continue;
+                }
                 Op::Add { dst, a, b } => {
-                    let mut va = self.regs[base + a as usize];
-                    let mut vb = self.regs[base + b as usize];
-                    if let (Some(ia), Some(ib)) = (va.as_i32(), vb.as_i32())
-                        && let Some(sum) = ia.checked_add(ib) {
-                            self.regs[base + dst as usize] = Value::from_i32(sum);
-                            continue;
-                        }
-                    if va.is_object() {
-                        let pref_str = va.as_object().is_some_and(|o| matches!(o.kind, ObjectKind::Date(_)));
-                        match self.to_primitive(va, pref_str) {
-                            Ok(p) => va = p,
-                            Err(err) => {
-                                if !self.unwind_exception(err, target_depth) {
-                                    return Err(err);
-                                }
-                                continue;
-                            }
-                        }
-                    }
-                    if vb.is_object() {
-                        let pref_str = vb.as_object().is_some_and(|o| matches!(o.kind, ObjectKind::Date(_)));
-                        match self.to_primitive(vb, pref_str) {
-                            Ok(p) => vb = p,
-                            Err(err) => {
-                                if !self.unwind_exception(err, target_depth) {
-                                    return Err(err);
-                                }
-                                continue;
-                            }
-                        }
-                    }
-                    if let (Some(ba), Some(bb)) = (va.as_bigint(), vb.as_bigint()) {
-                        let bi = self.heap.alloc(GcKind::BigInt, JsBigInt(ba.0.wrapping_add(bb.0)));
-                        self.regs[base + dst as usize] = bi.as_value();
-                    } else if va.is_string() || vb.is_string() {
-                        if va.is_symbol() || vb.is_symbol() {
-                            let err = self.make_type_error("Cannot convert a Symbol value to a string");
-                            if !self.unwind_exception(err, target_depth) {
-                                return Err(err);
-                            }
-                            continue;
-                        }
-                        let sa = self.to_js_string(va);
-                        let sb = self.to_js_string(vb);
-                        let rope = JsString::concat_rope(&mut self.heap, sa, sb);
-                        self.regs[base + dst as usize] = rope.as_value();
-                    } else if va.is_symbol() || vb.is_symbol() {
-                        let err = self.make_type_error("Cannot convert a Symbol value to a number");
-                        if !self.unwind_exception(err, target_depth) {
-                            return Err(err);
-                        }
+                    let va = self.regs[base + a as usize];
+                    let vb = self.regs[base + b as usize];
+                    if let (Some(ia), Some(ib)) = (va.as_i32(), vb.as_i32()) {
+                        let val = match ia.checked_add(ib) {
+                            Some(sum) => Value::from_i32(sum),
+                            None => Value::from_f64(ia as f64 + ib as f64),
+                        };
+                        self.regs[base + dst as usize] = val;
                         continue;
-                    } else if va.as_bigint().is_some() || vb.as_bigint().is_some() {
-                        let err = self.make_type_error("Cannot mix BigInt and other types");
-                        if !self.unwind_exception(err, target_depth) {
-                            return Err(err);
-                        }
-                        continue;
-                    } else {
-                        let fa = self.to_number(va);
-                        let fb = self.to_number(vb);
-                        self.regs[base + dst as usize] = Value::from_f64(fa + fb);
                     }
-                    Ok(())
+                    let val = try_op!(self.op_add_slow(va, vb));
+                    self.regs[base + dst as usize] = val;
+                    continue;
                 }
                 Op::AddImm { dst, a, imm } => {
                     let mut va = self.regs[base + a as usize];
@@ -1175,20 +1096,37 @@ impl Vm {
                     Ok(())
                 }
                 Op::BitAnd { dst, a, b } => {
-                    let lhs = try_op!(self.to_i32_mut(self.regs[base + a as usize]));
-                    let rhs = try_op!(self.to_i32_mut(self.regs[base + b as usize]));
+                    let va = self.regs[base + a as usize];
+                    let vb = self.regs[base + b as usize];
+                    if let (Some(ia), Some(ib)) = (va.as_i32(), vb.as_i32()) {
+                        self.regs[base + dst as usize] = Value::from_i32(ia & ib);
+                        continue;
+                    }
+                    let lhs = try_op!(self.to_i32_mut(va));
+                    let rhs = try_op!(self.to_i32_mut(vb));
                     self.regs[base + dst as usize] = Value::from_i32(lhs & rhs);
                     Ok(())
                 }
                 Op::BitOr { dst, a, b } => {
-                    let lhs = try_op!(self.to_i32_mut(self.regs[base + a as usize]));
-                    let rhs = try_op!(self.to_i32_mut(self.regs[base + b as usize]));
-                    self.regs[base + dst as usize] = Value::from_i32(lhs | rhs);
-                    Ok(())
+                    let va = self.regs[base + a as usize];
+                    let vb = self.regs[base + b as usize];
+                    if let (Some(ia), Some(ib)) = (va.as_i32(), vb.as_i32()) {
+                        self.regs[base + dst as usize] = Value::from_i32(ia | ib);
+                        continue;
+                    }
+                    let val = try_op!(self.op_bitor_slow(va, vb));
+                    self.regs[base + dst as usize] = val;
+                    continue;
                 }
                 Op::BitXor { dst, a, b } => {
-                    let lhs = try_op!(self.to_i32_mut(self.regs[base + a as usize]));
-                    let rhs = try_op!(self.to_i32_mut(self.regs[base + b as usize]));
+                    let va = self.regs[base + a as usize];
+                    let vb = self.regs[base + b as usize];
+                    if let (Some(ia), Some(ib)) = (va.as_i32(), vb.as_i32()) {
+                        self.regs[base + dst as usize] = Value::from_i32(ia ^ ib);
+                        continue;
+                    }
+                    let lhs = try_op!(self.to_i32_mut(va));
+                    let rhs = try_op!(self.to_i32_mut(vb));
                     self.regs[base + dst as usize] = Value::from_i32(lhs ^ rhs);
                     Ok(())
                 }
@@ -4938,6 +4876,16 @@ impl Vm {
         if let Some(s) = v.as_string() {
             return s;
         }
+        if let Some(i) = v.as_i32() {
+            let mut buf = [0u8; 16];
+            let s = fmt_i32_ascii(i, &mut buf);
+            return self.heap.alloc(
+                GcKind::String,
+                JsString {
+                    data: crate::string::JsStringData::Latin1(s.to_vec()),
+                },
+            );
+        }
         if let Some(bi) = v.as_bigint() {
             let s = format!("{}", bi.0);
             return JsString::from_str_alloc(&mut self.heap, &s);
@@ -5235,6 +5183,172 @@ impl Vm {
             .find_map(|f| f.closure.code.module_url.clone())
     }
 
+    #[inline(never)]
+    #[cold]
+    fn op_get_global_slow(
+        &mut self,
+        frame_idx: usize,
+        mut code_mut: GcPtr<CodeBlock>,
+        name: crate::string::AtomId,
+        ic: u16,
+    ) -> Result<Value, Value> {
+        if !self.with_stack.is_empty() {
+            for i in (0..self.with_stack.len()).rev() {
+                if self.with_stack[i].0 != frame_idx {
+                    continue;
+                }
+                let wobj = self.with_stack[i].1;
+                let ks = self.realm.atoms.get(name).to_string();
+                let kv = JsString::from_str_alloc(&mut self.heap, &ks).as_value();
+                if self.has_prop_val(wobj, kv)? {
+                    return self.get_prop_by_atom(wobj.as_value(), name);
+                }
+            }
+        }
+        let g = self.realm.global;
+        if !g.accessors.is_empty()
+            && let Some((getter, _setter)) = g.accessors.get(&name).copied()
+        {
+            return if !getter.is_undefined() {
+                self.call_value(getter, g.as_value(), &[])
+            } else {
+                Ok(Value::UNDEFINED)
+            };
+        }
+        let ic_idx = ic as usize;
+        if ic_idx < code_mut.feedback.len()
+            && let FeedbackSlot::Monomorphic { shape, slot } = code_mut.feedback[ic_idx]
+            && g.shape == shape
+        {
+            let val = g.slots.get(slot as usize).copied().unwrap_or(Value::UNDEFINED);
+            if !val.is_tdz() {
+                return Ok(val);
+            }
+        }
+        let val = if let Some((slot, _)) = self.realm.shapes.lookup(g.shape, name) {
+            if ic_idx < code_mut.feedback.len() {
+                code_mut.feedback[ic_idx] = FeedbackSlot::Monomorphic {
+                    shape: g.shape,
+                    slot,
+                };
+            }
+            g.slots.get(slot as usize).copied().unwrap_or(Value::UNDEFINED)
+        } else if let Some(v) = self.realm.get_prop_on(g, name) {
+            v
+        } else {
+            let n = self.realm.atoms.get(name).to_string();
+            return Err(self.make_reference_error(&format!("{n} is not defined")));
+        };
+        if val.is_tdz() {
+            return Err(self.make_reference_error("Cannot access variable before initialization"));
+        }
+        Ok(val)
+    }
+
+    #[inline(never)]
+    fn op_update_local_slow(
+        &mut self,
+        base: usize,
+        reg: u16,
+        delta: i8,
+        is_prefix: bool,
+    ) -> Result<Value, Value> {
+        let cur = self.regs[base + reg as usize];
+        let p = if cur.is_object() {
+            self.to_primitive(cur, false)?
+        } else {
+            cur
+        };
+        if p.is_symbol() {
+            return Err(self.make_type_error("Cannot convert a Symbol value to a number"));
+        }
+        if let Some(bi) = p.as_bigint() {
+            let next_bi = self
+                .heap
+                .alloc(GcKind::BigInt, JsBigInt(bi.0.wrapping_add(delta as i128)))
+                .as_value();
+            self.regs[base + reg as usize] = next_bi;
+            return Ok(if is_prefix { next_bi } else { p });
+        }
+        let n = self.to_number(p);
+        let old_num = Value::from_f64(n);
+        let next_num = Value::from_f64(n + delta as f64);
+        self.regs[base + reg as usize] = next_num;
+        Ok(if is_prefix { next_num } else { old_num })
+    }
+
+    #[inline(never)]
+    fn op_add_slow(&mut self, mut va: Value, mut vb: Value) -> Result<Value, Value> {
+        if let Some(sa) = va.as_string()
+            && let Some(ib) = vb.as_i32()
+            && let Some(ab) = sa.as_latin1()
+        {
+            let mut buf = [0u8; 16];
+            let ib_bytes = fmt_i32_ascii(ib, &mut buf);
+            let mut out = Vec::with_capacity(ab.len() + ib_bytes.len());
+            out.extend_from_slice(ab);
+            out.extend_from_slice(ib_bytes);
+            return Ok(self
+                .heap
+                .alloc(
+                    GcKind::String,
+                    JsString {
+                        data: crate::string::JsStringData::Latin1(out),
+                    },
+                )
+                .as_value());
+        }
+        if let (Some(fa), Some(fb)) = (va.as_f64(), vb.as_f64()) {
+            return Ok(Value::from_f64(fa + fb));
+        }
+        if let (Some(fa), Some(ib)) = (va.as_f64(), vb.as_i32()) {
+            return Ok(Value::from_f64(fa + ib as f64));
+        }
+        if let (Some(ia), Some(fb)) = (va.as_i32(), vb.as_f64()) {
+            return Ok(Value::from_f64(ia as f64 + fb));
+        }
+        if va.is_object() {
+            let pref_str = va.as_object().is_some_and(|o| matches!(o.kind, ObjectKind::Date(_)));
+            va = self.to_primitive(va, pref_str)?;
+        }
+        if vb.is_object() {
+            let pref_str = vb.as_object().is_some_and(|o| matches!(o.kind, ObjectKind::Date(_)));
+            vb = self.to_primitive(vb, pref_str)?;
+        }
+        if let (Some(ba), Some(bb)) = (va.as_bigint(), vb.as_bigint()) {
+            let bi = self.heap.alloc(GcKind::BigInt, JsBigInt(ba.0.wrapping_add(bb.0)));
+            Ok(bi.as_value())
+        } else if va.is_string() || vb.is_string() {
+            if va.is_symbol() || vb.is_symbol() {
+                return Err(self.make_type_error("Cannot convert a Symbol value to a string"));
+            }
+            let sa = self.to_js_string(va);
+            let sb = self.to_js_string(vb);
+            Ok(JsString::concat_rope(&mut self.heap, sa, sb).as_value())
+        } else if va.is_symbol() || vb.is_symbol() {
+            Err(self.make_type_error("Cannot convert a Symbol value to a number"))
+        } else if va.as_bigint().is_some() || vb.as_bigint().is_some() {
+            Err(self.make_type_error("Cannot mix BigInt and other types"))
+        } else {
+            let fa = self.to_number(va);
+            let fb = self.to_number(vb);
+            Ok(Value::from_f64(fa + fb))
+        }
+    }
+
+    #[inline(never)]
+    fn op_bitor_slow(&mut self, va: Value, vb: Value) -> Result<Value, Value> {
+        if let (Some(fa), Some(ib)) = (va.as_f64(), vb.as_i32())
+            && fa.is_finite()
+            && fa.abs() < 9_007_199_254_740_992.0
+        {
+            return Ok(Value::from_i32(((fa as i64) as i32) | ib));
+        }
+        let lhs = self.to_i32_mut(va)?;
+        let rhs = self.to_i32_mut(vb)?;
+        Ok(Value::from_i32(lhs | rhs))
+    }
+
     pub(crate) fn check_limits_and_gc(&mut self) -> Result<(), Value> {
         if self.limits.max_steps > 0 && self.steps >= self.limits.max_steps {
             return Err(self.make_range_error("Execution step limit exceeded"));
@@ -5244,7 +5358,7 @@ impl Vm {
         }
         #[cfg(feature = "std")]
         if self.limits.max_wall_ms > 0
-            && (self.steps & 1023) == 0
+            && (self.steps & 16383) == 0
             && let Some(t0) = self.eval_start
             && (t0.elapsed().as_millis() as u64) >= self.limits.max_wall_ms
         {

@@ -1119,7 +1119,9 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                 });
                 self.compile_stmt(body, is_fn)?;
                 let step_pc = self.ops.len() as u32;
-                if let Some(reg) = let_loop_reg {
+                if let Some(reg) = let_loop_reg
+                    && self.ops[cond_pc..step_pc as usize].iter().any(|op| matches!(op, Op::Closure { .. }))
+                {
                     self.ops.push(Op::CloseUpval { reg });
                 }
                 if let Some(st) = step {
@@ -2284,6 +2286,15 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             Expr::Update(target, is_inc, is_prefix) => {
                 match target.as_ref() {
                     Expr::Ident(name, sp) => {
+                        if let Some(local) = self.scopes[self.scope_idx].lookup_local(name) {
+                            self.ops.push(Op::UpdateLocal {
+                                dst,
+                                reg: local,
+                                delta: if *is_inc { 1 } else { -1 },
+                                is_prefix: *is_prefix,
+                            });
+                            return Ok(dst);
+                        }
                         let cur = self.compile_expr(&Expr::Ident(name.clone(), *sp))?;
                         let zero = self.alloc_temp();
                         self.ops.push(Op::LoadI32 { dst: zero, val: 0 });

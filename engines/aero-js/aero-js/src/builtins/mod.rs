@@ -2260,91 +2260,79 @@ fn array_for_each(vm: &mut Vm, this: Value, args: &[Value]) -> Result<Value, Val
 
 // --- String ---
 
+fn to_js_str_or_throw(vm: &mut Vm, v: Value) -> Result<crate::heap::GcPtr<JsString>, Value> {
+    if let Some(s) = v.as_string() {
+        return Ok(s);
+    }
+    let s = to_string_or_throw(vm, v)?;
+    Ok(JsString::from_str_alloc(&mut vm.heap, &s))
+}
+
 fn string_slice(vm: &mut Vm, this: Value, args: &[Value]) -> Result<Value, Value> {
     if this.is_nullish() {
         return Err(vm.make_type_error("String.prototype.slice called on null or undefined"));
     }
-    let s = to_string_or_throw(vm, this)?;
-    let units: Vec<u16> = s.encode_utf16().collect();
-    let len = units.len();
+    let js_s = to_js_str_or_throw(vm, this)?;
+    let len = js_s.len_utf16();
     let start = to_rel_index(vm, args.first().copied().unwrap_or(Value::UNDEFINED), len, 0)?;
     let end = to_rel_index(vm, args.get(1).copied().unwrap_or(Value::UNDEFINED), len, len)?;
-    let sliced = if start < end {
-        String::from_utf16_lossy(&units[start..end])
-    } else {
-        String::new()
-    };
-    Ok(JsString::from_str_alloc(&mut vm.heap, &sliced).as_value())
+    Ok(JsString::slice_alloc(&mut vm.heap, js_s, start, end).as_value())
 }
 
 fn string_index_of(vm: &mut Vm, this: Value, args: &[Value]) -> Result<Value, Value> {
     if this.is_nullish() {
         return Err(vm.make_type_error("String.prototype.indexOf called on null or undefined"));
     }
-    let hay = to_string_or_throw(vm, this)?;
-    let needle = to_string_or_throw(vm, args.first().copied().unwrap_or(Value::UNDEFINED))?;
+    let mut hay = to_js_str_or_throw(vm, this)?;
+    let mut needle = to_js_str_or_throw(vm, args.first().copied().unwrap_or(Value::UNDEFINED))?;
+    let hay_len = hay.len_utf16();
     let pos = match args.get(1) {
         Some(&v) if !v.is_undefined() => {
-            let n = vm.to_number_mut(v)?;
-            if n.is_nan() || n <= 0.0 {
-                0
-            } else if n.is_infinite() {
-                hay.len()
+            if let Some(i) = v.as_i32() {
+                if i <= 0 { 0 } else { (i as usize).min(hay_len) }
             } else {
-                (n as usize).min(hay.len())
+                let n = vm.to_number_mut(v)?;
+                if n.is_nan() || n <= 0.0 {
+                    0
+                } else if n.is_infinite() {
+                    hay_len
+                } else {
+                    (n as usize).min(hay_len)
+                }
             }
         }
         _ => 0,
     };
-    let (start_byte, found) = if hay.is_ascii() {
-        let sb = pos.min(hay.len());
-        let f = hay[sb..].find(&needle).map(|off| (sb + off) as i32);
-        (sb, f)
-    } else {
-        let sb = hay.char_indices().nth(pos).map(|(i, _)| i).unwrap_or(hay.len());
-        let f = hay[sb..].find(&needle).map(|off| {
-            hay[..sb + off].chars().count() as i32
-        });
-        (sb, f)
-    };
-    let _ = start_byte;
-    Ok(Value::from_i32(found.unwrap_or(-1)))
+    let found = hay.index_of(&mut needle, pos).map(|p| p as i32).unwrap_or(-1);
+    Ok(Value::from_i32(found))
 }
 
 fn string_last_index_of(vm: &mut Vm, this: Value, args: &[Value]) -> Result<Value, Value> {
     if this.is_nullish() {
         return Err(vm.make_type_error("String.prototype.lastIndexOf called on null or undefined"));
     }
-    let hay = to_string_or_throw(vm, this)?;
-    let needle = to_string_or_throw(vm, args.first().copied().unwrap_or(Value::UNDEFINED))?;
-    let hay_chars: Vec<char> = hay.chars().collect();
-    let needle_chars: Vec<char> = needle.chars().collect();
+    let mut hay = to_js_str_or_throw(vm, this)?;
+    let mut needle = to_js_str_or_throw(vm, args.first().copied().unwrap_or(Value::UNDEFINED))?;
+    let hay_len = hay.len_utf16();
     let max_pos = match args.get(1) {
         Some(&v) if !v.is_undefined() => {
-            let n = vm.to_number_mut(v)?;
-            if n.is_nan() {
-                hay_chars.len()
-            } else if n <= 0.0 {
-                0
+            if let Some(i) = v.as_i32() {
+                if i <= 0 { 0 } else { (i as usize).min(hay_len) }
             } else {
-                (n as usize).min(hay_chars.len())
+                let n = vm.to_number_mut(v)?;
+                if n.is_nan() {
+                    hay_len
+                } else if n <= 0.0 {
+                    0
+                } else {
+                    (n as usize).min(hay_len)
+                }
             }
         }
-        _ => hay_chars.len(),
+        _ => hay_len,
     };
-    if needle_chars.is_empty() {
-        return Ok(Value::from_i32(max_pos as i32));
-    }
-    if needle_chars.len() > hay_chars.len() {
-        return Ok(Value::from_i32(-1));
-    }
-    let search_end = max_pos.min(hay_chars.len() - needle_chars.len());
-    for i in (0..=search_end).rev() {
-        if hay_chars[i..i + needle_chars.len()] == needle_chars[..] {
-            return Ok(Value::from_i32(i as i32));
-        }
-    }
-    Ok(Value::from_i32(-1))
+    let found = hay.last_index_of(&mut needle, max_pos).map(|p| p as i32).unwrap_or(-1);
+    Ok(Value::from_i32(found))
 }
 
 fn string_includes(vm: &mut Vm, this: Value, args: &[Value]) -> Result<Value, Value> {
@@ -5849,7 +5837,7 @@ fn map_ctor_fn(vm: &mut Vm, this: Value, args: &[Value]) -> Result<Value, Value>
     }
     let id = vm.realm.maps.len() as u32;
     vm.realm.maps.push(Vec::new());
-    vm.realm.map_buckets.push(hashbrown::HashMap::new());
+    vm.realm.map_buckets.push(hashbrown::HashTable::new());
     let obj = if let Some(mut to) = this.as_object().filter(|&o| o != vm.realm.global && matches!(o.kind, ObjectKind::Ordinary)) {
         if to.prototype == Some(vm.realm.object_proto) {
             to.prototype = Some(vm.realm.map_proto);
@@ -5931,12 +5919,7 @@ fn value_hash(v: Value) -> u64 {
         return if f == 0.0 { 0 } else { f.to_bits() };
     }
     if let Some(s) = v.as_string() {
-        let mut h = 0xcbf29ce484222325u64;
-        for b in s.to_rust_string().as_bytes() {
-            h ^= *b as u64;
-            h = h.wrapping_mul(0x100000001b3);
-        }
-        return h;
+        return s.hash_utf16();
     }
     if let Some(bi) = v.as_bigint() {
         return (bi.0 as u64) ^ ((bi.0 >> 64) as u64);
@@ -5955,7 +5938,7 @@ fn same_value_zero(a: Value, b: Value) -> bool {
         return (na.is_nan() && nb.is_nan()) || na == nb;
     }
     if let (Some(sa), Some(sb)) = (a.as_string(), b.as_string()) {
-        return sa.to_rust_string() == sb.to_rust_string();
+        return sa.eq_js_str(&sb);
     }
     if let (Some(ba), Some(bb)) = (a.as_bigint(), b.as_bigint()) {
         return ba.0 == bb.0;
@@ -5972,17 +5955,13 @@ fn map_set(vm: &mut Vm, this: Value, args: &[Value]) -> Result<Value, Value> {
     let idx = id as usize;
     let m = &mut vm.realm.maps[idx];
     let buckets = &mut vm.realm.map_buckets[idx];
-    if let Some(list) = buckets.get(&h) {
-        for &pos in list {
-            if same_value_zero(m[pos].0, k) {
-                m[pos].1 = v;
-                return Ok(this);
-            }
-        }
+    if let Some(&(_, pos)) = buckets.find(h, |&(eh, pos)| eh == h && same_value_zero(m[pos].0, k)) {
+        m[pos].1 = v;
+        return Ok(this);
     }
     let pos = m.len();
     m.push((k, v));
-    buckets.entry(h).or_default().push(pos);
+    buckets.insert_unique(h, (h, pos), |&(eh, _)| eh);
     Ok(this)
 }
 
@@ -5993,12 +5972,8 @@ fn map_get(vm: &mut Vm, this: Value, args: &[Value]) -> Result<Value, Value> {
     let h = value_hash(k);
     let idx = id as usize;
     let m = &vm.realm.maps[idx];
-    if let Some(list) = vm.realm.map_buckets[idx].get(&h) {
-        for &pos in list {
-            if same_value_zero(m[pos].0, k) {
-                return Ok(m[pos].1);
-            }
-        }
+    if let Some(&(_, pos)) = vm.realm.map_buckets[idx].find(h, |&(eh, pos)| eh == h && same_value_zero(m[pos].0, k)) {
+        return Ok(m[pos].1);
     }
     Ok(Value::UNDEFINED)
 }
@@ -6010,14 +5985,11 @@ fn map_has(vm: &mut Vm, this: Value, args: &[Value]) -> Result<Value, Value> {
     let h = value_hash(k);
     let idx = id as usize;
     let m = &vm.realm.maps[idx];
-    if let Some(list) = vm.realm.map_buckets[idx].get(&h) {
-        for &pos in list {
-            if same_value_zero(m[pos].0, k) {
-                return Ok(Value::TRUE);
-            }
-        }
-    }
-    Ok(Value::FALSE)
+    Ok(Value::from_bool(
+        vm.realm.map_buckets[idx]
+            .find(h, |&(eh, pos)| eh == h && same_value_zero(m[pos].0, k))
+            .is_some(),
+    ))
 }
 
 fn map_delete(vm: &mut Vm, this: Value, args: &[Value]) -> Result<Value, Value> {
@@ -6028,14 +6000,10 @@ fn map_delete(vm: &mut Vm, this: Value, args: &[Value]) -> Result<Value, Value> 
     let idx = id as usize;
     let m = &mut vm.realm.maps[idx];
     let buckets = &mut vm.realm.map_buckets[idx];
-    let found = buckets
-        .get(&h)
-        .and_then(|list| list.iter().copied().find(|&pos| same_value_zero(m[pos].0, k)));
-    if let Some(pos) = found {
+    if let Ok(entry) = buckets.find_entry(h, |&(eh, pos)| eh == h && same_value_zero(m[pos].0, k)) {
+        let (_, pos) = *entry.get();
+        entry.remove();
         m[pos] = (Value::TDZ, Value::TDZ);
-        if let Some(list) = buckets.get_mut(&h) {
-            list.retain(|&p| p != pos);
-        }
         Ok(Value::TRUE)
     } else {
         Ok(Value::FALSE)
@@ -6059,6 +6027,7 @@ fn map_clear(vm: &mut Vm, this: Value, _args: &[Value]) -> Result<Value, Value> 
 fn set_ctor_fn(vm: &mut Vm, this: Value, args: &[Value]) -> Result<Value, Value> {
     let id = vm.realm.sets.len() as u32;
     vm.realm.sets.push(Vec::new());
+    vm.realm.set_buckets.push(hashbrown::HashTable::new());
     let obj = if let Some(mut to) = this.as_object().filter(|&o| o != vm.realm.global && matches!(o.kind, ObjectKind::Ordinary)) {
         if to.prototype == Some(vm.realm.object_proto) {
             to.prototype = Some(vm.realm.set_proto);
@@ -6116,9 +6085,14 @@ fn set_add(vm: &mut Vm, this: Value, args: &[Value]) -> Result<Value, Value> {
     let Some(obj) = this.as_object() else { return Err(vm.make_type_error("Not a Set")); };
     let ObjectKind::Set(id) = obj.kind else { return Err(vm.make_type_error("Not a Set")); };
     let v = args.first().copied().unwrap_or(Value::UNDEFINED);
-    let s = &mut vm.realm.sets[id as usize];
-    if !s.iter().any(|ev| same_value_zero(*ev, v)) {
+    let h = value_hash(v);
+    let idx = id as usize;
+    let s = &mut vm.realm.sets[idx];
+    let buckets = &mut vm.realm.set_buckets[idx];
+    if buckets.find(h, |&(eh, pos)| eh == h && same_value_zero(s[pos], v)).is_none() {
+        let pos = s.len();
         s.push(v);
+        buckets.insert_unique(h, (h, pos), |&(eh, _)| eh);
     }
     Ok(this)
 }
@@ -6127,16 +6101,33 @@ fn set_has(vm: &mut Vm, this: Value, args: &[Value]) -> Result<Value, Value> {
     let Some(obj) = this.as_object() else { return Err(vm.make_type_error("Not a Set")); };
     let ObjectKind::Set(id) = obj.kind else { return Err(vm.make_type_error("Not a Set")); };
     let v = args.first().copied().unwrap_or(Value::UNDEFINED);
-    Ok(Value::from_bool(vm.realm.sets[id as usize].iter().any(|ev| same_value_zero(*ev, v))))
+    let h = value_hash(v);
+    let idx = id as usize;
+    let s = &vm.realm.sets[idx];
+    Ok(Value::from_bool(
+        vm.realm.set_buckets[idx]
+            .find(h, |&(eh, pos)| eh == h && same_value_zero(s[pos], v))
+            .is_some(),
+    ))
 }
 
 fn set_delete(vm: &mut Vm, this: Value, args: &[Value]) -> Result<Value, Value> {
     let Some(obj) = this.as_object() else { return Err(vm.make_type_error("Not a Set")); };
     let ObjectKind::Set(id) = obj.kind else { return Err(vm.make_type_error("Not a Set")); };
     let v = args.first().copied().unwrap_or(Value::UNDEFINED);
-    let s = &mut vm.realm.sets[id as usize];
-    if let Some(pos) = s.iter().position(|ev| same_value_zero(*ev, v)) {
+    let h = value_hash(v);
+    let idx = id as usize;
+    let s = &mut vm.realm.sets[idx];
+    let buckets = &mut vm.realm.set_buckets[idx];
+    if let Ok(entry) = buckets.find_entry(h, |&(eh, pos)| eh == h && same_value_zero(s[pos], v)) {
+        let (_, pos) = *entry.get();
+        entry.remove();
         s.remove(pos);
+        for (_, p) in buckets.iter_mut() {
+            if *p > pos {
+                *p -= 1;
+            }
+        }
         Ok(Value::TRUE)
     } else {
         Ok(Value::FALSE)
@@ -6151,6 +6142,7 @@ fn set_clear(vm: &mut Vm, this: Value, _args: &[Value]) -> Result<Value, Value> 
         return Err(vm.make_type_error("Method Set.prototype.clear called on incompatible receiver"));
     };
     vm.realm.sets[id as usize].clear();
+    vm.realm.set_buckets[id as usize].clear();
     Ok(Value::UNDEFINED)
 }
 
@@ -6223,7 +6215,13 @@ fn require_set_items(vm: &mut Vm, this: Value) -> Result<Vec<Value>, Value> {
 
 fn make_new_set_with(vm: &mut Vm, items: Vec<Value>) -> Value {
     let id = vm.realm.sets.len() as u32;
+    let mut table = hashbrown::HashTable::with_capacity(items.len());
+    for (pos, &v) in items.iter().enumerate() {
+        let h = value_hash(v);
+        table.insert_unique(h, (h, pos), |&(eh, _)| eh);
+    }
     vm.realm.sets.push(items);
+    vm.realm.set_buckets.push(table);
     vm.heap
         .alloc(
             GcKind::Object,
@@ -7159,15 +7157,18 @@ fn structured_clone_val(
                 let entries = vm.realm.maps.get(id as usize).cloned().unwrap_or_default();
                 let new_id = vm.realm.maps.len() as u32;
                 vm.realm.maps.push(Vec::new());
+                vm.realm.map_buckets.push(hashbrown::HashTable::new());
                 let cloned = vm.heap.alloc(
                     GcKind::Object,
                     JsObject::new(vm.realm.shapes.root(), Some(vm.realm.map_proto), ObjectKind::Map(new_id)),
                 );
                 seen.push((ptr_id, cloned.as_value()));
                 let mut new_entries = Vec::with_capacity(entries.len());
-                for (k, val) in entries {
+                for (pos, (k, val)) in entries.into_iter().enumerate() {
                     let ck = structured_clone_val(vm, k, seen)?;
                     let cv = structured_clone_val(vm, val, seen)?;
+                    let h = value_hash(ck);
+                    vm.realm.map_buckets[new_id as usize].insert_unique(h, (h, pos), |&(eh, _)| eh);
                     new_entries.push((ck, cv));
                 }
                 vm.realm.maps[new_id as usize] = new_entries;
@@ -7177,14 +7178,18 @@ fn structured_clone_val(
                 let items = vm.realm.sets.get(id as usize).cloned().unwrap_or_default();
                 let new_id = vm.realm.sets.len() as u32;
                 vm.realm.sets.push(Vec::new());
+                vm.realm.set_buckets.push(hashbrown::HashTable::new());
                 let cloned = vm.heap.alloc(
                     GcKind::Object,
                     JsObject::new(vm.realm.shapes.root(), Some(vm.realm.set_proto), ObjectKind::Set(new_id)),
                 );
                 seen.push((ptr_id, cloned.as_value()));
                 let mut new_items = Vec::with_capacity(items.len());
-                for item in items {
-                    new_items.push(structured_clone_val(vm, item, seen)?);
+                for (pos, item) in items.into_iter().enumerate() {
+                    let ci = structured_clone_val(vm, item, seen)?;
+                    let h = value_hash(ci);
+                    vm.realm.set_buckets[new_id as usize].insert_unique(h, (h, pos), |&(eh, _)| eh);
+                    new_items.push(ci);
                 }
                 vm.realm.sets[new_id as usize] = new_items;
                 return Ok(cloned.as_value());
@@ -10666,8 +10671,8 @@ fn string_substr(vm: &mut Vm, this: Value, args: &[Value]) -> Result<Value, Valu
     if this.is_nullish() {
         return Err(vm.make_type_error("String.prototype.substr called on null or undefined"));
     }
-    let units: Vec<u16> = to_string_or_throw(vm, this)?.encode_utf16().collect();
-    let size = units.len() as i64;
+    let js_s = to_js_str_or_throw(vm, this)?;
+    let size = js_s.len_utf16() as i64;
     let mut start = match args.first() {
         Some(&v) if !v.is_undefined() => {
             let n = vm.to_number_mut(v)?;
@@ -10690,19 +10695,21 @@ fn string_substr(vm: &mut Vm, this: Value, args: &[Value]) -> Result<Value, Valu
     }
     let s_idx = start as usize;
     let e_idx = (start + length).min(size) as usize;
-    let res = String::from_utf16_lossy(&units[s_idx..e_idx]);
-    Ok(JsString::from_str_alloc(&mut vm.heap, &res).as_value())
+    Ok(JsString::slice_alloc(&mut vm.heap, js_s, s_idx, e_idx).as_value())
 }
 
 fn string_substring(vm: &mut Vm, this: Value, args: &[Value]) -> Result<Value, Value> {
     if this.is_nullish() {
         return Err(vm.make_type_error("String.prototype.substring called on null or undefined"));
     }
-    let units: Vec<u16> = to_string_or_throw(vm, this)?.encode_utf16().collect();
-    let len = units.len();
+    let js_s = to_js_str_or_throw(vm, this)?;
+    let len = js_s.len_utf16();
     let clamp_pos = |vm: &mut Vm, v: Value, default: usize| -> Result<usize, Value> {
         if v.is_undefined() {
             return Ok(default);
+        }
+        if let Some(i) = v.as_i32() {
+            return Ok(if i <= 0 { 0 } else { (i as usize).min(len) });
         }
         let n = to_number_checked(vm, v)?;
         if n.is_nan() || n <= 0.0 {
@@ -10716,8 +10723,7 @@ fn string_substring(vm: &mut Vm, this: Value, args: &[Value]) -> Result<Value, V
     let mut a = clamp_pos(vm, args.first().copied().unwrap_or(Value::UNDEFINED), 0)?;
     let mut b = clamp_pos(vm, args.get(1).copied().unwrap_or(Value::UNDEFINED), len)?;
     if a > b { core::mem::swap(&mut a, &mut b); }
-    let s = String::from_utf16_lossy(&units[a..b]);
-    Ok(JsString::from_str_alloc(&mut vm.heap, &s).as_value())
+    Ok(JsString::slice_alloc(&mut vm.heap, js_s, a, b).as_value())
 }
 
 fn string_concat(vm: &mut Vm, this: Value, args: &[Value]) -> Result<Value, Value> {
@@ -14035,12 +14041,9 @@ fn map_get_or_insert(vm: &mut Vm, this: Value, args: &[Value]) -> Result<Value, 
     let k = args.first().copied().unwrap_or(Value::UNDEFINED);
     let key = if k.as_f64() == Some(-0.0) { Value::from_i32(0) } else { k };
     let h = value_hash(key);
-    if let Some(indices) = vm.realm.map_buckets[id as usize].get(&h) {
-        for &idx in indices {
-            if same_value_zero(vm.realm.maps[id as usize][idx].0, key) {
-                return Ok(vm.realm.maps[id as usize][idx].1);
-            }
-        }
+    let m = &vm.realm.maps[id as usize];
+    if let Some(&(_, idx)) = vm.realm.map_buckets[id as usize].find(h, |&(eh, idx)| eh == h && same_value_zero(m[idx].0, key)) {
+        return Ok(m[idx].1);
     }
     let default_val = args.get(1).copied().unwrap_or(Value::UNDEFINED);
     let _ = map_set(vm, this, &[key, default_val])?;
@@ -14061,11 +14064,10 @@ fn map_get_or_insert_computed(vm: &mut Vm, this: Value, args: &[Value]) -> Resul
     let k = args.first().copied().unwrap_or(Value::UNDEFINED);
     let key = if k.as_f64() == Some(-0.0) { Value::from_i32(0) } else { k };
     let h = value_hash(key);
-    if let Some(indices) = vm.realm.map_buckets[id as usize].get(&h) {
-        for &idx in indices {
-            if same_value_zero(vm.realm.maps[id as usize][idx].0, key) {
-                return Ok(vm.realm.maps[id as usize][idx].1);
-            }
+    {
+        let m = &vm.realm.maps[id as usize];
+        if let Some(&(_, idx)) = vm.realm.map_buckets[id as usize].find(h, |&(eh, idx)| eh == h && same_value_zero(m[idx].0, key)) {
+            return Ok(m[idx].1);
         }
     }
     let val = vm.call_value(cb, Value::UNDEFINED, &[key])?;
@@ -15517,7 +15519,7 @@ fn map_group_by(vm: &mut Vm, _this: Value, args: &[Value]) -> Result<Value, Valu
     let items = collect_iterable(vm, items_val)?;
     let mid = vm.realm.maps.len() as u32;
     vm.realm.maps.push(Vec::new());
-    vm.realm.map_buckets.push(hashbrown::HashMap::new());
+    vm.realm.map_buckets.push(hashbrown::HashTable::new());
     let map_obj = vm.heap.alloc(
         GcKind::Object,
         JsObject::new(vm.realm.shapes.root(), Some(vm.realm.map_proto), ObjectKind::Map(mid)),

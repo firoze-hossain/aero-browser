@@ -31,6 +31,7 @@ pub enum Op {
 
     Add { dst: Reg, a: Reg, b: Reg },
     AddImm { dst: Reg, a: Reg, imm: i32 },
+    UpdateLocal { dst: Reg, reg: Reg, delta: i8, is_prefix: bool },
     Sub { dst: Reg, a: Reg, b: Reg },
     SubImm { dst: Reg, a: Reg, imm: i32 },
     LtImm { dst: Reg, a: Reg, imm: i32 },
