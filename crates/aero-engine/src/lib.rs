@@ -2372,4 +2372,103 @@ mod tests {
         let surf = media::ImageSurface::decode_auto(svg_bytes).expect("svg decode");
         assert_eq!((surf.width, surf.height), (48, 24));
     }
+
+    #[test]
+    fn test_step6_corpus_ssim_gates() {
+        fn ssim_8x8(a: &[u32], b: &[u32], w: usize, h: usize) -> f64 {
+            if a.len() != b.len() || w < 8 || h < 8 || w * h != a.len() {
+                return 0.0;
+            }
+            let luma = |px: u32| -> f64 {
+                0.2126 * ((px >> 16) & 0xff) as f64
+                    + 0.7152 * ((px >> 8) & 0xff) as f64
+                    + 0.0722 * (px & 0xff) as f64
+            };
+            let la: Vec<f64> = a.iter().map(|&p| luma(p)).collect();
+            let lb: Vec<f64> = b.iter().map(|&p| luma(p)).collect();
+            let c1 = (0.01 * 255.0_f64).powi(2);
+            let c2 = (0.03 * 255.0_f64).powi(2);
+            let mut sum = 0.0_f64;
+            let mut count = 0usize;
+            let mut by = 0usize;
+            while by + 8 <= h {
+                let mut bx = 0usize;
+                while bx + 8 <= w {
+                    let (mut sx, mut sy) = (0.0, 0.0);
+                    for dy in 0..8 {
+                        let row = (by + dy) * w + bx;
+                        for dx in 0..8 {
+                            sx += la[row + dx];
+                            sy += lb[row + dx];
+                        }
+                    }
+                    let (mx, my) = (sx / 64.0, sy / 64.0);
+                    let (mut vx, mut vy, mut cov) = (0.0, 0.0, 0.0);
+                    for dy in 0..8 {
+                        let row = (by + dy) * w + bx;
+                        for dx in 0..8 {
+                            let dxv = la[row + dx] - mx;
+                            let dyv = lb[row + dx] - my;
+                            vx += dxv * dxv;
+                            vy += dyv * dyv;
+                            cov += dxv * dyv;
+                        }
+                    }
+                    sum += ((2.0 * mx * my + c1) * (2.0 * (cov / 64.0) + c2))
+                        / ((mx * mx + my * my + c1) * ((vx / 64.0) + (vy / 64.0) + c2));
+                    count += 1;
+                    bx += 4;
+                }
+                by += 4;
+            }
+            if count > 0 { sum / count as f64 } else { 0.0 }
+        }
+
+        fn eval_dir(html_dir: &std::path::Path, golden_dir: &std::path::Path) -> (usize, f64, Vec<(String, f64)>) {
+            let mut entries: Vec<std::path::PathBuf> = std::fs::read_dir(html_dir)
+                .into_iter()
+                .flatten()
+                .flatten()
+                .map(|e| e.path())
+                .filter(|p| p.extension().and_then(|s| s.to_str()) == Some("html"))
+                .collect();
+            entries.sort();
+            let mut sum = 0.0;
+            let mut scores = Vec::new();
+            for p in entries {
+                let stem = p.file_stem().and_then(|s| s.to_str()).unwrap_or("");
+                let gpath = golden_dir.join(format!("{stem}.png"));
+                let (Ok(html), Ok(png)) = (std::fs::read_to_string(&p), std::fs::read(&gpath)) else {
+                    continue;
+                };
+                let Some(golden) = media::ImageSurface::decode_auto(&png) else {
+                    continue;
+                };
+                let mut buf = vec![0u32; golden.width * golden.height];
+                let _ = render_html_to_surface(&html, &mut buf, golden.width, golden.height, 0.0);
+                let s = ssim_8x8(&buf, &golden.pixels, golden.width, golden.height);
+                sum += s;
+                scores.push((stem.to_owned(), s));
+            }
+            let n = scores.len();
+            (n, if n > 0 { sum / n as f64 } else { 0.0 }, scores)
+        }
+
+        let tools = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../tools");
+        let (syn_n, syn_mean, _) = eval_dir(
+            &tools.join("ssim_corpus_synthetic"),
+            &tools.join("ssim_goldens_synthetic"),
+        );
+        assert!(syn_n >= 30, "expected >= 30 synthetic corpus pages, got {syn_n}");
+        assert!(syn_mean >= 0.90, "synthetic corpus mean SSIM {syn_mean:.4} < 0.90");
+
+        let (real_n, real_mean, real_scores) = eval_dir(
+            &tools.join("ssim_corpus_real"),
+            &tools.join("ssim_goldens_real"),
+        );
+        assert!(real_n >= 5, "expected >= 5 real corpus pages, got {real_n}");
+        assert!(real_mean >= 0.75, "real corpus mean SSIM {real_mean:.4} < 0.75");
+        let example_ssim = real_scores.iter().find(|(k, _)| k == "01_example_org").map(|(_, s)| *s).unwrap_or(0.0);
+        assert!(example_ssim >= 0.90, "01_example_org SSIM {example_ssim:.4} < 0.90");
+    }
 }

@@ -2877,14 +2877,12 @@ html {
     padding: 0;
     color: #111827;
     font-size: 16px;
-    line-height: 1.5;
 }
 body {
     margin: 8px;
     padding: 0;
     color: #111827;
     font-size: 16px;
-    line-height: 1.5;
 }
 nav, header, footer, main, section, article, aside, figure, figcaption, details, summary, form {
     display: block;
@@ -2936,13 +2934,22 @@ button {
     text-align: center;
     cursor: pointer;
 }
-input, textarea, select {
+input, textarea {
     box-sizing: border-box;
     background-color: #ffffff;
     color: #111827;
     font-size: 13.333px;
     padding: 6px 10px;
     border: 1px solid #d1d5db;
+}
+select {
+    box-sizing: border-box;
+    background-color: #ffffff;
+    color: #111827;
+    font-size: 13.333px;
+    padding: 2px 6px;
+    border: 1px solid #d1d5db;
+}
     border-radius: 2px;
 }
 code, pre {

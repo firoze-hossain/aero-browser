@@ -796,6 +796,19 @@ pub fn install_full_dom_webidl(rt: &mut Runtime) {
                 });
             }
         }
+        if (!('content' in Element.prototype)) {
+            Object.defineProperty(Element.prototype, 'content', {
+                configurable: true,
+                get() {
+                    if (this.__tplContent) return this.__tplContent;
+                    return this.getAttribute ? (this.getAttribute('content') || '') : '';
+                },
+                set(v) {
+                    if (this.tagName === 'TEMPLATE') { this.__tplContent = v; return; }
+                    if (this.setAttribute) this.setAttribute('content', '' + v);
+                }
+            });
+        }
         Object.defineProperty(Element.prototype, 'disabled', {
             configurable: true,
             get() { return this.hasAttribute('disabled'); },

@@ -414,7 +414,12 @@ fn build_style_tree_inner<'a>(
             if is_quirks_table
                 && matches!(
                     *prop,
-                    "font-size" | "font-weight" | "font-family" | "font-style" | "line-height"
+                    "font-size"
+                        | "font-weight"
+                        | "font-family"
+                        | "font-style"
+                        | "line-height"
+                        | "text-align"
                 )
             {
                 continue;
@@ -534,6 +539,7 @@ fn resolve_variables_and_keywords(
         .iter()
         .find(|(sk, _)| sk == "color")
         .map(|(_, v)| v.clone());
+    let parent_color = parent_style.and_then(|p| p.value("color")).cloned();
     let mut unresolved_vars: Vec<String> = Vec::new();
     let mut extra_expanded: Vec<(String, Value)> = Vec::new();
 
@@ -546,7 +552,8 @@ fn resolve_variables_and_keywords(
                     }
                 }
             } else if kw.eq_ignore_ascii_case("currentcolor") {
-                if let Some(ref cv) = color_val {
+                let target = if k == "color" { &parent_color } else { &color_val };
+                if let Some(ref cv) = target {
                     *v = cv.clone();
                 }
             } else if kw.contains("var(") {
@@ -555,7 +562,8 @@ fn resolve_variables_and_keywords(
                     if res_trim.eq_ignore_ascii_case("inherit") {
                         unresolved_vars.push(k.clone());
                     } else if res_trim.eq_ignore_ascii_case("currentcolor") {
-                        if let Some(ref cv) = color_val {
+                        let target = if k == "color" { &parent_color } else { &color_val };
+                        if let Some(ref cv) = target {
                             *v = cv.clone();
                         } else {
                             unresolved_vars.push(k.clone());

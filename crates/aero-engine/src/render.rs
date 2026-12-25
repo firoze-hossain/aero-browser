@@ -1440,9 +1440,9 @@ fn render_content(
                 }
             }
             let avail_w = if let Some(cr) = active_clip_right {
-                (cr - layout_box.dimensions.content.x).max(16.0)
+                (cr - layout_box.dimensions.content.x).max(1.0)
             } else {
-                (layout_box.dimensions.content.width + 1.5).max(40.0)
+                (layout_box.dimensions.content.width + 1.5).max(1.0)
             };
             let lines = if nowrap {
                 let mut s = text.to_owned();
@@ -2144,16 +2144,35 @@ fn fill_gradient(
         }
 
         let t = cy as f32 / h as f32;
+        let a = ((top_color.a as f32 * (1.0 - t)) + (bottom_color.a as f32 * t)) as u8;
+        if a == 0 {
+            continue;
+        }
         let r = ((top_color.r as f32 * (1.0 - t)) + (bottom_color.r as f32 * t)) as u8;
         let g = ((top_color.g as f32 * (1.0 - t)) + (bottom_color.g as f32 * t)) as u8;
         let b = ((top_color.b as f32 * (1.0 - t)) + (bottom_color.b as f32 * t)) as u8;
-        let xrgb = Color::rgb(r, g, b).to_xrgb();
 
         let row_start = py as usize * sw;
         let x0 = x.clamp(0, sw as i32) as usize;
         let x1 = (x + w).clamp(0, sw as i32) as usize;
-        for cx in x0..x1 {
-            surface[row_start + cx] = xrgb;
+        if a == 255 {
+            let xrgb = Color::rgb(r, g, b).to_xrgb();
+            for cx in x0..x1 {
+                surface[row_start + cx] = xrgb;
+            }
+        } else {
+            let alpha = a as u32;
+            let inv = 255 - alpha;
+            for cx in x0..x1 {
+                let dst = surface[row_start + cx];
+                let dr = (dst >> 16) & 0xff;
+                let dg = (dst >> 8) & 0xff;
+                let db = dst & 0xff;
+                let nr = (r as u32 * alpha + dr * inv) / 255;
+                let ng = (g as u32 * alpha + dg * inv) / 255;
+                let nb = (b as u32 * alpha + db * inv) / 255;
+                surface[row_start + cx] = 0xff00_0000 | (nr << 16) | (ng << 8) | nb;
+            }
         }
     }
 }

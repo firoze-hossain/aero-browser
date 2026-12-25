@@ -2028,6 +2028,45 @@ impl<'a> LayoutBox<'a> {
                                 .unwrap_or(0.0);
                         return (w + pad, w + pad);
                     }
+                } else {
+                    let w_css = s
+                        .value("width")
+                        .filter(|v| !matches!(v, Value::Keyword(k) if k.eq_ignore_ascii_case("auto")))
+                        .filter(|v| !matches!(v, Value::Length(_, Unit::Percent)))
+                        .map(|v| v.to_px_with_context(16.0, viewport.0, viewport.1, 0.0));
+                    if let Some(w) = w_css {
+                        let ml = s
+                            .value("margin-left")
+                            .or_else(|| s.value("margin"))
+                            .filter(|v| !matches!(v, Value::Keyword(k) if k.eq_ignore_ascii_case("auto")))
+                            .map(|v| v.to_px_with_context(16.0, viewport.0, viewport.1, 0.0))
+                            .unwrap_or(0.0);
+                        let mr = s
+                            .value("margin-right")
+                            .or_else(|| s.value("margin"))
+                            .filter(|v| !matches!(v, Value::Keyword(k) if k.eq_ignore_ascii_case("auto")))
+                            .map(|v| v.to_px_with_context(16.0, viewport.0, viewport.1, 0.0))
+                            .unwrap_or(0.0);
+                        let pad = s
+                            .value("padding-left")
+                            .or_else(|| s.value("padding"))
+                            .map(|v| v.to_px())
+                            .unwrap_or(0.0)
+                            + s.value("padding-right")
+                                .or_else(|| s.value("padding"))
+                                .map(|v| v.to_px())
+                                .unwrap_or(0.0)
+                            + s.value("border-left-width")
+                                .or_else(|| s.value("border-width"))
+                                .map(|v| v.to_px())
+                                .unwrap_or(0.0)
+                            + s.value("border-right-width")
+                                .or_else(|| s.value("border-width"))
+                                .map(|v| v.to_px())
+                                .unwrap_or(0.0);
+                        let total = (w + pad + ml + mr).max(0.0);
+                        return (total, total);
+                    }
                 }
             }
         }
@@ -2389,7 +2428,7 @@ impl<'a> LayoutBox<'a> {
         let total_min_w: f32 = col_min.iter().sum::<f32>() + total_h_spacing;
         let total_max_w: f32 = col_max.iter().sum::<f32>() + total_h_spacing;
 
-        let table_content_w = if let Some(ew) = explicit_table_w {
+        let mut table_content_w = if let Some(ew) = explicit_table_w {
             // In CSS 2.1, table `width` applies to border-box
             let inner = (ew - box_pad_border_h).max(0.0);
             if is_fixed_layout {
@@ -2402,6 +2441,28 @@ impl<'a> LayoutBox<'a> {
             let max_avail_inner = (avail_border_box_w - box_pad_border_h).max(0.0);
             total_max_w.min(max_avail_inner.max(total_min_w))
         };
+        if let Some(mw_val) = style
+            .and_then(|s| s.value("min-width"))
+            .filter(|v| !matches!(v, Value::Keyword(k) if k.eq_ignore_ascii_case("auto") || k.eq_ignore_ascii_case("none")))
+        {
+            let mw = match mw_val {
+                Value::Length(pct, Unit::Percent) => containing_block.content.width * (*pct / 100.0),
+                _ => mw_val.to_px_with_context(16.0, viewport.0, viewport.1, containing_block.content.width),
+            };
+            let min_inner = (mw - box_pad_border_h).max(0.0);
+            table_content_w = table_content_w.max(min_inner);
+        }
+        if let Some(mx_val) = style
+            .and_then(|s| s.value("max-width"))
+            .filter(|v| !matches!(v, Value::Keyword(k) if k.eq_ignore_ascii_case("auto") || k.eq_ignore_ascii_case("none")))
+        {
+            let mx = match mx_val {
+                Value::Length(pct, Unit::Percent) => containing_block.content.width * (*pct / 100.0),
+                _ => mx_val.to_px_with_context(16.0, viewport.0, viewport.1, containing_block.content.width),
+            };
+            let max_inner = (mx - box_pad_border_h).max(0.0);
+            table_content_w = table_content_w.min(max_inner).max(total_min_w);
+        }
 
         // Resolve percentage column widths against table_content_w
         let target_cols_w = (table_content_w - total_h_spacing).max(0.0);
@@ -2701,7 +2762,7 @@ impl<'a> LayoutBox<'a> {
                     self.dimensions.content.height = 0.0;
                     return;
                 }
-                let avail_w = containing_block.content.width.max(40.0);
+                let avail_w = containing_block.content.width.max(1.0);
                 let single = crate::font::measure_text_styled(text, font_size, bold);
                 let css_lh = s.explicit_line_height(font_size);
                 let (tw, th) = if !nowrap && single.0 > avail_w {
@@ -2884,7 +2945,7 @@ impl<'a> LayoutBox<'a> {
                 - self.dimensions.border.right
                 - self.dimensions.padding.left
                 - self.dimensions.padding.right)
-                .max(40.0)
+                .max(0.0)
         };
 
         let has_block_children = self.children.iter().any(|c| {
@@ -3518,11 +3579,11 @@ impl<'a> LayoutBox<'a> {
                 start_x
             };
             let line_right = if cur_y < float_right_bottom {
-                right_cur_x.max(line_left + 40.0)
+                right_cur_x.max(line_left + 1.0)
             } else {
                 start_x + avail_w
             };
-            let line_avail_w = (line_right - line_left).max(40.0);
+            let line_avail_w = (line_right - line_left).max(0.0);
 
             let is_br = self.children[idx]
                 .get_styled_node()
@@ -3588,7 +3649,7 @@ impl<'a> LayoutBox<'a> {
                         start_x
                     };
                     let next_right = if cur_y < float_right_bottom {
-                        right_cur_x.max(next_left + 40.0)
+                        right_cur_x.max(next_left + 1.0)
                     } else {
                         start_x + avail_w
                     };
@@ -3597,7 +3658,7 @@ impl<'a> LayoutBox<'a> {
                     let mut child_cb = self.dimensions;
                     child_cb.content.x = cur_x;
                     child_cb.content.y = cur_y;
-                    child_cb.content.width = (next_right - next_left).max(40.0);
+                    child_cb.content.width = (next_right - next_left).max(0.0);
                     self.children[idx].layout_with_viewport(child_cb, viewport);
                 let is_center_parent = self
                     .get_styled_node()
@@ -3645,14 +3706,14 @@ impl<'a> LayoutBox<'a> {
                     start_x
                 };
                 let eff_right = if cur_y < float_right_bottom {
-                    right_cur_x.max(eff_left + 40.0)
+                    right_cur_x.max(eff_left + 1.0)
                 } else {
                     start_x + avail_w
                 };
                 let mut child_cb = self.dimensions;
                 child_cb.content.x = eff_left;
                 child_cb.content.y = cur_y;
-                child_cb.content.width = (eff_right - eff_left).max(40.0);
+                child_cb.content.width = (eff_right - eff_left).max(0.0);
                 self.children[idx].layout_with_viewport(child_cb, viewport);
                 let is_center_parent = self
                     .get_styled_node()
@@ -3687,7 +3748,7 @@ impl<'a> LayoutBox<'a> {
                 start_x
             };
             let line_right = if cur_y < float_right_bottom {
-                right_cur_x.max(line_left + 40.0)
+                right_cur_x.max(line_left + 1.0)
             } else {
                 start_x + avail_w
             };
@@ -3695,7 +3756,7 @@ impl<'a> LayoutBox<'a> {
                 &mut self.children,
                 &row_indices,
                 line_left,
-                (line_right - line_left).max(40.0),
+                (line_right - line_left).max(0.0),
                 cur_x,
                 &text_align,
             );

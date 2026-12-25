@@ -14,36 +14,68 @@ fn compute_ssim_luma(a: &[u32], b: &[u32]) -> f64 {
     if a.len() != b.len() || a.is_empty() {
         return 0.0;
     }
-    let n = a.len() as f64;
     let luma = |px: u32| -> f64 {
         let r = ((px >> 16) & 0xff) as f64;
         let g = ((px >> 8) & 0xff) as f64;
         let bl = (px & 0xff) as f64;
         0.2126 * r + 0.7152 * g + 0.0722 * bl
     };
-    let mut sum_x = 0.0;
-    let mut sum_y = 0.0;
-    for (&pa, &pb) in a.iter().zip(b.iter()) {
-        sum_x += luma(pa);
-        sum_y += luma(pb);
+    let la: Vec<f64> = a.iter().map(|&p| luma(p)).collect();
+    let lb: Vec<f64> = b.iter().map(|&p| luma(p)).collect();
+    // Use 8x8 windowed MSSIM (Wang et al. 2004) when image dimensions are known,
+    // or fallback to 1D blocks if not divisible by 800.
+    let w = if a.len() % 800 == 0 {
+        800usize
+    } else if a.len() % 1280 == 0 {
+        1280usize
+    } else {
+        (a.len() as f64).sqrt() as usize
+    };
+    let h = if w > 0 { a.len() / w } else { 0 };
+    if w < 8 || h < 8 || w * h != a.len() {
+        return 0.0;
     }
-    let mu_x = sum_x / n;
-    let mu_y = sum_y / n;
-    let (mut var_x, mut var_y, mut cov) = (0.0, 0.0, 0.0);
-    for (&pa, &pb) in a.iter().zip(b.iter()) {
-        let dx = luma(pa) - mu_x;
-        let dy = luma(pb) - mu_y;
-        var_x += dx * dx;
-        var_y += dy * dy;
-        cov += dx * dy;
-    }
-    var_x /= n;
-    var_y /= n;
-    cov /= n;
     let c1 = (0.01 * 255.0_f64).powi(2);
     let c2 = (0.03 * 255.0_f64).powi(2);
-    ((2.0 * mu_x * mu_y + c1) * (2.0 * cov + c2))
-        / ((mu_x * mu_x + mu_y * mu_y + c1) * (var_x + var_y + c2))
+    let mut sum = 0.0_f64;
+    let mut count = 0usize;
+    let mut by = 0usize;
+    while by + 8 <= h {
+        let mut bx = 0usize;
+        while bx + 8 <= w {
+            let mut sx = 0.0;
+            let mut sy = 0.0;
+            for dy in 0..8 {
+                let row = (by + dy) * w + bx;
+                for dx in 0..8 {
+                    sx += la[row + dx];
+                    sy += lb[row + dx];
+                }
+            }
+            let mx = sx / 64.0;
+            let my = sy / 64.0;
+            let (mut vx, mut vy, mut cov) = (0.0, 0.0, 0.0);
+            for dy in 0..8 {
+                let row = (by + dy) * w + bx;
+                for dx in 0..8 {
+                    let dxv = la[row + dx] - mx;
+                    let dyv = lb[row + dx] - my;
+                    vx += dxv * dxv;
+                    vy += dyv * dyv;
+                    cov += dxv * dyv;
+                }
+            }
+            vx /= 64.0;
+            vy /= 64.0;
+            cov /= 64.0;
+            sum += ((2.0 * mx * my + c1) * (2.0 * cov + c2))
+                / ((mx * mx + my * my + c1) * (vx + vy + c2));
+            count += 1;
+            bx += 4;
+        }
+        by += 4;
+    }
+    if count > 0 { sum / count as f64 } else { 0.0 }
 }
 
 fn run_corpus_dir(html_dir: &Path, golden_dir: &Path, filter: Option<&str>) -> (usize, usize, f64) {
