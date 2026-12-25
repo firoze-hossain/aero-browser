@@ -2852,6 +2852,30 @@ impl<'a> LayoutBox<'a> {
                         "select" => (180.0, 16.0),
                         "textarea" => (280.0, 80.0),
                         "svg" => (300.0, 150.0),
+                        "img" => {
+                            let alt = s
+                                .node
+                                .element_data()
+                                .and_then(|e| e.get_attr("alt"))
+                                .map(str::trim)
+                                .unwrap_or("");
+                            let src = s
+                                .node
+                                .element_data()
+                                .and_then(|e| e.get_attr("src"))
+                                .map(str::trim)
+                                .unwrap_or("");
+                            if !alt.is_empty() && !src.starts_with("data:") {
+                                let fs = s
+                                    .value("font-size")
+                                    .map(|v| v.to_px_with_context(16.0, viewport.0, viewport.1, 16.0))
+                                    .unwrap_or(16.0);
+                                let (tw, th) = crate::font::measure_text(alt, fs);
+                                ((tw + 20.0).max(24.0), (th + 4.0).max(20.0))
+                            } else {
+                                (300.0, 150.0)
+                            }
+                        }
                         _ => (300.0, 150.0),
                     };
                     let mut ar = parse_aspect_ratio(s);
@@ -3763,8 +3787,9 @@ impl<'a> LayoutBox<'a> {
                 let mut advanced_multiline = false;
                 if let Some(st) = self.children[idx].get_styled_node() {
                     if let NodeType::Text(ref text) = st.node.node_type {
+                        let frag_text = self.children[idx].fragment_text.as_deref().unwrap_or(text.as_str());
                         let nowrap = matches!(st.value("white-space"), Some(Value::Keyword(k)) if k.eq_ignore_ascii_case("nowrap"));
-                        if !nowrap && !text.trim().is_empty() {
+                        if !nowrap && !frag_text.trim().is_empty() {
                             let font_size = st
                                 .value("font-size")
                                 .map(|v| v.to_px_with_context(16.0, viewport.0, viewport.1, 16.0))
@@ -3780,9 +3805,9 @@ impl<'a> LayoutBox<'a> {
                             );
                             let collapsed_buf;
                             let norm_text: &str = if preserve_nl {
-                                text.as_str()
+                                frag_text
                             } else {
-                                collapsed_buf = crate::font::collapse_html_whitespace(text);
+                                collapsed_buf = crate::font::collapse_html_whitespace(frag_text);
                                 &collapsed_buf
                             };
                             let avail_tw = self.children[idx].dimensions.content.width.max(1.0);

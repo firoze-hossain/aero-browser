@@ -348,7 +348,18 @@ pub fn build_style_tree<'a>(
     parent_style: Option<&StyledNode<'a>>,
 ) -> StyledNode<'a> {
     let index = RuleIndex::new(stylesheet);
-    build_style_tree_inner(arena, arena.doc_id, &index, parent_style)
+    let init_fs = parent_style
+        .and_then(|p| p.value("font-size"))
+        .map(|v| v.to_px())
+        .filter(|&v| v > 0.0)
+        .unwrap_or(16.0);
+    build_style_tree_inner(arena, arena.doc_id, &index, parent_style, init_fs, init_fs)
+}
+
+fn resolve_rem_in_value(val: &mut Value, root_fs: f32) {
+    if let Value::Length(n, crate::css::Unit::Rem) = val {
+        *val = Value::Length(*n * root_fs, crate::css::Unit::Px);
+    }
 }
 
 fn build_style_tree_inner<'a>(
@@ -356,6 +367,8 @@ fn build_style_tree_inner<'a>(
     node_id: NodeId,
     index: &RuleIndex<'_>,
     parent_style: Option<&StyledNode<'a>>,
+    root_font_size: f32,
+    parent_font_size: f32,
 ) -> StyledNode<'a> {
     let node = arena.node(node_id);
     let mut specified_values = match &node.node_type {
@@ -470,6 +483,39 @@ fn build_style_tree_inner<'a>(
         resolve_variables_and_keywords(&mut specified_values, &custom_props, parent_style);
     }
 
+    let is_html = node
+        .tag_name()
+        .is_some_and(|t| t.eq_ignore_ascii_case("html"));
+    let mut elem_font_size = parent_font_size;
+    if let Some((_, fs_val)) = specified_values.iter_mut().find(|(k, _)| k == "font-size") {
+        let resolved_opt = match fs_val {
+            Value::Length(n, crate::css::Unit::Px) => Some(*n),
+            Value::Length(n, crate::css::Unit::Pt) => Some(*n * 1.3333334),
+            Value::Length(n, crate::css::Unit::Em) => Some(*n * parent_font_size),
+            Value::Length(n, crate::css::Unit::Percent) => Some(parent_font_size * (*n / 100.0)),
+            Value::Length(n, crate::css::Unit::Rem) => {
+                Some(*n * if is_html { 16.0 } else { root_font_size })
+            }
+            Value::Keyword(k) if k.eq_ignore_ascii_case("initial") => Some(16.0),
+            Value::Keyword(k) if k.eq_ignore_ascii_case("unset") => Some(parent_font_size),
+            _ => None,
+        };
+        if let Some(px) = resolved_opt {
+            if px > 0.0 {
+                elem_font_size = px;
+                *fs_val = Value::Length(px, crate::css::Unit::Px);
+            }
+        }
+    }
+    let next_root_font_size = if is_html { elem_font_size } else { root_font_size };
+    if (next_root_font_size - 16.0).abs() > f32::EPSILON {
+        for (k, v) in specified_values.iter_mut() {
+            if k != "font-size" {
+                resolve_rem_in_value(v, next_root_font_size);
+            }
+        }
+    }
+
     let mut current_styled = StyledNode {
         arena,
         id: node_id,
@@ -486,6 +532,8 @@ fn build_style_tree_inner<'a>(
             cid,
             index,
             Some(&current_styled),
+            next_root_font_size,
+            elem_font_size,
         ));
     }
 

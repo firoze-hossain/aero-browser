@@ -1872,9 +1872,26 @@ fn render_content(
                         && layout_box.dimensions.content.y > 2000.0;
                     if !is_lazy_offscreen {
                         let src_opt = select_img_src_or_srcset(elem, layout_box.dimensions.content.width);
+                        let mut rendered = false;
                         if let Some(src) = src_opt {
                             if let Some(img) = resolve_image_source(&src, image_resolver) {
                                 emit_object_fit_image(list, styled, layout_box.dimensions.content, img);
+                                rendered = true;
+                            }
+                        }
+                        if !rendered {
+                            if let Some(alt) = elem.get_attr("alt").map(str::trim).filter(|a| !a.is_empty()) {
+                                let bx = layout_box.dimensions.content;
+                                if bx.width >= 8.0 && bx.height >= 8.0 {
+                                    list.push(DisplayItem::TextRun {
+                                        text: alt.to_owned(),
+                                        x: bx.x + 2.0,
+                                        y: bx.y + 2.0,
+                                        color,
+                                        font_size,
+                                        bold,
+                                    });
+                                }
                             }
                         }
                     }
