@@ -160,6 +160,9 @@ impl AeroJsBridge {
                 continue;
             }
 
+            if let Some(ref src_u) = resolved_src {
+                *self.module_base.borrow_mut() = src_u.clone();
+            }
             let cur_src_js = resolved_src
                 .as_deref()
                 .unwrap_or("")

@@ -45,6 +45,7 @@ pub struct AeroJsBridge {
     mse_audio: Rc<RefCell<audio_media::MseAndAudioState>>,
     gl_state: Rc<RefCell<webgl::GlState>>,
     async_fetch: web_apis::SharedAsyncFetchState,
+    module_base: Rc<RefCell<String>>,
 }
 
 impl AeroJsBridge {
@@ -78,6 +79,7 @@ impl AeroJsBridge {
         let mut bridge = Self::create_with_html(html, Some(http_cb), Some(http_fn_clone));
         bridge.arena.borrow_mut().cookies = format!("url={page_url}");
         bridge.scheduler.page_url = page_url.to_string();
+        *bridge.module_base.borrow_mut() = page_url.to_string();
         let origin_key = storage::origin_key_from_url(page_url);
         let root = bridge.storage.borrow().root.clone();
         bridge.storage.borrow_mut().set_root_and_origin(root, origin_key);
@@ -152,16 +154,33 @@ impl AeroJsBridge {
         let arena = Rc::new(RefCell::new(DomArena::new()));
         let live_arena = Rc::new(RefCell::new(live_dom::LiveArenaState::from_html(html)));
         let scheduler = session::ScriptScheduler::new("", &live_arena.borrow().dom, http_fn.clone());
+        let module_base = Rc::new(RefCell::new(String::new()));
         if let Some(http) = http_fn {
+            let mb = module_base.clone();
             runtime.set_module_fetcher(Box::new(move |spec: &str| {
-                if let Some(src) = session::decode_data_url_pub(spec) {
-                    return Some((spec.to_string(), src));
+                let resolved = if spec.starts_with("http://")
+                    || spec.starts_with("https://")
+                    || spec.starts_with("data:")
+                {
+                    spec.to_string()
+                } else {
+                    let base = mb.borrow().clone();
+                    aero_engine::net::Url::parse(&base)
+                        .and_then(|u| u.resolve(spec))
+                        .map(|u| u.raw)
+                        .unwrap_or_else(|| spec.to_string())
+                };
+                if let Some(src) = session::decode_data_url_pub(&resolved) {
+                    return Some((resolved, src));
                 }
-                let resp = http("GET", spec, None, &[])?;
+                let resp = http("GET", &resolved, None, &[])?;
                 if resp.status >= 400 {
                     return None;
                 }
-                Some((spec.to_string(), String::from_utf8_lossy(&resp.body).into_owned()))
+                if resolved.contains("://") {
+                    *mb.borrow_mut() = resolved.clone();
+                }
+                Some((resolved, String::from_utf8_lossy(&resp.body).into_owned()))
             }));
         }
         let storage = Rc::new(RefCell::new(storage::StorageState::new(
@@ -188,6 +207,7 @@ impl AeroJsBridge {
             mse_audio,
             gl_state,
             async_fetch,
+            module_base,
         }
     }
 
