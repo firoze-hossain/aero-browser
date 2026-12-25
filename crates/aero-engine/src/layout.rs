@@ -3079,7 +3079,7 @@ impl<'a> LayoutBox<'a> {
         }
         if !has_explicit_height {
             self.dimensions.content.height =
-                (cur_y + max_row_h - self.dimensions.content.y).max(16.0);
+                (cur_y + max_row_h - self.dimensions.content.y).max(0.0);
         }
     }
 

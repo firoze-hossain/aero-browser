@@ -643,12 +643,113 @@ pub fn install_web_apis(rt: &mut Runtime, http_fn: Option<SharedHttpCallback>) -
                     }
                 };
             }
+            tee() {
+                let b1 = this.__chunks.slice();
+                let b2 = this.__chunks.slice();
+                return [
+                    new ReadableStream({ start(c) { for (let x of b1) c.enqueue(x); c.close(); } }),
+                    new ReadableStream({ start(c) { for (let x of b2) c.enqueue(x); c.close(); } })
+                ];
+            }
+            pipeTo(dest) {
+                let reader = this.getReader();
+                let writer = dest && typeof dest.getWriter === 'function' ? dest.getWriter() : null;
+                const pump = () => reader.read().then(res => {
+                    if (res.done) {
+                        reader.releaseLock();
+                        return writer && writer.close ? writer.close() : undefined;
+                    }
+                    return (writer && writer.write ? Promise.resolve(writer.write(res.value)) : Promise.resolve()).then(pump);
+                });
+                return pump();
+            }
+            pipeThrough(transform) {
+                if (transform && transform.writable && transform.readable) {
+                    this.pipeTo(transform.writable);
+                    return transform.readable;
+                }
+                return this;
+            }
             [Symbol.asyncIterator]() {
                 let reader = this.getReader();
                 return {
                     next() { return reader.read(); },
                     return() { reader.releaseLock(); return Promise.resolve({ done: true }); }
                 };
+            }
+        }
+
+        class WritableStream {
+            constructor(underlyingSink) {
+                this.__sink = underlyingSink || {};
+                this.locked = false;
+                this.__closed = false;
+                let self = this;
+                this.__ctrl = { error(e) { self.__closed = true; } };
+                if (typeof this.__sink.start === 'function') {
+                    this.__sink.start(this.__ctrl);
+                }
+            }
+            getWriter() {
+                if (this.locked) throw new TypeError('WritableStream is locked');
+                this.locked = true;
+                let self = this;
+                return {
+                    ready: Promise.resolve(),
+                    closed: Promise.resolve(),
+                    desiredSize: 1,
+                    write(chunk) {
+                        if (typeof self.__sink.write === 'function') {
+                            return Promise.resolve(self.__sink.write(chunk, self.__ctrl));
+                        }
+                        return Promise.resolve();
+                    },
+                    close() {
+                        self.__closed = true;
+                        self.locked = false;
+                        if (typeof self.__sink.close === 'function') {
+                            return Promise.resolve(self.__sink.close());
+                        }
+                        return Promise.resolve();
+                    },
+                    abort(reason) {
+                        self.__closed = true;
+                        self.locked = false;
+                        if (typeof self.__sink.abort === 'function') {
+                            return Promise.resolve(self.__sink.abort(reason));
+                        }
+                        return Promise.resolve();
+                    },
+                    releaseLock() { self.locked = false; }
+                };
+            }
+            close() { return this.getWriter().close(); }
+            abort(r) { return this.getWriter().abort(r); }
+        }
+
+        class TransformStream {
+            constructor(transformer) {
+                let t = transformer || {};
+                let outCtrl = null;
+                this.readable = new ReadableStream({ start(c) { outCtrl = c; } });
+                let txCtrl = {
+                    enqueue(c) { if (outCtrl) outCtrl.enqueue(c); },
+                    terminate() { if (outCtrl) outCtrl.close(); },
+                    error(e) { if (outCtrl) outCtrl.error(e); }
+                };
+                if (typeof t.start === 'function') t.start(txCtrl);
+                this.writable = new WritableStream({
+                    write(chunk) {
+                        if (typeof t.transform === 'function') return t.transform(chunk, txCtrl);
+                        txCtrl.enqueue(chunk);
+                    },
+                    close() {
+                        if (typeof t.flush === 'function') {
+                            return Promise.resolve(t.flush(txCtrl)).then(() => txCtrl.terminate());
+                        }
+                        txCtrl.terminate();
+                    }
+                });
             }
         }
 
