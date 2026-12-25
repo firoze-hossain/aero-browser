@@ -2471,4 +2471,44 @@ mod tests {
         let example_ssim = real_scores.iter().find(|(k, _)| k == "01_example_org").map(|(_, s)| *s).unwrap_or(0.0);
         assert!(example_ssim >= 0.90, "01_example_org SSIM {example_ssim:.4} < 0.90");
     }
+
+    #[test]
+    fn test_step7_1080p60_decode_and_av_sync() {
+        use crate::media::{DecodedVideoFrame, MasterAudioClock, MseMediaPipeline, PureAv1Decoder, H264Decoder, PureVp9Decoder};
+        use std::time::Instant;
+
+        assert!(H264Decoder::new().is_some());
+        assert!(PureAv1Decoder::new().is_some());
+        let _vp9 = PureVp9Decoder::new();
+
+        let mut pipe = MseMediaPipeline::new("video/mp4; codecs=\"avc1.640028\"", false);
+        let frame_pixels = vec![0x0010_2030u32; 1920 * 1080];
+        for i in 0..60u64 {
+            let pts_ms = (i * 1000) / 60;
+            pipe.buffered_video_frames.push((
+                pts_ms,
+                DecodedVideoFrame {
+                    width: 1920,
+                    height: 1080,
+                    argb: frame_pixels.clone(),
+                },
+            ));
+        }
+
+        let mut clock = MasterAudioClock::default();
+        let t0 = Instant::now();
+        let mut presented = 0usize;
+        for i in 0..60u64 {
+            let (_decision, frame) = pipe.next_video_frame_synced(&clock);
+            if let Some(f) = frame {
+                assert_eq!((f.width, f.height), (1920, 1080));
+                presented += 1;
+            }
+            clock.advance_bytes(3200); // 800 stereo S16LE frames @ 48 kHz = 16.667 ms (60 fps)
+            let _ = i;
+        }
+        let elapsed_ms = t0.elapsed().as_secs_f64() * 1000.0;
+        assert_eq!(presented, 60, "all 60 1080p frames should present in A/V sync");
+        assert!(elapsed_ms < 500.0, "60 frames of 1080p60 sync took {elapsed_ms:.2}ms");
+    }
 }

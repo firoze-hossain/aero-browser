@@ -1316,12 +1316,22 @@ mod tests {
 
     #[test]
     fn step7_platform_architecture_mse_sw_webauthn() {
-        // 1. WebAuthn Passkeys create + get + disk persistence across instances
+        // 1. WebAuthn Passkeys create + get + ASN.1/COSE ECDSA P-256 verify + disk persistence
         let mut b1 = AeroJsBridge::new();
         b1.eval_script(
             r#"
             globalThis.__waCreateOk = false;
             globalThis.__waGetOk = false;
+            globalThis.__waSpkiHex = '';
+            globalThis.__waAuthDataHex = '';
+            globalThis.__waClientDataHex = '';
+            globalThis.__waSigHex = '';
+            function __toHex(buf) {
+                let u = new Uint8Array(buf);
+                let out = '';
+                for (let i = 0; i < u.length; i++) out += (u[i] < 16 ? '0' : '') + u[i].toString(16);
+                return out;
+            }
             PublicKeyCredential.isUserVerifyingPlatformAuthenticatorAvailable().then(avail => {
                 if (!avail) return;
                 return navigator.credentials.create({
@@ -1332,12 +1342,18 @@ mod tests {
                         pubKeyCredParams: [{ type: 'public-key', alg: -7 }]
                     }
                 }).then(cred => {
-                    globalThis.__waCreateOk = !!(cred && cred.type === 'public-key' && cred.rawId instanceof ArrayBuffer && cred.response.attestationObject instanceof ArrayBuffer);
+                    let att = new Uint8Array(cred.response.attestationObject);
+                    let spki = cred.response.getPublicKey();
+                    globalThis.__waSpkiHex = __toHex(spki);
+                    globalThis.__waCreateOk = !!(cred && cred.type === 'public-key' && cred.rawId instanceof ArrayBuffer && att[0] === 0xa3 && spki.byteLength === 91);
                     return navigator.credentials.get({
                         publicKey: { challenge: new Uint8Array([5, 6, 7, 8]), rpId: 'example.com' }
                     });
                 }).then(assertion => {
-                    globalThis.__waGetOk = !!(assertion && assertion.response.signature instanceof ArrayBuffer && assertion.response.authenticatorData instanceof ArrayBuffer);
+                    globalThis.__waAuthDataHex = __toHex(assertion.response.authenticatorData);
+                    globalThis.__waClientDataHex = __toHex(assertion.response.clientDataJSON);
+                    globalThis.__waSigHex = __toHex(assertion.response.signature);
+                    globalThis.__waGetOk = !!(assertion && assertion.response.signature instanceof ArrayBuffer && assertion.response.signature.byteLength >= 68);
                 });
             });
             "#,
@@ -1349,6 +1365,19 @@ mod tests {
         assert_eq!(b1.eval_script("__waCreateOk").unwrap(), "true");
         assert_eq!(b1.eval_script("__waGetOk").unwrap(), "true");
 
+        let hex_dec = |h: &str| -> Vec<u8> {
+            (0..h.len() / 2)
+                .map(|i| u8::from_str_radix(&h[i * 2..i * 2 + 2], 16).unwrap())
+                .collect()
+        };
+        let spki = hex_dec(&b1.eval_script("__waSpkiHex").unwrap());
+        let auth_data = hex_dec(&b1.eval_script("__waAuthDataHex").unwrap());
+        let client_data = hex_dec(&b1.eval_script("__waClientDataHex").unwrap());
+        let sig = hex_dec(&b1.eval_script("__waSigHex").unwrap());
+        let mut msg = auth_data;
+        msg.extend_from_slice(&crypto::sha256(&client_data));
+        assert!(webauthn::verify_es256_spki(&spki, &msg, &sig), "WebAuthn ECDSA P-256 DER signature must verify");
+
         // New instance restores passkey from disk and signs assertion
         let mut b2 = AeroJsBridge::new();
         b2.eval_script(
@@ -1357,7 +1386,7 @@ mod tests {
             navigator.credentials.get({
                 publicKey: { challenge: new Uint8Array([10, 11, 12]), rpId: 'example.com' }
             }).then(a => {
-                globalThis.__waPersistOk = !!(a && a.rawId instanceof ArrayBuffer && a.response.signature.byteLength === 32);
+                globalThis.__waPersistOk = !!(a && a.rawId instanceof ArrayBuffer && a.response.signature.byteLength >= 68);
             });
             "#,
         ).unwrap();

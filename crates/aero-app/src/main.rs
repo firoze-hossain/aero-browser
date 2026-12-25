@@ -199,6 +199,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         let mut writer = stdout.lock();
         let mut renderer_tabs: std::collections::HashMap<u64, aero_engine::dom::ArenaDom> =
             std::collections::HashMap::new();
+        let mut ipc_kv_cache: std::collections::BTreeMap<(String, String), String> =
+            std::collections::BTreeMap::new();
         let offline_http: aero_engine::js::SharedHttpFn =
             std::sync::Arc::new(|_m, _u, _b, _h| None);
         while let Ok(Some(msg)) = aero_ipc::supervisor::read_ipc_frame(&mut reader) {
@@ -357,7 +359,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                                     None
                                 }
                             })
-                        });
+                        }).or_else(|| ipc_kv_cache.get(&(site_key.clone(), key.clone())).cloned());
                         value
                     } else {
                         None
@@ -381,6 +383,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                         .as_deref()
                         .is_none_or(|locked| aero_ipc::enforce_site_lock(locked, &site_key).is_ok());
                     if allowed {
+                        ipc_kv_cache.insert((site_key.clone(), key.clone()), value.clone());
                         let dir = std::env::var_os("HOME")
                             .map(std::path::PathBuf::from)
                             .unwrap_or_else(std::env::temp_dir)
