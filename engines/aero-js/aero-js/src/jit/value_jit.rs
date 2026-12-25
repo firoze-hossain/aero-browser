@@ -1946,10 +1946,17 @@ extern "C" fn tramp_throw_val(ctx: *mut JitRuntimeCtx, val: u64) {
 ))]
 extern "C" fn tramp_check_interrupt(ctx: *mut JitRuntimeCtx) {
     let (vm, _) = unsafe { unpack_ctx(ctx) };
-    vm.steps = vm.steps.wrapping_add(1);
-    if (vm.steps & 0xFF) == 0 || (vm.limits.max_steps > 0 && vm.steps >= vm.limits.max_steps) {
-        if let Err(err) = vm.check_limits_and_gc() {
-            let _ = finish_res(ctx, Err(err));
-        }
+    #[cfg(target_arch = "x86_64")]
+    {
+        // Round to 4096-step boundary so `(vm.steps & 16383) == 0` in `check_limits_and_gc`
+        // fires reliably every 4th call (16,384 iterations) regardless of initial `vm.steps`.
+        vm.steps = (vm.steps.wrapping_add(4096)) & !0xFFF;
+    }
+    #[cfg(not(target_arch = "x86_64"))]
+    {
+        vm.steps = vm.steps.wrapping_add(1);
+    }
+    if let Err(err) = vm.check_limits_and_gc() {
+        let _ = finish_res(ctx, Err(err));
     }
 }

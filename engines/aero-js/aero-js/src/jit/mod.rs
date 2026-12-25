@@ -109,7 +109,51 @@ fn check_jit_eligible(code: &CodeBlock, max_regs_limit: u16) -> bool {
         return false;
     }
     let mut self_global = None;
+    let mut bool_regs = alloc::vec![false; max_regs_limit as usize];
     for (idx, op) in code.ops.iter().enumerate() {
+        match *op {
+            Op::Lt { dst, .. }
+            | Op::LtImm { dst, .. }
+            | Op::Le { dst, .. }
+            | Op::Gt { dst, .. }
+            | Op::Ge { dst, .. }
+            | Op::Not { dst, .. } => {
+                if (dst as usize) < bool_regs.len() {
+                    bool_regs[dst as usize] = true;
+                }
+            }
+            Op::LoadI32 { dst, .. }
+            | Op::LoadUndef { dst }
+            | Op::Add { dst, .. }
+            | Op::AddImm { dst, .. }
+            | Op::Sub { dst, .. }
+            | Op::SubImm { dst, .. }
+            | Op::Mul { dst, .. }
+            | Op::Mod { dst, .. }
+            | Op::BitAnd { dst, .. }
+            | Op::BitOr { dst, .. }
+            | Op::BitXor { dst, .. }
+            | Op::Shl { dst, .. }
+            | Op::Shr { dst, .. }
+            | Op::UShr { dst, .. }
+            | Op::Neg { dst, .. }
+            | Op::Call { dst, .. } => {
+                if (dst as usize) < bool_regs.len() {
+                    bool_regs[dst as usize] = false;
+                }
+            }
+            Op::Move { dst, src } => {
+                if (dst as usize) < bool_regs.len() && (src as usize) < bool_regs.len() {
+                    bool_regs[dst as usize] = bool_regs[src as usize];
+                }
+            }
+            Op::Ret { src } => {
+                if (src as usize) < bool_regs.len() && bool_regs[src as usize] {
+                    return false;
+                }
+            }
+            _ => {}
+        }
         match *op {
             Op::LoadI32 { .. }
             | Op::Move { .. }
@@ -140,7 +184,11 @@ fn check_jit_eligible(code: &CodeBlock, max_regs_limit: u16) -> bool {
                 if !code
                     .ops
                     .iter()
-                    .any(|o| matches!(*o, Op::Ret { src } if src == dst)) => {}
+                    .any(|o| matches!(*o, Op::Ret { src } if src == dst))
+                    || (idx >= 1
+                        && idx + 2 == code.ops.len()
+                        && matches!(code.ops[idx - 1], Op::Ret { .. } | Op::Jump { .. })
+                        && matches!(code.ops[idx + 1], Op::Ret { src } if src == dst)) => {}
             Op::GetGlobal { dst, name, .. } => {
                 // Only treat GetGlobal as a self-recursive callee if it is not returned directly
                 // and is actually invoked by an Op::Call in this function.

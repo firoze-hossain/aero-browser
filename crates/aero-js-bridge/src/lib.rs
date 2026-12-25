@@ -481,9 +481,21 @@ mod tests {
                      0x0a,0x09,0x01,0x07,0x00,0x20,0x00,0x20,0x01,0x6a,0x0b
                  ]);
                  let wasmRes = 0;
+                 let wasmExtra = '';
                  WebAssembly.instantiate(wasmBytes).then(r => {
                      wasmRes = r.instance.exports.add(19, 23);
                  });
+                 const wValid = WebAssembly.validate(wasmBytes);
+                 const wInvalid = WebAssembly.validate(new Uint8Array([1, 2, 3, 4]));
+                 const wMod = new WebAssembly.Module(wasmBytes);
+                 const wExp = WebAssembly.Module.exports(wMod);
+                 const wInst = new WebAssembly.Instance(wMod);
+                 const wMem = new WebAssembly.Memory({ initial: 1, maximum: 2 });
+                 const wPrevPages = wMem.grow(1);
+                 const wGlob = new WebAssembly.Global({ value: 'i32', mutable: true }, 7);
+                 wGlob.value = 99;
+                 const wTbl = new WebAssembly.Table({ initial: 2, element: 'anyfunc' });
+                 wasmExtra = wValid + ':' + wInvalid + ':' + wExp[0].name + ':' + wInst.exports.add(10, 5) + ':' + wPrevPages + ':' + (wMem.buffer.byteLength === 131072) + ':' + wGlob.value + ':' + wTbl.length;
                  let hashLen = 0;
                  crypto.subtle.digest('SHA-256', new Uint8Array([1, 2, 3])).then(d => {
                      hashLen = d.length;
@@ -491,9 +503,9 @@ mod tests {
             )
             .unwrap();
         let res = bridge
-            .eval_script("wasmRes + ':' + hashLen + ':' + crypto.randomUUID().length")
+            .eval_script("wasmRes + ':' + hashLen + ':' + crypto.randomUUID().length + ':' + wasmExtra")
             .unwrap();
-        assert_eq!(res, "42:32:36");
+        assert_eq!(res, "42:32:36:true:false:add:15:1:true:99:2");
     }
 
     #[test]

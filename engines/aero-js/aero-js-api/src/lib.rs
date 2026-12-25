@@ -27,9 +27,9 @@ impl Runtime {
         let mut vm = aero_js::interp::Vm::new();
         #[cfg(feature = "std")]
         {
-            if std::env::var("AERO_JIT").is_ok_and(|v| v == "1")
-                && !std::env::var("AERO_NOJIT").is_ok_and(|v| v == "1")
-            {
+            if std::env::var("AERO_NOJIT").is_ok_and(|v| v == "1") {
+                vm.jit_enabled = false;
+            } else if std::env::var("AERO_JIT").is_ok_and(|v| v == "1") {
                 vm.jit_enabled = true;
             }
         }

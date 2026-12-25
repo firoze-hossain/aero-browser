@@ -115,7 +115,11 @@ impl Vm {
             yielded: None,
             awaited: None,
             last_source: None,
-            jit_enabled: false,
+            jit_enabled: cfg!(all(
+                feature = "jit",
+                feature = "std",
+                any(target_arch = "x86_64", target_arch = "aarch64")
+            )),
             jit_frames: Vec::new(),
             native_construct_active: false,
             pending_rejections: Vec::new(),
