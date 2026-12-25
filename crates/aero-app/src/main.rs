@@ -313,29 +313,109 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                             continue;
                         }
                     }
+                    let (status, body) = if url.starts_with("http://") || url.starts_with("https://") {
+                        aero_ui::ipc_http_get(&url)
+                    } else if let Some(rest) = url.strip_prefix("data:text/html,") {
+                        (200, rest.as_bytes().to_vec())
+                    } else {
+                        (400, Vec::new())
+                    };
                     let _ = aero_ipc::supervisor::write_ipc_frame(
                         &mut writer,
                         &aero_ipc::IpcMessage::NetworkResponse {
                             req_id,
-                            status: 200,
-                            body: Vec::new(),
+                            status,
+                            body,
                         },
                     );
                 }
                 aero_ipc::IpcMessage::StorageRead {
-                    req_id, site_key, ..
-                }
-                | aero_ipc::IpcMessage::StorageWrite {
-                    req_id, site_key, ..
+                    req_id,
+                    site_key,
+                    key,
                 } => {
                     let allowed = locked_site_key
                         .as_deref()
                         .is_none_or(|locked| aero_ipc::enforce_site_lock(locked, &site_key).is_ok());
+                    let value = if allowed {
+                        let dir = std::env::var_os("HOME")
+                            .map(std::path::PathBuf::from)
+                            .unwrap_or_else(std::env::temp_dir)
+                            .join(".aero_browser")
+                            .join("ipc_storage");
+                        let safe: String = site_key
+                            .chars()
+                            .map(|c| if c.is_ascii_alphanumeric() || c == '.' || c == '-' { c } else { '_' })
+                            .collect();
+                        let path = dir.join(format!("{safe}.kv"));
+                        let value = std::fs::read_to_string(&path).ok().and_then(|s| {
+                            s.lines().find_map(|line| {
+                                let (k, v) = line.split_once('\t')?;
+                                if k == key {
+                                    Some(v.to_owned())
+                                } else {
+                                    None
+                                }
+                            })
+                        });
+                        value
+                    } else {
+                        None
+                    };
                     let _ = aero_ipc::supervisor::write_ipc_frame(
                         &mut writer,
                         &aero_ipc::IpcMessage::StorageResponse {
                             req_id,
-                            value: None,
+                            value,
+                            allowed,
+                        },
+                    );
+                }
+                aero_ipc::IpcMessage::StorageWrite {
+                    req_id,
+                    site_key,
+                    key,
+                    value,
+                } => {
+                    let allowed = locked_site_key
+                        .as_deref()
+                        .is_none_or(|locked| aero_ipc::enforce_site_lock(locked, &site_key).is_ok());
+                    if allowed {
+                        let dir = std::env::var_os("HOME")
+                            .map(std::path::PathBuf::from)
+                            .unwrap_or_else(std::env::temp_dir)
+                            .join(".aero_browser")
+                            .join("ipc_storage");
+                        let _ = std::fs::create_dir_all(&dir);
+                        let safe: String = site_key
+                            .chars()
+                            .map(|c| if c.is_ascii_alphanumeric() || c == '.' || c == '-' { c } else { '_' })
+                            .collect();
+                        let path = dir.join(format!("{safe}.kv"));
+                        let mut map: std::collections::BTreeMap<String, String> =
+                            std::collections::BTreeMap::new();
+                        if let Ok(existing) = std::fs::read_to_string(&path) {
+                            for line in existing.lines() {
+                                if let Some((k, v)) = line.split_once('\t') {
+                                    map.insert(k.to_owned(), v.to_owned());
+                                }
+                            }
+                        }
+                        map.insert(
+                            key.replace(['\t', '\n', '\r'], "_"),
+                            value.replace(['\n', '\r'], " "),
+                        );
+                        let out: String = map
+                            .into_iter()
+                            .map(|(k, v)| format!("{k}\t{v}\n"))
+                            .collect();
+                        let _ = std::fs::write(&path, out);
+                    }
+                    let _ = aero_ipc::supervisor::write_ipc_frame(
+                        &mut writer,
+                        &aero_ipc::IpcMessage::StorageResponse {
+                            req_id,
+                            value: if allowed { Some(value) } else { None },
                             allowed,
                         },
                     );

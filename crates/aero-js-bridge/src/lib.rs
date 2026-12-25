@@ -15,6 +15,7 @@ pub mod session;
 pub mod storage;
 pub mod wasm;
 pub mod web_apis;
+pub mod webauthn;
 pub mod webgl;
 
 use std::cell::RefCell;
@@ -172,8 +173,9 @@ impl AeroJsBridge {
         crypto::install_web_crypto(&mut runtime);
         wasm::install_wasm(&mut runtime);
         let async_fetch = web_apis::install_web_apis(&mut runtime, http_cb);
-        extra_web_apis::install_extra_web_apis(&mut runtime);
         storage::install_storage_apis(&mut runtime, storage.clone());
+        extra_web_apis::install_extra_web_apis(&mut runtime);
+        webauthn::install_webauthn(&mut runtime, storage.clone());
         let mse_audio = audio_media::install_mse_and_webaudio(&mut runtime);
         let gl_state = webgl::install_webgl_and_canvas(&mut runtime);
         dom_full::install_full_dom_webidl(&mut runtime);
@@ -1310,5 +1312,106 @@ mod tests {
         assert_eq!(bridge.eval_script("__xhrBinOk").unwrap(), "true");
         assert_eq!(bridge.eval_script("__cacheGuardOk").unwrap(), "true");
         assert_eq!(bridge.eval_script("__streamOk").unwrap(), "true");
+    }
+
+    #[test]
+    fn step7_platform_architecture_mse_sw_webauthn() {
+        // 1. WebAuthn Passkeys create + get + disk persistence across instances
+        let mut b1 = AeroJsBridge::new();
+        b1.eval_script(
+            r#"
+            globalThis.__waCreateOk = false;
+            globalThis.__waGetOk = false;
+            PublicKeyCredential.isUserVerifyingPlatformAuthenticatorAvailable().then(avail => {
+                if (!avail) return;
+                return navigator.credentials.create({
+                    publicKey: {
+                        challenge: new Uint8Array([1, 2, 3, 4]),
+                        rp: { id: 'example.com', name: 'Example' },
+                        user: { id: new Uint8Array([9, 8]), name: 'alice@example.com', displayName: 'Alice' },
+                        pubKeyCredParams: [{ type: 'public-key', alg: -7 }]
+                    }
+                }).then(cred => {
+                    globalThis.__waCreateOk = !!(cred && cred.type === 'public-key' && cred.rawId instanceof ArrayBuffer && cred.response.attestationObject instanceof ArrayBuffer);
+                    return navigator.credentials.get({
+                        publicKey: { challenge: new Uint8Array([5, 6, 7, 8]), rpId: 'example.com' }
+                    });
+                }).then(assertion => {
+                    globalThis.__waGetOk = !!(assertion && assertion.response.signature instanceof ArrayBuffer && assertion.response.authenticatorData instanceof ArrayBuffer);
+                });
+            });
+            "#,
+        ).unwrap();
+        for _ in 0..10 {
+            b1.tick(16);
+            if !b1.has_pending_work() { break; }
+        }
+        assert_eq!(b1.eval_script("__waCreateOk").unwrap(), "true");
+        assert_eq!(b1.eval_script("__waGetOk").unwrap(), "true");
+
+        // New instance restores passkey from disk and signs assertion
+        let mut b2 = AeroJsBridge::new();
+        b2.eval_script(
+            r#"
+            globalThis.__waPersistOk = false;
+            navigator.credentials.get({
+                publicKey: { challenge: new Uint8Array([10, 11, 12]), rpId: 'example.com' }
+            }).then(a => {
+                globalThis.__waPersistOk = !!(a && a.rawId instanceof ArrayBuffer && a.response.signature.byteLength === 32);
+            });
+            "#,
+        ).unwrap();
+        for _ in 0..10 {
+            b2.tick(16);
+            if !b2.has_pending_work() { break; }
+        }
+        assert_eq!(b2.eval_script("__waPersistOk").unwrap(), "true");
+
+        // 2. Persistent ServiceWorker registration + http:// script fetch + MSE codecs
+        let sw_http: SharedHttpFn = std::sync::Arc::new(|_m, url, _b, _h| {
+            if url.ends_with("/sw-step7.js") {
+                Some(aero_engine::js::HttpFetchResponse {
+                    status: 200,
+                    headers: vec![("content-type".into(), "application/javascript".into())],
+                    body: b"self.addEventListener('fetch', e => { if (e.request.url.includes('/sw-ping')) e.respondWith(new Response('sw-ok', { status: 200 })); });".to_vec(),
+                    final_url: url.to_string(),
+                })
+            } else {
+                None
+            }
+        });
+        let mut b3 = AeroJsBridge::with_page("https://app.test/", "<!doctype html><html><body><video id='v'></video></body></html>", sw_http, None);
+        b3.eval_script(
+            r#"
+            globalThis.__swFetchOk = false;
+            globalThis.__mseOk = false;
+            navigator.serviceWorker.register('/sw-step7.js', { scope: '/api/' }).then(() => {
+                return fetch('https://app.test/api/sw-ping').then(r => r.text()).then(t => {
+                    globalThis.__swFetchOk = (t === 'sw-ok');
+                });
+            });
+            const v = document.getElementById('v');
+            const ms = new MediaSource();
+            ms.addEventListener('sourceopen', () => {
+                const sb = ms.addSourceBuffer('video/mp4; codecs="avc1.42E01E"');
+                sb.appendBuffer(new Uint8Array([0, 0, 0, 8, 0x66, 0x74, 0x79, 0x70]));
+                globalThis.__mseOk = MediaSource.isTypeSupported('video/webm; codecs="vp09.00.10.08"')
+                    && MediaSource.isTypeSupported('video/mp4; codecs="av01.0.04M.08"');
+            });
+            v.src = URL.createObjectURL(ms);
+            "#,
+        ).unwrap();
+        for _ in 0..10 {
+            b3.tick(16);
+            if !b3.has_pending_work() { break; }
+        }
+        assert_eq!(b3.eval_script("__swFetchOk").unwrap(), "true");
+        assert_eq!(b3.eval_script("__mseOk").unwrap(), "true");
+
+        // New instance on same origin sees persisted ServiceWorker registration
+        let mut b4 = AeroJsBridge::with_page("https://app.test/", "<!doctype html><html><body></body></html>", std::sync::Arc::new(|_,_,_,_| None), None);
+        b4.eval_script("globalThis.__swRegCount = 0; navigator.serviceWorker.getRegistrations().then(rs => { globalThis.__swRegCount = rs.length; });").unwrap();
+        for _ in 0..5 { b4.tick(16); }
+        assert_eq!(b4.eval_script("__swRegCount").unwrap(), "1");
     }
 }

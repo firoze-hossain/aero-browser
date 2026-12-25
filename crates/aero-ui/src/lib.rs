@@ -35,6 +35,18 @@ pub use shields_panel::render_shields_flyout;
 pub use tab::{Tab, TabManager};
 pub use vortex_bridge::VortexOverlayState;
 
+#[cfg(feature = "std")]
+pub fn ipc_http_get(url: &str) -> (u16, Vec<u8>) {
+    match reqwest::blocking::Client::new().get(url).send() {
+        Ok(resp) => {
+            let status = resp.status().as_u16();
+            let body = resp.bytes().map(|b| b.to_vec()).unwrap_or_default();
+            (status, body)
+        }
+        Err(_) => (502, Vec::new()),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

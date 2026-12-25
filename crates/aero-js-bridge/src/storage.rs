@@ -356,6 +356,22 @@ pub fn install_storage_apis(rt: &mut Runtime, storage: SharedStorageState) {
     });
 
     let st = storage.clone();
+    rt.register_host_str_fn("__aeroSwRead", move |_args| {
+        Ok(st.borrow().idb_read("__aero_sw_registrations"))
+    });
+
+    let st = storage.clone();
+    rt.register_host_str_fn("__aeroSwWrite", move |args| {
+        let json = args
+            .first()
+            .and_then(|v| v.as_string())
+            .map(|s| s.to_rust_string())
+            .unwrap_or_else(|| "[]".to_owned());
+        st.borrow().idb_write("__aero_sw_registrations", &json);
+        Ok(String::from("ok"))
+    });
+
+    let st = storage.clone();
     rt.register_host_str_fn("__aeroCacheWrite", move |args| {
         let name = arg_str(args, 0);
         let json = args

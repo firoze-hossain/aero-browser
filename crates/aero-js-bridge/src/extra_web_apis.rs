@@ -410,6 +410,80 @@ pub fn install_extra_web_apis(rt: &mut Runtime) {
             return null;
         };
         if (typeof navigator === 'object' && navigator) {
+            function __aeroEvalSwScript(scope, scriptUrl, reg) {
+                let code = '';
+                if (scriptUrl.startsWith('data:')) {
+                    let comma = scriptUrl.indexOf(',');
+                    if (comma >= 0) code = decodeURIComponent(scriptUrl.slice(comma + 1));
+                } else if (typeof __aeroFetchSync === 'function' && (scriptUrl.startsWith('http://') || scriptUrl.startsWith('https://') || scriptUrl.startsWith('/'))) {
+                    try {
+                        let abs = (typeof location === 'object' && location && location.href)
+                            ? new URL(scriptUrl, location.href).href
+                            : scriptUrl;
+                        let raw = __aeroFetchSync(abs, 'GET', '', null, false);
+                        let nl = raw ? raw.indexOf('\n') : -1;
+                        let st = nl >= 0 ? parseInt(raw.slice(0, nl), 10) : 0;
+                        if (st >= 200 && st < 400) code = raw.slice(nl + 1);
+                    } catch (_) {}
+                }
+                if (!code) return;
+                let swSelf = {
+                    addEventListener(type, fn) {
+                        if (type === 'fetch' && typeof fn === 'function') {
+                            __aeroSwFetchHandlers.push({ scope, fn, reg });
+                        } else if ((type === 'install' || type === 'activate') && typeof fn === 'function') {
+                            try { fn({ type, waitUntil() {} }); } catch (_) {}
+                        }
+                    },
+                    skipWaiting() { return Promise.resolve(); },
+                    clients: { claim() { return Promise.resolve(); } },
+                    caches: globalThis.caches
+                };
+                try {
+                    let runner = new Function('self', 'caches', code);
+                    runner(swSelf, globalThis.caches);
+                } catch (_) {}
+            }
+            function __aeroPersistSwRegs() {
+                if (typeof __aeroSwWrite === 'function') {
+                    try {
+                        let data = __aeroSwRegs.map(r => ({ scope: r.scope, scriptURL: r.active ? r.active.scriptURL : '' }));
+                        __aeroSwWrite(JSON.stringify(data));
+                    } catch (_) {}
+                }
+            }
+            function __aeroRestoreSwRegs() {
+                if (__aeroSwRegs.length === 0 && typeof __aeroSwRead === 'function') {
+                    try {
+                        let saved = JSON.parse(__aeroSwRead() || '[]');
+                        if (Array.isArray(saved)) {
+                            for (let entry of saved) {
+                                if (!entry || !entry.scriptURL) continue;
+                                let sw = { scriptURL: entry.scriptURL, state: 'activated', postMessage() {} };
+                                let reg = {
+                                    scope: entry.scope || '/',
+                                    active: sw,
+                                    installing: null,
+                                    waiting: null,
+                                    update() { return Promise.resolve(reg); },
+                                    unregister() {
+                                        __aeroSwRegs = __aeroSwRegs.filter(r => r !== reg);
+                                        __aeroSwFetchHandlers = __aeroSwFetchHandlers.filter(h => h.reg !== reg);
+                                        __aeroPersistSwRegs();
+                                        return Promise.resolve(true);
+                                    }
+                                };
+                                __aeroSwRegs.push(reg);
+                                navigator.serviceWorker.controller = sw;
+                                navigator.serviceWorker.ready = Promise.resolve(reg);
+                                if (entry.scriptURL.startsWith('data:')) {
+                                    __aeroEvalSwScript(reg.scope, entry.scriptURL, reg);
+                                }
+                            }
+                        }
+                    } catch (_) {}
+                }
+            }
             navigator.serviceWorker = {
                 controller: null,
                 ready: Promise.resolve({ scope: '/', active: { state: 'activated', scriptURL: '' }, update() { return Promise.resolve(); }, unregister() { return Promise.resolve(true); } }),
@@ -431,41 +505,26 @@ pub fn install_extra_web_apis(rt: &mut Runtime) {
                         unregister() {
                             __aeroSwRegs = __aeroSwRegs.filter(r => r !== reg);
                             __aeroSwFetchHandlers = __aeroSwFetchHandlers.filter(h => h.reg !== reg);
+                            __aeroPersistSwRegs();
                             return Promise.resolve(true);
                         }
                     };
+                    __aeroSwRegs = __aeroSwRegs.filter(r => r.scope !== scope);
                     __aeroSwRegs.push(reg);
                     this.controller = sw;
                     this.ready = Promise.resolve(reg);
-                    // Evaluate inline data: ServiceWorker scripts immediately
-                    if (scriptUrl.startsWith('data:')) {
-                        let comma = scriptUrl.indexOf(',');
-                        if (comma >= 0) {
-                            let code = decodeURIComponent(scriptUrl.slice(comma + 1));
-                            let swSelf = {
-                                addEventListener(type, fn) {
-                                    if (type === 'fetch' && typeof fn === 'function') {
-                                        __aeroSwFetchHandlers.push({ scope, fn, reg });
-                                    } else if ((type === 'install' || type === 'activate') && typeof fn === 'function') {
-                                        try { fn({ type, waitUntil() {} }); } catch (_) {}
-                                    }
-                                },
-                                skipWaiting() { return Promise.resolve(); },
-                                clients: { claim() { return Promise.resolve(); } },
-                                caches: globalThis.caches
-                            };
-                            try {
-                                let runner = new Function('self', 'caches', code);
-                                runner(swSelf, globalThis.caches);
-                            } catch (_) {}
-                        }
-                    }
+                    __aeroEvalSwScript(scope, scriptUrl, reg);
+                    __aeroPersistSwRegs();
                     return Promise.resolve(reg);
                 },
-                getRegistrations() { return Promise.resolve(__aeroSwRegs.slice()); },
+                getRegistrations() {
+                    __aeroRestoreSwRegs();
+                    return Promise.resolve(__aeroSwRegs.slice());
+                },
                 addEventListener() {},
                 removeEventListener() {}
             };
+            __aeroRestoreSwRegs();
         }
 
         // WebRTC (RTCPeerConnection, RTCSessionDescription, RTCIceCandidate)
