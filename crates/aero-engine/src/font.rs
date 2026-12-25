@@ -522,12 +522,73 @@ pub fn collapse_html_whitespace(text: &str) -> String {
     out
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
+pub enum GenericFontFamily {
+    #[default]
+    Sans,
+    Serif,
+    Mono,
+}
+
+pub fn classify_font_family(val: Option<&crate::css::Value>) -> GenericFontFamily {
+    let raw = match val {
+        Some(crate::css::Value::Keyword(k)) => k.as_str(),
+        _ => return GenericFontFamily::Sans,
+    };
+    for part in raw.split(',') {
+        let token = part.trim().trim_matches(|c| c == '"' || c == '\'').to_ascii_lowercase();
+        if token.is_empty() {
+            continue;
+        }
+        if token == "sans-serif"
+            || token == "system-ui"
+            || token == "arial"
+            || token == "helvetica"
+            || token == "verdana"
+            || token == "fira sans"
+        {
+            return GenericFontFamily::Sans;
+        }
+        if token == "monospace"
+            || token == "ui-monospace"
+            || token.contains("mono")
+            || token == "courier"
+            || token == "courier new"
+            || token == "consolas"
+            || token == "menlo"
+            || token == "monaco"
+            || token == "source code pro"
+        {
+            return GenericFontFamily::Mono;
+        }
+        if token == "serif"
+            || token == "georgia"
+            || token == "times"
+            || token == "times new roman"
+            || token.contains("serif")
+            || token == "alfa slab one"
+        {
+            return GenericFontFamily::Serif;
+        }
+    }
+    GenericFontFamily::Sans
+}
+
 pub fn measure_text_styled(text: &str, font_size: f32, bold: bool) -> (f32, f32) {
+    measure_text_family(text, font_size, bold, GenericFontFamily::Sans)
+}
+
+pub fn measure_text_family(
+    text: &str,
+    font_size: f32,
+    bold: bool,
+    family: GenericFontFamily,
+) -> (f32, f32) {
     #[cfg(feature = "std")]
-    if let Some((w, h)) = ttf::measure_text_ttf(text, font_size, bold) {
+    if let Some((w, h)) = ttf::measure_text_ttf_family(text, font_size, bold, family) {
         return (w, h);
     }
-    let _ = bold;
+    let _ = (bold, family);
     let char_count = text.chars().count() as f32;
     if font_size <= 11.0 {
         (char_count * 8.0, 8.0)
@@ -840,9 +901,38 @@ pub fn render_text_clipped(
     bold: bool,
     clip: Option<(i32, i32, i32, i32)>,
 ) {
+    render_text_clipped_family(
+        surface,
+        surface_w,
+        surface_h,
+        x,
+        y,
+        text,
+        color,
+        font_size,
+        bold,
+        GenericFontFamily::Sans,
+        clip,
+    );
+}
+
+#[allow(clippy::too_many_arguments)]
+pub fn render_text_clipped_family(
+    surface: &mut [u32],
+    surface_w: usize,
+    surface_h: usize,
+    x: i32,
+    y: i32,
+    text: &str,
+    color: Color,
+    font_size: f32,
+    bold: bool,
+    family: GenericFontFamily,
+    clip: Option<(i32, i32, i32, i32)>,
+) {
     #[cfg(feature = "std")]
-    if ttf::render_text_ttf(
-        surface, surface_w, surface_h, x, y, text, color, font_size, bold, clip,
+    if ttf::render_text_ttf_family(
+        surface, surface_w, surface_h, x, y, text, color, font_size, bold, family, clip,
     ) {
         return;
     }
@@ -991,6 +1081,10 @@ mod ttf {
     struct FontEngine {
         regular: Vec<LoadedFont>,
         bold: Vec<LoadedFont>,
+        serif_regular: Vec<LoadedFont>,
+        serif_bold: Vec<LoadedFont>,
+        mono_regular: Vec<LoadedFont>,
+        mono_bold: Vec<LoadedFont>,
         cache: Mutex<HashMap<(usize, u16, u16), GlyphBitmap>>,
     }
 
@@ -1070,9 +1164,32 @@ mod ttf {
                             .collect();
                     }
                 }
+                let serif_regular = load_first_available(&[
+                    "/usr/share/fonts/truetype/liberation/LiberationSerif-Regular.ttf",
+                    "/usr/share/fonts/truetype/dejavu/DejaVuSerif.ttf",
+                    "/usr/share/fonts/truetype/noto/NotoSerif-Regular.ttf",
+                ]);
+                let serif_bold = load_first_available(&[
+                    "/usr/share/fonts/truetype/liberation/LiberationSerif-Bold.ttf",
+                    "/usr/share/fonts/truetype/dejavu/DejaVuSerif-Bold.ttf",
+                    "/usr/share/fonts/truetype/noto/NotoSerif-Bold.ttf",
+                ]);
+                let mono_regular = load_first_available(&[
+                    "/usr/share/fonts/truetype/liberation/LiberationMono-Regular.ttf",
+                    "/usr/share/fonts/truetype/dejavu/DejaVuSansMono.ttf",
+                    "/usr/share/fonts/truetype/noto/NotoMono-Regular.ttf",
+                ]);
+                let mono_bold = load_first_available(&[
+                    "/usr/share/fonts/truetype/liberation/LiberationMono-Bold.ttf",
+                    "/usr/share/fonts/truetype/dejavu/DejaVuSansMono-Bold.ttf",
+                ]);
                 Some(FontEngine {
                     regular,
                     bold,
+                    serif_regular,
+                    serif_bold,
+                    mono_regular,
+                    mono_bold,
                     cache: Mutex::new(HashMap::new()),
                 })
             })
@@ -1084,7 +1201,35 @@ mod ttf {
         web_fonts: &'a [LoadedFont],
         ch: char,
         bold: bool,
+        family: super::GenericFontFamily,
     ) -> (usize, &'a LoadedFont, ab_glyph::GlyphId) {
+        let (fam_list, fam_base): (&[LoadedFont], usize) = match (family, bold) {
+            (super::GenericFontFamily::Serif, false) if !eng.serif_regular.is_empty() => {
+                (&eng.serif_regular, 2000)
+            }
+            (super::GenericFontFamily::Serif, true) if !eng.serif_bold.is_empty() => {
+                (&eng.serif_bold, 3000)
+            }
+            (super::GenericFontFamily::Serif, true) if !eng.serif_regular.is_empty() => {
+                (&eng.serif_regular, 2000)
+            }
+            (super::GenericFontFamily::Mono, false) if !eng.mono_regular.is_empty() => {
+                (&eng.mono_regular, 4000)
+            }
+            (super::GenericFontFamily::Mono, true) if !eng.mono_bold.is_empty() => {
+                (&eng.mono_bold, 5000)
+            }
+            (super::GenericFontFamily::Mono, true) if !eng.mono_regular.is_empty() => {
+                (&eng.mono_regular, 4000)
+            }
+            _ => (&[], 0),
+        };
+        for (i, f) in fam_list.iter().enumerate() {
+            let gid = f.arc.glyph_id(ch);
+            if gid.0 != 0 {
+                return (fam_base + i, f, gid);
+            }
+        }
         let list = if bold { &eng.bold } else { &eng.regular };
         let base_idx = if bold { 1000 } else { 0 };
         for (i, f) in list.iter().enumerate() {
@@ -1123,7 +1268,15 @@ mod ttf {
                 return wf;
             }
         }
-        if font_idx >= 1000 {
+        if font_idx >= 5000 && !eng.mono_bold.is_empty() {
+            &eng.mono_bold[(font_idx - 5000).min(eng.mono_bold.len() - 1)]
+        } else if font_idx >= 4000 && !eng.mono_regular.is_empty() {
+            &eng.mono_regular[(font_idx - 4000).min(eng.mono_regular.len() - 1)]
+        } else if font_idx >= 3000 && !eng.serif_bold.is_empty() {
+            &eng.serif_bold[(font_idx - 3000).min(eng.serif_bold.len() - 1)]
+        } else if font_idx >= 2000 && !eng.serif_regular.is_empty() {
+            &eng.serif_regular[(font_idx - 2000).min(eng.serif_regular.len() - 1)]
+        } else if font_idx >= 1000 {
             &eng.bold[(font_idx - 1000).min(eng.bold.len().saturating_sub(1))]
         } else {
             &eng.regular[font_idx.min(eng.regular.len().saturating_sub(1))]
@@ -1173,6 +1326,7 @@ mod ttf {
         text: &str,
         scale: PxScale,
         bold: bool,
+        family: super::GenericFontFamily,
     ) -> Vec<ShapedGlyph> {
         // Segment into (font_idx, script, slice) runs, using real OpenType GSUB/GPOS where available
         let mut runs: Vec<(usize, RunScript, String)> = Vec::new();
@@ -1180,7 +1334,7 @@ mod ttf {
             if ch == '\n' || ch == '\r' {
                 continue;
             }
-            let (fidx, _, _) = pick_font(eng, web_fonts, ch, bold);
+            let (fidx, _, _) = pick_font(eng, web_fonts, ch, bold, family);
             let sc = classify_script(ch)
                 .unwrap_or_else(|| runs.last().map(|r| r.1).unwrap_or(RunScript::Other));
             if let Some(last) = runs.last_mut() {
@@ -1325,11 +1479,20 @@ mod ttf {
     }
 
     pub fn measure_text_ttf(text: &str, font_size: f32, bold: bool) -> Option<(f32, f32)> {
+        measure_text_ttf_family(text, font_size, bold, super::GenericFontFamily::Sans)
+    }
+
+    pub fn measure_text_ttf_family(
+        text: &str,
+        font_size: f32,
+        bold: bool,
+        family: super::GenericFontFamily,
+    ) -> Option<(f32, f32)> {
         let eng = engine()?;
         let web_fonts = snapshot_web_fonts();
         let px = effective_px(font_size);
         let scale = PxScale::from(px);
-        let glyphs = shape_text_runs(eng, &web_fonts, text, scale, bold);
+        let glyphs = shape_text_runs(eng, &web_fonts, text, scale, bold, family);
         let width: f32 = glyphs.iter().map(|g| g.x_advance).sum();
         let primary = glyphs
             .first()
@@ -1422,7 +1585,7 @@ mod ttf {
         Some(lines)
     }
 
-    #[allow(clippy::too_many_arguments)]
+    #[allow(clippy::too_many_arguments, dead_code)]
     pub fn render_text_ttf(
         surface: &mut [u32],
         surface_w: usize,
@@ -1435,6 +1598,35 @@ mod ttf {
         bold: bool,
         clip: Option<(i32, i32, i32, i32)>,
     ) -> bool {
+        render_text_ttf_family(
+            surface,
+            surface_w,
+            surface_h,
+            x,
+            y,
+            text,
+            color,
+            font_size,
+            bold,
+            super::GenericFontFamily::Sans,
+            clip,
+        )
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub fn render_text_ttf_family(
+        surface: &mut [u32],
+        surface_w: usize,
+        surface_h: usize,
+        x: i32,
+        y: i32,
+        text: &str,
+        color: Color,
+        font_size: f32,
+        bold: bool,
+        family: super::GenericFontFamily,
+        clip: Option<(i32, i32, i32, i32)>,
+    ) -> bool {
         let Some(eng) = engine() else {
             return false;
         };
@@ -1442,7 +1634,7 @@ mod ttf {
         let scale = PxScale::from(px);
         let size_key = (px * 10.0) as u16;
         let web_fonts = snapshot_web_fonts();
-        let glyphs = shape_text_runs(eng, &web_fonts, text, scale, bold);
+        let glyphs = shape_text_runs(eng, &web_fonts, text, scale, bold, family);
         let primary = glyphs
             .first()
             .map(|g| &font_by_idx(eng, &web_fonts, g.font_idx).arc)

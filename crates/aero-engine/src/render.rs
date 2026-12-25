@@ -60,6 +60,7 @@ pub enum DisplayItem {
         color: Color,
         font_size: f32,
         bold: bool,
+        family: crate::font::GenericFontFamily,
     },
     /// Linear vertical gradient fill.
     LinearGradient {
@@ -625,11 +626,12 @@ impl DisplayList {
                     color,
                     font_size,
                     bold,
+                    family,
                 } => {
                     let px = round_i32(*x);
                     let py = round_i32(*y - eff_scroll_y);
 
-                    render_text_clipped(
+                    crate::font::render_text_clipped_family(
                         surface,
                         surface_w,
                         surface_h,
@@ -639,6 +641,7 @@ impl DisplayList {
                         *color,
                         *font_size,
                         *bold,
+                        *family,
                         active_clip,
                     );
                 }
@@ -1511,10 +1514,12 @@ fn render_content(
                             color: Color::rgba(0, 0, 0, 110),
                             font_size,
                             bold,
+                            family: crate::font::classify_font_family(styled.value("font-family")),
                         });
                     }
                 }
 
+                let font_family = crate::font::classify_font_family(styled.value("font-family"));
                 list.push(DisplayItem::TextRun {
                     text: line.clone(),
                     x: text_x,
@@ -1522,6 +1527,7 @@ fn render_content(
                     color,
                     font_size,
                     bold,
+                    family: font_family,
                 });
 
                 // Render underline / line-through text decoration
@@ -1597,6 +1603,7 @@ fn render_content(
                             color,
                             font_size,
                             bold,
+                            family: crate::font::GenericFontFamily::Sans,
                         });
                     } else {
                         let r = (font_size * 0.16).clamp(2.0, 4.0);
@@ -1626,6 +1633,7 @@ fn render_content(
                         color,
                         font_size,
                         bold: true,
+                        family: crate::font::GenericFontFamily::Sans,
                     });
                 }
             } else if tag == "input" || tag == "textarea" {
@@ -1755,6 +1763,7 @@ fn render_content(
                             color: text_col,
                             font_size,
                             bold: is_submit || bold,
+                            family: crate::font::GenericFontFamily::Sans,
                         });
                         // Render IME composition preedit text with underline
                         if let Some(ime) = elem.get_attr("data-aero-ime-preedit") {
@@ -1768,6 +1777,7 @@ fn render_content(
                                     color,
                                     font_size,
                                     bold: false,
+                                    family: crate::font::GenericFontFamily::Sans,
                                 });
                                 list.push(DisplayItem::SolidColor {
                                     rect: Rect::new(ix, ty + th.max(12.0) - 1.0, iw.max(6.0), 1.5),
@@ -1791,6 +1801,7 @@ fn render_content(
                             color: Color::TEXT_MUTED,
                             font_size: 11.0,
                             bold: true,
+                            family: crate::font::GenericFontFamily::Sans,
                         });
                     }
                 }
@@ -1818,6 +1829,7 @@ fn render_content(
                         color,
                         font_size,
                         bold,
+                        family: crate::font::GenericFontFamily::Sans,
                     });
                 }
                 list.push(DisplayItem::TextRun {
@@ -1827,6 +1839,7 @@ fn render_content(
                     color: Color::TEXT_MUTED,
                     font_size: 11.0,
                     bold: true,
+                    family: crate::font::GenericFontFamily::Sans,
                 });
             } else if tag == "svg" {
                 let w = (layout_box.dimensions.content.width as usize).max(1);
@@ -1890,6 +1903,7 @@ fn render_content(
                                         color,
                                         font_size,
                                         bold,
+                                        family: crate::font::GenericFontFamily::Sans,
                                     });
                                 }
                             }
