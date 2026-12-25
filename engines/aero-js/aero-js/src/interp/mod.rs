@@ -4322,6 +4322,7 @@ impl Vm {
                         });
                     }
                     Some(PromiseState::Rejected(e)) => {
+                        self.pending_rejections.retain(|(p, _)| *p != pid);
                         self.realm.jobs.enqueue(Job {
                             callback: err_cb,
                             this_arg: Value::UNDEFINED,
