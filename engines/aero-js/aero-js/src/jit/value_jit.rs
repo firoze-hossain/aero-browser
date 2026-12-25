@@ -41,6 +41,7 @@ pub struct JitValueVtable {
     pub call: extern "C" fn(*mut JitRuntimeCtx, u64, u64, *const u64, u16) -> u64,
     pub throw_val: extern "C" fn(*mut JitRuntimeCtx, u64),
     pub check_interrupt: extern "C" fn(*mut JitRuntimeCtx),
+    pub bitor: extern "C" fn(*mut JitRuntimeCtx, u64, u64) -> u64,
 }
 
 /// Execution context passed to Value-JIT compiled functions.
@@ -273,6 +274,8 @@ fn is_value_jit_eligible(code: &CodeBlock) -> bool {
             | Op::SetGlobal { .. }
             | Op::Add { .. }
             | Op::AddImm { .. }
+            | Op::UpdateLocal { .. }
+            | Op::BitOr { .. }
             | Op::Sub { .. }
             | Op::SubImm { .. }
             | Op::Mul { .. }
@@ -526,7 +529,7 @@ fn compile_value_x86_64(ops: &[Op], tier: JitTier) -> Option<CompiledValueJit> {
                     0x0F, 0x85, 0, 0, 0, 0,
                 ]);
                 let j2 = buf.len() - 4;
-                // mov ecx, eax; add ecx, edx; jo slow
+                // mov ecx, eax; add ecx, edx; jo overflow_i32
                 buf.extend_from_slice(&[0x89, 0xC1, 0x01, 0xD1, 0x0F, 0x80, 0, 0, 0, 0]);
                 let j3 = buf.len() - 4;
                 // mov eax, ecx; mov rcx, TAG_INT_U64; or rax, rcx; jmp done
@@ -535,9 +538,22 @@ fn compile_value_x86_64(ops: &[Op], tier: JitTier) -> Option<CompiledValueJit> {
                 buf.extend_from_slice(&[0x48, 0x09, 0xC8, 0xE9, 0, 0, 0, 0]);
                 let j_done = buf.len() - 4;
 
+                // overflow_i32: cvtsi2sd xmm0, eax; cvtsi2sd xmm1, edx; addsd xmm0, xmm1; movq rax, xmm0; jmp done
+                let ovf_off = buf.len() as i32;
+                let rel_ovf = ovf_off - ((j3 + 4) as i32);
+                buf[j3..j3 + 4].copy_from_slice(&rel_ovf.to_le_bytes());
+                buf.extend_from_slice(&[
+                    0xF2, 0x0F, 0x2A, 0xC0, // cvtsi2sd xmm0, eax
+                    0xF2, 0x0F, 0x2A, 0xCA, // cvtsi2sd xmm1, edx
+                    0xF2, 0x0F, 0x58, 0xC1, // addsd xmm0, xmm1
+                    0x66, 0x48, 0x0F, 0x7E, 0xC0, // movq rax, xmm0
+                    0xE9, 0, 0, 0, 0,
+                ]);
+                let j_done2 = buf.len() - 4;
+
                 // slow: mov rdi, r12; mov rsi, rax; call [r14 + 24] (rdx already b)
                 let slow_off = buf.len() as i32;
-                for jp in [j1, j2, j3] {
+                for jp in [j1, j2] {
                     let rel = slow_off - ((jp + 4) as i32);
                     buf[jp..jp + 4].copy_from_slice(&rel.to_le_bytes());
                 }
@@ -546,9 +562,107 @@ fn compile_value_x86_64(ops: &[Op], tier: JitTier) -> Option<CompiledValueJit> {
                 emit_check_bailout(&mut buf, &mut bailout_fixups);
 
                 let done_off = buf.len() as i32;
+                for jp in [j_done, j_done2] {
+                    let rel_done = done_off - ((jp + 4) as i32);
+                    buf[jp..jp + 4].copy_from_slice(&rel_done.to_le_bytes());
+                }
+                emit_store_reg(&mut buf, 0, dst);
+            }
+            Op::BitOr { dst, a, b } => {
+                emit_load_reg(&mut buf, 0, a); // rax
+                emit_load_reg(&mut buf, 2, b); // rdx
+                // mov rcx, rdx; shr rcx, 48; cmp ecx, 0x7ffc; jne slow
+                buf.extend_from_slice(&[
+                    0x48, 0x89, 0xD1, 0x48, 0xC1, 0xE9, 0x30, 0x81, 0xF9, 0xFC, 0x7F, 0x00, 0x00,
+                    0x0F, 0x85, 0, 0, 0, 0,
+                ]);
+                let j_b_not_int = buf.len() - 4;
+                // mov rcx, rax; shr rcx, 48; cmp ecx, 0x7ffc; jne check_a_f64
+                buf.extend_from_slice(&[
+                    0x48, 0x89, 0xC1, 0x48, 0xC1, 0xE9, 0x30, 0x81, 0xF9, 0xFC, 0x7F, 0x00, 0x00,
+                    0x0F, 0x85, 0, 0, 0, 0,
+                ]);
+                let j_a_not_int = buf.len() - 4;
+                // mov ecx, eax; or ecx, edx; mov eax, ecx; mov rcx, TAG_INT_U64; or rax, rcx; jmp done
+                buf.extend_from_slice(&[0x89, 0xC1, 0x09, 0xD1, 0x89, 0xC8, 0x48, 0xB9]);
+                buf.extend_from_slice(&TAG_INT_U64.to_le_bytes());
+                buf.extend_from_slice(&[0x48, 0x09, 0xC8, 0xE9, 0, 0, 0, 0]);
+                let j_done = buf.len() - 4;
+
+                // check_a_f64: if ((rax >> 52) & 0x7FF) < 0x433 -> cvttsd2si rcx, xmm0
+                let f64_off = buf.len() as i32;
+                let rel_f64 = f64_off - ((j_a_not_int + 4) as i32);
+                buf[j_a_not_int..j_a_not_int + 4].copy_from_slice(&rel_f64.to_le_bytes());
+                // mov rcx, rax; shr rcx, 52; and ecx, 0x7FF; cmp ecx, 0x433; jae slow
+                buf.extend_from_slice(&[
+                    0x48, 0x89, 0xC1, 0x48, 0xC1, 0xE9, 0x34, 0x81, 0xE1, 0xFF, 0x07, 0x00, 0x00,
+                    0x81, 0xF9, 0x33, 0x04, 0x00, 0x00, 0x0F, 0x83, 0, 0, 0, 0,
+                ]);
+                let j_not_small_f64 = buf.len() - 4;
+                // movq xmm0, rax; cvttsd2si rcx, xmm0; or ecx, edx; mov eax, ecx; mov rcx, TAG_INT_U64; or rax, rcx; jmp done
+                buf.extend_from_slice(&[
+                    0x66, 0x48, 0x0F, 0x6E, 0xC0, // movq xmm0, rax
+                    0xF2, 0x48, 0x0F, 0x2C, 0xC8, // cvttsd2si rcx, xmm0
+                    0x09, 0xD1,                   // or ecx, edx
+                    0x89, 0xC8,                   // mov eax, ecx
+                    0x48, 0xB9,
+                ]);
+                buf.extend_from_slice(&TAG_INT_U64.to_le_bytes());
+                buf.extend_from_slice(&[0x48, 0x09, 0xC8, 0xE9, 0, 0, 0, 0]);
+                let j_done2 = buf.len() - 4;
+
+                let slow_off = buf.len() as i32;
+                for jp in [j_b_not_int, j_not_small_f64] {
+                    let rel = slow_off - ((jp + 4) as i32);
+                    buf[jp..jp + 4].copy_from_slice(&rel.to_le_bytes());
+                }
+                buf.extend_from_slice(&[0x4C, 0x89, 0xE7, 0x48, 0x89, 0xC6]);
+                emit_call_vtable(&mut buf, 27);
+                emit_check_bailout(&mut buf, &mut bailout_fixups);
+
+                let done_off = buf.len() as i32;
+                for jp in [j_done, j_done2] {
+                    let rel_done = done_off - ((jp + 4) as i32);
+                    buf[jp..jp + 4].copy_from_slice(&rel_done.to_le_bytes());
+                }
+                emit_store_reg(&mut buf, 0, dst);
+            }
+            Op::UpdateLocal { dst, reg, delta, is_prefix } => {
+                emit_load_reg(&mut buf, 0, reg); // rax (old value)
+                // mov rcx, rax; shr rcx, 48; cmp ecx, 0x7ffc; jne slow
+                buf.extend_from_slice(&[
+                    0x48, 0x89, 0xC1, 0x48, 0xC1, 0xE9, 0x30, 0x81, 0xF9, 0xFC, 0x7F, 0x00, 0x00,
+                    0x0F, 0x85, 0, 0, 0, 0,
+                ]);
+                let j1 = buf.len() - 4;
+                // mov ecx, eax; add ecx, imm8; jo slow
+                buf.extend_from_slice(&[0x89, 0xC1, 0x83, 0xC1, delta as u8, 0x0F, 0x80, 0, 0, 0, 0]);
+                let j2 = buf.len() - 4;
+                // mov rdx, rax (old); mov eax, ecx; mov rcx, TAG_INT_U64; or rax, rcx
+                buf.extend_from_slice(&[0x48, 0x89, 0xC2, 0x89, 0xC8, 0x48, 0xB9]);
+                buf.extend_from_slice(&TAG_INT_U64.to_le_bytes());
+                buf.extend_from_slice(&[0x48, 0x09, 0xC8]);
+                emit_store_reg(&mut buf, 0, reg);
+                emit_store_reg(&mut buf, if is_prefix { 0 } else { 2 }, dst);
+                buf.extend_from_slice(&[0xE9, 0, 0, 0, 0]);
+                let j_done = buf.len() - 4;
+
+                let slow_off = buf.len() as i32;
+                for jp in [j1, j2] {
+                    let rel = slow_off - ((jp + 4) as i32);
+                    buf[jp..jp + 4].copy_from_slice(&rel.to_le_bytes());
+                }
+                // Fall back cleanly via deopt bailout for non-i32 / overflow UpdateLocal
+                buf.extend_from_slice(&[0x41, 0xC6, 0x44, 0x24, 24, 1]); // ctx.bailout = 1
+                buf.extend_from_slice(&[0x41, 0xC7, 0x44, 0x24, 28]);
+                buf.extend_from_slice(&(pc as u32).to_le_bytes());
+                buf.push(0xE9);
+                bailout_fixups.push(buf.len());
+                buf.extend_from_slice(&[0, 0, 0, 0]);
+
+                let done_off = buf.len() as i32;
                 let rel_done = done_off - ((j_done + 4) as i32);
                 buf[j_done..j_done + 4].copy_from_slice(&rel_done.to_le_bytes());
-                emit_store_reg(&mut buf, 0, dst);
             }
             Op::AddImm { dst, a, imm } => {
                 emit_load_reg(&mut buf, 6, a); // rsi
@@ -678,18 +792,25 @@ fn compile_value_x86_64(ops: &[Op], tier: JitTier) -> Option<CompiledValueJit> {
             }
             Op::Jump { target } => {
                 if (target as usize) <= pc {
+                    // inc r15d; test r15d, 0xFFF; jnz skip
+                    buf.extend_from_slice(&[0x41, 0xFF, 0xC7, 0x41, 0xF7, 0xC7, 0xFF, 0x0F, 0x00, 0x00, 0x75, 0x00]);
+                    let j_skip = buf.len() - 1;
                     buf.extend_from_slice(&[0x4C, 0x89, 0xE7]);
                     emit_call_vtable(&mut buf, 26);
                     emit_check_bailout(&mut buf, &mut bailout_fixups);
+                    buf[j_skip] = (buf.len() - (j_skip + 1)) as u8;
                 }
                 buf.extend_from_slice(&[0xE9, 0, 0, 0, 0]);
                 fixups.push((buf.len() - 4, target as usize));
             }
             Op::JumpIfFalse { cond, target } | Op::JumpIfTrue { cond, target } => {
                 if (target as usize) <= pc {
+                    buf.extend_from_slice(&[0x41, 0xFF, 0xC7, 0x41, 0xF7, 0xC7, 0xFF, 0x0F, 0x00, 0x00, 0x75, 0x00]);
+                    let j_skip = buf.len() - 1;
                     buf.extend_from_slice(&[0x4C, 0x89, 0xE7]);
                     emit_call_vtable(&mut buf, 26);
                     emit_check_bailout(&mut buf, &mut bailout_fixups);
+                    buf[j_skip] = (buf.len() - (j_skip + 1)) as u8;
                 }
                 let is_true = matches!(op, Op::JumpIfTrue { .. });
                 emit_load_reg(&mut buf, 7, cond); // rdi
@@ -704,9 +825,12 @@ fn compile_value_x86_64(ops: &[Op], tier: JitTier) -> Option<CompiledValueJit> {
             }
             Op::LtImmJumpFalse { a, imm, target } => {
                 if (target as usize) <= pc {
+                    buf.extend_from_slice(&[0x41, 0xFF, 0xC7, 0x41, 0xF7, 0xC7, 0xFF, 0x0F, 0x00, 0x00, 0x75, 0x00]);
+                    let j_skip = buf.len() - 1;
                     buf.extend_from_slice(&[0x4C, 0x89, 0xE7]);
                     emit_call_vtable(&mut buf, 26);
                     emit_check_bailout(&mut buf, &mut bailout_fixups);
+                    buf[j_skip] = (buf.len() - (j_skip + 1)) as u8;
                 }
                 // Fast-path TAG_INT check + cmp eax, imm; jge target
                 emit_load_reg(&mut buf, 0, a);
@@ -1005,6 +1129,15 @@ fn compile_value_aarch64(ops: &[Op], tier: JitTier) -> Option<CompiledValueJit> 
                 emit_check_bailout(&mut words, &mut bailout_fixups);
                 emit_str_reg(&mut words, 0, dst);
             }
+            Op::BitOr { dst, a, b } => {
+                emit(&mut words, 0xAA13_03E0);
+                emit_ldr_reg(&mut words, 1, a);
+                emit_ldr_reg(&mut words, 2, b);
+                emit_call_slot(&mut words, 27);
+                emit_check_bailout(&mut words, &mut bailout_fixups);
+                emit_str_reg(&mut words, 0, dst);
+            }
+            Op::UpdateLocal { .. } => return None,
             Op::AddImm { dst, a, imm } => {
                 emit(&mut words, 0xAA13_03E0);
                 emit_ldr_reg(&mut words, 1, a);
@@ -1328,6 +1461,7 @@ pub(crate) fn invoke_value_jit_safe(
         call: tramp_call,
         throw_val: tramp_throw_val,
         check_interrupt: tramp_check_interrupt,
+        bitor: tramp_bitor,
     };
     vm.jit_frames.push(regs);
     let regs_ptr = vm
@@ -1423,6 +1557,26 @@ extern "C" fn tramp_set_global(ctx: *mut JitRuntimeCtx, val: u64, name_id: u32, 
         vm.jit_set_global(crate::value::Value::from_raw_bits(val), name_id, code.is_strict)
             .map(|_| crate::value::Value::UNDEFINED),
     );
+}
+
+#[cfg(all(
+    feature = "jit",
+    feature = "std",
+    any(target_arch = "x86_64", target_arch = "aarch64")
+))]
+#[cfg(all(
+    feature = "jit",
+    feature = "std",
+    any(target_arch = "x86_64", target_arch = "aarch64")
+))]
+extern "C" fn tramp_bitor(ctx: *mut JitRuntimeCtx, a: u64, b: u64) -> u64 {
+    let (vm, _) = unsafe { unpack_ctx(ctx) };
+    let res = (|| -> Result<crate::value::Value, crate::value::Value> {
+        let lhs = vm.to_i32_mut(crate::value::Value::from_raw_bits(a))?;
+        let rhs = vm.to_i32_mut(crate::value::Value::from_raw_bits(b))?;
+        Ok(crate::value::Value::from_i32(lhs | rhs))
+    })();
+    finish_res(ctx, res)
 }
 
 #[cfg(all(

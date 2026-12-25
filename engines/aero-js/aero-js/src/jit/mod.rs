@@ -137,10 +137,10 @@ fn check_jit_eligible(code: &CodeBlock, max_regs_limit: u16) -> bool {
             | Op::LtImmJumpFalse { .. }
             | Op::Ret { .. } => {}
             Op::LoadUndef { dst }
-                if idx >= 1
-                    && idx + 2 == code.ops.len()
-                    && matches!(code.ops[idx - 1], Op::Ret { .. } | Op::Jump { .. })
-                    && matches!(code.ops[idx + 1], Op::Ret { src } if src == dst) => {}
+                if !code
+                    .ops
+                    .iter()
+                    .any(|o| matches!(*o, Op::Ret { src } if src == dst)) => {}
             Op::GetGlobal { dst, name, .. } => {
                 // Only treat GetGlobal as a self-recursive callee if it is not returned directly
                 // and is actually invoked by an Op::Call in this function.
