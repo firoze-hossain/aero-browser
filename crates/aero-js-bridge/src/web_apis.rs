@@ -489,6 +489,9 @@ pub fn install_web_apis(rt: &mut Runtime, http_fn: Option<SharedHttpCallback>) -
         class Request {
             constructor(input, init) {
                 let src = (input instanceof Request) ? input : null;
+                if (src && src.bodyUsed && !(init && init.body !== undefined)) {
+                    throw new TypeError('Cannot construct a Request from a Request whose body has already been used');
+                }
                 this.url = src ? src.url : ('' + input);
                 if (this.url && !this.url.includes('://') && !this.url.startsWith('data:') && !this.url.startsWith('blob:') && typeof location !== 'undefined' && location.href) {
                     try { this.url = new URL(this.url, location.href).href; } catch (_) {}
@@ -908,6 +911,9 @@ pub fn install_web_apis(rt: &mut Runtime, http_fn: Option<SharedHttpCallback>) -
 
         function fetch(url, init) {
             let reqObj = (url instanceof Request) ? url : ((url && typeof url === 'object' && typeof url.url === 'string') ? url : null);
+            if (reqObj && reqObj.bodyUsed && !(init && init.body !== undefined)) {
+                return Promise.reject(new TypeError('Cannot fetch a Request whose body has already been used'));
+            }
             let rawUrlStr = reqObj ? reqObj.url : ('' + url);
             let urlStr = rawUrlStr;
             if (urlStr && !urlStr.includes('://') && !urlStr.startsWith('data:') && !urlStr.startsWith('blob:') && typeof location !== 'undefined' && location.href) {
