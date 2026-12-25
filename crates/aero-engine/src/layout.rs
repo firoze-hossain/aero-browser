@@ -117,6 +117,7 @@ pub struct LayoutBox<'a> {
     pub children: Vec<LayoutBox<'a>>,
     pub subgrid_cols: Vec<f32>,
     pub subgrid_rows: Vec<f32>,
+    pub fragment_text: Option<String>,
 }
 
 impl<'a> LayoutBox<'a> {
@@ -127,6 +128,7 @@ impl<'a> LayoutBox<'a> {
             children: Vec::new(),
             subgrid_cols: Vec::new(),
             subgrid_rows: Vec::new(),
+            fragment_text: None,
         }
     }
 
@@ -2744,7 +2746,8 @@ impl<'a> LayoutBox<'a> {
             + self.dimensions.padding.top;
 
         if let Some(s) = style {
-            if let NodeType::Text(ref text) = s.node.node_type {
+            if let NodeType::Text(ref raw_text) = s.node.node_type {
+                let text = self.fragment_text.as_deref().unwrap_or(raw_text.as_str());
                 let font_size = s
                     .value("font-size")
                     .map(|v| v.to_px_with_context(16.0, viewport.0, viewport.1, 16.0))
@@ -2757,11 +2760,22 @@ impl<'a> LayoutBox<'a> {
                     _ => false,
                 });
                 let nowrap = matches!(s.value("white-space"), Some(Value::Keyword(k)) if k.eq_ignore_ascii_case("nowrap"));
+                let preserve_nl = matches!(
+                    s.value("white-space"),
+                    Some(Value::Keyword(k)) if matches!(k.to_ascii_lowercase().as_str(), "pre" | "pre-wrap" | "pre-line" | "break-spaces")
+                );
                 if text.trim().is_empty() && text != " " {
                     self.dimensions.content.width = 0.0;
                     self.dimensions.content.height = 0.0;
                     return;
                 }
+                let collapsed_buf;
+                let text: &str = if preserve_nl {
+                    text
+                } else {
+                    collapsed_buf = crate::font::collapse_html_whitespace(text);
+                    &collapsed_buf
+                };
                 let avail_w = containing_block.content.width.max(1.0);
                 let single = crate::font::measure_text_styled(text, font_size, bold);
                 let css_lh = s.explicit_line_height(font_size);
@@ -3457,7 +3471,8 @@ impl<'a> LayoutBox<'a> {
             _ => raw_align,
         };
 
-        for idx in 0..self.children.len() {
+        let mut idx = 0usize;
+        while idx < self.children.len() {
             if cur_y >= float_left_bottom {
                 left_cur_x = start_x;
                 if cur_x < left_cur_x {
@@ -3472,6 +3487,7 @@ impl<'a> LayoutBox<'a> {
                 .is_some_and(|s| matches!(s.position(), Position::Absolute | Position::Fixed));
             if is_out_of_flow {
                 abs_children.push(idx);
+                idx += 1;
                 continue;
             }
 
@@ -3539,6 +3555,7 @@ impl<'a> LayoutBox<'a> {
                     cur_x = left_cur_x;
                 }
                 float_left_bottom = float_left_bottom.max(cur_y + mb.height);
+                idx += 1;
                 continue;
             }
 
@@ -3570,6 +3587,7 @@ impl<'a> LayoutBox<'a> {
                 }
                 right_cur_x -= mb.width;
                 float_right_bottom = float_right_bottom.max(cur_y + mb.height);
+                idx += 1;
                 continue;
             }
 
@@ -3606,6 +3624,7 @@ impl<'a> LayoutBox<'a> {
                     start_x
                 };
                 row_h = 0.0;
+                idx += 1;
                 continue;
             }
 
@@ -3630,9 +3649,77 @@ impl<'a> LayoutBox<'a> {
                 }
 
                 let mb = self.children[idx].dimensions.margin_box();
+                let mut fragmented = false;
+                if cur_x + mb.width > line_right && cur_x > line_left {
+                    let rem_w = (line_right - cur_x).max(0.0);
+                    if rem_w >= 24.0 {
+                        // Try splitting an inline Text box or single-Text inline element (<a>, <span>, <code>)
+                        // across the remaining space on the current line and a continuation box on the next line.
+                        let split_info = {
+                            let b = &self.children[idx];
+                            let text_st = if b.get_styled_node().is_some_and(|s| s.node.is_text()) {
+                                b.get_styled_node().map(|s| (true, s, b.fragment_text.as_deref()))
+                            } else if b.get_styled_node().is_some_and(|s| s.display() == Display::Inline)
+                                && b.children.len() == 1
+                                && b.children[0].get_styled_node().is_some_and(|s| s.node.is_text())
+                            {
+                                b.children[0].get_styled_node().map(|s| (false, s, b.children[0].fragment_text.as_deref()))
+                            } else {
+                                None
+                            };
+                            text_st.and_then(|(is_direct, st, frag_opt)| {
+                                let nowrap = matches!(st.value("white-space"), Some(Value::Keyword(k)) if k.eq_ignore_ascii_case("nowrap"));
+                                if nowrap { return None; }
+                                let raw = match st.node.node_type {
+                                    NodeType::Text(ref t) => frag_opt.unwrap_or(t.as_str()),
+                                    _ => return None,
+                                };
+                                let norm = crate::font::collapse_html_whitespace(raw);
+                                let font_size = st.value("font-size")
+                                    .map(|v| v.to_px_with_context(16.0, viewport.0, viewport.1, 16.0))
+                                    .unwrap_or(16.0);
+                                let bold = st.value("font-weight").is_some_and(|v| match v {
+                                    Value::Keyword(k) => matches!(k.to_ascii_lowercase().as_str(), "bold" | "bolder"),
+                                    Value::Number(n) => *n >= 600.0,
+                                    _ => false,
+                                });
+                                let lines = crate::font::wrap_text_styled(&norm, font_size, rem_w, bold);
+                                if lines.len() >= 2 {
+                                    let head = lines[0].clone();
+                                    let head_w = crate::font::measure_text_styled(&head, font_size, bold).0;
+                                    if !head.trim().is_empty() && head_w <= rem_w + 1.0 {
+                                        let tail = lines[1..].join(" ");
+                                        if !tail.trim().is_empty() {
+                                            return Some((is_direct, head, tail));
+                                        }
+                                    }
+                                }
+                                None
+                            })
+                        };
+                        if let Some((is_direct, head, tail)) = split_info {
+                            let mut rest_box = self.children[idx].clone();
+                            if is_direct {
+                                self.children[idx].fragment_text = Some(head);
+                                rest_box.fragment_text = Some(tail);
+                            } else {
+                                self.children[idx].children[0].fragment_text = Some(head);
+                                rest_box.children[0].fragment_text = Some(tail);
+                            }
+                            let mut fit_cb = self.dimensions;
+                            fit_cb.content.x = cur_x;
+                            fit_cb.content.y = cur_y;
+                            fit_cb.content.width = rem_w;
+                            self.children[idx].layout_with_viewport(fit_cb, viewport);
+                            self.children.insert(idx + 1, rest_box);
+                            fragmented = true;
+                        }
+                    }
+                }
+                let mb = self.children[idx].dimensions.margin_box();
                 row_h = row_h.max(mb.height);
 
-                if cur_x + mb.width > line_right && cur_x > line_left {
+                if !fragmented && cur_x + mb.width > line_right && cur_x > line_left {
                     Self::align_inline_row(
                         &mut self.children,
                         &row_indices,
@@ -3687,10 +3774,21 @@ impl<'a> LayoutBox<'a> {
                                 Value::Number(n) => *n >= 600.0,
                                 _ => false,
                             });
+                            let preserve_nl = matches!(
+                                st.value("white-space"),
+                                Some(Value::Keyword(k)) if matches!(k.to_ascii_lowercase().as_str(), "pre" | "pre-wrap" | "pre-line" | "break-spaces")
+                            );
+                            let collapsed_buf;
+                            let norm_text: &str = if preserve_nl {
+                                text.as_str()
+                            } else {
+                                collapsed_buf = crate::font::collapse_html_whitespace(text);
+                                &collapsed_buf
+                            };
                             let avail_tw = self.children[idx].dimensions.content.width.max(1.0);
-                            let single = crate::font::measure_text_styled(text, font_size, bold);
+                            let single = crate::font::measure_text_styled(norm_text, font_size, bold);
                             if single.0 > avail_tw {
-                                let lines = crate::font::wrap_text_styled(text, font_size, avail_tw, bold);
+                                let lines = crate::font::wrap_text_styled(norm_text, font_size, avail_tw, bold);
                                 if lines.len() > 1 {
                                     let lh = st.explicit_line_height(font_size)
                                         .unwrap_or_else(|| crate::font::font_cell_size(font_size).1);
@@ -3775,6 +3873,7 @@ impl<'a> LayoutBox<'a> {
                 cur_y += self.children[idx].dimensions.margin_box().height;
                 prev_block_margin_bottom = Some(self.children[idx].dimensions.margin.bottom);
             }
+            idx += 1;
         }
 
         if !row_indices.is_empty() || row_h > 0.0 {

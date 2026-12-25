@@ -1386,21 +1386,33 @@ fn render_content(
         });
 
         // If this node has direct text content
-        if let crate::dom::NodeType::Text(ref raw_text) = styled.node.node_type {
+        if let crate::dom::NodeType::Text(ref node_text) = styled.node.node_type {
+            let raw_text = layout_box.fragment_text.as_deref().unwrap_or(node_text.as_str());
             if raw_text.trim().is_empty() {
                 return;
             }
+            let preserve_nl = matches!(
+                styled.value("white-space"),
+                Some(Value::Keyword(k)) if matches!(k.to_ascii_lowercase().as_str(), "pre" | "pre-wrap" | "pre-line" | "break-spaces")
+            );
+            let collapsed_buf;
+            let norm_text: &str = if preserve_nl {
+                raw_text
+            } else {
+                collapsed_buf = crate::font::collapse_html_whitespace(raw_text);
+                &collapsed_buf
+            };
             let transformed;
             let text: &str = match styled.value("text-transform") {
                 Some(Value::Keyword(t)) if t.eq_ignore_ascii_case("uppercase") => {
-                    transformed = raw_text.to_uppercase();
+                    transformed = norm_text.to_uppercase();
                     &transformed
                 }
                 Some(Value::Keyword(t)) if t.eq_ignore_ascii_case("lowercase") => {
-                    transformed = raw_text.to_lowercase();
+                    transformed = norm_text.to_lowercase();
                     &transformed
                 }
-                _ => raw_text.as_str(),
+                _ => norm_text,
             };
             let is_rtl = matches!(
                 styled.lookup("direction", "ltr"),

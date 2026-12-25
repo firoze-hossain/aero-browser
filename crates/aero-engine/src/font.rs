@@ -504,6 +504,24 @@ pub fn measure_text(text: &str, font_size: f32) -> (f32, f32) {
 }
 
 /// Measures the rendered width and height of a string with bold awareness.
+/// Collapses runs of HTML whitespace (` `, `\t`, `\n`, `\r`) into a single space for `white-space: normal`/`nowrap`.
+pub fn collapse_html_whitespace(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    let mut prev_ws = false;
+    for ch in text.chars() {
+        if matches!(ch, ' ' | '\t' | '\n' | '\r' | '\x0c') {
+            if !prev_ws {
+                out.push(' ');
+                prev_ws = true;
+            }
+        } else {
+            out.push(ch);
+            prev_ws = false;
+        }
+    }
+    out
+}
+
 pub fn measure_text_styled(text: &str, font_size: f32, bold: bool) -> (f32, f32) {
     #[cfg(feature = "std")]
     if let Some((w, h)) = ttf::measure_text_ttf(text, font_size, bold) {
