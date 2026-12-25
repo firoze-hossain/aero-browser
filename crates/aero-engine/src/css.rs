@@ -2913,6 +2913,10 @@ h4, h5, h6 {
 p {
     margin: 16px 0;
 }
+ul, ol {
+    margin: 1em 0;
+    padding-left: 40px;
+}
 a {
     color: #0969da;
     text-decoration: underline;
