@@ -58,10 +58,12 @@ impl ShapeTable {
         ShapeId(0)
     }
 
+    #[inline(always)]
     pub fn get(&self, id: ShapeId) -> &Shape {
         &self.shapes[id.0 as usize]
     }
 
+    #[inline(always)]
     pub fn lookup(&self, id: ShapeId, name: AtomId) -> Option<(u32, PropAttrs)> {
         self.get(id).slots.get(&name).copied()
     }

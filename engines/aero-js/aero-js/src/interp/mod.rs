@@ -1318,6 +1318,15 @@ impl Vm {
                 }
                 Op::GetById { dst, obj, name, ic } => {
                     let recv = self.regs[base + obj as usize];
+                    if let Some(o) = recv.as_object()
+                        && matches!(o.kind, ObjectKind::Ordinary | ObjectKind::Function(_))
+                        && (ic as usize) < code.feedback.len()
+                        && let FeedbackSlot::Monomorphic { shape, slot } = code.feedback[ic as usize]
+                        && o.shape == shape
+                    {
+                        self.regs[base + dst as usize] = o.slots.get(slot as usize).copied().unwrap_or(Value::UNDEFINED);
+                        continue;
+                    }
                     let val = try_op!(self.get_prop_with_ic(recv, name, Some(code), ic));
                     self.regs[base + dst as usize] = val;
                     Ok(())
@@ -1632,8 +1641,15 @@ impl Vm {
                             }
                             ObjectKind::Function(cl) => {
                                 self.frames[frame_idx].pc = pc;
-                                let args: Vec<Value> = (0..argc_usize).map(|i| self.regs[src_start + i]).collect();
-                                match self.call_closure(cl, this_val, &args, false) {
+                                let mut stack_buf = [Value::UNDEFINED; 8];
+                                let res = if argc_usize <= 8 {
+                                    stack_buf[..argc_usize].copy_from_slice(&self.regs[src_start..src_start + argc_usize]);
+                                    self.call_closure(cl, this_val, &stack_buf[..argc_usize], false)
+                                } else {
+                                    let args: Vec<Value> = (0..argc_usize).map(|i| self.regs[src_start + i]).collect();
+                                    self.call_closure(cl, this_val, &args, false)
+                                };
+                                match res {
                                     Ok(v) => {
                                         self.regs[base + dst as usize] = v;
                                         Ok(())

@@ -217,18 +217,22 @@ impl JsString {
 
     #[inline]
     pub fn hash_utf16(&self) -> u64 {
-        let mut h = 0xcbf29ce484222325u64;
+        const K: u64 = 0x517cc1b727220a95;
+        let mut h = 0u64;
         match &self.data {
             JsStringData::Latin1(b) => {
-                for &c in b {
-                    h ^= c as u64;
-                    h = h.wrapping_mul(0x100000001b3);
+                let mut chunks = b.chunks_exact(4);
+                for ch in &mut chunks {
+                    let w = u32::from_le_bytes([ch[0], ch[1], ch[2], ch[3]]) as u64;
+                    h = (h.rotate_left(5) ^ w).wrapping_mul(K);
+                }
+                for &c in chunks.remainder() {
+                    h = (h.rotate_left(5) ^ (c as u64)).wrapping_mul(K);
                 }
             }
             JsStringData::Utf16(u) => {
                 for &c in u {
-                    h ^= c as u64;
-                    h = h.wrapping_mul(0x100000001b3);
+                    h = (h.rotate_left(5) ^ (c as u64)).wrapping_mul(K);
                 }
             }
             JsStringData::Rope { .. } => {
@@ -238,14 +242,12 @@ impl JsString {
                     match &cur.data {
                         JsStringData::Latin1(b) => {
                             for &c in b {
-                                h ^= c as u64;
-                                h = h.wrapping_mul(0x100000001b3);
+                                h = (h.rotate_left(5) ^ (c as u64)).wrapping_mul(K);
                             }
                         }
                         JsStringData::Utf16(u) => {
                             for &c in u {
-                                h ^= c as u64;
-                                h = h.wrapping_mul(0x100000001b3);
+                                h = (h.rotate_left(5) ^ (c as u64)).wrapping_mul(K);
                             }
                         }
                         JsStringData::Rope { left, right, .. } => {
@@ -256,7 +258,7 @@ impl JsString {
                 }
             }
         }
-        h
+        h ^ (h >> 32)
     }
 
     #[inline]
