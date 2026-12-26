@@ -4515,6 +4515,7 @@ impl Vm {
         roots.push(self.realm.typedarray_proto.as_value());
         roots.push(self.realm.uint8array_proto.as_value());
         roots.push(self.realm.generator_proto.as_value());
+        roots.push(self.realm.array_iter_proto.as_value());
         roots.push(self.realm.weakref_proto.as_value());
         roots.push(self.realm.sym_to_primitive);
         for g in &self.realm.generators {
@@ -4611,9 +4612,9 @@ impl Vm {
             JsObject::new(self.realm.shapes.root(), Some(proto), ObjectKind::Error),
         );
         let s = JsString::from_str_alloc(&mut self.heap, msg).as_value();
-        self.realm.set_prop_on(obj, "message", s);
+        self.realm.define_prop_with_attrs(obj, "message", Some(s), PropAttrs::WRITABLE | PropAttrs::CONFIGURABLE);
         let n = JsString::from_str_alloc(&mut self.heap, name).as_value();
-        self.realm.set_prop_on(obj, "name", n);
+        self.realm.define_prop_with_attrs(obj, "name", Some(n), PropAttrs::WRITABLE | PropAttrs::CONFIGURABLE);
 
         // Build V8-format Error.stack
         let mut stack = if msg.is_empty() {
@@ -4653,7 +4654,7 @@ impl Vm {
             }
         }
         let stack_v = JsString::from_str_alloc(&mut self.heap, &stack).as_value();
-        self.realm.set_prop_on(obj, "stack", stack_v);
+        self.realm.define_prop_with_attrs(obj, "stack", Some(stack_v), PropAttrs::WRITABLE | PropAttrs::CONFIGURABLE);
         obj.as_value()
     }
 

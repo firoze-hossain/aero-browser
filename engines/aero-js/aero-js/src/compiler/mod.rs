@@ -2618,7 +2618,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                             self.nested_fns.push(tmpl);
                             let fn_r = self.alloc_temp();
                             self.ops.push(Op::Closure { dst: fn_r, fn_idx });
-                            self.emit_define_accessor(dst, prop, fn_r, true);
+                            self.emit_define_accessor(dst, prop, fn_r, true, true);
                         }
                         ObjEntry::Setter(prop, sig, body) => {
                             let tmpl = self.compile_fn_template(format!("set {prop}"), sig, body, false)?;
@@ -2626,7 +2626,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                             self.nested_fns.push(tmpl);
                             let fn_r = self.alloc_temp();
                             self.ops.push(Op::Closure { dst: fn_r, fn_idx });
-                            self.emit_define_accessor(dst, prop, fn_r, false);
+                            self.emit_define_accessor(dst, prop, fn_r, false, true);
                         }
                         ObjEntry::ComputedGetter(kexpr, sig, body) | ObjEntry::ComputedSetter(kexpr, sig, body) => {
                             let is_get = matches!(ent, ObjEntry::ComputedGetter(..));
@@ -3332,7 +3332,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                     self.emit_define_method_prop(target_r, kr, m_r);
                 }
             } else if m.is_getter || m.is_setter {
-                self.emit_define_accessor(target_r, &m.name, m_r, m.is_getter);
+                self.emit_define_accessor(target_r, &m.name, m_r, m.is_getter, false);
             } else {
                 let kr = self.compile_expr(&Expr::Str(m.name.clone()))?;
                 self.emit_define_method_prop(target_r, kr, m_r);
@@ -3433,7 +3433,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         self.ops.push(Op::Call { dst: dummy, callee: def_r, this_reg: obj_r, arg_start: a0, argc: 3 });
     }
 
-    fn emit_define_accessor(&mut self, target_r: Reg, prop: &str, fn_r: Reg, is_getter: bool) {
+    fn emit_define_accessor(&mut self, target_r: Reg, prop: &str, fn_r: Reg, is_getter: bool, enumerable: bool) {
         let obj_atom = self.ctx.atoms.intern("Object");
         let o_ic = self.alloc_ic();
         let obj_r = self.alloc_temp();
@@ -3450,11 +3450,13 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         self.ops.push(Op::SetById { obj: desc_r, name: kind_atom, val: fn_r, ic: k_ic });
         let enum_atom = self.ctx.atoms.intern("enumerable");
         let e_ic = self.alloc_ic();
-        let true_r = self.alloc_temp();
-        self.ops.push(Op::LoadBool { dst: true_r, val: true });
-        self.ops.push(Op::SetById { obj: desc_r, name: enum_atom, val: true_r, ic: e_ic });
+        let enum_r = self.alloc_temp();
+        self.ops.push(Op::LoadBool { dst: enum_r, val: enumerable });
+        self.ops.push(Op::SetById { obj: desc_r, name: enum_atom, val: enum_r, ic: e_ic });
         let cfg_atom = self.ctx.atoms.intern("configurable");
         let c_ic = self.alloc_ic();
+        let true_r = self.alloc_temp();
+        self.ops.push(Op::LoadBool { dst: true_r, val: true });
         self.ops.push(Op::SetById { obj: desc_r, name: cfg_atom, val: true_r, ic: c_ic });
 
         let ks = JsString::from_str_alloc(self.ctx.heap, prop);

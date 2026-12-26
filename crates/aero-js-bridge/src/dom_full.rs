@@ -516,6 +516,21 @@ pub fn install_full_dom_webidl(rt: &mut Runtime) {
             if (typeof __aeroCeAttrChanged === 'function') __aeroCeAttrChanged(this, ks, oldVal, null);
             if (typeof __aeroNotifyMutation === 'function') __aeroNotifyMutation('attributes', this, { attributeName: ks, oldValue: oldVal });
         };
+        Element.prototype.toggleAttribute = function(k, force) {
+            let ks = '' + k;
+            let has = this.hasAttribute(ks);
+            if (force === undefined) {
+                if (has) { this.removeAttribute(ks); return false; }
+                this.setAttribute(ks, '');
+                return true;
+            }
+            if (force) {
+                if (!has) this.setAttribute(ks, '');
+                return true;
+            }
+            if (has) this.removeAttribute(ks);
+            return false;
+        };
         function __aeroProtoQuerySelectorAll(self, sel) {
             let out = new NodeList();
             if (self.__nid !== undefined && typeof __aeroLiveQuerySelectorAll === 'function') {

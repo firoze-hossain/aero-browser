@@ -221,12 +221,7 @@ impl JsString {
         let mut h = 0u64;
         match &self.data {
             JsStringData::Latin1(b) => {
-                let mut chunks = b.chunks_exact(4);
-                for ch in &mut chunks {
-                    let w = u32::from_le_bytes([ch[0], ch[1], ch[2], ch[3]]) as u64;
-                    h = (h.rotate_left(5) ^ w).wrapping_mul(K);
-                }
-                for &c in chunks.remainder() {
+                for &c in b {
                     h = (h.rotate_left(5) ^ (c as u64)).wrapping_mul(K);
                 }
             }

@@ -229,10 +229,29 @@ pub(crate) fn install_iterator_helpers(vm: &mut Vm) {
         var arrIterProto = Object.getPrototypeOf([].values());
         if (arrIterProto && arrIterProto !== Object.prototype) Object.setPrototypeOf(arrIterProto, IP);
     } catch (_) {}
-    G.Iterator = Iterator;
+    var _ks = Object.keys(IP);
+    for (var _i = 0; _i < _ks.length; _i++) {
+        Object.defineProperty(IP, _ks[_i], { enumerable: false });
+    }
+    var _ks2 = Object.keys(Iterator);
+    for (var _j = 0; _j < _ks2.length; _j++) {
+        Object.defineProperty(Iterator, _ks2[_j], { enumerable: false });
+    }
+    Object.defineProperty(G, "Iterator", { value: Iterator, writable: true, enumerable: false, configurable: true });
 })(globalThis);
 "#;
     let _ = eval_source_in_vm(vm, src);
+    let iter_atom = vm.realm.atoms.intern("Iterator");
+    let proto_atom = vm.realm.atoms.intern("prototype");
+    if let Some(ip_obj) = vm
+        .realm
+        .get_prop_on(vm.realm.global, iter_atom)
+        .and_then(|v| v.as_object())
+        .and_then(|o| vm.realm.get_prop_on(o, proto_atom))
+        .and_then(|v| v.as_object())
+    {
+        vm.realm.array_iter_proto.prototype = Some(ip_obj);
+    }
     let _ = eval_source_in_vm(vm, temporal::TEMPORAL_BOOTSTRAP_JS);
 }
 
@@ -822,7 +841,7 @@ pub fn install_builtins(realm: &mut Realm, heap: &mut GcHeap) {
     realm.define_prop_with_attrs(err_ctor, "isError", Some(err_is_err), PropAttrs::WRITABLE | PropAttrs::CONFIGURABLE);
     let err_cap = realm.register_native_fn(heap, error_capture_stack_fn, "captureStackTrace", 2).as_value();
     realm.define_prop_with_attrs(err_ctor, "captureStackTrace", Some(err_cap), PropAttrs::WRITABLE | PropAttrs::CONFIGURABLE);
-    realm.set_prop_on(realm.error_proto, "constructor", err_ctor.as_value());
+    realm.define_prop_with_attrs(realm.error_proto, "constructor", Some(err_ctor.as_value()), PropAttrs::WRITABLE | PropAttrs::CONFIGURABLE);
     realm.set_global("Error", err_ctor.as_value());
 
     let agg_proto = heap.alloc(
@@ -842,40 +861,40 @@ pub fn install_builtins(realm: &mut Realm, heap: &mut GcHeap) {
     let te_name = JsString::from_str_alloc(heap, "TypeError").as_value();
     realm.set_prop_on(type_err_ctor, "name", te_name);
     realm.set_prop_on(type_err_ctor, "prototype", realm.type_error_proto.as_value());
-    realm.set_prop_on(realm.type_error_proto, "constructor", type_err_ctor.as_value());
+    realm.define_prop_with_attrs(realm.type_error_proto, "constructor", Some(type_err_ctor.as_value()), PropAttrs::WRITABLE | PropAttrs::CONFIGURABLE);
     realm.set_global("TypeError", type_err_ctor.as_value());
 
     let range_err_ctor = realm.register_native_ctor(heap, range_error_ctor_fn, "RangeError", 1);
     let re_name = JsString::from_str_alloc(heap, "RangeError").as_value();
     realm.set_prop_on(range_err_ctor, "name", re_name);
     realm.set_prop_on(range_err_ctor, "prototype", realm.range_error_proto.as_value());
-    realm.set_prop_on(realm.range_error_proto, "constructor", range_err_ctor.as_value());
+    realm.define_prop_with_attrs(realm.range_error_proto, "constructor", Some(range_err_ctor.as_value()), PropAttrs::WRITABLE | PropAttrs::CONFIGURABLE);
     realm.set_global("RangeError", range_err_ctor.as_value());
 
     let ref_err_ctor = realm.register_native_ctor(heap, reference_error_ctor_fn, "ReferenceError", 1);
     let rfe_name = JsString::from_str_alloc(heap, "ReferenceError").as_value();
     realm.set_prop_on(ref_err_ctor, "name", rfe_name);
     realm.set_prop_on(ref_err_ctor, "prototype", realm.reference_error_proto.as_value());
-    realm.set_prop_on(realm.reference_error_proto, "constructor", ref_err_ctor.as_value());
+    realm.define_prop_with_attrs(realm.reference_error_proto, "constructor", Some(ref_err_ctor.as_value()), PropAttrs::WRITABLE | PropAttrs::CONFIGURABLE);
     realm.set_global("ReferenceError", ref_err_ctor.as_value());
 
     let syn_err_ctor = realm.register_native_ctor(heap, syntax_error_ctor_fn, "SyntaxError", 1);
     let se_name = JsString::from_str_alloc(heap, "SyntaxError").as_value();
     realm.set_prop_on(syn_err_ctor, "name", se_name);
     realm.set_prop_on(syn_err_ctor, "prototype", realm.syntax_error_proto.as_value());
-    realm.set_prop_on(realm.syntax_error_proto, "constructor", syn_err_ctor.as_value());
+    realm.define_prop_with_attrs(realm.syntax_error_proto, "constructor", Some(syn_err_ctor.as_value()), PropAttrs::WRITABLE | PropAttrs::CONFIGURABLE);
     realm.set_global("SyntaxError", syn_err_ctor.as_value());
     let uri_err_ctor = realm.register_native_ctor(heap, uri_error_ctor_fn, "URIError", 1);
     let ue_name = JsString::from_str_alloc(heap, "URIError").as_value();
     realm.set_prop_on(uri_err_ctor, "name", ue_name);
     realm.set_prop_on(uri_err_ctor, "prototype", realm.uri_error_proto.as_value());
-    realm.set_prop_on(realm.uri_error_proto, "constructor", uri_err_ctor.as_value());
+    realm.define_prop_with_attrs(realm.uri_error_proto, "constructor", Some(uri_err_ctor.as_value()), PropAttrs::WRITABLE | PropAttrs::CONFIGURABLE);
     realm.set_global("URIError", uri_err_ctor.as_value());
     let eval_err_ctor = realm.register_native_ctor(heap, eval_error_ctor_fn, "EvalError", 1);
     let ee_name = JsString::from_str_alloc(heap, "EvalError").as_value();
     realm.set_prop_on(eval_err_ctor, "name", ee_name);
     realm.set_prop_on(eval_err_ctor, "prototype", realm.eval_error_proto.as_value());
-    realm.set_prop_on(realm.eval_error_proto, "constructor", eval_err_ctor.as_value());
+    realm.define_prop_with_attrs(realm.eval_error_proto, "constructor", Some(eval_err_ctor.as_value()), PropAttrs::WRITABLE | PropAttrs::CONFIGURABLE);
     realm.set_global("EvalError", eval_err_ctor.as_value());
     realm.set_global("globalThis", realm.global.as_value());
     let im_url = JsString::from_str_alloc(heap, "").as_value();
@@ -5002,25 +5021,31 @@ fn promise_finally(vm: &mut Vm, this: Value, args: &[Value]) -> Result<Value, Va
         (on_finally, on_finally)
     } else {
         let c1 = species_ctor;
-        let then_f = vm.realm.register_host(&mut vm.heap, move |vm, _this, a| {
+        let mut then_obj = vm.realm.register_host(&mut vm.heap, move |vm, _this, a| {
             let val = a.first().copied().unwrap_or(Value::UNDEFINED);
             let res = vm.call_value(on_finally, Value::UNDEFINED, &[])?;
             let p = promise_resolve_static(vm, c1, &[res])?;
-            let ret_v = vm.realm.register_host(&mut vm.heap, move |_vm, _t, _a| Ok(val));
+            let mut ret_v = vm.realm.register_host(&mut vm.heap, move |_vm, _t, _a| Ok(val));
+            ret_v.elements.push(val);
             let ta = vm.realm.atoms.intern("then");
             let tf = vm.get_prop_by_atom(p, ta)?;
             vm.call_value(tf, p, &[ret_v.as_value()])
-        }).as_value();
+        });
+        then_obj.elements.extend_from_slice(&[on_finally, c1]);
+        let then_f = then_obj.as_value();
         let c2 = species_ctor;
-        let catch_f = vm.realm.register_host(&mut vm.heap, move |vm, _this, a| {
+        let mut catch_obj = vm.realm.register_host(&mut vm.heap, move |vm, _this, a| {
             let reason = a.first().copied().unwrap_or(Value::UNDEFINED);
             let res = vm.call_value(on_finally, Value::UNDEFINED, &[])?;
             let p = promise_resolve_static(vm, c2, &[res])?;
-            let throw_v = vm.realm.register_host(&mut vm.heap, move |_vm, _t, _a| Err(reason));
+            let mut throw_v = vm.realm.register_host(&mut vm.heap, move |_vm, _t, _a| Err(reason));
+            throw_v.elements.push(reason);
             let ta = vm.realm.atoms.intern("then");
             let tf = vm.get_prop_by_atom(p, ta)?;
             vm.call_value(tf, p, &[throw_v.as_value()])
-        }).as_value();
+        });
+        catch_obj.elements.extend_from_slice(&[on_finally, c2]);
+        let catch_f = catch_obj.as_value();
         (then_f, catch_f)
     };
     let then_atom = vm.realm.atoms.intern("then");
@@ -5208,7 +5233,10 @@ fn promise_all_static(vm: &mut Vm, this: Value, args: &[Value]) -> Result<Value,
         None
     };
 
-    let values = alloc::rc::Rc::new(core::cell::RefCell::new(Vec::<Value>::new()));
+    let mut arr_obj = vm.heap.alloc(
+        GcKind::Object,
+        JsObject::new(vm.realm.shapes.root(), Some(vm.realm.array_proto), ObjectKind::Array),
+    );
     let remaining = alloc::rc::Rc::new(core::cell::Cell::new(1usize));
     let then_atom = vm.realm.atoms.intern("then");
 
@@ -5276,7 +5304,7 @@ fn promise_all_static(vm: &mut Vm, this: Value, args: &[Value]) -> Result<Value,
                     return Ok(p_val);
                 }
             };
-            values.borrow_mut().push(Value::UNDEFINED);
+            arr_obj.elements.push(Value::UNDEFINED);
             remaining.set(remaining.get() + 1);
             let next_p = match vm.call_value(resolve_fn, this, &[item]) {
                 Ok(v) => v,
@@ -5286,29 +5314,25 @@ fn promise_all_static(vm: &mut Vm, this: Value, args: &[Value]) -> Result<Value,
                     return Ok(p_val);
                 }
             };
-            let vals_f = values.clone();
+            let mut vals_arr = arr_obj;
             let rem_f = remaining.clone();
             let res_f = res_fn;
             let called = alloc::rc::Rc::new(core::cell::Cell::new(false));
-            let on_fulfilled = vm.realm.register_host(&mut vm.heap, move |vm, _this, args| {
+            let mut on_fulfilled = vm.realm.register_host(&mut vm.heap, move |vm, _this, args| {
                 if called.get() {
                     return Ok(Value::UNDEFINED);
                 }
                 called.set(true);
                 let v = args.first().copied().unwrap_or(Value::UNDEFINED);
-                vals_f.borrow_mut()[idx] = v;
+                vals_arr.elements[idx] = v;
                 let r = rem_f.get() - 1;
                 rem_f.set(r);
                 if r == 0 {
-                    let mut arr = vm.heap.alloc(
-                        GcKind::Object,
-                        JsObject::new(vm.realm.shapes.root(), Some(vm.realm.array_proto), ObjectKind::Array),
-                    );
-                    arr.elements = vals_f.borrow().clone();
-                    let _ = vm.call_value(res_f, Value::UNDEFINED, &[arr.as_value()]);
+                    let _ = vm.call_value(res_f, Value::UNDEFINED, &[vals_arr.as_value()]);
                 }
                 Ok(Value::UNDEFINED)
             });
+            on_fulfilled.elements.extend_from_slice(&[vals_arr.as_value(), res_f]);
             vm.realm.define_prop_with_attrs(on_fulfilled, "length", Some(Value::from_i32(1)), PropAttrs::CONFIGURABLE);
             let then_res = if let Some(np_obj) = next_p.as_object() {
                 get_desc_prop(vm, np_obj, then_atom)
@@ -5336,12 +5360,7 @@ fn promise_all_static(vm: &mut Vm, this: Value, args: &[Value]) -> Result<Value,
         let r = remaining.get() - 1;
         remaining.set(r);
         if r == 0 {
-            let mut arr = vm.heap.alloc(
-                GcKind::Object,
-                JsObject::new(vm.realm.shapes.root(), Some(vm.realm.array_proto), ObjectKind::Array),
-            );
-            arr.elements = values.borrow().clone();
-            let _ = vm.call_value(res_fn, Value::UNDEFINED, &[arr.as_value()]);
+            let _ = vm.call_value(res_fn, Value::UNDEFINED, &[arr_obj.as_value()]);
         }
         return Ok(p_val);
     }
@@ -5362,7 +5381,7 @@ fn promise_all_static(vm: &mut Vm, this: Value, args: &[Value]) -> Result<Value,
         let _ = vm.call_value(res_fn, Value::UNDEFINED, &[arr.as_value()]);
         return Ok(p_val);
     }
-    *values.borrow_mut() = alloc::vec![Value::UNDEFINED; total];
+    arr_obj.elements = alloc::vec![Value::UNDEFINED; total];
     remaining.set(total);
     for (idx, item) in items.into_iter().enumerate() {
         let next_p = match vm.call_value(resolve_fn, this, &[item]) {
@@ -5372,29 +5391,25 @@ fn promise_all_static(vm: &mut Vm, this: Value, args: &[Value]) -> Result<Value,
                 return Ok(p_val);
             }
         };
-        let vals_f = values.clone();
+        let mut vals_arr = arr_obj;
         let rem_f = remaining.clone();
         let res_f = res_fn;
         let called = alloc::rc::Rc::new(core::cell::Cell::new(false));
-        let on_fulfilled = vm.realm.register_host(&mut vm.heap, move |vm, _this, args| {
+        let mut on_fulfilled = vm.realm.register_host(&mut vm.heap, move |vm, _this, args| {
             if called.get() {
                 return Ok(Value::UNDEFINED);
             }
             called.set(true);
             let v = args.first().copied().unwrap_or(Value::UNDEFINED);
-            vals_f.borrow_mut()[idx] = v;
+            vals_arr.elements[idx] = v;
             let r = rem_f.get() - 1;
             rem_f.set(r);
             if r == 0 {
-                let mut arr = vm.heap.alloc(
-                    GcKind::Object,
-                    JsObject::new(vm.realm.shapes.root(), Some(vm.realm.array_proto), ObjectKind::Array),
-                );
-                arr.elements = vals_f.borrow().clone();
-                let _ = vm.call_value(res_f, Value::UNDEFINED, &[arr.as_value()]);
+                let _ = vm.call_value(res_f, Value::UNDEFINED, &[vals_arr.as_value()]);
             }
             Ok(Value::UNDEFINED)
         });
+        on_fulfilled.elements.extend_from_slice(&[vals_arr.as_value(), res_f]);
         vm.realm.define_prop_with_attrs(on_fulfilled, "length", Some(Value::from_i32(1)), PropAttrs::CONFIGURABLE);
         if let Some(np_obj) = next_p.as_object()
             && let Ok(Some(then_fn)) = get_desc_prop(vm, np_obj, then_atom)
@@ -14318,18 +14333,9 @@ fn array_copy_within(vm: &mut Vm, this: Value, args: &[Value]) -> Result<Value, 
 fn make_array_live_iter(vm: &mut Vm, target: Value, mode: u8) -> Value {
     let idx = alloc::rc::Rc::new(core::cell::Cell::new(0usize));
     let done_flag = alloc::rc::Rc::new(core::cell::Cell::new(false));
-    let iter_atom = vm.realm.atoms.intern("Iterator");
-    let proto_atom = vm.realm.atoms.intern("prototype");
-    let iter_proto = vm
-        .realm
-        .get_prop_on(vm.realm.global, iter_atom)
-        .and_then(|v| v.as_object())
-        .and_then(|o| vm.realm.get_prop_on(o, proto_atom))
-        .and_then(|v| v.as_object())
-        .unwrap_or(vm.realm.object_proto);
     let mut it = vm.heap.alloc(
         GcKind::Object,
-        JsObject::new(vm.realm.shapes.root(), Some(iter_proto), ObjectKind::Ordinary),
+        JsObject::new(vm.realm.shapes.root(), Some(vm.realm.array_iter_proto), ObjectKind::Ordinary),
     );
     let next_fn = vm
         .realm
@@ -15385,18 +15391,9 @@ fn date_set_full_year(vm: &mut Vm, this: Value, args: &[Value]) -> Result<Value,
 
 fn make_array_iter(vm: &mut Vm, items: Vec<Value>) -> Value {
     let idx = alloc::rc::Rc::new(core::cell::Cell::new(0usize));
-    let iter_atom = vm.realm.atoms.intern("Iterator");
-    let proto_atom = vm.realm.atoms.intern("prototype");
-    let iter_proto = vm
-        .realm
-        .get_prop_on(vm.realm.global, iter_atom)
-        .and_then(|c| c.as_object())
-        .and_then(|co| vm.realm.get_prop_on(co, proto_atom))
-        .and_then(|p| p.as_object())
-        .unwrap_or(vm.realm.object_proto);
     let iter = vm.heap.alloc(
         GcKind::Object,
-        JsObject::new(vm.realm.shapes.root(), Some(iter_proto), ObjectKind::Ordinary),
+        JsObject::new(vm.realm.shapes.root(), Some(vm.realm.array_iter_proto), ObjectKind::Ordinary),
     );
     let next_fn = vm.realm.register_host(&mut vm.heap, move |vm, _this, _args| {
         let i = idx.get();
@@ -15447,18 +15444,9 @@ fn map_for_each(vm: &mut Vm, this: Value, args: &[Value]) -> Result<Value, Value
 
 fn make_map_live_iter(vm: &mut Vm, id: u32, mode: u8) -> Value {
     let idx = alloc::rc::Rc::new(core::cell::Cell::new(0usize));
-    let iter_atom = vm.realm.atoms.intern("Iterator");
-    let proto_atom = vm.realm.atoms.intern("prototype");
-    let iter_proto = vm
-        .realm
-        .get_prop_on(vm.realm.global, iter_atom)
-        .and_then(|v| v.as_object())
-        .and_then(|o| vm.realm.get_prop_on(o, proto_atom))
-        .and_then(|v| v.as_object())
-        .unwrap_or(vm.realm.object_proto);
     let mut it = vm.heap.alloc(
         GcKind::Object,
-        JsObject::new(vm.realm.shapes.root(), Some(iter_proto), ObjectKind::Ordinary),
+        JsObject::new(vm.realm.shapes.root(), Some(vm.realm.array_iter_proto), ObjectKind::Ordinary),
     );
     let next_fn = vm
         .realm

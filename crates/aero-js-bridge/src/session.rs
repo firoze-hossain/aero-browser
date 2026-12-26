@@ -203,7 +203,7 @@ impl AeroJsBridge {
                 }
                 let r = self.runtime.eval_formatted(&code);
                 if std::env::var_os("AERO_DEBUG_TRACE").is_some() {
-                    eprintln!("[DEBUG_TRACE] eval_script_done ran={ran} ok={}", r.is_ok());
+                    eprintln!("[DEBUG_TRACE] eval_script_done ran={ran} ok={} err={:?}", r.is_ok(), r.as_ref().err());
                 }
                 r
             };
@@ -215,6 +215,9 @@ impl AeroJsBridge {
                 ));
 
             if let Err(err) = res {
+                if std::env::var_os("AERO_DEBUG_TRACE").is_some() {
+                    eprintln!("[DEBUG_TRACE] script_err src={:?} err={:?}", resolved_src, err);
+                }
                 let err_url = resolved_src.unwrap_or_else(|| self.scheduler.page_url.clone());
                 let err_line = err
                     .split(|c: char| c == ':' || c == '(')

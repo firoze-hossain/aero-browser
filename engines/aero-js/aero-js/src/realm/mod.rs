@@ -91,6 +91,7 @@ pub struct Realm {
     pub typedarray_proto: GcPtr<JsObject>,
     pub uint8array_proto: GcPtr<JsObject>,
     pub generator_proto: GcPtr<JsObject>,
+    pub array_iter_proto: GcPtr<JsObject>,
     pub weakref_proto: GcPtr<JsObject>,
     pub shapes: ShapeTable,
     pub atoms: AtomTable,
@@ -173,6 +174,13 @@ impl Trace for Realm {
         }
         for ns in self.modules.list_namespaces() {
             tracer.mark_ptr(ns);
+        }
+        for job in self.jobs.iter() {
+            tracer.mark_value(job.callback);
+            tracer.mark_value(job.this_arg);
+            for &arg in &job.args {
+                tracer.mark_value(arg);
+            }
         }
     }
 }
@@ -295,6 +303,10 @@ impl Realm {
             GcKind::Object,
             JsObject::new(root_shape, Some(object_proto), ObjectKind::Ordinary),
         );
+        let array_iter_proto = heap.alloc(
+            GcKind::Object,
+            JsObject::new(root_shape, Some(object_proto), ObjectKind::Ordinary),
+        );
         let weakref_proto = heap.alloc(
             GcKind::Object,
             JsObject::new(root_shape, Some(object_proto), ObjectKind::Ordinary),
@@ -333,6 +345,7 @@ impl Realm {
             typedarray_proto,
             uint8array_proto,
             generator_proto,
+            array_iter_proto,
             weakref_proto,
             shapes,
             atoms,
