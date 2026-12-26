@@ -44,7 +44,7 @@ pub struct Vm {
     pub limits: RuntimeLimits,
     pub code_cache: hashbrown::HashMap<u64, GcPtr<CodeBlock>>,
     pub(crate) regs: Vec<Value>,
-    reg_top: usize,
+    pub(crate) reg_top: usize,
     pub(crate) frames: Vec<CallFrame>,
     try_handlers: Vec<(usize, TryHandler)>,
     args_spill: Vec<(usize, Vec<Value>)>,
@@ -56,9 +56,9 @@ pub struct Vm {
     awaited: Option<(Value, u16)>,
     pub last_source: Option<String>,
     pub jit_enabled: bool,
-    pub(crate) jit_frames: Vec<Vec<Value>>,
+    pub(crate) jit_depth: usize,
+    pub(crate) jit_reg_bases: Vec<usize>,
     pub(crate) jit_closures: Vec<GcPtr<Closure>>,
-    pub(crate) jit_reg_pool: Vec<Vec<Value>>,
     pub native_construct_active: bool,
     pub pending_rejections: Vec<(u32, Value)>,
     pub unhandled_rejections: Vec<String>,
@@ -105,7 +105,7 @@ impl Vm {
             realm,
             limits: RuntimeLimits::default(),
             code_cache: hashbrown::HashMap::new(),
-            regs: vec![Value::UNDEFINED; 4096],
+            regs: vec![Value::UNDEFINED; 65536],
             reg_top: 0,
             frames: Vec::with_capacity(64),
             try_handlers: Vec::new(),
@@ -122,9 +122,9 @@ impl Vm {
                 feature = "std",
                 any(target_arch = "x86_64", target_arch = "aarch64")
             )),
-            jit_frames: Vec::new(),
+            jit_depth: 0,
+            jit_reg_bases: Vec::new(),
             jit_closures: Vec::new(),
-            jit_reg_pool: Vec::new(),
             native_construct_active: false,
             pending_rejections: Vec::new(),
             unhandled_rejections: Vec::new(),
@@ -445,19 +445,23 @@ impl Vm {
                     crate::jit::try_compile_value_tier(&code, crate::jit::JitTier::Baseline);
             }
             if let Some(vjit) = code.value_jit_code {
-                if self.jit_frames.len() >= 128
-                    || self.frames.len() + self.jit_frames.len() >= self.limits.max_frames
+                if self.jit_depth >= 128
+                    || self.frames.len() + self.jit_depth >= self.limits.max_frames
                 {
                     return Err(self.make_range_error("Maximum call stack size exceeded"));
                 }
                 let needed = (code.max_regs as usize).max(args.len() + 2);
-                let mut jit_regs = self.jit_reg_pool.pop().unwrap_or_default();
-                jit_regs.clear();
-                jit_regs.resize(needed, Value::UNDEFINED);
-                jit_regs[0] = self.coerce_this_sloppy(this_arg, code.is_strict);
+                let base = self.reg_top;
+                if self.regs.len() < base + needed {
+                    self.regs.resize(base + needed, Value::UNDEFINED);
+                }
+                for slot in &mut self.regs[base..base + needed] {
+                    *slot = Value::UNDEFINED;
+                }
+                self.regs[base] = self.coerce_this_sloppy(this_arg, code.is_strict);
                 for (i, &a) in args.iter().enumerate() {
                     if i + 1 < needed {
-                        jit_regs[1 + i] = a;
+                        self.regs[base + 1 + i] = a;
                     }
                 }
                 return crate::jit::value_jit::invoke_value_jit_safe(
@@ -465,7 +469,8 @@ impl Vm {
                     vjit,
                     code,
                     Some(closure),
-                    jit_regs,
+                    base,
+                    needed,
                     0,
                 );
             }
@@ -1239,16 +1244,14 @@ impl Vm {
                         }
                         if let Some(vjit) = code.value_jit_code {
                             let needed = (code.max_regs as usize).max(2);
-                            let mut jit_regs = self.jit_reg_pool.pop().unwrap_or_default();
-                            jit_regs.clear();
-                            jit_regs.extend_from_slice(&self.regs[base..base + needed]);
                             let jit_cl = self.frames[frame_idx].closure;
                             match crate::jit::value_jit::invoke_value_jit_safe(
                                 self,
                                 vjit,
                                 code,
                                 Some(jit_cl),
-                                jit_regs,
+                                base,
+                                needed,
                                 target,
                             ) {
                                 Ok(ret_val) => {
@@ -2534,7 +2537,7 @@ impl Vm {
         }
     }
 
-    fn close_upvalues_from(&mut self, base: usize) {
+    pub(crate) fn close_upvalues_from(&mut self, base: usize) {
         while let Some(&uv) = self.open_upvalues.last() {
             let Some(slot) = uv.location else {
                 self.open_upvalues.pop();
@@ -4588,9 +4591,6 @@ impl Vm {
         for ns in self.realm.modules.list_namespaces() {
             roots.push(ns.as_value());
         }
-        for jf in &self.jit_frames {
-            roots.extend_from_slice(jf);
-        }
         for &cl in &self.jit_closures {
             roots.push(cl.as_value());
         }
@@ -5712,12 +5712,15 @@ impl Vm {
             },
         );
         let mut uvs = Vec::with_capacity(tmpl.upvalues.len());
-        if !tmpl.upvalues.is_empty()
-            && let Some(&parent_cl) = self.jit_closures.last()
-        {
+        if !tmpl.upvalues.is_empty() {
+            let base = self.jit_reg_bases.last().copied().unwrap_or(0);
+            let parent_cl = self.jit_closures.last().copied();
             for desc in &tmpl.upvalues {
-                if !desc.is_local
-                    && let Some(&uv) = parent_cl.upvalues.get(desc.index as usize)
+                if desc.is_local {
+                    let uv = self.capture_upvalue(base + desc.index as usize);
+                    uvs.push(uv);
+                } else if let Some(pcl) = parent_cl
+                    && let Some(&uv) = pcl.upvalues.get(desc.index as usize)
                 {
                     uvs.push(uv);
                 }

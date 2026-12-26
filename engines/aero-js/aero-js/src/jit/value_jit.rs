@@ -59,6 +59,7 @@ pub struct JitValueVtable {
     pub push_try: extern "C" fn(*mut JitRuntimeCtx, u32, u16),
     pub pop_try: extern "C" fn(*mut JitRuntimeCtx),
     pub pop_try_on_throw: extern "C" fn(*mut JitRuntimeCtx, *mut u64) -> u32,
+    pub close_upval: extern "C" fn(*mut JitRuntimeCtx, u16),
 }
 
 /// Execution context passed to Value-JIT compiled functions.
@@ -72,6 +73,8 @@ pub struct JitRuntimeCtx {
     pub exception: u64,
     pub closure: *const core::ffi::c_void,
     pub try_stack: *mut core::ffi::c_void,
+    pub reg_base: usize,
+    pub regs_ptr: *mut u64,
 }
 
 #[derive(Clone, Copy)]
@@ -274,10 +277,11 @@ pub(crate) fn alloc_wx_executable(code: &[u8]) -> Option<(*const u8, usize)> {
 fn is_value_jit_eligible(code: &CodeBlock) -> bool {
     if code.is_async
         || code.is_generator
-        || code
-            .nested_fns
-            .iter()
-            .any(|f| f.upvalues.iter().any(|u| u.is_local))
+        || (cfg!(not(target_arch = "x86_64"))
+            && code
+                .nested_fns
+                .iter()
+                .any(|f| f.upvalues.iter().any(|u| u.is_local)))
         || code.max_regs > 256
         || code.ops.is_empty()
     {
@@ -344,7 +348,8 @@ fn is_value_jit_eligible(code: &CodeBlock) -> bool {
             | Op::BitNot { .. }
             | Op::ArrPush { .. }
             | Op::PushTry { .. }
-            | Op::PopTry => {}
+            | Op::PopTry
+            | Op::CloseUpval { .. } => {}
             _ => return false,
         }
     }
@@ -440,6 +445,8 @@ fn compile_value_x86_64(ops: &[Op], tier: JitTier) -> Option<CompiledValueJit> {
             buf.extend_from_slice(&[0x41, 0xFF, 0x96]);
             buf.extend_from_slice(&disp.to_le_bytes());
         }
+        // Reload r13 from ctx.regs_ptr (offset 64) in case vm.regs reallocated.
+        buf.extend_from_slice(&[0x4D, 0x8B, 0x6C, 0x24, 0x40]);
     };
     let emit_epilogue = |buf: &mut alloc::vec::Vec<u8>| {
         // pop r15; pop r14; pop r13; pop r12; pop rbp; ret
@@ -1141,6 +1148,11 @@ fn compile_value_x86_64(ops: &[Op], tier: JitTier) -> Option<CompiledValueJit> {
                 buf.extend_from_slice(&[0x4C, 0x89, 0xE7]);
                 emit_call_vtable(&mut buf, 43);
             }
+            Op::CloseUpval { reg } => {
+                buf.extend_from_slice(&[0x4C, 0x89, 0xE7, 0xBE]);
+                buf.extend_from_slice(&(reg as u32).to_le_bytes());
+                emit_call_vtable(&mut buf, 45);
+            }
             Op::Throw { src } => {
                 buf.extend_from_slice(&[0x4C, 0x89, 0xE7]);
                 emit_load_reg(&mut buf, 6, src);
@@ -1637,7 +1649,8 @@ pub(crate) fn invoke_value_jit_safe(
     jit: CompiledValueJit,
     code: crate::heap::GcPtr<crate::bytecode::CodeBlock>,
     closure: Option<crate::heap::GcPtr<crate::object::Closure>>,
-    regs: alloc::vec::Vec<crate::value::Value>,
+    base: usize,
+    needed: usize,
     start_pc: u32,
 ) -> Result<crate::value::Value, crate::value::Value> {
     let vtable = JitValueVtable {
@@ -1686,21 +1699,24 @@ pub(crate) fn invoke_value_jit_safe(
         push_try: tramp_push_try,
         pop_try: tramp_pop_try,
         pop_try_on_throw: tramp_pop_try_on_throw,
+        close_upval: tramp_close_upval,
     };
-    if vm.jit_frames.len() >= 128
-        || vm.frames.len() + vm.jit_frames.len() >= vm.limits.max_frames
+    if vm.jit_depth >= 128
+        || vm.frames.len() + vm.jit_depth >= vm.limits.max_frames
     {
         return Err(vm.make_range_error("Maximum call stack size exceeded"));
     }
-    vm.jit_frames.push(regs);
+    if vm.regs.len() < base + needed {
+        vm.regs.resize(base + needed, crate::value::Value::UNDEFINED);
+    }
+    let old_top = vm.reg_top;
+    vm.reg_top = base + needed;
+    vm.jit_depth += 1;
+    vm.jit_reg_bases.push(base);
     if let Some(cl) = closure {
         vm.jit_closures.push(cl);
     }
-    let regs_ptr = vm
-        .jit_frames
-        .last_mut()
-        .map(|v| v.as_mut_ptr() as *mut u64)
-        .unwrap_or(core::ptr::null_mut());
+    let regs_ptr = unsafe { vm.regs.as_mut_ptr().add(base) as *mut u64 };
     let mut try_stack: alloc::vec::Vec<(u32, u16)> = alloc::vec::Vec::new();
     let mut ctx = JitRuntimeCtx {
         vm: (vm as *mut crate::interp::Vm) as *mut core::ffi::c_void,
@@ -1713,16 +1729,16 @@ pub(crate) fn invoke_value_jit_safe(
             .map(|c| c.as_header().as_ptr() as *const core::ffi::c_void)
             .unwrap_or(core::ptr::null()),
         try_stack: (&mut try_stack as *mut alloc::vec::Vec<(u32, u16)>) as *mut core::ffi::c_void,
+        reg_base: base,
+        regs_ptr,
     };
     let raw = unsafe { jit.call_value(&mut ctx, regs_ptr, start_pc) };
+    vm.close_upvalues_from(base);
+    vm.reg_top = old_top;
+    vm.jit_depth -= 1;
+    vm.jit_reg_bases.pop();
     if closure.is_some() {
         vm.jit_closures.pop();
-    }
-    if let Some(mut popped) = vm.jit_frames.pop()
-        && vm.jit_reg_pool.len() < 64
-    {
-        popped.clear();
-        vm.jit_reg_pool.push(popped);
     }
     if ctx.bailout != 0 {
         Err(crate::value::Value::from_raw_bits(ctx.exception))
@@ -1756,6 +1772,10 @@ unsafe fn unpack_ctx<'a>(
 ))]
 #[inline(always)]
 fn finish_res(ctx: *mut JitRuntimeCtx, res: Result<crate::value::Value, crate::value::Value>) -> u64 {
+    unsafe {
+        let vm = &*((*ctx).vm as *const crate::interp::Vm);
+        (*ctx).regs_ptr = vm.regs.as_ptr().add((*ctx).reg_base) as *mut u64;
+    }
     match res {
         Ok(v) => v.raw_bits(),
         Err(e) => unsafe {
@@ -2483,4 +2503,15 @@ extern "C" fn tramp_pop_try_on_throw(ctx: *mut JitRuntimeCtx, regs_ptr: *mut u64
         }
         u32::MAX
     }
+}
+
+#[cfg(all(
+    feature = "jit",
+    feature = "std",
+    any(target_arch = "x86_64", target_arch = "aarch64")
+))]
+extern "C" fn tramp_close_upval(ctx: *mut JitRuntimeCtx, reg: u16) {
+    let (vm, _) = unsafe { unpack_ctx(ctx) };
+    let base = unsafe { (*ctx).reg_base };
+    vm.close_upvalues_from(base + reg as usize);
 }
