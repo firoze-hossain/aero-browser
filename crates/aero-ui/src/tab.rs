@@ -2589,6 +2589,9 @@ impl Tab {
                     if !sess.has_pending_work() {
                         break;
                     }
+                    if iter >= 3 && t_js.elapsed().as_millis() >= 13_500 {
+                        break;
+                    }
                 }
                 if std::env::var_os("AERO_DEBUG_TRACE").is_some() {
                     let ce = sess.eval("typeof customElements !== 'undefined' ? String(!!customElements.get('ytd-app')) : 'no-ce'").unwrap_or_else(|e| e);
