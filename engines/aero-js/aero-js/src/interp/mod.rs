@@ -439,7 +439,7 @@ impl Vm {
             && !code.is_generator
         {
             code.hot_count = code.hot_count.saturating_add(1);
-            if !code.value_jit_attempted && code.value_jit_code.is_none() && code.hot_count >= 8 {
+            if !code.value_jit_attempted && code.value_jit_code.is_none() && code.hot_count >= 64 {
                 code.value_jit_attempted = true;
                 code.value_jit_code =
                     crate::jit::try_compile_value_tier(&code, crate::jit::JitTier::Baseline);
@@ -1230,7 +1230,7 @@ impl Vm {
                         && !self.frames[frame_idx].is_ctor
                     {
                         code.hot_count = code.hot_count.saturating_add(1);
-                        if !code.value_jit_attempted && code.value_jit_code.is_none() && code.hot_count >= 8 {
+                        if !code.value_jit_attempted && code.value_jit_code.is_none() && code.hot_count >= 64 {
                             code.value_jit_attempted = true;
                             code.value_jit_code = crate::jit::try_compile_value_tier(
                                 &code,

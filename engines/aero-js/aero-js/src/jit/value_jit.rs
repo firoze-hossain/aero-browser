@@ -56,6 +56,9 @@ pub struct JitValueVtable {
     pub ushr: extern "C" fn(*mut JitRuntimeCtx, u64, u64) -> u64,
     pub bit_not: extern "C" fn(*mut JitRuntimeCtx, u64) -> u64,
     pub arr_push: extern "C" fn(*mut JitRuntimeCtx, u64, u64),
+    pub push_try: extern "C" fn(*mut JitRuntimeCtx, u32, u16),
+    pub pop_try: extern "C" fn(*mut JitRuntimeCtx),
+    pub pop_try_on_throw: extern "C" fn(*mut JitRuntimeCtx, *mut u64) -> u32,
 }
 
 /// Execution context passed to Value-JIT compiled functions.
@@ -68,6 +71,7 @@ pub struct JitRuntimeCtx {
     pub deopt_pc: u32,
     pub exception: u64,
     pub closure: *const core::ffi::c_void,
+    pub try_stack: *mut core::ffi::c_void,
 }
 
 #[derive(Clone, Copy)]
@@ -338,7 +342,9 @@ fn is_value_jit_eligible(code: &CodeBlock) -> bool {
             | Op::Shr { .. }
             | Op::UShr { .. }
             | Op::BitNot { .. }
-            | Op::ArrPush { .. } => {}
+            | Op::ArrPush { .. }
+            | Op::PushTry { .. }
+            | Op::PopTry => {}
             _ => return false,
         }
     }
@@ -487,6 +493,15 @@ fn compile_value_x86_64(ops: &[Op], tier: JitTier) -> Option<CompiledValueJit> {
     if let Some(pos) = osr_zero_fixup {
         let rel = (buf.len() as i32) - ((pos + 4) as i32);
         buf[pos..pos + 4].copy_from_slice(&rel.to_le_bytes());
+    }
+
+    let mut catch_pcs: alloc::vec::Vec<u32> = alloc::vec::Vec::new();
+    for op in ops.iter() {
+        if let Op::PushTry { catch_pc, .. } = *op {
+            if !catch_pcs.contains(&catch_pc) {
+                catch_pcs.push(catch_pc);
+            }
+        }
     }
 
     let emit_check_bailout =
@@ -1115,6 +1130,17 @@ fn compile_value_x86_64(ops: &[Op], tier: JitTier) -> Option<CompiledValueJit> {
                 emit_load_reg(&mut buf, 2, val);
                 emit_call_vtable(&mut buf, 41);
             }
+            Op::PushTry { catch_pc, err_reg } => {
+                buf.extend_from_slice(&[0x4C, 0x89, 0xE7, 0xBE]);
+                buf.extend_from_slice(&catch_pc.to_le_bytes());
+                buf.push(0xBA);
+                buf.extend_from_slice(&(err_reg as u32).to_le_bytes());
+                emit_call_vtable(&mut buf, 42);
+            }
+            Op::PopTry => {
+                buf.extend_from_slice(&[0x4C, 0x89, 0xE7]);
+                emit_call_vtable(&mut buf, 43);
+            }
             Op::Throw { src } => {
                 buf.extend_from_slice(&[0x4C, 0x89, 0xE7]);
                 emit_load_reg(&mut buf, 6, src);
@@ -1138,6 +1164,17 @@ fn compile_value_x86_64(ops: &[Op], tier: JitTier) -> Option<CompiledValueJit> {
 
     if !bailout_fixups.is_empty() {
         let bail_off = buf.len() as i32;
+        if !catch_pcs.is_empty() {
+            // pop_try_on_throw(ctx, regs_ptr) -> catch_pc or u32::MAX
+            buf.extend_from_slice(&[0x4C, 0x89, 0xE7, 0x4C, 0x89, 0xEE]);
+            emit_call_vtable(&mut buf, 44);
+            for &cp in &catch_pcs {
+                buf.push(0x3D); // cmp eax, cp
+                buf.extend_from_slice(&cp.to_le_bytes());
+                buf.extend_from_slice(&[0x0F, 0x84, 0, 0, 0, 0]); // je catch_pc
+                fixups.push((buf.len() - 4, cp as usize));
+            }
+        }
         emit_mov_imm64_rax(&mut buf, VAL_UNDEFINED_U64);
         emit_epilogue(&mut buf);
         for pos in bailout_fixups {
@@ -1646,6 +1683,9 @@ pub(crate) fn invoke_value_jit_safe(
         ushr: tramp_ushr,
         bit_not: tramp_bit_not,
         arr_push: tramp_arr_push,
+        push_try: tramp_push_try,
+        pop_try: tramp_pop_try,
+        pop_try_on_throw: tramp_pop_try_on_throw,
     };
     if vm.jit_frames.len() >= 128
         || vm.frames.len() + vm.jit_frames.len() >= vm.limits.max_frames
@@ -1661,6 +1701,7 @@ pub(crate) fn invoke_value_jit_safe(
         .last_mut()
         .map(|v| v.as_mut_ptr() as *mut u64)
         .unwrap_or(core::ptr::null_mut());
+    let mut try_stack: alloc::vec::Vec<(u32, u16)> = alloc::vec::Vec::new();
     let mut ctx = JitRuntimeCtx {
         vm: (vm as *mut crate::interp::Vm) as *mut core::ffi::c_void,
         code: code.as_header().as_ptr() as *const core::ffi::c_void,
@@ -1671,6 +1712,7 @@ pub(crate) fn invoke_value_jit_safe(
         closure: closure
             .map(|c| c.as_header().as_ptr() as *const core::ffi::c_void)
             .unwrap_or(core::ptr::null()),
+        try_stack: (&mut try_stack as *mut alloc::vec::Vec<(u32, u16)>) as *mut core::ffi::c_void,
     };
     let raw = unsafe { jit.call_value(&mut ctx, regs_ptr, start_pc) };
     if closure.is_some() {
@@ -2399,4 +2441,46 @@ extern "C" fn tramp_arr_push(ctx: *mut JitRuntimeCtx, arr: u64, val: u64) {
         crate::value::Value::from_raw_bits(arr),
         crate::value::Value::from_raw_bits(val),
     );
+}
+
+#[cfg(all(
+    feature = "jit",
+    feature = "std",
+    any(target_arch = "x86_64", target_arch = "aarch64")
+))]
+extern "C" fn tramp_push_try(ctx: *mut JitRuntimeCtx, catch_pc: u32, err_reg: u16) {
+    unsafe {
+        let stack = &mut *((*ctx).try_stack as *mut alloc::vec::Vec<(u32, u16)>);
+        stack.push((catch_pc, err_reg));
+    }
+}
+
+#[cfg(all(
+    feature = "jit",
+    feature = "std",
+    any(target_arch = "x86_64", target_arch = "aarch64")
+))]
+extern "C" fn tramp_pop_try(ctx: *mut JitRuntimeCtx) {
+    unsafe {
+        let stack = &mut *((*ctx).try_stack as *mut alloc::vec::Vec<(u32, u16)>);
+        stack.pop();
+    }
+}
+
+#[cfg(all(
+    feature = "jit",
+    feature = "std",
+    any(target_arch = "x86_64", target_arch = "aarch64")
+))]
+extern "C" fn tramp_pop_try_on_throw(ctx: *mut JitRuntimeCtx, regs_ptr: *mut u64) -> u32 {
+    unsafe {
+        let stack = &mut *((*ctx).try_stack as *mut alloc::vec::Vec<(u32, u16)>);
+        if let Some((catch_pc, err_reg)) = stack.pop() {
+            *regs_ptr.add(err_reg as usize) = (*ctx).exception;
+            (*ctx).bailout = 0;
+            (*ctx).exception = VAL_UNDEFINED_U64;
+            return catch_pc;
+        }
+        u32::MAX
+    }
 }
