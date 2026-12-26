@@ -1463,6 +1463,11 @@ pub(crate) fn invoke_value_jit_safe(
         check_interrupt: tramp_check_interrupt,
         bitor: tramp_bitor,
     };
+    if vm.jit_frames.len() >= 128
+        || vm.frames.len() + vm.jit_frames.len() >= vm.limits.max_frames
+    {
+        return Err(vm.make_range_error("Maximum call stack size exceeded"));
+    }
     vm.jit_frames.push(regs);
     let regs_ptr = vm
         .jit_frames

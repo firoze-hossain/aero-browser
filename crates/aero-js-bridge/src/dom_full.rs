@@ -543,6 +543,33 @@ pub fn install_full_dom_webidl(rt: &mut Runtime) {
         }
         Element.prototype.querySelectorAll = function(sel) { return __aeroProtoQuerySelectorAll(this, sel); };
         Element.prototype.querySelector = function(sel) { let l = this.querySelectorAll ? this.querySelectorAll(sel) : __aeroProtoQuerySelectorAll(this, sel); return l.length ? l[0] : null; };
+        Element.prototype.animate = function(keyframes, options) {
+            let anim = {
+                id: (options && options.id) || '',
+                playState: 'finished',
+                pending: false,
+                currentTime: 0,
+                playbackRate: 1,
+                onfinish: null,
+                oncancel: null,
+                finished: null,
+                ready: null,
+                play() { this.playState = 'running'; },
+                pause() { this.playState = 'paused'; },
+                finish() { this.playState = 'finished'; if (typeof this.onfinish === 'function') this.onfinish({ type: 'finish', target: this }); },
+                cancel() { this.playState = 'idle'; if (typeof this.oncancel === 'function') this.oncancel({ type: 'cancel', target: this }); },
+                reverse() {},
+                persist() {},
+                commitStyles() {},
+                addEventListener() {},
+                removeEventListener() {},
+                dispatchEvent() { return true; }
+            };
+            anim.ready = Promise.resolve(anim);
+            anim.finished = Promise.resolve(anim);
+            return anim;
+        };
+        Element.prototype.getAnimations = function() { return []; };
         DocumentFragment.prototype.querySelectorAll = function(sel) { return __aeroProtoQuerySelectorAll(this, sel); };
         DocumentFragment.prototype.querySelector = function(sel) { let l = this.querySelectorAll ? this.querySelectorAll(sel) : __aeroProtoQuerySelectorAll(this, sel); return l.length ? l[0] : null; };
         Document.prototype.querySelectorAll = function(sel) { return __aeroProtoQuerySelectorAll(this, sel); };

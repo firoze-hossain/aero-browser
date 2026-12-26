@@ -4902,8 +4902,18 @@ fn promise_then(vm: &mut Vm, this: Value, args: &[Value]) -> Result<Value, Value
     let ObjectKind::Promise(pid) = obj.kind else {
         return Err(vm.make_type_error("Promise.prototype.then called on non-Promise"));
     };
-    let on_fulfilled = args.first().copied().unwrap_or(Value::UNDEFINED);
-    let on_rejected = args.get(1).copied().unwrap_or(Value::UNDEFINED);
+    let raw_fulfilled = args.first().copied().unwrap_or(Value::UNDEFINED);
+    let raw_rejected = args.get(1).copied().unwrap_or(Value::UNDEFINED);
+    let on_fulfilled = if is_callable(raw_fulfilled) {
+        raw_fulfilled
+    } else {
+        Value::UNDEFINED
+    };
+    let on_rejected = if is_callable(raw_rejected) {
+        raw_rejected
+    } else {
+        Value::UNDEFINED
+    };
     let (child_pid, child_val) = vm.create_promise();
 
     let state = vm.realm.promises[pid as usize].state.clone();
@@ -4931,6 +4941,7 @@ fn promise_then(vm: &mut Vm, this: Value, args: &[Value]) -> Result<Value, Value
             if on_rejected.is_nullish() {
                 vm.settle_promise(child_pid, false, e);
             } else {
+                vm.pending_rejections.retain(|(p, _)| *p != pid);
                 vm.realm.jobs.enqueue(Job {
                     callback: on_rejected,
                     this_arg: Value::UNDEFINED,

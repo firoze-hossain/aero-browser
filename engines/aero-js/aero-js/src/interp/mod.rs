@@ -440,6 +440,11 @@ impl Vm {
                     crate::jit::try_compile_value_tier(&code, crate::jit::JitTier::Baseline);
             }
             if let Some(vjit) = code.value_jit_code {
+                if self.jit_frames.len() >= 128
+                    || self.frames.len() + self.jit_frames.len() >= self.limits.max_frames
+                {
+                    return Err(self.make_range_error("Maximum call stack size exceeded"));
+                }
                 let needed = (code.max_regs as usize).max(args.len() + 2);
                 let mut jit_regs = vec![Value::UNDEFINED; needed];
                 jit_regs[0] = self.coerce_this_sloppy(this_arg, code.is_strict);
