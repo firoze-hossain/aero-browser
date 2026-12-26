@@ -72,7 +72,7 @@ pub struct JitRuntimeCtx {
     pub deopt_pc: u32,
     pub exception: u64,
     pub closure: *const core::ffi::c_void,
-    pub try_stack: *mut core::ffi::c_void,
+    pub try_stack_base: usize,
     pub reg_base: usize,
     pub regs_ptr: *mut u64,
 }
@@ -1717,7 +1717,7 @@ pub(crate) fn invoke_value_jit_safe(
         vm.jit_closures.push(cl);
     }
     let regs_ptr = unsafe { vm.regs.as_mut_ptr().add(base) as *mut u64 };
-    let mut try_stack: alloc::vec::Vec<(u32, u16)> = alloc::vec::Vec::new();
+    let old_try_len = vm.jit_try_stack.len();
     let mut ctx = JitRuntimeCtx {
         vm: (vm as *mut crate::interp::Vm) as *mut core::ffi::c_void,
         code: code.as_header().as_ptr() as *const core::ffi::c_void,
@@ -1728,11 +1728,12 @@ pub(crate) fn invoke_value_jit_safe(
         closure: closure
             .map(|c| c.as_header().as_ptr() as *const core::ffi::c_void)
             .unwrap_or(core::ptr::null()),
-        try_stack: (&mut try_stack as *mut alloc::vec::Vec<(u32, u16)>) as *mut core::ffi::c_void,
+        try_stack_base: old_try_len,
         reg_base: base,
         regs_ptr,
     };
     let raw = unsafe { jit.call_value(&mut ctx, regs_ptr, start_pc) };
+    vm.jit_try_stack.truncate(old_try_len);
     vm.close_upvalues_from(base);
     vm.reg_top = old_top;
     vm.jit_depth -= 1;
@@ -2469,10 +2470,8 @@ extern "C" fn tramp_arr_push(ctx: *mut JitRuntimeCtx, arr: u64, val: u64) {
     any(target_arch = "x86_64", target_arch = "aarch64")
 ))]
 extern "C" fn tramp_push_try(ctx: *mut JitRuntimeCtx, catch_pc: u32, err_reg: u16) {
-    unsafe {
-        let stack = &mut *((*ctx).try_stack as *mut alloc::vec::Vec<(u32, u16)>);
-        stack.push((catch_pc, err_reg));
-    }
+    let (vm, _) = unsafe { unpack_ctx(ctx) };
+    vm.jit_try_stack.push((catch_pc, err_reg));
 }
 
 #[cfg(all(
@@ -2481,9 +2480,10 @@ extern "C" fn tramp_push_try(ctx: *mut JitRuntimeCtx, catch_pc: u32, err_reg: u1
     any(target_arch = "x86_64", target_arch = "aarch64")
 ))]
 extern "C" fn tramp_pop_try(ctx: *mut JitRuntimeCtx) {
-    unsafe {
-        let stack = &mut *((*ctx).try_stack as *mut alloc::vec::Vec<(u32, u16)>);
-        stack.pop();
+    let (vm, _) = unsafe { unpack_ctx(ctx) };
+    let base = unsafe { (*ctx).try_stack_base };
+    if vm.jit_try_stack.len() > base {
+        vm.jit_try_stack.pop();
     }
 }
 
@@ -2493,16 +2493,19 @@ extern "C" fn tramp_pop_try(ctx: *mut JitRuntimeCtx) {
     any(target_arch = "x86_64", target_arch = "aarch64")
 ))]
 extern "C" fn tramp_pop_try_on_throw(ctx: *mut JitRuntimeCtx, regs_ptr: *mut u64) -> u32 {
-    unsafe {
-        let stack = &mut *((*ctx).try_stack as *mut alloc::vec::Vec<(u32, u16)>);
-        if let Some((catch_pc, err_reg)) = stack.pop() {
+    let (vm, _) = unsafe { unpack_ctx(ctx) };
+    let base = unsafe { (*ctx).try_stack_base };
+    if vm.jit_try_stack.len() > base
+        && let Some((catch_pc, err_reg)) = vm.jit_try_stack.pop()
+    {
+        unsafe {
             *regs_ptr.add(err_reg as usize) = (*ctx).exception;
             (*ctx).bailout = 0;
             (*ctx).exception = VAL_UNDEFINED_U64;
-            return catch_pc;
         }
-        u32::MAX
+        return catch_pc;
     }
+    u32::MAX
 }
 
 #[cfg(all(

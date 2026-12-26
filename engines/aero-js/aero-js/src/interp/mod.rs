@@ -59,6 +59,7 @@ pub struct Vm {
     pub(crate) jit_depth: usize,
     pub(crate) jit_reg_bases: Vec<usize>,
     pub(crate) jit_closures: Vec<GcPtr<Closure>>,
+    pub(crate) jit_try_stack: Vec<(u32, u16)>,
     pub native_construct_active: bool,
     pub pending_rejections: Vec<(u32, Value)>,
     pub unhandled_rejections: Vec<String>,
@@ -125,6 +126,7 @@ impl Vm {
             jit_depth: 0,
             jit_reg_bases: Vec::new(),
             jit_closures: Vec::new(),
+            jit_try_stack: Vec::with_capacity(16),
             native_construct_active: false,
             pending_rejections: Vec::new(),
             unhandled_rejections: Vec::new(),
@@ -2829,6 +2831,17 @@ impl Vm {
         code: Option<GcPtr<CodeBlock>>,
         ic: u16,
     ) -> Result<Value, Value> {
+        if let Some(obj) = recv.as_object()
+            && let Some(cb) = code
+            && let Some(&FeedbackSlot::Monomorphic { shape, slot }) = cb.feedback.get(ic as usize)
+            && obj.shape == shape
+            && obj.accessors.is_empty()
+            && !matches!(obj.kind, ObjectKind::Proxy { .. })
+            && let Some(&val) = obj.slots.get(slot as usize)
+            && !val.is_tdz()
+        {
+            return Ok(val);
+        }
         if recv.is_nullish() {
             let prop_name = self.realm.atoms.get(name);
             let recv_kind = if recv.is_null() { "null" } else { "undefined" };
