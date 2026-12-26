@@ -44,6 +44,8 @@ pub struct JitValueVtable {
     pub bitor: extern "C" fn(*mut JitRuntimeCtx, u64, u64) -> u64,
     pub get_upval: extern "C" fn(*mut JitRuntimeCtx, u16) -> u64,
     pub set_upval: extern "C" fn(*mut JitRuntimeCtx, u16, u64),
+    pub type_of: extern "C" fn(*mut JitRuntimeCtx, u64) -> u64,
+    pub bit_and: extern "C" fn(*mut JitRuntimeCtx, u64, u64) -> u64,
 }
 
 /// Execution context passed to Value-JIT compiled functions.
@@ -309,7 +311,11 @@ fn is_value_jit_eligible(code: &CodeBlock) -> bool {
             | Op::Throw { .. }
             | Op::Ret { .. } => {}
             #[cfg(target_arch = "x86_64")]
-            Op::GetUpval { .. } | Op::SetUpval { .. } => {}
+            Op::GetUpval { .. }
+            | Op::SetUpval { .. }
+            | Op::JumpIfNullish { .. }
+            | Op::TypeOf { .. }
+            | Op::BitAnd { .. } => {}
             _ => return false,
         }
     }
@@ -420,6 +426,7 @@ fn compile_value_x86_64(ops: &[Op], tier: JitTier) -> Option<CompiledValueJit> {
             Op::Jump { target }
             | Op::JumpIfFalse { target, .. }
             | Op::JumpIfTrue { target, .. }
+            | Op::JumpIfNullish { target, .. }
             | Op::LtImmJumpFalse { target, .. } => {
                 if (target as usize) < ops.len() {
                     is_osr_target[target as usize] = true;
@@ -809,6 +816,20 @@ fn compile_value_x86_64(ops: &[Op], tier: JitTier) -> Option<CompiledValueJit> {
                 emit_call_vtable(&mut buf, 15);
                 emit_store_reg(&mut buf, 0, dst);
             }
+            Op::TypeOf { dst, src } => {
+                buf.extend_from_slice(&[0x4C, 0x89, 0xE7]);
+                emit_load_reg(&mut buf, 6, src);
+                emit_call_vtable(&mut buf, 30);
+                emit_store_reg(&mut buf, 0, dst);
+            }
+            Op::BitAnd { dst, a, b } => {
+                buf.extend_from_slice(&[0x4C, 0x89, 0xE7]);
+                emit_load_reg(&mut buf, 6, a);
+                emit_load_reg(&mut buf, 2, b);
+                emit_call_vtable(&mut buf, 31);
+                emit_check_bailout(&mut buf, &mut bailout_fixups);
+                emit_store_reg(&mut buf, 0, dst);
+            }
             Op::Jump { target } => {
                 if (target as usize) <= pc {
                     // inc r15d; test r15d, 0xFFF; jnz skip
@@ -840,6 +861,25 @@ fn compile_value_x86_64(ops: &[Op], tier: JitTier) -> Option<CompiledValueJit> {
                 } else {
                     &[0x0F, 0x84, 0, 0, 0, 0] // je
                 });
+                fixups.push((buf.len() - 4, target as usize));
+            }
+            Op::JumpIfNullish { cond, target } => {
+                if (target as usize) <= pc {
+                    buf.extend_from_slice(&[0x41, 0xFF, 0xC7, 0x41, 0xF7, 0xC7, 0xFF, 0x0F, 0x00, 0x00, 0x75, 0x00]);
+                    let j_skip = buf.len() - 1;
+                    buf.extend_from_slice(&[0x4C, 0x89, 0xE7]);
+                    emit_call_vtable(&mut buf, 26);
+                    emit_check_bailout(&mut buf, &mut bailout_fixups);
+                    buf[j_skip] = (buf.len() - (j_skip + 1)) as u8;
+                }
+                emit_load_reg(&mut buf, 0, cond); // rax
+                buf.extend_from_slice(&[0x48, 0xB9]);
+                buf.extend_from_slice(&VAL_UNDEFINED_U64.to_le_bytes());
+                buf.extend_from_slice(&[0x48, 0x39, 0xC8, 0x0F, 0x84, 0, 0, 0, 0]);
+                fixups.push((buf.len() - 4, target as usize));
+                buf.extend_from_slice(&[0x48, 0xB9]);
+                buf.extend_from_slice(&VAL_NULL_U64.to_le_bytes());
+                buf.extend_from_slice(&[0x48, 0x39, 0xC8, 0x0F, 0x84, 0, 0, 0, 0]);
                 fixups.push((buf.len() - 4, target as usize));
             }
             Op::LtImmJumpFalse { a, imm, target } => {
@@ -1055,6 +1095,7 @@ fn compile_value_aarch64(ops: &[Op], tier: JitTier) -> Option<CompiledValueJit> 
             Op::Jump { target }
             | Op::JumpIfFalse { target, .. }
             | Op::JumpIfTrue { target, .. }
+            | Op::JumpIfNullish { target, .. }
             | Op::LtImmJumpFalse { target, .. } => {
                 if (target as usize) < ops.len() {
                     is_osr_target[target as usize] = true;
@@ -1484,6 +1525,8 @@ pub(crate) fn invoke_value_jit_safe(
         bitor: tramp_bitor,
         get_upval: tramp_get_upval,
         set_upval: tramp_set_upval,
+        type_of: tramp_type_of,
+        bit_and: tramp_bit_and,
     };
     if vm.jit_frames.len() >= 128
         || vm.frames.len() + vm.jit_frames.len() >= vm.limits.max_frames
@@ -2051,4 +2094,35 @@ extern "C" fn tramp_set_upval(ctx: *mut JitRuntimeCtx, uv: u16, val_bits: u64) {
             None => uv_mut.closed = val,
         }
     }
+}
+
+#[cfg(all(
+    feature = "jit",
+    feature = "std",
+    any(target_arch = "x86_64", target_arch = "aarch64")
+))]
+extern "C" fn tramp_type_of(ctx: *mut JitRuntimeCtx, val_bits: u64) -> u64 {
+    let (vm, _) = unsafe { unpack_ctx(ctx) };
+    let val = crate::value::Value::from_raw_bits(val_bits);
+    let s = vm.typeof_str(val);
+    crate::string::JsString::from_str_alloc(&mut vm.heap, s)
+        .as_value()
+        .raw_bits()
+}
+
+#[cfg(all(
+    feature = "jit",
+    feature = "std",
+    any(target_arch = "x86_64", target_arch = "aarch64")
+))]
+extern "C" fn tramp_bit_and(ctx: *mut JitRuntimeCtx, a: u64, b: u64) -> u64 {
+    let (vm, _) = unsafe { unpack_ctx(ctx) };
+    let va = crate::value::Value::from_raw_bits(a);
+    let vb = crate::value::Value::from_raw_bits(b);
+    let res = (|| -> Result<crate::value::Value, crate::value::Value> {
+        let lhs = vm.to_i32_mut(va)?;
+        let rhs = vm.to_i32_mut(vb)?;
+        Ok(crate::value::Value::from_i32(lhs & rhs))
+    })();
+    finish_res(ctx, res)
 }
