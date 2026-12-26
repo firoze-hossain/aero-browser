@@ -46,6 +46,16 @@ pub struct JitValueVtable {
     pub set_upval: extern "C" fn(*mut JitRuntimeCtx, u16, u64),
     pub type_of: extern "C" fn(*mut JitRuntimeCtx, u64) -> u64,
     pub bit_and: extern "C" fn(*mut JitRuntimeCtx, u64, u64) -> u64,
+    pub new_op: extern "C" fn(*mut JitRuntimeCtx, u64, *const u64, u16) -> u64,
+    pub instance_of: extern "C" fn(*mut JitRuntimeCtx, u64, u64) -> u64,
+    pub has_prop: extern "C" fn(*mut JitRuntimeCtx, u64, u64) -> u64,
+    pub type_of_global: extern "C" fn(*mut JitRuntimeCtx, u32) -> u64,
+    pub bit_xor: extern "C" fn(*mut JitRuntimeCtx, u64, u64) -> u64,
+    pub shl: extern "C" fn(*mut JitRuntimeCtx, u64, u64) -> u64,
+    pub shr: extern "C" fn(*mut JitRuntimeCtx, u64, u64) -> u64,
+    pub ushr: extern "C" fn(*mut JitRuntimeCtx, u64, u64) -> u64,
+    pub bit_not: extern "C" fn(*mut JitRuntimeCtx, u64) -> u64,
+    pub arr_push: extern "C" fn(*mut JitRuntimeCtx, u64, u64),
 }
 
 /// Execution context passed to Value-JIT compiled functions.
@@ -260,7 +270,10 @@ pub(crate) fn alloc_wx_executable(code: &[u8]) -> Option<(*const u8, usize)> {
 fn is_value_jit_eligible(code: &CodeBlock) -> bool {
     if code.is_async
         || code.is_generator
-        || code.nested_fns.iter().any(|f| !f.upvalues.is_empty())
+        || code
+            .nested_fns
+            .iter()
+            .any(|f| f.upvalues.iter().any(|u| u.is_local))
         || code.max_regs > 256
         || code.ops.is_empty()
     {
@@ -315,7 +328,17 @@ fn is_value_jit_eligible(code: &CodeBlock) -> bool {
             | Op::SetUpval { .. }
             | Op::JumpIfNullish { .. }
             | Op::TypeOf { .. }
-            | Op::BitAnd { .. } => {}
+            | Op::BitAnd { .. }
+            | Op::New { .. }
+            | Op::InstanceOf { .. }
+            | Op::HasProp { .. }
+            | Op::TypeOfGlobal { .. }
+            | Op::BitXor { .. }
+            | Op::Shl { .. }
+            | Op::Shr { .. }
+            | Op::UShr { .. }
+            | Op::BitNot { .. }
+            | Op::ArrPush { .. } => {}
             _ => return false,
         }
     }
@@ -1006,6 +1029,92 @@ fn compile_value_x86_64(ops: &[Op], tier: JitTier) -> Option<CompiledValueJit> {
                 emit_check_bailout(&mut buf, &mut bailout_fixups);
                 emit_store_reg(&mut buf, 0, dst);
             }
+            Op::New {
+                dst,
+                ctor,
+                arg_start,
+                argc,
+            } => {
+                // new_op(ctx, ctor, &regs[arg_start], argc)
+                buf.extend_from_slice(&[0x4C, 0x89, 0xE7]);
+                emit_load_reg(&mut buf, 6, ctor);
+                let disp = (arg_start as i32) * 8;
+                buf.extend_from_slice(&[0x49, 0x8D, 0x95]); // lea rdx, [r13 + disp]
+                buf.extend_from_slice(&disp.to_le_bytes());
+                buf.push(0xB9); // mov ecx, argc
+                buf.extend_from_slice(&(argc as u32).to_le_bytes());
+                emit_call_vtable(&mut buf, 32);
+                emit_check_bailout(&mut buf, &mut bailout_fixups);
+                emit_store_reg(&mut buf, 0, dst);
+            }
+            Op::InstanceOf { dst, obj, ctor } => {
+                buf.extend_from_slice(&[0x4C, 0x89, 0xE7]);
+                emit_load_reg(&mut buf, 6, obj);
+                emit_load_reg(&mut buf, 2, ctor);
+                emit_call_vtable(&mut buf, 33);
+                emit_check_bailout(&mut buf, &mut bailout_fixups);
+                emit_store_reg(&mut buf, 0, dst);
+            }
+            Op::HasProp { dst, key, obj } => {
+                buf.extend_from_slice(&[0x4C, 0x89, 0xE7]);
+                emit_load_reg(&mut buf, 6, key);
+                emit_load_reg(&mut buf, 2, obj);
+                emit_call_vtable(&mut buf, 34);
+                emit_check_bailout(&mut buf, &mut bailout_fixups);
+                emit_store_reg(&mut buf, 0, dst);
+            }
+            Op::TypeOfGlobal { dst, name } => {
+                buf.extend_from_slice(&[0x4C, 0x89, 0xE7, 0xBE]);
+                buf.extend_from_slice(&name.0.to_le_bytes());
+                emit_call_vtable(&mut buf, 35);
+                emit_check_bailout(&mut buf, &mut bailout_fixups);
+                emit_store_reg(&mut buf, 0, dst);
+            }
+            Op::BitXor { dst, a, b } => {
+                buf.extend_from_slice(&[0x4C, 0x89, 0xE7]);
+                emit_load_reg(&mut buf, 6, a);
+                emit_load_reg(&mut buf, 2, b);
+                emit_call_vtable(&mut buf, 36);
+                emit_check_bailout(&mut buf, &mut bailout_fixups);
+                emit_store_reg(&mut buf, 0, dst);
+            }
+            Op::Shl { dst, a, b } => {
+                buf.extend_from_slice(&[0x4C, 0x89, 0xE7]);
+                emit_load_reg(&mut buf, 6, a);
+                emit_load_reg(&mut buf, 2, b);
+                emit_call_vtable(&mut buf, 37);
+                emit_check_bailout(&mut buf, &mut bailout_fixups);
+                emit_store_reg(&mut buf, 0, dst);
+            }
+            Op::Shr { dst, a, b } => {
+                buf.extend_from_slice(&[0x4C, 0x89, 0xE7]);
+                emit_load_reg(&mut buf, 6, a);
+                emit_load_reg(&mut buf, 2, b);
+                emit_call_vtable(&mut buf, 38);
+                emit_check_bailout(&mut buf, &mut bailout_fixups);
+                emit_store_reg(&mut buf, 0, dst);
+            }
+            Op::UShr { dst, a, b } => {
+                buf.extend_from_slice(&[0x4C, 0x89, 0xE7]);
+                emit_load_reg(&mut buf, 6, a);
+                emit_load_reg(&mut buf, 2, b);
+                emit_call_vtable(&mut buf, 39);
+                emit_check_bailout(&mut buf, &mut bailout_fixups);
+                emit_store_reg(&mut buf, 0, dst);
+            }
+            Op::BitNot { dst, src } => {
+                buf.extend_from_slice(&[0x4C, 0x89, 0xE7]);
+                emit_load_reg(&mut buf, 6, src);
+                emit_call_vtable(&mut buf, 40);
+                emit_check_bailout(&mut buf, &mut bailout_fixups);
+                emit_store_reg(&mut buf, 0, dst);
+            }
+            Op::ArrPush { arr, val } => {
+                buf.extend_from_slice(&[0x4C, 0x89, 0xE7]);
+                emit_load_reg(&mut buf, 6, arr);
+                emit_load_reg(&mut buf, 2, val);
+                emit_call_vtable(&mut buf, 41);
+            }
             Op::Throw { src } => {
                 buf.extend_from_slice(&[0x4C, 0x89, 0xE7]);
                 emit_load_reg(&mut buf, 6, src);
@@ -1490,7 +1599,7 @@ pub(crate) fn invoke_value_jit_safe(
     vm: &mut crate::interp::Vm,
     jit: CompiledValueJit,
     code: crate::heap::GcPtr<crate::bytecode::CodeBlock>,
-    closure: Option<crate::heap::GcPtr<crate::heap::Closure>>,
+    closure: Option<crate::heap::GcPtr<crate::object::Closure>>,
     regs: alloc::vec::Vec<crate::value::Value>,
     start_pc: u32,
 ) -> Result<crate::value::Value, crate::value::Value> {
@@ -1527,6 +1636,16 @@ pub(crate) fn invoke_value_jit_safe(
         set_upval: tramp_set_upval,
         type_of: tramp_type_of,
         bit_and: tramp_bit_and,
+        new_op: tramp_new_op,
+        instance_of: tramp_instance_of,
+        has_prop: tramp_has_prop,
+        type_of_global: tramp_type_of_global,
+        bit_xor: tramp_bit_xor,
+        shl: tramp_shl,
+        shr: tramp_shr,
+        ushr: tramp_ushr,
+        bit_not: tramp_bit_not,
+        arr_push: tramp_arr_push,
     };
     if vm.jit_frames.len() >= 128
         || vm.frames.len() + vm.jit_frames.len() >= vm.limits.max_frames
@@ -1557,7 +1676,12 @@ pub(crate) fn invoke_value_jit_safe(
     if closure.is_some() {
         vm.jit_closures.pop();
     }
-    vm.jit_frames.pop();
+    if let Some(mut popped) = vm.jit_frames.pop()
+        && vm.jit_reg_pool.len() < 64
+    {
+        popped.clear();
+        vm.jit_reg_pool.push(popped);
+    }
     if ctx.bailout != 0 {
         Err(crate::value::Value::from_raw_bits(ctx.exception))
     } else {
@@ -2052,7 +2176,7 @@ extern "C" fn tramp_get_upval(ctx: *mut JitRuntimeCtx, uv: u16) -> u64 {
         return crate::value::Value::UNDEFINED.raw_bits();
     }
     let closure = unsafe {
-        crate::heap::GcPtr::<crate::heap::Closure>::from_header(
+        crate::heap::GcPtr::<crate::object::Closure>::from_header(
             core::ptr::NonNull::new_unchecked(cl_ptr as *mut crate::heap::GcHeader),
         )
     };
@@ -2082,7 +2206,7 @@ extern "C" fn tramp_set_upval(ctx: *mut JitRuntimeCtx, uv: u16, val_bits: u64) {
         return;
     }
     let closure = unsafe {
-        crate::heap::GcPtr::<crate::heap::Closure>::from_header(
+        crate::heap::GcPtr::<crate::object::Closure>::from_header(
             core::ptr::NonNull::new_unchecked(cl_ptr as *mut crate::heap::GcHeader),
         )
     };
@@ -2125,4 +2249,154 @@ extern "C" fn tramp_bit_and(ctx: *mut JitRuntimeCtx, a: u64, b: u64) -> u64 {
         Ok(crate::value::Value::from_i32(lhs & rhs))
     })();
     finish_res(ctx, res)
+}
+
+#[cfg(all(
+    feature = "jit",
+    feature = "std",
+    any(target_arch = "x86_64", target_arch = "aarch64")
+))]
+extern "C" fn tramp_new_op(
+    ctx: *mut JitRuntimeCtx,
+    ctor: u64,
+    arg_base: *const u64,
+    argc: u16,
+) -> u64 {
+    let (vm, _) = unsafe { unpack_ctx(ctx) };
+    let args = unsafe {
+        core::slice::from_raw_parts(arg_base as *const crate::value::Value, argc as usize)
+    };
+    finish_res(
+        ctx,
+        vm.construct_value(crate::value::Value::from_raw_bits(ctor), args),
+    )
+}
+
+#[cfg(all(
+    feature = "jit",
+    feature = "std",
+    any(target_arch = "x86_64", target_arch = "aarch64")
+))]
+extern "C" fn tramp_instance_of(ctx: *mut JitRuntimeCtx, obj: u64, ctor: u64) -> u64 {
+    let (vm, _) = unsafe { unpack_ctx(ctx) };
+    finish_res(
+        ctx,
+        vm.jit_instance_of(
+            crate::value::Value::from_raw_bits(obj),
+            crate::value::Value::from_raw_bits(ctor),
+        ),
+    )
+}
+
+#[cfg(all(
+    feature = "jit",
+    feature = "std",
+    any(target_arch = "x86_64", target_arch = "aarch64")
+))]
+extern "C" fn tramp_has_prop(ctx: *mut JitRuntimeCtx, key: u64, obj: u64) -> u64 {
+    let (vm, _) = unsafe { unpack_ctx(ctx) };
+    finish_res(
+        ctx,
+        vm.jit_has_prop(
+            crate::value::Value::from_raw_bits(key),
+            crate::value::Value::from_raw_bits(obj),
+        ),
+    )
+}
+
+#[cfg(all(
+    feature = "jit",
+    feature = "std",
+    any(target_arch = "x86_64", target_arch = "aarch64")
+))]
+extern "C" fn tramp_type_of_global(ctx: *mut JitRuntimeCtx, name_id: u32) -> u64 {
+    let (vm, _) = unsafe { unpack_ctx(ctx) };
+    finish_res(ctx, vm.jit_typeof_global(name_id))
+}
+
+#[cfg(all(
+    feature = "jit",
+    feature = "std",
+    any(target_arch = "x86_64", target_arch = "aarch64")
+))]
+extern "C" fn tramp_bit_xor(ctx: *mut JitRuntimeCtx, a: u64, b: u64) -> u64 {
+    let (vm, _) = unsafe { unpack_ctx(ctx) };
+    let res = (|| -> Result<crate::value::Value, crate::value::Value> {
+        let lhs = vm.to_i32_mut(crate::value::Value::from_raw_bits(a))?;
+        let rhs = vm.to_i32_mut(crate::value::Value::from_raw_bits(b))?;
+        Ok(crate::value::Value::from_i32(lhs ^ rhs))
+    })();
+    finish_res(ctx, res)
+}
+
+#[cfg(all(
+    feature = "jit",
+    feature = "std",
+    any(target_arch = "x86_64", target_arch = "aarch64")
+))]
+extern "C" fn tramp_shl(ctx: *mut JitRuntimeCtx, a: u64, b: u64) -> u64 {
+    let (vm, _) = unsafe { unpack_ctx(ctx) };
+    let res = (|| -> Result<crate::value::Value, crate::value::Value> {
+        let lhs = vm.to_i32_mut(crate::value::Value::from_raw_bits(a))?;
+        let rhs = vm.to_i32_mut(crate::value::Value::from_raw_bits(b))? as u32;
+        Ok(crate::value::Value::from_i32(lhs.wrapping_shl(rhs & 0x1f)))
+    })();
+    finish_res(ctx, res)
+}
+
+#[cfg(all(
+    feature = "jit",
+    feature = "std",
+    any(target_arch = "x86_64", target_arch = "aarch64")
+))]
+extern "C" fn tramp_shr(ctx: *mut JitRuntimeCtx, a: u64, b: u64) -> u64 {
+    let (vm, _) = unsafe { unpack_ctx(ctx) };
+    let res = (|| -> Result<crate::value::Value, crate::value::Value> {
+        let lhs = vm.to_i32_mut(crate::value::Value::from_raw_bits(a))?;
+        let rhs = vm.to_i32_mut(crate::value::Value::from_raw_bits(b))? as u32;
+        Ok(crate::value::Value::from_i32(lhs.wrapping_shr(rhs & 0x1f)))
+    })();
+    finish_res(ctx, res)
+}
+
+#[cfg(all(
+    feature = "jit",
+    feature = "std",
+    any(target_arch = "x86_64", target_arch = "aarch64")
+))]
+extern "C" fn tramp_ushr(ctx: *mut JitRuntimeCtx, a: u64, b: u64) -> u64 {
+    let (vm, _) = unsafe { unpack_ctx(ctx) };
+    let res = (|| -> Result<crate::value::Value, crate::value::Value> {
+        let lhs = vm.to_i32_mut(crate::value::Value::from_raw_bits(a))? as u32;
+        let rhs = vm.to_i32_mut(crate::value::Value::from_raw_bits(b))? as u32;
+        Ok(crate::value::Value::from_f64((lhs.wrapping_shr(rhs & 0x1f)) as f64))
+    })();
+    finish_res(ctx, res)
+}
+
+#[cfg(all(
+    feature = "jit",
+    feature = "std",
+    any(target_arch = "x86_64", target_arch = "aarch64")
+))]
+extern "C" fn tramp_bit_not(ctx: *mut JitRuntimeCtx, a: u64) -> u64 {
+    let (vm, _) = unsafe { unpack_ctx(ctx) };
+    let res = (|| -> Result<crate::value::Value, crate::value::Value> {
+        let v = vm.to_i32_mut(crate::value::Value::from_raw_bits(a))?;
+        Ok(crate::value::Value::from_i32(!v))
+    })();
+    finish_res(ctx, res)
+}
+
+#[cfg(all(
+    feature = "jit",
+    feature = "std",
+    any(target_arch = "x86_64", target_arch = "aarch64")
+))]
+extern "C" fn tramp_arr_push(ctx: *mut JitRuntimeCtx, arr: u64, val: u64) {
+    let (vm, _) = unsafe { unpack_ctx(ctx) };
+    vm.jit_arr_push(
+        crate::value::Value::from_raw_bits(arr),
+        crate::value::Value::from_raw_bits(val),
+    );
 }

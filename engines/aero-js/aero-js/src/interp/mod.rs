@@ -26,7 +26,7 @@ struct TryHandler {
 }
 
 #[derive(Clone, Copy)]
-struct CallFrame {
+pub(crate) struct CallFrame {
     closure: GcPtr<Closure>,
     callee_obj: Option<GcPtr<JsObject>>,
     code: GcPtr<CodeBlock>,
@@ -43,9 +43,9 @@ pub struct Vm {
     pub realm: Realm,
     pub limits: RuntimeLimits,
     pub code_cache: hashbrown::HashMap<u64, GcPtr<CodeBlock>>,
-    regs: Vec<Value>,
+    pub(crate) regs: Vec<Value>,
     reg_top: usize,
-    frames: Vec<CallFrame>,
+    pub(crate) frames: Vec<CallFrame>,
     try_handlers: Vec<(usize, TryHandler)>,
     args_spill: Vec<(usize, Vec<Value>)>,
     open_upvalues: Vec<GcPtr<Upvalue>>,
@@ -58,6 +58,7 @@ pub struct Vm {
     pub jit_enabled: bool,
     pub(crate) jit_frames: Vec<Vec<Value>>,
     pub(crate) jit_closures: Vec<GcPtr<Closure>>,
+    pub(crate) jit_reg_pool: Vec<Vec<Value>>,
     pub native_construct_active: bool,
     pub pending_rejections: Vec<(u32, Value)>,
     pub unhandled_rejections: Vec<String>,
@@ -123,6 +124,7 @@ impl Vm {
             )),
             jit_frames: Vec::new(),
             jit_closures: Vec::new(),
+            jit_reg_pool: Vec::new(),
             native_construct_active: false,
             pending_rejections: Vec::new(),
             unhandled_rejections: Vec::new(),
@@ -449,7 +451,9 @@ impl Vm {
                     return Err(self.make_range_error("Maximum call stack size exceeded"));
                 }
                 let needed = (code.max_regs as usize).max(args.len() + 2);
-                let mut jit_regs = vec![Value::UNDEFINED; needed];
+                let mut jit_regs = self.jit_reg_pool.pop().unwrap_or_default();
+                jit_regs.clear();
+                jit_regs.resize(needed, Value::UNDEFINED);
                 jit_regs[0] = self.coerce_this_sloppy(this_arg, code.is_strict);
                 for (i, &a) in args.iter().enumerate() {
                     if i + 1 < needed {
@@ -1235,7 +1239,9 @@ impl Vm {
                         }
                         if let Some(vjit) = code.value_jit_code {
                             let needed = (code.max_regs as usize).max(2);
-                            let mut jit_regs = self.regs[base..base + needed].to_vec();
+                            let mut jit_regs = self.jit_reg_pool.pop().unwrap_or_default();
+                            jit_regs.clear();
+                            jit_regs.extend_from_slice(&self.regs[base..base + needed]);
                             let jit_cl = self.frames[frame_idx].closure;
                             match crate::jit::value_jit::invoke_value_jit_safe(
                                 self,
@@ -5049,7 +5055,7 @@ impl Vm {
         "undefined".to_string()
     }
 
-    fn typeof_str(&self, v: Value) -> &'static str {
+    pub(crate) fn typeof_str(&self, v: Value) -> &'static str {
         if v.is_undefined() {
             "undefined"
         } else if v.is_null() {
@@ -5705,11 +5711,23 @@ impl Vm {
                 module_url: tmpl.module_url.clone(),
             },
         );
+        let mut uvs = Vec::with_capacity(tmpl.upvalues.len());
+        if !tmpl.upvalues.is_empty()
+            && let Some(&parent_cl) = self.jit_closures.last()
+        {
+            for desc in &tmpl.upvalues {
+                if !desc.is_local
+                    && let Some(&uv) = parent_cl.upvalues.get(desc.index as usize)
+                {
+                    uvs.push(uv);
+                }
+            }
+        }
         let cl = self.heap.alloc(
             GcKind::Closure,
             Closure {
                 code: fn_code,
-                upvalues: Vec::new(),
+                upvalues: uvs,
             },
         );
         let fn_proto = if fn_code.is_async && !fn_code.is_generator {
@@ -5746,5 +5764,87 @@ impl Vm {
             PropAttrs::WRITABLE | PropAttrs::CONFIGURABLE,
         );
         fn_obj.as_value()
+    }
+
+    pub(crate) fn jit_instance_of(&mut self, ov: Value, cv: Value) -> Result<Value, Value> {
+        let mut is_inst = false;
+        let sym_atom = self.realm.atoms.intern("Symbol");
+        let hi_atom = self.realm.atoms.intern("hasInstance");
+        if let Some(sym_hi) = self
+            .realm
+            .get_prop_on(self.realm.global, sym_atom)
+            .and_then(|v| v.as_object())
+            .and_then(|so| self.realm.get_prop_on(so, hi_atom))
+            && cv.is_object()
+        {
+            let hi_fn = self.get_by_val(cv, sym_hi)?;
+            if crate::builtins::is_callable(hi_fn) {
+                let r = self.call_value(hi_fn, cv, &[ov])?;
+                return Ok(Value::from_bool(r.to_boolean()));
+            } else if !hi_fn.is_undefined() && !hi_fn.is_null() {
+                return Err(self.make_type_error("Symbol.hasInstance is not a function"));
+            }
+        }
+        let Some(_c) = cv.as_object() else {
+            return Err(self.make_type_error("Right-hand side of 'instanceof' is not an object"));
+        };
+        let proto_atom = self.realm.atoms.intern("prototype");
+        let tp_val = self.get_prop_by_atom(cv, proto_atom)?;
+        let Some(target_proto) = tp_val.as_object() else {
+            return Err(self.make_type_error("Function has non-object prototype in instanceof check"));
+        };
+        if ov.is_object() {
+            let mut cur = ov;
+            for _ in 0..256 {
+                let p_val = crate::builtins::object_get_proto(self, Value::UNDEFINED, &[cur])?;
+                let Some(p_obj) = p_val.as_object() else {
+                    break;
+                };
+                if p_obj == target_proto {
+                    is_inst = true;
+                    break;
+                }
+                cur = p_val;
+            }
+        }
+        Ok(Value::from_bool(is_inst))
+    }
+
+    pub(crate) fn jit_has_prop(&mut self, kv: Value, ov: Value) -> Result<Value, Value> {
+        let Some(o) = ov.as_object() else {
+            return Err(self.make_type_error("Cannot use 'in' operator to search for property in non-object"));
+        };
+        let has = self.has_prop_val(o, kv)?;
+        Ok(Value::from_bool(has))
+    }
+
+    pub(crate) fn jit_typeof_global(&mut self, name_id: u32) -> Result<Value, Value> {
+        let name = crate::string::AtomId(name_id);
+        let g = self.realm.global;
+        let s = if let Some((getter, _setter)) = g.accessors.get(&name).copied() {
+            let val = if !getter.is_undefined() {
+                self.call_value(getter, g.as_value(), &[])?
+            } else {
+                Value::UNDEFINED
+            };
+            self.typeof_str(val)
+        } else {
+            match self.realm.get_prop_on(g, name) {
+                None => "undefined",
+                Some(val) => {
+                    if val.is_tdz() {
+                        return Err(self.make_reference_error("Cannot access variable before initialization"));
+                    }
+                    self.typeof_str(val)
+                }
+            }
+        };
+        Ok(crate::string::JsString::from_str_alloc(&mut self.heap, s).as_value())
+    }
+
+    pub(crate) fn jit_arr_push(&mut self, av: Value, vv: Value) {
+        if let Some(mut ao) = av.as_object() {
+            ao.elements.push(vv);
+        }
     }
 }
