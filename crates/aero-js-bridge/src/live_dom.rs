@@ -407,6 +407,26 @@ pub fn install_live_arena(rt: &mut Runtime, state: Rc<RefCell<LiveArenaState>>) 
         }
     });
 
+    let s15c = state.clone();
+    rt.register_host_fn("__aeroLiveIsConnected", move |args| {
+        let mut cur = match args.first().and_then(|v| v.as_i32()) {
+            Some(i) if i >= 0 => NodeId(i as u32),
+            _ => return Ok(Value::from_bool(false)),
+        };
+        let st = s15c.borrow();
+        let doc_id = st.dom.doc_id;
+        for _ in 0..512 {
+            if cur == doc_id {
+                return Ok(Value::from_bool(true));
+            }
+            let Some(p) = st.dom.get(cur).and_then(|n| n.parent) else {
+                return Ok(Value::from_bool(false));
+            };
+            cur = p;
+        }
+        Ok(Value::from_bool(false))
+    });
+
     let s16 = state.clone();
     rt.register_host_str_fn("__aeroLiveGetChildren", move |args| {
         let nid = NodeId(args.first().and_then(|v| v.as_i32()).unwrap_or(0).max(0) as u32);

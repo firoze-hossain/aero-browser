@@ -165,6 +165,8 @@ pub struct CodeBlock {
     pub line_table: Arc<Vec<u32>>,
     pub col_table: Arc<Vec<u32>>,
     pub hot_count: u32,
+    pub jit_attempted: bool,
+    pub value_jit_attempted: bool,
     pub jit_code: Option<crate::jit::CompiledJit>,
     pub value_jit_code: Option<crate::jit::CompiledValueJit>,
     pub source: Option<String>,

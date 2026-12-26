@@ -575,11 +575,37 @@ impl ArenaDom {
         self.query_selector_all_from(self.doc_id, selector)
     }
 
+    fn with_parsed_selectors<R>(
+        selector: &str,
+        f: impl FnOnce(&[crate::css::ComplexSelector]) -> R,
+    ) -> R {
+        use std::cell::RefCell;
+        use std::collections::HashMap;
+        thread_local! {
+            static SEL_CACHE: RefCell<HashMap<String, Vec<crate::css::ComplexSelector>>> =
+                RefCell::new(HashMap::new());
+        }
+        SEL_CACHE.with(|cache| {
+            let mut map = cache.borrow_mut();
+            if let Some(parsed) = map.get(selector) {
+                return f(parsed);
+            }
+            let parsed = crate::css::CssParser::parse_selector_list(selector);
+            if map.len() > 2048 {
+                map.clear();
+            }
+            let res = f(&parsed);
+            map.insert(selector.to_owned(), parsed);
+            res
+        })
+    }
+
     pub fn query_selector_all_from(&self, start: NodeId, selector: &str) -> Vec<NodeId> {
-        let parsed = crate::css::CssParser::parse_selector_list(selector);
-        let mut results = Vec::new();
-        self.collect_matching_selectors(start, &parsed, &mut results, true);
-        results
+        Self::with_parsed_selectors(selector, |parsed| {
+            let mut results = Vec::new();
+            self.collect_matching_selectors(start, parsed, &mut results, true);
+            results
+        })
     }
 
     pub fn matches_selector(&self, nid: NodeId, selector: &str) -> bool {
@@ -589,10 +615,11 @@ impl ArenaDom {
         if !node.is_element() {
             return false;
         }
-        let parsed = crate::css::CssParser::parse_selector_list(selector);
-        parsed
-            .iter()
-            .any(|sel| sel.matches_in_dom(self, nid.0 as usize))
+        Self::with_parsed_selectors(selector, |parsed| {
+            parsed
+                .iter()
+                .any(|sel| sel.matches_in_dom(self, nid.0 as usize))
+        })
     }
 
     fn collect_matching_selectors(

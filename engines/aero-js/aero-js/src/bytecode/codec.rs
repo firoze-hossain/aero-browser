@@ -527,6 +527,8 @@ pub fn decode_code_block(
             line_table: alloc::sync::Arc::new(Vec::new()),
             col_table: alloc::sync::Arc::new(Vec::new()),
             hot_count: 0,
+            jit_attempted: false,
+            value_jit_attempted: false,
             jit_code: None,
             value_jit_code: None,
             source: None,

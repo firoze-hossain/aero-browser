@@ -122,7 +122,7 @@ impl AeroJsBridge {
                 });",
             );
         }
-        let _ = bridge.runtime.eval(&format!("location = new URL({page_url:?});"));
+        let _ = bridge.runtime.eval(&format!("location = typeof __aeroMakeLocation === 'function' ? __aeroMakeLocation({page_url:?}) : new URL({page_url:?});"));
         bridge
     }
 

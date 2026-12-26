@@ -601,6 +601,21 @@ pub fn install_full_dom_webidl(rt: &mut Runtime) {
             }
             return out;
         };
+        Element.prototype.getElementsByTagNameNS = function(_ns, tag) {
+            return this.getElementsByTagName(tag);
+        };
+        Element.prototype.getElementsByClassName = function(names) {
+            let tokens = ('' + names).trim().split(/\s+/).filter(Boolean);
+            let out = new HTMLCollection();
+            if (!tokens.length) return out;
+            let sel = tokens.map(t => '.' + t).join('');
+            let matches = this.querySelectorAll ? this.querySelectorAll(sel) : [];
+            for (let el of matches) out.push(el);
+            return out;
+        };
+        Document.prototype.getElementsByTagName = Element.prototype.getElementsByTagName;
+        Document.prototype.getElementsByTagNameNS = Element.prototype.getElementsByTagNameNS;
+        Document.prototype.getElementsByClassName = Element.prototype.getElementsByClassName;
         ShadowRoot.prototype.getElementById = function(id) {
             let target = '' + id;
             let found = null;
@@ -639,6 +654,9 @@ pub fn install_full_dom_webidl(rt: &mut Runtime) {
         Object.defineProperty(Node.prototype, 'isConnected', {
             configurable: true,
             get() {
+                if (this.__nid !== undefined && typeof __aeroLiveIsConnected === 'function' && __aeroLiveIsConnected(this.__nid)) {
+                    return true;
+                }
                 let cur = this;
                 let docEl = typeof document !== 'undefined' ? document.documentElement : null;
                 while (cur) {
@@ -1969,6 +1987,12 @@ pub fn install_full_dom_webidl(rt: &mut Runtime) {
             document.getElementsByTagName = function(tag) {
                 return document.documentElement ? document.documentElement.getElementsByTagName(tag) : new HTMLCollection();
             };
+            document.getElementsByTagNameNS = function(ns, tag) {
+                return document.documentElement ? document.documentElement.getElementsByTagNameNS(ns, tag) : new HTMLCollection();
+            };
+            document.getElementsByClassName = function(names) {
+                return document.documentElement ? document.documentElement.getElementsByClassName(names) : new HTMLCollection();
+            };
             document.getElementsByName = function(name) {
                 let ns = '' + name;
                 let out = new NodeList();
@@ -2012,6 +2036,36 @@ pub fn install_full_dom_webidl(rt: &mut Runtime) {
                 return node && node.cloneNode ? node.cloneNode(!!deep) : null;
             };
             document.adoptNode = function(node) { return node; };
+            function Location() {}
+            globalThis.Location = Location;
+            globalThis.__aeroMakeLocation = function(urlStr) {
+                let u = new URL(urlStr);
+                let loc = Object.create(Location.prototype);
+                for (let k of ['href', 'protocol', 'host', 'hostname', 'port', 'hash', 'pathname', 'search', 'origin']) {
+                    Object.defineProperty(loc, k, {
+                        enumerable: true,
+                        configurable: true,
+                        get() { return u[k]; },
+                        set(v) { u[k] = v; }
+                    });
+                }
+                Object.defineProperty(loc, 'searchParams', {
+                    enumerable: true,
+                    configurable: true,
+                    get() { return u.searchParams; }
+                });
+                loc.ancestorOrigins = [];
+                loc.assign = function(nextUrl) {
+                    try { u = new URL('' + nextUrl, u.href); } catch (_) {}
+                };
+                loc.replace = function(nextUrl) {
+                    try { u = new URL('' + nextUrl, u.href); } catch (_) {}
+                };
+                loc.reload = function() {};
+                loc.toString = function() { return u.href; };
+                loc.valueOf = function() { return loc; };
+                return loc;
+            };
             if (!document.location && typeof globalThis.location !== 'undefined') {
                 Object.defineProperty(document, 'location', {
                     get() { return globalThis.location; },

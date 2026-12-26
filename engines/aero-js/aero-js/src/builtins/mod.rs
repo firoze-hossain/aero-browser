@@ -3912,6 +3912,41 @@ fn error_capture_stack_fn(vm: &mut Vm, _this: Value, args: &[Value]) -> Result<V
 }
 
 fn eval_source_in_vm(vm: &mut Vm, src: &str) -> Result<Value, Value> {
+    #[cfg(feature = "std")]
+    let disk_cache_info: Option<(u64, std::path::PathBuf)> = if src.len() >= 65_536 {
+        let mut h: u64 = 0xcbf29ce484222325;
+        for b in src.as_bytes() {
+            h ^= *b as u64;
+            h = h.wrapping_mul(0x100000001b3);
+        }
+        let dir = std::env::temp_dir().join("aero_bytecode_cache");
+        let file = dir.join(format!("eval_{h:016x}_{}.aeroc", src.len()));
+        if let Ok(bytes) = std::fs::read(&file)
+            && bytes.len() >= 24
+            && bytes[..8] == *b"AEROC002"
+            && bytes[8..16] == h.to_le_bytes()
+            && bytes[16..24] == (src.len() as u64).to_le_bytes()
+            && let Ok(cb) = crate::bytecode::codec::decode_code_block(
+                &bytes[24..],
+                &mut vm.heap,
+                &mut vm.realm.atoms,
+            )
+        {
+            let closure = vm.heap.alloc(
+                GcKind::Closure,
+                crate::object::Closure {
+                    code: cb,
+                    upvalues: Vec::new(),
+                },
+            );
+            return vm.call_closure(closure, vm.realm.global.as_value(), &[], false);
+        }
+        let _ = std::fs::create_dir_all(&dir);
+        Some((h, file))
+    } else {
+        None
+    };
+
     let ast = match crate::parser::parse_program(src) {
         Ok(a) => a,
         Err(e) => return Err(vm.make_syntax_error(&e)),
@@ -3926,6 +3961,16 @@ fn eval_source_in_vm(vm: &mut Vm, src: &str) -> Result<Value, Value> {
             Err(e) => return Err(vm.make_syntax_error(&e)),
         }
     };
+    #[cfg(feature = "std")]
+    if let Some((h, file)) = disk_cache_info {
+        let encoded = crate::bytecode::codec::encode_code_block(&cb, &vm.realm.atoms);
+        let mut blob = Vec::with_capacity(24 + encoded.len());
+        blob.extend_from_slice(b"AEROC002");
+        blob.extend_from_slice(&h.to_le_bytes());
+        blob.extend_from_slice(&(src.len() as u64).to_le_bytes());
+        blob.extend_from_slice(&encoded);
+        let _ = std::fs::write(&file, blob);
+    }
     let closure = vm.heap.alloc(
         GcKind::Closure,
         crate::object::Closure {

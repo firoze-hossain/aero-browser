@@ -405,7 +405,8 @@ impl Vm {
             }
             if all_i32 {
                 code.hot_count = code.hot_count.saturating_add(1);
-                if code.jit_code.is_none() && code.hot_count >= 8 {
+                if !code.jit_attempted && code.jit_code.is_none() && code.hot_count >= 8 {
+                    code.jit_attempted = true;
                     code.jit_code = crate::jit::try_compile_tier(&code, crate::jit::JitTier::Baseline);
                 } else if matches!(code.jit_code, Some(j) if j.tier == crate::jit::JitTier::Baseline)
                     && code.hot_count >= 64
@@ -436,7 +437,8 @@ impl Vm {
             && !code.is_generator
         {
             code.hot_count = code.hot_count.saturating_add(1);
-            if code.value_jit_code.is_none() && code.hot_count >= 8 {
+            if !code.value_jit_attempted && code.value_jit_code.is_none() && code.hot_count >= 8 {
+                code.value_jit_attempted = true;
                 code.value_jit_code =
                     crate::jit::try_compile_value_tier(&code, crate::jit::JitTier::Baseline);
             }
@@ -1224,7 +1226,8 @@ impl Vm {
                         && !self.frames[frame_idx].is_ctor
                     {
                         code.hot_count = code.hot_count.saturating_add(1);
-                        if code.value_jit_code.is_none() && code.hot_count >= 8 {
+                        if !code.value_jit_attempted && code.value_jit_code.is_none() && code.hot_count >= 8 {
+                            code.value_jit_attempted = true;
                             code.value_jit_code = crate::jit::try_compile_value_tier(
                                 &code,
                                 crate::jit::JitTier::Baseline,
@@ -1437,6 +1440,8 @@ impl Vm {
                             line_table: tmpl.line_table.clone(),
                             col_table: tmpl.col_table.clone(),
                             hot_count: 0,
+                            jit_attempted: false,
+                            value_jit_attempted: false,
                             jit_code: None,
                             value_jit_code: None,
                             source: tmpl.source.clone(),
@@ -5692,6 +5697,8 @@ impl Vm {
                 line_table: tmpl.line_table.clone(),
                 col_table: tmpl.col_table.clone(),
                 hot_count: 0,
+                jit_attempted: false,
+                value_jit_attempted: false,
                 jit_code: None,
                 value_jit_code: None,
                 source: tmpl.source.clone(),

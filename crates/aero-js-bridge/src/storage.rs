@@ -120,6 +120,10 @@ impl StorageState {
         self.origin_dir().join("cache_storage")
     }
 
+    pub fn bytecode_cache_dir(&self) -> PathBuf {
+        self.root.join("bytecode_cache")
+    }
+
     pub fn set_root_and_origin(&mut self, root: PathBuf, origin_key: String) {
         self.root = root;
         self.origin_key = sanitize_key(&origin_key);

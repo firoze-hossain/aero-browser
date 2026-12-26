@@ -201,7 +201,18 @@ impl AeroJsBridge {
                 if std::env::var_os("AERO_DEBUG_TRACE").is_some() {
                     eprintln!("[DEBUG_TRACE] eval_script ran={ran} len={} src={:?}", code.len(), resolved_src);
                 }
-                let r = self.runtime.eval_formatted(&code);
+                let r = if code.len() >= 16_384 {
+                    let cache_dir = self.storage.borrow().bytecode_cache_dir();
+                    let url_key = match resolved_src.as_deref() {
+                        Some(u) if !u.starts_with("blob:") && !u.starts_with("data:") => u,
+                        _ => "",
+                    };
+                    self.runtime
+                        .eval_cached_disk(&cache_dir, url_key, &code)
+                        .map(|(v, _hit)| self.runtime.format(v))
+                } else {
+                    self.runtime.eval_formatted(&code)
+                };
                 if std::env::var_os("AERO_DEBUG_TRACE").is_some() {
                     eprintln!("[DEBUG_TRACE] eval_script_done ran={ran} ok={} err={:?}", r.is_ok(), r.as_ref().err());
                 }

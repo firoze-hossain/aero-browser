@@ -667,6 +667,8 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                 line_table: alloc::sync::Arc::new(self.line_table),
                 col_table: alloc::sync::Arc::new(self.col_table),
                 hot_count: 0,
+                jit_attempted: false,
+                value_jit_attempted: false,
                 jit_code: None,
                 value_jit_code: None,
                 source: self.source,
