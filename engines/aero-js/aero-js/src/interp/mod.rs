@@ -1755,7 +1755,8 @@ impl Vm {
                                 let src_snip: String = code.source.as_deref().unwrap_or("").chars().take(160).collect();
                                 let this_v = self.regs.get(base + this_reg as usize).copied().unwrap_or(Value::UNDEFINED);
                                 let this_desc = if let Some(o) = this_v.as_object() {
-                                    format!("is_promise={} has_proto={} proto_is_promise={}", matches!(o.kind, ObjectKind::Promise(_)), o.prototype.is_some(), o.prototype == Some(self.realm.promise_proto))
+                                    let keys: Vec<&str> = self.realm.shapes.get(o.shape).slot_order.iter().take(10).map(|&a| self.realm.atoms.get(a)).collect();
+                                    format!("is_promise={} has_proto={} keys={keys:?}", matches!(o.kind, ObjectKind::Promise(_)), o.prototype.is_some())
                                 } else {
                                     format!("{:?}", this_v)
                                 };

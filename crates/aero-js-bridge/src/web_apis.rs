@@ -1192,6 +1192,15 @@ pub fn install_web_apis(rt: &mut Runtime, http_fn: Option<SharedHttpCallback>) -
                 return r;
             }
         }
+        for (let [proto, keys] of [
+            [MutationObserver.prototype, ['observe', 'disconnect', 'takeRecords']],
+            [ResizeObserver.prototype, ['observe', 'unobserve', 'disconnect']],
+            [IntersectionObserver.prototype, ['observe', 'unobserve', 'disconnect', 'takeRecords']],
+        ]) {
+            for (let k of keys) {
+                try { Object.defineProperty(proto, k, { enumerable: true }); } catch (_) {}
+            }
+        }
         function __aeroNotifyLayoutReflow(vpW, vpH) {
             for (let ro of __aeroResizeObservers) {
                 if (ro.__targets.length === 0 || typeof ro.__cb !== 'function') continue;

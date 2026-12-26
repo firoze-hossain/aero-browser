@@ -540,7 +540,7 @@ pub fn install_full_dom_webidl(rt: &mut Runtime) {
                     for (let id of raw.split(',')) {
                         if (id) {
                             let n = __aeroWrapNid(parseInt(id, 10));
-                            if (n && (!isEl || (n !== self && self.contains(n)))) {
+                            if (n && (!isEl || n !== self)) {
                                 out.push(n);
                             }
                         }
@@ -930,27 +930,68 @@ pub fn install_full_dom_webidl(rt: &mut Runtime) {
             }
             return frag;
         }
+        function __aeroMatchCompound(el, comp) {
+            if (!el || el.nodeType !== 1 || !comp) return false;
+            let rest = comp.trim();
+            if (!rest) return false;
+            if (rest === '*') return true;
+            // Match optional leading tag name
+            let mTag = rest.match(/^[a-zA-Z0-9_-]+/);
+            if (mTag) {
+                if (!el.tagName || el.tagName.toLowerCase() !== mTag[0].toLowerCase()) return false;
+                rest = rest.slice(mTag[0].length);
+            } else if (rest[0] === '*') {
+                rest = rest.slice(1);
+            }
+            while (rest.length > 0) {
+                if (rest[0] === '#') {
+                    let m = rest.slice(1).match(/^[a-zA-Z0-9_-]+/);
+                    if (!m || el.id !== m[0]) return false;
+                    rest = rest.slice(1 + m[0].length);
+                } else if (rest[0] === '.') {
+                    let m = rest.slice(1).match(/^[a-zA-Z0-9_-]+/);
+                    if (!m || !el.classList || !el.classList.contains(m[0])) return false;
+                    rest = rest.slice(1 + m[0].length);
+                } else if (rest[0] === '[') {
+                    let end = rest.indexOf(']');
+                    if (end < 0) return false;
+                    let inner = rest.slice(1, end);
+                    let eq = inner.indexOf('=');
+                    if (eq < 0) {
+                        if (!el.hasAttribute || !el.hasAttribute(inner.trim())) return false;
+                    } else {
+                        let k = inner.slice(0, eq).trim();
+                        let v = inner.slice(eq + 1).trim().replace(/^['"]|['"]$/g, '');
+                        if (!el.getAttribute || el.getAttribute(k) !== v) return false;
+                    }
+                    rest = rest.slice(end + 1);
+                } else {
+                    return false;
+                }
+            }
+            return true;
+        }
         Element.prototype.matches = function(sel) {
+            if (this.__nid !== undefined && typeof __aeroLiveMatches === 'function') {
+                return !!__aeroLiveMatches(this.__nid, '' + sel);
+            }
             let s = ('' + sel).trim();
             if (!s) return false;
             for (let part of s.split(',')) {
                 let p = part.trim();
                 if (!p) continue;
-                if (p === '*') return true;
-                if (p.startsWith('#') && this.id === p.slice(1)) return true;
-                if (p.startsWith('.') && this.classList && this.classList.contains(p.slice(1))) return true;
-                if (p.startsWith('[') && p.endsWith(']')) {
-                    let inner = p.slice(1, -1);
-                    let eq = inner.indexOf('=');
-                    if (eq < 0) {
-                        if (this.hasAttribute && this.hasAttribute(inner.trim())) return true;
-                    } else {
-                        let k = inner.slice(0, eq).trim();
-                        let v = inner.slice(eq + 1).trim().replace(/^['"]|['"]$/g, '');
-                        if (this.getAttribute && this.getAttribute(k) === v) return true;
+                let tokens = p.split(/\s+/);
+                if (tokens.length === 1) {
+                    if (__aeroMatchCompound(this, tokens[0])) return true;
+                } else if (__aeroMatchCompound(this, tokens[tokens.length - 1])) {
+                    let cur = this.parentElement;
+                    let idx = tokens.length - 2;
+                    while (cur && idx >= 0) {
+                        if (__aeroMatchCompound(cur, tokens[idx])) idx--;
+                        cur = cur.parentElement;
                     }
+                    if (idx < 0) return true;
                 }
-                if (this.tagName && this.tagName.toLowerCase() === p.toLowerCase()) return true;
             }
             return false;
         };

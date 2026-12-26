@@ -564,6 +564,21 @@ pub fn install_live_arena(rt: &mut Runtime, state: Rc<RefCell<LiveArenaState>>) 
         Ok(ids)
     });
 
+    let s25m = state.clone();
+    rt.register_host_fn("__aeroLiveMatches", move |args| {
+        let nid = match args.first().and_then(|v| v.as_i32()) {
+            Some(i) if i >= 0 => NodeId(i as u32),
+            _ => return Ok(Value::from_bool(false)),
+        };
+        let sel = args
+            .get(1)
+            .and_then(|v| v.as_string())
+            .map(|s| s.to_rust_string())
+            .unwrap_or_default();
+        let matched = s25m.borrow().dom.matches_selector(nid, &sel);
+        Ok(Value::from_bool(matched))
+    });
+
     let s27 = state.clone();
     rt.register_host_str_fn("__aeroLiveGetAttrs", move |args| {
         let nid = NodeId(args.first().and_then(|v| v.as_i32()).unwrap_or(0).max(0) as u32);

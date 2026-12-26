@@ -2589,7 +2589,7 @@ impl Tab {
                     if !sess.has_pending_work() {
                         break;
                     }
-                    if iter >= 3 && t_js.elapsed().as_millis() >= 13_500 {
+                    if iter >= 3 && t_js.elapsed().as_millis() >= 13_500 && std::env::var_os("AERO_NO_TIME_CAP").is_none() {
                         break;
                     }
                 }
@@ -2597,8 +2597,7 @@ impl Tab {
                     let ce = sess.eval("typeof customElements !== 'undefined' ? String(!!customElements.get('ytd-app')) : 'no-ce'").unwrap_or_else(|e| e);
                     let yt_d = sess.eval("typeof window.ytInitialData !== 'undefined' ? 'has-data' : 'no-data'").unwrap_or_else(|e| e);
                     let ytd_kids = sess.eval("(() => { let a = document.querySelector('ytd-app'); return a ? (a.children.length + ':' + a.tagName) : 'no-ytd-app'; })()").unwrap_or_else(|e| e);
-                    let diag = sess.eval("(() => JSON.stringify({ polyType: typeof window.Polymer, polyKeys: window.Polymer ? Object.keys(window.Polymer) : [], dumpType: typeof window._DumpException, yterr: window.unhandledErrorMessages || null, ceCount: typeof __aeroCeRegistry !== 'undefined' ? __aeroCeRegistry.size : -1, ceMasthead: typeof customElements !== 'undefined' ? !!customElements.get('ytd-masthead') : false, lastCes: typeof __aeroCeRegistry !== 'undefined' ? Array.from(__aeroCeRegistry.keys()).slice(-10) : [] }))()").unwrap_or_else(|e| e);
-                    eprintln!("[DEBUG_TRACE] mut={} ce_ytd_app={} ytInitialData={} ytd_app={} diag={}", sess.dom_mutations(), ce, yt_d, ytd_kids, diag);
+                    eprintln!("[DEBUG_TRACE] mut={} ce_ytd_app={} ytInitialData={} ytd_app={}", sess.dom_mutations(), ce, yt_d, ytd_kids);
                     for l in sess.drain_console_logs().iter().take(20) {
                         eprintln!("[DEBUG_CONSOLE] {l}");
                     }

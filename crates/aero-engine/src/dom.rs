@@ -582,6 +582,19 @@ impl ArenaDom {
         results
     }
 
+    pub fn matches_selector(&self, nid: NodeId, selector: &str) -> bool {
+        let Some(node) = self.get(nid) else {
+            return false;
+        };
+        if !node.is_element() {
+            return false;
+        }
+        let parsed = crate::css::CssParser::parse_selector_list(selector);
+        parsed
+            .iter()
+            .any(|sel| sel.matches_in_dom(self, nid.0 as usize))
+    }
+
     fn collect_matching_selectors(
         &self,
         nid: NodeId,
