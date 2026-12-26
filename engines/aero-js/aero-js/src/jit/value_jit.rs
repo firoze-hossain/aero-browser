@@ -42,6 +42,8 @@ pub struct JitValueVtable {
     pub throw_val: extern "C" fn(*mut JitRuntimeCtx, u64),
     pub check_interrupt: extern "C" fn(*mut JitRuntimeCtx),
     pub bitor: extern "C" fn(*mut JitRuntimeCtx, u64, u64) -> u64,
+    pub get_upval: extern "C" fn(*mut JitRuntimeCtx, u16) -> u64,
+    pub set_upval: extern "C" fn(*mut JitRuntimeCtx, u16, u64),
 }
 
 /// Execution context passed to Value-JIT compiled functions.
@@ -53,6 +55,7 @@ pub struct JitRuntimeCtx {
     pub bailout: u8,
     pub deopt_pc: u32,
     pub exception: u64,
+    pub closure: *const core::ffi::c_void,
 }
 
 #[derive(Clone, Copy)]
@@ -255,7 +258,6 @@ pub(crate) fn alloc_wx_executable(code: &[u8]) -> Option<(*const u8, usize)> {
 fn is_value_jit_eligible(code: &CodeBlock) -> bool {
     if code.is_async
         || code.is_generator
-        || !code.upvalues.is_empty()
         || code.nested_fns.iter().any(|f| !f.upvalues.is_empty())
         || code.max_regs > 256
         || code.ops.is_empty()
@@ -306,6 +308,8 @@ fn is_value_jit_eligible(code: &CodeBlock) -> bool {
             | Op::Call { .. }
             | Op::Throw { .. }
             | Op::Ret { .. } => {}
+            #[cfg(target_arch = "x86_64")]
+            Op::GetUpval { .. } | Op::SetUpval { .. } => {}
             _ => return false,
         }
     }
@@ -484,6 +488,21 @@ fn compile_value_x86_64(ops: &[Op], tier: JitTier) -> Option<CompiledValueJit> {
             Op::Move { dst, src } => {
                 emit_load_reg(&mut buf, 0, src);
                 emit_store_reg(&mut buf, 0, dst);
+            }
+            Op::GetUpval { dst, uv } => {
+                // mov rdi, r12; mov esi, uv; call [r14 + 28*8]
+                buf.extend_from_slice(&[0x4C, 0x89, 0xE7, 0xBE]);
+                buf.extend_from_slice(&(uv as u32).to_le_bytes());
+                emit_call_vtable(&mut buf, 28);
+                emit_check_bailout(&mut buf, &mut bailout_fixups);
+                emit_store_reg(&mut buf, 0, dst);
+            }
+            Op::SetUpval { src, uv } => {
+                // mov rdi, r12; mov esi, uv; mov rdx, [r13+src*8]; call [r14 + 29*8]
+                buf.extend_from_slice(&[0x4C, 0x89, 0xE7, 0xBE]);
+                buf.extend_from_slice(&(uv as u32).to_le_bytes());
+                emit_load_reg(&mut buf, 2, src);
+                emit_call_vtable(&mut buf, 29);
             }
             Op::LoadK { dst, k } => {
                 // mov rdi, r12; movzx esi, k; call [r14 + 0]
@@ -1430,6 +1449,7 @@ pub(crate) fn invoke_value_jit_safe(
     vm: &mut crate::interp::Vm,
     jit: CompiledValueJit,
     code: crate::heap::GcPtr<crate::bytecode::CodeBlock>,
+    closure: Option<crate::heap::GcPtr<crate::heap::Closure>>,
     regs: alloc::vec::Vec<crate::value::Value>,
     start_pc: u32,
 ) -> Result<crate::value::Value, crate::value::Value> {
@@ -1462,6 +1482,8 @@ pub(crate) fn invoke_value_jit_safe(
         throw_val: tramp_throw_val,
         check_interrupt: tramp_check_interrupt,
         bitor: tramp_bitor,
+        get_upval: tramp_get_upval,
+        set_upval: tramp_set_upval,
     };
     if vm.jit_frames.len() >= 128
         || vm.frames.len() + vm.jit_frames.len() >= vm.limits.max_frames
@@ -1469,6 +1491,9 @@ pub(crate) fn invoke_value_jit_safe(
         return Err(vm.make_range_error("Maximum call stack size exceeded"));
     }
     vm.jit_frames.push(regs);
+    if let Some(cl) = closure {
+        vm.jit_closures.push(cl);
+    }
     let regs_ptr = vm
         .jit_frames
         .last_mut()
@@ -1481,8 +1506,14 @@ pub(crate) fn invoke_value_jit_safe(
         bailout: 0,
         deopt_pc: 0,
         exception: crate::value::Value::UNDEFINED.raw_bits(),
+        closure: closure
+            .map(|c| c.as_header().as_ptr() as *const core::ffi::c_void)
+            .unwrap_or(core::ptr::null()),
     };
     let raw = unsafe { jit.call_value(&mut ctx, regs_ptr, start_pc) };
+    if closure.is_some() {
+        vm.jit_closures.pop();
+    }
     vm.jit_frames.pop();
     if ctx.bailout != 0 {
         Err(crate::value::Value::from_raw_bits(ctx.exception))
@@ -1963,5 +1994,61 @@ extern "C" fn tramp_check_interrupt(ctx: *mut JitRuntimeCtx) {
     }
     if let Err(err) = vm.check_limits_and_gc() {
         let _ = finish_res(ctx, Err(err));
+    }
+}
+
+#[cfg(all(
+    feature = "jit",
+    feature = "std",
+    any(target_arch = "x86_64", target_arch = "aarch64")
+))]
+extern "C" fn tramp_get_upval(ctx: *mut JitRuntimeCtx, uv: u16) -> u64 {
+    let (vm, _) = unsafe { unpack_ctx(ctx) };
+    let cl_ptr = unsafe { (*ctx).closure };
+    if cl_ptr.is_null() {
+        return crate::value::Value::UNDEFINED.raw_bits();
+    }
+    let closure = unsafe {
+        crate::heap::GcPtr::<crate::heap::Closure>::from_header(
+            core::ptr::NonNull::new_unchecked(cl_ptr as *mut crate::heap::GcHeader),
+        )
+    };
+    if let Some(&uv_ptr) = closure.upvalues.get(uv as usize) {
+        let val = match uv_ptr.location {
+            Some(slot) => vm.regs[slot],
+            None => uv_ptr.closed,
+        };
+        if val.is_tdz() {
+            let err = vm.make_reference_error("Cannot access variable before initialization");
+            return finish_res(ctx, Err(err));
+        }
+        return val.raw_bits();
+    }
+    crate::value::Value::UNDEFINED.raw_bits()
+}
+
+#[cfg(all(
+    feature = "jit",
+    feature = "std",
+    any(target_arch = "x86_64", target_arch = "aarch64")
+))]
+extern "C" fn tramp_set_upval(ctx: *mut JitRuntimeCtx, uv: u16, val_bits: u64) {
+    let (vm, _) = unsafe { unpack_ctx(ctx) };
+    let cl_ptr = unsafe { (*ctx).closure };
+    if cl_ptr.is_null() {
+        return;
+    }
+    let closure = unsafe {
+        crate::heap::GcPtr::<crate::heap::Closure>::from_header(
+            core::ptr::NonNull::new_unchecked(cl_ptr as *mut crate::heap::GcHeader),
+        )
+    };
+    let val = crate::value::Value::from_raw_bits(val_bits);
+    if let Some(&uv_ptr) = closure.upvalues.get(uv as usize) {
+        let mut uv_mut = uv_ptr;
+        match uv_mut.location {
+            Some(slot) => vm.regs[slot] = val,
+            None => uv_mut.closed = val,
+        }
     }
 }

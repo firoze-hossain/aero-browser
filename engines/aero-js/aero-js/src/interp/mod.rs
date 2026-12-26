@@ -57,6 +57,7 @@ pub struct Vm {
     pub last_source: Option<String>,
     pub jit_enabled: bool,
     pub(crate) jit_frames: Vec<Vec<Value>>,
+    pub(crate) jit_closures: Vec<GcPtr<Closure>>,
     pub native_construct_active: bool,
     pub pending_rejections: Vec<(u32, Value)>,
     pub unhandled_rejections: Vec<String>,
@@ -121,6 +122,7 @@ impl Vm {
                 any(target_arch = "x86_64", target_arch = "aarch64")
             )),
             jit_frames: Vec::new(),
+            jit_closures: Vec::new(),
             native_construct_active: false,
             pending_rejections: Vec::new(),
             unhandled_rejections: Vec::new(),
@@ -432,7 +434,6 @@ impl Vm {
             && !is_ctor
             && !code.is_async
             && !code.is_generator
-            && code.upvalues.is_empty()
         {
             code.hot_count = code.hot_count.saturating_add(1);
             if code.value_jit_code.is_none() && code.hot_count >= 8 {
@@ -457,6 +458,7 @@ impl Vm {
                     self,
                     vjit,
                     code,
+                    Some(closure),
                     jit_regs,
                     0,
                 );
@@ -1219,7 +1221,6 @@ impl Vm {
                         && self.try_handlers.is_empty()
                         && self.open_upvalues.is_empty()
                         && self.with_stack.is_empty()
-                        && code.upvalues.is_empty()
                         && !self.frames[frame_idx].is_ctor
                     {
                         code.hot_count = code.hot_count.saturating_add(1);
@@ -1232,10 +1233,12 @@ impl Vm {
                         if let Some(vjit) = code.value_jit_code {
                             let needed = (code.max_regs as usize).max(2);
                             let mut jit_regs = self.regs[base..base + needed].to_vec();
+                            let jit_cl = self.frames[frame_idx].closure;
                             match crate::jit::value_jit::invoke_value_jit_safe(
                                 self,
                                 vjit,
                                 code,
+                                Some(jit_cl),
                                 jit_regs,
                                 target,
                             ) {
@@ -4574,6 +4577,9 @@ impl Vm {
         }
         for jf in &self.jit_frames {
             roots.extend_from_slice(jf);
+        }
+        for &cl in &self.jit_closures {
+            roots.push(cl.as_value());
         }
         let freed = self.heap.collect(&roots);
         // Prune dead ephemeron keys from WeakMap and WeakSet in O(Heap + WeakKeys)
