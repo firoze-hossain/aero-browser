@@ -2681,10 +2681,7 @@ impl Tab {
                     }
                 }
                 if std::env::var_os("AERO_DEBUG_TRACE").is_some() {
-                    let ce = sess.eval("typeof customElements !== 'undefined' ? String(!!customElements.get('ytd-app')) : 'no-ce'").unwrap_or_else(|e| e);
-                    let yt_d = sess.eval("typeof window.ytInitialData !== 'undefined' ? 'has-data' : 'no-data'").unwrap_or_else(|e| e);
-                    let ytd_kids = sess.eval("(() => { let a = document.querySelector('ytd-app'); return a ? (a.children.length + ':' + a.tagName) : 'no-ytd-app'; })()").unwrap_or_else(|e| e);
-                    eprintln!("[DEBUG_TRACE] remaining={} mut={} ce_ytd_app={} ytInitialData={} ytd_app={}", sess.pending_script_count(), sess.dom_mutations(), ce, yt_d, ytd_kids);
+                    eprintln!("[DEBUG_TRACE] remaining={} mut={}", sess.pending_script_count(), sess.dom_mutations());
                     for l in sess.drain_console_logs().iter().take(20) {
                         eprintln!("[DEBUG_CONSOLE] {l}");
                     }

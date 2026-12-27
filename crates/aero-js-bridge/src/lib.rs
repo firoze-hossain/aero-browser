@@ -1632,4 +1632,127 @@ mod tests {
         assert_eq!(b.eval_script("window.__s.join(',')").unwrap(), "1,2,3,4");
         assert_eq!(b.eval_script("String(window.__t)").unwrap(), "8");
     }
+
+    #[test]
+    fn step5_youtube_e2e_spa_and_apis() {
+        let html = r#"<!doctype html><body>
+            <ytd-app>
+                <ytd-searchbox id="sb"></ytd-searchbox>
+                <tp-yt-iron-dropdown id="dd"></tp-yt-iron-dropdown>
+                <div id="results"></div>
+            </ytd-app>
+            <script>
+                window.__events = [];
+                class YtdSearchbox extends HTMLElement {
+                    connectedCallback() {
+                        const shadow = this.attachShadow({ mode: 'open' });
+                        const form = document.createElement('form');
+                        const inp = document.createElement('input');
+                        inp.id = 'search';
+                        form.appendChild(inp);
+                        shadow.appendChild(form);
+                        inp.addEventListener('input', (e) => window.__events.push('input:' + inp.value));
+                        inp.addEventListener('keydown', (e) => window.__events.push('key:' + e.key));
+                        form.addEventListener('submit', (e) => {
+                            e.preventDefault();
+                            window.__events.push('submit:' + inp.value);
+                            history.pushState({ q: inp.value }, '', '/results?search_query=' + encodeURIComponent(inp.value));
+                            const res = document.getElementById('results');
+                            for (let i = 0; i < 12; i++) {
+                                const card = document.createElement('ytd-video-renderer');
+                                card.textContent = 'Rust Video ' + i;
+                                res.appendChild(card);
+                            }
+                        });
+                    }
+                }
+                class TpIronDropdown extends HTMLElement {
+                    connectedCallback() { this.__upgraded = true; }
+                }
+                customElements.define('ytd-searchbox', YtdSearchbox);
+                customElements.define('tp-yt-iron-dropdown', TpIronDropdown);
+
+                // Also test dynamic custom element inserted after define()
+                const dyn = document.createElement('ytd-video-renderer');
+                document.body.appendChild(dyn);
+                class YtdVideoRenderer extends HTMLElement {
+                    connectedCallback() { this.setAttribute('data-upgraded', '1'); }
+                }
+                customElements.define('ytd-video-renderer', YtdVideoRenderer);
+
+                // Observers + requestIdleCallback
+                const ro = new ResizeObserver((entries) => { window.__ro = entries.length; });
+                ro.observe(document.getElementById('results'));
+                const io = new IntersectionObserver((entries) => { window.__io = entries.length; });
+                io.observe(document.getElementById('results'));
+                requestIdleCallback(() => { window.__idle = true; });
+
+                // WebAssembly (BotGuard-style minimal module: (func (export "bg") (param i32) (result i32) local.get 0 i32.const 1 i32.add))
+                const wasmBytes = new Uint8Array([
+                    0x00,0x61,0x73,0x6d, 0x01,0x00,0x00,0x00,
+                    0x01,0x06,0x01,0x60,0x01,0x7f,0x01,0x7f,
+                    0x03,0x02,0x01,0x00,
+                    0x07,0x06,0x01,0x02,0x62,0x67,0x00,0x00,
+                    0x0a,0x09,0x01,0x07,0x00,0x20,0x00,0x41,0x01,0x6a,0x0b
+                ]);
+                WebAssembly.instantiate(wasmBytes).then(({ instance }) => {
+                    window.__wasm = instance.exports.bg(41);
+                });
+
+                // crypto.subtle SHA-256
+                crypto.subtle.digest('SHA-256', new Uint8Array([1, 2, 3])).then((buf) => {
+                    window.__sha = new Uint8Array(buf).length;
+                });
+
+                // /youtubei/v1/player fetch
+                fetch('/youtubei/v1/player', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ videoId: 'dQw4w9WgXcQ' })
+                }).then(r => { window.__playerStatus = r.status; });
+            </script>
+        </body>"#;
+        let http_fn: SharedHttpFn = std::sync::Arc::new(|method, url, body, _hdrs| {
+            if method == "POST" && url.ends_with("/youtubei/v1/player") && body.is_some() {
+                return Some(aero_engine::js::HttpFetchResponse {
+                    status: 200,
+                    headers: vec![("content-type".into(), "application/json".into())],
+                    body: br#"{"playabilityStatus":{"status":"OK"}}"#.to_vec(),
+                    final_url: url.to_string(),
+                });
+            }
+            None
+        });
+        let mut b = AeroJsBridge::new_deferred("https://www.youtube.com/", html, 1280, 720, 1.0, http_fn, None);
+        b.step_scripts_sliced(50);
+        // Type "rust" + Enter in ytd-searchbox shadow input
+        let typed = b.eval_script(
+            "(() => {
+                const sb = document.getElementById('sb');
+                const inp = sb.shadowRoot.querySelector('input');
+                const form = sb.shadowRoot.querySelector('form');
+                inp.value = 'rust';
+                inp.dispatchEvent(new Event('input', { bubbles: true }));
+                inp.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+                form.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+                return location.pathname + location.search;
+            })()"
+        ).unwrap();
+        assert_eq!(typed, "/results?search_query=rust");
+        for _ in 0..40 {
+            b.tick(16);
+            if !b.has_in_flight_work() && b.eval_script("String(!!window.__idle && !!window.__wasm && !!window.__sha && !!window.__playerStatus)").unwrap_or_default() == "true" {
+                break;
+            }
+        }
+        assert_eq!(b.eval_script("String(document.getElementById('dd').__upgraded)").unwrap(), "true");
+        assert_eq!(b.eval_script("String(document.querySelectorAll('#results ytd-video-renderer').length >= 10)").unwrap(), "true");
+        assert_eq!(b.eval_script("String(document.querySelector('ytd-video-renderer').getAttribute('data-upgraded'))").unwrap(), "1");
+        assert_eq!(b.eval_script("window.__events.join('|')").unwrap(), "input:rust|key:Enter|submit:rust");
+        assert_eq!(b.eval_script("String(window.__idle)").unwrap(), "true");
+        assert_eq!(b.eval_script("String(window.__wasm)").unwrap(), "42");
+        assert_eq!(b.eval_script("String(window.__sha)").unwrap(), "32");
+        assert_eq!(b.eval_script("String(window.__playerStatus)").unwrap(), "200");
+        assert!(b.eval_script("Number(window.__ro) >= 1 && Number(window.__io) >= 1").unwrap() == "true");
+    }
 }

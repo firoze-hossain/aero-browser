@@ -1264,6 +1264,14 @@ pub fn install_web_apis(rt: &mut Runtime, http_fn: Option<SharedHttpCallback>) -
             let kids = node.childNodes ? node.childNodes.slice() : [];
             let wasUpgraded = !!node.__ceUpgraded;
             __aeroCeUpgradeNode(node);
+            if (!node.__ceUpgraded && globalThis.__aeroCeInitialIndex) {
+                const tn = node.tagName ? String(node.tagName).toLowerCase() : '';
+                if (tn.indexOf('-') !== -1 && !__aeroCeRegistry.has(tn)) {
+                    let bucket = globalThis.__aeroCeInitialIndex.get(tn);
+                    if (!bucket) { bucket = []; globalThis.__aeroCeInitialIndex.set(tn, bucket); }
+                    bucket.push(node);
+                }
+            }
             if (wasUpgraded && node.__ceUpgraded && node.isConnected && typeof node.connectedCallback === 'function') {
                 node.connectedCallback();
             }

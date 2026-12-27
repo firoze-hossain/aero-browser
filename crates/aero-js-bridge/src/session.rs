@@ -120,7 +120,23 @@ impl AeroJsBridge {
                 }
                 continue;
             }
-            if entry.script_type == "application/json" {
+            let st_lower = entry.script_type.trim().to_ascii_lowercase();
+            let is_js_type = st_lower.is_empty()
+                || st_lower == "module"
+                || matches!(
+                    st_lower.split(';').next().unwrap_or("").trim(),
+                    "text/javascript"
+                        | "application/javascript"
+                        | "application/ecmascript"
+                        | "text/ecmascript"
+                        | "application/x-javascript"
+                        | "text/jscript"
+                        | "text/livescript"
+                        | "text/x-javascript"
+                        | "text/x-ecmascript"
+                        | "application/x-ecmascript"
+                );
+            if !is_js_type {
                 continue;
             }
             let resolved_src: Option<String> = entry.src.as_deref().map(|raw| {
@@ -259,20 +275,6 @@ impl AeroJsBridge {
                     line: 1,
                 });
             }
-        }
-
-        if ran >= max_steps && !self.scheduler.pending_scripts.is_empty() {
-            let err_url = self.scheduler.page_url.clone();
-            self.scheduler.issues.push(BrowserIssue {
-                severity: IssueSeverity::Warning,
-                category: IssueCategory::JsException,
-                message: format!(
-                    "Script scheduler step budget reached ({max_steps} scripts executed, {} remaining)",
-                    self.scheduler.pending_scripts.len()
-                ),
-                url: err_url,
-                line: 1,
-            });
         }
 
         if self.scheduler.pending_scripts.is_empty() && !self.scheduler.lifecycle_done {
