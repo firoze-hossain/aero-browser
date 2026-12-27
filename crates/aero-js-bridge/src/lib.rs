@@ -363,9 +363,14 @@ impl JsEngineBackend for AeroJsBridge {
         let timer_wall_ms = std::env::var("AERO_TIMER_WALL_MS")
             .ok()
             .and_then(|v| v.parse::<u64>().ok())
-            .unwrap_or(4_000);
-        self.runtime.set_max_wall_ms(timer_wall_ms);
+            .unwrap_or(2_000);
+        let t_tick = std::time::Instant::now();
         for cb in due_cbs {
+            let elapsed = t_tick.elapsed().as_millis() as u64;
+            if elapsed >= timer_wall_ms {
+                break;
+            }
+            self.runtime.set_max_wall_ms((timer_wall_ms - elapsed).max(50));
             if !self.runtime.is_callable(cb) {
                 continue;
             }

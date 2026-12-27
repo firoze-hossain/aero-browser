@@ -2589,7 +2589,7 @@ impl Tab {
                     if !sess.has_pending_work() {
                         break;
                     }
-                    if iter >= 3 && t_js.elapsed().as_millis() >= 13_500 && std::env::var_os("AERO_NO_TIME_CAP").is_none() {
+                    if iter >= 3 && t_js.elapsed().as_millis() >= 11_500 && std::env::var_os("AERO_NO_TIME_CAP").is_none() {
                         break;
                     }
                 }
