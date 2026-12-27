@@ -280,6 +280,7 @@ pub struct JsObject {
     pub kind: ObjectKind,
     pub extensible: bool,
     pub deleted_virtual: u8,
+    pub has_accessors: u8,
 }
 
 impl Trace for JsObject {
@@ -327,6 +328,7 @@ impl JsObject {
             kind,
             extensible: true,
             deleted_virtual: 0,
+            has_accessors: 0,
         }
     }
 }

@@ -500,6 +500,7 @@ impl Realm {
             .unwrap_or((Value::UNDEFINED, Value::UNDEFINED));
         let g = if getter.is_undefined() { prev_g } else { getter };
         let s = if setter.is_undefined() { prev_s } else { setter };
+        obj.has_accessors = 1;
         obj.accessors.insert(atom, (g, s));
     }
 

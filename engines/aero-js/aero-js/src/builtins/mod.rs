@@ -9923,6 +9923,7 @@ fn define_property_from_desc(vm: &mut Vm, mut obj: GcPtr<JsObject>, key: &str, d
         let final_g = getter.unwrap_or(prev_g);
         let final_s = setter.unwrap_or(prev_s);
         let mut obj_mut = obj;
+        obj_mut.has_accessors = 1;
         obj_mut.accessors.insert(atom, (final_g, final_s));
         vm.realm.define_prop_with_attrs(obj, key, None, attrs);
     } else {
@@ -10064,6 +10065,7 @@ fn define_symbol_property_from_desc(
     if has_get || has_set {
         let aa = acc_atom.unwrap_or_else(|| vm.realm.atoms.intern(&format!("Symbol(#{sid})")));
         obj.symbol_props.remove(&sid);
+        obj.has_accessors = 1;
         obj.accessors.insert(
             aa,
             (getter.unwrap_or(Value::UNDEFINED), setter.unwrap_or(Value::UNDEFINED)),
