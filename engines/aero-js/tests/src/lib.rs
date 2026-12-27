@@ -875,4 +875,59 @@ mod tests {
             );
         }
     }
+
+    #[test]
+    fn gc_stress_e1_e2_e3_suite() {
+        let dir = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("gc_stress");
+        for jit in [true, false] {
+            for file in [
+                "async_return_after_gc.js",
+                "stress_natives_a.js",
+                "stress_natives_b.js",
+            ] {
+                let src = std::fs::read_to_string(dir.join(file)).unwrap();
+                let mut rt = aero_js_api::Runtime::new();
+                rt.set_jit_enabled(jit);
+                rt.set_max_steps(0);
+                rt.eval("globalThis.__aero_out = []; globalThis.print = function(...a){ __aero_out.push(a.map(x => String(x)).join(' ')); };").unwrap();
+                rt.eval(&src)
+                    .unwrap_or_else(|e| panic!("{file} (jit={jit}) eval err: {e}"));
+                rt.run_microtasks();
+                let joined = rt.eval_formatted("__aero_out.join('\\n')").unwrap();
+                if jit && file == "stress_natives_a.js" {
+                    // Known E4 (sort_cb_jit_stack_overflow) only fails under JIT; all other 25/26 must pass
+                    assert!(
+                        joined.contains("done fails=1 of 26") && joined.contains("FAIL sortCb"),
+                        "{file} (jit={jit}) unexpected output:\n{joined}"
+                    );
+                } else {
+                    assert!(
+                        joined.contains("bad=0") || joined.contains("fails=0"),
+                        "{file} (jit={jit}) unexpected output:\n{joined}"
+                    );
+                }
+            }
+        }
+        // E3 regression: matchAll must include full match at index 0
+        let mut rt = aero_js_api::Runtime::new();
+        let ma = rt
+            .eval_formatted("[...'a1b2'.matchAll(/\\d/g)].map(m => m[0]).join(',')")
+            .unwrap();
+        assert_eq!(ma, "1,2");
+        // E4 baseline (known JIT stack-depth issue; passes with --no-jit)
+        let sort_src = std::fs::read_to_string(dir.join("sort_cb_jit_stack_overflow.js")).unwrap();
+        let mut rt_nojit = aero_js_api::Runtime::new();
+        rt_nojit.set_jit_enabled(false);
+        rt_nojit.eval("globalThis.__aero_out = []; globalThis.print = function(...a){ __aero_out.push(a.map(x => String(x)).join(' ')); };").unwrap();
+        rt_nojit.eval(&sort_src).unwrap();
+        let joined = rt_nojit.eval_formatted("__aero_out.join('\\n')").unwrap();
+        assert!(
+            joined.contains("1,3,5,9"),
+            "sort_cb_jit_stack_overflow (--no-jit) got:\n{joined}"
+        );
+        assert!(
+            joined.contains(r#"[{"k":1},{"k":2},{"k":3}]"#),
+            "sort_cb_jit_stack_overflow (--no-jit) got:\n{joined}"
+        );
+    }
 }

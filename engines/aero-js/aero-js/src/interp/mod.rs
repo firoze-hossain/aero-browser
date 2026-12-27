@@ -72,6 +72,9 @@ pub struct Vm {
     pub(crate) prof_enabled: bool,
     #[cfg(feature = "std")]
     pub(crate) native_prof: Vec<(u64, u64)>,
+    /// >0 while a Rust builtin that may hold unrooted `Value`s in locals is executing
+    /// (and possibly calling back into JS). GC is deferred meanwhile.
+    pub(crate) native_gc_guard: u32,
     #[cfg(feature = "std")]
     pub(crate) total_ops: u64,
 }
@@ -139,6 +142,7 @@ impl Vm {
             prof_enabled: std::env::var_os("AERO_DEBUG_TRACE").is_some(),
             #[cfg(feature = "std")]
             native_prof: Vec::new(),
+            native_gc_guard: 0,
             #[cfg(feature = "std")]
             total_ops: 0,
         };
@@ -340,7 +344,21 @@ impl Vm {
         let out = match self.realm.natives.get(idx) {
             Some(NativeCallable::Static(f)) => {
                 let func = *f;
-                func(self, this_arg, args)
+                // Pass-through natives never keep Values in Rust locals across the callback.
+                let pass_through = {
+                    let fp = func as *const () as usize;
+                    fp == crate::builtins::function_call as *const () as usize
+                        || fp == crate::builtins::function_apply as *const () as usize
+                        || fp == crate::builtins::reflect_apply as *const () as usize
+                };
+                if pass_through {
+                    func(self, this_arg, args)
+                } else {
+                    self.native_gc_guard += 1;
+                    let r = func(self, this_arg, args);
+                    self.native_gc_guard -= 1;
+                    r
+                }
             }
             Some(NativeCallable::Host(_)) => {
                 // Replace with dummy static temporarily
@@ -512,17 +530,31 @@ impl Vm {
         self.push_frame(closure, None, this_arg, args, 0, is_ctor)?;
         if is_async && !is_ctor {
             let (pid, p_val) = self.create_promise();
+            // The result-promise object lives only in this Rust local while the async
+            // body runs; a GC inside the body would free it (returning a recycled slot to
+            // the caller). Keep it rooted until we hand it back.
+            self.push_gc_root(p_val);
             self.awaited = None;
             let res = self.run_until_depth(entry_depth);
             if let Some((awaited_val, resume_dst)) = self.awaited.take() {
                 let aid = self.suspend_async_frame(None, pid, resume_dst);
                 self.schedule_async_resume(aid, awaited_val);
+                self.pop_gc_root();
                 return Ok(p_val);
             }
             match res {
-                Ok(v) => self.settle_promise(pid, true, v),
-                Err(e) => self.settle_promise(pid, false, e),
+                Ok(v) => {
+                    self.push_gc_root(v);
+                    self.settle_promise(pid, true, v);
+                    self.pop_gc_root();
+                }
+                Err(e) => {
+                    self.push_gc_root(e);
+                    self.settle_promise(pid, false, e);
+                    self.pop_gc_root();
+                }
             }
+            self.pop_gc_root();
             return Ok(p_val);
         }
         self.run_until_depth(entry_depth)
@@ -5437,6 +5469,12 @@ impl Vm {
                 std::eprintln!("[WALL_LIMIT] steps={} gc={} (p50={}us p95={}us max={}us) mat={} ({}ms) live={} stack={stack:?}", self.steps, self.heap.collections(), p50, p95, max, self.mat_count, self.mat_us / 1000, self.heap.live_count());
             }
             return Err(self.make_range_error(&format!("Execution time limit exceeded{loc}")));
+        }
+        // A builtin is mid-flight (its Rust locals are not GC roots): defer collection, unless
+        // the heap has grown very large, in which case memory pressure wins.
+        const DEFER_GC_HARD_CAP: usize = 768 * 1024 * 1024;
+        if self.native_gc_guard > 0 && self.heap.approx_bytes < DEFER_GC_HARD_CAP {
+            return Ok(());
         }
         if self.heap.should_collect() {
             self.collect_gc();

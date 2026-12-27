@@ -903,6 +903,8 @@ pub fn install_builtins(realm: &mut Realm, heap: &mut GcHeap) {
     realm.set_global("print", print_fn);
     let eval_fn_obj = realm.register_native_fn(heap, builtin_eval_fn, "eval", 1);
     realm.set_global("eval", eval_fn_obj.as_value());
+    let qm_fn_obj = realm.register_native_fn(heap, builtin_queue_microtask, "queueMicrotask", 1);
+    realm.set_global("queueMicrotask", qm_fn_obj.as_value());
     let fn_ctor = realm.register_native_ctor(heap, function_ctor_fn, "Function", 1);
     realm.define_prop_with_attrs(fn_ctor, "prototype", Some(realm.function_proto.as_value()), PropAttrs::empty());
     realm.define_prop_with_attrs(realm.function_proto, "constructor", Some(fn_ctor.as_value()), PropAttrs::WRITABLE | PropAttrs::CONFIGURABLE);
@@ -2997,6 +2999,11 @@ fn regexp_match_all(vm: &mut Vm, this: Value, args: &[Value]) -> Result<Value, V
                     GcKind::Object,
                     JsObject::new(vm.realm.shapes.root(), Some(vm.realm.array_proto), ObjectKind::Array),
                 );
+                {
+                    // Element 0 is the full match; `caps` only holds capture groups.
+                    let full: String = s.chars().skip(start).take(end.saturating_sub(start)).collect();
+                    arr.elements.push(JsString::from_str_alloc(&mut vm.heap, &full).as_value());
+                }
                 for c in caps {
                     arr.elements.push(match c {
                         Some(cs) => JsString::from_str_alloc(&mut vm.heap, &cs).as_value(),
@@ -3025,6 +3032,10 @@ fn regexp_match_all(vm: &mut Vm, this: Value, args: &[Value]) -> Result<Value, V
                 GcKind::Object,
                 JsObject::new(vm.realm.shapes.root(), Some(vm.realm.array_proto), ObjectKind::Array),
             );
+            {
+                let full: String = s.chars().skip(start).take(end.saturating_sub(start)).collect();
+                arr.elements.push(JsString::from_str_alloc(&mut vm.heap, &full).as_value());
+            }
             for c in caps {
                 arr.elements.push(match c {
                     Some(cs) => JsString::from_str_alloc(&mut vm.heap, &cs).as_value(),
@@ -3049,15 +3060,23 @@ fn regexp_match_all(vm: &mut Vm, this: Value, args: &[Value]) -> Result<Value, V
         GcKind::Object,
         JsObject::new(vm.realm.shapes.root(), Some(vm.realm.object_proto), ObjectKind::Ordinary),
     );
+    // Match results must be reachable from the iterator object, otherwise a GC between
+    // `next()` calls frees them (the host closure's captures are not traced).
+    let mut holder = vm.heap.alloc(
+        GcKind::Object,
+        JsObject::new(vm.realm.shapes.root(), Some(vm.realm.array_proto), ObjectKind::Array),
+    );
+    holder.elements = out;
+    vm.realm.define_prop_with_attrs(iter, "__aeroMatches", Some(holder.as_value()), PropAttrs::empty());
     let next_fn = vm.realm.register_host(&mut vm.heap, move |vm, _this, _args| {
         let i = idx.get();
         let res = vm.heap.alloc(
             GcKind::Object,
             JsObject::new(vm.realm.shapes.root(), Some(vm.realm.object_proto), ObjectKind::Ordinary),
         );
-        if i < out.len() {
+        if i < holder.elements.len() {
             idx.set(i + 1);
-            vm.realm.set_prop_on(res, "value", out[i]);
+            vm.realm.set_prop_on(res, "value", holder.elements[i]);
             vm.realm.set_prop_on(res, "done", Value::FALSE);
         } else {
             vm.realm.set_prop_on(res, "value", Value::UNDEFINED);
@@ -3990,6 +4009,20 @@ fn builtin_eval_fn(vm: &mut Vm, _this: Value, args: &[Value]) -> Result<Value, V
     };
     let src = s.to_rust_string();
     eval_source_in_vm(vm, &src)
+}
+
+fn builtin_queue_microtask(vm: &mut Vm, _this: Value, args: &[Value]) -> Result<Value, Value> {
+    let cb = args.first().copied().unwrap_or(Value::UNDEFINED);
+    if !is_callable(cb) {
+        return Err(vm.make_type_error("queueMicrotask: callback is not a function"));
+    }
+    vm.realm.jobs.enqueue(Job {
+        callback: cb,
+        this_arg: Value::UNDEFINED,
+        args: alloc::vec![],
+        resolve_promise: None,
+    });
+    Ok(Value::UNDEFINED)
 }
 
 fn to_string_or_throw(vm: &mut Vm, v: Value) -> Result<String, Value> {
@@ -4953,9 +4986,19 @@ fn promise_ctor_fn(vm: &mut Vm, this: Value, args: &[Value]) -> Result<Value, Va
         Ok(Value::UNDEFINED)
     });
     vm.realm.define_prop_with_attrs(rej_fn, "length", Some(Value::from_i32(1)), PropAttrs::CONFIGURABLE);
+    // `p_val` and the resolving functions live only in Rust locals while the executor runs;
+    // root them so a GC inside the executor cannot recycle them.
+    vm.push_gc_root(p_val);
+    vm.push_gc_root(res_fn.as_value());
+    vm.push_gc_root(rej_fn.as_value());
     if let Err(err) = vm.call_value(executor, Value::UNDEFINED, &[res_fn.as_value(), rej_fn.as_value()]) {
+        vm.push_gc_root(err);
         vm.settle_promise(pid, false, err);
+        vm.pop_gc_root();
     }
+    vm.pop_gc_root();
+    vm.pop_gc_root();
+    vm.pop_gc_root();
     Ok(p_val)
 }
 
@@ -6665,7 +6708,7 @@ fn reflect_has(vm: &mut Vm, _this: Value, args: &[Value]) -> Result<Value, Value
     Ok(Value::from_bool(vm.has_prop_val(obj, key_val)?))
 }
 
-fn reflect_apply(vm: &mut Vm, _this: Value, args: &[Value]) -> Result<Value, Value> {
+pub(crate) fn reflect_apply(vm: &mut Vm, _this: Value, args: &[Value]) -> Result<Value, Value> {
     let target = args.first().copied().unwrap_or(Value::UNDEFINED);
     if !is_callable(target) {
         return Err(vm.make_type_error("Reflect.apply target is not callable"));
@@ -9435,13 +9478,13 @@ fn intl_date_format_fn(vm: &mut Vm, this: Value, args: &[Value]) -> Result<Value
 
 // --- Additional ES / WebIDL Prototype Methods ---
 
-fn function_call(vm: &mut Vm, this: Value, args: &[Value]) -> Result<Value, Value> {
+pub(crate) fn function_call(vm: &mut Vm, this: Value, args: &[Value]) -> Result<Value, Value> {
     let this_arg = args.first().copied().unwrap_or(Value::UNDEFINED);
     let rest = if args.len() > 1 { &args[1..] } else { &[] };
     vm.call_value(this, this_arg, rest)
 }
 
-fn function_apply(vm: &mut Vm, this: Value, args: &[Value]) -> Result<Value, Value> {
+pub(crate) fn function_apply(vm: &mut Vm, this: Value, args: &[Value]) -> Result<Value, Value> {
     let this_arg = args.first().copied().unwrap_or(Value::UNDEFINED);
     let arg_arr = args.get(1).copied().unwrap_or(Value::UNDEFINED);
     let call_args: Vec<Value> = if let Some(o) = arg_arr.as_object() {
@@ -12409,16 +12452,31 @@ fn array_from(vm: &mut Vm, _this: Value, args: &[Value]) -> Result<Value, Value>
             }
         }
     }
-    if let Some(mf) = map_fn {
-        for (i, item) in elems.iter_mut().enumerate() {
-            *item = vm.call_value(mf, Value::UNDEFINED, &[*item, Value::from_i32(i as i32)])?;
-        }
-    }
     let mut arr = vm.heap.alloc(
         GcKind::Object,
         JsObject::new(vm.realm.shapes.root(), Some(vm.realm.array_proto), ObjectKind::Array),
     );
     arr.elements = elems;
+    if let Some(mf) = map_fn {
+        // Keep the result array (which now owns every element) rooted while user callbacks run.
+        vm.push_gc_root(arr.as_value());
+        let n = arr.elements.len();
+        for i in 0..n {
+            let item = arr.elements[i];
+            match vm.call_value(mf, Value::UNDEFINED, &[item, Value::from_i32(i as i32)]) {
+                Ok(v) => {
+                    if i < arr.elements.len() {
+                        arr.elements[i] = v;
+                    }
+                }
+                Err(e) => {
+                    vm.pop_gc_root();
+                    return Err(e);
+                }
+            }
+        }
+        vm.pop_gc_root();
+    }
     Ok(arr.as_value())
 }
 

@@ -1,0 +1,11 @@
+<!doctype html><body><div id=o></div><script>
+const o=[];
+(async()=>{
+for (let i=0;i<6;i++){
+ const h=async()=>{const r=await fetch('/bin');const x=r.headers.get('x-test');return [r.status,x]};
+ const v=await h();
+ o.push(i+' '+(Array.isArray(v)?'ARR':('OBJ keys='+Object.keys(v).slice(0,4)))+' '+(v instanceof Response));
+}
+document.getElementById('o').innerHTML=o.map(l=>'<div>'+l+'</div>').join('');
+})();
+</script>

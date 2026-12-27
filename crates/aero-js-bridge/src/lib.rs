@@ -1468,4 +1468,95 @@ mod tests {
         for _ in 0..5 { b4.tick(16); }
         assert_eq!(b4.eval_script("__swRegCount").unwrap(), "1");
     }
+
+    #[test]
+    fn step1_tools_repro_fetch_semantics() {
+        let html_path = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("../../tools/repro/fetch_semantics.html");
+        let html = std::fs::read_to_string(html_path).unwrap();
+        let echo_http: SharedHttpFn = std::sync::Arc::new(|method, url, body, hdrs| {
+            let path = url.split("://").nth(1).and_then(|s| s.find('/').map(|i| &s[i..])).unwrap_or("/");
+            if url.starts_with("http://127.0.0.1:1/") {
+                return None;
+            }
+            if path == "/bin" {
+                let mut b: Vec<u8> = (0u8..=255).collect();
+                b.extend_from_slice(&[0xff, 0xfe, 0x80]);
+                return Some(aero_engine::js::HttpFetchResponse {
+                    status: 200,
+                    headers: vec![
+                        ("content-type".into(), "application/octet-stream".into()),
+                        ("x-test".into(), "abc".into()),
+                        ("x-goog-thing".into(), "1".into()),
+                    ],
+                    body: b,
+                    final_url: url.to_string(),
+                });
+            }
+            if path == "/json" {
+                return Some(aero_engine::js::HttpFetchResponse {
+                    status: 200,
+                    headers: vec![("content-type".into(), "application/json; charset=utf-8".into())],
+                    body: br#"{"a":[1,2,3],"u":"\xc3\xa9\xe2\x82\xac"}"#.to_vec(),
+                    final_url: url.to_string(),
+                });
+            }
+            if path == "/404" {
+                return Some(aero_engine::js::HttpFetchResponse {
+                    status: 404,
+                    headers: vec![("content-type".into(), "text/plain".into())],
+                    body: b"nope".to_vec(),
+                    final_url: url.to_string(),
+                });
+            }
+            if path == "/204" {
+                return Some(aero_engine::js::HttpFetchResponse {
+                    status: 204,
+                    headers: vec![],
+                    body: Vec::new(),
+                    final_url: url.to_string(),
+                });
+            }
+            if path == "/redir" {
+                return Some(aero_engine::js::HttpFetchResponse {
+                    status: 200,
+                    headers: vec![("content-type".into(), "application/json; charset=utf-8".into())],
+                    body: br#"{"a":[1,2,3]}"#.to_vec(),
+                    final_url: "http://127.0.0.1:8769/json".into(),
+                });
+            }
+            if path == "/echo" {
+                let mut h_map = Vec::new();
+                for (k, v) in hdrs {
+                    let kl = k.to_ascii_lowercase();
+                    if matches!(kl.as_str(), "content-type" | "x-a" | "x-b" | "accept") {
+                        h_map.push(format!("\"{kl}\":\"{}\"", v.replace('"', "\\\"")));
+                    }
+                }
+                let b_hex: String = body.unwrap_or(&[]).iter().map(|b| format!("{b:02x}")).collect();
+                let resp = format!("{{\"m\":\"{method}\",\"h\":{{{}}},\"b\":\"{b_hex}\"}}", h_map.join(","));
+                return Some(aero_engine::js::HttpFetchResponse {
+                    status: 200,
+                    headers: vec![("content-type".into(), "application/json".into())],
+                    body: resp.into_bytes(),
+                    final_url: url.to_string(),
+                });
+            }
+            None
+        });
+        let mut b = AeroJsBridge::with_page("http://127.0.0.1:8769/fetch_semantics.html", &html, echo_http, None);
+        b.step_scripts(100);
+        for _ in 0..100 {
+            b.tick(16);
+            if b.eval_script("String(!!window.__done)").unwrap_or_default() == "true" {
+                break;
+            }
+        }
+        assert_eq!(b.eval_script("String(!!window.__done)").unwrap(), "true");
+        let txt = b.eval_script("document.getElementById('out').textContent").unwrap();
+        assert!(txt.contains("bin.len/sum: [259,33277,255,255,254,128]"), "got: {txt}");
+        assert!(txt.contains("post.u8: {'m':'POST','h':{},'b':'0001feff80'}"), "got: {txt}");
+        assert!(txt.contains("Response.clone: ['abc','abc']"), "got: {txt}");
+        assert!(txt.contains("Headers.iter: [['b','1, 3'],['a','2']]"), "got: {txt}");
+    }
 }
