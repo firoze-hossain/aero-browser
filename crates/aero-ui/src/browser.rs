@@ -1372,6 +1372,20 @@ impl AeroBrowser {
                         self.navigate(&next_url);
                     }
                 }
+                if let Some(elapsed_ms) = worker.unresponsive_ms() {
+                    let tab = self.tab_mgr.active_tab_mut();
+                    tab.record_issues(&[aero_engine::diagnostics::BrowserIssue::new(
+                        aero_engine::diagnostics::IssueSeverity::Warning,
+                        aero_engine::diagnostics::IssueCategory::JsException,
+                        &tab.url.clone(),
+                        0,
+                        format!("Page unresponsive ({}s) — user may wait or stop script", elapsed_ms / 1000),
+                    )]);
+                    self.devtools.issues = tab.issues.clone();
+                    // Reset window so warning is emitted at most once per 30s if user continues waiting.
+                    worker.continue_waiting();
+                    changed = true;
+                }
                 if let Some(ref telem) = self.tab_mgr.active_tab().nav_telemetry.clone() {
                     let (new_issues, resources) = if let Ok(mut g) = telem.lock() {
                         (
@@ -1396,8 +1410,8 @@ impl AeroBrowser {
             } else if let Some(js_sess) = self.tab_mgr.active_tab().js_session.clone() {
                 let updated_dom = if let Ok(mut s) = js_sess.0.try_borrow_mut() {
                     let prev_mut = s.dom_mutations();
-                    let _ = s.step_scripts(16);
-                    s.tick(16);
+                    let _ = s.step_scripts(8);
+                    s.tick(8);
                     if s.dom_mutations() != prev_mut {
                         Some(s.export_dom_tree())
                     } else {

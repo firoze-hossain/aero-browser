@@ -307,8 +307,32 @@ impl AeroJsBridge {
         ran
     }
 
+    /// Run pending scripts cooperatively within `budget_ms` (always executing at
+    /// least one pending script if any exist, and never discarding remaining scripts).
+    pub fn step_scripts_sliced(&mut self, budget_ms: u64) -> usize {
+        let t0 = std::time::Instant::now();
+        let mut ran = 0usize;
+        loop {
+            let n = self.step_scripts(1);
+            if n == 0 {
+                break;
+            }
+            ran += n;
+            if t0.elapsed().as_millis() as u64 >= budget_ms {
+                break;
+            }
+        }
+        ran
+    }
+
+    pub fn pending_script_count(&self) -> usize {
+        self.scheduler.pending_scripts.len()
+            + self.live_arena.borrow().pending_dynamic_scripts.len()
+    }
+
     pub fn has_pending_scripts(&self) -> bool {
         !self.scheduler.pending_scripts.is_empty()
+            || !self.live_arena.borrow().pending_dynamic_scripts.is_empty()
     }
 
     pub fn take_dom_dirty(&mut self) -> bool {

@@ -75,6 +75,10 @@ impl Runtime {
         self.vm.limits.interrupt.store(false, Ordering::Relaxed);
     }
 
+    pub fn interrupt_handle(&self) -> std::sync::Arc<std::sync::atomic::AtomicBool> {
+        self.vm.limits.interrupt.clone()
+    }
+
     pub fn console_output(&self) -> &[String] {
         &self.vm.realm.console_output
     }

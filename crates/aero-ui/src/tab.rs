@@ -70,6 +70,8 @@ pub struct JsWorkerSnapshot {
 pub struct JsWorkerHandle {
     pub cmd_tx: std::sync::mpsc::Sender<JsWorkerCmd>,
     pub snap_rx: std::sync::Arc<std::sync::Mutex<std::sync::mpsc::Receiver<JsWorkerSnapshot>>>,
+    pub busy_since_ms: std::sync::Arc<std::sync::atomic::AtomicU64>,
+    pub interrupt: std::sync::Arc<std::sync::Mutex<Option<std::sync::Arc<std::sync::atomic::AtomicBool>>>>,
 }
 
 #[cfg(feature = "std")]
@@ -80,7 +82,42 @@ impl std::fmt::Debug for JsWorkerHandle {
 }
 
 #[cfg(feature = "std")]
+fn epoch_ms_now() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_millis() as u64)
+        .unwrap_or(1)
+}
+
+#[cfg(feature = "std")]
 impl JsWorkerHandle {
+    /// Returns `Some(elapsed_ms)` if the worker has been continuously busy in JS
+    /// without yielding for at least 30 seconds.
+    pub fn unresponsive_ms(&self) -> Option<u64> {
+        let since = self.busy_since_ms.load(std::sync::atomic::Ordering::Relaxed);
+        if since == 0 {
+            return None;
+        }
+        let elapsed = epoch_ms_now().saturating_sub(since);
+        (elapsed >= 30_000).then_some(elapsed)
+    }
+
+    /// User control: keep waiting for the unresponsive page (resets the 30s timer).
+    pub fn continue_waiting(&self) {
+        self.busy_since_ms
+            .store(epoch_ms_now(), std::sync::atomic::Ordering::Relaxed);
+    }
+
+    /// User control: interrupt the running script and shut down the JS worker.
+    pub fn stop_script(&self) {
+        if let Ok(g) = self.interrupt.lock() {
+            if let Some(flag) = g.as_ref() {
+                flag.store(true, std::sync::atomic::Ordering::Relaxed);
+            }
+        }
+        let _ = self.cmd_tx.send(JsWorkerCmd::Shutdown);
+    }
+
     #[allow(clippy::too_many_arguments)]
     pub fn spawn(
         effective_url: String,
@@ -94,6 +131,10 @@ impl JsWorkerHandle {
     ) -> Self {
         let (cmd_tx, cmd_rx) = std::sync::mpsc::channel::<JsWorkerCmd>();
         let (snap_tx, snap_rx) = std::sync::mpsc::channel::<JsWorkerSnapshot>();
+        let busy_since_ms = std::sync::Arc::new(std::sync::atomic::AtomicU64::new(0));
+        let busy_clone = busy_since_ms.clone();
+        let interrupt_slot = std::sync::Arc::new(std::sync::Mutex::new(None));
+        let interrupt_clone = interrupt_slot.clone();
         let _ = std::thread::Builder::new()
             .name("aero-js-tab".to_owned())
             .stack_size(64 * 1024 * 1024)
@@ -107,6 +148,9 @@ impl JsWorkerHandle {
                     http_fn,
                     cookie_jar,
                 );
+                if let Ok(mut g) = interrupt_clone.lock() {
+                    *g = Some(sess.interrupt_handle());
+                }
                 if !scriptlet_js.is_empty() {
                     let _ = sess.eval(&scriptlet_js);
                 }
@@ -116,13 +160,17 @@ impl JsWorkerHandle {
                     while let Ok(cmd) = cmd_rx.try_recv() {
                         match cmd {
                             JsWorkerCmd::Eval(js) => {
+                                busy_clone.store(epoch_ms_now(), std::sync::atomic::Ordering::Relaxed);
                                 let _ = sess.eval(&js);
+                                busy_clone.store(0, std::sync::atomic::Ordering::Relaxed);
                             }
                             JsWorkerCmd::Shutdown => return,
                         }
                     }
-                    let ran = sess.step_scripts(32);
-                    aero_engine::js::JsEngineBackend::tick(&mut sess, 16);
+                    busy_clone.store(epoch_ms_now(), std::sync::atomic::Ordering::Relaxed);
+                    let ran = sess.step_scripts_sliced(8);
+                    aero_engine::js::JsEngineBackend::tick(&mut sess, 8);
+                    busy_clone.store(0, std::sync::atomic::Ordering::Relaxed);
                     let cur_mut = sess.dom_mutations();
                     let issues = sess.issues();
                     let pending_nav = sess.take_pending_navigation();
@@ -146,14 +194,18 @@ impl JsWorkerHandle {
                             return;
                         }
                     }
-                    if ran == 0 {
+                    if ran == 0 && !aero_engine::js::JsEngineBackend::has_pending_work(&sess) {
                         std::thread::sleep(std::time::Duration::from_millis(12));
+                    } else if ran == 0 {
+                        std::thread::sleep(std::time::Duration::from_millis(4));
                     }
                 }
             });
         Self {
             cmd_tx,
             snap_rx: std::sync::Arc::new(std::sync::Mutex::new(snap_rx)),
+            busy_since_ms,
+            interrupt: interrupt_slot,
         }
     }
 }
@@ -2580,24 +2632,59 @@ impl Tab {
                     None,
                 );
                 let dbg = std::env::var_os("AERO_DEBUG_TRACE").is_some();
-                for iter in 0..20 {
-                    if dbg { eprintln!("[DEBUG_TRACE] iter={iter} step_scripts start elapsed={}ms", t_js.elapsed().as_millis()); }
-                    sess.step_scripts(100);
-                    if dbg { eprintln!("[DEBUG_TRACE] iter={iter} tick start elapsed={}ms", t_js.elapsed().as_millis()); }
-                    sess.tick(50);
-                    if dbg { eprintln!("[DEBUG_TRACE] iter={iter} done elapsed={}ms pending={}", t_js.elapsed().as_millis(), sess.has_pending_work()); }
+                let trace_max_ms = std::env::var("AERO_TRACE_MAX_MS")
+                    .ok()
+                    .and_then(|v| v.parse::<u64>().ok());
+                let mut iter = 0usize;
+                let mut settled_ticks = 0usize;
+                loop {
+                    if dbg {
+                        eprintln!(
+                            "[DEBUG_TRACE] iter={iter} step_scripts start remaining={} elapsed={}ms",
+                            sess.pending_script_count(),
+                            t_js.elapsed().as_millis()
+                        );
+                    }
+                    sess.step_scripts_sliced(8);
+                    if dbg {
+                        eprintln!(
+                            "[DEBUG_TRACE] iter={iter} tick start remaining={} elapsed={}ms",
+                            sess.pending_script_count(),
+                            t_js.elapsed().as_millis()
+                        );
+                    }
+                    sess.tick(16);
+                    if dbg {
+                        eprintln!(
+                            "[DEBUG_TRACE] iter={iter} done remaining={} elapsed={}ms pending={}",
+                            sess.pending_script_count(),
+                            t_js.elapsed().as_millis(),
+                            sess.has_pending_work()
+                        );
+                    }
+                    iter += 1;
                     if !sess.has_pending_work() {
                         break;
                     }
-                    if iter >= 3 && t_js.elapsed().as_millis() >= 10_000 && std::env::var_os("AERO_NO_TIME_CAP").is_none() {
-                        break;
+                    if !sess.has_in_flight_work() {
+                        settled_ticks += 1;
+                        if settled_ticks >= 16 {
+                            break;
+                        }
+                    } else {
+                        settled_ticks = 0;
+                    }
+                    if let Some(max_ms) = trace_max_ms {
+                        if t_js.elapsed().as_millis() as u64 >= max_ms {
+                            break;
+                        }
                     }
                 }
                 if std::env::var_os("AERO_DEBUG_TRACE").is_some() {
                     let ce = sess.eval("typeof customElements !== 'undefined' ? String(!!customElements.get('ytd-app')) : 'no-ce'").unwrap_or_else(|e| e);
                     let yt_d = sess.eval("typeof window.ytInitialData !== 'undefined' ? 'has-data' : 'no-data'").unwrap_or_else(|e| e);
                     let ytd_kids = sess.eval("(() => { let a = document.querySelector('ytd-app'); return a ? (a.children.length + ':' + a.tagName) : 'no-ytd-app'; })()").unwrap_or_else(|e| e);
-                    eprintln!("[DEBUG_TRACE] mut={} ce_ytd_app={} ytInitialData={} ytd_app={}", sess.dom_mutations(), ce, yt_d, ytd_kids);
+                    eprintln!("[DEBUG_TRACE] remaining={} mut={} ce_ytd_app={} ytInitialData={} ytd_app={}", sess.pending_script_count(), sess.dom_mutations(), ce, yt_d, ytd_kids);
                     for l in sess.drain_console_logs().iter().take(20) {
                         eprintln!("[DEBUG_CONSOLE] {l}");
                     }
@@ -2994,8 +3081,8 @@ impl Tab {
                     let _ = aero_engine::js::JsEngineBackend::eval_script(&mut s, &scriptlet_js);
                 }
                 if progressive_js {
-                    aero_engine::js::JsEngineBackend::step_scripts(&mut s, 50);
-                    aero_engine::js::JsEngineBackend::tick(&mut s, 16);
+                    aero_engine::js::JsEngineBackend::step_scripts(&mut s, 8);
+                    aero_engine::js::JsEngineBackend::tick(&mut s, 8);
                 } else {
                     aero_engine::js::JsEngineBackend::tick(&mut s, 200);
                 }

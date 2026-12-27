@@ -46,6 +46,7 @@ pub struct AeroJsBridge {
     gl_state: Rc<RefCell<webgl::GlState>>,
     async_fetch: web_apis::SharedAsyncFetchState,
     module_base: Rc<RefCell<String>>,
+    pending_due_cbs: std::collections::VecDeque<Value>,
 }
 
 impl AeroJsBridge {
@@ -148,7 +149,7 @@ impl AeroJsBridge {
         let max_wall_ms = std::env::var("AERO_MAX_WALL_MS")
             .ok()
             .and_then(|v| v.parse::<u64>().ok())
-            .unwrap_or(25_000);
+            .unwrap_or(0);
         runtime.set_max_wall_ms(max_wall_ms);
         runtime.set_limits(4096, 2_097_152, 512 * 1024 * 1024);
         let arena = Rc::new(RefCell::new(DomArena::new()));
@@ -208,6 +209,7 @@ impl AeroJsBridge {
             gl_state,
             async_fetch,
             module_base,
+            pending_due_cbs: std::collections::VecDeque::new(),
         }
     }
 
@@ -233,6 +235,16 @@ impl AeroJsBridge {
 
     pub fn set_max_wall_ms(&mut self, max_wall_ms: u64) {
         self.runtime.set_max_wall_ms(max_wall_ms);
+    }
+
+    pub fn interrupt_handle(&self) -> std::sync::Arc<std::sync::atomic::AtomicBool> {
+        self.runtime.interrupt_handle()
+    }
+
+    pub fn has_in_flight_work(&self) -> bool {
+        !self.pending_due_cbs.is_empty()
+            || self.async_fetch.borrow().in_flight > 0
+            || self.has_pending_scripts()
     }
 
     /// Configures the per-profile / per-container disk storage root and origin key
@@ -360,17 +372,21 @@ impl JsEngineBackend for AeroJsBridge {
             });
             ready
         };
-        let timer_wall_ms = std::env::var("AERO_TIMER_WALL_MS")
+        for cb in due_cbs {
+            self.pending_due_cbs.push_back(cb);
+        }
+        let slice_ms = std::env::var("AERO_TIMER_WALL_MS")
             .ok()
             .and_then(|v| v.parse::<u64>().ok())
-            .unwrap_or(1_800);
+            .unwrap_or_else(|| delta_ms.max(8));
         let t_tick = std::time::Instant::now();
-        for cb in due_cbs {
-            let elapsed = t_tick.elapsed().as_millis() as u64;
-            if elapsed >= timer_wall_ms {
+        let mut ran_any = false;
+        while let Some(cb) = self.pending_due_cbs.pop_front() {
+            if ran_any && (t_tick.elapsed().as_millis() as u64) >= slice_ms {
+                self.pending_due_cbs.push_front(cb);
                 break;
             }
-            self.runtime.set_max_wall_ms((timer_wall_ms - elapsed).max(500));
+            ran_any = true;
             if !self.runtime.is_callable(cb) {
                 continue;
             }
@@ -385,11 +401,6 @@ impl JsEngineBackend for AeroJsBridge {
             }
         }
         self.runtime.run_microtasks();
-        let restore_wall_ms = std::env::var("AERO_MAX_WALL_MS")
-            .ok()
-            .and_then(|v| v.parse::<u64>().ok())
-            .unwrap_or(25_000);
-        self.runtime.set_max_wall_ms(restore_wall_ms);
         if self.live_arena.borrow().dirty {
             self.live_arena.borrow_mut().dirty = false;
             let _ = self.runtime.eval(
@@ -426,8 +437,7 @@ impl JsEngineBackend for AeroJsBridge {
     }
 
     fn step_scripts(&mut self, budget_ms: u64) -> bool {
-        let max_steps = (budget_ms.max(1) / 4).max(1) as usize;
-        let ran = AeroJsBridge::step_scripts(self, max_steps);
+        let ran = AeroJsBridge::step_scripts_sliced(self, budget_ms.max(1));
         self.runtime.run_microtasks();
         ran > 0 || AeroJsBridge::has_pending_scripts(self)
     }
@@ -445,6 +455,7 @@ impl JsEngineBackend for AeroJsBridge {
 
     fn has_pending_work(&self) -> bool {
         !self.arena.borrow().timers.is_empty()
+            || !self.pending_due_cbs.is_empty()
             || self.async_fetch.borrow().in_flight > 0
             || AeroJsBridge::has_pending_scripts(self)
     }
@@ -1592,5 +1603,33 @@ mod tests {
         let txt = b.eval_script("document.getElementById('o').innerHTML").unwrap();
         let expected = "<div>0 ARR false</div><div>1 ARR false</div><div>2 ARR false</div><div>3 ARR false</div><div>4 ARR false</div><div>5 ARR false</div>";
         assert_eq!(txt, expected, "got: {txt}");
+    }
+
+    #[test]
+    fn step4_cooperative_slicing_never_drops_scripts_or_timers() {
+        let html = r#"<!doctype html><body>
+            <script>window.__s = []; window.__t = 0;</script>
+            <script>window.__s.push(1);</script>
+            <script>window.__s.push(2);</script>
+            <script>window.__s.push(3);</script>
+            <script>window.__s.push(4);</script>
+            <script>
+                for (let i = 0; i < 8; i++) {
+                    setTimeout(() => { window.__t++; }, 1);
+                }
+            </script>
+        </body>"#;
+        let noop_http: SharedHttpFn = std::sync::Arc::new(|_, _, _, _| None);
+        let mut b = AeroJsBridge::new_deferred("http://127.0.0.1/slice.html", html, 800, 600, 1.0, noop_http, None);
+        for _ in 0..30 {
+            b.step_scripts_sliced(0);
+            b.tick(1);
+            if !b.has_pending_work() {
+                break;
+            }
+        }
+        assert!(!b.has_pending_work(), "pending_scripts or timers still left!");
+        assert_eq!(b.eval_script("window.__s.join(',')").unwrap(), "1,2,3,4");
+        assert_eq!(b.eval_script("String(window.__t)").unwrap(), "8");
     }
 }

@@ -527,7 +527,7 @@ pub struct RuntimeLimits {
     pub max_heap_bytes: usize,
     pub max_steps: u64,
     pub max_wall_ms: u64,
-    pub interrupt: AtomicBool,
+    pub interrupt: alloc::sync::Arc<AtomicBool>,
 }
 
 impl Default for RuntimeLimits {
@@ -538,7 +538,7 @@ impl Default for RuntimeLimits {
             max_heap_bytes: 512 * 1024 * 1024,
             max_steps: 0,
             max_wall_ms: 0,
-            interrupt: AtomicBool::new(false),
+            interrupt: alloc::sync::Arc::new(AtomicBool::new(false)),
         }
     }
 }
