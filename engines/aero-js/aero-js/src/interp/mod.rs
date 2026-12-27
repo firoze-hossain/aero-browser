@@ -429,13 +429,19 @@ impl Vm {
                 code.hot_count = code.hot_count.saturating_add(1);
                 if !code.jit_attempted && code.jit_code.is_none() && code.hot_count >= 8 {
                     code.jit_attempted = true;
-                    code.jit_code = crate::jit::try_compile_tier(&code, crate::jit::JitTier::Baseline);
+                    code.jit_code = crate::jit::try_compile_tier_checked(
+                        &code,
+                        crate::jit::JitTier::Baseline,
+                        &self.realm.atoms,
+                    );
                 } else if matches!(code.jit_code, Some(j) if j.tier == crate::jit::JitTier::Baseline)
                     && code.hot_count >= 64
                 {
-                    if let Some(opt_jit) =
-                        crate::jit::try_compile_tier(&code, crate::jit::JitTier::Optimizing)
-                    {
+                    if let Some(opt_jit) = crate::jit::try_compile_tier_checked(
+                        &code,
+                        crate::jit::JitTier::Optimizing,
+                        &self.realm.atoms,
+                    ) {
                         code.jit_code = Some(opt_jit);
                     }
                 }
@@ -1586,19 +1592,22 @@ impl Vm {
                                         }
                                         if all_i32 {
                                             cl_code.hot_count = cl_code.hot_count.saturating_add(1);
-                                            if cl_code.jit_code.is_none() && cl_code.hot_count >= 8 {
-                                                cl_code.jit_code = crate::jit::try_compile_tier(
+                                            if !cl_code.jit_attempted && cl_code.jit_code.is_none() && cl_code.hot_count >= 8 {
+                                                cl_code.jit_attempted = true;
+                                                cl_code.jit_code = crate::jit::try_compile_tier_checked(
                                                     &cl_code,
                                                     crate::jit::JitTier::Baseline,
+                                                    &self.realm.atoms,
                                                 );
                                             } else if matches!(
                                                 cl_code.jit_code,
                                                 Some(j) if j.tier == crate::jit::JitTier::Baseline
                                             ) && cl_code.hot_count >= 64
                                             {
-                                                if let Some(opt_jit) = crate::jit::try_compile_tier(
+                                                if let Some(opt_jit) = crate::jit::try_compile_tier_checked(
                                                     &cl_code,
                                                     crate::jit::JitTier::Optimizing,
+                                                    &self.realm.atoms,
                                                 ) {
                                                     cl_code.jit_code = Some(opt_jit);
                                                 }

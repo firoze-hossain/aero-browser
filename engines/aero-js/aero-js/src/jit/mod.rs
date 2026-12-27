@@ -910,6 +910,117 @@ pub fn try_compile_tier(code: &CodeBlock, tier: JitTier) -> Option<CompiledJit> 
     compile_x86_64(ops, code.arity, tier)
 }
 
+#[cfg(all(feature = "jit", feature = "std"))]
+fn reads_r0_before_write(ops: &[Op]) -> bool {
+    let mut r0_written = false;
+    for &op in ops {
+        let reads_r0 = match op {
+            Op::Move { src, .. }
+            | Op::Neg { src, .. }
+            | Op::Not { src, .. }
+            | Op::BitNot { src, .. }
+            | Op::Ret { src } => src == 0,
+            Op::AddImm { a, .. }
+            | Op::SubImm { a, .. }
+            | Op::LtImm { a, .. }
+            | Op::LtImmJumpFalse { a, .. }
+            | Op::JumpIfFalse { cond: a, .. }
+            | Op::JumpIfTrue { cond: a, .. } => a == 0,
+            Op::Add { a, b, .. }
+            | Op::Sub { a, b, .. }
+            | Op::Mul { a, b, .. }
+            | Op::Div { a, b, .. }
+            | Op::Mod { a, b, .. }
+            | Op::Lt { a, b, .. }
+            | Op::Le { a, b, .. }
+            | Op::Gt { a, b, .. }
+            | Op::Ge { a, b, .. }
+            | Op::Eq { a, b, .. }
+            | Op::StrictEq { a, b, .. }
+            | Op::Ne { a, b, .. }
+            | Op::StrictNe { a, b, .. }
+            | Op::BitAnd { a, b, .. }
+            | Op::BitOr { a, b, .. }
+            | Op::BitXor { a, b, .. }
+            | Op::Shl { a, b, .. }
+            | Op::Shr { a, b, .. }
+            | Op::UShr { a, b, .. } => a == 0 || b == 0,
+            Op::UpdateLocal { dst, .. } => dst == 0,
+            Op::Call { callee, arg_start, argc, .. } => {
+                callee == 0 || (argc > 0 && arg_start == 0)
+            }
+            _ => false,
+        };
+        if reads_r0 && !r0_written {
+            return true;
+        }
+        let writes_r0 = match op {
+            Op::LoadI32 { dst, .. }
+            | Op::LoadBool { dst, .. }
+            | Op::LoadUndef { dst }
+            | Op::LoadNull { dst }
+            | Op::Move { dst, .. }
+            | Op::Add { dst, .. }
+            | Op::AddImm { dst, .. }
+            | Op::Sub { dst, .. }
+            | Op::SubImm { dst, .. }
+            | Op::Mul { dst, .. }
+            | Op::Div { dst, .. }
+            | Op::Mod { dst, .. }
+            | Op::Neg { dst, .. }
+            | Op::Not { dst, .. }
+            | Op::BitNot { dst, .. }
+            | Op::Lt { dst, .. }
+            | Op::LtImm { dst, .. }
+            | Op::Le { dst, .. }
+            | Op::Gt { dst, .. }
+            | Op::Ge { dst, .. }
+            | Op::Eq { dst, .. }
+            | Op::StrictEq { dst, .. }
+            | Op::Ne { dst, .. }
+            | Op::StrictNe { dst, .. }
+            | Op::BitAnd { dst, .. }
+            | Op::BitOr { dst, .. }
+            | Op::BitXor { dst, .. }
+            | Op::Shl { dst, .. }
+            | Op::Shr { dst, .. }
+            | Op::UShr { dst, .. }
+            | Op::GetGlobal { dst, .. }
+            | Op::Call { dst, .. } => dst == 0,
+            _ => false,
+        };
+        if writes_r0 {
+            r0_written = true;
+        }
+    }
+    false
+}
+
+#[cfg(all(
+    feature = "jit",
+    feature = "std",
+    target_arch = "x86_64",
+    target_os = "linux"
+))]
+pub fn try_compile_tier_checked(
+    code: &CodeBlock,
+    tier: JitTier,
+    atoms: &crate::string::AtomTable,
+) -> Option<CompiledJit> {
+    if reads_r0_before_write(&code.ops) {
+        return None;
+    }
+    if code.ops.iter().any(|o| match *o {
+        Op::GetGlobal { name, .. } => {
+            code.name.is_empty() || code.name == "<anon>" || atoms.get(name) != code.name
+        }
+        _ => false,
+    }) {
+        return None;
+    }
+    try_compile_tier(code, tier)
+}
+
 #[cfg(all(
     feature = "jit",
     feature = "std",
@@ -1229,6 +1340,31 @@ pub fn try_compile_tier(code: &CodeBlock, tier: JitTier) -> Option<CompiledJit> 
         }
     };
     compile_aarch64(ops, code.arity, tier)
+}
+
+#[cfg(all(
+    feature = "jit",
+    feature = "std",
+    target_arch = "aarch64",
+    target_os = "linux"
+))]
+pub fn try_compile_tier_checked(
+    code: &CodeBlock,
+    tier: JitTier,
+    atoms: &crate::string::AtomTable,
+) -> Option<CompiledJit> {
+    if reads_r0_before_write(&code.ops) {
+        return None;
+    }
+    if code.ops.iter().any(|o| match *o {
+        Op::GetGlobal { name, .. } => {
+            code.name.is_empty() || code.name == "<anon>" || atoms.get(name) != code.name
+        }
+        _ => false,
+    }) {
+        return None;
+    }
+    try_compile_tier(code, tier)
 }
 
 #[cfg(all(

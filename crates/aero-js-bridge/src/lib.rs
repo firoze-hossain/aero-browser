@@ -1559,4 +1559,38 @@ mod tests {
         assert!(txt.contains("Response.clone: ['abc','abc']"), "got: {txt}");
         assert!(txt.contains("Headers.iter: [['b','1, 3'],['a','2']]"), "got: {txt}");
     }
+
+    #[test]
+    fn step2_repro_await_fetch_returns_response() {
+        let html_path = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("../../tools/repro/await_fetch_returns_response.html");
+        let html = std::fs::read_to_string(html_path).unwrap();
+        let echo_http: SharedHttpFn = std::sync::Arc::new(|_method, url, _body, _hdrs| {
+            let path = url.split("://").nth(1).and_then(|s| s.find('/').map(|i| &s[i..])).unwrap_or("/");
+            if path == "/bin" {
+                return Some(aero_engine::js::HttpFetchResponse {
+                    status: 200,
+                    headers: vec![
+                        ("content-type".into(), "application/octet-stream".into()),
+                        ("x-test".into(), "abc".into()),
+                    ],
+                    body: vec![1, 2, 3],
+                    final_url: url.to_string(),
+                });
+            }
+            None
+        });
+        let mut b = AeroJsBridge::with_page("http://127.0.0.1:8769/await_fetch_returns_response.html", &html, echo_http, None);
+        b.step_scripts(100);
+        for _ in 0..100 {
+            b.tick(16);
+            let txt = b.eval_script("document.getElementById('o').innerHTML").unwrap_or_default();
+            if txt.matches("<div>").count() >= 6 {
+                break;
+            }
+        }
+        let txt = b.eval_script("document.getElementById('o').innerHTML").unwrap();
+        let expected = "<div>0 ARR false</div><div>1 ARR false</div><div>2 ARR false</div><div>3 ARR false</div><div>4 ARR false</div><div>5 ARR false</div>";
+        assert_eq!(txt, expected, "got: {txt}");
+    }
 }
