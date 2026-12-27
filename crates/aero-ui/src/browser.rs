@@ -242,6 +242,8 @@ pub struct AeroBrowser {
     #[cfg(feature = "std")]
     pub live_stream_clock_ms: Option<std::sync::Arc<std::sync::atomic::AtomicU64>>,
     #[cfg(feature = "std")]
+    pub mse_clock_start: Option<std::time::Instant>,
+    #[cfg(feature = "std")]
     pub live_stream_pids: Option<std::sync::Arc<std::sync::Mutex<Vec<u32>>>>,
     /// Per-tab media sessions keyed by `Tab::id` so background tabs stay active across tab switches.
     pub tab_media: BTreeMap<usize, TabMediaSession>,
@@ -578,6 +580,8 @@ impl AeroBrowser {
             live_stream_volume: None,
             #[cfg(feature = "std")]
             live_stream_clock_ms: None,
+            #[cfg(feature = "std")]
+            mse_clock_start: None,
             #[cfg(feature = "std")]
             live_stream_pids: None,
             tab_media: BTreeMap::new(),
@@ -1407,6 +1411,9 @@ impl AeroBrowser {
                         self.devtools.nav_trace = Some(tab.nav_trace.clone());
                     }
                 }
+                if self.poll_mse_video_frame() {
+                    changed = true;
+                }
             } else if let Some(js_sess) = self.tab_mgr.active_tab().js_session.clone() {
                 let updated_dom = if let Ok(mut s) = js_sess.0.try_borrow_mut() {
                     let prev_mut = s.dom_mutations();
@@ -1428,30 +1435,8 @@ impl AeroBrowser {
                     self.cached_vp_pixels = None;
                     changed = true;
                 }
-                if let Some((mw, mh, margb)) =
-                    aero_engine::js::latest_mse_video_frame((self.playback_sec as u64) * 1000)
-                {
-                    if self.live_stream_frame.is_none() {
-                        self.live_stream_frame =
-                            Some(std::sync::Arc::new(std::sync::Mutex::new(None)));
-                    }
-                    if self.live_stream_dims.is_none() {
-                        self.live_stream_dims = Some(std::sync::Arc::new(std::sync::Mutex::new((
-                            mw as usize,
-                            mh as usize,
-                        ))));
-                    }
-                    if let Some(ref d_arc) = self.live_stream_dims {
-                        if let Ok(mut dg) = d_arc.lock() {
-                            *dg = (mw as usize, mh as usize);
-                        }
-                    }
-                    if let Some(ref f_arc) = self.live_stream_frame {
-                        if let Ok(mut fg) = f_arc.lock() {
-                            *fg = Some(margb);
-                            changed = true;
-                        }
-                    }
+                if self.poll_mse_video_frame() {
+                    changed = true;
                 }
             }
         }
@@ -1460,6 +1445,46 @@ impl AeroBrowser {
             changed = true;
         }
         changed
+    }
+
+    #[cfg(feature = "std")]
+    fn poll_mse_video_frame(&mut self) -> bool {
+        if aero_engine::js::active_mse_pipeline_count() == 0 {
+            self.mse_clock_start = None;
+            return false;
+        }
+        let target_ms = if let Some(ref clk) = self.live_stream_clock_ms {
+            clk.load(std::sync::atomic::Ordering::Relaxed)
+        } else {
+            let t0 = *self
+                .mse_clock_start
+                .get_or_insert_with(std::time::Instant::now);
+            t0.elapsed().as_millis() as u64
+        };
+        let Some((mw, mh, margb)) = aero_engine::js::latest_mse_video_frame(target_ms) else {
+            return false;
+        };
+        if self.live_stream_frame.is_none() {
+            self.live_stream_frame = Some(std::sync::Arc::new(std::sync::Mutex::new(None)));
+        }
+        if self.live_stream_dims.is_none() {
+            self.live_stream_dims = Some(std::sync::Arc::new(std::sync::Mutex::new((
+                mw as usize,
+                mh as usize,
+            ))));
+        }
+        if let Some(ref d_arc) = self.live_stream_dims {
+            if let Ok(mut dg) = d_arc.lock() {
+                *dg = (mw as usize, mh as usize);
+            }
+        }
+        if let Some(ref f_arc) = self.live_stream_frame {
+            if let Ok(mut fg) = f_arc.lock() {
+                *fg = Some(margb);
+                return true;
+            }
+        }
+        false
     }
 
     /// Returns a tab's live DOM arena if hydrated, avoiding HTML re-parsing.
