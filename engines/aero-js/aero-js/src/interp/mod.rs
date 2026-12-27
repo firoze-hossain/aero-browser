@@ -72,11 +72,99 @@ pub struct Vm {
     pub(crate) prof_enabled: bool,
     #[cfg(feature = "std")]
     pub(crate) native_prof: Vec<(u64, u64)>,
-    /// >0 while a Rust builtin that may hold unrooted `Value`s in locals is executing
-    /// (and possibly calling back into JS). GC is deferred meanwhile.
-    pub(crate) native_gc_guard: u32,
     #[cfg(feature = "std")]
     pub(crate) total_ops: u64,
+}
+
+#[derive(Clone, Copy, Debug)]
+pub struct Rooted(usize);
+
+#[derive(Clone, Copy, Debug)]
+pub struct RootedObj(usize);
+
+pub struct RootScope<'a> {
+    vm: &'a mut Vm,
+    base_len: usize,
+}
+
+impl<'a> RootScope<'a> {
+    #[inline]
+    pub fn root(&mut self, val: Value) -> Rooted {
+        let idx = self.vm.temp_roots.len();
+        self.vm.temp_roots.push(val);
+        Rooted(idx)
+    }
+
+    #[inline]
+    pub fn get(&self, r: Rooted) -> Value {
+        self.vm.temp_roots[r.0]
+    }
+
+    #[inline]
+    pub fn set(&mut self, r: Rooted, val: Value) {
+        self.vm.temp_roots[r.0] = val;
+    }
+
+    #[inline]
+    pub fn root_obj(&mut self, obj: GcPtr<JsObject>) -> RootedObj {
+        let idx = self.vm.temp_roots.len();
+        self.vm.temp_roots.push(obj.as_value());
+        RootedObj(idx)
+    }
+
+    #[inline]
+    pub fn obj(&self, r: RootedObj) -> GcPtr<JsObject> {
+        self.vm.temp_roots[r.0]
+            .as_object()
+            .expect("RootedObj must be object")
+    }
+
+    #[inline]
+    pub fn obj_val(&self, r: RootedObj) -> Value {
+        self.vm.temp_roots[r.0]
+    }
+
+    #[inline]
+    pub fn alloc_obj(
+        &mut self,
+        proto: Option<GcPtr<JsObject>>,
+        kind: ObjectKind,
+    ) -> RootedObj {
+        let shape = self.vm.realm.shapes.root();
+        let obj = self
+            .vm
+            .heap
+            .alloc(GcKind::Object, JsObject::new(shape, proto, kind));
+        self.root_obj(obj)
+    }
+
+    #[inline]
+    pub fn alloc_array(&mut self) -> RootedObj {
+        let proto = Some(self.vm.realm.array_proto);
+        self.alloc_obj(proto, ObjectKind::Array)
+    }
+}
+
+impl core::ops::Deref for RootScope<'_> {
+    type Target = Vm;
+    #[inline]
+    fn deref(&self) -> &Vm {
+        self.vm
+    }
+}
+
+impl core::ops::DerefMut for RootScope<'_> {
+    #[inline]
+    fn deref_mut(&mut self) -> &mut Vm {
+        self.vm
+    }
+}
+
+impl Drop for RootScope<'_> {
+    #[inline]
+    fn drop(&mut self) {
+        self.vm.temp_roots.truncate(self.base_len);
+    }
 }
 
 #[inline]
@@ -142,10 +230,13 @@ impl Vm {
             prof_enabled: std::env::var_os("AERO_DEBUG_TRACE").is_some(),
             #[cfg(feature = "std")]
             native_prof: Vec::new(),
-            native_gc_guard: 0,
             #[cfg(feature = "std")]
             total_ops: 0,
         };
+        #[cfg(feature = "std")]
+        if std::env::var_os("AERO_GC_STRESS").is_some_and(|v| v != "0") {
+            vm.heap.stress_mode = true;
+        }
         crate::builtins::install_iterator_helpers(&mut vm);
         vm
     }
@@ -340,25 +431,16 @@ impl Vm {
         } else {
             None
         };
+        // Root `this_arg` and `args` across the native call so any GC triggered inside
+        // callbacks/getters cannot sweep incoming arguments.
+        let base_roots = self.temp_roots.len();
+        self.temp_roots.push(this_arg);
+        self.temp_roots.extend_from_slice(args);
         // Temporarily swap out Host closure if needed to avoid double &mut self borrow.
         let out = match self.realm.natives.get(idx) {
             Some(NativeCallable::Static(f)) => {
                 let func = *f;
-                // Pass-through natives never keep Values in Rust locals across the callback.
-                let pass_through = {
-                    let fp = func as *const () as usize;
-                    fp == crate::builtins::function_call as *const () as usize
-                        || fp == crate::builtins::function_apply as *const () as usize
-                        || fp == crate::builtins::reflect_apply as *const () as usize
-                };
-                if pass_through {
-                    func(self, this_arg, args)
-                } else {
-                    self.native_gc_guard += 1;
-                    let r = func(self, this_arg, args);
-                    self.native_gc_guard -= 1;
-                    r
-                }
+                func(self, this_arg, args)
             }
             Some(NativeCallable::Host(_)) => {
                 // Replace with dummy static temporarily
@@ -373,6 +455,7 @@ impl Vm {
             }
             None => Err(self.make_type_error("invalid native function")),
         };
+        self.temp_roots.truncate(base_roots);
         #[cfg(feature = "std")]
         if let Some(t0) = prof_t0 {
             if self.native_prof.len() <= idx {
@@ -5267,6 +5350,13 @@ fn builtin_iter_next(vm: &mut Vm, this: Value, _args: &[Value]) -> Result<Value,
 }
 
 impl Vm {
+    #[inline]
+    pub fn scope<R>(&mut self, f: impl FnOnce(&mut RootScope<'_>) -> R) -> R {
+        let base_len = self.temp_roots.len();
+        let mut s = RootScope { vm: self, base_len };
+        f(&mut s)
+    }
+
     pub(crate) fn push_gc_root(&mut self, v: Value) {
         self.temp_roots.push(v);
     }
@@ -5478,12 +5568,6 @@ impl Vm {
                 std::eprintln!("[WALL_LIMIT] steps={} gc={} (p50={}us p95={}us max={}us) mat={} ({}ms) live={} stack={stack:?}", self.steps, self.heap.collections(), p50, p95, max, self.mat_count, self.mat_us / 1000, self.heap.live_count());
             }
             return Err(self.make_range_error(&format!("Execution time limit exceeded{loc}")));
-        }
-        // A builtin is mid-flight (its Rust locals are not GC roots): defer collection, unless
-        // the heap has grown very large, in which case memory pressure wins.
-        const DEFER_GC_HARD_CAP: usize = 768 * 1024 * 1024;
-        if self.native_gc_guard > 0 && self.heap.approx_bytes < DEFER_GC_HARD_CAP {
-            return Ok(());
         }
         if self.heap.should_collect() {
             self.collect_gc();

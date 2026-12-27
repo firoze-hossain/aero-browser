@@ -2104,29 +2104,24 @@ fn array_map(vm: &mut Vm, this: Value, args: &[Value]) -> Result<Value, Value> {
     if len > u32::MAX as usize {
         return Err(vm.make_range_error("Invalid array length"));
     }
-    let mut res = vm.heap.alloc(
-        GcKind::Object,
-        JsObject::new(vm.realm.shapes.root(), Some(vm.realm.array_proto), ObjectKind::Array),
-    );
-    let res_val = res.as_value();
-    vm.push_gc_root(res_val);
-    let this_arg = args.get(1).copied().unwrap_or(Value::UNDEFINED);
-    for i in 0..len {
-        let elem_res = if let Some(elem) = array_like_get(vm, o_this, i)? {
-            vm.call_value(cb, this_arg, &[elem, Value::from_i32(i as i32), o_this])
-        } else {
-            Ok(Value::TDZ)
-        };
-        match elem_res {
-            Ok(v) => res.elements.push(v),
-            Err(e) => {
-                vm.pop_gc_root();
-                return Err(e);
-            }
+    vm.scope(|s| {
+        let res_r = s.alloc_array();
+        let this_arg = args.get(1).copied().unwrap_or(Value::UNDEFINED);
+        let o_this_r = s.root(o_this);
+        for i in 0..len {
+            let o_this_v = s.get(o_this_r);
+            let elem = if let Some(elem) = array_like_get(s, o_this_v, i)? {
+                let elem_r = s.root(elem);
+                let elem_v = s.get(elem_r);
+                let o_this_v = s.get(o_this_r);
+                s.call_value(cb, this_arg, &[elem_v, Value::from_i32(i as i32), o_this_v])?
+            } else {
+                Value::TDZ
+            };
+            s.obj(res_r).elements.push(elem);
         }
-    }
-    vm.pop_gc_root();
-    Ok(res_val)
+        Ok(s.obj_val(res_r))
+    })
 }
 
 fn array_filter(vm: &mut Vm, this: Value, args: &[Value]) -> Result<Value, Value> {
@@ -2181,54 +2176,43 @@ fn array_filter(vm: &mut Vm, this: Value, args: &[Value]) -> Result<Value, Value
             return Err(vm.make_type_error("Array constructor is not an object"));
         }
     }
-    let res = if let Some(sc) = use_ctor {
-        vm.construct_value(sc, &[Value::from_i32(0)])?
-    } else {
-        vm.heap
-            .alloc(
-                GcKind::Object,
-                JsObject::new(vm.realm.shapes.root(), Some(vm.realm.array_proto), ObjectKind::Array),
-            )
-            .as_value()
-    };
-    vm.push_gc_root(res);
-    let mut out_idx = 0usize;
-    for i in 0..len {
-        let elem = match array_like_get(vm, o_this, i) {
-            Ok(Some(e)) => e,
-            Ok(None) => continue,
-            Err(e) => {
-                vm.pop_gc_root();
-                return Err(e);
-            }
+    vm.scope(|s| {
+        let o_this_r = s.root(o_this);
+        let res = if let Some(sc) = use_ctor {
+            s.construct_value(sc, &[Value::from_i32(0)])?
+        } else {
+            let arr_r = s.alloc_array();
+            s.obj_val(arr_r)
         };
-        let keep = match vm.call_value(cb, this_arg, &[elem, Value::from_i32(i as i32), o_this]) {
-            Ok(v) => v.to_boolean(),
-            Err(e) => {
-                vm.pop_gc_root();
-                return Err(e);
-            }
-        };
-        if keep {
-            let k_str = format!("{out_idx}");
-            let k_val = JsString::from_str_alloc(&mut vm.heap, &k_str).as_value();
-            let desc_obj = make_data_desc(vm, elem, true, true, true);
-            match reflect_define_property(vm, Value::UNDEFINED, &[res, k_val, desc_obj]) {
-                Ok(ok) if ok.to_boolean() => {}
-                Ok(_) => {
-                    vm.pop_gc_root();
-                    return Err(vm.make_type_error("Cannot define property on filter result"));
+        let res_r = s.root(res);
+        let mut out_idx = 0usize;
+        for i in 0..len {
+            let o_this_v = s.get(o_this_r);
+            let Some(elem) = array_like_get(s, o_this_v, i)? else {
+                continue;
+            };
+            let elem_r = s.root(elem);
+            let elem_v = s.get(elem_r);
+            let o_this_v = s.get(o_this_r);
+            let keep = s.call_value(cb, this_arg, &[elem_v, Value::from_i32(i as i32), o_this_v])?.to_boolean();
+            if keep {
+                let k_str = format!("{out_idx}");
+                let k_val = JsString::from_str_alloc(&mut s.heap, &k_str).as_value();
+                let k_r = s.root(k_val);
+                let elem_v = s.get(elem_r);
+                let desc_obj = make_data_desc(s, elem_v, true, true, true);
+                let desc_r = s.root(desc_obj);
+                let res_v = s.get(res_r);
+                let k_v = s.get(k_r);
+                let desc_v = s.get(desc_r);
+                if !reflect_define_property(s, Value::UNDEFINED, &[res_v, k_v, desc_v])?.to_boolean() {
+                    return Err(s.make_type_error("Cannot define property on filter result"));
                 }
-                Err(e) => {
-                    vm.pop_gc_root();
-                    return Err(e);
-                }
+                out_idx += 1;
             }
-            out_idx += 1;
         }
-    }
-    vm.pop_gc_root();
-    Ok(res)
+        Ok(s.get(res_r))
+    })
 }
 
 fn array_reduce(vm: &mut Vm, this: Value, args: &[Value]) -> Result<Value, Value> {
@@ -5171,76 +5155,95 @@ fn promise_reject_static(vm: &mut Vm, this: Value, args: &[Value]) -> Result<Val
     Ok(p_val)
 }
 
+fn collect_iterable_rooted(s: &mut crate::interp::RootScope<'_>, iterable: Value) -> Result<Vec<crate::interp::Rooted>, Value> {
+    let items = collect_iterable(s, iterable)?;
+    Ok(items.into_iter().map(|v| s.root(v)).collect())
+}
+
 fn collect_iterable(vm: &mut Vm, iterable: Value) -> Result<Vec<Value>, Value> {
-    if let Some(s) = iterable.as_string() {
-        let mut out = Vec::new();
-        for ch in s.to_rust_string().chars() {
-            let mut buf = [0u8; 4];
-            let cs = ch.encode_utf8(&mut buf);
-            out.push(JsString::from_str_alloc(&mut vm.heap, cs).as_value());
+    vm.scope(|s| {
+        if let Some(str_obj) = iterable.as_string() {
+            let mut out = Vec::new();
+            for ch in str_obj.to_rust_string().chars() {
+                let mut buf = [0u8; 4];
+                let cs = ch.encode_utf8(&mut buf);
+                let v = JsString::from_str_alloc(&mut s.heap, cs).as_value();
+                out.push(s.root(v));
+            }
+            return Ok(out.into_iter().map(|r| s.get(r)).collect());
         }
-        return Ok(out);
-    }
-    let Some(obj) = iterable.as_object() else {
-        return Err(vm.make_type_error("Value is not iterable"));
-    };
-    // Check custom [Symbol.iterator] first if present
-    let sym_ctor_atom = vm.realm.atoms.intern("Symbol");
-    let iter_atom = vm.realm.atoms.intern("iterator");
-    if let Some(sym_ctor) = vm.realm.get_prop_on(vm.realm.global, sym_ctor_atom).and_then(|v| v.as_object())
-        && let Some(sym_iter) = vm.realm.get_prop_on(sym_ctor, iter_atom).and_then(|v| v.as_symbol())
-    {
-        let mut cur = Some(obj);
-        while let Some(o) = cur {
-            if let Some(&iter_fn) = o.symbol_props.get(&sym_iter)
-                && is_callable(iter_fn)
-            {
-                let iter_obj = vm.call_value(iter_fn, iterable, &[])?;
-                let Some(io) = iter_obj.as_object() else {
-                    return Err(vm.make_type_error("Iterator result is not an object"));
-                };
-                let next_atom = vm.realm.atoms.intern("next");
-                let done_atom = vm.realm.atoms.intern("done");
-                let val_atom = vm.realm.atoms.intern("value");
-                let mut out = Vec::new();
-                for _ in 0..100_000 {
-                    let next_fn = get_desc_prop(vm, io, next_atom)?.unwrap_or(Value::UNDEFINED);
-                    if !is_callable(next_fn) {
-                        return Err(vm.make_type_error("Iterator.next is not a function"));
-                    }
-                    let step = vm.call_value(next_fn, iter_obj, &[])?;
-                    let Some(so) = step.as_object() else {
-                        return Err(vm.make_type_error("Iterator result is not an object"));
+        let Some(obj) = iterable.as_object() else {
+            return Err(s.make_type_error("Value is not iterable"));
+        };
+        // Check custom [Symbol.iterator] first if present
+        let sym_ctor_atom = s.realm.atoms.intern("Symbol");
+        let iter_atom = s.realm.atoms.intern("iterator");
+        if let Some(sym_ctor) = s.realm.get_prop_on(s.realm.global, sym_ctor_atom).and_then(|v| v.as_object())
+            && let Some(sym_iter) = s.realm.get_prop_on(sym_ctor, iter_atom).and_then(|v| v.as_symbol())
+        {
+            let mut cur = Some(obj);
+            while let Some(o) = cur {
+                if let Some(&iter_fn) = o.symbol_props.get(&sym_iter)
+                    && is_callable(iter_fn)
+                {
+                    let iter_obj = s.call_value(iter_fn, iterable, &[])?;
+                    let Some(io) = iter_obj.as_object() else {
+                        return Err(s.make_type_error("Iterator result is not an object"));
                     };
-                    if get_desc_prop(vm, so, done_atom)?.unwrap_or(Value::FALSE).to_boolean() {
+                    let io_r = s.root_obj(io);
+                    let next_atom = s.realm.atoms.intern("next");
+                    let done_atom = s.realm.atoms.intern("done");
+                    let val_atom = s.realm.atoms.intern("value");
+                    let mut out = Vec::new();
+                    for _ in 0..100_000 {
+                        let io = s.obj(io_r);
+                        let next_fn = get_desc_prop(s, io, next_atom)?.unwrap_or(Value::UNDEFINED);
+                        if !is_callable(next_fn) {
+                            return Err(s.make_type_error("Iterator.next is not a function"));
+                        }
+                        let io_val = s.obj_val(io_r);
+                        let step = s.call_value(next_fn, io_val, &[])?;
+                        let Some(so) = step.as_object() else {
+                            return Err(s.make_type_error("Iterator result is not an object"));
+                        };
+                        let so_r = s.root_obj(so);
+                        let so = s.obj(so_r);
+                        if get_desc_prop(s, so, done_atom)?.unwrap_or(Value::FALSE).to_boolean() {
+                            break;
+                        }
+                        let so = s.obj(so_r);
+                        let v = get_desc_prop(s, so, val_atom)?.unwrap_or(Value::UNDEFINED);
+                        out.push(s.root(v));
+                    }
+                    return Ok(out.into_iter().map(|r| s.get(r)).collect());
+                }
+                cur = o.prototype;
+            }
+        }
+        match obj.kind {
+            ObjectKind::Array => Ok(obj.elements.clone()),
+            ObjectKind::Set(id) => Ok(s.realm.sets.get(id as usize).cloned().unwrap_or_default()),
+            ObjectKind::Generator(_) => {
+                let mut out = Vec::new();
+                let done_atom = s.realm.atoms.intern("done");
+                let val_atom = s.realm.atoms.intern("value");
+                for _ in 0..100_000 {
+                    let step = generator_next_fn(s, iterable, &[])?;
+                    let Some(so) = step.as_object() else { break; };
+                    let so_r = s.root_obj(so);
+                    let so = s.obj(so_r);
+                    if get_desc_prop(s, so, done_atom)?.unwrap_or(Value::FALSE).to_boolean() {
                         break;
                     }
-                    out.push(get_desc_prop(vm, so, val_atom)?.unwrap_or(Value::UNDEFINED));
+                    let so = s.obj(so_r);
+                    let v = get_desc_prop(s, so, val_atom)?.unwrap_or(Value::UNDEFINED);
+                    out.push(s.root(v));
                 }
-                return Ok(out);
+                Ok(out.into_iter().map(|r| s.get(r)).collect())
             }
-            cur = o.prototype;
+            _ => Err(s.make_type_error("Value is not iterable")),
         }
-    }
-    match obj.kind {
-        ObjectKind::Array => Ok(obj.elements.clone()),
-        ObjectKind::Set(id) => Ok(vm.realm.sets.get(id as usize).cloned().unwrap_or_default()),
-        ObjectKind::Generator(_) => {
-            let mut out = Vec::new();
-            let done_atom = vm.realm.atoms.intern("done");
-            let val_atom = vm.realm.atoms.intern("value");
-            for _ in 0..100_000 {
-                let step = generator_next_fn(vm, iterable, &[])?;
-                let Some(so) = step.as_object() else { break; };
-                if get_desc_prop(vm, so, done_atom)?.unwrap_or(Value::FALSE).to_boolean() {
-                    break;
-                }
-                out.push(get_desc_prop(vm, so, val_atom)?.unwrap_or(Value::UNDEFINED));
-            }
-            Ok(out)
-        }
-        _ => Err(vm.make_type_error("Value is not iterable")),
-    }
+    })
 }
 
 fn new_promise_capability(vm: &mut Vm, ctor: Value) -> Result<(Value, Value, Value), Value> {
@@ -12047,18 +12050,20 @@ fn bigint_to_string(vm: &mut Vm, this: Value, args: &[Value]) -> Result<Value, V
 }
 
 fn merge_sort_with_cmp(
-    vm: &mut Vm,
+    s: &mut crate::interp::RootScope<'_>,
     cmp_fn: Value,
-    src: &mut [Value],
-    scratch: &mut [Value],
+    src: &mut [crate::interp::Rooted],
+    scratch: &mut [crate::interp::Rooted],
 ) -> Result<(), Value> {
     let n = src.len();
     if n <= 16 {
         for i in 1..n {
             let mut j = i;
             while j > 0 {
-                let c = vm.call_value(cmp_fn, Value::UNDEFINED, &[src[j - 1], src[j]])?;
-                if vm.to_number(c) > 0.0 {
+                let a = s.get(src[j - 1]);
+                let b = s.get(src[j]);
+                let c = s.call_value(cmp_fn, Value::UNDEFINED, &[a, b])?;
+                if s.to_number(c) > 0.0 {
                     src.swap(j - 1, j);
                     j -= 1;
                 } else {
@@ -12069,15 +12074,17 @@ fn merge_sort_with_cmp(
         return Ok(());
     }
     let mid = n / 2;
-    merge_sort_with_cmp(vm, cmp_fn, &mut src[..mid], &mut scratch[..mid])?;
-    merge_sort_with_cmp(vm, cmp_fn, &mut src[mid..], &mut scratch[mid..])?;
+    merge_sort_with_cmp(s, cmp_fn, &mut src[..mid], &mut scratch[..mid])?;
+    merge_sort_with_cmp(s, cmp_fn, &mut src[mid..], &mut scratch[mid..])?;
     let (left, right) = src.split_at(mid);
     let mut i = 0usize;
     let mut j = 0usize;
     let mut k = 0usize;
     while i < left.len() && j < right.len() {
-        let c = vm.call_value(cmp_fn, Value::UNDEFINED, &[left[i], right[j]])?;
-        if vm.to_number(c) <= 0.0 {
+        let a = s.get(left[i]);
+        let b = s.get(right[j]);
+        let c = s.call_value(cmp_fn, Value::UNDEFINED, &[a, b])?;
+        if s.to_number(c) <= 0.0 {
             scratch[k] = left[i];
             i += 1;
         } else {
@@ -12104,20 +12111,25 @@ fn array_sort(vm: &mut Vm, this: Value, args: &[Value]) -> Result<Value, Value> 
     let cmp = args.first().copied().filter(|v| !v.is_undefined());
     let mut elems = obj.elements.clone();
     if let Some(cmp_fn) = cmp {
-        // Partition undefined elements to the end per ES spec, then stable merge-sort defined elements.
-        let mut defined = Vec::with_capacity(elems.len());
-        let mut undef_count = 0usize;
-        for v in elems {
-            if v.is_undefined() {
-                undef_count += 1;
-            } else {
-                defined.push(v);
+        vm.scope(|s| {
+            let obj_r = s.root_obj(obj);
+            let mut defined = Vec::with_capacity(elems.len());
+            let mut undef_count = 0usize;
+            for v in elems {
+                if v.is_undefined() {
+                    undef_count += 1;
+                } else {
+                    defined.push(s.root(v));
+                }
             }
-        }
-        let mut scratch = alloc::vec![Value::UNDEFINED; defined.len()];
-        merge_sort_with_cmp(vm, cmp_fn, &mut defined, &mut scratch)?;
-        defined.resize(defined.len() + undef_count, Value::UNDEFINED);
-        elems = defined;
+            let dummy = s.root(Value::UNDEFINED);
+            let mut scratch = alloc::vec![dummy; defined.len()];
+            merge_sort_with_cmp(s, cmp_fn, &mut defined, &mut scratch)?;
+            let mut sorted: Vec<Value> = defined.into_iter().map(|r| s.get(r)).collect();
+            sorted.resize(sorted.len() + undef_count, Value::UNDEFINED);
+            s.obj(obj_r).elements = sorted;
+            Ok(this)
+        })
     } else {
         elems.sort_by(|&a, &b| {
             if a.is_undefined() && b.is_undefined() {
@@ -12130,9 +12142,9 @@ fn array_sort(vm: &mut Vm, this: Value, args: &[Value]) -> Result<Value, Value> 
                 vm.format_value(a).cmp(&vm.format_value(b))
             }
         });
+        obj.elements = elems;
+        Ok(this)
     }
-    obj.elements = elems;
-    Ok(this)
 }
 
 fn array_reverse(vm: &mut Vm, this: Value, _args: &[Value]) -> Result<Value, Value> {
@@ -12452,32 +12464,22 @@ fn array_from(vm: &mut Vm, _this: Value, args: &[Value]) -> Result<Value, Value>
             }
         }
     }
-    let mut arr = vm.heap.alloc(
-        GcKind::Object,
-        JsObject::new(vm.realm.shapes.root(), Some(vm.realm.array_proto), ObjectKind::Array),
-    );
-    arr.elements = elems;
-    if let Some(mf) = map_fn {
-        // Keep the result array (which now owns every element) rooted while user callbacks run.
-        vm.push_gc_root(arr.as_value());
-        let n = arr.elements.len();
-        for i in 0..n {
-            let item = arr.elements[i];
-            match vm.call_value(mf, Value::UNDEFINED, &[item, Value::from_i32(i as i32)]) {
-                Ok(v) => {
-                    if i < arr.elements.len() {
-                        arr.elements[i] = v;
-                    }
-                }
-                Err(e) => {
-                    vm.pop_gc_root();
-                    return Err(e);
+    vm.scope(|s| {
+        let arr_r = s.alloc_array();
+        s.obj(arr_r).elements = elems;
+        if let Some(mf) = map_fn {
+            let n = s.obj(arr_r).elements.len();
+            for i in 0..n {
+                let item = s.obj(arr_r).elements[i];
+                let v = s.call_value(mf, Value::UNDEFINED, &[item, Value::from_i32(i as i32)])?;
+                let mut arr = s.obj(arr_r);
+                if i < arr.elements.len() {
+                    arr.elements[i] = v;
                 }
             }
         }
-        vm.pop_gc_root();
-    }
-    Ok(arr.as_value())
+        Ok(s.obj_val(arr_r))
+    })
 }
 
 fn array_of(vm: &mut Vm, this: Value, args: &[Value]) -> Result<Value, Value> {
@@ -14594,28 +14596,30 @@ fn object_group_by(vm: &mut Vm, _this: Value, args: &[Value]) -> Result<Value, V
     if !is_callable(cb) {
         return Err(vm.make_type_error("Object.groupBy callback must be a function"));
     }
-    let items = collect_iterable(vm, items_val)?;
-    let out = vm.heap.alloc(
-        GcKind::Object,
-        JsObject::new(vm.realm.shapes.root(), None, ObjectKind::Ordinary),
-    );
-    for (i, item) in items.into_iter().enumerate() {
-        let key_v = vm.call_value(cb, Value::UNDEFINED, &[item, Value::from_i32(i as i32)])?;
-        let key = vm.format_value(key_v);
-        let atom = vm.realm.atoms.intern(&key);
-        let mut group = if let Some(existing) = vm.realm.get_prop_on(out, atom).and_then(|v| v.as_object()) {
-            existing
-        } else {
-            let arr = vm.heap.alloc(
-                GcKind::Object,
-                JsObject::new(vm.realm.shapes.root(), Some(vm.realm.array_proto), ObjectKind::Array),
-            );
-            vm.realm.set_prop_on(out, &key, arr.as_value());
-            arr
-        };
-        group.elements.push(item);
-    }
-    Ok(out.as_value())
+    vm.scope(|s| {
+        let items = collect_iterable_rooted(s, items_val)?;
+        let out_r = s.alloc_obj(None, ObjectKind::Ordinary);
+        for (i, item_r) in items.into_iter().enumerate() {
+            let item = s.get(item_r);
+            let key_v = s.call_value(cb, Value::UNDEFINED, &[item, Value::from_i32(i as i32)])?;
+            let key_r = s.root(key_v);
+            let key_val = s.get(key_r);
+            let key = s.format_value(key_val);
+            let atom = s.realm.atoms.intern(&key);
+            let out = s.obj(out_r);
+            let mut group = if let Some(existing) = s.realm.get_prop_on(out, atom).and_then(|v| v.as_object()) {
+                existing
+            } else {
+                let arr_r = s.alloc_array();
+                let arr_val = s.obj_val(arr_r);
+                let out = s.obj(out_r);
+                s.realm.set_prop_on(out, &key, arr_val);
+                s.obj(arr_r)
+            };
+            group.elements.push(s.get(item_r));
+        }
+        Ok(s.obj_val(out_r))
+    })
 }
 
 fn array_from_async(vm: &mut Vm, this: Value, args: &[Value]) -> Result<Value, Value> {
