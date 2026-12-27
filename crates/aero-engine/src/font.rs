@@ -532,7 +532,7 @@ pub enum GenericFontFamily {
 
 pub fn classify_font_family(val: Option<&crate::css::Value>) -> GenericFontFamily {
     let raw = match val {
-        Some(crate::css::Value::Keyword(k)) => k.as_str(),
+        Some(crate::css::Value::Keyword(k)) | Some(crate::css::Value::Text(k)) => k.as_str(),
         _ => return GenericFontFamily::Sans,
     };
     for part in raw.split(',') {
@@ -621,14 +621,25 @@ pub fn wrap_text(text: &str, font_size: f32, max_width: f32) -> Vec<String> {
 
 /// Word-wraps `text` into lines using bold/regular metrics.
 pub fn wrap_text_styled(text: &str, font_size: f32, max_width: f32, bold: bool) -> Vec<String> {
+    wrap_text_family(text, font_size, max_width, bold, GenericFontFamily::Sans)
+}
+
+/// Word-wraps `text` into lines using explicit generic family metrics.
+pub fn wrap_text_family(
+    text: &str,
+    font_size: f32,
+    max_width: f32,
+    bold: bool,
+    family: GenericFontFamily,
+) -> Vec<String> {
     if max_width <= 0.0 {
         return vec![text.to_owned()];
     }
     #[cfg(feature = "std")]
-    if let Some(lines) = ttf::wrap_text_ttf(text, font_size, max_width, bold) {
+    if let Some(lines) = ttf::wrap_text_ttf_family(text, font_size, max_width, bold, family) {
         return lines;
     }
-    let _ = bold;
+    let _ = (bold, family);
     let (char_w, _) = font_cell_size(font_size);
     let max_chars = ((max_width / char_w) as usize).max(1);
     let mut lines = Vec::new();
@@ -1510,13 +1521,27 @@ mod ttf {
         max_width: f32,
         bold: bool,
     ) -> Option<Vec<String>> {
+        wrap_text_ttf_family(
+            text,
+            font_size,
+            max_width,
+            bold,
+            super::GenericFontFamily::Sans,
+        )
+    }
+
+    pub fn wrap_text_ttf_family(
+        text: &str,
+        font_size: f32,
+        max_width: f32,
+        bold: bool,
+        family: super::GenericFontFamily,
+    ) -> Option<Vec<String>> {
         let eng = engine()?;
         let px = effective_px(font_size);
         let scale = PxScale::from(px);
-        let space_w = eng.regular[0]
-            .arc
-            .as_scaled(scale)
-            .h_advance(eng.regular[0].arc.glyph_id(' '));
+        let (_, f_space, g_space) = pick_font(eng, &[], ' ', bold, family);
+        let space_w = f_space.arc.as_scaled(scale).h_advance(g_space);
         let mut lines = Vec::new();
 
         for raw_line in text.split('\n') {
@@ -1538,7 +1563,7 @@ mod ttf {
                 cur_w += space_w;
             }
             for (wi, word) in words.iter().enumerate() {
-                let word_w = measure_text_ttf(word, font_size, bold)
+                let word_w = measure_text_ttf_family(word, font_size, bold, family)
                     .map(|x| x.0)
                     .unwrap_or(0.0);
                 // UAX#14 CJK breakable segments when a single non-space token exceeds max_width
@@ -1549,7 +1574,7 @@ mod ttf {
                         cur_w = 0.0;
                     }
                     for cluster in super::grapheme_clusters(word) {
-                        let cw = measure_text_ttf(cluster, font_size, bold)
+                        let cw = measure_text_ttf_family(cluster, font_size, bold, family)
                             .map(|x| x.0)
                             .unwrap_or(0.0);
                         if !current.is_empty() && cur_w + cw > max_width {

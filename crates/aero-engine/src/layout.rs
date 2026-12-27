@@ -158,9 +158,10 @@ impl<'a> LayoutBox<'a> {
                     Value::Number(n) => *n >= 600.0,
                     _ => false,
                 });
+                let fam = crate::font::classify_font_family(s.value("font-family"));
                 return text
                     .split_whitespace()
-                    .map(|w| crate::font::measure_text_styled(w, fs, bold).0)
+                    .map(|w| crate::font::measure_text_family(w, fs, bold, fam).0)
                     .fold(0.0f32, f32::max);
             }
         }
@@ -1989,13 +1990,14 @@ impl<'a> LayoutBox<'a> {
                     s.value("white-space"),
                     Some(Value::Keyword(k)) if k.eq_ignore_ascii_case("nowrap")
                 );
-                let max_w = crate::font::measure_text_styled(text, font_size, bold).0;
+                let fam = crate::font::classify_font_family(s.value("font-family"));
+                let max_w = crate::font::measure_text_family(text, font_size, bold, fam).0;
                 if nowrap {
                     return (max_w, max_w);
                 }
                 let min_w = text
                     .split_whitespace()
-                    .map(|w| crate::font::measure_text_styled(w, font_size, bold).0)
+                    .map(|w| crate::font::measure_text_family(w, font_size, bold, fam).0)
                     .fold(0.0f32, f32::max);
                 return (min_w, max_w);
             }
@@ -2777,13 +2779,14 @@ impl<'a> LayoutBox<'a> {
                     &collapsed_buf
                 };
                 let avail_w = containing_block.content.width.max(1.0);
-                let single = crate::font::measure_text_styled(text, font_size, bold);
+                let fam = crate::font::classify_font_family(s.value("font-family"));
+                let single = crate::font::measure_text_family(text, font_size, bold, fam);
                 let css_lh = s.explicit_line_height(font_size);
                 let (tw, th) = if !nowrap && single.0 > avail_w {
-                    let lines = crate::font::wrap_text_styled(text, font_size, avail_w, bold);
+                    let lines = crate::font::wrap_text_family(text, font_size, avail_w, bold, fam);
                     let max_w = lines
                         .iter()
-                        .map(|l| crate::font::measure_text_styled(l, font_size, bold).0)
+                        .map(|l| crate::font::measure_text_family(l, font_size, bold, fam).0)
                         .fold(0.0f32, f32::max);
                     let lh = css_lh.unwrap_or_else(|| crate::font::font_cell_size(font_size).1);
                     (max_w, (lines.len().max(1) as f32) * lh)
@@ -3707,10 +3710,11 @@ impl<'a> LayoutBox<'a> {
                                     Value::Number(n) => *n >= 600.0,
                                     _ => false,
                                 });
-                                let lines = crate::font::wrap_text_styled(&norm, font_size, rem_w, bold);
+                                let fam = crate::font::classify_font_family(st.value("font-family"));
+                                let lines = crate::font::wrap_text_family(&norm, font_size, rem_w, bold, fam);
                                 if lines.len() >= 2 {
                                     let head = lines[0].clone();
-                                    let head_w = crate::font::measure_text_styled(&head, font_size, bold).0;
+                                    let head_w = crate::font::measure_text_family(&head, font_size, bold, fam).0;
                                     if !head.trim().is_empty() && head_w <= rem_w + 1.0 {
                                         let tail = lines[1..].join(" ");
                                         if !tail.trim().is_empty() {
@@ -3741,7 +3745,6 @@ impl<'a> LayoutBox<'a> {
                     }
                 }
                 let mb = self.children[idx].dimensions.margin_box();
-                row_h = row_h.max(mb.height);
 
                 if !fragmented && cur_x + mb.width > line_right && cur_x > line_left {
                     Self::align_inline_row(
@@ -3765,12 +3768,12 @@ impl<'a> LayoutBox<'a> {
                         start_x + avail_w
                     };
                     cur_x = next_left;
-                    row_h = mb.height;
                     let mut child_cb = self.dimensions;
                     child_cb.content.x = cur_x;
                     child_cb.content.y = cur_y;
                     child_cb.content.width = (next_right - next_left).max(0.0);
                     self.children[idx].layout_with_viewport(child_cb, viewport);
+                    row_h = self.children[idx].dimensions.margin_box().height;
                 let is_center_parent = self
                     .get_styled_node()
                     .and_then(|s| s.node.tag_name())
@@ -3782,6 +3785,8 @@ impl<'a> LayoutBox<'a> {
                             .translate_x((child_cb.content.width - mb.width) * 0.5);
                     }
                 }
+                } else {
+                    row_h = row_h.max(mb.height);
                 }
                 row_indices.push(idx);
                 let mut advanced_multiline = false;
@@ -3811,14 +3816,15 @@ impl<'a> LayoutBox<'a> {
                                 &collapsed_buf
                             };
                             let avail_tw = self.children[idx].dimensions.content.width.max(1.0);
-                            let single = crate::font::measure_text_styled(norm_text, font_size, bold);
+                            let fam = crate::font::classify_font_family(st.value("font-family"));
+                            let single = crate::font::measure_text_family(norm_text, font_size, bold, fam);
                             if single.0 > avail_tw {
-                                let lines = crate::font::wrap_text_styled(norm_text, font_size, avail_tw, bold);
+                                let lines = crate::font::wrap_text_family(norm_text, font_size, avail_tw, bold, fam);
                                 if lines.len() > 1 {
                                     let lh = st.explicit_line_height(font_size)
                                         .unwrap_or_else(|| crate::font::font_cell_size(font_size).1);
                                     let last_w = lines.last()
-                                        .map(|l| crate::font::measure_text_styled(l, font_size, bold).0)
+                                        .map(|l| crate::font::measure_text_family(l, font_size, bold, fam).0)
                                         .unwrap_or(0.0);
                                     cur_y += (lines.len() - 1) as f32 * lh;
                                     cur_x = self.children[idx].dimensions.content.x + last_w;
@@ -4064,7 +4070,8 @@ impl<'a> LayoutBox<'a> {
                     Value::Number(n) => *n >= 600.0,
                     _ => false,
                 });
-                return crate::font::measure_text_styled(text, fs, bold).0 + pad_border;
+                let fam = crate::font::classify_font_family(s.value("font-family"));
+                return crate::font::measure_text_family(text, fs, bold, fam).0 + pad_border;
             }
             if let Some(tag) = s.node.tag_name() {
                 if matches!(tag, "img" | "svg" | "input" | "select" | "textarea") {

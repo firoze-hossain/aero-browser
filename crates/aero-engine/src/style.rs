@@ -638,6 +638,7 @@ fn resolve_variables_and_keywords(
                                 | "grid-gap"
                                 | "background"
                                 | "flex"
+                                | "font"
                         ) {
                             let mut decls = Vec::new();
                             CssParser::expand_shorthands(k, res_trim, false, &mut decls);

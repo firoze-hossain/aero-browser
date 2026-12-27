@@ -1459,11 +1459,12 @@ fn render_content(
             } else {
                 (layout_box.dimensions.content.width + 1.5).max(1.0)
             };
+            let fam = crate::font::classify_font_family(styled.value("font-family"));
             let lines = if nowrap {
                 let mut s = text.to_owned();
-                if ellipsis && crate::font::measure_text_styled(&s, font_size, bold).0 > avail_w {
+                if ellipsis && crate::font::measure_text_family(&s, font_size, bold, fam).0 > avail_w {
                     while !s.is_empty()
-                        && crate::font::measure_text_styled(&format!("{}...", s), font_size, bold).0
+                        && crate::font::measure_text_family(&format!("{}...", s), font_size, bold, fam).0
                             > avail_w
                     {
                         s.pop();
@@ -1472,14 +1473,14 @@ fn render_content(
                 }
                 vec![s]
             } else {
-                crate::font::wrap_text_styled(text, font_size, avail_w, bold)
+                crate::font::wrap_text_family(text, font_size, avail_w, bold, fam)
             };
             let default_lh = crate::font::font_cell_size(font_size).1;
             let line_h = styled.explicit_line_height(font_size).unwrap_or(default_lh);
             let half_leading = ((line_h - default_lh) * 0.5).max(0.0);
 
             for (line_idx, line) in lines.iter().enumerate() {
-                let line_w = crate::font::measure_text_styled(line, font_size, bold).0;
+                let line_w = crate::font::measure_text_family(line, font_size, bold, fam).0;
                 let text_x = if is_center {
                     layout_box.dimensions.content.x
                         + (layout_box.dimensions.content.width - line_w).max(0.0) / 2.0
