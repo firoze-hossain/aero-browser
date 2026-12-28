@@ -2934,7 +2934,7 @@ button {
     font-size: 13.333px;
     padding: 6px 12px;
     border-radius: 4px;
-    border: 1px solid #d1d5db;
+    border: 2px solid #9ca3af;
     text-align: center;
     cursor: pointer;
 }

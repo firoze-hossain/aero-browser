@@ -657,7 +657,7 @@ mod svg_skia {
         let tag = elem.tag_name.as_str();
         if matches!(
             tag,
-            "defs" | "title" | "desc" | "metadata" | "clippath" | "mask" | "filter"
+            "defs" | "symbol" | "title" | "desc" | "metadata" | "clippath" | "mask" | "filter"
         ) {
             return;
         }
@@ -868,6 +868,48 @@ mod svg_skia {
             opacity,
             current_color: parent_inh.current_color,
         };
+
+        if tag == "use" {
+            let href = elem
+                .get_attr("href")
+                .or_else(|| elem.get_attr("xlink:href"))
+                .map(str::trim);
+            if let Some(ref_id) = href.and_then(|s| s.strip_prefix('#')) {
+                if let Some(tid) = arena.get_element_by_id(ref_id) {
+                    if let Some(tnode) = arena.get(tid) {
+                        let ux = parse_f(elem.get_attr("x")).unwrap_or(0.0);
+                        let uy = parse_f(elem.get_attr("y")).unwrap_or(0.0);
+                        let mut use_tx = tx.pre_concat(Transform::from_translate(ux, uy));
+                        if let Some(telem) = tnode.element_data() {
+                            if telem.tag_name.eq_ignore_ascii_case("symbol") {
+                                if let Some(vb) = telem.get_attr("viewBox").or_else(|| telem.get_attr("viewbox")) {
+                                    let nums: Vec<f32> = vb
+                                        .split(|c: char| c == ',' || c.is_whitespace())
+                                        .filter(|s| !s.is_empty())
+                                        .filter_map(|s| s.parse::<f32>().ok())
+                                        .collect();
+                                    if nums.len() == 4 && nums[2] > 0.0 && nums[3] > 0.0 {
+                                        let uw = parse_f(elem.get_attr("width")).unwrap_or(nums[2]);
+                                        let uh = parse_f(elem.get_attr("height")).unwrap_or(nums[3]);
+                                        let sx = uw / nums[2];
+                                        let sy = uh / nums[3];
+                                        use_tx = use_tx
+                                            .pre_concat(Transform::from_scale(sx, sy))
+                                            .pre_concat(Transform::from_translate(-nums[0], -nums[1]));
+                                    }
+                                }
+                                for &ch in &tnode.children {
+                                    draw_node(pixmap, arena, ch, use_tx, inh, depth + 1);
+                                }
+                            } else {
+                                draw_node(pixmap, arena, tid, use_tx, inh, depth + 1);
+                            }
+                        }
+                    }
+                }
+            }
+            return;
+        }
 
         let path: Option<Path> = match tag {
             "path" => elem.get_attr("d").and_then(parse_svg_path),

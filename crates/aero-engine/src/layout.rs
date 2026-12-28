@@ -2905,8 +2905,28 @@ impl<'a> LayoutBox<'a> {
                         (None, Some(h), Some(r)) if r > 0.0 => final_w = Some(h * r),
                         _ => {}
                     }
-                    self.dimensions.content.width = final_w.unwrap_or(def_w);
-                    self.dimensions.content.height = final_h.unwrap_or(def_h);
+                    let is_border_box_rep = s.lookup("box-sizing", "border-box")
+                        == Value::Keyword("border-box".to_owned());
+                    let pad_bdr_w = self.dimensions.padding.left
+                        + self.dimensions.padding.right
+                        + self.dimensions.border.left
+                        + self.dimensions.border.right;
+                    let pad_bdr_h = self.dimensions.padding.top
+                        + self.dimensions.padding.bottom
+                        + self.dimensions.border.top
+                        + self.dimensions.border.bottom;
+                    let cw = final_w.unwrap_or(def_w);
+                    let ch = final_h.unwrap_or(def_h);
+                    self.dimensions.content.width = if is_border_box_rep && css_w.is_some_and(|w| w > 0.0) {
+                        (cw - pad_bdr_w).max(0.0)
+                    } else {
+                        cw
+                    };
+                    self.dimensions.content.height = if is_border_box_rep && css_h.is_some_and(|h| h > 0.0) {
+                        (ch - pad_bdr_h).max(0.0)
+                    } else {
+                        ch
+                    };
                     return;
                 }
             }

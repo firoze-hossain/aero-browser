@@ -154,4 +154,48 @@ fn css_fidelity_battery_p0_and_modern_css() {
         "p", 1280.0, 720.0,
         |b: &LayoutBox| assert!(b.dimensions.content.x >= 400.0 && b.dimensions.content.width <= 420.0, "centered body p={:?}", b.dimensions.content)
     );
+
+    // Step 7: svg_icon_button (border-box matches Chromium 117x40 within ~1px)
+    check_box!(
+        "<html><style>body{margin:8px;font:16px sans-serif}#b{display:inline-flex;align-items:center;gap:8px;padding:8px 16px}#b svg{width:20px;height:20px}</style><body><button id=b><svg viewBox=\"0 0 24 24\"><path d=\"M0 0h24v24H0z\"/></svg><span id=l>Continue</span></button></body></html>",
+        "b", 1280.0, 720.0,
+        |b: &LayoutBox| {
+            let bb = b.dimensions.border_box();
+            assert!(approx(bb.height, 40.0) && bb.width >= 110.0 && bb.width <= 125.0, "svg_icon_button border_box={bb:?}");
+        }
+    );
+
+    // Step 7: labelled_input (floating label + input border + intrinsic height)
+    check_box!(
+        "<html><style>.field{position:relative;width:320px}.field input{width:100%;height:48px;padding:12px 14px;border:1px solid #747775;box-sizing:border-box}.field label{position:absolute;left:12px;top:0;transform:translateY(14px)}</style><body><div class=field><input id=inp type=email placeholder=\" \"/><label id=lbl>Email or phone</label></div></body></html>",
+        "inp", 1280.0, 720.0,
+        |b: &LayoutBox| {
+            let bb = b.dimensions.border_box();
+            assert!(approx(bb.width, 320.0) && approx(bb.height, 48.0), "labelled_input border_box={bb:?}");
+        }
+    );
+
+    // Step 7: google_signin / select / textarea intrinsic sizing
+    check_box!(
+        "<html><style>#card{width:400px;padding:24px;border:1px solid #dadce0}#sel{height:36px}#ta{width:300px;height:80px}</style><body><div id=card><select id=sel><option>English</option></select><textarea id=ta></textarea></div></body></html>",
+        "sel", 1280.0, 720.0,
+        |b: &LayoutBox| assert!(approx(b.dimensions.border_box().height, 36.0), "select h={}", b.dimensions.border_box().height)
+    );
+
+    // Step 7: x_logo & SVG <use>/<symbol>/currentColor rendering
+    let svg_html = r##"<html><body style="color:#e7e9ea"><svg id="xlogo" width="32" height="32" viewBox="0 0 24 24"><defs><symbol id="sym" viewBox="0 0 24 24"><path fill="currentColor" d="M18 2h3l-7 8 8 12h-6l-5-7-6 7H2l7-8L1 2h6l4 6 7-6z"/></symbol></defs><use href="#sym" width="24" height="24"/></svg></body></html>"##;
+    let dom = HtmlParser::parse(svg_html);
+    let xlogo_id = dom.get_element_by_id("xlogo").expect("xlogo");
+    let surf = aero_engine::media::ImageSurface::render_svg_node_with_css(
+        &dom,
+        xlogo_id,
+        32,
+        32,
+        aero_engine::css::Color::rgb(231, 233, 234),
+        None,
+        None,
+        None,
+    );
+    let non_zero = surf.pixels.iter().filter(|&&p| (p >> 24) > 0).count();
+    assert!(non_zero > 50, "expected <use>/<symbol>/currentColor to paint pixels, got {non_zero}");
 }
