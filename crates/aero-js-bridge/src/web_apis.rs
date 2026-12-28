@@ -10,15 +10,25 @@ use std::sync::{mpsc, Arc};
 
 use aero_js_api::{Runtime, Value};
 
+#[derive(Debug, Clone)]
+pub struct HttpResponse {
+    pub status: u16,
+    pub status_text: String,
+    pub final_url: String,
+    pub redirected: bool,
+    pub headers: Vec<(String, String)>,
+    pub body: Vec<u8>,
+}
+
 pub type SharedHttpCallback = Arc<
-    dyn Fn(&str, &str, Option<&[u8]>, &[(String, String)]) -> Result<(u16, String, Vec<u8>), String>
+    dyn Fn(&str, &str, Option<&[u8]>, &[(String, String)]) -> Result<HttpResponse, String>
         + Send
         + Sync,
 >;
 
 pub struct FetchCompletion {
     pub id: u64,
-    pub result: Result<(u16, String, Vec<u8>), String>,
+    pub result: Result<HttpResponse, String>,
 }
 
 pub struct AsyncFetchState {
@@ -86,15 +96,31 @@ pub fn poll_async_fetches(
     let count = ready.len();
     for item in ready {
         let js = match item.result {
-            Ok((status, ct, body)) => {
-                let b64 = encode_base64(&body);
+            Ok(resp) => {
+                let b64 = encode_base64(&resp.body);
+                let mut hdrs_json = String::from("[");
+                for (idx, (k, v)) in resp.headers.iter().enumerate() {
+                    if idx > 0 {
+                        hdrs_json.push(',');
+                    }
+                    hdrs_json.push('[');
+                    hdrs_json.push_str(&format!("{:?},{:?}", k, v));
+                    hdrs_json.push(']');
+                }
+                hdrs_json.push(']');
                 format!(
-                    "if (typeof globalThis.__aeroResolveFetch === 'function') globalThis.__aeroResolveFetch({}, true, {}, {:?}, {:?}, '');",
-                    item.id, status, ct, b64
+                    "if (typeof globalThis.__aeroResolveFetch === 'function') globalThis.__aeroResolveFetch({}, true, {}, {:?}, {:?}, {}, {:?}, {:?}, '');",
+                    item.id,
+                    resp.status,
+                    resp.status_text,
+                    resp.final_url,
+                    resp.redirected,
+                    hdrs_json,
+                    b64
                 )
             }
             Err(err) => format!(
-                "if (typeof globalThis.__aeroResolveFetch === 'function') globalThis.__aeroResolveFetch({}, false, 0, '', '', {:?});",
+                "if (typeof globalThis.__aeroResolveFetch === 'function') globalThis.__aeroResolveFetch({}, false, 0, '', '', false, '[]', '', {:?});",
                 item.id, err
             ),
         };
@@ -195,7 +221,7 @@ pub fn install_web_apis(rt: &mut Runtime, http_fn: Option<SharedHttpCallback>) -
         } else {
             let _ = tx.send(FetchCompletion {
                 id,
-                result: Ok((200, "application/json".to_string(), b"{}".to_vec())),
+                result: Err(format!("NetworkError: failed to fetch {url}")),
             });
         }
         Ok(Value::from_i32(id as i32))
@@ -248,14 +274,14 @@ pub fn install_web_apis(rt: &mut Runtime, http_fn: Option<SharedHttpCallback>) -
             });
         if let Some(ref cb) = http_cb {
             match cb(&method, &url, body_opt.as_deref(), &headers) {
-                Ok((status, _ct, body)) => {
-                    let text = String::from_utf8_lossy(&body).into_owned();
-                    Ok(format!("{status}\n{text}"))
+                Ok(resp) => {
+                    let text = String::from_utf8_lossy(&resp.body).into_owned();
+                    Ok(format!("{}\n{}", resp.status, text))
                 }
                 Err(e) => Err(e),
             }
         } else {
-            Ok("200\n{}".to_string())
+            Err(format!("NetworkError: failed to fetch {url}"))
         }
     });
 
@@ -362,7 +388,7 @@ pub fn install_web_apis(rt: &mut Runtime, http_fn: Option<SharedHttpCallback>) -
             abort(reason) {
                 if (this.signal.aborted) return;
                 this.signal.aborted = true;
-                this.signal.reason = reason === undefined ? new Error('AbortError') : reason;
+                this.signal.reason = reason === undefined ? new DOMException('The operation was aborted.', 'AbortError') : reason;
                 this.signal.dispatchEvent({ type: 'abort', target: this.signal });
             }
         }
@@ -414,11 +440,21 @@ pub fn install_web_apis(rt: &mut Runtime, http_fn: Option<SharedHttpCallback>) -
                 if (key === 'set-cookie') this.__setCookies = [];
                 return this.__map.delete(key);
             }
-            forEach(cb, thisArg) { this.__map.forEach((v, k) => cb.call(thisArg, v, k, this)); }
-            entries() { return this.__map.entries(); }
-            keys() { return this.__map.keys(); }
-            values() { return this.__map.values(); }
-            [Symbol.iterator]() { return this.__map.entries(); }
+            forEach(cb, thisArg) {
+                for (let k of Array.from(this.__map.keys()).sort()) {
+                    cb.call(thisArg, this.__map.get(k), k, this);
+                }
+            }
+            entries() {
+                let pairs = Array.from(this.__map.keys()).sort().map(k => [k, this.__map.get(k)]);
+                return pairs[Symbol.iterator]();
+            }
+            keys() { return Array.from(this.__map.keys()).sort()[Symbol.iterator](); }
+            values() {
+                let vals = Array.from(this.__map.keys()).sort().map(k => this.__map.get(k));
+                return vals[Symbol.iterator]();
+            }
+            [Symbol.iterator]() { return this.entries(); }
         }
 
         function __aeroToUint8Array(val) {
@@ -501,6 +537,17 @@ pub fn install_web_apis(rt: &mut Runtime, http_fn: Option<SharedHttpCallback>) -
                 if (init && init.body !== undefined) {
                     this.__rawBody = init.body;
                     this.__bodyBytes = init.body === null ? null : __aeroToUint8Array(init.body);
+                    if (init.body !== null && !this.headers.has('content-type')) {
+                        if (typeof init.body === 'string') {
+                            this.headers.set('content-type', 'text/plain;charset=UTF-8');
+                        } else if (typeof Blob !== 'undefined' && init.body instanceof Blob && init.body.type) {
+                            this.headers.set('content-type', init.body.type);
+                        } else if (typeof URLSearchParams !== 'undefined' && init.body instanceof URLSearchParams) {
+                            this.headers.set('content-type', 'application/x-www-form-urlencoded;charset=UTF-8');
+                        } else if (typeof FormData !== 'undefined' && init.body instanceof FormData) {
+                            this.headers.set('content-type', 'application/x-www-form-urlencoded;charset=UTF-8');
+                        }
+                    }
                 } else if (src) {
                     this.__rawBody = src.__rawBody;
                     this.__bodyBytes = src.__bodyBytes ? src.__bodyBytes.slice() : null;
@@ -825,9 +872,18 @@ pub fn install_web_apis(rt: &mut Runtime, http_fn: Option<SharedHttpCallback>) -
                 this.status = (init && init.status !== undefined) ? init.status : 200;
                 this.statusText = (init && init.statusText !== undefined)
                     ? ('' + init.statusText)
-                    : (__AERO_STATUS_TEXT[this.status] || '');
+                    : '';
                 this.ok = this.status >= 200 && this.status < 300;
                 this.headers = new Headers(init && init.headers);
+                if (body !== undefined && body !== null && !this.headers.has('content-type')) {
+                    if (typeof body === 'string') {
+                        this.headers.set('content-type', 'text/plain;charset=UTF-8');
+                    } else if (typeof Blob !== 'undefined' && body instanceof Blob && body.type) {
+                        this.headers.set('content-type', body.type);
+                    } else if (typeof URLSearchParams !== 'undefined' && body instanceof URLSearchParams) {
+                        this.headers.set('content-type', 'application/x-www-form-urlencoded;charset=UTF-8');
+                    }
+                }
                 this.url = (init && init.url) ? ('' + init.url) : '';
                 this.redirected = !!(init && init.redirected);
                 this.type = (init && init.type) || 'basic';
@@ -875,6 +931,20 @@ pub fn install_web_apis(rt: &mut Runtime, http_fn: Option<SharedHttpCallback>) -
                     type: this.type
                 });
             }
+            static json(data, init) {
+                let body = JSON.stringify(data);
+                let hdrs = new Headers(init && init.headers);
+                if (!hdrs.has('content-type')) hdrs.set('content-type', 'application/json');
+                let opts = Object.assign({}, init || {}, { headers: hdrs });
+                return new Response(body, opts);
+            }
+            static error() {
+                return new Response(null, { status: 0, statusText: '', type: 'error' });
+            }
+            static redirect(url, status) {
+                let st = status === undefined ? 302 : status;
+                return new Response(null, { status: st, headers: { location: '' + url } });
+            }
         }
 
         function __aeroB64ToU8(b64) {
@@ -886,7 +956,7 @@ pub fn install_web_apis(rt: &mut Runtime, http_fn: Option<SharedHttpCallback>) -
         }
 
         globalThis.__aeroPendingFetches = new Map();
-        globalThis.__aeroResolveFetch = function(id, ok, status, ct, bodyB64, errMsg) {
+        globalThis.__aeroResolveFetch = function(id, ok, status, statusText, finalUrl, redirected, headersJson, bodyB64, errMsg) {
             let entry = globalThis.__aeroPendingFetches.get(id);
             if (!entry) return;
             globalThis.__aeroPendingFetches.delete(id);
@@ -896,8 +966,12 @@ pub fn install_web_apis(rt: &mut Runtime, http_fn: Option<SharedHttpCallback>) -
                 return;
             }
             let bytes = __aeroB64ToU8(bodyB64);
-            let hdrs = new Headers();
-            if (ct) hdrs.set('content-type', ct);
+            let parsedHdrs = [];
+            try {
+                let raw = JSON.parse(headersJson || '[]');
+                if (Array.isArray(raw)) parsedHdrs = raw;
+            } catch (_) {}
+            let hdrs = new Headers(parsedHdrs);
             let rType = entry.crossOrigin ? (entry.mode === 'no-cors' ? 'opaque' : 'cors') : 'basic';
             if (entry.redirectMode === 'error' && status >= 300 && status < 400) {
                 entry.reject(new TypeError('Unexpected redirect for ' + entry.url));
@@ -906,7 +980,15 @@ pub fn install_web_apis(rt: &mut Runtime, http_fn: Option<SharedHttpCallback>) -
             if (entry.redirectMode === 'manual' && status >= 300 && status < 400) {
                 rType = 'opaqueredirect';
             }
-            entry.resolve(new Response(bytes, { status: status, headers: hdrs, url: entry.url, type: rType }));
+            let stText = statusText || __AERO_STATUS_TEXT[status] || '';
+            entry.resolve(new Response(bytes, {
+                status: status,
+                statusText: stText,
+                headers: hdrs,
+                url: finalUrl || entry.url,
+                redirected: !!redirected,
+                type: rType
+            }));
         };
 
         function fetch(url, init) {
@@ -974,6 +1056,20 @@ pub fn install_web_apis(rt: &mut Runtime, http_fn: Option<SharedHttpCallback>) -
                 hdrs.set('cache-control', cacheMode === 'no-store' ? 'no-store' : 'no-cache');
             }
 
+            let rawBody = (init && init.body !== undefined) ? init.body
+                : (reqObj && reqObj.__bodyBytes !== undefined && reqObj.__bodyBytes !== null) ? reqObj.__bodyBytes
+                : (reqObj && reqObj.body !== undefined && reqObj.body !== null) ? reqObj.body : null;
+            if (rawBody !== null && rawBody !== undefined && !hdrs.has('content-type')) {
+                if (typeof rawBody === 'string') {
+                    hdrs.set('content-type', 'text/plain;charset=UTF-8');
+                } else if (typeof Blob !== 'undefined' && rawBody instanceof Blob && rawBody.type) {
+                    hdrs.set('content-type', rawBody.type);
+                } else if (typeof URLSearchParams !== 'undefined' && rawBody instanceof URLSearchParams) {
+                    hdrs.set('content-type', 'application/x-www-form-urlencoded;charset=UTF-8');
+                } else if (typeof FormData !== 'undefined' && rawBody instanceof FormData) {
+                    hdrs.set('content-type', 'application/x-www-form-urlencoded;charset=UTF-8');
+                }
+            }
             let hdrObj = {};
             let hdrParts = [];
             hdrs.forEach((v, k) => {
@@ -986,10 +1082,6 @@ pub fn install_web_apis(rt: &mut Runtime, http_fn: Option<SharedHttpCallback>) -
                 let swResp = globalThis.__aeroDispatchSwFetch(rawUrlStr, method, hdrObj);
                 if (swResp) return swResp;
             }
-
-            let rawBody = (init && init.body !== undefined) ? init.body
-                : (reqObj && reqObj.__bodyBytes !== undefined && reqObj.__bodyBytes !== null) ? reqObj.__bodyBytes
-                : (reqObj && reqObj.body !== undefined && reqObj.body !== null) ? reqObj.body : null;
             let body = null;
             let bodyIsHex = false;
             if (rawBody !== null && rawBody !== undefined) {
@@ -1373,11 +1465,29 @@ pub fn install_web_apis(rt: &mut Runtime, http_fn: Option<SharedHttpCallback>) -
                         for (let part of s.split('&')) {
                             let eq = part.indexOf('=');
                             if (eq >= 0) {
-                                this.__pairs.push([part.slice(0, eq), part.slice(eq + 1)]);
+                                let k = part.slice(0, eq).replace(/\+/g, ' ');
+                                let v = part.slice(eq + 1).replace(/\+/g, ' ');
+                                try { k = decodeURIComponent(k); } catch (_) {}
+                                try { v = decodeURIComponent(v); } catch (_) {}
+                                this.__pairs.push([k, v]);
                             } else {
-                                this.__pairs.push([part, '']);
+                                let k = part.replace(/\+/g, ' ');
+                                try { k = decodeURIComponent(k); } catch (_) {}
+                                this.__pairs.push([k, '']);
                             }
                         }
+                    }
+                } else if (init instanceof URLSearchParams || Array.isArray(init)) {
+                    for (let p of init) {
+                        if (p && p.length >= 2) this.__pairs.push(['' + p[0], '' + p[1]]);
+                    }
+                } else if (init && typeof Symbol !== 'undefined' && typeof init[Symbol.iterator] === 'function') {
+                    for (let p of init) {
+                        if (p && p.length >= 2) this.__pairs.push(['' + p[0], '' + p[1]]);
+                    }
+                } else if (init && typeof init === 'object') {
+                    for (let k of Object.keys(init)) {
+                        this.__pairs.push(['' + k, '' + init[k]]);
                     }
                 }
             }
@@ -1418,7 +1528,11 @@ pub fn install_web_apis(rt: &mut Runtime, http_fn: Option<SharedHttpCallback>) -
             values() { return this.__pairs.map(p => p[1])[Symbol.iterator](); }
             forEach(fn, thisArg) { for (let p of this.__pairs) fn.call(thisArg, p[1], p[0], this); }
             [Symbol.iterator]() { return this.entries(); }
-            toString() { return this.__pairs.map(p => p[0] + '=' + p[1]).join('&'); }
+            toString() {
+                return this.__pairs
+                    .map(p => encodeURIComponent(p[0]) + '=' + encodeURIComponent(p[1]))
+                    .join('&');
+            }
         }
 
         class URL {

@@ -66,13 +66,15 @@ impl AeroJsBridge {
         let http_cb: web_apis::SharedHttpCallback = std::sync::Arc::new(move |method, url, body, headers| {
             match http_fn(method, url, body, headers) {
                 Some(resp) => {
-                    let content_type = resp
-                        .headers
-                        .iter()
-                        .find(|(k, _)| k.eq_ignore_ascii_case("content-type"))
-                        .map(|(_, v)| v.clone())
-                        .unwrap_or_default();
-                    Ok((resp.status, content_type, resp.body))
+                    let redirected = !resp.final_url.is_empty() && resp.final_url != url;
+                    Ok(web_apis::HttpResponse {
+                        status: resp.status,
+                        status_text: String::new(),
+                        final_url: if resp.final_url.is_empty() { url.to_string() } else { resp.final_url },
+                        redirected,
+                        headers: resp.headers,
+                        body: resp.body,
+                    })
                 }
                 None => Err(format!("NetworkError: failed to fetch {url}")),
             }
@@ -570,7 +572,15 @@ mod tests {
 
     #[test]
     fn bridge_fetch_observers_url_text_and_custom_elements() {
-        let mut bridge = AeroJsBridge::new();
+        let http: SharedHttpFn = std::sync::Arc::new(|_m, url, _b, _h| {
+            Some(aero_engine::js::HttpFetchResponse::text(
+                url,
+                200,
+                vec![("content-type".into(), "application/json".into())],
+                "{}",
+            ))
+        });
+        let mut bridge = AeroJsBridge::with_page("https://example.com/", "", http, None);
         bridge
             .eval_script(
                 "class MyCard {}
@@ -601,7 +611,15 @@ mod tests {
 
     #[test]
     fn bridge_xhr_idb_broadcast_base64_and_media() {
-        let mut bridge = AeroJsBridge::new();
+        let http: SharedHttpFn = std::sync::Arc::new(|_m, url, _b, _h| {
+            Some(aero_engine::js::HttpFetchResponse::text(
+                url,
+                200,
+                vec![("content-type".into(), "application/json".into())],
+                "{}",
+            ))
+        });
+        let mut bridge = AeroJsBridge::with_page("https://example.com/", "", http, None);
         let res = bridge
             .eval_script(
                 "let b64 = btoa('AeroJS');
@@ -852,13 +870,21 @@ mod tests {
                    .then(t => { __obs.push('fetch:' + t); });",
             )
             .unwrap();
-        bridge.tick(16);
+        for _ in 0..15 {
+            bridge.tick(16);
+            if !bridge.has_pending_work() {
+                break;
+            }
+        }
         let out = bridge.eval_script("__obs.join('|')").unwrap();
         assert!(out.contains("mo:1:attributes"), "got: {out}");
         assert!(out.contains("ro:120"), "got: {out}");
         assert!(out.contains("io:true"), "got: {out}");
         assert!(out.contains("mc:42"), "got: {out}");
-        assert!(out.contains("fetch:POST:https://example.com/api:k=v:x-test=9"), "got: {out}");
+        assert!(
+            out.contains("fetch:POST:https://example.com/api:k=v:") && out.contains("x-test=9"),
+            "got: {out}"
+        );
     }
 
     #[test]
@@ -1508,7 +1534,7 @@ mod tests {
                 return Some(aero_engine::js::HttpFetchResponse {
                     status: 200,
                     headers: vec![("content-type".into(), "application/json; charset=utf-8".into())],
-                    body: br#"{"a":[1,2,3],"u":"\xc3\xa9\xe2\x82\xac"}"#.to_vec(),
+                    body: b"{\"a\":[1,2,3],\"u\":\"\xc3\xa9\xe2\x82\xac\"}".to_vec(),
                     final_url: url.to_string(),
                 });
             }
@@ -1568,7 +1594,7 @@ mod tests {
         assert!(txt.contains("bin.len/sum: [259,33277,255,255,254,128]"), "got: {txt}");
         assert!(txt.contains("post.u8: {'m':'POST','h':{},'b':'0001feff80'}"), "got: {txt}");
         assert!(txt.contains("Response.clone: ['abc','abc']"), "got: {txt}");
-        assert!(txt.contains("Headers.iter: [['b','1, 3'],['a','2']]"), "got: {txt}");
+        assert!(txt.contains("Headers.iter: [['a','2'],['b','1, 3']]"), "got: {txt}");
     }
 
     #[test]
@@ -1754,5 +1780,75 @@ mod tests {
         assert_eq!(b.eval_script("String(window.__sha)").unwrap(), "32");
         assert_eq!(b.eval_script("String(window.__playerStatus)").unwrap(), "200");
         assert!(b.eval_script("Number(window.__ro) >= 1 && Number(window.__io) >= 1").unwrap() == "true");
+    }
+
+    #[test]
+    fn step1_http_response_range_206_set_cookie_and_no_fake_200() {
+        // 1. Without http_cb, fetch() must reject (never fake 200 {}).
+        let mut no_net = AeroJsBridge::new();
+        no_net
+            .eval_script(
+                "window.__noNetErr = '';
+                 fetch('https://example.com/api').then(
+                     () => { window.__noNetErr = 'resolved'; },
+                     (e) => { window.__noNetErr = e.name + ':' + e.message; }
+                 );",
+            )
+            .unwrap();
+        for _ in 0..20 {
+            no_net.tick(16);
+            if no_net.eval_script("window.__noNetErr").unwrap_or_default() != "" {
+                break;
+            }
+        }
+        let err = no_net.eval_script("window.__noNetErr").unwrap();
+        assert!(err.starts_with("TypeError:"), "expected TypeError on missing http_cb, got {err}");
+
+        // 2. Range/206 + Content-Range + Set-Cookie + redirected/final_url roundtrip via HttpResponse.
+        let http_fn: SharedHttpFn = std::sync::Arc::new(|_method, url, _body, hdrs| {
+            let range = hdrs
+                .iter()
+                .find(|(k, _)| k.eq_ignore_ascii_case("range"))
+                .map(|(_, v)| v.clone());
+            if range.as_deref() == Some("bytes=0-3") {
+                return Some(aero_engine::js::HttpFetchResponse {
+                    status: 206,
+                    final_url: "https://cdn.example.com/final.bin".to_string(),
+                    headers: vec![
+                        ("content-type".into(), "application/octet-stream".into()),
+                        ("content-range".into(), "bytes 0-3/16".into()),
+                        ("set-cookie".into(), "sid=abc; Path=/".into()),
+                        ("set-cookie".into(), "pref=1; Path=/".into()),
+                    ],
+                    body: vec![10, 20, 30, 40],
+                });
+            }
+            Some(aero_engine::js::HttpFetchResponse::text(url, 200, vec![], "ok"))
+        });
+        let mut b = AeroJsBridge::with_page("https://example.com/", "<!doctype html><html></html>", http_fn, None);
+        b.eval_script(
+            "window.__r206 = '';
+             fetch('https://example.com/video.bin', { headers: { Range: 'bytes=0-3' } })
+               .then(async r => {
+                   const u8 = new Uint8Array(await r.arrayBuffer());
+                   window.__r206 = [
+                       r.status, r.ok, r.redirected, r.url,
+                       r.headers.get('content-range'),
+                       r.headers.getSetCookie().join('|'),
+                       Array.from(u8).join(',')
+                   ].join('||');
+               });",
+        )
+        .unwrap();
+        for _ in 0..30 {
+            b.tick(16);
+            if b.eval_script("window.__r206").unwrap_or_default() != "" {
+                break;
+            }
+        }
+        assert_eq!(
+            b.eval_script("window.__r206").unwrap(),
+            "206||true||true||https://cdn.example.com/final.bin||bytes 0-3/16||sid=abc; Path=/|pref=1; Path=/||10,20,30,40"
+        );
     }
 }
