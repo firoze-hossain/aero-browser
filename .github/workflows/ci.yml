@@ -88,3 +88,23 @@ jobs:
       - uses: taiki-e/install-action@cargo-audit
       - name: Security advisory audit
         run: cargo audit
+
+
+  ci-report:
+    name: Generate Honest CI Report
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - name: Build CLI & run report generator
+        run: |
+          cargo build --release --manifest-path engines/aero-js/Cargo.toml --bin aero-js-cli
+          python3 tools/generate_ci_report.py
+      - name: Upload CI report
+        uses: actions/upload-artifact@v4
+        with:
+          name: ci-report
+          path: |
+            docs/CI_REPORT.md
+            docs/CI_REPORT.json

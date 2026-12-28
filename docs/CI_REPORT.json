@@ -1,0 +1,46 @@
+{
+  "commit": "26ec553",
+  "generated_at": "2026-12-28 14:10:10 UTC",
+  "checks": {
+    "js_perf": {
+      "loop3e7_ms": 31,
+      "fib35_ms": 149,
+      "map5e5_prekey_ms": 592
+    },
+    "test262_sample200": {
+      "rc": 0,
+      "passed": 3843,
+      "total": 4094,
+      "pct": 93.9
+    },
+    "real_world_libs": {
+      "rc": 0,
+      "passed": 17,
+      "total": 17
+    },
+    "fetch_unit_tests": {
+      "rc": 0,
+      "status": "ok",
+      "passed": 2,
+      "failed": 0
+    },
+    "wpt_subsets": {
+      "rc": 0,
+      "status": "ok",
+      "passed": 5,
+      "failed": 0
+    },
+    "ipc_and_sandbox": {
+      "rc": 0,
+      "status": "ok",
+      "passed": 12,
+      "failed": 0
+    },
+    "ssim_corpus_gate": {
+      "rc": 0,
+      "status": "ok",
+      "passed": 1,
+      "failed": 0
+    }
+  }
+}
