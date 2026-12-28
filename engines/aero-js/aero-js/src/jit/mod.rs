@@ -159,6 +159,7 @@ fn check_jit_eligible(code: &CodeBlock, max_regs_limit: u16) -> bool {
             | Op::Move { .. }
             | Op::Add { .. }
             | Op::AddImm { .. }
+            | Op::UpdateLocal { .. }
             | Op::Sub { .. }
             | Op::SubImm { .. }
             | Op::Mul { .. }
@@ -204,6 +205,7 @@ fn check_jit_eligible(code: &CodeBlock, max_regs_limit: u16) -> bool {
                     return false;
                 }
             }
+            Op::CloseUpval { .. } if code.nested_fns.is_empty() => {}
             Op::Call { argc, .. } if argc <= 4 => {}
             _ => return false,
         }
@@ -753,6 +755,21 @@ pub fn optimize_ops_tier2(ops: &[Op], max_regs: u16) -> alloc::vec::Vec<Op> {
                 invalidate_reg(dst, &mut consts, &mut copy_of);
                 Some(Op::GetGlobal { dst, name, ic })
             }
+            Op::UpdateLocal {
+                dst,
+                reg,
+                delta,
+                is_prefix,
+            } => {
+                invalidate_reg(reg, &mut consts, &mut copy_of);
+                invalidate_reg(dst, &mut consts, &mut copy_of);
+                Some(Op::UpdateLocal {
+                    dst,
+                    reg,
+                    delta,
+                    is_prefix,
+                })
+            }
             Op::Ret { src } => {
                 let src = resolve_copy(src, &copy_of);
                 consts.fill(None);
@@ -842,6 +859,10 @@ pub fn optimize_ops_tier2(ops: &[Op], max_regs: u16) -> alloc::vec::Vec<Op> {
                 if (b as usize) < num_regs { live[b as usize] = true; }
             }
             Op::GetGlobal { .. } => {}
+            Op::UpdateLocal { dst, reg, .. } => {
+                if (dst as usize) < num_regs { live[dst as usize] = false; }
+                if (reg as usize) < num_regs { live[reg as usize] = true; }
+            }
             _ => {
                 live.fill(true);
             }
@@ -945,7 +966,7 @@ fn reads_r0_before_write(ops: &[Op]) -> bool {
             | Op::Shl { a, b, .. }
             | Op::Shr { a, b, .. }
             | Op::UShr { a, b, .. } => a == 0 || b == 0,
-            Op::UpdateLocal { dst, .. } => dst == 0,
+            Op::UpdateLocal { reg, .. } => reg == 0,
             Op::Call { callee, arg_start, argc, .. } => {
                 callee == 0 || (argc > 0 && arg_start == 0)
             }
@@ -987,6 +1008,7 @@ fn reads_r0_before_write(ops: &[Op]) -> bool {
             | Op::UShr { dst, .. }
             | Op::GetGlobal { dst, .. }
             | Op::Call { dst, .. } => dst == 0,
+            Op::UpdateLocal { dst, reg, .. } => dst == 0 || reg == 0,
             _ => false,
         };
         if writes_r0 {
@@ -1034,9 +1056,51 @@ fn compile_x86_64(ops: &[Op], arity: u16, tier: JitTier) -> Option<CompiledJit> 
     //   `[rbp - 8*(r+1)]` holds 32-bit register `r` for `r in 0..64` (down to `[rbp - 512]`).
     //   `[rbp - 520]` holds recursion `depth`.
     //   `[rbp - 528]` holds `bailout_ptr`.
+    let mut max_reg: u16 = arity;
+    for &op in ops {
+        let m = match op {
+            Op::LoadI32 { dst, .. }
+            | Op::LoadUndef { dst }
+            | Op::LoadNull { dst }
+            | Op::LoadBool { dst, .. } => dst,
+            Op::Move { dst, src } | Op::Neg { dst, src } | Op::Not { dst, src } | Op::BitNot { dst, src } => dst.max(src),
+            Op::AddImm { dst, a, .. } | Op::SubImm { dst, a, .. } | Op::LtImm { dst, a, .. } => dst.max(a),
+            Op::UpdateLocal { dst, reg, .. } => dst.max(reg),
+            Op::Add { dst, a, b }
+            | Op::Sub { dst, a, b }
+            | Op::Mul { dst, a, b }
+            | Op::Div { dst, a, b }
+            | Op::Mod { dst, a, b }
+            | Op::BitAnd { dst, a, b }
+            | Op::BitOr { dst, a, b }
+            | Op::BitXor { dst, a, b }
+            | Op::Shl { dst, a, b }
+            | Op::Shr { dst, a, b }
+            | Op::UShr { dst, a, b }
+            | Op::Eq { dst, a, b }
+            | Op::StrictEq { dst, a, b }
+            | Op::Ne { dst, a, b }
+            | Op::StrictNe { dst, a, b }
+            | Op::Lt { dst, a, b }
+            | Op::Le { dst, a, b }
+            | Op::Gt { dst, a, b }
+            | Op::Ge { dst, a, b } => dst.max(a).max(b),
+            Op::JumpIfFalse { cond, .. } | Op::JumpIfTrue { cond, .. } | Op::LtImmJumpFalse { a: cond, .. } => cond,
+            Op::Call { dst, arg_start, argc, .. } => dst.max(if argc > 0 { arg_start + argc - 1 } else { 0 }),
+            Op::Ret { src } => src,
+            _ => 0,
+        };
+        if m > max_reg {
+            max_reg = m;
+        }
+    }
+    let frame_bytes: i32 = (((max_reg as i32) + 3) * 8 + 15) & !15;
+    let depth_disp: i32 = -(frame_bytes - 8);
+    let bail_disp: i32 = -frame_bytes;
     let mut buf: alloc::vec::Vec<u8> = alloc::vec::Vec::with_capacity(256);
-    // push rbp; mov rbp, rsp; sub rsp, 544 (0x220)
-    buf.extend_from_slice(&[0x55, 0x48, 0x89, 0xE5, 0x48, 0x81, 0xEC, 0x20, 0x02, 0x00, 0x00]);
+    // push rbp; mov rbp, rsp; sub rsp, frame_bytes
+    buf.extend_from_slice(&[0x55, 0x48, 0x89, 0xE5, 0x48, 0x81, 0xEC]);
+    buf.extend_from_slice(&frame_bytes.to_le_bytes());
     // cmp r8d, 1024; jl +8; mov byte ptr [r9], 1; xor eax, eax; leave; ret
     buf.extend_from_slice(&[
         0x41, 0x81, 0xF8, 0x00, 0x04, 0x00, 0x00,
@@ -1050,9 +1114,11 @@ fn compile_x86_64(ops: &[Op], arity: u16, tier: JitTier) -> Option<CompiledJit> 
     if arity >= 2 { buf.extend_from_slice(&[0x89, 0x75, 0xE8]); }
     if arity >= 3 { buf.extend_from_slice(&[0x89, 0x55, 0xE0]); }
     if arity >= 4 { buf.extend_from_slice(&[0x89, 0x4D, 0xD8]); }
-    // mov [rbp - 520], r8d (depth); mov [rbp - 528], r9 (bailout_ptr)
-    buf.extend_from_slice(&[0x44, 0x89, 0x85, 0xF8, 0xFD, 0xFF, 0xFF]);
-    buf.extend_from_slice(&[0x4C, 0x89, 0x8D, 0xF0, 0xFD, 0xFF, 0xFF]);
+    // mov [rbp + depth_disp], r8d (depth); mov [rbp + bail_disp], r9 (bailout_ptr)
+    buf.extend_from_slice(&[0x44, 0x89, 0x85]);
+    buf.extend_from_slice(&depth_disp.to_le_bytes());
+    buf.extend_from_slice(&[0x4C, 0x89, 0x8D]);
+    buf.extend_from_slice(&bail_disp.to_le_bytes());
 
     let emit_rm_rbp = |buf: &mut alloc::vec::Vec<u8>, opcode: &[u8], mod_reg_bits: u8, r: u16| {
         buf.extend_from_slice(opcode);
@@ -1246,22 +1312,44 @@ fn compile_x86_64(ops: &[Op], arity: u16, tier: JitTier) -> Option<CompiledJit> 
                 fixups.push((buf.len(), target as usize));
                 buf.extend_from_slice(&[0, 0, 0, 0]);
             }
-            Op::GetGlobal { .. } => {}
+            Op::GetGlobal { .. } | Op::CloseUpval { .. } => {}
+            Op::UpdateLocal {
+                dst,
+                reg,
+                delta,
+                is_prefix,
+            } => {
+                emit_rm_rbp(&mut buf, &[0x8B], 0, reg); // mov eax, [rbp+reg]
+                if is_prefix {
+                    buf.extend_from_slice(&[0x83, 0xC0, delta as u8]); // add eax, imm8
+                    emit_rm_rbp(&mut buf, &[0x89], 0, reg);
+                    if dst != reg {
+                        emit_rm_rbp(&mut buf, &[0x89], 0, dst);
+                    }
+                } else {
+                    buf.extend_from_slice(&[0x89, 0xC1, 0x83, 0xC1, delta as u8]); // mov ecx, eax; add ecx, imm8
+                    emit_rm_rbp(&mut buf, &[0x89], 1, reg); // mov [rbp+reg], ecx
+                    emit_rm_rbp(&mut buf, &[0x89], 0, dst); // mov [rbp+dst], eax
+                }
+            }
             Op::Call { dst, arg_start, argc, .. } => {
                 if argc >= 1 { emit_rm_rbp(&mut buf, &[0x8B], 7, arg_start); }     // edi
                 if argc >= 2 { emit_rm_rbp(&mut buf, &[0x8B], 6, arg_start + 1); } // esi
                 if argc >= 3 { emit_rm_rbp(&mut buf, &[0x8B], 2, arg_start + 2); } // edx
                 if argc >= 4 { emit_rm_rbp(&mut buf, &[0x8B], 1, arg_start + 3); } // ecx
-                // mov r8d, [rbp - 520]; inc r8d; mov r9, [rbp - 528]
-                buf.extend_from_slice(&[0x44, 0x8B, 0x85, 0xF8, 0xFD, 0xFF, 0xFF]);
+                // mov r8d, [rbp + depth_disp]; inc r8d; mov r9, [rbp + bail_disp]
+                buf.extend_from_slice(&[0x44, 0x8B, 0x85]);
+                buf.extend_from_slice(&depth_disp.to_le_bytes());
                 buf.extend_from_slice(&[0x41, 0xFF, 0xC0]);
-                buf.extend_from_slice(&[0x4C, 0x8B, 0x8D, 0xF0, 0xFD, 0xFF, 0xFF]);
+                buf.extend_from_slice(&[0x4C, 0x8B, 0x8D]);
+                buf.extend_from_slice(&bail_disp.to_le_bytes());
                 buf.push(0xE8);
                 let next_ip = (buf.len() + 4) as i32;
                 let rel = -next_ip;
                 buf.extend_from_slice(&rel.to_le_bytes());
-                // mov r9, [rbp - 528]; cmp byte ptr [r9], 0; je +2; leave; ret
-                buf.extend_from_slice(&[0x4C, 0x8B, 0x8D, 0xF0, 0xFD, 0xFF, 0xFF]);
+                // mov r9, [rbp + bail_disp]; cmp byte ptr [r9], 0; je +2; leave; ret
+                buf.extend_from_slice(&[0x4C, 0x8B, 0x8D]);
+                buf.extend_from_slice(&bail_disp.to_le_bytes());
                 buf.extend_from_slice(&[0x41, 0x80, 0x39, 0x00, 0x74, 0x02, 0xC9, 0xC3]);
                 emit_rm_rbp(&mut buf, &[0x89], 0, dst);
             }
@@ -1276,8 +1364,9 @@ fn compile_x86_64(ops: &[Op], arity: u16, tier: JitTier) -> Option<CompiledJit> 
 
     if !deopt_fixups.is_empty() {
         let deopt_off = buf.len();
-        // mov r9, [rbp - 528]; mov byte ptr [r9], 2; xor eax, eax; leave; ret
-        buf.extend_from_slice(&[0x4C, 0x8B, 0x8D, 0xF0, 0xFD, 0xFF, 0xFF]);
+        // mov r9, [rbp + bail_disp]; mov byte ptr [r9], 2; xor eax, eax; leave; ret
+        buf.extend_from_slice(&[0x4C, 0x8B, 0x8D]);
+        buf.extend_from_slice(&bail_disp.to_le_bytes());
         buf.extend_from_slice(&[0x41, 0xC6, 0x01, 0x02, 0x31, 0xC0, 0xC9, 0xC3]);
         for patch_at in deopt_fixups {
             let rel = (deopt_off as i32) - ((patch_at + 4) as i32);
@@ -1587,6 +1676,7 @@ fn compile_aarch64(ops: &[Op], arity: u16, tier: JitTier) -> Option<CompiledJit>
                 emit(&mut words, 0x5400000A);
             }
             Op::GetGlobal { .. } => {}
+            _ => return None,
             Op::Call { dst, arg_start, argc, .. } => {
                 if argc >= 1 { emit(&mut words, 0xB94003A0 | ((reg_off(arg_start) / 4) << 10)); }
                 if argc >= 2 { emit(&mut words, 0xB94003A1 | ((reg_off(arg_start + 1) / 4) << 10)); }

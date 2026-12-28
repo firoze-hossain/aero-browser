@@ -893,11 +893,40 @@ fn compile_value_x86_64(
                 emit_store_reg(&mut buf, 0, dst);
             }
             Op::BitAnd { dst, a, b } => {
+                emit_load_reg(&mut buf, 0, a); // rax
+                emit_load_reg(&mut buf, 2, b); // rdx
+                // mov rcx, rdx; shr rcx, 48; cmp ecx, 0x7ffc; jne slow
+                buf.extend_from_slice(&[
+                    0x48, 0x89, 0xD1, 0x48, 0xC1, 0xE9, 0x30, 0x81, 0xF9, 0xFC, 0x7F, 0x00, 0x00,
+                    0x0F, 0x85, 0, 0, 0, 0,
+                ]);
+                let j_b_not_int = buf.len() - 4;
+                // mov rcx, rax; shr rcx, 48; cmp ecx, 0x7ffc; jne slow
+                buf.extend_from_slice(&[
+                    0x48, 0x89, 0xC1, 0x48, 0xC1, 0xE9, 0x30, 0x81, 0xF9, 0xFC, 0x7F, 0x00, 0x00,
+                    0x0F, 0x85, 0, 0, 0, 0,
+                ]);
+                let j_a_not_int = buf.len() - 4;
+                // and eax, edx; mov rcx, TAG_INT_U64; or rax, rcx; jmp done
+                buf.extend_from_slice(&[0x21, 0xD0, 0x48, 0xB9]);
+                buf.extend_from_slice(&TAG_INT_U64.to_le_bytes());
+                buf.extend_from_slice(&[0x48, 0x09, 0xC8, 0xE9, 0, 0, 0, 0]);
+                let j_done = buf.len() - 4;
+
+                let slow_off = buf.len() as i32;
+                for p in [j_b_not_int, j_a_not_int] {
+                    let rel = slow_off - ((p + 4) as i32);
+                    buf[p..p + 4].copy_from_slice(&rel.to_le_bytes());
+                }
                 buf.extend_from_slice(&[0x4C, 0x89, 0xE7]);
                 emit_load_reg(&mut buf, 6, a);
                 emit_load_reg(&mut buf, 2, b);
                 emit_call_vtable(&mut buf, 31);
                 emit_check_bailout(&mut buf, &mut bailout_fixups);
+
+                let done_off = buf.len() as i32;
+                let rel_done = done_off - ((j_done + 4) as i32);
+                buf[j_done..j_done + 4].copy_from_slice(&rel_done.to_le_bytes());
                 emit_store_reg(&mut buf, 0, dst);
             }
             Op::Jump { target } => {
