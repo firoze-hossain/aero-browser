@@ -1024,7 +1024,11 @@ pub fn install_builtins(realm: &mut Realm, heap: &mut GcHeap) {
             "set" | "getOrInsert" | "getOrInsertComputed" => 2,
             _ => 0,
         };
-        let f = realm.register_native_fn(heap, func, name, arity).as_value();
+        let f = if matches!(name, "get" | "set" | "has" | "delete") {
+            realm.register_native_leaf_fn(heap, func, name, arity).as_value()
+        } else {
+            realm.register_native_fn(heap, func, name, arity).as_value()
+        };
         realm.define_prop_with_attrs(m_proto, name, Some(f), PropAttrs::WRITABLE | PropAttrs::CONFIGURABLE);
     }
     let map_size_fn = realm.register_native_fn(heap, map_size_getter, "get size", 0).as_value();
@@ -10744,9 +10748,7 @@ fn string_char_at(vm: &mut Vm, this: Value, args: &[Value]) -> Result<Value, Val
                         .heap
                         .alloc(
                             crate::heap::GcKind::String,
-                            JsString {
-                                data: crate::string::JsStringData::Utf16(alloc::vec![unit]),
-                            },
+                            JsString::new(crate::string::JsStringData::Utf16(alloc::vec![unit])),
                         )
                         .as_value());
                 }

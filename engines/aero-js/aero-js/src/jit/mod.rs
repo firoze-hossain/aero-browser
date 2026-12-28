@@ -110,7 +110,31 @@ fn check_jit_eligible(code: &CodeBlock, max_regs_limit: u16) -> bool {
     }
     let mut self_global = None;
     let mut bool_regs = alloc::vec![false; max_regs_limit as usize];
+    let mut entry_block_active = true;
+    let mut entry_init_regs = alloc::vec![false; max_regs_limit as usize];
+    for r in 1..=code.arity {
+        if (r as usize) < entry_init_regs.len() {
+            entry_init_regs[r as usize] = true;
+        }
+    }
+    let mut jump_targets = alloc::vec![false; code.ops.len() + 1];
+    for &op in code.ops.iter() {
+        match op {
+            Op::Jump { target }
+            | Op::JumpIfFalse { target, .. }
+            | Op::JumpIfTrue { target, .. }
+            | Op::LtImmJumpFalse { target, .. } => {
+                if (target as usize) < jump_targets.len() {
+                    jump_targets[target as usize] = true;
+                }
+            }
+            _ => {}
+        }
+    }
     for (idx, op) in code.ops.iter().enumerate() {
+        if jump_targets[idx] {
+            entry_block_active = false;
+        }
         match *op {
             Op::Lt { dst, .. }
             | Op::LtImm { dst, .. }
@@ -154,6 +178,40 @@ fn check_jit_eligible(code: &CodeBlock, max_regs_limit: u16) -> bool {
             }
             _ => {}
         }
+        if entry_block_active {
+            if let Some(dst) = match *op {
+                Op::LoadI32 { dst, .. }
+                | Op::LoadUndef { dst }
+                | Op::LoadNull { dst }
+                | Op::LoadBool { dst, .. }
+                | Op::Move { dst, .. }
+                | Op::Add { dst, .. }
+                | Op::AddImm { dst, .. }
+                | Op::Sub { dst, .. }
+                | Op::SubImm { dst, .. }
+                | Op::Mul { dst, .. }
+                | Op::Mod { dst, .. }
+                | Op::BitAnd { dst, .. }
+                | Op::BitOr { dst, .. }
+                | Op::BitXor { dst, .. }
+                | Op::Shl { dst, .. }
+                | Op::Shr { dst, .. }
+                | Op::UShr { dst, .. }
+                | Op::Neg { dst, .. }
+                | Op::UpdateLocal { dst, .. }
+                | Op::Call { dst, .. } => Some(dst),
+                _ => None,
+            } && (dst as usize) < entry_init_regs.len()
+            {
+                entry_init_regs[dst as usize] = true;
+            }
+        }
+        if matches!(
+            *op,
+            Op::Jump { .. } | Op::JumpIfFalse { .. } | Op::JumpIfTrue { .. } | Op::LtImmJumpFalse { .. }
+        ) {
+            entry_block_active = false;
+        }
         match *op {
             Op::LoadI32 { .. }
             | Op::Move { .. }
@@ -189,7 +247,54 @@ fn check_jit_eligible(code: &CodeBlock, max_regs_limit: u16) -> bool {
                     || (idx >= 1
                         && idx + 2 == code.ops.len()
                         && matches!(code.ops[idx - 1], Op::Ret { .. } | Op::Jump { .. })
-                        && matches!(code.ops[idx + 1], Op::Ret { src } if src == dst)) => {}
+                        && matches!(code.ops[idx + 1], Op::Ret { src } if src == dst))
+                    || code.ops[idx + 1..]
+                        .iter()
+                        .take_while(|o| {
+                            !matches!(
+                                **o,
+                                Op::Jump { .. }
+                                    | Op::JumpIfFalse { .. }
+                                    | Op::JumpIfTrue { .. }
+                                    | Op::LtImmJumpFalse { .. }
+                                    | Op::Ret { .. }
+                            )
+                        })
+                        .any(|o| {
+                            matches!(
+                                *o,
+                                Op::LoadI32 { dst: d, .. }
+                                    | Op::Move { dst: d, .. }
+                                    | Op::Add { dst: d, .. }
+                                    | Op::AddImm { dst: d, .. }
+                                    | Op::Sub { dst: d, .. }
+                                    | Op::SubImm { dst: d, .. } if d == dst
+                            )
+                        }) => {}
+            Op::LoadTdz { dst }
+                if code.ops[idx + 1..]
+                    .iter()
+                    .take_while(|o| {
+                        !matches!(
+                            **o,
+                            Op::Jump { .. }
+                                | Op::JumpIfFalse { .. }
+                                | Op::JumpIfTrue { .. }
+                                | Op::LtImmJumpFalse { .. }
+                                | Op::Ret { .. }
+                        )
+                    })
+                    .any(|o| {
+                        matches!(
+                            *o,
+                            Op::LoadI32 { dst: d, .. }
+                                | Op::Move { dst: d, .. }
+                                | Op::Add { dst: d, .. }
+                                | Op::AddImm { dst: d, .. }
+                                | Op::Sub { dst: d, .. }
+                                | Op::SubImm { dst: d, .. } if d == dst
+                        )
+                    }) => {}
             Op::GetGlobal { dst, name, .. } => {
                 // Only treat GetGlobal as a self-recursive callee if it is not returned directly
                 // and is actually invoked by an Op::Call in this function.
@@ -206,6 +311,8 @@ fn check_jit_eligible(code: &CodeBlock, max_regs_limit: u16) -> bool {
                 }
             }
             Op::CloseUpval { .. } if code.nested_fns.is_empty() => {}
+            Op::CheckTdz { reg }
+                if (reg as usize) < entry_init_regs.len() && entry_init_regs[reg as usize] => {}
             Op::Call { argc, .. } if argc <= 4 => {}
             _ => return false,
         }
@@ -1094,31 +1201,54 @@ fn compile_x86_64(ops: &[Op], arity: u16, tier: JitTier) -> Option<CompiledJit> 
             max_reg = m;
         }
     }
-    let frame_bytes: i32 = (((max_reg as i32) + 3) * 8 + 15) & !15;
+    let has_call = ops.iter().any(|op| matches!(op, Op::Call { .. }));
+    let pinned_reg = |r: u16| -> Option<u8> {
+        match r {
+            1 => Some(3),  // ebx
+            2 => Some(13), // r13d
+            3 => Some(14), // r14d
+            4 => Some(15), // r15d
+            _ => None,
+        }
+    };
+
+    let frame_bytes: i32 = if !has_call && max_reg <= 4 {
+        0
+    } else {
+        (((max_reg as i32) + 3) * 8 + 15) & !15
+    };
     let depth_disp: i32 = -(frame_bytes - 8);
     let bail_disp: i32 = -frame_bytes;
     let mut buf: alloc::vec::Vec<u8> = alloc::vec::Vec::with_capacity(256);
-    // push rbp; mov rbp, rsp; sub rsp, frame_bytes
-    buf.extend_from_slice(&[0x55, 0x48, 0x89, 0xE5, 0x48, 0x81, 0xEC]);
-    buf.extend_from_slice(&frame_bytes.to_le_bytes());
-    // cmp r8d, 1024; jl +8; mov byte ptr [r9], 1; xor eax, eax; leave; ret
+    // push rbp; mov rbp, rsp; [sub rsp, frame_bytes]
+    buf.extend_from_slice(&[0x55, 0x48, 0x89, 0xE5]);
+    if frame_bytes > 0 {
+        buf.extend_from_slice(&[0x48, 0x81, 0xEC]);
+        buf.extend_from_slice(&frame_bytes.to_le_bytes());
+    }
+    // Always push rbx, r13, r14, r15 (32 bytes -> 16-byte aligned)
+    buf.extend_from_slice(&[0x53, 0x41, 0x55, 0x41, 0x56, 0x41, 0x57]);
+    // cmp r8d, 1024; jl +15; mov byte ptr [r9], 1; xor eax, eax; pop r15..rbx; leave; ret
     buf.extend_from_slice(&[
         0x41, 0x81, 0xF8, 0x00, 0x04, 0x00, 0x00,
-        0x7C, 0x08,
+        0x7C, 0x0F,
         0x41, 0xC6, 0x01, 0x01,
         0x31, 0xC0,
+        0x41, 0x5F, 0x41, 0x5E, 0x41, 0x5D, 0x5B,
         0xC9, 0xC3,
     ]);
-    // Store args 0..arity into reg 1..=arity (`[rbp - 16], [rbp - 24], [rbp - 32], [rbp - 40]`):
-    if arity >= 1 { buf.extend_from_slice(&[0x89, 0x7D, 0xF0]); }
-    if arity >= 2 { buf.extend_from_slice(&[0x89, 0x75, 0xE8]); }
-    if arity >= 3 { buf.extend_from_slice(&[0x89, 0x55, 0xE0]); }
-    if arity >= 4 { buf.extend_from_slice(&[0x89, 0x4D, 0xD8]); }
-    // mov [rbp + depth_disp], r8d (depth); mov [rbp + bail_disp], r9 (bailout_ptr)
-    buf.extend_from_slice(&[0x44, 0x89, 0x85]);
-    buf.extend_from_slice(&depth_disp.to_le_bytes());
-    buf.extend_from_slice(&[0x4C, 0x89, 0x8D]);
-    buf.extend_from_slice(&bail_disp.to_le_bytes());
+    // Store args 0..arity directly into pinned r1..=r4 (ebx, r13d, r14d, r15d)
+    if arity >= 1 { buf.extend_from_slice(&[0x89, 0xFB]); }
+    if arity >= 2 { buf.extend_from_slice(&[0x41, 0x89, 0xF5]); }
+    if arity >= 3 { buf.extend_from_slice(&[0x41, 0x89, 0xD6]); }
+    if arity >= 4 { buf.extend_from_slice(&[0x41, 0x89, 0xCF]); }
+    if frame_bytes > 0 {
+        // mov [rbp + depth_disp], r8d (depth); mov [rbp + bail_disp], r9 (bailout_ptr)
+        buf.extend_from_slice(&[0x44, 0x89, 0x85]);
+        buf.extend_from_slice(&depth_disp.to_le_bytes());
+        buf.extend_from_slice(&[0x4C, 0x89, 0x8D]);
+        buf.extend_from_slice(&bail_disp.to_le_bytes());
+    }
 
     let emit_rm_rbp = |buf: &mut alloc::vec::Vec<u8>, opcode: &[u8], mod_reg_bits: u8, r: u16| {
         buf.extend_from_slice(opcode);
@@ -1132,59 +1262,191 @@ fn compile_x86_64(ops: &[Op], arity: u16, tier: JitTier) -> Option<CompiledJit> 
         }
     };
 
+    let emit_epilogue = |buf: &mut alloc::vec::Vec<u8>| {
+        buf.extend_from_slice(&[0x41, 0x5F, 0x41, 0x5E, 0x41, 0x5D, 0x5B, 0xC9, 0xC3]);
+    };
+
+    let emit_load_eax = |buf: &mut alloc::vec::Vec<u8>, last_eax: &mut Option<u16>, r: u16| {
+        if *last_eax == Some(r) {
+            return;
+        }
+        if let Some(pr) = pinned_reg(r) {
+            if pr < 8 {
+                buf.extend_from_slice(&[0x89, 0xC0 | (pr << 3)]);
+            } else {
+                buf.extend_from_slice(&[0x44, 0x89, 0xC0 | ((pr & 7) << 3)]);
+            }
+        } else {
+            emit_rm_rbp(buf, &[0x8B], 0, r);
+        }
+        *last_eax = Some(r);
+    };
+
+    let emit_load_ecx = |buf: &mut alloc::vec::Vec<u8>, r: u16| {
+        if let Some(pr) = pinned_reg(r) {
+            if pr < 8 {
+                buf.extend_from_slice(&[0x89, 0xC1 | (pr << 3)]);
+            } else {
+                buf.extend_from_slice(&[0x44, 0x89, 0xC1 | ((pr & 7) << 3)]);
+            }
+        } else {
+            emit_rm_rbp(buf, &[0x8B], 1, r);
+        }
+    };
+
+    let emit_store_eax = |buf: &mut alloc::vec::Vec<u8>, last_eax: &mut Option<u16>, dst: u16| {
+        if let Some(pr) = pinned_reg(dst) {
+            if pr < 8 {
+                buf.extend_from_slice(&[0x89, 0xC0 | pr]);
+            } else {
+                buf.extend_from_slice(&[0x41, 0x89, 0xC0 | (pr & 7)]);
+            }
+        } else {
+            emit_rm_rbp(buf, &[0x89], 0, dst);
+        }
+        *last_eax = Some(dst);
+    };
+
+    let emit_store_imm32 = |buf: &mut alloc::vec::Vec<u8>, last_eax: &mut Option<u16>, dst: u16, val: i32| {
+        if let Some(pr) = pinned_reg(dst) {
+            if pr < 8 {
+                buf.push(0xB8 | pr);
+            } else {
+                buf.extend_from_slice(&[0x41, 0xB8 | (pr & 7)]);
+            }
+            buf.extend_from_slice(&val.to_le_bytes());
+        } else {
+            emit_rm_rbp(buf, &[0xC7], 0, dst);
+            buf.extend_from_slice(&val.to_le_bytes());
+        }
+        if *last_eax == Some(dst) {
+            *last_eax = None;
+        }
+    };
+
+    let emit_alu_eax_reg = |buf: &mut alloc::vec::Vec<u8>, op_rm_r: u8, b: u16| {
+        if let Some(pr) = pinned_reg(b) {
+            if pr >= 8 {
+                buf.push(0x41);
+            }
+            buf.extend_from_slice(&[op_rm_r, 0xC0 | (pr & 7)]);
+        } else {
+            emit_rm_rbp(buf, &[op_rm_r], 0, b);
+        }
+    };
+
+    let mut is_target = alloc::vec![false; ops.len() + 1];
+    for &op in ops {
+        match op {
+            Op::Jump { target }
+            | Op::JumpIfFalse { target, .. }
+            | Op::JumpIfTrue { target, .. }
+            | Op::LtImmJumpFalse { target, .. } => {
+                if (target as usize) < is_target.len() {
+                    is_target[target as usize] = true;
+                }
+            }
+            _ => {}
+        }
+    }
+
     let mut op_offsets = alloc::vec![0usize; ops.len() + 1];
     let mut fixups: alloc::vec::Vec<(usize, usize)> = alloc::vec::Vec::new();
     let mut deopt_fixups: alloc::vec::Vec<usize> = alloc::vec::Vec::new();
+    let mut last_eax: Option<u16> = None;
 
-    for (pc, &op) in ops.iter().enumerate() {
+    let mut pc = 0usize;
+    while pc < ops.len() {
+        let op = ops[pc];
         op_offsets[pc] = buf.len();
+        if is_target[pc] {
+            last_eax = None;
+        }
+        if pc + 1 < ops.len() && !is_target[pc + 1] {
+            match (op, ops[pc + 1]) {
+                (Op::Lt { dst, a, b }, Op::JumpIfFalse { cond, target })
+                    if cond == dst && dst >= 5 =>
+                {
+                    emit_load_eax(&mut buf, &mut last_eax, a);
+                    emit_alu_eax_reg(&mut buf, 0x3B, b);
+                    buf.extend_from_slice(&[0x0F, 0x8D]); // jge
+                    fixups.push((buf.len(), target as usize));
+                    buf.extend_from_slice(&[0, 0, 0, 0]);
+                    pc += 2;
+                    continue;
+                }
+                (Op::LoadI32 { dst: imm_reg, val }, Op::BitAnd { dst, a, b })
+                    if b == imm_reg && imm_reg >= 5 && a != imm_reg =>
+                {
+                    emit_load_eax(&mut buf, &mut last_eax, a);
+                    buf.push(0x25); // and eax, imm32
+                    buf.extend_from_slice(&val.to_le_bytes());
+                    last_eax = None;
+                    emit_store_eax(&mut buf, &mut last_eax, dst);
+                    pc += 2;
+                    continue;
+                }
+                _ => {}
+            }
+        }
         match op {
             Op::LoadI32 { dst, val } => {
-                emit_rm_rbp(&mut buf, &[0xC7], 0, dst);
-                buf.extend_from_slice(&val.to_le_bytes());
+                emit_store_imm32(&mut buf, &mut last_eax, dst, val);
             }
             Op::LoadUndef { dst } | Op::LoadNull { dst } => {
-                emit_rm_rbp(&mut buf, &[0xC7], 0, dst);
-                buf.extend_from_slice(&0i32.to_le_bytes());
+                emit_store_imm32(&mut buf, &mut last_eax, dst, 0);
             }
             Op::LoadBool { dst, val } => {
-                emit_rm_rbp(&mut buf, &[0xC7], 0, dst);
-                buf.extend_from_slice(&i32::from(val).to_le_bytes());
+                emit_store_imm32(&mut buf, &mut last_eax, dst, i32::from(val));
             }
             Op::Move { dst, src } => {
-                emit_rm_rbp(&mut buf, &[0x8B], 0, src); // mov eax, [rbp+src]
-                emit_rm_rbp(&mut buf, &[0x89], 0, dst); // mov [rbp+dst], eax
+                if dst != src {
+                    emit_load_eax(&mut buf, &mut last_eax, src);
+                    emit_store_eax(&mut buf, &mut last_eax, dst);
+                }
             }
             Op::Add { dst, a, b } => {
-                emit_rm_rbp(&mut buf, &[0x8B], 0, a);
-                emit_rm_rbp(&mut buf, &[0x03], 0, b);
-                emit_rm_rbp(&mut buf, &[0x89], 0, dst);
+                emit_load_eax(&mut buf, &mut last_eax, a);
+                emit_alu_eax_reg(&mut buf, 0x03, b);
+                last_eax = None;
+                emit_store_eax(&mut buf, &mut last_eax, dst);
             }
             Op::AddImm { dst, a, imm } => {
-                emit_rm_rbp(&mut buf, &[0x8B], 0, a);
+                emit_load_eax(&mut buf, &mut last_eax, a);
                 buf.push(0x05);
                 buf.extend_from_slice(&imm.to_le_bytes());
-                emit_rm_rbp(&mut buf, &[0x89], 0, dst);
+                last_eax = None;
+                emit_store_eax(&mut buf, &mut last_eax, dst);
             }
             Op::Sub { dst, a, b } => {
-                emit_rm_rbp(&mut buf, &[0x8B], 0, a);
-                emit_rm_rbp(&mut buf, &[0x2B], 0, b);
-                emit_rm_rbp(&mut buf, &[0x89], 0, dst);
+                emit_load_eax(&mut buf, &mut last_eax, a);
+                emit_alu_eax_reg(&mut buf, 0x2B, b);
+                last_eax = None;
+                emit_store_eax(&mut buf, &mut last_eax, dst);
             }
             Op::SubImm { dst, a, imm } => {
-                emit_rm_rbp(&mut buf, &[0x8B], 0, a);
+                emit_load_eax(&mut buf, &mut last_eax, a);
                 buf.push(0x2D);
                 buf.extend_from_slice(&imm.to_le_bytes());
-                emit_rm_rbp(&mut buf, &[0x89], 0, dst);
+                last_eax = None;
+                emit_store_eax(&mut buf, &mut last_eax, dst);
             }
             Op::Mul { dst, a, b } => {
-                emit_rm_rbp(&mut buf, &[0x8B], 0, a);
-                emit_rm_rbp(&mut buf, &[0x0F, 0xAF], 0, b);
-                emit_rm_rbp(&mut buf, &[0x89], 0, dst);
+                emit_load_eax(&mut buf, &mut last_eax, a);
+                if let Some(pr) = pinned_reg(b) {
+                    if pr >= 8 {
+                        buf.push(0x41);
+                    }
+                    buf.extend_from_slice(&[0x0F, 0xAF, 0xC0 | (pr & 7)]);
+                } else {
+                    emit_rm_rbp(&mut buf, &[0x0F, 0xAF], 0, b);
+                }
+                last_eax = None;
+                emit_store_eax(&mut buf, &mut last_eax, dst);
             }
             Op::Div { dst, a, b } | Op::Mod { dst, a, b } => {
-                emit_rm_rbp(&mut buf, &[0x8B], 0, a); // eax = a
-                emit_rm_rbp(&mut buf, &[0x8B], 1, b); // ecx = b
+                emit_load_eax(&mut buf, &mut last_eax, a); // eax = a
+                emit_load_ecx(&mut buf, b); // ecx = b
                 // test ecx, ecx; jz deopt
                 buf.extend_from_slice(&[0x85, 0xC9, 0x0F, 0x84]);
                 deopt_fixups.push(buf.len());
@@ -1195,148 +1457,234 @@ fn compile_x86_64(ops: &[Op], arity: u16, tier: JitTier) -> Option<CompiledJit> 
                 buf.extend_from_slice(&[0, 0, 0, 0]);
                 // cdq; idiv ecx
                 buf.extend_from_slice(&[0x99, 0xF7, 0xF9]);
+                last_eax = None;
                 if matches!(op, Op::Div { .. }) {
-                    emit_rm_rbp(&mut buf, &[0x89], 0, dst); // eax -> dst
+                    emit_store_eax(&mut buf, &mut last_eax, dst); // eax -> dst
+                } else if let Some(pr) = pinned_reg(dst) {
+                    if pr < 8 {
+                        buf.extend_from_slice(&[0x89, 0xD0 | pr]); // mov pr, edx
+                    } else {
+                        buf.extend_from_slice(&[0x41, 0x89, 0xD0 | (pr & 7)]);
+                    }
+                    if last_eax == Some(dst) {
+                        last_eax = None;
+                    }
                 } else {
                     emit_rm_rbp(&mut buf, &[0x89], 2, dst); // edx -> dst
                 }
             }
             Op::BitAnd { dst, a, b } => {
-                emit_rm_rbp(&mut buf, &[0x8B], 0, a);
-                emit_rm_rbp(&mut buf, &[0x23], 0, b);
-                emit_rm_rbp(&mut buf, &[0x89], 0, dst);
+                emit_load_eax(&mut buf, &mut last_eax, a);
+                emit_alu_eax_reg(&mut buf, 0x23, b);
+                last_eax = None;
+                emit_store_eax(&mut buf, &mut last_eax, dst);
             }
             Op::BitOr { dst, a, b } => {
-                emit_rm_rbp(&mut buf, &[0x8B], 0, a);
-                emit_rm_rbp(&mut buf, &[0x0B], 0, b);
-                emit_rm_rbp(&mut buf, &[0x89], 0, dst);
+                emit_load_eax(&mut buf, &mut last_eax, a);
+                emit_alu_eax_reg(&mut buf, 0x0B, b);
+                last_eax = None;
+                emit_store_eax(&mut buf, &mut last_eax, dst);
             }
             Op::BitXor { dst, a, b } => {
-                emit_rm_rbp(&mut buf, &[0x8B], 0, a);
-                emit_rm_rbp(&mut buf, &[0x33], 0, b);
-                emit_rm_rbp(&mut buf, &[0x89], 0, dst);
+                emit_load_eax(&mut buf, &mut last_eax, a);
+                emit_alu_eax_reg(&mut buf, 0x33, b);
+                last_eax = None;
+                emit_store_eax(&mut buf, &mut last_eax, dst);
             }
             Op::Shl { dst, a, b } => {
-                emit_rm_rbp(&mut buf, &[0x8B], 0, a);
-                emit_rm_rbp(&mut buf, &[0x8B], 1, b);
+                emit_load_eax(&mut buf, &mut last_eax, a);
+                emit_load_ecx(&mut buf, b);
                 buf.extend_from_slice(&[0x83, 0xE1, 0x1F, 0xD3, 0xE0]); // and ecx, 31; shl eax, cl
-                emit_rm_rbp(&mut buf, &[0x89], 0, dst);
+                last_eax = None;
+                emit_store_eax(&mut buf, &mut last_eax, dst);
             }
             Op::Shr { dst, a, b } => {
-                emit_rm_rbp(&mut buf, &[0x8B], 0, a);
-                emit_rm_rbp(&mut buf, &[0x8B], 1, b);
+                emit_load_eax(&mut buf, &mut last_eax, a);
+                emit_load_ecx(&mut buf, b);
                 buf.extend_from_slice(&[0x83, 0xE1, 0x1F, 0xD3, 0xF8]); // and ecx, 31; sar eax, cl
-                emit_rm_rbp(&mut buf, &[0x89], 0, dst);
+                last_eax = None;
+                emit_store_eax(&mut buf, &mut last_eax, dst);
             }
             Op::UShr { dst, a, b } => {
-                emit_rm_rbp(&mut buf, &[0x8B], 0, a);
-                emit_rm_rbp(&mut buf, &[0x8B], 1, b);
+                emit_load_eax(&mut buf, &mut last_eax, a);
+                emit_load_ecx(&mut buf, b);
                 buf.extend_from_slice(&[0x83, 0xE1, 0x1F, 0xD3, 0xE8]); // and ecx, 31; shr eax, cl
-                emit_rm_rbp(&mut buf, &[0x89], 0, dst);
+                last_eax = None;
+                emit_store_eax(&mut buf, &mut last_eax, dst);
             }
             Op::Eq { dst, a, b } | Op::StrictEq { dst, a, b } => {
-                emit_rm_rbp(&mut buf, &[0x8B], 0, a);
-                emit_rm_rbp(&mut buf, &[0x3B], 0, b);
+                emit_load_eax(&mut buf, &mut last_eax, a);
+                emit_alu_eax_reg(&mut buf, 0x3B, b);
                 buf.extend_from_slice(&[0x0F, 0x94, 0xC0, 0x0F, 0xB6, 0xC0]);
-                emit_rm_rbp(&mut buf, &[0x89], 0, dst);
+                last_eax = None;
+                emit_store_eax(&mut buf, &mut last_eax, dst);
             }
             Op::Ne { dst, a, b } | Op::StrictNe { dst, a, b } => {
-                emit_rm_rbp(&mut buf, &[0x8B], 0, a);
-                emit_rm_rbp(&mut buf, &[0x3B], 0, b);
+                emit_load_eax(&mut buf, &mut last_eax, a);
+                emit_alu_eax_reg(&mut buf, 0x3B, b);
                 buf.extend_from_slice(&[0x0F, 0x95, 0xC0, 0x0F, 0xB6, 0xC0]);
-                emit_rm_rbp(&mut buf, &[0x89], 0, dst);
+                last_eax = None;
+                emit_store_eax(&mut buf, &mut last_eax, dst);
             }
             Op::Neg { dst, src } => {
-                emit_rm_rbp(&mut buf, &[0x8B], 0, src);
+                emit_load_eax(&mut buf, &mut last_eax, src);
                 buf.extend_from_slice(&[0xF7, 0xD8]);
-                emit_rm_rbp(&mut buf, &[0x89], 0, dst);
+                last_eax = None;
+                emit_store_eax(&mut buf, &mut last_eax, dst);
             }
             Op::Not { dst, src } => {
-                emit_rm_rbp(&mut buf, &[0x8B], 0, src);
+                emit_load_eax(&mut buf, &mut last_eax, src);
                 buf.extend_from_slice(&[0x85, 0xC0, 0x0F, 0x94, 0xC0, 0x0F, 0xB6, 0xC0]);
-                emit_rm_rbp(&mut buf, &[0x89], 0, dst);
+                last_eax = None;
+                emit_store_eax(&mut buf, &mut last_eax, dst);
             }
             Op::Lt { dst, a, b } => {
-                emit_rm_rbp(&mut buf, &[0x8B], 0, a);
-                emit_rm_rbp(&mut buf, &[0x3B], 0, b);
+                emit_load_eax(&mut buf, &mut last_eax, a);
+                emit_alu_eax_reg(&mut buf, 0x3B, b);
                 buf.extend_from_slice(&[0x0F, 0x9C, 0xC0, 0x0F, 0xB6, 0xC0]);
-                emit_rm_rbp(&mut buf, &[0x89], 0, dst);
+                last_eax = None;
+                emit_store_eax(&mut buf, &mut last_eax, dst);
             }
             Op::LtImm { dst, a, imm } => {
-                emit_rm_rbp(&mut buf, &[0x8B], 0, a);
+                emit_load_eax(&mut buf, &mut last_eax, a);
                 buf.push(0x3D);
                 buf.extend_from_slice(&imm.to_le_bytes());
                 buf.extend_from_slice(&[0x0F, 0x9C, 0xC0, 0x0F, 0xB6, 0xC0]);
-                emit_rm_rbp(&mut buf, &[0x89], 0, dst);
+                last_eax = None;
+                emit_store_eax(&mut buf, &mut last_eax, dst);
             }
             Op::Le { dst, a, b } => {
-                emit_rm_rbp(&mut buf, &[0x8B], 0, a);
-                emit_rm_rbp(&mut buf, &[0x3B], 0, b);
+                emit_load_eax(&mut buf, &mut last_eax, a);
+                emit_alu_eax_reg(&mut buf, 0x3B, b);
                 buf.extend_from_slice(&[0x0F, 0x9E, 0xC0, 0x0F, 0xB6, 0xC0]);
-                emit_rm_rbp(&mut buf, &[0x89], 0, dst);
+                last_eax = None;
+                emit_store_eax(&mut buf, &mut last_eax, dst);
             }
             Op::Gt { dst, a, b } => {
-                emit_rm_rbp(&mut buf, &[0x8B], 0, a);
-                emit_rm_rbp(&mut buf, &[0x3B], 0, b);
+                emit_load_eax(&mut buf, &mut last_eax, a);
+                emit_alu_eax_reg(&mut buf, 0x3B, b);
                 buf.extend_from_slice(&[0x0F, 0x9F, 0xC0, 0x0F, 0xB6, 0xC0]);
-                emit_rm_rbp(&mut buf, &[0x89], 0, dst);
+                last_eax = None;
+                emit_store_eax(&mut buf, &mut last_eax, dst);
             }
             Op::Ge { dst, a, b } => {
-                emit_rm_rbp(&mut buf, &[0x8B], 0, a);
-                emit_rm_rbp(&mut buf, &[0x3B], 0, b);
+                emit_load_eax(&mut buf, &mut last_eax, a);
+                emit_alu_eax_reg(&mut buf, 0x3B, b);
                 buf.extend_from_slice(&[0x0F, 0x9D, 0xC0, 0x0F, 0xB6, 0xC0]);
-                emit_rm_rbp(&mut buf, &[0x89], 0, dst);
+                last_eax = None;
+                emit_store_eax(&mut buf, &mut last_eax, dst);
             }
             Op::Jump { target } => {
                 buf.push(0xE9);
                 fixups.push((buf.len(), target as usize));
                 buf.extend_from_slice(&[0, 0, 0, 0]);
+                last_eax = None;
             }
             Op::JumpIfFalse { cond, target } => {
-                emit_rm_rbp(&mut buf, &[0x8B], 0, cond);
-                buf.extend_from_slice(&[0x85, 0xC0, 0x0F, 0x84]);
+                if let Some(pr) = pinned_reg(cond) {
+                    if pr >= 8 {
+                        buf.push(0x45);
+                    }
+                    buf.extend_from_slice(&[0x85, 0xC0 | ((pr & 7) << 3) | (pr & 7)]);
+                } else {
+                    emit_load_eax(&mut buf, &mut last_eax, cond);
+                    buf.extend_from_slice(&[0x85, 0xC0]);
+                }
+                buf.extend_from_slice(&[0x0F, 0x84]);
                 fixups.push((buf.len(), target as usize));
                 buf.extend_from_slice(&[0, 0, 0, 0]);
             }
             Op::JumpIfTrue { cond, target } => {
-                emit_rm_rbp(&mut buf, &[0x8B], 0, cond);
-                buf.extend_from_slice(&[0x85, 0xC0, 0x0F, 0x85]);
+                if let Some(pr) = pinned_reg(cond) {
+                    if pr >= 8 {
+                        buf.push(0x45);
+                    }
+                    buf.extend_from_slice(&[0x85, 0xC0 | ((pr & 7) << 3) | (pr & 7)]);
+                } else {
+                    emit_load_eax(&mut buf, &mut last_eax, cond);
+                    buf.extend_from_slice(&[0x85, 0xC0]);
+                }
+                buf.extend_from_slice(&[0x0F, 0x85]);
                 fixups.push((buf.len(), target as usize));
                 buf.extend_from_slice(&[0, 0, 0, 0]);
             }
             Op::LtImmJumpFalse { a, imm, target } => {
-                emit_rm_rbp(&mut buf, &[0x8B], 0, a);
-                buf.push(0x3D);
-                buf.extend_from_slice(&imm.to_le_bytes());
+                if let Some(pr) = pinned_reg(a) {
+                    if pr >= 8 {
+                        buf.push(0x41);
+                    }
+                    buf.extend_from_slice(&[0x81, 0xF8 | (pr & 7)]);
+                    buf.extend_from_slice(&imm.to_le_bytes());
+                } else {
+                    emit_load_eax(&mut buf, &mut last_eax, a);
+                    buf.push(0x3D);
+                    buf.extend_from_slice(&imm.to_le_bytes());
+                }
                 buf.extend_from_slice(&[0x0F, 0x8D]);
                 fixups.push((buf.len(), target as usize));
                 buf.extend_from_slice(&[0, 0, 0, 0]);
             }
-            Op::GetGlobal { .. } | Op::CloseUpval { .. } => {}
+            Op::GetGlobal { .. } | Op::CloseUpval { .. } | Op::CheckTdz { .. } | Op::LoadTdz { .. } => {}
             Op::UpdateLocal {
                 dst,
                 reg,
                 delta,
                 is_prefix,
             } => {
-                emit_rm_rbp(&mut buf, &[0x8B], 0, reg); // mov eax, [rbp+reg]
-                if is_prefix {
-                    buf.extend_from_slice(&[0x83, 0xC0, delta as u8]); // add eax, imm8
-                    emit_rm_rbp(&mut buf, &[0x89], 0, reg);
-                    if dst != reg {
-                        emit_rm_rbp(&mut buf, &[0x89], 0, dst);
+                if let Some(pr) = pinned_reg(reg) {
+                    if is_prefix || dst == reg {
+                        if pr >= 8 {
+                            buf.push(0x41);
+                        }
+                        buf.extend_from_slice(&[0x83, 0xC0 | (pr & 7), delta as u8]);
+                        if dst != reg {
+                            emit_load_eax(&mut buf, &mut last_eax, reg);
+                            emit_store_eax(&mut buf, &mut last_eax, dst);
+                        } else if last_eax == Some(reg) {
+                            last_eax = None;
+                        }
+                    } else {
+                        emit_load_eax(&mut buf, &mut last_eax, reg);
+                        if pr >= 8 {
+                            buf.push(0x41);
+                        }
+                        buf.extend_from_slice(&[0x83, 0xC0 | (pr & 7), delta as u8]);
+                        emit_store_eax(&mut buf, &mut last_eax, dst);
                     }
                 } else {
-                    buf.extend_from_slice(&[0x89, 0xC1, 0x83, 0xC1, delta as u8]); // mov ecx, eax; add ecx, imm8
-                    emit_rm_rbp(&mut buf, &[0x89], 1, reg); // mov [rbp+reg], ecx
-                    emit_rm_rbp(&mut buf, &[0x89], 0, dst); // mov [rbp+dst], eax
+                    emit_load_eax(&mut buf, &mut last_eax, reg); // mov eax, [rbp+reg]
+                    if is_prefix {
+                        buf.extend_from_slice(&[0x83, 0xC0, delta as u8]); // add eax, imm8
+                        emit_rm_rbp(&mut buf, &[0x89], 0, reg);
+                        if dst != reg {
+                            emit_rm_rbp(&mut buf, &[0x89], 0, dst);
+                        }
+                        last_eax = Some(dst);
+                    } else {
+                        buf.extend_from_slice(&[0x89, 0xC1, 0x83, 0xC1, delta as u8]); // mov ecx, eax; add ecx, imm8
+                        emit_rm_rbp(&mut buf, &[0x89], 1, reg); // mov [rbp+reg], ecx
+                        emit_rm_rbp(&mut buf, &[0x89], 0, dst); // mov [rbp+dst], eax
+                        last_eax = Some(dst);
+                    }
                 }
             }
             Op::Call { dst, arg_start, argc, .. } => {
-                if argc >= 1 { emit_rm_rbp(&mut buf, &[0x8B], 7, arg_start); }     // edi
-                if argc >= 2 { emit_rm_rbp(&mut buf, &[0x8B], 6, arg_start + 1); } // esi
-                if argc >= 3 { emit_rm_rbp(&mut buf, &[0x8B], 2, arg_start + 2); } // edx
-                if argc >= 4 { emit_rm_rbp(&mut buf, &[0x8B], 1, arg_start + 3); } // ecx
+                let emit_load_arg = |buf: &mut alloc::vec::Vec<u8>, arg_reg_bits: u8, r: u16| {
+                    if arg_reg_bits == 7 && last_eax == Some(r) {
+                        buf.extend_from_slice(&[0x89, 0xC7]); // mov edi, eax
+                    } else if let Some(pr) = pinned_reg(r) {
+                        if pr >= 8 {
+                            buf.push(0x44);
+                        }
+                        buf.extend_from_slice(&[0x89, 0xC0 | ((pr & 7) << 3) | arg_reg_bits]);
+                    } else {
+                        emit_rm_rbp(buf, &[0x8B], arg_reg_bits, r);
+                    }
+                };
+                if argc >= 1 { emit_load_arg(&mut buf, 7, arg_start); }     // edi
+                if argc >= 2 { emit_load_arg(&mut buf, 6, arg_start + 1); } // esi
+                if argc >= 3 { emit_load_arg(&mut buf, 2, arg_start + 2); } // edx
+                if argc >= 4 { emit_load_arg(&mut buf, 1, arg_start + 3); } // ecx
                 // mov r8d, [rbp + depth_disp]; inc r8d; mov r9, [rbp + bail_disp]
                 buf.extend_from_slice(&[0x44, 0x8B, 0x85]);
                 buf.extend_from_slice(&depth_disp.to_le_bytes());
@@ -1347,27 +1695,34 @@ fn compile_x86_64(ops: &[Op], arity: u16, tier: JitTier) -> Option<CompiledJit> 
                 let next_ip = (buf.len() + 4) as i32;
                 let rel = -next_ip;
                 buf.extend_from_slice(&rel.to_le_bytes());
-                // mov r9, [rbp + bail_disp]; cmp byte ptr [r9], 0; je +2; leave; ret
+                // mov r9, [rbp + bail_disp]; cmp byte ptr [r9], 0; je +9; pop r15..rbx; leave; ret
                 buf.extend_from_slice(&[0x4C, 0x8B, 0x8D]);
                 buf.extend_from_slice(&bail_disp.to_le_bytes());
-                buf.extend_from_slice(&[0x41, 0x80, 0x39, 0x00, 0x74, 0x02, 0xC9, 0xC3]);
-                emit_rm_rbp(&mut buf, &[0x89], 0, dst);
+                buf.extend_from_slice(&[0x41, 0x80, 0x39, 0x00, 0x74, 0x09]);
+                emit_epilogue(&mut buf);
+                last_eax = None;
+                emit_store_eax(&mut buf, &mut last_eax, dst);
             }
             Op::Ret { src } => {
-                emit_rm_rbp(&mut buf, &[0x8B], 0, src);
-                buf.extend_from_slice(&[0xC9, 0xC3]);
+                emit_load_eax(&mut buf, &mut last_eax, src);
+                emit_epilogue(&mut buf);
+                last_eax = None;
             }
             _ => return None,
         }
+        pc += 1;
     }
     op_offsets[ops.len()] = buf.len();
 
     if !deopt_fixups.is_empty() {
         let deopt_off = buf.len();
-        // mov r9, [rbp + bail_disp]; mov byte ptr [r9], 2; xor eax, eax; leave; ret
-        buf.extend_from_slice(&[0x4C, 0x8B, 0x8D]);
-        buf.extend_from_slice(&bail_disp.to_le_bytes());
-        buf.extend_from_slice(&[0x41, 0xC6, 0x01, 0x02, 0x31, 0xC0, 0xC9, 0xC3]);
+        // mov byte ptr [r9], 2 (or reload r9 if frame_bytes > 0); xor eax, eax; epilogue
+        if frame_bytes > 0 {
+            buf.extend_from_slice(&[0x4C, 0x8B, 0x8D]);
+            buf.extend_from_slice(&bail_disp.to_le_bytes());
+        }
+        buf.extend_from_slice(&[0x41, 0xC6, 0x01, 0x02, 0x31, 0xC0]);
+        emit_epilogue(&mut buf);
         for patch_at in deopt_fixups {
             let rel = (deopt_off as i32) - ((patch_at + 4) as i32);
             buf[patch_at..patch_at + 4].copy_from_slice(&rel.to_le_bytes());

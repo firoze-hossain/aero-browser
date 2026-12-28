@@ -40,7 +40,9 @@ pub use streaming::{
     MediaSourceBuffer, StreamVariant, TimeRanges,
 };
 #[cfg(feature = "std")]
-pub use video_codecs::{DecodedVideoFrame, H264Decoder, PureAv1Decoder};
+pub use video_codecs::{
+    DecodedVideoFrame, H264Decoder, HardwareDecoderKind, HardwareVideoDecoder, PureAv1Decoder,
+};
 #[cfg(feature = "std")]
 pub use webaudio_mixer::{
     AnalyserState, BiquadFilterState, BiquadFilterType, ScheduledVoice, WebAudioMixer,

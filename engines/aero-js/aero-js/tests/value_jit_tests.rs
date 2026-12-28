@@ -134,3 +134,40 @@ fn value_jit_floats_strings_objects_arrays_6args_closures_exceptions_and_osr() {
     .unwrap();
     assert_eq!(vm.format_value(bres), "ok");
 }
+
+#[test]
+fn step8_gc_pause_and_code_cache_gate() {
+    let mut vm = Vm::new();
+    // Promote a substantial live object graph to old-gen, then verify minor GC pause < 5 ms.
+    let _ = eval_in_vm(
+        &mut vm,
+        r#"
+        const keep = [];
+        for (let i = 0; i < 20000; i++) keep.push({ id: i, tag: "o" + i });
+        globalThis.__keep = keep;
+        "#,
+    )
+    .unwrap();
+    let _ = vm.heap.collect(&[]);
+    let t0 = std::time::Instant::now();
+    let _ = vm.heap.collect_minor(&[]);
+    let minor_us = t0.elapsed().as_micros();
+    assert!(
+        minor_us < 5_000,
+        "expected minor GC pause < 5000 us, got {} us",
+        minor_us
+    );
+
+    // Verify AEROBC01 CodeBlock binary codec roundtrip (used by AEROC002 disk cache).
+    let src = "function f(n){ let s=0; for(let i=0;i<n;i++) s+=(i&7); return s; } f(100);";
+    let ast = aero_js::parser::parse_program(src).unwrap();
+    let mut ctx = aero_js::compiler::CompileCtx {
+        heap: &mut vm.heap,
+        atoms: &mut vm.realm.atoms,
+    };
+    let cb = aero_js::compiler::compile_program(&ast, &mut ctx).unwrap();
+    let encoded = aero_js::bytecode::codec::encode_code_block(&cb, &vm.realm.atoms);
+    let decoded = aero_js::bytecode::codec::decode_code_block(&encoded, &mut vm.heap, &mut vm.realm.atoms)
+        .expect("decode_code_block");
+    assert_eq!(decoded.ops.len(), cb.ops.len());
+}

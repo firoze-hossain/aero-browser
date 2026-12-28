@@ -279,6 +279,12 @@ fn main() {
             };
             let cb = compiler::compile_program(&ast, &mut ctx).expect("compile");
             println!("{}", cb.disassemble());
+            for nf in cb.nested_fns.iter() {
+                println!("Fn {} arity={} max_regs={} ops={}", nf.name, nf.arity, nf.max_regs, nf.ops.len());
+                for (i, op) in nf.ops.iter().enumerate() {
+                    println!("  {:04}: {:?}", i, op);
+                }
+            }
         }
         path => {
             let src = match fs::read_to_string(path) {

@@ -2572,4 +2572,30 @@ mod tests {
         assert!(drop_pct < 1.0, "dropped frames {drop_pct:.2}% >= 1%");
         assert!(cpu_pct < 30.0, "CPU {cpu_pct:.2}% ({cpu_ms:.1}ms / 60000ms) >= 30%");
     }
+
+    #[test]
+    fn test_step6_hardware_probe_and_real_container_mse() {
+        use crate::media::{
+            H264Decoder, HardwareVideoDecoder, MseMediaPipeline, PureAv1Decoder,
+        };
+
+        let hw = HardwareVideoDecoder::probe();
+        let _kind = hw.kind;
+
+        // Verify real ISO-BMFF ftyp+free box append through MseMediaPipeline.
+        let mut pipe = MseMediaPipeline::new("video/mp4; codecs=\"avc1.640028\"", false);
+        let mut fmp4 = Vec::new();
+        // ftyp box (20 bytes)
+        fmp4.extend_from_slice(&20u32.to_be_bytes());
+        fmp4.extend_from_slice(b"ftypisom");
+        fmp4.extend_from_slice(&0u32.to_be_bytes());
+        fmp4.extend_from_slice(b"isom");
+        // free box (8 bytes)
+        fmp4.extend_from_slice(&8u32.to_be_bytes());
+        fmp4.extend_from_slice(b"free");
+        let (v_frames, a_chunks) = pipe.append_segment(&fmp4);
+        assert_eq!((v_frames, a_chunks), (0, 0));
+        assert!(H264Decoder::new().is_some());
+        assert!(PureAv1Decoder::new().is_some());
+    }
 }

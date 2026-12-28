@@ -431,6 +431,19 @@ impl Vm {
         } else {
             None
         };
+        if let Some(NativeCallable::StaticLeaf(f)) = self.realm.natives.get(idx) {
+            let func = *f;
+            let out = func(self, this_arg, args);
+            #[cfg(feature = "std")]
+            if let Some(t0) = prof_t0 {
+                if self.native_prof.len() <= idx {
+                    self.native_prof.resize(idx + 1, (0, 0));
+                }
+                self.native_prof[idx].0 = self.native_prof[idx].0.saturating_add(t0.elapsed().as_micros() as u64);
+                self.native_prof[idx].1 += 1;
+            }
+            return out;
+        }
         // Root `this_arg` and `args` across the native call so any GC triggered inside
         // callbacks/getters cannot sweep incoming arguments.
         let base_roots = self.temp_roots.len();
@@ -438,7 +451,7 @@ impl Vm {
         self.temp_roots.extend_from_slice(args);
         // Temporarily swap out Host closure if needed to avoid double &mut self borrow.
         let out = match self.realm.natives.get(idx) {
-            Some(NativeCallable::Static(f)) => {
+            Some(NativeCallable::Static(f)) | Some(NativeCallable::StaticLeaf(f)) => {
                 let func = *f;
                 func(self, this_arg, args)
             }
@@ -448,7 +461,7 @@ impl Vm {
                 core::mem::swap(&mut self.realm.natives[idx], &mut slot);
                 let res = match &mut slot {
                     NativeCallable::Host(h) => h(self, this_arg, args),
-                    NativeCallable::Static(_) => Ok(Value::UNDEFINED),
+                    NativeCallable::Static(_) | NativeCallable::StaticLeaf(_) => Ok(Value::UNDEFINED),
                 };
                 core::mem::swap(&mut self.realm.natives[idx], &mut slot);
                 res
@@ -510,7 +523,10 @@ impl Vm {
             }
             if all_i32 {
                 code.hot_count = code.hot_count.saturating_add(1);
-                if !code.jit_attempted && code.jit_code.is_none() && code.hot_count >= 8 {
+                let has_back_jump = code.ops.iter().enumerate().any(|(pc, op)| {
+                    matches!(*op, Op::Jump { target } if (target as usize) <= pc)
+                });
+                if !code.jit_attempted && code.jit_code.is_none() && (code.hot_count >= 8 || has_back_jump) {
                     code.jit_attempted = true;
                     code.jit_code = crate::jit::try_compile_tier_checked(
                         &code,
@@ -1675,7 +1691,10 @@ impl Vm {
                                         }
                                         if all_i32 {
                                             cl_code.hot_count = cl_code.hot_count.saturating_add(1);
-                                            if !cl_code.jit_attempted && cl_code.jit_code.is_none() && cl_code.hot_count >= 8 {
+                                            let has_back_jump = cl_code.ops.iter().enumerate().any(|(pc, op)| {
+                                                matches!(*op, Op::Jump { target } if (target as usize) <= pc)
+                                            });
+                                            if !cl_code.jit_attempted && cl_code.jit_code.is_none() && (cl_code.hot_count >= 8 || has_back_jump) {
                                                 cl_code.jit_attempted = true;
                                                 cl_code.jit_code = crate::jit::try_compile_tier_checked(
                                                     &cl_code,
@@ -5063,9 +5082,7 @@ impl Vm {
             let s = fmt_i32_ascii(i, &mut buf);
             return self.heap.alloc(
                 GcKind::String,
-                JsString {
-                    data: crate::string::JsStringData::Latin1(s.to_vec()),
-                },
+                JsString::new(crate::string::JsStringData::Latin1(s.to_vec())),
             );
         }
         if let Some(bi) = v.as_bigint() {
@@ -5481,9 +5498,7 @@ impl Vm {
                 .heap
                 .alloc(
                     GcKind::String,
-                    JsString {
-                        data: crate::string::JsStringData::Latin1(out),
-                    },
+                    JsString::new(crate::string::JsStringData::Latin1(out)),
                 )
                 .as_value());
         }

@@ -2,6 +2,7 @@
 
 use alloc::string::{String, ToString};
 use alloc::vec::Vec;
+use core::sync::atomic::{AtomicU64, Ordering};
 use hashbrown::HashMap;
 
 use crate::heap::{GcHeap, GcKind, GcPtr, Trace, Tracer};
@@ -52,6 +53,7 @@ pub enum JsStringData {
 
 pub struct JsString {
     pub data: JsStringData,
+    hash_cache: AtomicU64,
 }
 
 impl Trace for JsString {
@@ -64,21 +66,25 @@ impl Trace for JsString {
 }
 
 impl JsString {
+    #[inline]
+    pub fn new(data: JsStringData) -> Self {
+        Self {
+            data,
+            hash_cache: AtomicU64::new(0),
+        }
+    }
+
     pub fn from_str_alloc(heap: &mut GcHeap, s: &str) -> GcPtr<JsString> {
         if s.is_ascii() {
             heap.alloc(
                 GcKind::String,
-                JsString {
-                    data: JsStringData::Latin1(s.as_bytes().to_vec()),
-                },
+                JsString::new(JsStringData::Latin1(s.as_bytes().to_vec())),
             )
         } else {
             let units: Vec<u16> = s.encode_utf16().collect();
             heap.alloc(
                 GcKind::String,
-                JsString {
-                    data: JsStringData::Utf16(units),
-                },
+                JsString::new(JsStringData::Utf16(units)),
             )
         }
     }
@@ -97,16 +103,12 @@ impl JsString {
             out.extend_from_slice(b);
             return heap.alloc(
                 GcKind::String,
-                JsString {
-                    data: JsStringData::Latin1(out),
-                },
+                JsString::new(JsStringData::Latin1(out)),
             );
         }
         heap.alloc(
             GcKind::String,
-            JsString {
-                data: JsStringData::Rope { left, right, len },
-            },
+            JsString::new(JsStringData::Rope { left, right, len }),
         )
     }
 
@@ -217,6 +219,10 @@ impl JsString {
 
     #[inline]
     pub fn hash_utf16(&self) -> u64 {
+        let cached = self.hash_cache.load(Ordering::Relaxed);
+        if cached != 0 {
+            return cached;
+        }
         const K: u64 = 0x517cc1b727220a95;
         let mut h = 0u64;
         match &self.data {
@@ -253,7 +259,9 @@ impl JsString {
                 }
             }
         }
-        h ^ (h >> 32)
+        let h = (h ^ (h >> 32)) | 1;
+        self.hash_cache.store(h, Ordering::Relaxed);
+        h
     }
 
     #[inline]
@@ -385,11 +393,11 @@ impl JsString {
         match &s.data {
             JsStringData::Latin1(b) => {
                 let sub = b[start..end].to_vec();
-                heap.alloc(GcKind::String, JsString { data: JsStringData::Latin1(sub) })
+                heap.alloc(GcKind::String, JsString::new(JsStringData::Latin1(sub)))
             }
             JsStringData::Utf16(u) => {
                 let sub = u[start..end].to_vec();
-                heap.alloc(GcKind::String, JsString { data: JsStringData::Utf16(sub) })
+                heap.alloc(GcKind::String, JsString::new(JsStringData::Utf16(sub)))
             }
             JsStringData::Rope { .. } => unreachable!(),
         }

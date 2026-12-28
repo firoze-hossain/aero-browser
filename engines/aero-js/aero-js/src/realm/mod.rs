@@ -20,6 +20,7 @@ pub type HostFnBox = Box<dyn FnMut(&mut Vm, Value, &[Value]) -> Result<Value, Va
 
 pub enum NativeCallable {
     Static(NativeFnPtr),
+    StaticLeaf(NativeFnPtr),
     Host(HostFnBox),
 }
 
@@ -400,6 +401,23 @@ impl Realm {
     ) -> GcPtr<JsObject> {
         let id = self.natives.len() as u32;
         self.natives.push(NativeCallable::Static(f));
+        self.native_meta.push((arity, name));
+        self.native_is_ctor.push(false);
+        heap.alloc(
+            GcKind::Object,
+            JsObject::new(self.shapes.root(), Some(self.function_proto), ObjectKind::Native(id)),
+        )
+    }
+
+    pub fn register_native_leaf_fn(
+        &mut self,
+        heap: &mut GcHeap,
+        f: NativeFnPtr,
+        name: &'static str,
+        arity: u16,
+    ) -> GcPtr<JsObject> {
+        let id = self.natives.len() as u32;
+        self.natives.push(NativeCallable::StaticLeaf(f));
         self.native_meta.push((arity, name));
         self.native_is_ctor.push(false);
         heap.alloc(
