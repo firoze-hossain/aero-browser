@@ -462,3 +462,69 @@ fn test_day9_brokered_storage_clipboard_gpu_and_dlp() {
     assert_eq!(sup.isolation.renderer_for_tab(1), Some(r_gh));
     assert_eq!(sup.isolation.renderer_for_tab(2), None);
 }
+
+#[test]
+fn step10_real_aero_subprocess_crash_isolation_and_ipc() {
+    let exe = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("../../target/release/aero");
+    if !exe.exists() {
+        return;
+    }
+    let mut c1 = std::process::Command::new(&exe)
+        .args(["--aero-subprocess-role", "renderer", "--aero-site-key", "https://example.com"])
+        .stdin(std::process::Stdio::piped())
+        .stdout(std::process::Stdio::piped())
+        .spawn()
+        .expect("spawn renderer 1");
+    let mut c2 = std::process::Command::new(&exe)
+        .args(["--aero-subprocess-role", "renderer", "--aero-site-key", "https://github.com"])
+        .stdin(std::process::Stdio::piped())
+        .stdout(std::process::Stdio::piped())
+        .spawn()
+        .expect("spawn renderer 2");
+
+    let mut in1 = c1.stdin.take().unwrap();
+    let mut out1 = c1.stdout.take().unwrap();
+    let mut in2 = c2.stdin.take().unwrap();
+    let mut out2 = c2.stdout.take().unwrap();
+
+    // Ping both renderers
+    aero_ipc::supervisor::write_ipc_frame(&mut in1, &IpcMessage::Ping(1)).unwrap();
+    assert_eq!(aero_ipc::supervisor::read_ipc_frame(&mut out1).unwrap(), Some(IpcMessage::Pong(1)));
+    aero_ipc::supervisor::write_ipc_frame(&mut in2, &IpcMessage::Ping(2)).unwrap();
+    assert_eq!(aero_ipc::supervisor::read_ipc_frame(&mut out2).unwrap(), Some(IpcMessage::Pong(2)));
+
+    // Storage roundtrip in renderer 2
+    aero_ipc::supervisor::write_ipc_frame(
+        &mut in2,
+        &IpcMessage::StorageWrite {
+            req_id: 10,
+            site_key: "https://github.com".into(),
+            key: "k".into(),
+            value: "v".into(),
+        },
+    ).unwrap();
+    let _ = aero_ipc::supervisor::read_ipc_frame(&mut out2).unwrap();
+    aero_ipc::supervisor::write_ipc_frame(
+        &mut in2,
+        &IpcMessage::StorageRead {
+            req_id: 11,
+            site_key: "https://github.com".into(),
+            key: "k".into(),
+        },
+    ).unwrap();
+    assert_eq!(
+        aero_ipc::supervisor::read_ipc_frame(&mut out2).unwrap(),
+        Some(IpcMessage::StorageResponse { req_id: 11, value: Some("v".into()), allowed: true })
+    );
+
+    // Crash renderer 1; renderer 2 must stay alive and responsive
+    let _ = c1.kill();
+    let _ = c1.wait();
+    aero_ipc::supervisor::write_ipc_frame(&mut in2, &IpcMessage::Ping(3)).unwrap();
+    assert_eq!(aero_ipc::supervisor::read_ipc_frame(&mut out2).unwrap(), Some(IpcMessage::Pong(3)));
+
+    drop(in2);
+    let _ = c2.kill();
+    let _ = c2.wait();
+}
