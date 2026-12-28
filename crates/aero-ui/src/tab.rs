@@ -13,7 +13,10 @@ use alloc::{
     vec::Vec,
 };
 
-use aero_engine::net::{default_user_agent, InternalPages, Url};
+use aero_engine::net::{
+    default_sec_ch_ua, default_sec_ch_ua_full_version_list, default_sec_ch_ua_platform_header,
+    default_user_agent, InternalPages, Url,
+};
 use aero_engine::shields::ShieldStats;
 
 #[cfg(feature = "std")]
@@ -992,8 +995,17 @@ impl Tab {
                         let resp_opt = Self::http2_client()
                             .get(&abs)
                             .timeout(std::time::Duration::from_secs(3))
+                            .header("sec-ch-ua", default_sec_ch_ua())
+                            .header("sec-ch-ua-mobile", "?0")
+                            .header("sec-ch-ua-platform", default_sec_ch_ua_platform_header())
                             .header("User-Agent", default_user_agent())
                             .header("Accept", "text/css,*/*;q=0.1")
+                            .header("Sec-Fetch-Site", "same-origin")
+                            .header("Sec-Fetch-Mode", "no-cors")
+                            .header("Sec-Fetch-Dest", "style")
+                            .header("Accept-Encoding", "gzip, deflate, br, zstd")
+                            .header("Accept-Language", "en-US,en;q=0.9")
+                            .header("Priority", "u=0")
                             .send()
                             .ok();
                         let mut status_code = 0u16;
@@ -1336,8 +1348,17 @@ impl Tab {
                     if let Ok(resp) = Self::http2_client()
                         .get(&url)
                         .timeout(std::time::Duration::from_secs(4))
+                        .header("sec-ch-ua", default_sec_ch_ua())
+                        .header("sec-ch-ua-mobile", "?0")
+                        .header("sec-ch-ua-platform", default_sec_ch_ua_platform_header())
                         .header("User-Agent", default_user_agent())
-                        .header("Accept", "font/woff2,font/ttf,font/otf,*/*;q=0.8")
+                        .header("Accept", "*/*")
+                        .header("Sec-Fetch-Site", "same-origin")
+                        .header("Sec-Fetch-Mode", "cors")
+                        .header("Sec-Fetch-Dest", "font")
+                        .header("Accept-Encoding", "gzip, deflate, br, zstd")
+                        .header("Accept-Language", "en-US,en;q=0.9")
+                        .header("Priority", "u=0")
                         .send()
                     {
                         let st = resp.status().as_u16();
@@ -1478,11 +1499,20 @@ impl Tab {
                             let decoded = Self::http2_client()
                                 .get(&img_url)
                                 .timeout(std::time::Duration::from_secs(3))
+                                .header("sec-ch-ua", default_sec_ch_ua())
+                                .header("sec-ch-ua-mobile", "?0")
+                                .header("sec-ch-ua-platform", default_sec_ch_ua_platform_header())
                                 .header("User-Agent", default_user_agent())
                                 .header(
                                     "Accept",
-                                    "image/png,image/jpeg,image/webp,image/gif,image/svg+xml,*/*;q=0.8",
+                                    "image/avif,image/webp,image/apng,image/svg+xml,image/*,*/*;q=0.8",
                                 )
+                                .header("Sec-Fetch-Site", "cross-site")
+                                .header("Sec-Fetch-Mode", "no-cors")
+                                .header("Sec-Fetch-Dest", "image")
+                                .header("Accept-Encoding", "gzip, deflate, br, zstd")
+                                .header("Accept-Language", "en-US,en;q=0.9")
+                                .header("Priority", "u=1, i")
                                 .send()
                                 .ok()
                                 .filter(|r| r.status().is_success() || r.status().is_redirection())
@@ -1774,12 +1804,41 @@ impl Tab {
     }
 
     #[cfg(feature = "std")]
+    fn chrome_like_tls_config() -> rustls::ClientConfig {
+        let mut root_store = rustls::RootCertStore::empty();
+        root_store.extend(webpki_roots::TLS_SERVER_ROOTS.iter().cloned());
+        let mut provider = rustls::crypto::ring::default_provider();
+        provider.cipher_suites = vec![
+            rustls::crypto::ring::cipher_suite::TLS13_AES_128_GCM_SHA256,
+            rustls::crypto::ring::cipher_suite::TLS13_AES_256_GCM_SHA384,
+            rustls::crypto::ring::cipher_suite::TLS13_CHACHA20_POLY1305_SHA256,
+            rustls::crypto::ring::cipher_suite::TLS_ECDHE_ECDSA_WITH_AES_128_GCM_SHA256,
+            rustls::crypto::ring::cipher_suite::TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256,
+            rustls::crypto::ring::cipher_suite::TLS_ECDHE_ECDSA_WITH_AES_256_GCM_SHA384,
+            rustls::crypto::ring::cipher_suite::TLS_ECDHE_RSA_WITH_AES_256_GCM_SHA384,
+            rustls::crypto::ring::cipher_suite::TLS_ECDHE_ECDSA_WITH_CHACHA20_POLY1305_SHA256,
+            rustls::crypto::ring::cipher_suite::TLS_ECDHE_RSA_WITH_CHACHA20_POLY1305_SHA256,
+        ];
+        let mut cfg = rustls::ClientConfig::builder_with_provider(std::sync::Arc::new(provider))
+            .with_safe_default_protocol_versions()
+            .expect("tls protocol versions")
+            .with_root_certificates(root_store)
+            .with_no_client_auth();
+        cfg.alpn_protocols = vec![b"h2".to_vec(), b"http/1.1".to_vec()];
+        cfg
+    }
+
+    #[cfg(feature = "std")]
     fn build_network_client(
         dns_override: Option<(&str, &[std::net::SocketAddr])>,
     ) -> reqwest::blocking::Client {
         let mut builder = reqwest::blocking::Client::builder()
             .timeout(std::time::Duration::from_secs(30))
             .redirect(reqwest::redirect::Policy::limited(8))
+            .use_preconfigured_tls(Self::chrome_like_tls_config())
+            .http2_initial_stream_window_size(6_291_456)
+            .http2_initial_connection_window_size(15_728_640)
+            .http2_max_frame_size(16_384)
             .http2_adaptive_window(true);
 
         let proxy_cfg = aero_engine::net::ProxyConfig::from_env();
@@ -2048,14 +2107,50 @@ impl Tab {
             let client = Self::client_for_host(&site_key);
             let mut rreq = client.request(rmethod, url);
             let mut has_ua = false;
+            let mut has_ch_ua = false;
+            let mut has_ch_mobile = false;
+            let mut has_ch_platform = false;
+            let mut has_accept_enc = false;
+            let mut has_accept_lang = false;
+            let mut has_priority = false;
             for (k, v) in headers {
                 if k.eq_ignore_ascii_case("user-agent") {
                     has_ua = true;
+                } else if k.eq_ignore_ascii_case("sec-ch-ua") {
+                    has_ch_ua = true;
+                } else if k.eq_ignore_ascii_case("sec-ch-ua-mobile") {
+                    has_ch_mobile = true;
+                } else if k.eq_ignore_ascii_case("sec-ch-ua-platform") {
+                    has_ch_platform = true;
+                } else if k.eq_ignore_ascii_case("accept-encoding") {
+                    has_accept_enc = true;
+                } else if k.eq_ignore_ascii_case("accept-language") {
+                    has_accept_lang = true;
+                } else if k.eq_ignore_ascii_case("priority") {
+                    has_priority = true;
                 }
                 rreq = rreq.header(k.as_str(), v.as_str());
             }
+            if !has_ch_ua {
+                rreq = rreq.header("sec-ch-ua", default_sec_ch_ua());
+            }
+            if !has_ch_mobile {
+                rreq = rreq.header("sec-ch-ua-mobile", "?0");
+            }
+            if !has_ch_platform {
+                rreq = rreq.header("sec-ch-ua-platform", default_sec_ch_ua_platform_header());
+            }
             if !has_ua {
                 rreq = rreq.header("User-Agent", default_user_agent());
+            }
+            if !has_accept_enc {
+                rreq = rreq.header("Accept-Encoding", "gzip, deflate, br, zstd");
+            }
+            if !has_accept_lang {
+                rreq = rreq.header("Accept-Language", "en-US,en;q=0.9");
+            }
+            if !has_priority {
+                rreq = rreq.header("Priority", "u=1, i");
             }
             if let Some(b) = body {
                 rreq = rreq.body(b.to_vec());
@@ -2239,14 +2334,20 @@ impl Tab {
             let mut req = client
                 .get(&target)
                 .timeout(std::time::Duration::from_secs(8))
+                .header("sec-ch-ua", default_sec_ch_ua())
+                .header("sec-ch-ua-mobile", "?0")
+                .header("sec-ch-ua-platform", default_sec_ch_ua_platform_header())
+                .header("sec-ch-ua-full-version-list", default_sec_ch_ua_full_version_list())
+                .header("Upgrade-Insecure-Requests", "1")
                 .header("User-Agent", default_user_agent())
-                .header("Accept", "text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,*/*;q=0.8")
-                .header("Accept-Language", "en-US,en;q=0.9")
-                .header("Sec-Fetch-Dest", "document")
-                .header("Sec-Fetch-Mode", "navigate")
+                .header("Accept", "text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,image/apng,*/*;q=0.8,application/signed-exchange;v=b3;q=0.7")
                 .header("Sec-Fetch-Site", "none")
+                .header("Sec-Fetch-Mode", "navigate")
                 .header("Sec-Fetch-User", "?1")
-                .header("Upgrade-Insecure-Requests", "1");
+                .header("Sec-Fetch-Dest", "document")
+                .header("Accept-Encoding", "gzip, deflate, br, zstd")
+                .header("Accept-Language", "en-US,en;q=0.9")
+                .header("Priority", "u=0, i");
             if let Some(ref et) = revalidate_etag {
                 req = req.header("If-None-Match", et.as_str());
             }

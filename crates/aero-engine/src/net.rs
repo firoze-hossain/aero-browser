@@ -18,19 +18,45 @@ use std::collections::BTreeMap;
 
 use crate::shields::ShieldStats;
 
-/// Returns the honest, OS-aware User-Agent string for Aero Browser.
+/// Returns the Chrome-compatible, OS-aware User-Agent string (brand stays in `Sec-CH-UA`).
 pub fn default_user_agent() -> &'static str {
     #[cfg(target_os = "macos")]
     {
-        "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36 Aero/0.1"
+        "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
     }
     #[cfg(target_os = "windows")]
     {
-        "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36 Aero/0.1"
+        "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
     }
     #[cfg(all(not(target_os = "macos"), not(target_os = "windows")))]
     {
-        "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36 Aero/0.1"
+        "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
+    }
+}
+
+/// Returns the `Sec-CH-UA` Client Hints brands header (keeping Aero brand in Client Hints like Brave/Edge).
+pub fn default_sec_ch_ua() -> &'static str {
+    r#""Chromium";v="131", "Aero";v="1", "Not_A Brand";v="24""#
+}
+
+/// Returns the `Sec-CH-UA-Full-Version-List` header.
+pub fn default_sec_ch_ua_full_version_list() -> &'static str {
+    r#""Chromium";v="131.0.6778.204", "Aero";v="1.0.0.0", "Not_A Brand";v="24.0.0.0""#
+}
+
+/// Returns the quoted `Sec-CH-UA-Platform` header value.
+pub fn default_sec_ch_ua_platform_header() -> &'static str {
+    #[cfg(target_os = "macos")]
+    {
+        "\"macOS\""
+    }
+    #[cfg(target_os = "windows")]
+    {
+        "\"Windows\""
+    }
+    #[cfg(all(not(target_os = "macos"), not(target_os = "windows")))]
+    {
+        "\"Linux\""
     }
 }
 

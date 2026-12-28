@@ -1080,7 +1080,7 @@ pub fn install_web_apis(rt: &mut Runtime, http_fn: Option<SharedHttpCallback>) -
             if (!hdrs.has('sec-fetch-dest')) hdrs.set('sec-fetch-dest', 'empty');
             if (!hdrs.has('sec-fetch-mode')) hdrs.set('sec-fetch-mode', mode);
             if (!hdrs.has('sec-fetch-site')) hdrs.set('sec-fetch-site', sameOrigin ? 'same-origin' : (sameSite ? 'same-site' : 'cross-site'));
-            if (!hdrs.has('sec-ch-ua')) hdrs.set('sec-ch-ua', '"Chromium";v="131", "Not_A Brand";v="24"');
+            if (!hdrs.has('sec-ch-ua')) hdrs.set('sec-ch-ua', '"Chromium";v="131", "Aero";v="1", "Not_A Brand";v="24"');
             if (!hdrs.has('sec-ch-ua-mobile')) hdrs.set('sec-ch-ua-mobile', '?0');
             if (!hdrs.has('sec-ch-ua-platform')) hdrs.set('sec-ch-ua-platform', '"Linux"');
             if (referrerPolicy !== 'no-referrer' && !hdrs.has('referer') && typeof location !== 'undefined' && location.href && location.href.startsWith('http')) {
