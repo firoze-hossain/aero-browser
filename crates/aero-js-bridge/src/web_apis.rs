@@ -465,7 +465,7 @@ pub fn install_web_apis(rt: &mut Runtime, http_fn: Option<SharedHttpCallback>) -
                 return new Uint8Array(val.buffer, val.byteOffset || 0, val.byteLength || 0).slice();
             }
             if (typeof Blob !== 'undefined' && val instanceof Blob) return val.__bytes ? val.__bytes.slice() : new TextEncoder().encode(val.__data || '');
-            if (typeof FormData !== 'undefined' && val instanceof FormData) return new TextEncoder().encode(val.toString());
+            if (typeof FormData !== 'undefined' && val instanceof FormData) return val.__toMultipart().bytes;
             if (typeof URLSearchParams !== 'undefined' && val instanceof URLSearchParams) return new TextEncoder().encode(val.toString());
             if (typeof ReadableStream !== 'undefined' && val instanceof ReadableStream) {
                 let chunks = val.__chunks || [];
@@ -545,7 +545,9 @@ pub fn install_web_apis(rt: &mut Runtime, http_fn: Option<SharedHttpCallback>) -
                         } else if (typeof URLSearchParams !== 'undefined' && init.body instanceof URLSearchParams) {
                             this.headers.set('content-type', 'application/x-www-form-urlencoded;charset=UTF-8');
                         } else if (typeof FormData !== 'undefined' && init.body instanceof FormData) {
-                            this.headers.set('content-type', 'application/x-www-form-urlencoded;charset=UTF-8');
+                            let mp = init.body.__toMultipart();
+                            this.__bodyBytes = mp.bytes;
+                            this.headers.set('content-type', 'multipart/form-data; boundary=' + mp.boundary);
                         }
                     }
                 } else if (src) {
@@ -646,7 +648,37 @@ pub fn install_web_apis(rt: &mut Runtime, http_fn: Option<SharedHttpCallback>) -
             }
             has(k) { let key = '' + k; return this.__entries.some(e => e[0] === key); }
             delete(k) { let key = '' + k; this.__entries = this.__entries.filter(e => e[0] !== key); }
-            entries() { return this.__entries.slice(); }
+            entries() { return this.__entries.slice()[Symbol.iterator](); }
+            keys() { return this.__entries.map(e => e[0])[Symbol.iterator](); }
+            values() { return this.__entries.map(e => e[1])[Symbol.iterator](); }
+            [Symbol.iterator]() { return this.entries(); }
+            forEach(fn, thisArg) { for (let e of this.__entries) fn.call(thisArg, e[1], e[0], this); }
+            __toMultipart() {
+                if (this.__cachedMultipart) return this.__cachedMultipart;
+                let boundary = '----AeroFormBoundary7MA4YWxkTrZu0gW';
+                let enc = new TextEncoder();
+                let parts = [];
+                let total = 0;
+                let pushBytes = (u) => { parts.push(u); total += u.length; };
+                for (let [k, v] of this.__entries) {
+                    let safeName = ('' + k).replace(/"/g, '%22');
+                    if (typeof Blob !== 'undefined' && v instanceof Blob) {
+                        let fname = (v.name !== undefined ? '' + v.name : 'blob').replace(/"/g, '%22');
+                        let ctype = v.type || 'application/octet-stream';
+                        pushBytes(enc.encode('--' + boundary + '\r\nContent-Disposition: form-data; name="' + safeName + '"; filename="' + fname + '"\r\nContent-Type: ' + ctype + '\r\n\r\n'));
+                        pushBytes(v.__bytes ? v.__bytes.slice() : new Uint8Array(0));
+                        pushBytes(enc.encode('\r\n'));
+                    } else {
+                        pushBytes(enc.encode('--' + boundary + '\r\nContent-Disposition: form-data; name="' + safeName + '"\r\n\r\n' + ('' + v) + '\r\n'));
+                    }
+                }
+                pushBytes(enc.encode('--' + boundary + '--\r\n'));
+                let out = new Uint8Array(total);
+                let off = 0;
+                for (let p of parts) { out.set(p, off); off += p.length; }
+                this.__cachedMultipart = { boundary, bytes: out };
+                return this.__cachedMultipart;
+            }
             toString() {
                 return this.__entries.map(e => encodeURIComponent(e[0]) + '=' + encodeURIComponent('' + e[1])).join('&');
             }
@@ -875,15 +907,20 @@ pub fn install_web_apis(rt: &mut Runtime, http_fn: Option<SharedHttpCallback>) -
                     : '';
                 this.ok = this.status >= 200 && this.status < 300;
                 this.headers = new Headers(init && init.headers);
-                if (body !== undefined && body !== null && !this.headers.has('content-type')) {
-                    if (typeof body === 'string') {
-                        this.headers.set('content-type', 'text/plain;charset=UTF-8');
-                    } else if (typeof Blob !== 'undefined' && body instanceof Blob && body.type) {
-                        this.headers.set('content-type', body.type);
-                    } else if (typeof URLSearchParams !== 'undefined' && body instanceof URLSearchParams) {
-                        this.headers.set('content-type', 'application/x-www-form-urlencoded;charset=UTF-8');
+                    if (body !== undefined && body !== null && !this.headers.has('content-type')) {
+                        if (typeof body === 'string') {
+                            this.headers.set('content-type', 'text/plain;charset=UTF-8');
+                        } else if (typeof Blob !== 'undefined' && body instanceof Blob && body.type) {
+                            this.headers.set('content-type', body.type);
+                        } else if (typeof URLSearchParams !== 'undefined' && body instanceof URLSearchParams) {
+                            this.headers.set('content-type', 'application/x-www-form-urlencoded;charset=UTF-8');
+                        } else if (typeof FormData !== 'undefined' && body instanceof FormData) {
+                            let mp = body.__toMultipart();
+                            this.__bytes = mp.bytes;
+                            this.__body = new TextDecoder().decode(mp.bytes);
+                            this.headers.set('content-type', 'multipart/form-data; boundary=' + mp.boundary);
+                        }
                     }
-                }
                 this.url = (init && init.url) ? ('' + init.url) : '';
                 this.redirected = !!(init && init.redirected);
                 this.type = (init && init.type) || 'basic';
@@ -1059,15 +1096,20 @@ pub fn install_web_apis(rt: &mut Runtime, http_fn: Option<SharedHttpCallback>) -
             let rawBody = (init && init.body !== undefined) ? init.body
                 : (reqObj && reqObj.__bodyBytes !== undefined && reqObj.__bodyBytes !== null) ? reqObj.__bodyBytes
                 : (reqObj && reqObj.body !== undefined && reqObj.body !== null) ? reqObj.body : null;
-            if (rawBody !== null && rawBody !== undefined && !hdrs.has('content-type')) {
-                if (typeof rawBody === 'string') {
-                    hdrs.set('content-type', 'text/plain;charset=UTF-8');
-                } else if (typeof Blob !== 'undefined' && rawBody instanceof Blob && rawBody.type) {
-                    hdrs.set('content-type', rawBody.type);
-                } else if (typeof URLSearchParams !== 'undefined' && rawBody instanceof URLSearchParams) {
-                    hdrs.set('content-type', 'application/x-www-form-urlencoded;charset=UTF-8');
-                } else if (typeof FormData !== 'undefined' && rawBody instanceof FormData) {
-                    hdrs.set('content-type', 'application/x-www-form-urlencoded;charset=UTF-8');
+            if (rawBody !== null && rawBody !== undefined) {
+                if (rawBody instanceof FormData) {
+                    let mp = rawBody.__toMultipart();
+                    if (!hdrs.has('content-type')) {
+                        hdrs.set('content-type', 'multipart/form-data; boundary=' + mp.boundary);
+                    }
+                } else if (!hdrs.has('content-type')) {
+                    if (typeof rawBody === 'string') {
+                        hdrs.set('content-type', 'text/plain;charset=UTF-8');
+                    } else if (typeof Blob !== 'undefined' && rawBody instanceof Blob && rawBody.type) {
+                        hdrs.set('content-type', rawBody.type);
+                    } else if (typeof URLSearchParams !== 'undefined' && rawBody instanceof URLSearchParams) {
+                        hdrs.set('content-type', 'application/x-www-form-urlencoded;charset=UTF-8');
+                    }
                 }
             }
             let hdrObj = {};
@@ -1085,13 +1127,19 @@ pub fn install_web_apis(rt: &mut Runtime, http_fn: Option<SharedHttpCallback>) -
             let body = null;
             let bodyIsHex = false;
             if (rawBody !== null && rawBody !== undefined) {
-                if (rawBody instanceof ArrayBuffer || ArrayBuffer.isView(rawBody) || rawBody instanceof Blob || (typeof ReadableStream !== 'undefined' && rawBody instanceof ReadableStream)) {
+                if (typeof FormData !== 'undefined' && rawBody instanceof FormData) {
+                    let u8 = rawBody.__toMultipart().bytes;
+                    let hex = [];
+                    for (let i = 0; i < u8.length; i++) hex.push((u8[i] < 16 ? '0' : '') + u8[i].toString(16));
+                    body = hex.join('');
+                    bodyIsHex = true;
+                } else if (rawBody instanceof ArrayBuffer || ArrayBuffer.isView(rawBody) || rawBody instanceof Blob || (typeof ReadableStream !== 'undefined' && rawBody instanceof ReadableStream)) {
                     let u8 = __aeroToUint8Array(rawBody);
                     let hex = [];
                     for (let i = 0; i < u8.length; i++) hex.push((u8[i] < 16 ? '0' : '') + u8[i].toString(16));
                     body = hex.join('');
                     bodyIsHex = true;
-                } else if (rawBody instanceof FormData || (typeof URLSearchParams !== 'undefined' && rawBody instanceof URLSearchParams)) {
+                } else if (typeof URLSearchParams !== 'undefined' && rawBody instanceof URLSearchParams) {
                     body = rawBody.toString();
                 } else if (typeof rawBody === 'object') {
                     try { body = JSON.stringify(rawBody); } catch (_) { body = '' + rawBody; }

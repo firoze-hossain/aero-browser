@@ -882,7 +882,10 @@ mod tests {
         assert!(out.contains("io:true"), "got: {out}");
         assert!(out.contains("mc:42"), "got: {out}");
         assert!(
-            out.contains("fetch:POST:https://example.com/api:k=v:") && out.contains("x-test=9"),
+            out.contains("fetch:POST:https://example.com/api:")
+                && out.contains("Content-Disposition: form-data; name=\"k\"")
+                && out.contains("multipart/form-data; boundary=")
+                && out.contains("x-test=9"),
             "got: {out}"
         );
     }
@@ -1849,6 +1852,91 @@ mod tests {
         assert_eq!(
             b.eval_script("window.__r206").unwrap(),
             "206||true||true||https://cdn.example.com/final.bin||bytes 0-3/16||sid=abc; Path=/|pref=1; Path=/||10,20,30,40"
+        );
+    }
+
+    #[test]
+    fn step2_spec_request_response_formdata_multipart_and_readable_stream() {
+        let http_fn: SharedHttpFn = std::sync::Arc::new(|method, url, body, hdrs| {
+            if url.ends_with("/stream") {
+                let mut payload = Vec::with_capacity(131080);
+                for i in 0..131080usize {
+                    payload.push((i & 0xff) as u8);
+                }
+                return Some(aero_engine::js::HttpFetchResponse::bytes(
+                    url,
+                    200,
+                    vec![("content-type".into(), "application/octet-stream".into())],
+                    payload,
+                ));
+            }
+            let ct = hdrs
+                .iter()
+                .find(|(k, _)| k.eq_ignore_ascii_case("content-type"))
+                .map(|(_, v)| v.clone())
+                .unwrap_or_default();
+            let b_str = body.map(|b| String::from_utf8_lossy(b).into_owned()).unwrap_or_default();
+            let esc = |s: &str| s.replace('\\', "\\\\").replace('"', "\\\"").replace('\r', "\\r").replace('\n', "\\n");
+            let json = format!(
+                "{{\"method\":\"{}\",\"ct\":\"{}\",\"body\":\"{}\"}}",
+                esc(method),
+                esc(&ct),
+                esc(&b_str)
+            );
+            Some(aero_engine::js::HttpFetchResponse::text(
+                url,
+                200,
+                vec![("content-type".into(), "application/json".into())],
+                json,
+            ))
+        });
+        let mut b = AeroJsBridge::with_page("https://example.com/", "<!doctype html><html></html>", http_fn, None);
+        b.eval_script(
+            r#"
+            window.__s2 = '';
+            (async () => {
+                // 1. ReadableStream response.body.getReader() across multiple 64 KiB chunks
+                const rStream = await fetch('https://example.com/stream');
+                const reader = rStream.body.getReader();
+                let totalBytes = 0;
+                let chunks = 0;
+                while (true) {
+                    const { value, done } = await reader.read();
+                    if (done) break;
+                    chunks++;
+                    totalBytes += value.byteLength;
+                }
+
+                // 2. FormData multipart/form-data boundary + File entry
+                const fd = new FormData();
+                fd.append('field', 'hello');
+                fd.append('file', new File(['abc'], 'a.txt', { type: 'text/plain' }));
+                const rFd = await (await fetch('https://example.com/upload', { method: 'POST', body: fd })).json();
+
+                // 3. Response.error() and Response.redirect()
+                const errR = Response.error();
+                const redR = Response.redirect('https://example.com/next', 307);
+
+                window.__s2 = [
+                    totalBytes, chunks >= 3,
+                    rFd.ct.startsWith('multipart/form-data; boundary='),
+                    rFd.body.includes('name="field"') && rFd.body.includes('filename="a.txt"') && rFd.body.includes('abc'),
+                    errR.type === 'error' && errR.status === 0,
+                    redR.status === 307 && redR.headers.get('location') === 'https://example.com/next'
+                ].join('|');
+            })();
+            "#,
+        )
+        .unwrap();
+        for _ in 0..40 {
+            b.tick(16);
+            if b.eval_script("window.__s2").unwrap_or_default() != "" {
+                break;
+            }
+        }
+        assert_eq!(
+            b.eval_script("window.__s2").unwrap(),
+            "131080|true|true|true|true|true"
         );
     }
 }
