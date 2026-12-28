@@ -994,7 +994,6 @@ impl Tab {
                         }
                         let resp_opt = Self::http2_client()
                             .get(&abs)
-                            .timeout(std::time::Duration::from_secs(3))
                             .header("sec-ch-ua", default_sec_ch_ua())
                             .header("sec-ch-ua-mobile", "?0")
                             .header("sec-ch-ua-platform", default_sec_ch_ua_platform_header())
@@ -1347,7 +1346,6 @@ impl Tab {
                     }
                     if let Ok(resp) = Self::http2_client()
                         .get(&url)
-                        .timeout(std::time::Duration::from_secs(4))
                         .header("sec-ch-ua", default_sec_ch_ua())
                         .header("sec-ch-ua-mobile", "?0")
                         .header("sec-ch-ua-platform", default_sec_ch_ua_platform_header())
@@ -1498,7 +1496,6 @@ impl Tab {
                             }
                             let decoded = Self::http2_client()
                                 .get(&img_url)
-                                .timeout(std::time::Duration::from_secs(3))
                                 .header("sec-ch-ua", default_sec_ch_ua())
                                 .header("sec-ch-ua-mobile", "?0")
                                 .header("sec-ch-ua-platform", default_sec_ch_ua_platform_header())
@@ -1833,7 +1830,11 @@ impl Tab {
         dns_override: Option<(&str, &[std::net::SocketAddr])>,
     ) -> reqwest::blocking::Client {
         let mut builder = reqwest::blocking::Client::builder()
-            .timeout(std::time::Duration::from_secs(30))
+            .connect_timeout(std::time::Duration::from_secs(10))
+            .pool_idle_timeout(std::time::Duration::from_secs(30))
+            .pool_max_idle_per_host(6)
+            .tcp_nodelay(true)
+            .tcp_keepalive(std::time::Duration::from_secs(30))
             .redirect(reqwest::redirect::Policy::limited(8))
             .use_preconfigured_tls(Self::chrome_like_tls_config())
             .http2_initial_stream_window_size(6_291_456)
@@ -2333,7 +2334,6 @@ impl Tab {
             let client = Self::client_for_host(&site_key);
             let mut req = client
                 .get(&target)
-                .timeout(std::time::Duration::from_secs(8))
                 .header("sec-ch-ua", default_sec_ch_ua())
                 .header("sec-ch-ua-mobile", "?0")
                 .header("sec-ch-ua-platform", default_sec_ch_ua_platform_header())
@@ -2421,7 +2421,21 @@ impl Tab {
                             .get("refresh")
                             .and_then(|v| v.to_str().ok())
                             .map(|s| s.to_owned());
-                        resp.bytes().ok().map(|raw_bytes| {
+                        let mut raw_bytes = Vec::new();
+                        let mut reader = resp;
+                        let mut chunk = [0u8; 65536];
+                        let mut read_ok = true;
+                        loop {
+                            match std::io::Read::read(&mut reader, &mut chunk) {
+                                Ok(0) => break,
+                                Ok(n) => raw_bytes.extend_from_slice(&chunk[..n]),
+                                Err(_) => {
+                                    read_ok = !raw_bytes.is_empty();
+                                    break;
+                                }
+                            }
+                        }
+                        if read_ok {
                             let mut decoded = aero_engine::html::decode_html_bytes(
                                 &raw_bytes,
                                 ct_charset.as_deref(),
@@ -2446,8 +2460,10 @@ impl Tab {
                                     now_secs,
                                 );
                             }
-                            (final_url, decoded)
-                        })
+                            Some((final_url, decoded))
+                        } else {
+                            None
+                        }
                     } else {
                         // Render HTTP >= 400 HTML/error/challenge bodies directly (never convert to "Unable to connect").
                         let ct_charset = resp
