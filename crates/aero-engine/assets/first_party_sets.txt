@@ -1,0 +1,4 @@
+# Data-driven Related Website Sets / essential third-party media & auth CDNs
+# Format: <top_site>:<allowed_host1>,<allowed_host2>,...
+youtube.com:accounts.google.com,googlevideo.com,ytimg.com
+facebook.com:fbcdn.net

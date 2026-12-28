@@ -289,18 +289,21 @@ impl ShieldEngine {
             return false;
         }
         // Preserve federated login & essential media CDNs via data-driven allowlist rules.
-        const ESSENTIAL_THIRD_PARTY_RULES: &[(&str, &[&str])] = &[
-            ("youtube.com", &["accounts.google.com", "googlevideo.com", "ytimg.com"]),
-            ("facebook.com", &["fbcdn.net"]),
-        ];
         let req_lower = request_host.to_ascii_lowercase();
-        for &(site, allowed) in ESSENTIAL_THIRD_PARTY_RULES {
-            if top_site == site
-                && allowed
-                    .iter()
-                    .any(|&h| req_lower == h || req_site == h)
-            {
-                return false;
+        for line in include_str!("../assets/first_party_sets.txt").lines() {
+            let line = line.trim();
+            if line.is_empty() || line.starts_with('#') {
+                continue;
+            }
+            if let Some((site, allowed_csv)) = line.split_once(':') {
+                if top_site == site.trim()
+                    && allowed_csv
+                        .split(',')
+                        .map(str::trim)
+                        .any(|h| !h.is_empty() && (req_lower == h || req_site == h))
+                {
+                    return false;
+                }
             }
         }
         self.stats.cookies_blocked += 1;
