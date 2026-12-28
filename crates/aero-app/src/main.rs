@@ -188,6 +188,27 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         if let Some(mb) = subprocess_mem_limit_mb {
             limits.max_address_space_bytes = mb.saturating_mul(1024 * 1024);
         }
+        // Pre-open SHM framebuffer before Landlock/seccomp sandbox locks down filesystem writes.
+        let shm_dir = if std::path::Path::new("/dev/shm").exists() {
+            std::path::PathBuf::from("/dev/shm")
+        } else {
+            std::env::temp_dir()
+        };
+        let preopened_shm_path = shm_dir
+            .join(format!("aero_fb_{}.rgba", std::process::id()))
+            .to_string_lossy()
+            .into_owned();
+        let preopened_shm_file = if matches!(role, aero_ipc::ProcessRole::Renderer { .. }) {
+            std::fs::OpenOptions::new()
+                .read(true)
+                .write(true)
+                .create(true)
+                .truncate(true)
+                .open(&preopened_shm_path)
+                .ok()
+        } else {
+            None
+        };
         let _sandbox_status = aero_ipc::sandbox::apply_os_sandbox_with_limits(&role, &limits);
         let locked_site_key = match &role {
             aero_ipc::ProcessRole::Renderer { site_key } => Some(site_key.clone()),
@@ -289,13 +310,20 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                     if let Some(dom) = renderer_tabs.get(&tab_id) {
                         let _ = aero_engine::render_dom_to_surface(dom, &mut surface, w, h, 0.0);
                     }
+                    let shm_bytes = if let Some(ref f) = preopened_shm_file {
+                        aero_ipc::supervisor::write_shm_pixels_file(f, &surface)
+                            .unwrap_or(surface.len() * 4) as u32
+                    } else {
+                        (surface.len() * 4) as u32
+                    };
                     let _ = aero_ipc::supervisor::write_ipc_frame(
                         &mut writer,
-                        &aero_ipc::IpcMessage::GpuSubmitFrame {
+                        &aero_ipc::IpcMessage::GpuSubmitFrameShm {
                             tab_id,
                             width,
                             height,
-                            shm_bytes: (surface.len() * 4) as u32,
+                            shm_path: preopened_shm_path.clone(),
+                            shm_bytes,
                         },
                     );
                 }

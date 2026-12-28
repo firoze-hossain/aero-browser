@@ -83,6 +83,13 @@ pub enum IpcMessage {
         height: u32,
         shm_bytes: u32,
     },
+    GpuSubmitFrameShm {
+        tab_id: u64,
+        width: u32,
+        height: u32,
+        shm_path: String,
+        shm_bytes: u32,
+    },
     GpuFrameAck {
         tab_id: u64,
         presented: bool,
@@ -251,6 +258,20 @@ impl IpcMessage {
                 out.extend_from_slice(&height.to_le_bytes());
                 out.extend_from_slice(&shm_bytes.to_le_bytes());
             }
+            Self::GpuSubmitFrameShm {
+                tab_id,
+                width,
+                height,
+                shm_path,
+                shm_bytes,
+            } => {
+                out.push(19);
+                out.extend_from_slice(&tab_id.to_le_bytes());
+                out.extend_from_slice(&width.to_le_bytes());
+                out.extend_from_slice(&height.to_le_bytes());
+                push_str(&mut out, shm_path);
+                out.extend_from_slice(&shm_bytes.to_le_bytes());
+            }
             Self::GpuFrameAck { tab_id, presented } => {
                 out.push(15);
                 out.extend_from_slice(&tab_id.to_le_bytes());
@@ -405,6 +426,13 @@ impl IpcMessage {
                     allowed,
                 })
             }
+            19 => Some(Self::GpuSubmitFrameShm {
+                tab_id: read_u64(bytes, &mut pos)?,
+                width: read_u32(bytes, &mut pos)?,
+                height: read_u32(bytes, &mut pos)?,
+                shm_path: read_str(bytes, &mut pos)?,
+                shm_bytes: read_u32(bytes, &mut pos)?,
+            }),
             _ => None,
         }
     }

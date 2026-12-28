@@ -528,3 +528,104 @@ fn step10_real_aero_subprocess_crash_isolation_and_ipc() {
     let _ = c2.kill();
     let _ = c2.wait();
 }
+
+#[test]
+fn step11_real_shm_pixel_roundtrip_and_sad_tab_reload() {
+    let exe = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("../../target/release/aero");
+    if !exe.exists() {
+        return;
+    }
+
+    let spawn_renderer = |_site: &str| {
+        std::process::Command::new(&exe)
+            .args(["--aero-subprocess-role", "renderer"])
+            .stdin(std::process::Stdio::piped())
+            .stdout(std::process::Stdio::piped())
+            .spawn()
+            .expect("spawn renderer")
+    };
+
+    let mut r1 = spawn_renderer("https://example.com");
+    let mut in1 = r1.stdin.take().unwrap();
+    let mut out1 = r1.stdout.take().unwrap();
+
+    // Navigate and render a red-background document into mmap SHM
+    aero_ipc::supervisor::write_ipc_frame(
+        &mut in1,
+        &IpcMessage::Navigate {
+            tab_id: 1,
+            url: "data:text/html,<body style=\"margin:0;background:#ff0000\"><h1>Red</h1></body>".into(),
+        },
+    )
+    .unwrap();
+    assert!(matches!(
+        aero_ipc::supervisor::read_ipc_frame(&mut out1).unwrap(),
+        Some(IpcMessage::NavigationReady { tab_id: 1, .. })
+    ));
+
+    aero_ipc::supervisor::write_ipc_frame(
+        &mut in1,
+        &IpcMessage::RenderFrame {
+            tab_id: 1,
+            width: 64,
+            height: 64,
+            frame_seq: 1,
+        },
+    )
+    .unwrap();
+    let (shm_path, shm_bytes) = match aero_ipc::supervisor::read_ipc_frame(&mut out1).unwrap() {
+        Some(IpcMessage::GpuSubmitFrameShm {
+            tab_id: 1,
+            width: 64,
+            height: 64,
+            shm_path,
+            shm_bytes,
+        }) => (shm_path, shm_bytes),
+        other => panic!("expected GpuSubmitFrameShm, got {other:?}"),
+    };
+    assert_eq!(shm_bytes, 64 * 64 * 4);
+    let pixels = aero_ipc::supervisor::read_shm_pixels(&shm_path, 64 * 64).unwrap();
+    assert_eq!(pixels[0] & 0x00ff_ffff, 0x00ff_0000, "expected red pixel from SHM, got {:#x}", pixels[0]);
+    let _ = std::fs::remove_file(&shm_path);
+
+    // kill -9 renderer 1 -> sad tab HTML -> reload in fresh renderer process
+    let _ = r1.kill();
+    let status = r1.wait().unwrap();
+    assert!(!status.success());
+    let sad_html = aero_ipc::tab_crashed_html("Example", "https://example.com/", "SIGKILL");
+    assert!(sad_html.contains("Aw, Snap") || sad_html.contains("crashed") || sad_html.contains("Reload"));
+
+    let mut r1_reload = spawn_renderer("https://example.com");
+    let mut in_rel = r1_reload.stdin.take().unwrap();
+    let mut out_rel = r1_reload.stdout.take().unwrap();
+    aero_ipc::supervisor::write_ipc_frame(
+        &mut in_rel,
+        &IpcMessage::Navigate {
+            tab_id: 1,
+            url: "data:text/html,<body style=\"margin:0;background:#00ff00\"></body>".into(),
+        },
+    )
+    .unwrap();
+    let _ = aero_ipc::supervisor::read_ipc_frame(&mut out_rel).unwrap();
+    aero_ipc::supervisor::write_ipc_frame(
+        &mut in_rel,
+        &IpcMessage::RenderFrame {
+            tab_id: 1,
+            width: 32,
+            height: 32,
+            frame_seq: 2,
+        },
+    )
+    .unwrap();
+    match aero_ipc::supervisor::read_ipc_frame(&mut out_rel).unwrap() {
+        Some(IpcMessage::GpuSubmitFrameShm { shm_path: p2, .. }) => {
+            let px2 = aero_ipc::supervisor::read_shm_pixels(&p2, 32 * 32).unwrap();
+            assert_eq!(px2[0] & 0x00ff_ffff, 0x0000_ff00);
+            let _ = std::fs::remove_file(&p2);
+        }
+        other => panic!("expected GpuSubmitFrameShm on reload, got {other:?}"),
+    }
+    let _ = r1_reload.kill();
+    let _ = r1_reload.wait();
+}

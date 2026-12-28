@@ -383,11 +383,95 @@ impl ProcessSupervisor {
                     allowed: true,
                 })
             }
-            IpcMessage::GpuSubmitFrame { tab_id, .. } => Some(IpcMessage::GpuFrameAck {
+            IpcMessage::GpuSubmitFrame { tab_id, .. }
+            | IpcMessage::GpuSubmitFrameShm { tab_id, .. } => Some(IpcMessage::GpuFrameAck {
                 tab_id: *tab_id,
                 presented: true,
             }),
             _ => None,
         }
     }
+}
+
+/// Writes `ARGB` pixel buffer into an already-opened shared-memory `File` (`mmap MAP_SHARED` on Unix).
+pub fn write_shm_pixels_file(file: &std::fs::File, pixels: &[u32]) -> std::io::Result<usize> {
+    let byte_len = pixels.len().saturating_mul(4);
+    file.set_len(byte_len as u64)?;
+    #[cfg(unix)]
+    {
+        use std::os::fd::AsRawFd;
+        if byte_len > 0 {
+            unsafe {
+                let ptr = libc::mmap(
+                    std::ptr::null_mut(),
+                    byte_len,
+                    libc::PROT_READ | libc::PROT_WRITE,
+                    libc::MAP_SHARED,
+                    file.as_raw_fd(),
+                    0,
+                );
+                if ptr != libc::MAP_FAILED {
+                    std::ptr::copy_nonoverlapping(
+                        pixels.as_ptr() as *const u8,
+                        ptr as *mut u8,
+                        byte_len,
+                    );
+                    libc::munmap(ptr, byte_len);
+                    return Ok(byte_len);
+                }
+            }
+        }
+    }
+    let mut f = file;
+    let raw = unsafe { std::slice::from_raw_parts(pixels.as_ptr() as *const u8, byte_len) };
+    f.write_all(raw)?;
+    Ok(byte_len)
+}
+
+/// Writes `ARGB` pixel buffer into an OS shared-memory file (`mmap MAP_SHARED` on Unix).
+pub fn write_shm_pixels(shm_path: &str, pixels: &[u32]) -> std::io::Result<usize> {
+    let file = std::fs::OpenOptions::new()
+        .read(true)
+        .write(true)
+        .create(true)
+        .truncate(true)
+        .open(shm_path)?;
+    write_shm_pixels_file(&file, pixels)
+}
+
+/// Reads `pixel_count` `ARGB` pixels back from an OS shared-memory file (`mmap MAP_SHARED` on Unix).
+pub fn read_shm_pixels(shm_path: &str, pixel_count: usize) -> std::io::Result<Vec<u32>> {
+    let byte_len = pixel_count.saturating_mul(4);
+    let mut out = vec![0u32; pixel_count];
+    if byte_len == 0 {
+        return Ok(out);
+    }
+    let file = std::fs::OpenOptions::new().read(true).open(shm_path)?;
+    #[cfg(unix)]
+    {
+        use std::os::fd::AsRawFd;
+        unsafe {
+            let ptr = libc::mmap(
+                std::ptr::null_mut(),
+                byte_len,
+                libc::PROT_READ,
+                libc::MAP_SHARED,
+                file.as_raw_fd(),
+                0,
+            );
+            if ptr != libc::MAP_FAILED {
+                std::ptr::copy_nonoverlapping(
+                    ptr as *const u8,
+                    out.as_mut_ptr() as *mut u8,
+                    byte_len,
+                );
+                libc::munmap(ptr, byte_len);
+                return Ok(out);
+            }
+        }
+    }
+    let mut f = file;
+    let raw = unsafe { std::slice::from_raw_parts_mut(out.as_mut_ptr() as *mut u8, byte_len) };
+    f.read_exact(raw)?;
+    Ok(out)
 }
