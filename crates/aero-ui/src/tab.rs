@@ -2416,11 +2416,25 @@ impl Tab {
                             .and_then(|v| v.to_str().ok())
                             .and_then(Self::extract_charset_from_content_type)
                             .map(|s| s.to_owned());
+                        let refresh_hdr = resp
+                            .headers()
+                            .get("refresh")
+                            .and_then(|v| v.to_str().ok())
+                            .map(|s| s.to_owned());
                         resp.bytes().ok().map(|raw_bytes| {
-                            let decoded = aero_engine::html::decode_html_bytes(
+                            let mut decoded = aero_engine::html::decode_html_bytes(
                                 &raw_bytes,
                                 ct_charset.as_deref(),
                             );
+                            if let Some(ref refresh_val) = refresh_hdr {
+                                if let Some((_, rhs)) = refresh_val.split_once("url=").or_else(|| refresh_val.split_once("URL=")) {
+                                    let next = rhs.trim().trim_matches('"').trim_matches('\'');
+                                    if !next.is_empty() {
+                                        let meta = format!("<meta http-equiv=\"refresh\" content=\"0;url={next}\">");
+                                        decoded.insert_str(0, &meta);
+                                    }
+                                }
+                            }
                             if let Ok(mut cache) = Self::partitioned_http_cache().lock() {
                                 cache.store(
                                     &site_key,
@@ -2434,15 +2448,30 @@ impl Tab {
                             }
                             (final_url, decoded)
                         })
-                    } else if st == 401 {
-                        http_err = Some("HTTP 401 Unauthorized: Authentication failed or session expired. Please sign in again.".to_owned());
-                        None
-                    } else if st == 403 {
-                        http_err = Some("HTTP 403 Forbidden: Access denied or security verification required by the origin server.".to_owned());
-                        None
                     } else {
-                        http_err = Some(format!("HTTP {} error returned by {}", st, final_url));
-                        None
+                        // Render HTTP >= 400 HTML/error/challenge bodies directly (never convert to "Unable to connect").
+                        let ct_charset = resp
+                            .headers()
+                            .get("content-type")
+                            .and_then(|v| v.to_str().ok())
+                            .and_then(Self::extract_charset_from_content_type)
+                            .map(|s| s.to_owned());
+                        let decoded = resp
+                            .bytes()
+                            .ok()
+                            .map(|raw_bytes| {
+                                aero_engine::html::decode_html_bytes(
+                                    &raw_bytes,
+                                    ct_charset.as_deref(),
+                                )
+                            })
+                            .filter(|s| !s.trim().is_empty())
+                            .unwrap_or_else(|| {
+                                format!(
+                                    "<!doctype html><html><head><title>HTTP {st}</title></head><body><h1>HTTP {st}</h1><p>{final_url}</p></body></html>"
+                                )
+                            });
+                        Some((final_url, decoded))
                     }
                 }
                 Err(e) => {

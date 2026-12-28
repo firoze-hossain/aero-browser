@@ -1939,4 +1939,31 @@ mod tests {
             "131080|true|true|true|true|true"
         );
     }
+
+    #[test]
+    fn step4_location_reload_meta_refresh_and_native_function_tostring() {
+        let mut b = AeroJsBridge::with_page(
+            "https://example.com/challenge",
+            "<!doctype html><html><head><meta http-equiv=\"refresh\" content=\"0;url=/verified\"></head><body>Challenge</body></html>",
+            std::sync::Arc::new(|_, _, _, _| None),
+            None,
+        );
+        // 1. Meta refresh resolves relative to current page and is taken once.
+        assert_eq!(
+            b.take_pending_navigation().as_deref(),
+            Some("https://example.com/verified")
+        );
+        assert_eq!(b.take_pending_navigation(), None);
+
+        // 2. location.reload() queues current URL for navigation.
+        b.eval_script("location.reload();").unwrap();
+        assert_eq!(
+            b.take_pending_navigation().as_deref(),
+            Some("https://example.com/challenge")
+        );
+
+        // 3. Function.prototype.toString on native/host functions looks native.
+        let native_ts = b.eval_script("Function.prototype.toString.call(Array.isArray)").unwrap();
+        assert!(native_ts.contains("[native code]"), "got: {native_ts}");
+    }
 }

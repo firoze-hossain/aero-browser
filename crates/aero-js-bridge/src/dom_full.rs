@@ -2056,12 +2056,20 @@ pub fn install_full_dom_webidl(rt: &mut Runtime) {
                 });
                 loc.ancestorOrigins = [];
                 loc.assign = function(nextUrl) {
-                    try { u = new URL('' + nextUrl, u.href); } catch (_) {}
+                    try {
+                        u = new URL('' + nextUrl, u.href);
+                        globalThis.__aeroPendingNav = u.href;
+                    } catch (_) {}
                 };
                 loc.replace = function(nextUrl) {
-                    try { u = new URL('' + nextUrl, u.href); } catch (_) {}
+                    try {
+                        u = new URL('' + nextUrl, u.href);
+                        globalThis.__aeroPendingNav = u.href;
+                    } catch (_) {}
                 };
-                loc.reload = function() {};
+                loc.reload = function() {
+                    globalThis.__aeroPendingNav = u.href;
+                };
                 loc.toString = function() { return u.href; };
                 loc.valueOf = function() { return loc; };
                 return loc;

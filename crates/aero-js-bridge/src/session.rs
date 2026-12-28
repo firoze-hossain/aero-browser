@@ -357,7 +357,42 @@ impl AeroJsBridge {
     }
 
     pub fn take_pending_navigation(&mut self) -> Option<String> {
-        self.scheduler.pending_navigation.take()
+        if let Some(nav) = self.scheduler.pending_navigation.take() {
+            return Some(nav);
+        }
+        if let Ok(v) = self.runtime.eval(
+            "(() => {
+                let n = globalThis.__aeroPendingNav || '';
+                globalThis.__aeroPendingNav = '';
+                if (!n && typeof document !== 'undefined' && document.querySelectorAll) {
+                    let metas = document.querySelectorAll('meta');
+                    for (let i = 0; i < metas.length; i++) {
+                        let m = metas[i];
+                        let eq = (m.getAttribute && m.getAttribute('http-equiv')) || '';
+                        if (eq.toLowerCase() !== 'refresh') continue;
+                        let c = m.getAttribute('content') || '';
+                        let idx = c.toLowerCase().indexOf('url=');
+                        if (idx >= 0) {
+                            let target = c.slice(idx + 4).trim().replace(/^['\"]|['\"]$/g, '');
+                            if (target && !m.__aeroRefreshed) {
+                                m.__aeroRefreshed = true;
+                                try { n = new URL(target, (typeof location !== 'undefined' && location.href) || 'about:blank').href; } catch (_) { n = target; }
+                                break;
+                            }
+                        }
+                    }
+                }
+                return n;
+            })()",
+        ) {
+            if let Some(s) = v.as_string() {
+                let rs = s.to_rust_string();
+                if !rs.is_empty() {
+                    return Some(rs);
+                }
+            }
+        }
+        None
     }
 
     pub fn drain_issues(&mut self) -> Vec<BrowserIssue> {
