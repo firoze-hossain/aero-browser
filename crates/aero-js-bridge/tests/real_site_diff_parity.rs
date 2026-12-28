@@ -148,3 +148,62 @@ fn heavy_spa_patterns_youtube_gmail_docs_figma_nextjs() {
         .unwrap();
     assert_eq!(res, "/watch?v=2|true|20|30|true");
 }
+
+#[test]
+fn step7_interaction_driver_and_box_parity() {
+    let noop_http: aero_engine::js::SharedHttpFn = Arc::new(|_, _, _, _| {
+        Some(HttpFetchResponse {
+            status: 200,
+            final_url: String::new(),
+            headers: Vec::new(),
+            body: br#"{"ok":true}"#.to_vec(),
+        })
+    });
+    let html = r#"<!doctype html><html><head><title>t</title></head><body>
+        <form id="f"><input id="q" type="text"><button id="b" type="submit">Go</button></form>
+        <div id="res" style="width:320px;height:120px"></div>
+    </body></html>"#;
+    let mut bridge = AeroJsBridge::new_deferred(
+        "https://app.example.com/",
+        html,
+        1280,
+        720,
+        1.0,
+        noop_http,
+        None,
+    );
+    let out = bridge
+        .eval(
+            r#"
+        (() => {
+            const q = document.getElementById('q');
+            const f = document.getElementById('f');
+            const res = document.getElementById('res');
+            let clicked = false;
+            document.getElementById('b').addEventListener('click', () => { clicked = true; });
+            f.addEventListener('submit', (e) => {
+                e.preventDefault();
+                res.textContent = 'submitted:' + q.value;
+            });
+            // type + click + submit + scroll
+            q.value = 'rust';
+            q.dispatchEvent(new Event('input', { bubbles: true }));
+            document.getElementById('b').click();
+            f.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+            window.scrollTo(0, 240);
+            const r = res.getBoundingClientRect();
+            return JSON.stringify({
+                clicked,
+                text: res.textContent,
+                scrollY: window.scrollY,
+                w: Math.round(r.width),
+                h: Math.round(r.height),
+            });
+        })();
+    "#,
+        )
+        .unwrap();
+    assert!(out.contains("\"clicked\":true"), "got: {out}");
+    assert!(out.contains("\"text\":\"submitted:rust\""), "got: {out}");
+    assert!(bridge.issues().iter().all(|i| !matches!(i.category, aero_engine::diagnostics::IssueCategory::JsException)));
+}
