@@ -171,3 +171,36 @@ fn step8_gc_pause_and_code_cache_gate() {
         .expect("decode_code_block");
     assert_eq!(decoded.ops.len(), cb.ops.len());
 }
+
+#[test]
+fn step10_m4_async_uint8array_gc_stress_1000_iters() {
+    let mut vm = Vm::new();
+    vm.heap.stress_mode = true;
+    let res = eval_in_vm(
+        &mut vm,
+        r#"
+        let out = 0;
+        async function m4(iters) {
+            let acc = 0;
+            for (let i = 0; i < iters; i++) {
+                let u = new Uint8Array(64);
+                u.set([i & 255, (i + 1) & 255, (i + 2) & 255]);
+                let s = u.subarray(1, 32);
+                let c = s.slice(0, 8);
+                let g = { k: "s" + i, arr: [i, i + 1, i + 2] };
+                await Promise.resolve(g);
+                acc += c[0] + s[1];
+            }
+            out = acc;
+            return acc;
+        }
+        m4(1000);
+        out;
+        "#,
+    )
+    .unwrap();
+    vm.run_microtasks();
+    let final_out = eval_in_vm(&mut vm, "out").unwrap();
+    let _ = res;
+    assert_eq!(final_out.as_i32(), Some(250128));
+}
