@@ -895,6 +895,9 @@ pub fn install_full_dom_webidl(rt: &mut Runtime) {
                 }
                 if (this.__nid !== undefined && typeof __aeroLiveSetInnerHtml === 'function') {
                     __aeroLiveSetInnerHtml(this.__nid, s);
+                    if (typeof __aeroAttachDeclarativeShadowRoots === 'function') {
+                        __aeroAttachDeclarativeShadowRoots(this);
+                    }
                 }
             }
         };
@@ -936,6 +939,33 @@ pub fn install_full_dom_webidl(rt: &mut Runtime) {
             if (!init || init.mode !== 'closed') this.shadowRoot = sr;
             return sr;
         };
+        Element.prototype.attachInternals = function() {
+            if (this.__aeroInternals) return this.__aeroInternals;
+            if (typeof ElementInternals === 'function') {
+                this.__aeroInternals = new ElementInternals(this);
+                return this.__aeroInternals;
+            }
+            return null;
+        };
+        function __aeroAttachDeclarativeShadowRoots(root) {
+            if (!root || typeof root.querySelectorAll !== 'function') return;
+            let tpls = root.querySelectorAll('template');
+            for (let tpl of tpls) {
+                let mode = tpl.getAttribute ? tpl.getAttribute('shadowrootmode') : null;
+                if (mode !== 'open' && mode !== 'closed') continue;
+                let host = tpl.parentNode;
+                if (!host || typeof host.attachShadow !== 'function' || host.shadowRoot) continue;
+                let sr = host.attachShadow({ mode: mode });
+                let content = tpl.content;
+                if (content && content.childNodes) {
+                    while (content.firstChild) sr.appendChild(content.firstChild);
+                } else {
+                    while (tpl.firstChild) sr.appendChild(tpl.firstChild);
+                }
+                host.removeChild(tpl);
+                __aeroAttachDeclarativeShadowRoots(sr);
+            }
+        }
         function __aeroToNodesFrag(args) {
             let frag = document.createDocumentFragment();
             for (let i = 0; i < args.length; i++) {
@@ -1543,7 +1573,7 @@ pub fn install_full_dom_webidl(rt: &mut Runtime) {
             __aeroEnhanceNode(document);
 
             let prevCE = document.createElement;
-            document.createElement = function(tag) {
+            document.createElement = function(tag, options) {
                 let t = ('' + tag).toLowerCase();
                 if (typeof __aeroLiveCreateElement === 'function') {
                     let nid = __aeroLiveCreateElement(t);
@@ -1552,7 +1582,10 @@ pub fn install_full_dom_webidl(rt: &mut Runtime) {
                         let legacy = prevCE(tag);
                         if (legacy && legacy.getContext) w.getContext = legacy.getContext;
                     }
-                    if (t.indexOf('-') !== -1 && typeof __aeroCeUpgradeNode === 'function') {
+                    if (options && options.is) {
+                        w.setAttribute('is', '' + options.is);
+                    }
+                    if ((t.indexOf('-') !== -1 || (options && options.is)) && typeof __aeroCeUpgradeNode === 'function') {
                         __aeroCeUpgradeNode(w);
                     }
                     return w;
@@ -2197,6 +2230,12 @@ pub fn install_full_dom_webidl(rt: &mut Runtime) {
             if (typeof HTMLDocument === 'undefined') {
                 globalThis.HTMLDocument = function HTMLDocument() {};
                 globalThis.HTMLDocument.prototype = document;
+            }
+            if (!Array.isArray(document.adoptedStyleSheets)) {
+                document.adoptedStyleSheets = [];
+            }
+            if (typeof document.documentElement !== 'undefined' && document.documentElement) {
+                __aeroAttachDeclarativeShadowRoots(document.documentElement);
             }
         }
         if (typeof HTMLElement !== 'undefined') {

@@ -1369,12 +1369,61 @@ pub fn install_web_apis(rt: &mut Runtime, http_fn: Option<SharedHttpCallback>) -
             }
         }
 
+        class ElementInternals {
+            constructor(el) {
+                this.__target = el;
+                this.__formValue = null;
+                this.__validity = {
+                    badInput: false, customError: false, patternMismatch: false,
+                    rangeOverflow: false, rangeUnderflow: false, stepMismatch: false,
+                    tooLong: false, tooShort: false, typeMismatch: false,
+                    valueMissing: false, valid: true
+                };
+                this.__validationMessage = '';
+                this.states = new Set();
+                this.role = null;
+                this.ariaLabel = null;
+            }
+            get shadowRoot() { return this.__target && this.__target.shadowRoot ? this.__target.shadowRoot : null; }
+            get form() { return this.__target && this.__target.closest ? this.__target.closest('form') : null; }
+            get validity() { return this.__validity; }
+            get validationMessage() { return this.__validationMessage; }
+            get willValidate() { return true; }
+            setFormValue(val, _state) { this.__formValue = val; }
+            setValidity(flags, msg, _anchor) {
+                let f = flags || {};
+                let keys = ['badInput', 'customError', 'patternMismatch', 'rangeOverflow', 'rangeUnderflow', 'stepMismatch', 'tooLong', 'tooShort', 'typeMismatch', 'valueMissing'];
+                let anyBad = false;
+                for (let k of keys) {
+                    let b = !!f[k];
+                    this.__validity[k] = b;
+                    if (b) anyBad = true;
+                }
+                this.__validity.valid = !anyBad;
+                this.__validationMessage = anyBad ? (msg === undefined ? 'Invalid' : '' + msg) : '';
+            }
+            checkValidity() { return this.__validity.valid; }
+            reportValidity() { return this.__validity.valid; }
+        }
+        globalThis.ElementInternals = ElementInternals;
+
         let __aeroCeRegistry = new Map();
         let __aeroCePending = new Map();
+        function __aeroCeLookup(el) {
+            if (!el || el.nodeType !== 1) return null;
+            let tag = el.tagName ? String(el.tagName).toLowerCase() : '';
+            let isAttr = el.getAttribute ? el.getAttribute('is') : null;
+            if (isAttr) {
+                let e = __aeroCeRegistry.get(String(isAttr).toLowerCase());
+                if (e && e.extendsTag === tag) return e;
+            }
+            let e = __aeroCeRegistry.get(tag);
+            if (e && !e.extendsTag) return e;
+            return null;
+        }
         function __aeroCeUpgradeNode(el) {
             if (!el || el.nodeType !== 1 || el.__ceUpgraded) return;
-            let tag = el.tagName ? String(el.tagName).toLowerCase() : '';
-            let entry = __aeroCeRegistry.get(tag);
+            let entry = __aeroCeLookup(el);
             if (!entry) return;
             el.__ceUpgraded = true;
             try {
@@ -1406,9 +1455,11 @@ pub fn install_web_apis(rt: &mut Runtime, http_fn: Option<SharedHttpCallback>) -
             __aeroCeUpgradeNode(node);
             if (!node.__ceUpgraded && globalThis.__aeroCeInitialIndex) {
                 const tn = node.tagName ? String(node.tagName).toLowerCase() : '';
-                if (tn.indexOf('-') !== -1 && !__aeroCeRegistry.has(tn)) {
-                    let bucket = globalThis.__aeroCeInitialIndex.get(tn);
-                    if (!bucket) { bucket = []; globalThis.__aeroCeInitialIndex.set(tn, bucket); }
+                const isAttr = node.getAttribute ? node.getAttribute('is') : null;
+                const key = isAttr ? String(isAttr).toLowerCase() : tn;
+                if ((isAttr || tn.indexOf('-') !== -1) && !__aeroCeRegistry.has(key)) {
+                    let bucket = globalThis.__aeroCeInitialIndex.get(key);
+                    if (!bucket) { bucket = []; globalThis.__aeroCeInitialIndex.set(key, bucket); }
                     bucket.push(node);
                 }
             }
@@ -1428,19 +1479,19 @@ pub fn install_web_apis(rt: &mut Runtime, http_fn: Option<SharedHttpCallback>) -
         }
         function __aeroCeAttrChanged(el, name, oldVal, newVal) {
             if (!el || !el.__ceUpgraded) return;
-            let tag = el.tagName ? String(el.tagName).toLowerCase() : '';
-            let entry = __aeroCeRegistry.get(tag);
+            let entry = __aeroCeLookup(el);
             if (!entry || !entry.observed.includes(name)) return;
             if (typeof el.attributeChangedCallback === 'function') {
                 el.attributeChangedCallback(name, oldVal, newVal);
             }
         }
         var customElements = {
-            define(name, ctor) {
+            define(name, ctor, options) {
                 let key = ('' + name).toLowerCase();
+                let extendsTag = (options && options.extends) ? String(options.extends).toLowerCase() : null;
                 __aeroCustomElDefine(key, ctor);
                 let observed = Array.isArray(ctor && ctor.observedAttributes) ? ctor.observedAttributes.slice() : [];
-                __aeroCeRegistry.set(key, { ctor: ctor, observed: observed });
+                __aeroCeRegistry.set(key, { ctor: ctor, observed: observed, extendsTag: extendsTag });
                 if (typeof document !== 'undefined' && document.documentElement) {
                     if (!globalThis.__aeroCeInitialIndex) {
                         globalThis.__aeroCeInitialIndex = new Map();
@@ -1449,7 +1500,13 @@ pub fn install_web_apis(rt: &mut Runtime, http_fn: Option<SharedHttpCallback>) -
                             const cur = stack.pop();
                             if (!cur || cur.nodeType !== 1) continue;
                             const tn = cur.tagName ? String(cur.tagName).toLowerCase() : '';
-                            if (tn.indexOf('-') !== -1) {
+                            const isAttr = cur.getAttribute ? cur.getAttribute('is') : null;
+                            if (isAttr) {
+                                const ik = String(isAttr).toLowerCase();
+                                let bucket = globalThis.__aeroCeInitialIndex.get(ik);
+                                if (!bucket) { bucket = []; globalThis.__aeroCeInitialIndex.set(ik, bucket); }
+                                bucket.push(cur);
+                            } else if (tn.indexOf('-') !== -1) {
                                 let bucket = globalThis.__aeroCeInitialIndex.get(tn);
                                 if (!bucket) { bucket = []; globalThis.__aeroCeInitialIndex.set(tn, bucket); }
                                 bucket.push(cur);
@@ -1480,6 +1537,7 @@ pub fn install_web_apis(rt: &mut Runtime, http_fn: Option<SharedHttpCallback>) -
             upgrade(root) {
                 if (!root) return;
                 __aeroCeUpgradeNode(root);
+                if (root.shadowRoot) this.upgrade(root.shadowRoot);
                 if (root.childNodes) {
                     for (let c of root.childNodes) this.upgrade(c);
                 }

@@ -162,3 +162,85 @@ fn day3_mse_video_element_and_media_player_e2e() {
     assert_eq!(b.mse_audio().borrow().parsed_boxes, vec!["ftyp"]);
     assert!((b.mse_audio().borrow().player.current_time_sec - 12.5).abs() < 0.01);
 }
+
+#[test]
+fn wpt_step6_custom_elements_is_dsd_internals_adopted_and_modules() {
+    let html = r#"<!doctype html>
+    <html>
+    <head>
+      <script type="importmap">{"imports":{"@pkg/math":"https://example.test/math.js"}}</script>
+      <script type="module">
+        import { add } from '@pkg/math';
+        const val = await Promise.resolve(add(20, 22));
+        window.__modVal = val;
+      </script>
+    </head>
+    <body>
+      <dsd-card>
+        <template shadowrootmode="open"><slot></slot></template>
+        <span>Slotted</span>
+      </dsd-card>
+      <button is="fancy-btn" id="fb">Click</button>
+    </body>
+    </html>"#;
+    let http: aero_engine::js::SharedHttpFn = Arc::new(|_m, url, _b, _h| {
+        if url == "https://example.test/math.js" {
+            return Some(aero_engine::js::HttpFetchResponse::text(
+                url,
+                200,
+                vec![("content-type".into(), "application/javascript".into())],
+                "export function add(a, b) { return a + b; }",
+            ));
+        }
+        None
+    });
+    let mut b = AeroJsBridge::with_page("https://example.test/", html, http, None);
+    b.step_scripts(50);
+    for _ in 0..20 {
+        b.tick(16);
+        if b.eval_script("String(window.__modVal || '')").unwrap_or_default() == "42" {
+            break;
+        }
+    }
+    let out = b
+        .eval_script(
+            r#"
+            class FancyBtn extends HTMLButtonElement {
+                connectedCallback() { this.__fancy = true; }
+            }
+            customElements.define('fancy-btn', FancyBtn, { extends: 'button' });
+            const fb = document.getElementById('fb');
+            const fb2 = document.createElement('button', { is: 'fancy-btn' });
+            const card = document.querySelector('dsd-card');
+            const sr = card.shadowRoot;
+            const slot = sr.querySelector('slot');
+            let slotChanged = false;
+            slot.addEventListener('slotchange', () => { slotChanged = true; });
+            const extra = document.createElement('em');
+            card.appendChild(extra);
+            const rootDoc = slot.getRootNode({ composed: true }) === document;
+            const sheet = new CSSStyleSheet();
+            sheet.replaceSync('div { color: red; }');
+            sr.adoptedStyleSheets = [sheet];
+            const internals = card.attachInternals();
+            internals.setFormValue('v1');
+            internals.setValidity({ valueMissing: true }, 'Required');
+            const valid1 = internals.checkValidity();
+            internals.setValidity({});
+            const valid2 = internals.checkValidity();
+            [
+                fb.__fancy,
+                fb2 instanceof FancyBtn,
+                !!sr && sr.mode === 'open',
+                slot.assignedElements().length === 2,
+                slotChanged,
+                rootDoc,
+                sr.adoptedStyleSheets.length === 1,
+                valid1 === false && valid2 === true,
+                window.__modVal === 42
+            ].join('|');
+            "#,
+        )
+        .unwrap();
+    assert_eq!(out, "true|true|true|true|true|true|true|true|true");
+}
