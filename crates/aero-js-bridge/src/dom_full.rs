@@ -506,6 +506,14 @@ pub fn install_full_dom_webidl(rt: &mut Runtime) {
         };
         Element.prototype.hasAttribute = function(k) { return this.getAttribute(k) !== null; };
         Element.prototype.hasAttributes = function() { return !!(this.attributes && this.attributes.length > 0); };
+        Element.prototype.getAttributeNames = function() {
+            let names = [];
+            let attrs = this.attributes;
+            if (attrs) {
+                for (let i = 0; i < attrs.length; i++) names.push(attrs[i].name);
+            }
+            return names;
+        };
         Element.prototype.removeAttribute = function(k) {
             let ks = '' + k;
             let oldVal = this.getAttribute(ks);
@@ -789,6 +797,60 @@ pub fn install_full_dom_webidl(rt: &mut Runtime) {
                 cur = cur.parentNode;
             }
             return null;
+        };
+        Element.prototype.insertAdjacentElement = function(position, element) {
+            if (!element) return null;
+            let pos = ('' + position).toLowerCase();
+            if (pos === 'beforebegin') {
+                if (!this.parentNode) return null;
+                this.parentNode.insertBefore(element, this);
+                return element;
+            } else if (pos === 'afterbegin') {
+                this.insertBefore(element, this.firstChild || null);
+                return element;
+            } else if (pos === 'beforeend') {
+                this.appendChild(element);
+                return element;
+            } else if (pos === 'afterend') {
+                if (!this.parentNode) return null;
+                this.parentNode.insertBefore(element, this.nextSibling || null);
+                return element;
+            }
+            throw new DOMException("The value provided ('" + position + "') is not one of 'beforebegin', 'afterbegin', 'beforeend', or 'afterend'.", 'SyntaxError');
+        };
+        Element.prototype.insertAdjacentText = function(position, data) {
+            let textNode = document.createTextNode('' + data);
+            let pos = ('' + position).toLowerCase();
+            if (pos === 'beforebegin') {
+                if (this.parentNode) this.parentNode.insertBefore(textNode, this);
+            } else if (pos === 'afterbegin') {
+                this.insertBefore(textNode, this.firstChild || null);
+            } else if (pos === 'beforeend') {
+                this.appendChild(textNode);
+            } else if (pos === 'afterend') {
+                if (this.parentNode) this.parentNode.insertBefore(textNode, this.nextSibling || null);
+            } else {
+                throw new DOMException("The value provided ('" + position + "') is not one of 'beforebegin', 'afterbegin', 'beforeend', or 'afterend'.", 'SyntaxError');
+            }
+        };
+        Element.prototype.insertAdjacentHTML = function(position, text) {
+            let pos = ('' + position).toLowerCase();
+            if (pos !== 'beforebegin' && pos !== 'afterbegin' && pos !== 'beforeend' && pos !== 'afterend') {
+                throw new DOMException("The value provided ('" + position + "') is not one of 'beforebegin', 'afterbegin', 'beforeend', or 'afterend'.", 'SyntaxError');
+            }
+            let tmp = document.createElement('div');
+            tmp.innerHTML = '' + text;
+            let frag = document.createDocumentFragment();
+            while (tmp.firstChild) frag.appendChild(tmp.firstChild);
+            if (pos === 'beforebegin') {
+                if (this.parentNode) this.parentNode.insertBefore(frag, this);
+            } else if (pos === 'afterbegin') {
+                this.insertBefore(frag, this.firstChild || null);
+            } else if (pos === 'beforeend') {
+                this.appendChild(frag);
+            } else if (pos === 'afterend') {
+                if (this.parentNode) this.parentNode.insertBefore(frag, this.nextSibling || null);
+            }
         };
         Object.defineProperty(Element.prototype, 'localName', {
             configurable: true,
@@ -1222,6 +1284,7 @@ pub fn install_full_dom_webidl(rt: &mut Runtime) {
                 : nm === 'IMG' ? HTMLImageElement.prototype
                 : nm === 'INPUT' ? HTMLInputElement.prototype
                 : nm === 'A' ? HTMLAnchorElement.prototype
+                : nm === 'SCRIPT' ? HTMLScriptElement.prototype
                 : HTMLElement.prototype;
             let el = Object.create(proto);
             el.__nid = key;

@@ -811,12 +811,16 @@ pub fn install_builtins(realm: &mut Realm, heap: &mut GcHeap) {
     let g_dec_uri_comp = realm.register_native_fn(heap, decode_uri_component_fn, "decodeURIComponent", 1).as_value();
     let g_enc_uri = realm.register_native_fn(heap, encode_uri_fn, "encodeURI", 1).as_value();
     let g_dec_uri = realm.register_native_fn(heap, decode_uri_fn, "decodeURI", 1).as_value();
+    let g_escape = realm.register_native_fn(heap, escape_fn, "escape", 1).as_value();
+    let g_unescape = realm.register_native_fn(heap, unescape_fn, "unescape", 1).as_value();
     realm.set_global("isNaN", g_isnan);
     realm.set_global("isFinite", g_isfin);
     realm.set_global("encodeURIComponent", g_enc_uri_comp);
     realm.set_global("decodeURIComponent", g_dec_uri_comp);
     realm.set_global("encodeURI", g_enc_uri);
     realm.set_global("decodeURI", g_dec_uri);
+    realm.set_global("escape", g_escape);
+    realm.set_global("unescape", g_unescape);
     let obj_proto = realm.object_proto;
     let op_ts = realm.register_native_fn(heap, object_proto_to_string, "toString", 0).as_value();
     let op_vo = realm.register_native_fn(heap, object_proto_value_of, "valueOf", 0).as_value();
@@ -3760,6 +3764,80 @@ fn encode_uri_fn(vm: &mut Vm, _this: Value, args: &[Value]) -> Result<Value, Val
 
 fn decode_uri_fn(vm: &mut Vm, _this: Value, args: &[Value]) -> Result<Value, Value> {
     uri_decode_impl(vm, args.first().copied().unwrap_or(Value::UNDEFINED), true)
+}
+
+/// ECMAScript Annex B.2.1.1 `escape(string)`.
+fn escape_fn(vm: &mut Vm, _this: Value, args: &[Value]) -> Result<Value, Value> {
+    let val = args.first().copied().unwrap_or(Value::UNDEFINED);
+    let units: Vec<u16> = if let Some(js_s) = val.as_string() {
+        js_s.to_utf16()
+    } else {
+        to_string_checked(vm, val)?.encode_utf16().collect()
+    };
+    let mut out = String::with_capacity(units.len());
+    for u in units {
+        if u < 128 {
+            let b = u as u8;
+            if b.is_ascii_alphanumeric() || matches!(b, b'@' | b'*' | b'_' | b'+' | b'-' | b'.' | b'/') {
+                out.push(b as char);
+            } else {
+                use std::fmt::Write;
+                let _ = write!(out, "%{:02X}", u);
+            }
+        } else if u < 256 {
+            use std::fmt::Write;
+            let _ = write!(out, "%{:02X}", u);
+        } else {
+            use std::fmt::Write;
+            let _ = write!(out, "%u{:04X}", u);
+        }
+    }
+    Ok(JsString::from_str_alloc(&mut vm.heap, &out).as_value())
+}
+
+/// ECMAScript Annex B.2.1.2 `unescape(string)`.
+fn unescape_fn(vm: &mut Vm, _this: Value, args: &[Value]) -> Result<Value, Value> {
+    let val = args.first().copied().unwrap_or(Value::UNDEFINED);
+    let units: Vec<u16> = if let Some(js_s) = val.as_string() {
+        js_s.to_utf16()
+    } else {
+        to_string_checked(vm, val)?.encode_utf16().collect()
+    };
+    let mut out_units: Vec<u16> = Vec::with_capacity(units.len());
+    let mut k = 0;
+    let hex_val = |u: u16| -> Option<u16> {
+        match u {
+            0x30..=0x39 => Some(u - 0x30),
+            0x41..=0x46 => Some(u - 0x41 + 10),
+            0x61..=0x66 => Some(u - 0x61 + 10),
+            _ => None,
+        }
+    };
+    while k < units.len() {
+        let mut c = units[k];
+        if c == b'%' as u16 {
+            if k + 6 <= units.len() && units[k + 1] == b'u' as u16 {
+                if let (Some(d0), Some(d1), Some(d2), Some(d3)) = (
+                    hex_val(units[k + 2]),
+                    hex_val(units[k + 3]),
+                    hex_val(units[k + 4]),
+                    hex_val(units[k + 5]),
+                ) {
+                    c = (d0 << 12) | (d1 << 8) | (d2 << 4) | d3;
+                    k += 5;
+                }
+            } else if k + 3 <= units.len() {
+                if let (Some(d0), Some(d1)) = (hex_val(units[k + 1]), hex_val(units[k + 2])) {
+                    c = (d0 << 4) | d1;
+                    k += 2;
+                }
+            }
+        }
+        out_units.push(c);
+        k += 1;
+    }
+    let s = String::from_utf16_lossy(&out_units);
+    Ok(JsString::from_str_alloc(&mut vm.heap, &s).as_value())
 }
 
 fn boolean_ctor_fn(vm: &mut Vm, this: Value, args: &[Value]) -> Result<Value, Value> {

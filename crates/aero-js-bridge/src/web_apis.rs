@@ -1804,6 +1804,100 @@ pub fn install_web_apis(rt: &mut Runtime, http_fn: Option<SharedHttpCallback>) -
             }
         }
 
+        class TextEncoderStream {
+            constructor() {
+                let enc = new TextEncoder();
+                let ts = new TransformStream({
+                    transform(chunk, controller) {
+                        controller.enqueue(enc.encode(chunk == null ? '' : '' + chunk));
+                    }
+                });
+                this.encoding = 'utf-8';
+                this.readable = ts.readable;
+                this.writable = ts.writable;
+            }
+        }
+
+        class TextDecoderStream {
+            constructor(label, opts) {
+                let dec = new TextDecoder(label, opts);
+                let ts = new TransformStream({
+                    transform(chunk, controller) {
+                        let s = dec.decode(chunk);
+                        if (s.length > 0) controller.enqueue(s);
+                    }
+                });
+                this.encoding = dec.encoding;
+                this.fatal = dec.fatal;
+                this.ignoreBOM = dec.ignoreBOM;
+                this.readable = ts.readable;
+                this.writable = ts.writable;
+            }
+        }
+
+        class TrustedHTML {
+            constructor(v) { this.__v = '' + v; }
+            toString() { return this.__v; }
+            toJSON() { return this.__v; }
+        }
+        class TrustedScript {
+            constructor(v) { this.__v = '' + v; }
+            toString() { return this.__v; }
+            toJSON() { return this.__v; }
+        }
+        class TrustedScriptURL {
+            constructor(v) { this.__v = '' + v; }
+            toString() { return this.__v; }
+            toJSON() { return this.__v; }
+        }
+        class TrustedTypePolicy {
+            constructor(name, rules) {
+                this.name = '' + name;
+                this.__rules = rules || {};
+            }
+            createHTML(input, ...args) {
+                let v = typeof this.__rules.createHTML === 'function' ? this.__rules.createHTML(input, ...args) : input;
+                return new TrustedHTML(v);
+            }
+            createScript(input, ...args) {
+                let v = typeof this.__rules.createScript === 'function' ? this.__rules.createScript(input, ...args) : input;
+                return new TrustedScript(v);
+            }
+            createScriptURL(input, ...args) {
+                let v = typeof this.__rules.createScriptURL === 'function' ? this.__rules.createScriptURL(input, ...args) : input;
+                return new TrustedScriptURL(v);
+            }
+        }
+        let __aeroTtPolicies = new Map();
+        var trustedTypes = {
+            defaultPolicy: null,
+            emptyHTML: new TrustedHTML(''),
+            emptyScript: new TrustedScript(''),
+            createPolicy(name, rules) {
+                let n = '' + name;
+                let p = new TrustedTypePolicy(n, rules);
+                __aeroTtPolicies.set(n, p);
+                if (n === 'default') this.defaultPolicy = p;
+                return p;
+            },
+            isHTML(v) { return v instanceof TrustedHTML; },
+            isScript(v) { return v instanceof TrustedScript; },
+            isScriptURL(v) { return v instanceof TrustedScriptURL; },
+            getPropertyType() { return null; },
+            getAttributeType() { return null; }
+        };
+        function isCspTrustedType(v) {
+            return v instanceof TrustedHTML || v instanceof TrustedScript || v instanceof TrustedScriptURL;
+        }
+        globalThis.TextEncoderStream = TextEncoderStream;
+        globalThis.TextDecoderStream = TextDecoderStream;
+        globalThis.TrustedHTML = TrustedHTML;
+        globalThis.TrustedScript = TrustedScript;
+        globalThis.TrustedScriptURL = TrustedScriptURL;
+        globalThis.TrustedTypePolicy = TrustedTypePolicy;
+        globalThis.trustedTypes = trustedTypes;
+        globalThis.isCspTrustedType = isCspTrustedType;
+
         class WebSocket {
             constructor(url, protocols) {
                 this.url = '' + url;

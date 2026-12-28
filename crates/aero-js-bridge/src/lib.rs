@@ -1966,4 +1966,61 @@ mod tests {
         let native_ts = b.eval_script("Function.prototype.toString.call(Array.isArray)").unwrap();
         assert!(native_ts.contains("[native code]"), "got: {native_ts}");
     }
+
+    #[test]
+    fn step8_web_platform_api_blockers() {
+        let mut b = AeroJsBridge::with_page(
+            "https://example.com/",
+            "<!doctype html><html><body><div id=\"root\" data-x=\"1\" class=\"a\"><span>mid</span></div></body></html>",
+            std::sync::Arc::new(|_, _, _, _| None),
+            None,
+        );
+        let res = b
+            .eval_script(
+                r#"
+                const esc = escape('hello world! @*_+-./');
+                const unesc = unescape('%u0041%20%42');
+                const el = document.getElementById('root');
+                const attrNames = el.getAttributeNames().sort().join(',');
+                el.insertAdjacentHTML('beforeend', '<b>end</b>');
+                el.insertAdjacentHTML('afterbegin', '<i>start</i>');
+                el.insertAdjacentText('beforeend', '!');
+                const p = document.createElement('p');
+                el.insertAdjacentElement('beforebegin', p);
+                const pol = trustedTypes.createPolicy('p1', { createHTML: s => s });
+                const th = pol.createHTML('<span>ok</span>');
+                const ttOk = trustedTypes.isHTML(th) && isCspTrustedType(th) && !isCspTrustedType('raw');
+                const tes = new TextEncoderStream();
+                const tds = new TextDecoderStream();
+                JSON.stringify({
+                    esc,
+                    unesc,
+                    attrNames,
+                    html: el.innerHTML,
+                    prevTag: el.previousElementSibling ? el.previousElementSibling.tagName : null,
+                    ttOk,
+                    tesOk: !!(tes.readable && tes.writable),
+                    tdsOk: !!(tds.readable && tds.writable)
+                });
+                "#,
+            )
+            .unwrap();
+        assert!(res.contains("\"unesc\":\"A B\""), "got: {res}");
+        assert!(res.contains("\"attrNames\":\"class,data-x,id\""), "got: {res}");
+        assert!(res.contains("<i>start</i><span>mid</span><b>end</b>!"), "got: {res}");
+        assert!(res.contains("\"prevTag\":\"P\""), "got: {res}");
+        assert!(res.contains("\"ttOk\":true"), "got: {res}");
+        assert!(res.contains("\"tesOk\":true"), "got: {res}");
+        assert!(res.contains("\"tdsOk\":true"), "got: {res}");
+
+        let mut b2 = AeroJsBridge::with_page(
+            "https://example.com/",
+            "<!doctype html><html><body><script>window.__csOk = (document.currentScript instanceof HTMLScriptElement) && (document.currentScript instanceof Element);</script></body></html>",
+            std::sync::Arc::new(|_, _, _, _| None),
+            None,
+        );
+        b2.step_scripts(100);
+        let cs_ok = b2.eval_script("String(!!window.__csOk)").unwrap();
+        assert_eq!(cs_ok, "true");
+    }
 }

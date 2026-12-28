@@ -185,9 +185,9 @@ impl AeroJsBridge {
                 .replace('\\', "\\\\")
                 .replace('\'', "\\'");
             let _ = self.runtime.eval_formatted(&format!(
-                "globalThis.__aero_import_meta_url = '{}'; if (typeof document !== 'undefined') {{ var __cs = (typeof __aeroScriptsBySrc !== 'undefined' && __aeroScriptsBySrc.get('{}')) || document.querySelector(\"script[src='{}']\"); if (__cs) {{ try {{ Object.defineProperty(__cs, 'src', {{ value: '{}', writable: true, configurable: true }}); }} catch(_e) {{ __cs.src = '{}'; }} document.currentScript = __cs; }} else {{ document.currentScript = {{ tagName: 'SCRIPT', nodeName: 'SCRIPT', src: '{}', async: false, defer: {}, dataset: {{}}, getAttribute(k) {{ return k === 'src' ? (this.src || null) : null; }}, hasAttribute(k) {{ return k === 'src' && !!this.src; }} }}; }} }}",
+                "globalThis.__aero_import_meta_url = '{}'; if (typeof document !== 'undefined') {{ var __cs = (typeof __aeroScriptsBySrc !== 'undefined' && __aeroScriptsBySrc.get('{}')) || document.querySelector(\"script[src='{}']\"); if (__cs) {{ try {{ Object.defineProperty(__cs, 'src', {{ value: '{}', writable: true, configurable: true }}); }} catch(_e) {{ __cs.src = '{}'; }} document.currentScript = __cs; }} else {{ var __fb = document.createElement('script'); if ('{}') __fb.setAttribute('src', '{}'); __fb.async = false; __fb.defer = {}; document.currentScript = __fb; }} }}",
                 if cur_src_js.is_empty() { self.scheduler.page_url.replace('\'', "\\'") } else { cur_src_js.clone() },
-                cur_src_js, cur_src_js, cur_src_js, cur_src_js, cur_src_js, entry.is_defer
+                cur_src_js, cur_src_js, cur_src_js, cur_src_js, cur_src_js, cur_src_js, entry.is_defer
             ));
 
             let res = if entry.script_type == "module" {
