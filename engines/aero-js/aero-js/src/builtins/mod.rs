@@ -1600,11 +1600,25 @@ pub fn install_builtins(realm: &mut Realm, heap: &mut GcHeap) {
 }
 
 fn console_log(vm: &mut Vm, _this: Value, args: &[Value]) -> Result<Value, Value> {
-    let line = args
+    let mut line = args
         .iter()
         .map(|&v| vm.format_value(v))
         .collect::<Vec<_>>()
         .join(" ");
+    for &v in args {
+        if v.is_object() {
+            let stack_atom = vm.realm.atoms.intern("stack");
+            if let Ok(st) = vm.get_prop_by_atom(v, stack_atom) {
+                if !st.is_undefined() && !st.is_null() {
+                    let s = vm.format_value(st);
+                    if !s.is_empty() && !line.contains(&s) {
+                        line.push_str("\n  stack: ");
+                        line.push_str(&s);
+                    }
+                }
+            }
+        }
+    }
     vm.realm.console_output.push(line);
     Ok(Value::UNDEFINED)
 }
@@ -10266,6 +10280,29 @@ fn object_define_properties(vm: &mut Vm, _this: Value, args: &[Value]) -> Result
                 };
                 define_property_from_desc(vm, obj, &k, desc)?;
             }
+        }
+        let sym_entries: Vec<(u32, Value)> = props_obj
+            .symbol_props
+            .iter()
+            .map(|(&sid, &v)| (sid, v))
+            .collect();
+        for (sid, v) in sym_entries {
+            let Some(desc) = v.as_object() else {
+                return Err(vm.make_type_error("Property description must be an object"));
+            };
+            let val_atom = vm.realm.atoms.intern("value");
+            let get_atom = vm.realm.atoms.intern("get");
+            let val = if let Some(g) = get_desc_prop(vm, desc, get_atom)? {
+                if !g.is_undefined() && is_callable(g) {
+                    vm.call_value(g, target, &[])?
+                } else {
+                    get_desc_prop(vm, desc, val_atom)?.unwrap_or(Value::UNDEFINED)
+                }
+            } else {
+                get_desc_prop(vm, desc, val_atom)?.unwrap_or(Value::UNDEFINED)
+            };
+            let mut obj_mut = obj;
+            obj_mut.symbol_props.insert(sid, val);
         }
     }
     Ok(target)

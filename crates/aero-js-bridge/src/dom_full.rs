@@ -198,7 +198,16 @@ pub fn install_full_dom_webidl(rt: &mut Runtime) {
         class HTMLSpanElement extends HTMLElement {}
         class HTMLAnchorElement extends HTMLElement {}
         class HTMLImageElement extends HTMLElement {}
-        class HTMLScriptElement extends HTMLElement {}
+        class HTMLScriptElement extends HTMLElement {
+            get src() {
+                let raw = this.getAttribute ? (this.getAttribute('src') || '') : '';
+                if (!raw) return '';
+                try { return (typeof location !== 'undefined' && location.href) ? new URL(raw, location.href).href : raw; } catch (_) { return raw; }
+            }
+            set src(v) {
+                if (this.setAttribute) this.setAttribute('src', '' + v);
+            }
+        }
         class HTMLStyleElement extends HTMLElement {}
         class HTMLLinkElement extends HTMLElement {}
         class CSSStyleSheet {
@@ -213,6 +222,31 @@ pub fn install_full_dom_webidl(rt: &mut Runtime) {
                 let t = s.trimStart();
                 let tp = t.startsWith('@media') ? 4 : t.startsWith('@import') ? 3 : 1;
                 let nested = [];
+                if (tp === 4) {
+                    let fb = s.indexOf('{');
+                    let lb = s.lastIndexOf('}');
+                    if (fb !== -1 && lb > fb) {
+                        let inner = s.slice(fb + 1, lb).trim();
+                        let pos = 0, depth = 0, start = 0;
+                        while (pos < inner.length) {
+                            let o = inner.indexOf('{', pos);
+                            let c = inner.indexOf('}', pos);
+                            if (c === -1) break;
+                            if (o !== -1 && o < c) {
+                                depth++;
+                                pos = o + 1;
+                            } else {
+                                if (depth > 0) depth--;
+                                if (depth === 0) {
+                                    let sub = inner.slice(start, c + 1).trim();
+                                    if (sub) nested.push({ type: 1, cssText: sub, style: {}, cssRules: [], rules: [] });
+                                    start = c + 1;
+                                }
+                                pos = c + 1;
+                            }
+                        }
+                    }
+                }
                 return {
                     type: tp,
                     cssText: s,
@@ -441,7 +475,16 @@ pub fn install_full_dom_webidl(rt: &mut Runtime) {
         class HTMLFormElement extends HTMLElement {}
         class HTMLAnchorElement extends HTMLElement {}
         class HTMLImageElement extends HTMLElement {}
-        class HTMLScriptElement extends HTMLElement {}
+        class HTMLScriptElement extends HTMLElement {
+            get src() {
+                let raw = this.getAttribute ? (this.getAttribute('src') || '') : '';
+                if (!raw) return '';
+                try { return (typeof location !== 'undefined' && location.href) ? new URL(raw, location.href).href : raw; } catch (_) { return raw; }
+            }
+            set src(v) {
+                if (this.setAttribute) this.setAttribute('src', '' + v);
+            }
+        }
         class HTMLStyleElement extends HTMLElement {}
         class HTMLLinkElement extends HTMLElement {}
         class CSSStyleSheet {
@@ -456,6 +499,31 @@ pub fn install_full_dom_webidl(rt: &mut Runtime) {
                 let t = s.trimStart();
                 let tp = t.startsWith('@media') ? 4 : t.startsWith('@import') ? 3 : 1;
                 let nested = [];
+                if (tp === 4) {
+                    let fb = s.indexOf('{');
+                    let lb = s.lastIndexOf('}');
+                    if (fb !== -1 && lb > fb) {
+                        let inner = s.slice(fb + 1, lb).trim();
+                        let pos = 0, depth = 0, start = 0;
+                        while (pos < inner.length) {
+                            let o = inner.indexOf('{', pos);
+                            let c = inner.indexOf('}', pos);
+                            if (c === -1) break;
+                            if (o !== -1 && o < c) {
+                                depth++;
+                                pos = o + 1;
+                            } else {
+                                if (depth > 0) depth--;
+                                if (depth === 0) {
+                                    let sub = inner.slice(start, c + 1).trim();
+                                    if (sub) nested.push({ type: 1, cssText: sub, style: {}, cssRules: [], rules: [] });
+                                    start = c + 1;
+                                }
+                                pos = c + 1;
+                            }
+                        }
+                    }
+                }
                 return {
                     type: tp,
                     cssText: s,
@@ -569,9 +637,14 @@ pub fn install_full_dom_webidl(rt: &mut Runtime) {
                 if (!c.includes(child)) c.push(child);
             }
             if (child.tagName === 'SCRIPT' && typeof __aeroLiveQueueScript === 'function') {
-                let sSrc = child.src || child.getAttribute('src') || '';
+                let sSrc = child.getAttribute('src') || child.src || '';
                 if (sSrc) {
-                    (window.__aeroScriptsBySrc || (window.__aeroScriptsBySrc = new Map())).set(sSrc, child);
+                    let m = window.__aeroScriptsBySrc || (window.__aeroScriptsBySrc = new Map());
+                    m.set(sSrc, child);
+                    try {
+                        let abs = (typeof location !== 'undefined' && location.href) ? new URL(sSrc, location.href).href : sSrc;
+                        m.set(abs, child);
+                    } catch (_) {}
                 }
                 __aeroLiveQueueScript(child.getAttribute('type') || 'text/javascript', sSrc, child.textContent || '');
             }
@@ -612,9 +685,14 @@ pub fn install_full_dom_webidl(rt: &mut Runtime) {
                 else c.push(newNode);
             }
             if (newNode.tagName === 'SCRIPT' && typeof __aeroLiveQueueScript === 'function') {
-                let sSrc = newNode.src || newNode.getAttribute('src') || '';
+                let sSrc = newNode.getAttribute('src') || newNode.src || '';
                 if (sSrc) {
-                    (window.__aeroScriptsBySrc || (window.__aeroScriptsBySrc = new Map())).set(sSrc, newNode);
+                    let m = window.__aeroScriptsBySrc || (window.__aeroScriptsBySrc = new Map());
+                    m.set(sSrc, newNode);
+                    try {
+                        let abs = (typeof location !== 'undefined' && location.href) ? new URL(sSrc, location.href).href : sSrc;
+                        m.set(abs, newNode);
+                    } catch (_) {}
                 }
                 __aeroLiveQueueScript(newNode.getAttribute('type') || 'text/javascript', sSrc, newNode.textContent || '');
             }
