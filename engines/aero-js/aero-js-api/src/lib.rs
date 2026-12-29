@@ -348,6 +348,10 @@ impl Runtime {
         self.vm.realm.modules.register(specifier, source);
     }
 
+    pub fn register_module_alias(&mut self, alias: &str, target: &str) {
+        self.vm.realm.modules.register_alias(alias, target);
+    }
+
     pub fn set_module_fetcher(&mut self, fetcher: alloc::boxed::Box<dyn FnMut(&str) -> Option<(String, String)>>) {
         self.vm.realm.modules.set_fetcher(fetcher);
     }
@@ -399,12 +403,17 @@ impl Runtime {
             return Ok((val, true));
         }
         let stmts = aero_js::parser::parse_program(source)?;
+        let murl = if url.starts_with("http://") || url.starts_with("https://") {
+            Some(String::from(url))
+        } else {
+            None
+        };
         let cb = {
             let mut ctx = aero_js::compiler::CompileCtx {
                 heap: &mut self.vm.heap,
                 atoms: &mut self.vm.realm.atoms,
             };
-            aero_js::compiler::compile_program(&stmts, &mut ctx)?
+            aero_js::compiler::compile_script_with_url(&stmts, &mut ctx, murl)?
         };
         self.vm.code_cache.insert(key, cb);
         let val = self.vm.eval_code(cb)?;

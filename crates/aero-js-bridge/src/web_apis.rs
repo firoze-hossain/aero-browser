@@ -1699,6 +1699,9 @@ pub fn install_web_apis(rt: &mut Runtime, http_fn: Option<SharedHttpCallback>) -
                         }
                     }
                 }
+                if (!full.includes('://') && !full.startsWith('data:') && !full.startsWith('blob:') && !full.startsWith('about:')) {
+                    throw new TypeError('Invalid URL: ' + full);
+                }
                 this.href = full;
                 let protoIdx = full.indexOf('://');
                 this.protocol = protoIdx >= 0 ? full.slice(0, protoIdx + 1) : 'https:';
@@ -1719,6 +1722,14 @@ pub fn install_web_apis(rt: &mut Runtime, http_fn: Option<SharedHttpCallback>) -
                 this.origin = this.protocol + '//' + this.host;
             }
             toString() { return this.href; }
+            static canParse(url, base) {
+                try {
+                    new URL(url, base);
+                    return true;
+                } catch (_) {
+                    return false;
+                }
+            }
         }
 
         class TextEncoder {

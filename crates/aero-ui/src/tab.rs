@@ -2800,6 +2800,9 @@ impl Tab {
                         );
                     }
                     sess.tick(16);
+                    if let Some((nav_url, nav_init)) = sess.take_pending_navigation_with_initiator() {
+                        eprintln!("[NAV] trace_pending_nav initiator={nav_init} from={trace_url_owned} to={nav_url}");
+                    }
                     if dbg {
                         eprintln!(
                             "[DEBUG_TRACE] iter={iter} done remaining={} elapsed={}ms pending={}",

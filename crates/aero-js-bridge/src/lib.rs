@@ -1986,7 +1986,28 @@ mod tests {
             Some("https://example.com/challenge")
         );
 
-        // 3. Function.prototype.toString on native/host functions looks native.
+        // 3. location.href = x setter queues navigation, whereas history.pushState does not.
+        b.eval_script("history.pushState({}, '', '/spa/route');").unwrap();
+        assert_eq!(b.take_pending_navigation(), None);
+        b.eval_script("location.href = '/next-page';").unwrap();
+        assert_eq!(
+            b.take_pending_navigation_with_initiator(),
+            Some((
+                "https://example.com/next-page".to_owned(),
+                "location.href".to_owned()
+            ))
+        );
+
+        // 4. <meta http-equiv="refresh"> inside <noscript> or <body> is NEVER triggered.
+        let mut b_noscript = AeroJsBridge::with_page(
+            "https://github.com/",
+            "<!doctype html><html><head><noscript><meta http-equiv=\"refresh\" content=\"0;url=/500\"></noscript></head><body><meta http-equiv=\"refresh\" content=\"0;url=/bad\">OK</body></html>",
+            std::sync::Arc::new(|_, _, _, _| None),
+            None,
+        );
+        assert_eq!(b_noscript.take_pending_navigation(), None);
+
+        // 5. Function.prototype.toString on native/host functions looks native.
         let native_ts = b.eval_script("Function.prototype.toString.call(Array.isArray)").unwrap();
         assert!(native_ts.contains("[native code]"), "got: {native_ts}");
     }

@@ -106,10 +106,15 @@ pub fn install_extra_web_apis(rt: &mut Runtime) {
                 let s = '' + url;
                 let qIdx = s.indexOf('?');
                 let hIdx = s.indexOf('#');
-                location.href = u.href;
-                location.pathname = qIdx >= 0 ? s.slice(0, qIdx) : (hIdx >= 0 ? s.slice(0, hIdx) : u.pathname);
-                location.search = qIdx >= 0 ? (hIdx >= 0 ? s.slice(qIdx, hIdx) : s.slice(qIdx)) : '';
-                location.hash = hIdx >= 0 ? s.slice(hIdx) : '';
+                globalThis.__aeroSuppressNav = true;
+                try {
+                    location.href = u.href;
+                    location.pathname = qIdx >= 0 ? s.slice(0, qIdx) : (hIdx >= 0 ? s.slice(0, hIdx) : u.pathname);
+                    location.search = qIdx >= 0 ? (hIdx >= 0 ? s.slice(qIdx, hIdx) : s.slice(qIdx)) : '';
+                    location.hash = hIdx >= 0 ? s.slice(hIdx) : '';
+                } finally {
+                    globalThis.__aeroSuppressNav = false;
+                }
             },
             pushState(state, _t, url) {
                 this.__applyUrl(url);

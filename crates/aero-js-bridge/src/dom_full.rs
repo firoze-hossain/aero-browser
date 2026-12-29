@@ -2468,14 +2468,26 @@ pub fn install_full_dom_webidl(rt: &mut Runtime) {
             globalThis.__aeroMakeLocation = function(urlStr) {
                 let u = new URL(urlStr);
                 let loc = Object.create(Location.prototype);
-                for (let k of ['href', 'protocol', 'host', 'hostname', 'port', 'hash', 'pathname', 'search', 'origin']) {
+                ['href', 'protocol', 'host', 'hostname', 'port', 'hash', 'pathname', 'search', 'origin'].forEach(function(k) {
                     Object.defineProperty(loc, k, {
                         enumerable: true,
                         configurable: true,
                         get() { return u[k]; },
-                        set(v) { u[k] = v; }
+                        set(v) {
+                            if (k === 'href') {
+                                try {
+                                    u = new URL('' + v, u.href);
+                                    if (!globalThis.__aeroSuppressNav) {
+                                        globalThis.__aeroPendingNav = u.href;
+                                        globalThis.__aeroNavInitiator = 'location.href';
+                                    }
+                                } catch (_) {}
+                            } else {
+                                u[k] = v;
+                            }
+                        }
                     });
-                }
+                });
                 Object.defineProperty(loc, 'searchParams', {
                     enumerable: true,
                     configurable: true,
@@ -2486,16 +2498,19 @@ pub fn install_full_dom_webidl(rt: &mut Runtime) {
                     try {
                         u = new URL('' + nextUrl, u.href);
                         globalThis.__aeroPendingNav = u.href;
+                        globalThis.__aeroNavInitiator = 'location.assign';
                     } catch (_) {}
                 };
                 loc.replace = function(nextUrl) {
                     try {
                         u = new URL('' + nextUrl, u.href);
                         globalThis.__aeroPendingNav = u.href;
+                        globalThis.__aeroNavInitiator = 'location.replace';
                     } catch (_) {}
                 };
                 loc.reload = function() {
                     globalThis.__aeroPendingNav = u.href;
+                    globalThis.__aeroNavInitiator = 'location.reload';
                 };
                 loc.toString = function() { return u.href; };
                 loc.valueOf = function() { return loc; };

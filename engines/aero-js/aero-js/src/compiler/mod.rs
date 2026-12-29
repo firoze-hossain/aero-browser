@@ -25,6 +25,14 @@ pub fn compile_program(
     compile_program_with_live_imports(stmts, ctx, &[], None)
 }
 
+pub fn compile_script_with_url(
+    stmts: &[Stmt],
+    ctx: &mut CompileCtx<'_>,
+    script_url: Option<String>,
+) -> Result<GcPtr<CodeBlock>, String> {
+    compile_program_with_live_imports(stmts, ctx, &[], script_url)
+}
+
 pub fn compile_module_program(
     stmts: &[Stmt],
     ctx: &mut CompileCtx<'_>,

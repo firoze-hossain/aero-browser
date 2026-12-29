@@ -998,4 +998,38 @@ mod tests {
         let out = rt.eval_formatted("globalThis.__tla_out").unwrap();
         assert_eq!(out, "https://app.test/sub/main.js|tla-ok|lazy-ok");
     }
+
+    #[test]
+    fn step6_object_define_property_and_weak_collections() {
+        let mut rt = Runtime::new();
+        let res = rt
+            .eval_formatted(
+                r#"
+                // 1. Zod v4 lazy prototype getter -> accessor -> data property redefinition
+                let proto = {};
+                let obj = Object.create(proto);
+                let eu = false;
+                let el = { configurable: true, get() { eu = true; } };
+                Object.defineProperty(proto, 'optin', {
+                    configurable: true,
+                    get() {
+                        Object.defineProperty(this, 'optin', el);
+                        let r = 'optional';
+                        Object.defineProperty(this, 'optin', { configurable: true, writable: true, value: r });
+                        return r;
+                    }
+                });
+                let g1 = obj.optin;
+                let g2 = obj.optin;
+
+                // 2. WeakSet & WeakMap iterable constructor
+                let ws = new WeakSet([Object.prototype, Error.prototype]);
+                let k1 = {};
+                let wm = new WeakMap([[k1, 42]]);
+                [g1, g2, eu, ws.has(Object.prototype), ws.has(Error.prototype), wm.get(k1)].join('|');
+                "#,
+            )
+            .unwrap();
+        assert_eq!(res, "optional|optional|false|true|true|42");
+    }
 }

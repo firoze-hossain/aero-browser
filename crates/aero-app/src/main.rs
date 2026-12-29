@@ -45,6 +45,7 @@ fn print_help() {
     println!("  --open-devtools-options  Open DevTools options popover");
     println!("  --screenshot <path>      Render frame and save directly to PNG/PPM image");
     println!("  --dump-layout <path>     Dump computed layout box tree (with --trace-url)");
+    println!("  --dump-har <path>        Dump HAR 1.2 network log (with --trace-url)");
     println!("  --trace-url <url>        Fetch URL and print JSON load timeline + issues");
 }
 
@@ -55,6 +56,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let mut headless = false;
     let mut screenshot_path: Option<String> = None;
     let mut dump_layout_path: Option<String> = None;
+    let mut dump_har_path: Option<String> = std::env::var("AERO_DUMP_HAR").ok();
     let mut trace_url: Option<String> = None;
     let mut js_engine_mode: Option<String> = None;
     let mut open_menu = false;
@@ -124,6 +126,12 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             "--dump-layout" => {
                 if i + 1 < args.len() {
                     dump_layout_path = Some(args[i + 1].clone());
+                    i += 1;
+                }
+            }
+            "--dump-har" => {
+                if i + 1 < args.len() {
+                    dump_har_path = Some(args[i + 1].clone());
                     i += 1;
                 }
             }
@@ -576,6 +584,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             aero_engine::render_dom_to_surface(dom, &mut surface, 1280, 720, 0.0);
             aero_engine::save_surface_image(ss_path, &surface, 1280, 720)?;
             eprintln!("[Aero] Trace screenshot saved: {}", ss_path);
+        }
+        if let Some(ref har_path) = dump_har_path {
+            std::fs::write(har_path, trace.to_har_json())?;
+            eprintln!("[Aero] HAR dump saved: {}", har_path);
         }
         println!("{}", trace.to_json());
         return Ok(());

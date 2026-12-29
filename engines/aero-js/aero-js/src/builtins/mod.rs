@@ -6574,14 +6574,63 @@ fn set_is_disjoint_from(vm: &mut Vm, this: Value, args: &[Value]) -> Result<Valu
     Ok(Value::TRUE)
 }
 
-fn weakmap_ctor_fn(vm: &mut Vm, _this: Value, _args: &[Value]) -> Result<Value, Value> {
+fn weakmap_ctor_fn(vm: &mut Vm, _this: Value, args: &[Value]) -> Result<Value, Value> {
     let id = vm.realm.weak_maps.len() as u32;
     vm.realm.weak_maps.push(hashbrown::HashMap::new());
     let obj = vm.heap.alloc(
         GcKind::Object,
         JsObject::new(vm.realm.shapes.root(), Some(vm.realm.weakmap_proto), ObjectKind::WeakMap(id)),
     );
-    Ok(obj.as_value())
+    let obj_val = obj.as_value();
+    let iterable = args.first().copied().unwrap_or(Value::UNDEFINED);
+    if !iterable.is_nullish() {
+        vm.push_gc_root(obj_val);
+        let res = (|| -> Result<(), Value> {
+            let set_atom = vm.realm.atoms.intern("set");
+            let setter = get_desc_prop(vm, obj, set_atom)?.unwrap_or(Value::UNDEFINED);
+            if !is_callable(setter) {
+                return Err(vm.make_type_error("WeakMap.prototype.set is not a function"));
+            }
+            let iter = vm.make_iterator(iterable)?;
+            let next_atom = vm.realm.atoms.intern("next");
+            let done_atom = vm.realm.atoms.intern("done");
+            let val_atom = vm.realm.atoms.intern("value");
+            let k0_atom = vm.realm.atoms.intern("0");
+            let k1_atom = vm.realm.atoms.intern("1");
+            loop {
+                let next_fn = if let Some(io) = iter.as_object() {
+                    get_desc_prop(vm, io, next_atom)?.unwrap_or(Value::UNDEFINED)
+                } else {
+                    Value::UNDEFINED
+                };
+                let step = vm.call_value(next_fn, iter, &[])?;
+                let Some(so) = step.as_object() else { break; };
+                if get_desc_prop(vm, so, done_atom)?.is_some_and(|v| v.to_boolean()) {
+                    break;
+                }
+                let item = get_desc_prop(vm, so, val_atom)?.unwrap_or(Value::UNDEFINED);
+                let Some(item_obj) = item.as_object() else {
+                    return Err(vm.make_type_error("Iterator value is not an entry object"));
+                };
+                let (k, v) = if matches!(item_obj.kind, ObjectKind::Array) {
+                    (
+                        item_obj.elements.first().copied().unwrap_or(Value::UNDEFINED),
+                        item_obj.elements.get(1).copied().unwrap_or(Value::UNDEFINED),
+                    )
+                } else {
+                    (
+                        vm.get_prop_by_atom(item, k0_atom)?,
+                        vm.get_prop_by_atom(item, k1_atom)?,
+                    )
+                };
+                vm.call_value(setter, obj_val, &[k, v])?;
+            }
+            Ok(())
+        })();
+        vm.pop_gc_root();
+        res?;
+    }
+    Ok(obj_val)
 }
 
 fn weakmap_set(vm: &mut Vm, this: Value, args: &[Value]) -> Result<Value, Value> {
@@ -6619,14 +6668,47 @@ fn weakmap_delete(vm: &mut Vm, this: Value, args: &[Value]) -> Result<Value, Val
     Ok(Value::from_bool(wm.remove(&k.raw_bits()).is_some()))
 }
 
-fn weakset_ctor_fn(vm: &mut Vm, _this: Value, _args: &[Value]) -> Result<Value, Value> {
+fn weakset_ctor_fn(vm: &mut Vm, _this: Value, args: &[Value]) -> Result<Value, Value> {
     let id = vm.realm.weak_sets.len() as u32;
     vm.realm.weak_sets.push(hashbrown::HashSet::new());
     let obj = vm.heap.alloc(
         GcKind::Object,
         JsObject::new(vm.realm.shapes.root(), Some(vm.realm.weakset_proto), ObjectKind::WeakSet(id)),
     );
-    Ok(obj.as_value())
+    let obj_val = obj.as_value();
+    let iterable = args.first().copied().unwrap_or(Value::UNDEFINED);
+    if !iterable.is_nullish() {
+        vm.push_gc_root(obj_val);
+        let res = (|| -> Result<(), Value> {
+            let add_atom = vm.realm.atoms.intern("add");
+            let adder = get_desc_prop(vm, obj, add_atom)?.unwrap_or(Value::UNDEFINED);
+            if !is_callable(adder) {
+                return Err(vm.make_type_error("WeakSet.prototype.add is not a function"));
+            }
+            let iter = vm.make_iterator(iterable)?;
+            let next_atom = vm.realm.atoms.intern("next");
+            let done_atom = vm.realm.atoms.intern("done");
+            let val_atom = vm.realm.atoms.intern("value");
+            loop {
+                let next_fn = if let Some(io) = iter.as_object() {
+                    get_desc_prop(vm, io, next_atom)?.unwrap_or(Value::UNDEFINED)
+                } else {
+                    Value::UNDEFINED
+                };
+                let step = vm.call_value(next_fn, iter, &[])?;
+                let Some(so) = step.as_object() else { break; };
+                if get_desc_prop(vm, so, done_atom)?.is_some_and(|v| v.to_boolean()) {
+                    break;
+                }
+                let item = get_desc_prop(vm, so, val_atom)?.unwrap_or(Value::UNDEFINED);
+                vm.call_value(adder, obj_val, &[item])?;
+            }
+            Ok(())
+        })();
+        vm.pop_gc_root();
+        res?;
+    }
+    Ok(obj_val)
 }
 
 fn weakset_add(vm: &mut Vm, this: Value, args: &[Value]) -> Result<Value, Value> {
@@ -10082,11 +10164,15 @@ fn define_property_from_desc(vm: &mut Vm, mut obj: GcPtr<JsObject>, key: &str, d
         obj_mut.accessors.insert(atom, (final_g, final_s));
         vm.realm.define_prop_with_attrs(obj, key, None, attrs);
     } else {
+        let was_acc = obj.accessors.remove(&atom).is_some();
+        if was_acc && obj.accessors.is_empty() {
+            obj.has_accessors = 0;
+        }
         if let Some(w) = writable_opt {
             attrs.set(PropAttrs::WRITABLE, w.to_boolean());
         }
         let mut val = value_opt.or_else(|| {
-            if existing_attrs.is_none() {
+            if existing_attrs.is_none() || was_acc {
                 Some(Value::UNDEFINED)
             } else {
                 None

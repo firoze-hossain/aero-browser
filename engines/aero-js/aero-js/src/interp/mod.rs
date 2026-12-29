@@ -5421,10 +5421,16 @@ impl Vm {
     }
 
     pub(crate) fn current_module_url(&self) -> Option<String> {
-        self.frames
+        self.jit_closures
             .iter()
             .rev()
-            .find_map(|f| f.closure.code.module_url.clone())
+            .find_map(|c| c.code.module_url.clone())
+            .or_else(|| {
+                self.frames
+                    .iter()
+                    .rev()
+                    .find_map(|f| f.closure.code.module_url.clone())
+            })
     }
 
     #[inline(never)]

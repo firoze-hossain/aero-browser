@@ -248,6 +248,41 @@ impl NavigationTrace {
             issues_json
         )
     }
+
+    /// Serializes this navigation trace as a HAR 1.2 JSON document.
+    pub fn to_har_json(&self) -> String {
+        let mut entries = String::from("[");
+        for (idx, r) in self.resources.iter().enumerate() {
+            if idx > 0 {
+                entries.push(',');
+            }
+            let mime = match r.kind.as_str() {
+                "document" => "text/html",
+                "css" => "text/css",
+                "js" | "module" => "application/javascript",
+                "image" => "image/*",
+                _ => "application/octet-stream",
+            };
+            entries.push_str(&format!(
+                "{{\"pageref\":\"page_1\",\"time\":{:.2},\"request\":{{\"method\":\"GET\",\"url\":{},\"httpVersion\":\"HTTP/2.0\",\"headers\":[],\"queryString\":[],\"cookies\":[],\"headersSize\":-1,\"bodySize\":-1}},\"response\":{{\"status\":{},\"statusText\":\"\",\"httpVersion\":\"HTTP/2.0\",\"headers\":[],\"cookies\":[],\"content\":{{\"size\":{},\"mimeType\":{}}},\"redirectURL\":\"\",\"headersSize\":-1,\"bodySize\":{}}},\"cache\":{{}},\"timings\":{{\"send\":0,\"wait\":{:.2},\"receive\":0}}}}",
+                r.duration_ms,
+                escape_json_str(&r.url),
+                r.status,
+                r.bytes,
+                escape_json_str(mime),
+                r.bytes,
+                r.duration_ms
+            ));
+        }
+        entries.push(']');
+        format!(
+            "{{\"log\":{{\"version\":\"1.2\",\"creator\":{{\"name\":\"Aero\",\"version\":\"1.0\"}},\"pages\":[{{\"id\":\"page_1\",\"title\":{},\"pageTimings\":{{\"onContentLoad\":{:.2},\"onLoad\":{:.2}}}}}],\"entries\":{}}}}}",
+            escape_json_str(&self.url),
+            self.dom_interactive_ms,
+            self.load_ms,
+            entries
+        )
+    }
 }
 
 /// Resolves the persistent `aero.log` path (`$AERO_LOG_PATH` or `$HOME/.aero_browser/aero.log`).

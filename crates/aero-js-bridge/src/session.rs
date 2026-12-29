@@ -197,13 +197,19 @@ impl AeroJsBridge {
                         .unwrap_or_else(|| format!("{}#inline-{ran}", self.scheduler.page_url)),
                 );
                 for (alias, target) in &self.scheduler.import_map {
+                    let resolved_target = normalize_esm_url(
+                        &aero_engine::net::Url::parse(&self.scheduler.page_url)
+                            .and_then(|u| u.resolve(target))
+                            .map(|u| u.raw)
+                            .unwrap_or_else(|| target.clone()),
+                    );
+                    self.runtime.register_module_alias(alias, &resolved_target);
                     if let Some(ref http) = self.scheduler.http_fn
-                        && let Some(resp) = http("GET", target, None, &[])
+                        && let Some(resp) = http("GET", &resolved_target, None, &[])
                         && resp.status < 400
                     {
                         let mod_src = String::from_utf8_lossy(&resp.body);
-                        self.runtime.register_module(alias, &mod_src);
-                        self.runtime.register_module(target, &mod_src);
+                        self.runtime.register_module(&resolved_target, &mod_src);
                     }
                 }
                 self.runtime.register_module(&spec, &code);
@@ -211,8 +217,19 @@ impl AeroJsBridge {
                 visited.insert(spec.clone());
                 if let Some(ref http) = self.scheduler.http_fn {
                     let http_dyn = http.clone();
+                    let page_base = self.scheduler.page_url.clone();
                     self.runtime.set_module_fetcher(Box::new(move |target| {
-                        let norm = normalize_esm_url(target);
+                        let resolved = if target.contains("://") || target.starts_with("data:") {
+                            target.to_owned()
+                        } else if target.starts_with("./") || target.starts_with("../") || target.starts_with('/') {
+                            aero_engine::net::Url::parse(&page_base)
+                                .and_then(|u| u.resolve(target))
+                                .map(|u| u.raw)
+                                .unwrap_or_else(|| target.to_owned())
+                        } else {
+                            return None;
+                        };
+                        let norm = normalize_esm_url(&resolved);
                         if let Some(resp) = http_dyn("GET", &norm, None, &[])
                             && resp.status < 400
                         {
@@ -367,17 +384,33 @@ impl AeroJsBridge {
     }
 
     pub fn take_pending_navigation(&mut self) -> Option<String> {
+        self.take_pending_navigation_with_initiator()
+            .map(|(url, _initiator)| url)
+    }
+
+    pub fn take_pending_navigation_with_initiator(&mut self) -> Option<(String, String)> {
         if let Some(nav) = self.scheduler.pending_navigation.take() {
-            return Some(nav);
+            eprintln!("[NAV] initiator=scheduler from={} to={}", self.scheduler.page_url, nav);
+            return Some((nav, "scheduler".to_owned()));
         }
         if let Ok(v) = self.runtime.eval(
             "(() => {
                 let n = globalThis.__aeroPendingNav || '';
+                let init = globalThis.__aeroNavInitiator || 'js';
                 globalThis.__aeroPendingNav = '';
-                if (!n && typeof document !== 'undefined' && document.querySelectorAll) {
-                    let metas = document.querySelectorAll('meta');
+                globalThis.__aeroNavInitiator = '';
+                if (!n && typeof document !== 'undefined' && document.head && document.head.querySelectorAll) {
+                    let metas = document.head.querySelectorAll('meta');
                     for (let i = 0; i < metas.length; i++) {
                         let m = metas[i];
+                        let inInert = false;
+                        let p = m.parentNode;
+                        while (p) {
+                            let tn = (p.tagName || '').toUpperCase();
+                            if (tn === 'NOSCRIPT' || tn === 'TEMPLATE') { inInert = true; break; }
+                            p = p.parentNode;
+                        }
+                        if (inInert) continue;
                         let eq = (m.getAttribute && m.getAttribute('http-equiv')) || '';
                         if (eq.toLowerCase() !== 'refresh') continue;
                         let c = m.getAttribute('content') || '';
@@ -386,19 +419,23 @@ impl AeroJsBridge {
                             let target = c.slice(idx + 4).trim().replace(/^['\"]|['\"]$/g, '');
                             if (target && !m.__aeroRefreshed) {
                                 m.__aeroRefreshed = true;
+                                init = 'meta-refresh';
                                 try { n = new URL(target, (typeof location !== 'undefined' && location.href) || 'about:blank').href; } catch (_) { n = target; }
                                 break;
                             }
                         }
                     }
                 }
-                return n;
+                return n ? (init + '\\n' + n) : '';
             })()",
         ) {
             if let Some(s) = v.as_string() {
                 let rs = s.to_rust_string();
-                if !rs.is_empty() {
-                    return Some(rs);
+                if let Some((init, url)) = rs.split_once('\n')
+                    && !url.is_empty()
+                {
+                    eprintln!("[NAV] initiator={init} from={} to={url}", self.scheduler.page_url);
+                    return Some((url.to_owned(), init.to_owned()));
                 }
             }
         }

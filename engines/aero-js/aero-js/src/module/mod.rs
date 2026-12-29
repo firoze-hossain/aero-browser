@@ -33,6 +33,7 @@ pub type ModuleFetcher = Box<dyn FnMut(&str) -> Option<(String, String)>>;
 #[derive(Default)]
 pub struct ModuleRegistry {
     modules: HashMap<String, ModuleRecord>,
+    aliases: HashMap<String, String>,
     pub current_specifier: Option<String>,
     fetcher: Option<ModuleFetcher>,
 }
@@ -41,9 +42,14 @@ impl ModuleRegistry {
     pub fn new() -> Self {
         Self {
             modules: HashMap::new(),
+            aliases: HashMap::new(),
             current_specifier: None,
             fetcher: None,
         }
+    }
+
+    pub fn register_alias(&mut self, alias: &str, target: &str) {
+        self.aliases.insert(alias.to_string(), target.to_string());
     }
 
     pub fn set_fetcher(&mut self, fetcher: ModuleFetcher) {
@@ -55,6 +61,9 @@ impl ModuleRegistry {
     }
 
     pub fn resolve_specifier_with_base(&self, raw: &str, base_override: Option<&str>) -> String {
+        if let Some(mapped) = self.aliases.get(raw) {
+            return mapped.clone();
+        }
         if raw.starts_with("http://") || raw.starts_with("https://") || raw.starts_with("data:") {
             return raw.to_string();
         }
@@ -178,6 +187,14 @@ fn resolve_module_specifier(base: &str, dep: &str) -> String {
 }
 
 pub fn evaluate_module(vm: &mut Vm, specifier: &str) -> Result<GcPtr<JsObject>, String> {
+    let resolved_top = vm
+        .realm
+        .modules
+        .aliases
+        .get(specifier)
+        .cloned()
+        .unwrap_or_else(|| specifier.to_string());
+    let specifier = resolved_top.as_str();
     if let Some(rec) = vm.realm.modules.modules.get(specifier)
         && rec.status != ModuleStatus::Unlinked
         && let Some(ns) = rec.namespace
@@ -235,7 +252,10 @@ pub fn evaluate_module(vm: &mut Vm, specifier: &str) -> Result<GcPtr<JsObject>, 
             source: dep_spec,
         } = stmt
         {
-            let resolved_dep = resolve_module_specifier(specifier, dep_spec);
+            let resolved_dep = vm
+                .realm
+                .modules
+                .resolve_specifier_with_base(dep_spec, Some(specifier));
             if !vm.realm.modules.modules.contains_key(&resolved_dep) {
                 vm.realm.modules.fetch_if_missing(&resolved_dep);
             }
