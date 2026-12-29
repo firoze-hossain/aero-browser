@@ -210,6 +210,16 @@ impl AeroJsBridge {
                 let mut visited = std::collections::HashSet::new();
                 visited.insert(spec.clone());
                 if let Some(ref http) = self.scheduler.http_fn {
+                    let http_dyn = http.clone();
+                    self.runtime.set_module_fetcher(Box::new(move |target| {
+                        let norm = normalize_esm_url(target);
+                        if let Some(resp) = http_dyn("GET", &norm, None, &[])
+                            && resp.status < 400
+                        {
+                            return Some((norm, String::from_utf8_lossy(&resp.body).into_owned()));
+                        }
+                        None
+                    }));
                     preload_esm_deps(&mut self.runtime, http, &spec, &code, &mut visited, 0);
                 }
                 self.runtime.eval_module(&spec).map(|_| String::new())

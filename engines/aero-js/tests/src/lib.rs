@@ -975,4 +975,27 @@ mod tests {
             .unwrap();
         assert_eq!(res, "true|object|true:false|6|12|8|true|object:undefined|1|fo|ok");
     }
+
+    #[test]
+    fn step5_module_tla_and_import_meta() {
+        let mut rt = Runtime::new();
+        rt.eval("globalThis.__tla_out = '';").unwrap();
+        rt.register_module(
+            "https://app.test/sub/lazy.js",
+            "export default () => 'lazy-ok';",
+        );
+        rt.register_module(
+            "https://app.test/sub/main.js",
+            r#"
+            const url = import.meta.url;
+            const v = await Promise.resolve('tla-ok');
+            const m = await import('./lazy.js');
+            globalThis.__tla_out = url + '|' + v + '|' + m.default();
+            "#,
+        );
+        rt.eval_module("https://app.test/sub/main.js").unwrap();
+        rt.run_microtasks();
+        let out = rt.eval_formatted("globalThis.__tla_out").unwrap();
+        assert_eq!(out, "https://app.test/sub/main.js|tla-ok|lazy-ok");
+    }
 }

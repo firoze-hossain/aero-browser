@@ -11,7 +11,7 @@ use crate::compiler::{self, CompileCtx};
 use crate::heap::{GcKind, GcPtr};
 use crate::interp::Vm;
 use crate::object::{JsObject, ObjectKind};
-use crate::parser::{self, Expr, FnSig, ParamSpec, Pat, Stmt};
+use crate::parser::{self, Expr, FnSig, ParamSpec, Pat, Stmt, VarKind};
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum ModuleStatus {
@@ -25,6 +25,7 @@ pub struct ModuleRecord {
     pub source: String,
     pub status: ModuleStatus,
     pub namespace: Option<GcPtr<JsObject>>,
+    pub eval_promise: Option<crate::value::Value>,
 }
 
 pub type ModuleFetcher = Box<dyn FnMut(&str) -> Option<(String, String)>>;
@@ -128,6 +129,7 @@ impl ModuleRegistry {
                 source: source.to_string(),
                 status: ModuleStatus::Unlinked,
                 namespace: None,
+                eval_promise: None,
             },
         );
     }
@@ -243,6 +245,12 @@ pub fn evaluate_module(vm: &mut Vm, specifier: &str) -> Result<GcPtr<JsObject>, 
                 dep_spec.as_str()
             };
             let dep_ns = evaluate_module(vm, target_spec)?;
+            let dep_promise = vm
+                .realm
+                .modules
+                .modules
+                .get(target_spec)
+                .and_then(|r| r.eval_promise);
             let ns_param_name = format!("__aero_imp_ns_{ns_idx}");
             ns_idx += 1;
             let arg_name = format!("__aero_imp_{}", import_values.len());
@@ -256,6 +264,20 @@ pub fn evaluate_module(vm: &mut Vm, specifier: &str) -> Result<GcPtr<JsObject>, 
                 Expr::Ident(arg_name, crate::lexer::Span { line: 1, col: 1 }),
                 false,
             ));
+            if let Some(dp) = dep_promise {
+                let dp_param = format!("__aero_imp_p_{ns_idx}");
+                let dp_arg = format!("__aero_imp_{}", import_values.len());
+                seen_locals.push(dp_param.clone());
+                import_params.push(ParamSpec {
+                    pat: Pat::Ident(dp_param.clone()),
+                    default: None,
+                });
+                import_values.push(dp);
+                import_arg_exprs.push((
+                    Expr::Ident(dp_arg, crate::lexer::Span { line: 1, col: 1 }),
+                    false,
+                ));
+            }
             if let Some(def_name) = default_local {
                 live_imports.push((def_name.clone(), ns_param_name.clone(), "default".to_string()));
             }
@@ -281,8 +303,24 @@ pub fn evaluate_module(vm: &mut Vm, specifier: &str) -> Result<GcPtr<JsObject>, 
     }
 
     // 2. Rewrite export statements so live bindings populate `ns` immediately as they execute.
-    let mut body_stmts: Vec<Stmt> = Vec::with_capacity(stmts.len() * 2 + 1);
+    let mut body_stmts: Vec<Stmt> = Vec::with_capacity(stmts.len() * 2 + 4);
     body_stmts.push(Stmt::Expr(Expr::Str("use strict".to_string())));
+    body_stmts.push(Stmt::VarDecl(
+        VarKind::Const,
+        "__aero_import_meta_url".to_string(),
+        Some(Expr::Str(specifier.to_string())),
+        crate::lexer::Span { line: 1, col: 1 },
+    ));
+    for p in &import_params {
+        if let Pat::Ident(ref pname) = p.pat
+            && pname.starts_with("__aero_imp_p_")
+        {
+            body_stmts.push(Stmt::Expr(Expr::Await(Box::new(Expr::Ident(
+                pname.clone(),
+                crate::lexer::Span { line: 1, col: 1 },
+            )))));
+        }
+    }
     for stmt in &stmts {
         match stmt {
             Stmt::Import { .. } => {}
@@ -362,13 +400,14 @@ pub fn evaluate_module(vm: &mut Vm, specifier: &str) -> Result<GcPtr<JsObject>, 
         vm.realm.set_global(&arg_name, *val);
     }
 
+    let is_tla = has_top_level_await_stmts(&body_stmts);
     let wrapper = Stmt::Expr(Expr::Call(
         Box::new(Expr::Func(
             Some(format!("module:{specifier}")),
             FnSig {
                 params: import_params,
                 rest: None,
-                is_async: false,
+                is_async: is_tla,
                 is_generator: false,
                 is_arrow: false,
                 source: None,
@@ -389,10 +428,106 @@ pub fn evaluate_module(vm: &mut Vm, specifier: &str) -> Result<GcPtr<JsObject>, 
     let prev_spec = vm.realm.modules.current_specifier.replace(specifier.to_string());
     let eval_res = vm.eval_code(code);
     vm.realm.modules.current_specifier = prev_spec;
-    eval_res?;
+    let ret_val = eval_res?;
 
     if let Some(rec) = vm.realm.modules.modules.get_mut(specifier) {
-        rec.status = ModuleStatus::Evaluated;
+        if is_tla {
+            rec.eval_promise = Some(ret_val);
+            rec.status = ModuleStatus::Evaluated;
+        } else {
+            rec.status = ModuleStatus::Evaluated;
+        }
     }
     Ok(ns)
+}
+
+fn has_top_level_await_stmts(stmts: &[Stmt]) -> bool {
+    stmts.iter().any(has_top_level_await_stmt)
+}
+
+fn has_top_level_await_stmt(stmt: &Stmt) -> bool {
+    match stmt {
+        Stmt::Expr(e) | Stmt::Return(Some(e)) | Stmt::Throw(e) => has_top_level_await_expr(e),
+        Stmt::VarDecl(_, _, Some(e), _) | Stmt::DeclPat(_, _, e, _) | Stmt::AssignPat(_, e) => {
+            has_top_level_await_expr(e)
+        }
+        Stmt::Block(ss) | Stmt::Multi(ss) => has_top_level_await_stmts(ss),
+        Stmt::If(c, t, e) => {
+            has_top_level_await_expr(c)
+                || has_top_level_await_stmt(t)
+                || e.as_deref().is_some_and(has_top_level_await_stmt)
+        }
+        Stmt::While(c, b) => has_top_level_await_expr(c) || has_top_level_await_stmt(b),
+        Stmt::DoWhile(b, c) => has_top_level_await_stmt(b) || has_top_level_await_expr(c),
+        Stmt::For(i, c, u, b) => {
+            i.as_deref().is_some_and(has_top_level_await_stmt)
+                || c.as_ref().is_some_and(has_top_level_await_expr)
+                || u.as_ref().is_some_and(has_top_level_await_expr)
+                || has_top_level_await_stmt(b)
+        }
+        Stmt::ForIn(_, _, o, b) | Stmt::ForOf(_, _, o, b) => {
+            has_top_level_await_expr(o) || has_top_level_await_stmt(b)
+        }
+        Stmt::ForAwaitOf(_, _, _, _) => true,
+        Stmt::Switch(e, cases) => {
+            has_top_level_await_expr(e)
+                || cases.iter().any(|(ce, ss)| {
+                    ce.as_ref().is_some_and(has_top_level_await_expr)
+                        || has_top_level_await_stmts(ss)
+                })
+        }
+        Stmt::TryCatch(t, c, f) => {
+            has_top_level_await_stmts(t)
+                || c.as_ref().is_some_and(|(_, ss)| has_top_level_await_stmts(ss))
+                || f.as_ref().is_some_and(|ss| has_top_level_await_stmts(ss))
+        }
+        Stmt::Labeled(_, b) | Stmt::With(_, b) => has_top_level_await_stmt(b),
+        _ => false,
+    }
+}
+
+fn has_top_level_await_expr(expr: &Expr) -> bool {
+    match expr {
+        Expr::Await(_) => true,
+        Expr::Func(_, _, _) | Expr::ClassExpr { .. } => false,
+        Expr::Unary(_, e)
+        | Expr::Update(e, _, _)
+        | Expr::Assign(_, e)
+        | Expr::AssignPat(_, e)
+        | Expr::CompoundAssign(_, _, e)
+        | Expr::Member(e, _)
+        | Expr::OptMember(e, _) => has_top_level_await_expr(e),
+        Expr::Binary(_, a, b)
+        | Expr::Index(a, b)
+        | Expr::OptIndex(a, b)
+        | Expr::DeleteProp(a, b)
+        | Expr::SetMember(a, _, b) => has_top_level_await_expr(a) || has_top_level_await_expr(b),
+        Expr::SetIndex(a, b, c) | Expr::Ternary(a, b, c) => {
+            has_top_level_await_expr(a)
+                || has_top_level_await_expr(b)
+                || has_top_level_await_expr(c)
+        }
+        Expr::Call(c, args)
+        | Expr::CallMethod(c, _, args)
+        | Expr::OptCall(c, args)
+        | Expr::New(c, args) => {
+            has_top_level_await_expr(c) || args.iter().any(|(a, _)| has_top_level_await_expr(a))
+        }
+        Expr::Array(items) => items.iter().any(|(e, _)| has_top_level_await_expr(e)),
+        Expr::Object(entries) => entries.iter().any(|ent| match ent {
+            crate::parser::ObjEntry::Prop(_, e) | crate::parser::ObjEntry::Spread(e) => {
+                has_top_level_await_expr(e)
+            }
+            crate::parser::ObjEntry::Computed(k, v) => {
+                has_top_level_await_expr(k) || has_top_level_await_expr(v)
+            }
+            _ => false,
+        }),
+        Expr::Template(_, es) => es.iter().any(has_top_level_await_expr),
+        Expr::TaggedTemplate(t, _, es) => {
+            has_top_level_await_expr(t) || es.iter().any(has_top_level_await_expr)
+        }
+        Expr::Seq(es) => es.iter().any(has_top_level_await_expr),
+        _ => false,
+    }
 }
