@@ -131,6 +131,7 @@ pub enum FeedbackSlot {
 pub struct FnTemplate {
     pub name: String,
     pub arity: u16,
+    pub fn_length: u16,
     pub max_regs: u16,
     pub is_async: bool,
     pub is_generator: bool,
@@ -151,6 +152,7 @@ pub struct FnTemplate {
 pub struct CodeBlock {
     pub name: String,
     pub arity: u16,
+    pub fn_length: u16,
     pub max_regs: u16,
     pub is_async: bool,
     pub is_generator: bool,

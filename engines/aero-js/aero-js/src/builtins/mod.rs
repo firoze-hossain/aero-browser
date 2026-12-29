@@ -3420,6 +3420,15 @@ fn object_assign(vm: &mut Vm, _this: Value, args: &[Value]) -> Result<Value, Val
                 let mut tm = t_obj;
                 tm.symbol_props.insert(sid, val);
             }
+        } else if let Some(s) = src.as_string() {
+            let units: Vec<u16> = s.to_rust_string().encode_utf16().collect();
+            for (idx, &cu) in units.iter().enumerate() {
+                let ks = format!("{idx}");
+                let atom = vm.realm.atoms.intern(&ks);
+                let ch = String::from_utf16_lossy(&[cu]);
+                let ch_val = JsString::from_str_alloc(&mut vm.heap, &ch).as_value();
+                vm.set_prop_by_atom_pub(t_obj, atom, ch_val)?;
+            }
         }
     }
     Ok(target)
@@ -10491,7 +10500,7 @@ fn object_get_own_property_descriptor(vm: &mut Vm, _this: Value, args: &[Value])
     match obj.kind {
         ObjectKind::Function(cl) => {
             if key == "length" && (obj.deleted_virtual & 1) == 0 {
-                return Ok(make_data_desc(vm, Value::from_i32(cl.code.arity as i32), false, false, true));
+                return Ok(make_data_desc(vm, Value::from_i32(cl.code.fn_length as i32), false, false, true));
             }
             if key == "name" && (obj.deleted_virtual & 2) == 0 {
                 let n = if cl.code.name == "<anon>" { "" } else { cl.code.name.as_str() };

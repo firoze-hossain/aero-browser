@@ -79,6 +79,7 @@ struct LoopCtx {
 struct FnCompiler<'a, 'b> {
     name: String,
     arity: u16,
+    fn_length: u16,
     scopes: &'a mut Vec<ScopeFrame>,
     scope_idx: usize,
     ctx: &'a mut CompileCtx<'b>,
@@ -126,6 +127,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         Self {
             name,
             arity,
+            fn_length: arity,
             scopes,
             scope_idx,
             ctx,
@@ -653,6 +655,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             CodeBlock {
                 name: self.name,
                 arity: self.arity,
+                fn_length: self.fn_length,
                 max_regs: self.max_regs,
                 is_async: self.is_async,
                 is_generator: self.is_generator,
@@ -684,6 +687,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         FnTemplate {
             name: self.name,
             arity: self.arity,
+            fn_length: self.fn_length,
             max_regs: self.max_regs,
             is_async: self.is_async,
             is_generator: self.is_generator,
@@ -720,6 +724,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                 return Ok(FnTemplate {
                     name,
                     arity: sig.params.len() as u16,
+                    fn_length: sig.params.iter().take_while(|p| p.default.is_none()).count() as u16,
                     max_regs: (sig.params.len() as u16).saturating_add(2),
                     is_async: sig.is_async,
                     is_generator: sig.is_generator,
@@ -824,6 +829,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             self.ctx,
             self.live_imports,
         );
+        sub.fn_length = sig.params.iter().take_while(|p| p.default.is_none()).count() as u16;
         sub.is_async = sig.is_async;
         sub.is_generator = sig.is_generator;
         sub.source = sig.source.clone();

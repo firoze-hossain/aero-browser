@@ -1593,6 +1593,7 @@ impl Vm {
                         CodeBlock {
                             name: tmpl.name.clone(),
                             arity: tmpl.arity,
+                            fn_length: tmpl.fn_length,
                             max_regs: tmpl.max_regs,
                             is_async: tmpl.is_async,
                             is_generator: tmpl.is_generator,
@@ -3199,7 +3200,7 @@ impl Vm {
         match obj.kind {
             ObjectKind::Function(cl) => match self.realm.atoms.get(name) {
                 "length" if (obj.deleted_virtual & 1) == 0 => {
-                    return Ok(Value::from_i32(cl.code.arity as i32));
+                    return Ok(Value::from_i32(cl.code.fn_length as i32));
                 }
                 "name" if (obj.deleted_virtual & 2) == 0 => {
                     let n = if cl.code.name == "<anon>" { "" } else { cl.code.name.as_str() };
@@ -3690,7 +3691,7 @@ impl Vm {
             match obj.kind {
                 ObjectKind::Function(cl) => match name_str.as_str() {
                     "length" if (obj.deleted_virtual & 1) == 0 => {
-                        return Ok(Value::from_i32(cl.code.arity as i32));
+                        return Ok(Value::from_i32(cl.code.fn_length as i32));
                     }
                     "name" if (obj.deleted_virtual & 2) == 0 => {
                         let n = if cl.code.name == "<anon>" { "" } else { cl.code.name.as_str() };
@@ -5987,6 +5988,7 @@ impl Vm {
             CodeBlock {
                 name: tmpl.name.clone(),
                 arity: tmpl.arity,
+                fn_length: tmpl.fn_length,
                 max_regs: tmpl.max_regs,
                 is_async: tmpl.is_async,
                 is_generator: tmpl.is_generator,

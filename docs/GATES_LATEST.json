@@ -1,6 +1,6 @@
 {
-  "commit": "88e9701",
-  "generated_at": "2026-12-29 13:26:38 UTC",
+  "commit": "f664f7b",
+  "generated_at": "2026-12-29 13:45:36 UTC",
   "gates": {
     "engine_repros": {
       "status": "FAIL",
@@ -26,17 +26,17 @@
     "test262_sample200": {
       "status": "FAIL",
       "passed": false,
-      "pct": 94.0,
-      "details": "3847/4094 (94.0%)"
+      "pct": 93.9,
+      "details": "3843/4094 (93.9%)"
     },
     "js_perf": {
       "status": "PASS",
       "passed": true,
-      "loop3e7_plain_ms": 35,
-      "loop3e7_let_ms": 38,
-      "fib35_ms": 191,
-      "map5e5_prekey_ms": 413,
-      "details": "loop3e7_plain=35ms, loop3e7_let=38ms, fib35=191ms, map5e5=413ms"
+      "loop3e7_plain_ms": 74,
+      "loop3e7_let_ms": 88,
+      "fib35_ms": 393,
+      "map5e5_prekey_ms": 1360,
+      "details": "loop3e7_plain=74ms, loop3e7_let=88ms, fib35=393ms, map5e5=1360ms"
     },
     "corpus_50": {
       "status": "FAIL",
@@ -47,9 +47,9 @@
       "mean_ssim": 0.5307,
       "blank_pages": 25,
       "top25_with_js_errors": 14,
-      "median_tti_ms": 3626.7,
-      "sites_gt_10s": 10,
-      "details": "measurable=33/50, mean_ssim=0.5307, blank=25, top25_js_err=14, median_tti=3626.7ms"
+      "median_tti_ms": 3788.5,
+      "sites_gt_10s": 11,
+      "details": "measurable=33/50, mean_ssim=0.5307, blank=25, top25_js_err=14, median_tti=3788.5ms"
     }
   },
   "sites": [
@@ -130,14 +130,19 @@
     {
       "id": "05_x",
       "url": "https://x.com/",
-      "aero_ok": false,
+      "aero_ok": true,
       "measurable": false,
-      "unmeasurable_reason": "probe_exception",
-      "error": "Command '['/home/firoze/projects/others/aero-browser/target/release/aero', '--trace-url', 'https://x.com/', '--dump-layout', '/home/firoze/projects/others/aero-browser/tools/corpus_50/05_x/aero_layout.txt', '--screenshot', '/home/firoze/projects/others/aero-browser/tools/corpus_50/05_x/aero.png']' timed out after 30 seconds",
-      "blank_ratio": 1.0,
+      "unmeasurable_reason": "missing_chromium_golden",
+      "fp_ms": 345.34,
+      "tti_ms": 14773.54,
+      "js_errors": 0,
+      "first_js_exception": null,
+      "first_failing_request": null,
+      "failed_scripts": [],
+      "aero_boxes": 149,
+      "blank_ratio": 0.9186,
       "chromium_blank_ratio": 1.0,
-      "ssim": 0.0,
-      "js_errors": -1
+      "ssim": 0.0
     },
     {
       "id": "06_facebook",
@@ -280,12 +285,17 @@
       "url": "https://www.cnn.com/",
       "aero_ok": false,
       "measurable": false,
-      "unmeasurable_reason": "probe_exception",
-      "error": "Command '['/home/firoze/projects/others/aero-browser/target/release/aero', '--trace-url', 'https://www.cnn.com/', '--dump-layout', '/home/firoze/projects/others/aero-browser/tools/corpus_50/12_cnn/aero_layout.txt', '--screenshot', '/home/firoze/projects/others/aero-browser/tools/corpus_50/12_cnn/aero.png']' timed out after 30 seconds",
+      "unmeasurable_reason": "blank_chromium_golden",
+      "fp_ms": null,
+      "tti_ms": null,
+      "js_errors": -1,
+      "first_js_exception": null,
+      "first_failing_request": null,
+      "failed_scripts": [],
+      "aero_boxes": 0,
       "blank_ratio": 1.0,
-      "chromium_blank_ratio": 1.0,
-      "ssim": 0.0,
-      "js_errors": -1
+      "chromium_blank_ratio": 0.9986,
+      "ssim": 0.0
     },
     {
       "id": "13_stackoverflow",
@@ -809,12 +819,17 @@
       "url": "https://openai.com/",
       "aero_ok": false,
       "measurable": false,
-      "unmeasurable_reason": "probe_exception",
-      "error": "Command '['/home/firoze/projects/others/aero-browser/target/release/aero', '--trace-url', 'https://openai.com/', '--dump-layout', '/home/firoze/projects/others/aero-browser/tools/corpus_50/41_openai/aero_layout.txt', '--screenshot', '/home/firoze/projects/others/aero-browser/tools/corpus_50/41_openai/aero.png']' timed out after 30 seconds",
+      "unmeasurable_reason": "blank_chromium_golden",
+      "fp_ms": null,
+      "tti_ms": null,
+      "js_errors": -1,
+      "first_js_exception": null,
+      "first_failing_request": null,
+      "failed_scripts": [],
+      "aero_boxes": 0,
       "blank_ratio": 1.0,
-      "chromium_blank_ratio": 1.0,
-      "ssim": 0.0,
-      "js_errors": -1
+      "chromium_blank_ratio": 0.9979,
+      "ssim": 0.0
     },
     {
       "id": "42_anthropic",

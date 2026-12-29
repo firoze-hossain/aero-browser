@@ -963,10 +963,16 @@ mod tests {
                 // 6. RegExp after keywords inside template literal expressions
                 let tplRx = `${typeof /a/}:${void /b/}`;
 
-                [impOk, metaType, brandRes, fRest(1, 2, 3), aRest(10, 1, 2), nonSimple(), bigHex > 1e30, tplRx].join('|');
+                // 7. Function.length with default params, object rest on string, parenthesized for-in LHS
+                let fnLen = ((a, b = 39,) => a + b).length;
+                let {...strRest} = "foo";
+                let fx = "";
+                for ((fx) in { ok: 1 }) {}
+
+                [impOk, metaType, brandRes, fRest(1, 2, 3), aRest(10, 1, 2), nonSimple(), bigHex > 1e30, tplRx, fnLen, strRest[0] + strRest[2], fx].join('|');
                 "#,
             )
             .unwrap();
-        assert_eq!(res, "true|object|true:false|6|12|8|true|object:undefined");
+        assert_eq!(res, "true|object|true:false|6|12|8|true|object:undefined|1|fo|ok");
     }
 }

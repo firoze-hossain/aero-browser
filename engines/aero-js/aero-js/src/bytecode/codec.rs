@@ -326,6 +326,7 @@ fn read_const(r: &mut Reader<'_>, heap: &mut GcHeap) -> Result<Value, String> {
 fn write_fn_template(w: &mut Writer, t: &FnTemplate, atoms: &AtomTable) {
     w.str(&t.name);
     w.u16(t.arity);
+    w.u16(t.fn_length);
     w.u16(t.max_regs);
     let flags = u8::from(t.is_async)
         | (u8::from(t.is_generator) << 1)
@@ -363,6 +364,7 @@ fn read_fn_template(
 ) -> Result<FnTemplate, String> {
     let name = r.str()?;
     let arity = r.u16()?;
+    let fn_length = r.u16()?;
     let max_regs = r.u16()?;
     let flags = r.u8()?;
     let ic_count = r.u16()?;
@@ -406,6 +408,7 @@ fn read_fn_template(
     Ok(FnTemplate {
         name,
         arity,
+        fn_length,
         max_regs,
         is_async: (flags & 1) != 0,
         is_generator: (flags & 2) != 0,
@@ -430,6 +433,7 @@ pub fn encode_code_block(cb: &CodeBlock, atoms: &AtomTable) -> Vec<u8> {
     w.buf.extend_from_slice(MAGIC);
     w.str(&cb.name);
     w.u16(cb.arity);
+    w.u16(cb.fn_length);
     w.u16(cb.max_regs);
     let flags = u8::from(cb.is_async)
         | (u8::from(cb.is_generator) << 1)
@@ -470,6 +474,7 @@ pub fn decode_code_block(
     }
     let name = r.str()?;
     let arity = r.u16()?;
+    let fn_length = r.u16()?;
     let max_regs = r.u16()?;
     let flags = r.u8()?;
     let ic_count = r.u16()? as usize;
@@ -513,6 +518,7 @@ pub fn decode_code_block(
         CodeBlock {
             name,
             arity,
+            fn_length,
             max_regs,
             is_async: (flags & 1) != 0,
             is_generator: (flags & 2) != 0,
