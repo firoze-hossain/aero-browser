@@ -334,6 +334,7 @@ fn parse_program_with_async(src: &str, in_async: bool, in_module: bool) -> Resul
         pending_labels: Vec::new(),
         depth: 0,
         private_env: Vec::new(),
+        pending_rest_destructure: None,
     };
     p.parse_program_inner()
 }
@@ -361,6 +362,7 @@ struct Parser<'a> {
     pending_labels: Vec<String>,
     depth: usize,
     private_env: Vec<Vec<String>>,
+    pending_rest_destructure: Option<(String, Pat)>,
 }
 
 impl<'a> Parser<'a> {
@@ -478,13 +480,20 @@ impl<'a> Parser<'a> {
 
     fn check_fn_use_strict(&mut self) -> Result<bool, String> {
         let prev_strict = self.in_strict;
+        let is_simple = core::mem::replace(&mut self.last_params_simple, true);
         if *self.cur() == TokKind::LBrace
             && matches!(self.peek(1), TokKind::Str(s) if s == "use strict")
         {
-            if !self.last_params_simple {
-                return Err("SyntaxError: Illegal 'use strict' directive in function with non-simple parameter list".to_string());
+            let is_directive_end = matches!(self.peek(2), TokKind::Semi | TokKind::RBrace | TokKind::Eof)
+                || self.toks.get(self.pos + 2).is_some_and(|t| {
+                    self.toks.get(self.pos + 1).is_some_and(|s| t.span.line > s.span.line)
+                });
+            if is_directive_end {
+                if !is_simple {
+                    return Err("SyntaxError: Illegal 'use strict' directive in function with non-simple parameter list".to_string());
+                }
+                self.in_strict = true;
             }
-            self.in_strict = true;
         }
         Ok(prev_strict)
     }
@@ -492,22 +501,36 @@ impl<'a> Parser<'a> {
     fn parse_fn_block(&mut self, is_async: bool, is_gen: bool) -> Result<Vec<Stmt>, String> {
         let prev_async = core::mem::replace(&mut self.in_async, is_async);
         let prev_gen = core::mem::replace(&mut self.in_generator, is_gen);
+        let rest_pat = self.pending_rest_destructure.take();
         let prev_strict = self.check_fn_use_strict()?;
         self.in_fn += 1;
-        let res = self.parse_block();
+        let mut res = self.parse_block()?;
         self.in_fn -= 1;
         self.in_async = prev_async;
         self.in_generator = prev_gen;
         self.in_strict = prev_strict;
-        res
+        if let Some((tmp, pat)) = rest_pat {
+            res.insert(
+                0,
+                Stmt::DeclPat(
+                    VarKind::Let,
+                    pat,
+                    Expr::Ident(tmp, Span { line: 0, col: 0 }),
+                    Span { line: 0, col: 0 },
+                ),
+            );
+        }
+        Ok(res)
     }
 
     fn parse_arrow_body(&mut self, is_async: bool) -> Result<Vec<Stmt>, String> {
         let prev_async = core::mem::replace(&mut self.in_async, is_async);
         let prev_gen = core::mem::replace(&mut self.in_generator, false);
+        let rest_pat = self.pending_rest_destructure.take();
         let prev_strict = if *self.cur() == TokKind::LBrace {
             self.check_fn_use_strict()?
         } else {
+            self.last_params_simple = true;
             self.in_strict
         };
         self.in_fn += 1;
@@ -520,7 +543,19 @@ impl<'a> Parser<'a> {
         self.in_async = prev_async;
         self.in_generator = prev_gen;
         self.in_strict = prev_strict;
-        res
+        let mut stmts = res?;
+        if let Some((tmp, pat)) = rest_pat {
+            stmts.insert(
+                0,
+                Stmt::DeclPat(
+                    VarKind::Let,
+                    pat,
+                    Expr::Ident(tmp, Span { line: 0, col: 0 }),
+                    Span { line: 0, col: 0 },
+                ),
+            );
+        }
+        Ok(stmts)
     }
 
     fn parse_program_inner(&mut self) -> Result<Vec<Stmt>, String> {
@@ -571,9 +606,19 @@ impl<'a> Parser<'a> {
         self.expect(&TokKind::LParen)?;
         let mut params = Vec::new();
         let mut rest = None;
+        let mut has_rest_destructure = false;
         while *self.cur() != TokKind::RParen && *self.cur() != TokKind::Eof {
             if self.eat(&TokKind::DotDotDot) {
-                rest = Some(self.expect_ident()?);
+                let pat = self.parse_pat()?;
+                match pat {
+                    Pat::Ident(id) => rest = Some(id),
+                    other => {
+                        let tmp = format!("__rest_pat_{}", self.pos);
+                        self.pending_rest_destructure = Some((tmp.clone(), other));
+                        rest = Some(tmp);
+                        has_rest_destructure = true;
+                    }
+                }
                 break;
             }
             let pat = self.parse_pat()?;
@@ -589,6 +634,7 @@ impl<'a> Parser<'a> {
         }
         self.expect(&TokKind::RParen)?;
         self.last_params_simple = rest.is_none()
+            && !has_rest_destructure
             && params.iter().all(|p| p.default.is_none() && matches!(p.pat, Pat::Ident(_)));
         Ok((params, rest))
     }
@@ -831,7 +877,9 @@ impl<'a> Parser<'a> {
                     sp,
                 ))
             }
-            TokKind::Kw(Kw::Import) => self.parse_import(),
+            TokKind::Kw(Kw::Import) if !matches!(self.peek(1), TokKind::LParen | TokKind::Dot) => {
+                self.parse_import()
+            }
             TokKind::Kw(Kw::Export) => self.parse_export(),
             TokKind::Kw(Kw::Class) => self.parse_class_decl(),
             TokKind::Kw(Kw::Function) => {
@@ -1493,7 +1541,8 @@ impl<'a> Parser<'a> {
                         return self.toks.get(p + 1).is_some_and(|t| t.kind == TokKind::Arrow);
                     }
                 }
-                TokKind::Semi | TokKind::Eof => return false,
+                TokKind::Semi if depth == 1 => return false,
+                TokKind::Eof => return false,
                 _ => {}
             }
             p += 1;
@@ -1582,6 +1631,38 @@ impl<'a> Parser<'a> {
     }
 
     fn parse_cmp(&mut self) -> Result<Expr, String> {
+        if let TokKind::PrivateIdent(priv_name) = self.cur().clone()
+            && *self.peek(1) == TokKind::Kw(Kw::In)
+        {
+            if !self.private_env.iter().any(|s| s.contains(&priv_name)) {
+                return Err(format!(
+                    "SyntaxError: Private field '#{priv_name}' must be declared in an enclosing class"
+                ));
+            }
+            self.bump();
+            self.bump();
+            let rhs = self.parse_shift()?;
+            let mut lhs = Expr::Binary(
+                BinOp::In,
+                Box::new(Expr::Str(format!("__priv_{priv_name}"))),
+                Box::new(rhs),
+            );
+            loop {
+                let op = match self.cur() {
+                    TokKind::Lt => BinOp::Lt,
+                    TokKind::Le => BinOp::Le,
+                    TokKind::Gt => BinOp::Gt,
+                    TokKind::Ge => BinOp::Ge,
+                    TokKind::Kw(Kw::In) => BinOp::In,
+                    TokKind::Kw(Kw::Instanceof) => BinOp::Instanceof,
+                    _ => break,
+                };
+                self.bump();
+                let r2 = self.parse_shift()?;
+                lhs = Expr::Binary(op, Box::new(lhs), Box::new(r2));
+            }
+            return Ok(lhs);
+        }
         let mut lhs = self.parse_shift()?;
         loop {
             let op = match self.cur() {
@@ -1827,6 +1908,7 @@ impl<'a> Parser<'a> {
                             pending_labels: Vec::new(),
                             depth: self.depth + 1,
                             private_env: self.private_env.clone(),
+                            pending_rest_destructure: None,
                         };
                         parsed.push(sub.parse_expr()?);
                     }
@@ -1949,6 +2031,7 @@ impl<'a> Parser<'a> {
                         pending_labels: Vec::new(),
                         depth: self.depth + 1,
                         private_env: self.private_env.clone(),
+                        pending_rest_destructure: None,
                     };
                     parsed.push(sub.parse_expr()?);
                 }

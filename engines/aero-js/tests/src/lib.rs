@@ -924,4 +924,49 @@ mod tests {
             );
         }
     }
+
+    #[test]
+    fn step3_parser_syntax_completeness() {
+        let mut rt = Runtime::new();
+        let res = rt
+            .eval_formatted(
+                r#"
+                // 1. Statement-start dynamic import() & import.meta
+                let impOk = false;
+                try {
+                    import('./nonexistent.js').catch(() => {});
+                    impOk = true;
+                } catch (_) {}
+                let metaType = typeof import.meta;
+
+                // 2. #priv in obj brand check
+                class Brand {
+                    #x = 1;
+                    static has(o) { return #x in o; }
+                }
+                let brandRes = Brand.has(new Brand()) + ':' + Brand.has({});
+
+                // 3. Destructuring rest parameters
+                function fRest(e, ...[t, u]) { return e + t + u; }
+                let aRest = (a, ...{length}) => a + length;
+
+                // 4. Non-directive "use strict" with non-simple params + nested function
+                function nonSimple(a = 1) {
+                    "use strict" + a;
+                    function inner() { "use strict"; return 7; }
+                    return a + inner();
+                }
+
+                // 5. Huge hex literal > u64::MAX
+                let bigHex = 0x17e43c8800759c00000000000000000;
+
+                // 6. RegExp after keywords inside template literal expressions
+                let tplRx = `${typeof /a/}:${void /b/}`;
+
+                [impOk, metaType, brandRes, fRest(1, 2, 3), aRest(10, 1, 2), nonSimple(), bigHex > 1e30, tplRx].join('|');
+                "#,
+            )
+            .unwrap();
+        assert_eq!(res, "true|object|true:false|6|12|8|true|object:undefined");
+    }
 }

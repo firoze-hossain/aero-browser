@@ -1,12 +1,12 @@
 {
-  "commit": "598c90d",
-  "generated_at": "2026-12-29 12:46:30 UTC",
+  "commit": "0c56dcd",
+  "generated_at": "2026-12-29 13:07:00 UTC",
   "gates": {
     "engine_repros": {
       "status": "FAIL",
       "passed": false,
-      "fail_count": 4,
-      "details": "4 failed (FAIL date.toGMTString got THROW [object Error] expected Thu, 01 Jan 1970 00:00:00 GMT; FAIL canvas.Path2D got undefined expected function; FAIL class.privateIn got THROW [object Error] expected true,false)"
+      "fail_count": 2,
+      "details": "2 failed (FAIL date.toGMTString got THROW [object Error] expected Thu, 01 Jan 1970 00:00:00 GMT; FAIL canvas.Path2D got undefined expected function)"
     },
     "vite_module_tla": {
       "status": "FAIL",
@@ -27,16 +27,16 @@
       "status": "FAIL",
       "passed": false,
       "pct": 94.0,
-      "details": "3847/4094 (94.0%)"
+      "details": "3848/4094 (94.0%)"
     },
     "js_perf": {
       "status": "PASS",
       "passed": true,
-      "loop3e7_plain_ms": 61,
-      "loop3e7_let_ms": 103,
-      "fib35_ms": 435,
-      "map5e5_prekey_ms": 923,
-      "details": "loop3e7_plain=61ms, loop3e7_let=103ms, fib35=435ms, map5e5=923ms"
+      "loop3e7_plain_ms": 35,
+      "loop3e7_let_ms": 45,
+      "fib35_ms": 199,
+      "map5e5_prekey_ms": 393,
+      "details": "loop3e7_plain=35ms, loop3e7_let=45ms, fib35=199ms, map5e5=393ms"
     },
     "corpus_50": {
       "status": "FAIL",

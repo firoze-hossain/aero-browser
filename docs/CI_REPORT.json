@@ -1,15 +1,15 @@
 {
-  "commit": "26ec553",
-  "generated_at": "2026-12-28 14:10:10 UTC",
+  "commit": "d184dec",
+  "generated_at": "2026-12-28 14:26:41 UTC",
   "checks": {
     "js_perf": {
-      "loop3e7_ms": 31,
-      "fib35_ms": 149,
-      "map5e5_prekey_ms": 592
+      "loop3e7_ms": 27,
+      "fib35_ms": 130,
+      "map5e5_prekey_ms": 314
     },
     "test262_sample200": {
       "rc": 0,
-      "passed": 3843,
+      "passed": 3844,
       "total": 4094,
       "pct": 93.9
     },

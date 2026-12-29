@@ -250,6 +250,7 @@ pub fn tokenize(src: &str) -> Result<Vec<Token>, String> {
                             | TokKind::BigInt(_)
                             | TokKind::Str(_)
                             | TokKind::LegacyStr(_)
+                            | TokKind::Template(_, _)
                             | TokKind::RegExp(_, _)
                             | TokKind::Ident(_)
                             | TokKind::PrivateIdent(_)
@@ -398,7 +399,23 @@ pub fn tokenize(src: &str) -> Result<Vec<Token>, String> {
                                 while j > expr_start && b[j - 1].is_ascii_whitespace() {
                                     j -= 1;
                                 }
+                                let prev_is_kw = if j > expr_start {
+                                    let seg = &b[expr_start..j];
+                                    ["return", "throw", "case", "delete", "typeof", "void", "await", "yield", "in", "of", "instanceof", "else", "do"]
+                                        .iter()
+                                        .any(|kw| {
+                                            let kb = kw.as_bytes();
+                                            seg.ends_with(kb)
+                                                && (seg.len() == kb.len()
+                                                    || !(seg[seg.len() - kb.len() - 1].is_ascii_alphanumeric()
+                                                        || seg[seg.len() - kb.len() - 1] == b'_'
+                                                        || seg[seg.len() - kb.len() - 1] == b'$'))
+                                        })
+                                } else {
+                                    false
+                                };
                                 let is_regex = j == expr_start
+                                    || prev_is_kw
                                     || matches!(
                                         b[j - 1],
                                         b'(' | b'[' | b'{' | b',' | b';' | b':' | b'?' | b'!' | b'~'
@@ -667,10 +684,30 @@ pub fn tokenize(src: &str) -> Result<Vec<Token>, String> {
                 if i < b.len() && (b[i].is_ascii_alphabetic() || b[i] == b'_' || b[i] == b'$' || b[i] == b'\\') {
                     return Err(format!("SyntaxError ({}:{}): identifier starts immediately after numeric literal", span.line, span.col));
                 }
-                let val = u64::from_str_radix(&clean, radix)
-                    .map_err(|_| format!("SyntaxError ({}:{}): invalid radix literal", span.line, span.col))?;
+                let val = match u64::from_str_radix(&clean, radix) {
+                    Ok(v) => v as f64,
+                    Err(_) => {
+                        let r = radix as f64;
+                        let mut acc = 0.0_f64;
+                        for byte in clean.bytes() {
+                            let d = match byte {
+                                b'0'..=b'9' => (byte - b'0') as f64,
+                                b'a'..=b'f' => (byte - b'a' + 10) as f64,
+                                b'A'..=b'F' => (byte - b'A' + 10) as f64,
+                                _ => {
+                                    return Err(format!(
+                                        "SyntaxError ({}:{}): invalid radix literal",
+                                        span.line, span.col
+                                    ));
+                                }
+                            };
+                            acc = acc * r + d;
+                        }
+                        acc
+                    }
+                };
                 out.push(Token {
-                    kind: TokKind::Num(val as f64),
+                    kind: TokKind::Num(val),
                     span,
                     offset: tok_offset,
                 });
