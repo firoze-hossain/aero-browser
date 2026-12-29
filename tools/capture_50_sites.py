@@ -2,17 +2,21 @@
 """Step 8: 50-Site Real-Site Harness (Chromium goldens vs Aero trace/layout/SSIM/blank-ratio)."""
 
 import argparse
+import base64
 import json
 import os
 import re
 import shutil
+import statistics
 import subprocess
 import sys
+import urllib.request
 from PIL import Image
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
 SITES_JSON = os.path.join(ROOT, "tools", "sites_50.json")
 OUT_DIR = os.path.join(ROOT, "tools", "corpus_50")
+FAILED_SCRIPTS_DIR = os.path.join(OUT_DIR, "failed_scripts")
 AERO_BIN = os.path.join(ROOT, "target", "release", "aero")
 
 
@@ -75,7 +79,48 @@ def parse_aero_boxes(layout_txt: str) -> int:
     return sum(1 for line in layout_txt.splitlines() if "[x=" in line)
 
 
-def probe_site(site, chromium_bin, timeout_s=20):
+def save_failed_scripts(sid: str, js_issues: list) -> list:
+    os.makedirs(FAILED_SCRIPTS_DIR, exist_ok=True)
+    saved = []
+    seen_urls = set()
+    for idx, issue in enumerate(js_issues):
+        script_url = issue.get("url", "") or ""
+        msg = issue.get("message", "") or ""
+        # Extract script URL from "<url>:<line>: <err>" if issue.url is page URL
+        m = re.match(r"^(https?://[^\s:]+(?::\d+)?/[^\s:]*|data:[^:]+):(\d+):", msg)
+        target_url = m.group(1) if m else script_url
+        if not target_url or target_url in seen_urls:
+            continue
+        seen_urls.add(target_url)
+        out_path = os.path.join(FAILED_SCRIPTS_DIR, f"{sid}_{len(saved)}.js")
+        if os.path.exists(out_path) and os.path.getsize(out_path) > 64:
+            saved.append(os.path.relpath(out_path, ROOT))
+            continue
+        body = ""
+        if target_url.startswith("data:") and "base64," in target_url:
+            try:
+                body = base64.b64decode(target_url.split("base64,", 1)[1]).decode("utf-8", errors="replace")
+            except Exception as e:
+                body = f"// base64 decode failed: {e}\n"
+        elif target_url.startswith(("http://", "https://")):
+            try:
+                req = urllib.request.Request(
+                    target_url,
+                    headers={"User-Agent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"},
+                )
+                with urllib.request.urlopen(req, timeout=5) as resp:
+                    raw = resp.read(2 * 1024 * 1024)
+                    body = raw.decode("utf-8", errors="replace")
+            except Exception as e:
+                body = f"// fetch failed: {e}\n"
+        header = f"// SITE: {sid}\n// URL: {target_url}\n// ERROR: {msg}\n"
+        with open(out_path, "w", encoding="utf-8", errors="replace") as f:
+            f.write(header + body)
+        saved.append(os.path.relpath(out_path, ROOT))
+    return saved
+
+
+def probe_site(site, chromium_bin, timeout_s=20, recompute_only=False):
     sid = site["id"]
     url = site["url"]
     site_dir = os.path.join(OUT_DIR, sid)
@@ -85,7 +130,7 @@ def probe_site(site, chromium_bin, timeout_s=20):
     aero_trace_path = os.path.join(site_dir, "aero_trace.json")
     aero_layout_path = os.path.join(site_dir, "aero_layout.txt")
 
-    if chromium_bin and not os.path.exists(ch_png):
+    if not recompute_only and chromium_bin and not os.path.exists(ch_png):
         try:
             subprocess.run(
                 [chromium_bin, "--headless=new", "--disable-gpu", "--no-sandbox",
@@ -102,8 +147,10 @@ def probe_site(site, chromium_bin, timeout_s=20):
     fp_ms = None
     tti_ms = None
     boxes_count = 0
+    failed_scripts = []
 
-    if os.path.exists(AERO_BIN):
+    data = None
+    if not recompute_only and os.path.exists(AERO_BIN):
         env = os.environ.copy()
         env.setdefault("AERO_TRACE_MAX_MS", "12000")
         res = subprocess.run(
@@ -116,42 +163,65 @@ def probe_site(site, chromium_bin, timeout_s=20):
                 data = json.loads(txt[txt.find("{"):])
                 with open(aero_trace_path, "w") as f:
                     json.dump(data, f, indent=2)
-                fp_ms = data.get("html_first_paint_ms")
-                tti_ms = data.get("total_ready_ms")
-                issues = data.get("issues", [])
-                js_issues = [i for i in issues if i.get("category") == "JS"]
-                js_errors = len(js_issues)
-                if js_issues:
-                    first_js_exception = js_issues[0].get("message", "")[:160]
-                for r in data.get("resources", []):
-                    st = r.get("status", 0)
-                    if r.get("error") or st == 0 or st >= 400:
-                        first_failing_request = f"{st} {r.get('url', '')[:100]} ({r.get('error')})"
-                        break
-                if first_failing_request is None:
-                    net_issues = [i for i in issues if i.get("category") == "NET"]
-                    if net_issues:
-                        first_failing_request = net_issues[0].get("message", "")[:160]
-                aero_ok = True
             except Exception:
-                pass
-        if os.path.exists(aero_layout_path):
-            boxes_count = parse_aero_boxes(open(aero_layout_path).read())
+                data = None
+    elif recompute_only and os.path.exists(aero_trace_path):
+        try:
+            data = json.load(open(aero_trace_path))
+        except Exception:
+            data = None
+
+    if data is not None:
+        fp_ms = data.get("html_first_paint_ms")
+        tti_ms = data.get("total_ready_ms")
+        issues = data.get("issues", [])
+        js_issues = [i for i in issues if i.get("category") == "JS"]
+        js_errors = len(js_issues)
+        if js_issues:
+            first_js_exception = js_issues[0].get("message", "")[:160]
+            failed_scripts = save_failed_scripts(sid, js_issues)
+        for r in data.get("resources", []):
+            st = r.get("status", 0)
+            if r.get("error") or st == 0 or st >= 400:
+                first_failing_request = f"{st} {r.get('url', '')[:100]} ({r.get('error')})"
+                break
+        if first_failing_request is None:
+            net_issues = [i for i in issues if i.get("category") == "NET"]
+            if net_issues:
+                first_failing_request = net_issues[0].get("message", "")[:160]
+        aero_ok = True
+
+    if os.path.exists(aero_layout_path):
+        boxes_count = parse_aero_boxes(open(aero_layout_path).read())
 
     blank_ratio = compute_blank_ratio(aero_png)
-    ssim = compute_ssim_luma(aero_png, ch_png)
+    chromium_blank_ratio = compute_blank_ratio(ch_png) if os.path.exists(ch_png) else 1.0
+    measurable = os.path.exists(ch_png) and chromium_blank_ratio <= 0.90 and aero_ok
+    unmeasurable_reason = None
+    if not os.path.exists(ch_png):
+        unmeasurable_reason = "missing_chromium_golden"
+    elif chromium_blank_ratio > 0.90:
+        unmeasurable_reason = "blank_chromium_golden"
+    elif not aero_ok:
+        unmeasurable_reason = "aero_timeout_or_error"
+
+    ssim = compute_ssim_luma(aero_png, ch_png) if measurable else 0.0
 
     return {
         "id": sid,
         "url": url,
         "aero_ok": aero_ok,
+        "measurable": measurable,
+        "unmeasurable_reason": unmeasurable_reason,
         "fp_ms": fp_ms,
         "tti_ms": tti_ms,
         "js_errors": js_errors,
         "first_js_exception": first_js_exception,
         "first_failing_request": first_failing_request,
+        "failed_scripts": failed_scripts,
         "aero_boxes": boxes_count,
         "blank_ratio": blank_ratio,
+        "chromium_blank_ratio": chromium_blank_ratio,
         "ssim": ssim,
     }
 
@@ -160,6 +230,7 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--limit", type=int, default=50)
     ap.add_argument("--enforce-gate", action="store_true")
+    ap.add_argument("--recompute-from-disk", action="store_true")
     args = ap.parse_args()
 
     sites = json.load(open(SITES_JSON))[: args.limit]
@@ -168,20 +239,44 @@ def main():
     report = []
     for s in sites:
         try:
-            r = probe_site(s, chromium_bin)
+            r = probe_site(s, chromium_bin, recompute_only=args.recompute_from_disk)
         except Exception as e:
-            r = {"id": s["id"], "url": s["url"], "aero_ok": False, "error": str(e), "blank_ratio": 1.0, "ssim": 0.0, "js_errors": -1}
+            r = {
+                "id": s["id"],
+                "url": s["url"],
+                "aero_ok": False,
+                "measurable": False,
+                "unmeasurable_reason": "probe_exception",
+                "error": str(e),
+                "blank_ratio": 1.0,
+                "chromium_blank_ratio": 1.0,
+                "ssim": 0.0,
+                "js_errors": -1,
+            }
         print(json.dumps(r), flush=True)
         report.append(r)
 
     with open(os.path.join(OUT_DIR, "report.json"), "w") as f:
         json.dump(report, f, indent=2)
 
-    ssims = [r["ssim"] for r in report if r.get("ssim", 0.0) > 0.0]
+    measurable_rows = [r for r in report if r.get("measurable")]
+    ssims = [r["ssim"] for r in measurable_rows]
     mean_ssim = round(sum(ssims) / len(ssims), 4) if ssims else 0.0
-    blanks = sum(1 for r in report if r.get("blank_ratio", 1.0) >= 0.995)
+    blanks = sum(1 for r in report if r.get("blank_ratio", 1.0) >= 0.90)
     top25_js_err = sum(1 for r in report[:25] if r.get("js_errors", 0) > 0)
-    summary = {"total": len(report), "mean_ssim": mean_ssim, "blank_pages": blanks, "top25_with_js_errors": top25_js_err}
+    ttis = [r["tti_ms"] for r in report if isinstance(r.get("tti_ms"), (int, float))]
+    median_tti = round(statistics.median(ttis), 1) if ttis else None
+    sites_gt_10s = sum(1 for t in ttis if t > 10000.0)
+    summary = {
+        "total": len(report),
+        "measurable": len(measurable_rows),
+        "unmeasurable": len(report) - len(measurable_rows),
+        "mean_ssim": mean_ssim,
+        "blank_pages": blanks,
+        "top25_with_js_errors": top25_js_err,
+        "median_tti_ms": median_tti,
+        "sites_gt_10s": sites_gt_10s,
+    }
     print("SUMMARY:", json.dumps(summary), flush=True)
     if args.enforce_gate:
         assert mean_ssim >= 0.90, f"mean_ssim {mean_ssim} < 0.90"

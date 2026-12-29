@@ -1,0 +1,483 @@
+{
+  "url": "https://vercel.com/",
+  "html_fetch_ms": 675.61,
+  "html_first_paint_ms": 675.61,
+  "css_fetch_ms": 452.86,
+  "js_init_ms": 3981.03,
+  "dom_interactive_ms": 5109.5,
+  "load_ms": 5109.51,
+  "total_ready_ms": 5109.51,
+  "resources": [
+    {
+      "url": "https://vercel.com/",
+      "kind": "document",
+      "status": 200,
+      "start_ms": 0.0,
+      "duration_ms": 675.61,
+      "bytes": 622145,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://vercel.com/vc-ap-vercel-marketing/_next/static/immutable/chunks/3u82rwmj_1n8p.css",
+      "kind": "css",
+      "status": 200,
+      "start_ms": 703.49,
+      "duration_ms": 170.35,
+      "bytes": 7374,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://vercel.com/vc-ap-vercel-marketing/_next/static/immutable/chunks/12b1xuk--c-ey.css",
+      "kind": "css",
+      "status": 200,
+      "start_ms": 703.42,
+      "duration_ms": 382.84,
+      "bytes": 117623,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://vercel.com/vc-ap-vercel-marketing/_next/static/immutable/chunks/1q7v_4rpztd9n.css",
+      "kind": "css",
+      "status": 200,
+      "start_ms": 703.38,
+      "duration_ms": 389.93,
+      "bytes": 1086129,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://vercel.com/vc-ap-vercel-marketing/_next/static/immutable/chunks/0k8eew0tv0e4j.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 1200.12,
+      "duration_ms": 194.01,
+      "bytes": 15057,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://vercel.com/vc-ap-vercel-marketing/_next/static/immutable/chunks/1qdzx-sd_a_5r.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 1402.33,
+      "duration_ms": 71.15,
+      "bytes": 35006,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://vercel.com/vc-ap-vercel-marketing/_next/static/immutable/chunks/364u6sz3v3dbw.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 1476.67,
+      "duration_ms": 117.69,
+      "bytes": 26596,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://vercel.com/vc-ap-vercel-marketing/_next/static/immutable/chunks/31qofpcmr7bj-.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 1598.21,
+      "duration_ms": 199.75,
+      "bytes": 133598,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://vercel.com/vc-ap-vercel-marketing/_next/static/immutable/chunks/0n3frqlh5-y9f.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 1815.56,
+      "duration_ms": 136.74,
+      "bytes": 208580,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://vercel.com/vc-ap-vercel-marketing/_next/static/immutable/chunks/051kosij96rmb.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 1962.58,
+      "duration_ms": 142.22,
+      "bytes": 26521,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://vercel.com/vc-ap-vercel-marketing/_next/static/immutable/chunks/3rorih6hglzs-.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 2108.55,
+      "duration_ms": 97.72,
+      "bytes": 27039,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://vercel.com/vc-ap-vercel-marketing/_next/static/immutable/chunks/turbopack-2lu2__esc4bab.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 2212.95,
+      "duration_ms": 100.71,
+      "bytes": 14128,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://vercel.com/vc-ap-vercel-marketing/_next/static/immutable/chunks/2ha-sjkmpdxat.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 2334.64,
+      "duration_ms": 179.91,
+      "bytes": 14939,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://vercel.com/vc-ap-vercel-marketing/_next/static/immutable/chunks/1qu61206mmown.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 2524.67,
+      "duration_ms": 98.85,
+      "bytes": 3733,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://vercel.com/vc-ap-vercel-marketing/_next/static/immutable/chunks/0c6qkl2b0ixj7.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 2624.91,
+      "duration_ms": 70.11,
+      "bytes": 67434,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://vercel.com/vc-ap-vercel-marketing/_next/static/immutable/chunks/2wtuax__d65x4.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 2703.34,
+      "duration_ms": 112.68,
+      "bytes": 249416,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://vercel.com/vc-ap-vercel-marketing/_next/static/immutable/chunks/2vu-agf2xf-l_.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 2832.88,
+      "duration_ms": 62.64,
+      "bytes": 31855,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://vercel.com/vc-ap-vercel-marketing/_next/static/immutable/chunks/2hlthcinxvnjo.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 2918.93,
+      "duration_ms": 66.73,
+      "bytes": 40426,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://vercel.com/vc-ap-vercel-marketing/_next/static/immutable/chunks/1jyz454cxlvyp.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 2990.96,
+      "duration_ms": 64.36,
+      "bytes": 46466,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://vercel.com/vc-ap-vercel-marketing/_next/static/immutable/chunks/02-8sdlzp02xc.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 3060.17,
+      "duration_ms": 74.5,
+      "bytes": 31752,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://vercel.com/vc-ap-vercel-marketing/_next/static/immutable/chunks/3djb6ovno14bs.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 3137.75,
+      "duration_ms": 56.86,
+      "bytes": 25059,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://vercel.com/vc-ap-vercel-marketing/_next/static/immutable/chunks/3tol17q29lkg_.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 3202.61,
+      "duration_ms": 71.56,
+      "bytes": 2088,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://vercel.com/vc-ap-vercel-marketing/_next/static/immutable/chunks/1aoy--xxngfz0.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 3275.1,
+      "duration_ms": 60.92,
+      "bytes": 32221,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://vercel.com/vc-ap-vercel-marketing/_next/static/immutable/chunks/1qw9o0vrb73il.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 3342.2,
+      "duration_ms": 62.32,
+      "bytes": 70182,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://vercel.com/vc-ap-vercel-marketing/_next/static/immutable/chunks/0d5nifv1_c5a6.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 3406.65,
+      "duration_ms": 57.83,
+      "bytes": 14889,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://vercel.com/vc-ap-vercel-marketing/_next/static/immutable/chunks/23zaqiqgzs3ak.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 3471.87,
+      "duration_ms": 73.51,
+      "bytes": 29424,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://vercel.com/vc-ap-vercel-marketing/_next/static/immutable/chunks/3ih-vgkwefu3z.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 3552.49,
+      "duration_ms": 62.6,
+      "bytes": 47328,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://vercel.com/vc-ap-vercel-marketing/_next/static/immutable/chunks/1vitxpwbofwno.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 3620.52,
+      "duration_ms": 64.7,
+      "bytes": 2002,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://vercel.com/vc-ap-vercel-marketing/_next/static/immutable/chunks/1_xa84vcdxvsv.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 3687.54,
+      "duration_ms": 67.76,
+      "bytes": 33145,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://vercel.com/vc-ap-vercel-marketing/_next/static/immutable/chunks/1tyrmkdaobma-.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 3764.21,
+      "duration_ms": 81.18,
+      "bytes": 39143,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://vercel.com/vc-ap-vercel-marketing/_next/static/immutable/chunks/2m3ak6tm6kxwm.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 3856.15,
+      "duration_ms": 58.85,
+      "bytes": 31115,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://vercel.com/vc-ap-vercel-marketing/_next/static/immutable/chunks/00km8w9fcpuxm.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 3924.81,
+      "duration_ms": 60.27,
+      "bytes": 35900,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://vercel.com/vc-ap-vercel-marketing/_next/static/immutable/chunks/1g9cpjj_fhyd1.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 3990.43,
+      "duration_ms": 64.7,
+      "bytes": 39554,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://vercel.com/vc-ap-vercel-marketing/_next/static/immutable/chunks/0dwhn1ab30-a8.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 4059.43,
+      "duration_ms": 64.87,
+      "bytes": 64576,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://vercel.com/vc-ap-vercel-marketing/_next/static/immutable/chunks/2b1gj0mdvnug8.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 4131.18,
+      "duration_ms": 63.68,
+      "bytes": 38479,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://vercel.com/vc-ap-vercel-marketing/_next/static/immutable/chunks/2xfsjg3nv75-w.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 4197.69,
+      "duration_ms": 66.75,
+      "bytes": 42719,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://vercel.com/vc-ap-vercel-marketing/_next/static/immutable/chunks/2oz2xbis7ej83.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 4269.34,
+      "duration_ms": 65.35,
+      "bytes": 31967,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://vercel.com/vc-ap-vercel-marketing/_next/static/immutable/chunks/32zm-0du02j9b.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 4337.36,
+      "duration_ms": 67.53,
+      "bytes": 64694,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://vercel.com/vc-ap-vercel-marketing/_next/static/immutable/chunks/3jy39ssemozzn.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 4417.55,
+      "duration_ms": 57.86,
+      "bytes": 41636,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://vercel.com/vc-ap-vercel-marketing/_next/static/immutable/chunks/3ruk7lod3flf4.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 4483.56,
+      "duration_ms": 61.17,
+      "bytes": 1916,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://vercel.com/vc-ap-vercel-marketing/_next/static/immutable/chunks/16470m8t5922l.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 4546.79,
+      "duration_ms": 77.53,
+      "bytes": 74534,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://vercel.com/vc-ap-vercel-marketing/_next/static/immutable/chunks/3e7aatm_3bw_4.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 4630.28,
+      "duration_ms": 65.23,
+      "bytes": 44604,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://vercel.com/vc-ap-vercel-marketing/_next/static/immutable/chunks/0mcckt3iie2bx.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 4703.05,
+      "duration_ms": 62.13,
+      "bytes": 28098,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://vercel.com/vc-ap-vercel-marketing/_next/static/immutable/chunks/20nivj1ce22dt.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 4772.03,
+      "duration_ms": 64.7,
+      "bytes": 41881,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://vercel.com/vc-ap-vercel-marketing/_next/static/immutable/chunks/0c0hxoamwjsbw.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 4844.31,
+      "duration_ms": 61.6,
+      "bytes": 112594,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://vercel.com/vc-ap-vercel-marketing/_next/static/immutable/chunks/1nzjvalif551t.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 4967.22,
+      "duration_ms": 57.38,
+      "bytes": 33647,
+      "from_cache": false,
+      "error": null
+    }
+  ],
+  "script_timings": [],
+  "boot_checklist": [],
+  "issues": [
+    {
+      "severity": "ERROR",
+      "category": "JS",
+      "url": "https://vercel.com/vc-ap-vercel-marketing/_next/static/immutable/chunks/2vu-agf2xf-l_.js",
+      "line": 6,
+      "message": "https://vercel.com/vc-ap-vercel-marketing/_next/static/immutable/chunks/2vu-agf2xf-l_.js:6: SyntaxError (6:11355): expected identifier, got LBracket"
+    }
+  ]
+}

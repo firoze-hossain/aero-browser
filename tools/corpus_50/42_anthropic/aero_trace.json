@@ -1,0 +1,563 @@
+{
+  "url": "https://www.anthropic.com/",
+  "html_fetch_ms": 243.2,
+  "html_first_paint_ms": 243.2,
+  "css_fetch_ms": 235.71,
+  "js_init_ms": 4333.72,
+  "dom_interactive_ms": 4812.63,
+  "load_ms": 4812.63,
+  "total_ready_ms": 4812.63,
+  "resources": [
+    {
+      "url": "https://www.anthropic.com/",
+      "kind": "document",
+      "status": 200,
+      "start_ms": 0.0,
+      "duration_ms": 243.2,
+      "bytes": 182266,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://www.anthropic.com/_next/static/chunks/3l5qsi0ymqnv1.css",
+      "kind": "css",
+      "status": 200,
+      "start_ms": 271.56,
+      "duration_ms": 24.48,
+      "bytes": 3594,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://www.anthropic.com/_next/static/chunks/35kgeponsm5_v.css",
+      "kind": "css",
+      "status": 200,
+      "start_ms": 271.63,
+      "duration_ms": 25.85,
+      "bytes": 66116,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://www.anthropic.com/_next/static/chunks/2u-pvx84ismhk.css",
+      "kind": "css",
+      "status": 200,
+      "start_ms": 271.93,
+      "duration_ms": 26.72,
+      "bytes": 29148,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://www.anthropic.com/_next/static/chunks/3wys8kwk_sm8u.css",
+      "kind": "css",
+      "status": 200,
+      "start_ms": 271.9,
+      "duration_ms": 33.97,
+      "bytes": 109598,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://www.anthropic.com/_next/static/chunks/1x-u6_drx-mkm.css",
+      "kind": "css",
+      "status": 200,
+      "start_ms": 272.06,
+      "duration_ms": 34.04,
+      "bytes": 120875,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://www.anthropic.com/_next/static/chunks/09krst8gi0qim.css",
+      "kind": "css",
+      "status": 200,
+      "start_ms": 272.1,
+      "duration_ms": 36.19,
+      "bytes": 109110,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://www.anthropic.com/_next/static/chunks/2a28falug721c.css",
+      "kind": "css",
+      "status": 200,
+      "start_ms": 272.05,
+      "duration_ms": 40.5,
+      "bytes": 106515,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://www.anthropic.com/_next/static/chunks/411c0h7yon5p4.css",
+      "kind": "css",
+      "status": 200,
+      "start_ms": 272.45,
+      "duration_ms": 126.01,
+      "bytes": 2196,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://www.anthropic.com/_next/static/chunks/3v9srtad803nk.css",
+      "kind": "css",
+      "status": 200,
+      "start_ms": 272.31,
+      "duration_ms": 128.26,
+      "bytes": 117973,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://www.anthropic.com/_next/static/chunks/0e2xydtxydwug.css",
+      "kind": "css",
+      "status": 200,
+      "start_ms": 271.98,
+      "duration_ms": 128.69,
+      "bytes": 119866,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://www.anthropic.com/_next/static/chunks/08ti7frr9mttf.css",
+      "kind": "css",
+      "status": 200,
+      "start_ms": 272.45,
+      "duration_ms": 129.57,
+      "bytes": 15000,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://www.anthropic.com/_next/static/chunks/2lp-2a08ze16w.css",
+      "kind": "css",
+      "status": 200,
+      "start_ms": 271.64,
+      "duration_ms": 139.56,
+      "bytes": 121200,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://www.anthropic.com/_next/static/chunks/0hs7ey_o8ngz8.css",
+      "kind": "css",
+      "status": 200,
+      "start_ms": 272.49,
+      "duration_ms": 141.64,
+      "bytes": 728,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://www.anthropic.com/_next/static/chunks/09d_m5-ttuoz5.css",
+      "kind": "css",
+      "status": 200,
+      "start_ms": 272.47,
+      "duration_ms": 143.69,
+      "bytes": 482,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://www.anthropic.com/_next/static/chunks/1yt2rxn_e4c10.css",
+      "kind": "css",
+      "status": 200,
+      "start_ms": 272.24,
+      "duration_ms": 144.52,
+      "bytes": 124345,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://www.anthropic.com/_next/static/chunks/0ee27b30vcrbu.css",
+      "kind": "css",
+      "status": 200,
+      "start_ms": 272.25,
+      "duration_ms": 188.56,
+      "bytes": 110685,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://www.anthropic.com/_next/static/chunks/08-h-fiz2t4lt.css",
+      "kind": "css",
+      "status": 200,
+      "start_ms": 272.15,
+      "duration_ms": 189.14,
+      "bytes": 119496,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://www.anthropic.com/_next/static/chunks/05kxdismp7ugb.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 532.45,
+      "duration_ms": 250.12,
+      "bytes": 229424,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://www.anthropic.com/_next/static/chunks/06li3so830n2d.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 801.74,
+      "duration_ms": 194.81,
+      "bytes": 176582,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://www.anthropic.com/_next/static/chunks/turbopack-27u243h3tbor7.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 1021.37,
+      "duration_ms": 104.32,
+      "bytes": 11776,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://www.anthropic.com/_next/static/chunks/15cn0_3gflokn.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 1130.33,
+      "duration_ms": 57.74,
+      "bytes": 14168,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://www.anthropic.com/_next/static/chunks/0t91kqek22tpl.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 1194.11,
+      "duration_ms": 27.64,
+      "bytes": 559,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://www.anthropic.com/_next/static/chunks/1zzm0ydindzm_.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 1224.38,
+      "duration_ms": 78.71,
+      "bytes": 27267,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://www.anthropic.com/_next/static/chunks/2v0wer10udtkm.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 1313.47,
+      "duration_ms": 48.09,
+      "bytes": 24035,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://www.anthropic.com/_next/static/chunks/1ptg8dex8s0fv.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 1365.51,
+      "duration_ms": 51.55,
+      "bytes": 38159,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://www.anthropic.com/_next/static/chunks/0ur7hgwody5ns.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 1426.37,
+      "duration_ms": 51.13,
+      "bytes": 29671,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://www.anthropic.com/_next/static/chunks/37py6ki2eoqat.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 1482.06,
+      "duration_ms": 329.4,
+      "bytes": 30395,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://www.anthropic.com/_next/static/chunks/3s5xa27_9pppq.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 1815.05,
+      "duration_ms": 36.57,
+      "bytes": 32192,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://www.anthropic.com/_next/static/chunks/244cfheas3_fg.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 1857.58,
+      "duration_ms": 67.5,
+      "bytes": 112478,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://www.anthropic.com/_next/static/chunks/2s_tty052h6zd.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 1939.74,
+      "duration_ms": 31.4,
+      "bytes": 43707,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://www.anthropic.com/_next/static/chunks/0rd9z_hcqxa8r.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 1980.24,
+      "duration_ms": 52.03,
+      "bytes": 73124,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://www.anthropic.com/_next/static/chunks/0bpya9osbx5ow.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 2042.73,
+      "duration_ms": 39.88,
+      "bytes": 36672,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://www.anthropic.com/_next/static/chunks/2db91edqkklnj.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 2089.43,
+      "duration_ms": 102.82,
+      "bytes": 38010,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://www.anthropic.com/_next/static/chunks/0hj_e5sb2kqkc.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 2196.15,
+      "duration_ms": 36.0,
+      "bytes": 36675,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://www.anthropic.com/_next/static/chunks/2fg9zhw9tfhp9.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 2239.85,
+      "duration_ms": 32.24,
+      "bytes": 45567,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://www.anthropic.com/_next/static/chunks/2lt4fpd9ajr3a.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 2280.53,
+      "duration_ms": 31.15,
+      "bytes": 4974,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://www.anthropic.com/_next/static/chunks/3ygskg-ucmdlh.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 2321.14,
+      "duration_ms": 31.24,
+      "bytes": 26838,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://www.anthropic.com/_next/static/chunks/2kcxgv3kd4npq.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 2360.29,
+      "duration_ms": 32.1,
+      "bytes": 33075,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://www.anthropic.com/_next/static/chunks/0lyxh91o_2me0.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 2398.84,
+      "duration_ms": 32.75,
+      "bytes": 29014,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://www.anthropic.com/_next/static/chunks/2lnpjeygsvwf5.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 2439.01,
+      "duration_ms": 272.84,
+      "bytes": 43375,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://www.anthropic.com/_next/static/chunks/18ct05akze9ta.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 2720.62,
+      "duration_ms": 401.68,
+      "bytes": 27690,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://www.anthropic.com/_next/static/chunks/1q_mdv6ljqy26.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 3130.76,
+      "duration_ms": 31.66,
+      "bytes": 42031,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://www.anthropic.com/_next/static/chunks/391dc7uv0yb3o.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 3168.61,
+      "duration_ms": 133.37,
+      "bytes": 42683,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://www.anthropic.com/_next/static/chunks/43usmozsyutw4.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 3317.75,
+      "duration_ms": 126.47,
+      "bytes": 80678,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://www.anthropic.com/_next/static/chunks/1o0q1aq6y5sat.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 3464.34,
+      "duration_ms": 87.41,
+      "bytes": 57541,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://www.anthropic.com/_next/static/chunks/34jjmysy5_k08.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 3563.67,
+      "duration_ms": 39.25,
+      "bytes": 70694,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://www.anthropic.com/_next/static/chunks/1rph0r7b-ap4h.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 3613.55,
+      "duration_ms": 68.97,
+      "bytes": 58653,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://www.anthropic.com/_next/static/chunks/2wb7invs40yrt.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 3695.0,
+      "duration_ms": 36.84,
+      "bytes": 51244,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://www.anthropic.com/_next/static/chunks/1p1pxqv4rshmw.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 3744.1,
+      "duration_ms": 37.95,
+      "bytes": 39825,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://www.anthropic.com/_next/static/chunks/22y_pzysqb7nn.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 3790.28,
+      "duration_ms": 691.55,
+      "bytes": 260901,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://www.anthropic.com/_next/static/chunks/0akevgxoltaim.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 4509.6,
+      "duration_ms": 63.67,
+      "bytes": 76000,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://www.anthropic.com/_next/static/chunks/0cz1d0mv5g_q7.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 4587.93,
+      "duration_ms": 64.71,
+      "bytes": 112594,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://www.anthropic.com/_next/static/chunks/0x8o3zzk9ap7z.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 4713.28,
+      "duration_ms": 37.96,
+      "bytes": 29170,
+      "from_cache": false,
+      "error": null
+    }
+  ],
+  "script_timings": [],
+  "boot_checklist": [],
+  "issues": [
+    {
+      "severity": "ERROR",
+      "category": "JS",
+      "url": "https://www.anthropic.com/_next/static/chunks/18ct05akze9ta.js",
+      "line": 1,
+      "message": "https://www.anthropic.com/_next/static/chunks/18ct05akze9ta.js:1: SyntaxError: Illegal 'use strict' directive in function with non-simple parameter list"
+    }
+  ]
+}

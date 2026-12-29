@@ -1,0 +1,5 @@
+Block #document [x=0.0 y=0.0 w=1280.0 h=45.7] disp=Block pos=Static op=1.00 col=(17,24,39,255)
+  Block <html> [x=0.0 y=0.0 w=1280.0 h=45.7] disp=Block pos=Static op=1.00 col=(17,24,39,255)
+    Block <body> [x=0.0 y=0.0 w=1280.0 h=45.7] disp=Block pos=Static op=1.00 col=(51,51,51,255)
+      Inline "*/\nstyle {\n  display: none !important;\n}" [x=0.0 y=0.0 w=1097.8 h=45.7] disp=Inline pos=Static op=1.00 col=(51,51,51,255)
+      Inline <app-root> [x=970.2 y=22.9 w=0.0 h=0.0] disp=Inline pos=Static op=1.00 col=(51,51,51,255)

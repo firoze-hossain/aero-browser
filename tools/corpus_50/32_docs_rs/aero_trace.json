@@ -1,0 +1,95 @@
+{
+  "url": "https://docs.rs/",
+  "html_fetch_ms": 346.53,
+  "html_first_paint_ms": 346.53,
+  "css_fetch_ms": 74.59,
+  "js_init_ms": 454.06,
+  "dom_interactive_ms": 875.19,
+  "load_ms": 875.19,
+  "total_ready_ms": 875.19,
+  "resources": [
+    {
+      "url": "https://docs.rs/",
+      "kind": "document",
+      "status": 200,
+      "start_ms": 0.0,
+      "duration_ms": 346.53,
+      "bytes": 20399,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://docs.rs/-/static/v/77e8b1ee969a0ba5/style.css",
+      "kind": "css",
+      "status": 200,
+      "start_ms": 376.36,
+      "duration_ms": 30.41,
+      "bytes": 40571,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://docs.rs/-/static/v/77e8b1ee969a0ba5/font-awesome.css",
+      "kind": "css",
+      "status": 200,
+      "start_ms": 376.4,
+      "duration_ms": 36.13,
+      "bytes": 90779,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://docs.rs/-/static/v/77e8b1ee969a0ba5/vendored.css",
+      "kind": "css",
+      "status": 200,
+      "start_ms": 376.35,
+      "duration_ms": 41.02,
+      "bytes": 26857,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://docs.rs/-/static/v/77e8b1ee969a0ba5/keyboard.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 478.15,
+      "duration_ms": 63.92,
+      "bytes": 4272,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://docs.rs/-/static/v/77e8b1ee969a0ba5/menu.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 542.8,
+      "duration_ms": 34.12,
+      "bytes": 17505,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://docs.rs/-/partial/alerts/",
+      "kind": "fetch",
+      "status": 200,
+      "start_ms": 582.7,
+      "duration_ms": 54.12,
+      "bytes": 0,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://docs.rs/-/partial/abnormalities/",
+      "kind": "fetch",
+      "status": 200,
+      "start_ms": 583.74,
+      "duration_ms": 283.42,
+      "bytes": 186,
+      "from_cache": false,
+      "error": null
+    }
+  ],
+  "script_timings": [],
+  "boot_checklist": [],
+  "issues": []
+}

@@ -1,0 +1,160 @@
+{
+  "url": "https://start.spring.io/",
+  "html_fetch_ms": 1120.8,
+  "html_first_paint_ms": 1120.8,
+  "css_fetch_ms": 21.18,
+  "js_init_ms": 2837.55,
+  "dom_interactive_ms": 3979.52,
+  "load_ms": 3979.52,
+  "total_ready_ms": 3979.52,
+  "resources": [
+    {
+      "url": "https://start.spring.io/",
+      "kind": "document",
+      "status": 200,
+      "start_ms": 0.0,
+      "duration_ms": 1120.8,
+      "bytes": 4971,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://start.spring.io:443/main.354.9723431f4767116e7697.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 1187.15,
+      "duration_ms": 23.87,
+      "bytes": 3226,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://start.spring.io:443/main.269.9723431f4767116e7697.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 1214.23,
+      "duration_ms": 307.34,
+      "bytes": 196936,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://start.spring.io:443/main.792.9723431f4767116e7697.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 1551.41,
+      "duration_ms": 50.76,
+      "bytes": 277606,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://start.spring.io/666.b97a01a86be4b87bcaeb.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 1890.9,
+      "duration_ms": 268.48,
+      "bytes": 63043,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://start.spring.io/727.4122d3af4fb1da4a0759.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 2172.33,
+      "duration_ms": 17.02,
+      "bytes": 779,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://start.spring.io/542.27e39917222414d4627b.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 2193.78,
+      "duration_ms": 16.2,
+      "bytes": 26600,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://start.spring.io/555.98060b331ceeb1d8576b.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 2241.65,
+      "duration_ms": 79.35,
+      "bytes": 290976,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://start.spring.io/235.e03287511a886d9fe7b5.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 2440.72,
+      "duration_ms": 18.84,
+      "bytes": 51198,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://start.spring.io/metadata/client",
+      "kind": "fetch",
+      "status": 200,
+      "start_ms": 1885.8,
+      "duration_ms": 773.97,
+      "bytes": 77642,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://start.spring.io/97.4c1ebaa88a7661287a77.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 3612.4,
+      "duration_ms": 88.15,
+      "bytes": 70709,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://start.spring.io/755.3d0274dcbb967d96dbd5.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 3727.38,
+      "duration_ms": 62.18,
+      "bytes": 29070,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://start.spring.io/390.adce50d3ca9f2cf640c7.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 3799.7,
+      "duration_ms": 40.55,
+      "bytes": 29514,
+      "from_cache": false,
+      "error": null
+    }
+  ],
+  "script_timings": [],
+  "boot_checklist": [],
+  "issues": [
+    {
+      "severity": "WARN",
+      "category": "NET",
+      "url": "https://static.cloudflareinsights.com/beacon.min.js/vce701823e78c4301a35b7e07294d87301792088814092",
+      "line": 0,
+      "message": "Failed to load script: https://static.cloudflareinsights.com/beacon.min.js/vce701823e78c4301a35b7e07294d87301792088814092"
+    },
+    {
+      "severity": "INFO",
+      "category": "SHIELDS",
+      "url": "https://static.cloudflareinsights.com/beacon.min.js/vce701823e78c4301a35b7e07294d87301792088814092",
+      "line": 0,
+      "message": "Blocked fetch subresource by Shields rule"
+    }
+  ]
+}

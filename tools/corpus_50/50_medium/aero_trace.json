@@ -1,0 +1,954 @@
+{
+  "url": "https://medium.com/",
+  "html_fetch_ms": 118.77,
+  "html_first_paint_ms": 118.77,
+  "css_fetch_ms": 106.65,
+  "js_init_ms": 9259.83,
+  "dom_interactive_ms": 9485.25,
+  "load_ms": 9485.25,
+  "total_ready_ms": 9485.25,
+  "resources": [
+    {
+      "url": "https://medium.com/",
+      "kind": "document",
+      "status": 200,
+      "start_ms": 0.0,
+      "duration_ms": 118.77,
+      "bytes": 53709,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://glyph.medium.com/css/unbound.css",
+      "kind": "css",
+      "status": 200,
+      "start_ms": 136.6,
+      "duration_ms": 82.36,
+      "bytes": 19440,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://cdn-client.medium.com/lite/assets/chunk-DVaCdWOMkG.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 283.13,
+      "duration_ms": 105.66,
+      "bytes": 291360,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://cdn-client.medium.com/lite/assets/chunk-Iskv5EzpRr.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 389.6,
+      "duration_ms": 69.73,
+      "bytes": 346299,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://cdn-client.medium.com/lite/assets/chunk-MyBVEsQdv2.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 460.29,
+      "duration_ms": 28.82,
+      "bytes": 7020,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://cdn-client.medium.com/lite/assets/chunk-COqF_u9vpj.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 489.26,
+      "duration_ms": 72.71,
+      "bytes": 318165,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://cdn-client.medium.com/lite/assets/chunk-CE1JgOpaCh.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 563.91,
+      "duration_ms": 104.91,
+      "bytes": 186420,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://cdn-client.medium.com/lite/assets/chunk-DS75n-bxq_.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 669.21,
+      "duration_ms": 140.9,
+      "bytes": 89575,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://cdn-client.medium.com/lite/assets/chunk-DAY1Jsv3Zc.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 810.45,
+      "duration_ms": 58.08,
+      "bytes": 14153,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://cdn-client.medium.com/lite/assets/chunk-d01Wen3m8r.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 868.62,
+      "duration_ms": 62.45,
+      "bytes": 83254,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://cdn-client.medium.com/lite/assets/chunk-agNlOV_2ja.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 931.67,
+      "duration_ms": 377.77,
+      "bytes": 206046,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://cdn-client.medium.com/lite/assets/chunk-ooQEDkeUMp.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 1311.07,
+      "duration_ms": 90.44,
+      "bytes": 131716,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://cdn-client.medium.com/lite/assets/chunk-DF1Bjv5PBb.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 1402.63,
+      "duration_ms": 27.1,
+      "bytes": 20314,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://cdn-client.medium.com/lite/assets/chunk-Cq6vKwtHTc.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 1429.99,
+      "duration_ms": 39.48,
+      "bytes": 39778,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://cdn-client.medium.com/lite/assets/chunk-C94ao5Zps4.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 1469.84,
+      "duration_ms": 40.95,
+      "bytes": 40416,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://cdn-client.medium.com/lite/assets/chunk-BJqlPz1Nr3.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 1511.43,
+      "duration_ms": 122.24,
+      "bytes": 339057,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://cdn-client.medium.com/lite/assets/chunk-DCiOskn5pe.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 1636.39,
+      "duration_ms": 215.58,
+      "bytes": 308219,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://cdn-client.medium.com/lite/assets/chunk-KCmcgLVSpi.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 1854.77,
+      "duration_ms": 95.7,
+      "bytes": 159604,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://cdn-client.medium.com/lite/assets/chunk-Ctgkk9aZKF.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 1951.03,
+      "duration_ms": 28.28,
+      "bytes": 4459,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://cdn-client.medium.com/lite/assets/chunk-Bw5I_Nndrn.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 1979.43,
+      "duration_ms": 19.22,
+      "bytes": 3568,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://cdn-client.medium.com/lite/assets/chunk-Ds8nAKP15S.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 1998.68,
+      "duration_ms": 20.57,
+      "bytes": 6148,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://cdn-client.medium.com/lite/assets/chunk-B6M-CILlz2.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 2019.48,
+      "duration_ms": 29.6,
+      "bytes": 23112,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://cdn-client.medium.com/lite/assets/chunk-QUCraKDggh.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 2049.41,
+      "duration_ms": 29.56,
+      "bytes": 6315,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://cdn-client.medium.com/lite/assets/chunk-DnguU4eYLS.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 2079.18,
+      "duration_ms": 29.42,
+      "bytes": 15561,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://cdn-client.medium.com/lite/assets/chunk-DQUbTG73qT.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 2108.7,
+      "duration_ms": 40.68,
+      "bytes": 39520,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://cdn-client.medium.com/lite/assets/chunk-YS8yMOhcYQ.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 2149.79,
+      "duration_ms": 19.26,
+      "bytes": 1383,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://cdn-client.medium.com/lite/assets/entry-VEhCdOHR1k.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 2169.16,
+      "duration_ms": 29.95,
+      "bytes": 18384,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://cdn-client.medium.com/lite/assets/chunk-dIyK6dtmgV.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 2199.4,
+      "duration_ms": 30.72,
+      "bytes": 38559,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://cdn-client.medium.com/lite/assets/chunk-DVsWb1G_8u.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 2230.61,
+      "duration_ms": 29.08,
+      "bytes": 14552,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://cdn-client.medium.com/lite/assets/chunk-BF5zFhNDVt.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 2260.07,
+      "duration_ms": 418.97,
+      "bytes": 18863,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://cdn-client.medium.com/lite/assets/chunk-l_DCgIuzmZ.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 2679.49,
+      "duration_ms": 450.06,
+      "bytes": 4404,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://cdn-client.medium.com/lite/assets/chunk-ByWVCOvfvL.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 3129.73,
+      "duration_ms": 230.72,
+      "bytes": 15789,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://cdn-client.medium.com/lite/assets/chunk-BzvsKErNyY.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 3360.62,
+      "duration_ms": 169.84,
+      "bytes": 56259,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://cdn-client.medium.com/lite/assets/chunk-D-owYLbDtX.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 3530.98,
+      "duration_ms": 98.45,
+      "bytes": 46101,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://cdn-client.medium.com/lite/assets/chunk-DItkuJ4Csl.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 3629.56,
+      "duration_ms": 30.28,
+      "bytes": 2846,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://cdn-client.medium.com/lite/assets/chunk-Cg78LkwGtW.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 3660.15,
+      "duration_ms": 89.53,
+      "bytes": 35909,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://cdn-client.medium.com/lite/assets/chunk-BTRsgy9AKG.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 3750.13,
+      "duration_ms": 79.4,
+      "bytes": 19891,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://cdn-client.medium.com/lite/assets/chunk-CA1jNjb3Wb.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 3829.85,
+      "duration_ms": 81.52,
+      "bytes": 39204,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://cdn-client.medium.com/lite/assets/chunk-C7Yye4-XHa.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 3912.31,
+      "duration_ms": 276.41,
+      "bytes": 1876,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://cdn-client.medium.com/lite/assets/chunk-Cpnph9_V_D.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 4188.83,
+      "duration_ms": 120.05,
+      "bytes": 6757,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://cdn-client.medium.com/lite/assets/chunk-DnWngc0DUe.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 4309.04,
+      "duration_ms": 650.46,
+      "bytes": 51756,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://cdn-client.medium.com/lite/assets/chunk-zjoPTg1YCt.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 4960.43,
+      "duration_ms": 58.92,
+      "bytes": 8461,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://cdn-client.medium.com/lite/assets/chunk-fPpp4u_A_N.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 5019.56,
+      "duration_ms": 29.24,
+      "bytes": 1186,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://cdn-client.medium.com/lite/assets/chunk-BPksxm226t.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 5048.99,
+      "duration_ms": 29.97,
+      "bytes": 2200,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://cdn-client.medium.com/lite/assets/chunk-D3kG7YGcto.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 5079.08,
+      "duration_ms": 90.33,
+      "bytes": 45301,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://cdn-client.medium.com/lite/assets/chunk-DcJG30uoHC.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 5170.18,
+      "duration_ms": 209.29,
+      "bytes": 127871,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://cdn-client.medium.com/lite/assets/chunk-Dkug67OBOa.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 5380.48,
+      "duration_ms": 58.86,
+      "bytes": 39818,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://cdn-client.medium.com/lite/assets/chunk-Bd1typPL5T.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 5440.02,
+      "duration_ms": 48.58,
+      "bytes": 23069,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://cdn-client.medium.com/lite/assets/chunk-CkyvyA5TMp.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 5489.05,
+      "duration_ms": 309.19,
+      "bytes": 41842,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://cdn-client.medium.com/lite/assets/chunk-DbQWVYSfHn.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 5798.64,
+      "duration_ms": 49.38,
+      "bytes": 717,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://cdn-client.medium.com/lite/assets/chunk-CcGpNbtbh3.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 5848.19,
+      "duration_ms": 30.21,
+      "bytes": 4492,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://cdn-client.medium.com/lite/assets/chunk-B4NKO-92IG.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 5878.47,
+      "duration_ms": 70.13,
+      "bytes": 45065,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://cdn-client.medium.com/lite/assets/chunk-_YBYtpyUlq.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 5949.38,
+      "duration_ms": 28.72,
+      "bytes": 3722,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://cdn-client.medium.com/lite/assets/chunk-De_od_5d-r.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 5978.29,
+      "duration_ms": 29.96,
+      "bytes": 16843,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://cdn-client.medium.com/lite/assets/chunk-DSD1lhFMu4.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 6008.47,
+      "duration_ms": 59.3,
+      "bytes": 21253,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://cdn-client.medium.com/lite/assets/chunk-DMLtWPrGsw.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 6067.85,
+      "duration_ms": 29.84,
+      "bytes": 2729,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://cdn-client.medium.com/lite/assets/chunk-DYc2Qp2Vyr.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 6097.85,
+      "duration_ms": 769.76,
+      "bytes": 30571,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://cdn-client.medium.com/lite/assets/chunk-DBXvg89B-1.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 6867.68,
+      "duration_ms": 30.29,
+      "bytes": 1282,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://cdn-client.medium.com/lite/assets/chunk-Dfm7CPu5oa.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 6898.17,
+      "duration_ms": 49.98,
+      "bytes": 21655,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://cdn-client.medium.com/lite/assets/chunk-D9GG7vGaRN.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 6948.59,
+      "duration_ms": 29.43,
+      "bytes": 2067,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://cdn-client.medium.com/lite/assets/chunk-DmxeUfp-YZ.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 6978.13,
+      "duration_ms": 50.62,
+      "bytes": 25876,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://cdn-client.medium.com/lite/assets/chunk-BxU9LM5R3m.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 7029.03,
+      "duration_ms": 29.11,
+      "bytes": 957,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://cdn-client.medium.com/lite/assets/chunk-CXaof0ubM9.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 7058.35,
+      "duration_ms": 39.49,
+      "bytes": 2934,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://cdn-client.medium.com/lite/assets/chunk-BtPnROFesF.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 7098.79,
+      "duration_ms": 80.11,
+      "bytes": 59772,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://cdn-client.medium.com/lite/assets/chunk-B97TeloTJB.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 7179.49,
+      "duration_ms": 28.3,
+      "bytes": 3433,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://cdn-client.medium.com/lite/assets/chunk-D_wvi2KN3o.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 7207.97,
+      "duration_ms": 30.1,
+      "bytes": 1448,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://cdn-client.medium.com/lite/assets/chunk-BGBXkam2bL.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 7238.29,
+      "duration_ms": 81.38,
+      "bytes": 74061,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://cdn-client.medium.com/lite/assets/chunk-CMOqGGdHud.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 7320.77,
+      "duration_ms": 36.98,
+      "bytes": 4492,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://cdn-client.medium.com/lite/assets/chunk-BY3XZvrwp6.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 7358.05,
+      "duration_ms": 39.9,
+      "bytes": 7575,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://cdn-client.medium.com/lite/assets/chunk-m8MuFH02aW.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 7398.18,
+      "duration_ms": 30.42,
+      "bytes": 4201,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://cdn-client.medium.com/lite/assets/chunk-Blj9SIINJQ.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 7428.8,
+      "duration_ms": 309.58,
+      "bytes": 26544,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://cdn-client.medium.com/lite/assets/chunk-BMNWRlSz9s.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 7739.0,
+      "duration_ms": 69.94,
+      "bytes": 62847,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://cdn-client.medium.com/lite/assets/chunk-DwF-diPVmI.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 7809.58,
+      "duration_ms": 49.49,
+      "bytes": 38059,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://cdn-client.medium.com/lite/assets/chunk-M8qUx1fgZd.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 7859.68,
+      "duration_ms": 49.19,
+      "bytes": 28133,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://cdn-client.medium.com/lite/assets/chunk-Bux3ixOyU-.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 7909.3,
+      "duration_ms": 89.05,
+      "bytes": 27055,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://cdn-client.medium.com/lite/assets/chunk-Fv6tBioDk-.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 7998.66,
+      "duration_ms": 213.32,
+      "bytes": 234753,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://cdn-client.medium.com/lite/assets/chunk-DPsbAXUpFI.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 8214.04,
+      "duration_ms": 44.46,
+      "bytes": 6513,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://cdn-client.medium.com/lite/assets/chunk-Ce-hKF_dcT.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 8258.68,
+      "duration_ms": 29.87,
+      "bytes": 4821,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://cdn-client.medium.com/lite/assets/chunk-D7tRN1wmgL.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 8288.82,
+      "duration_ms": 39.61,
+      "bytes": 50457,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://cdn-client.medium.com/lite/assets/chunk-BjEzYZfCr9.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 8328.94,
+      "duration_ms": 69.67,
+      "bytes": 42505,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://cdn-client.medium.com/lite/assets/chunk-DKZTeTHQR_.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 8399.19,
+      "duration_ms": 48.94,
+      "bytes": 17427,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://cdn-client.medium.com/lite/assets/chunk-Dl29Qm5S-9.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 8448.48,
+      "duration_ms": 309.32,
+      "bytes": 4188,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://cdn-client.medium.com/lite/assets/chunk-BvO2cbj5w3.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 8757.94,
+      "duration_ms": 10.04,
+      "bytes": 830,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://cdn-client.medium.com/lite/assets/chunk-C4fBuu9DFU.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 8768.01,
+      "duration_ms": 20.17,
+      "bytes": 521,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://cdn-client.medium.com/lite/assets/chunk-CN8BmfjoIl.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 8788.42,
+      "duration_ms": 51.36,
+      "bytes": 98073,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://cdn-client.medium.com/lite/assets/chunk-BrD8urPi5g.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 8840.74,
+      "duration_ms": 26.94,
+      "bytes": 1080,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://cdn-client.medium.com/lite/static/manifest-7f033a59.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 8994.31,
+      "duration_ms": 64.5,
+      "bytes": 581450,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://cdn-client.medium.com/lite/assets/entry-CjlT2swxOG.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 9059.98,
+      "duration_ms": 57.91,
+      "bytes": 87058,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://cdn-client.medium.com/lite/assets/chunk-Fqfj45FgsY.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 9120.59,
+      "duration_ms": 67.3,
+      "bytes": 3524,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://cdn-client.medium.com/lite/assets/entry-CWC4rJDSeP.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 9199.23,
+      "duration_ms": 29.64,
+      "bytes": 1701,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://medium.com/cdn-cgi/challenge-platform/scripts/precursor/main.js?ray=a7113d384c1dc70f",
+      "kind": "fetch",
+      "status": 200,
+      "start_ms": 9229.52,
+      "duration_ms": 179.19,
+      "bytes": 67589,
+      "from_cache": false,
+      "error": null
+    }
+  ],
+  "script_timings": [],
+  "boot_checklist": [],
+  "issues": [
+    {
+      "severity": "ERROR",
+      "category": "JS",
+      "url": "https://cdn-client.medium.com/lite/assets/chunk-DVaCdWOMkG.js",
+      "line": 1,
+      "message": "https://cdn-client.medium.com/lite/assets/chunk-DVaCdWOMkG.js:1: SyntaxError: expected 'from', got LParen"
+    },
+    {
+      "severity": "ERROR",
+      "category": "JS",
+      "url": "https://medium.com/",
+      "line": 1,
+      "message": "https://medium.com/:1: SyntaxError: expected 'from', got LParen"
+    },
+    {
+      "severity": "WARN",
+      "category": "NET",
+      "url": "https://static.cloudflareinsights.com/beacon.min.js/vce701823e78c4301a35b7e07294d87301792088814092",
+      "line": 0,
+      "message": "Failed to load script: https://static.cloudflareinsights.com/beacon.min.js/vce701823e78c4301a35b7e07294d87301792088814092"
+    },
+    {
+      "severity": "INFO",
+      "category": "SHIELDS",
+      "url": "https://static.cloudflareinsights.com/beacon.min.js/vce701823e78c4301a35b7e07294d87301792088814092",
+      "line": 0,
+      "message": "Blocked fetch subresource by Shields rule"
+    }
+  ]
+}

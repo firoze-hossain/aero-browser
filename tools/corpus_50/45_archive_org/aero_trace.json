@@ -1,0 +1,1291 @@
+{
+  "url": "https://archive.org/",
+  "html_fetch_ms": 1083.91,
+  "html_first_paint_ms": 1083.91,
+  "css_fetch_ms": 260.98,
+  "js_init_ms": 20954.16,
+  "dom_interactive_ms": 22299.05,
+  "load_ms": 22299.05,
+  "total_ready_ms": 22299.05,
+  "resources": [
+    {
+      "url": "https://archive.org/",
+      "kind": "document",
+      "status": 200,
+      "start_ms": 0.0,
+      "duration_ms": 1083.91,
+      "bytes": 2394,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://archive.org/offshoot_assets/index.css",
+      "kind": "css",
+      "status": 200,
+      "start_ms": 1100.87,
+      "duration_ms": 242.37,
+      "bytes": 1607,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://archive.org/offshoot_assets/vendor/lit/polyfill-support.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 1397.07,
+      "duration_ms": 245.99,
+      "bytes": 3805,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://archive.org/offshoot_assets/vendor/@webcomponents/webcomponentsjs@2.6.0/webcomponents-loader.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 1645.05,
+      "duration_ms": 240.8,
+      "bytes": 6417,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://archive.org/offshoot_assets/main-CPatrlv9.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 1888.0,
+      "duration_ms": 474.98,
+      "bytes": 54523,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://archive.org/offshoot_assets/build-app-config-BSxnZYOp.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 2363.69,
+      "duration_ms": 280.26,
+      "bytes": 14903,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://archive.org/offshoot_assets/rolldown-runtime-QTnfLwEv.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 2644.18,
+      "duration_ms": 239.81,
+      "bytes": 694,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://archive.org/offshoot_assets/vendor-lit--ql4vofZ.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 2884.05,
+      "duration_ms": 259.93,
+      "bytes": 30009,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://archive.org/offshoot_assets/vendor-shared-B353IDoU.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 3144.31,
+      "duration_ms": 269.26,
+      "bytes": 3925,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://archive.org/offshoot_assets/vendor-topnav-LYoqFpYo.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 3413.69,
+      "duration_ms": 1732.75,
+      "bytes": 137211,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://archive.org/offshoot_assets/vendor-router-BJcn_WPh.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 5146.77,
+      "duration_ms": 307.14,
+      "bytes": 9273,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://archive.org/offshoot_assets/localization-manager-1SU5ZVrj.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 5454.09,
+      "duration_ms": 819.21,
+      "bytes": 2258,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://archive.org/offshoot_assets/nanoevents-1Q5f2VVm.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 6273.41,
+      "duration_ms": 820.35,
+      "bytes": 231,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://archive.org/offshoot_assets/dist-DapKxdGp.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 7093.83,
+      "duration_ms": 298.95,
+      "bytes": 2666,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://archive.org/offshoot_assets/dist-Bi1qQNt8.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 7392.81,
+      "duration_ms": 270.51,
+      "bytes": 5031,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://archive.org/offshoot_assets/home-page-LNoOu5P1.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 7798.74,
+      "duration_ms": 621.3,
+      "bytes": 42756,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://archive.org/offshoot_assets/esm-BbioY2YY.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 7800.25,
+      "duration_ms": 906.93,
+      "bytes": 633,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://archive.org/offshoot_assets/ia-dropdown-Bqq3fBD5.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 7802.44,
+      "duration_ms": 905.26,
+      "bytes": 15972,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://archive.org/offshoot_assets/dist-DaBo0pry.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 7801.82,
+      "duration_ms": 906.1,
+      "bytes": 23390,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://archive.org/offshoot_assets/close-C2AgE5oq.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 7802.38,
+      "duration_ms": 906.01,
+      "bytes": 797,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://archive.org/offshoot_assets/ia-clearable-text-input-Gs678kBp.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 7801.71,
+      "duration_ms": 907.42,
+      "bytes": 5507,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://archive.org/offshoot_assets/dist-Bi0Eu29U.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 7801.0,
+      "duration_ms": 908.3,
+      "bytes": 28436,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://archive.org/offshoot_assets/dist-DawPs1xz.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 7800.03,
+      "duration_ms": 909.32,
+      "bytes": 24759,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://archive.org/offshoot_assets/purify.es-RmFZhtLI.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 7801.22,
+      "duration_ms": 908.19,
+      "bytes": 20442,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://archive.org/offshoot_assets/dist-Ck2TBMBF.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 7799.81,
+      "duration_ms": 1143.54,
+      "bytes": 47875,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://archive.org/offshoot_assets/ia-status-indicator-CgmrdcBY.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 7802.75,
+      "duration_ms": 1152.08,
+      "bytes": 32738,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://archive.org/offshoot_assets/web-CXyeO2Yy.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 7803.14,
+      "duration_ms": 1153.25,
+      "bytes": 10500,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://archive.org/offshoot_assets/ia-dropdown-search-bar-C-MgE2kQ.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 7801.47,
+      "duration_ms": 1155.75,
+      "bytes": 7744,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://archive.org/offshoot_assets/models-Baf0tFMA.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 7804.04,
+      "duration_ms": 1195.52,
+      "bytes": 6386,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://archive.org/offshoot_assets/default-page-title-DDryr2JT.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 7803.6,
+      "duration_ms": 1198.9,
+      "bytes": 174,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://archive.org/offshoot_assets/no-news-posts-override-B2Yx8f-o.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 7803.83,
+      "duration_ms": 1198.82,
+      "bytes": 101,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://archive.org/offshoot_assets/icon-box-CEVZBNQW.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 7802.95,
+      "duration_ms": 1199.83,
+      "bytes": 250,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://archive.org/offshoot_assets/basic-carousel-B_0oWa-o.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 7804.23,
+      "duration_ms": 1199.28,
+      "bytes": 6602,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://archive.org/offshoot_assets/collection-BgJMB0Jo.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 7804.33,
+      "duration_ms": 1338.43,
+      "bytes": 3693,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://archive.org/offshoot_assets/localization-experiment-CqhACV0D.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 7805.05,
+      "duration_ms": 1441.95,
+      "bytes": 1832,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://archive.org/offshoot_assets/alert-banner-CnQn9HQi.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 7804.67,
+      "duration_ms": 1442.6,
+      "bytes": 3036,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://archive.org/offshoot_assets/app-services-83ZzOXTF.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 7805.82,
+      "duration_ms": 1449.36,
+      "bytes": 13672,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://archive.org/offshoot_assets/app-footer-DE6MN8Lu.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 7805.58,
+      "duration_ms": 1450.79,
+      "bytes": 945,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://archive.org/offshoot_assets/item-data-D8AccDXq.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 7806.09,
+      "duration_ms": 1453.63,
+      "bytes": 2973,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://archive.org/offshoot_assets/defineProperty-BbfpZ9Tg.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 7806.59,
+      "duration_ms": 1453.74,
+      "bytes": 707,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://archive.org/offshoot_assets/popover-tEq-Lm5z.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 7808.33,
+      "duration_ms": 1458.12,
+      "bytes": 10728,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://archive.org/offshoot_assets/language-picker-P1PlxkDU.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 7804.87,
+      "duration_ms": 2010.05,
+      "bytes": 6747,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://archive.org/offshoot_assets/psa-banners-DCwBRRr1.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 7804.47,
+      "duration_ms": 2389.43,
+      "bytes": 2925,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://archive.org/offshoot_assets/dist-zcRvL6Uf.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 7800.87,
+      "duration_ms": 2733.99,
+      "bytes": 24535,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://archive.org/offshoot_assets/sentry-e0d-pR0q.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 10682.48,
+      "duration_ms": 251.75,
+      "bytes": 1528,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://archive.org/offshoot_assets/donation-banner-handler-BNX_oXAY.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 10681.69,
+      "duration_ms": 252.6,
+      "bytes": 1724,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://archive.org/offshoot_assets/esm-Lm6eiPiq.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 10682.69,
+      "duration_ms": 1488.63,
+      "bytes": 348082,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://archive.org/offshoot_assets/dist-NYk63wlS.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 7799.41,
+      "duration_ms": 4438.95,
+      "bytes": 512441,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://archive.org/offshoot_assets/psa-banner-service-CRzqdI8r.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 12344.95,
+      "duration_ms": 1068.28,
+      "bytes": 746,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://archive.org/offshoot_assets/key-value-store-manager-BEtlOhC5.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 13416.81,
+      "duration_ms": 246.27,
+      "bytes": 1251,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://archive.org/offshoot_assets/config-service-DMwmYXdW.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 13417.72,
+      "duration_ms": 297.15,
+      "bytes": 272,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://archive.org/offshoot_assets/dist-HadaVgYF.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 13417.6,
+      "duration_ms": 297.27,
+      "bytes": 663,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://archive.org/offshoot_assets/abtest-manager-BaSfRDAM.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 13715.04,
+      "duration_ms": 1058.34,
+      "bytes": 2326,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://archive.org/offshoot_assets/dist-DRIhDsfp.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 14781.44,
+      "duration_ms": 291.59,
+      "bytes": 775,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://archive.org/offshoot_assets/theme-manager-Cwqq0ehu.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 14777.56,
+      "duration_ms": 295.87,
+      "bytes": 2476,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://archive.org/offshoot_assets/csrf-service-CjPtpxs9.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 14781.79,
+      "duration_ms": 1111.0,
+      "bytes": 838,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://archive.org/offshoot_assets/theme-option-BP5-K2Y3.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 14779.23,
+      "duration_ms": 1156.31,
+      "bytes": 91,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://archive.org/offshoot_assets/donation-banner-service-CMbl6fH5.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 15936.22,
+      "duration_ms": 267.21,
+      "bytes": 409,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://archive.org/offshoot_assets/dist-cmsCraC82.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 16794.97,
+      "duration_ms": 328.11,
+      "bytes": 2075,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://archive.org/services/offshoot/config.php?key=feature.zendesk_enabled",
+      "kind": "fetch",
+      "status": 200,
+      "start_ms": 17163.22,
+      "duration_ms": 269.62,
+      "bytes": 27,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://athena.archive.org/0.gif",
+      "kind": "img",
+      "status": 200,
+      "start_ms": 16204.83,
+      "duration_ms": 2867.78,
+      "bytes": 35,
+      "from_cache": false,
+      "error": null
+    }
+  ],
+  "script_timings": [],
+  "boot_checklist": [],
+  "issues": [
+    {
+      "severity": "ERROR",
+      "category": "JS",
+      "url": "https://archive.org/",
+      "line": 1,
+      "message": "https://archive.org/:1: UnhandledPromiseRejection: TypeError: Cannot read properties of undefined (reading 'audio' on 'menus')"
+    },
+    {
+      "severity": "ERROR",
+      "category": "JS",
+      "url": "https://archive.org/",
+      "line": 1,
+      "message": "https://archive.org/:1: UnhandledPromiseRejection: TypeError: Cannot read properties of undefined (reading 'map' on 'menuItems')"
+    },
+    {
+      "severity": "ERROR",
+      "category": "JS",
+      "url": "https://archive.org/",
+      "line": 1,
+      "message": "https://archive.org/:1: UnhandledPromiseRejection: TypeError: Cannot read properties of undefined (reading 'eventCategory' on 'config')"
+    },
+    {
+      "severity": "ERROR",
+      "category": "JS",
+      "url": "https://archive.org/",
+      "line": 1,
+      "message": "https://archive.org/:1: UnhandledPromiseRejection: TypeError: Cannot read properties of undefined (reading 'eventCategory' on 'config')"
+    },
+    {
+      "severity": "ERROR",
+      "category": "JS",
+      "url": "https://archive.org/",
+      "line": 1,
+      "message": "https://archive.org/:1: UnhandledPromiseRejection: TypeError: Cannot read properties of undefined (reading 'eventCategory' on 'config')"
+    },
+    {
+      "severity": "ERROR",
+      "category": "JS",
+      "url": "https://archive.org/",
+      "line": 1,
+      "message": "https://archive.org/:1: UnhandledPromiseRejection: TypeError: Cannot read properties of undefined (reading 'eventCategory' on 'config')"
+    },
+    {
+      "severity": "ERROR",
+      "category": "JS",
+      "url": "https://archive.org/",
+      "line": 1,
+      "message": "https://archive.org/:1: UnhandledPromiseRejection: TypeError: Cannot read properties of undefined (reading 'eventCategory' on 'config')"
+    },
+    {
+      "severity": "ERROR",
+      "category": "JS",
+      "url": "https://archive.org/",
+      "line": 1,
+      "message": "https://archive.org/:1: UnhandledPromiseRejection: TypeError: Cannot read properties of undefined (reading 'eventCategory' on 'config')"
+    },
+    {
+      "severity": "ERROR",
+      "category": "JS",
+      "url": "https://archive.org/",
+      "line": 1,
+      "message": "https://archive.org/:1: UnhandledPromiseRejection: TypeError: Cannot read properties of undefined (reading 'eventCategory' on 'config')"
+    },
+    {
+      "severity": "ERROR",
+      "category": "JS",
+      "url": "https://archive.org/",
+      "line": 1,
+      "message": "https://archive.org/:1: UnhandledPromiseRejection: TypeError: Cannot read properties of undefined (reading 'eventCategory' on 'config')"
+    },
+    {
+      "severity": "ERROR",
+      "category": "JS",
+      "url": "https://archive.org/",
+      "line": 1,
+      "message": "https://archive.org/:1: UnhandledPromiseRejection: TypeError: Cannot read properties of undefined (reading 'audio' on 'menus')"
+    },
+    {
+      "severity": "ERROR",
+      "category": "JS",
+      "url": "https://archive.org/",
+      "line": 1,
+      "message": "https://archive.org/:1: UnhandledPromiseRejection: TypeError: Cannot read properties of undefined (reading 'map' on 'menuItems')"
+    },
+    {
+      "severity": "ERROR",
+      "category": "JS",
+      "url": "https://archive.org/",
+      "line": 1,
+      "message": "https://archive.org/:1: UnhandledPromiseRejection: TypeError: Cannot read properties of undefined (reading 'eventCategory' on 'config')"
+    },
+    {
+      "severity": "ERROR",
+      "category": "JS",
+      "url": "https://archive.org/",
+      "line": 1,
+      "message": "https://archive.org/:1: UnhandledPromiseRejection: TypeError: Cannot read properties of undefined (reading 'eventCategory' on 'config')"
+    },
+    {
+      "severity": "ERROR",
+      "category": "JS",
+      "url": "https://archive.org/",
+      "line": 1,
+      "message": "https://archive.org/:1: UnhandledPromiseRejection: TypeError: Cannot read properties of undefined (reading 'eventCategory' on 'config')"
+    },
+    {
+      "severity": "ERROR",
+      "category": "JS",
+      "url": "https://archive.org/",
+      "line": 1,
+      "message": "https://archive.org/:1: UnhandledPromiseRejection: TypeError: Cannot read properties of undefined (reading 'eventCategory' on 'config')"
+    },
+    {
+      "severity": "ERROR",
+      "category": "JS",
+      "url": "https://archive.org/",
+      "line": 1,
+      "message": "https://archive.org/:1: UnhandledPromiseRejection: TypeError: Cannot read properties of undefined (reading 'eventCategory' on 'config')"
+    },
+    {
+      "severity": "ERROR",
+      "category": "JS",
+      "url": "https://archive.org/",
+      "line": 1,
+      "message": "https://archive.org/:1: UnhandledPromiseRejection: TypeError: Cannot read properties of undefined (reading 'eventCategory' on 'config')"
+    },
+    {
+      "severity": "ERROR",
+      "category": "JS",
+      "url": "https://archive.org/",
+      "line": 1,
+      "message": "https://archive.org/:1: UnhandledPromiseRejection: TypeError: Cannot read properties of undefined (reading 'eventCategory' on 'config')"
+    },
+    {
+      "severity": "ERROR",
+      "category": "JS",
+      "url": "https://archive.org/",
+      "line": 1,
+      "message": "https://archive.org/:1: UnhandledPromiseRejection: TypeError: Cannot read properties of undefined (reading 'eventCategory' on 'config')"
+    },
+    {
+      "severity": "ERROR",
+      "category": "JS",
+      "url": "https://archive.org/",
+      "line": 1,
+      "message": "https://archive.org/:1: UnhandledPromiseRejection: TypeError: Cannot destructure 'undefined' or 'null'."
+    },
+    {
+      "severity": "ERROR",
+      "category": "JS",
+      "url": "https://archive.org/",
+      "line": 1,
+      "message": "https://archive.org/:1: UnhandledPromiseRejection: TypeError: Cannot read properties of undefined (reading 'audio' on 'menus')"
+    },
+    {
+      "severity": "ERROR",
+      "category": "JS",
+      "url": "https://archive.org/",
+      "line": 1,
+      "message": "https://archive.org/:1: UnhandledPromiseRejection: TypeError: Cannot read properties of undefined (reading 'map' on 'menuItems')"
+    },
+    {
+      "severity": "ERROR",
+      "category": "JS",
+      "url": "https://archive.org/",
+      "line": 1,
+      "message": "https://archive.org/:1: UnhandledPromiseRejection: TypeError: Cannot read properties of undefined (reading 'eventCategory' on 'config')"
+    },
+    {
+      "severity": "ERROR",
+      "category": "JS",
+      "url": "https://archive.org/",
+      "line": 1,
+      "message": "https://archive.org/:1: UnhandledPromiseRejection: TypeError: Cannot read properties of undefined (reading 'eventCategory' on 'config')"
+    },
+    {
+      "severity": "ERROR",
+      "category": "JS",
+      "url": "https://archive.org/",
+      "line": 1,
+      "message": "https://archive.org/:1: UnhandledPromiseRejection: TypeError: Cannot read properties of undefined (reading 'eventCategory' on 'config')"
+    },
+    {
+      "severity": "ERROR",
+      "category": "JS",
+      "url": "https://archive.org/",
+      "line": 1,
+      "message": "https://archive.org/:1: UnhandledPromiseRejection: TypeError: Cannot read properties of undefined (reading 'eventCategory' on 'config')"
+    },
+    {
+      "severity": "ERROR",
+      "category": "JS",
+      "url": "https://archive.org/",
+      "line": 1,
+      "message": "https://archive.org/:1: UnhandledPromiseRejection: TypeError: Cannot read properties of undefined (reading 'eventCategory' on 'config')"
+    },
+    {
+      "severity": "ERROR",
+      "category": "JS",
+      "url": "https://archive.org/",
+      "line": 1,
+      "message": "https://archive.org/:1: UnhandledPromiseRejection: TypeError: Cannot read properties of undefined (reading 'eventCategory' on 'config')"
+    },
+    {
+      "severity": "ERROR",
+      "category": "JS",
+      "url": "https://archive.org/",
+      "line": 1,
+      "message": "https://archive.org/:1: UnhandledPromiseRejection: TypeError: Cannot read properties of undefined (reading 'eventCategory' on 'config')"
+    },
+    {
+      "severity": "ERROR",
+      "category": "JS",
+      "url": "https://archive.org/",
+      "line": 1,
+      "message": "https://archive.org/:1: UnhandledPromiseRejection: TypeError: Cannot read properties of undefined (reading 'eventCategory' on 'config')"
+    },
+    {
+      "severity": "ERROR",
+      "category": "JS",
+      "url": "https://archive.org/",
+      "line": 1,
+      "message": "https://archive.org/:1: UnhandledPromiseRejection: TypeError: Cannot destructure 'undefined' or 'null'."
+    },
+    {
+      "severity": "ERROR",
+      "category": "JS",
+      "url": "https://archive.org/",
+      "line": 1,
+      "message": "https://archive.org/:1: UnhandledPromiseRejection: TypeError: Cannot read properties of undefined (reading 'audio' on 'menus')"
+    },
+    {
+      "severity": "ERROR",
+      "category": "JS",
+      "url": "https://archive.org/",
+      "line": 1,
+      "message": "https://archive.org/:1: UnhandledPromiseRejection: TypeError: Cannot read properties of undefined (reading 'map' on 'menuItems')"
+    },
+    {
+      "severity": "ERROR",
+      "category": "JS",
+      "url": "https://archive.org/",
+      "line": 1,
+      "message": "https://archive.org/:1: UnhandledPromiseRejection: TypeError: Cannot read properties of undefined (reading 'eventCategory' on 'config')"
+    },
+    {
+      "severity": "ERROR",
+      "category": "JS",
+      "url": "https://archive.org/",
+      "line": 1,
+      "message": "https://archive.org/:1: UnhandledPromiseRejection: TypeError: Cannot read properties of undefined (reading 'eventCategory' on 'config')"
+    },
+    {
+      "severity": "ERROR",
+      "category": "JS",
+      "url": "https://archive.org/",
+      "line": 1,
+      "message": "https://archive.org/:1: UnhandledPromiseRejection: TypeError: Cannot read properties of undefined (reading 'eventCategory' on 'config')"
+    },
+    {
+      "severity": "ERROR",
+      "category": "JS",
+      "url": "https://archive.org/",
+      "line": 1,
+      "message": "https://archive.org/:1: UnhandledPromiseRejection: TypeError: Cannot read properties of undefined (reading 'eventCategory' on 'config')"
+    },
+    {
+      "severity": "ERROR",
+      "category": "JS",
+      "url": "https://archive.org/",
+      "line": 1,
+      "message": "https://archive.org/:1: UnhandledPromiseRejection: TypeError: Cannot read properties of undefined (reading 'eventCategory' on 'config')"
+    },
+    {
+      "severity": "ERROR",
+      "category": "JS",
+      "url": "https://archive.org/",
+      "line": 1,
+      "message": "https://archive.org/:1: UnhandledPromiseRejection: TypeError: Cannot read properties of undefined (reading 'eventCategory' on 'config')"
+    },
+    {
+      "severity": "ERROR",
+      "category": "JS",
+      "url": "https://archive.org/",
+      "line": 1,
+      "message": "https://archive.org/:1: UnhandledPromiseRejection: TypeError: Cannot read properties of undefined (reading 'eventCategory' on 'config')"
+    },
+    {
+      "severity": "ERROR",
+      "category": "JS",
+      "url": "https://archive.org/",
+      "line": 1,
+      "message": "https://archive.org/:1: UnhandledPromiseRejection: TypeError: Cannot read properties of undefined (reading 'eventCategory' on 'config')"
+    },
+    {
+      "severity": "ERROR",
+      "category": "JS",
+      "url": "https://archive.org/",
+      "line": 1,
+      "message": "https://archive.org/:1: UnhandledPromiseRejection: TypeError: Cannot destructure 'undefined' or 'null'."
+    },
+    {
+      "severity": "ERROR",
+      "category": "JS",
+      "url": "https://archive.org/",
+      "line": 1,
+      "message": "https://archive.org/:1: UnhandledPromiseRejection: TypeError: Cannot set properties of null or undefined"
+    },
+    {
+      "severity": "ERROR",
+      "category": "JS",
+      "url": "https://archive.org/",
+      "line": 1,
+      "message": "https://archive.org/:1: UnhandledPromiseRejection: TypeError: Cannot set properties of null or undefined"
+    },
+    {
+      "severity": "ERROR",
+      "category": "JS",
+      "url": "https://archive.org/",
+      "line": 1,
+      "message": "https://archive.org/:1: UnhandledPromiseRejection: TypeError: Cannot read properties of undefined (reading 'audio' on 'menus')"
+    },
+    {
+      "severity": "ERROR",
+      "category": "JS",
+      "url": "https://archive.org/",
+      "line": 1,
+      "message": "https://archive.org/:1: UnhandledPromiseRejection: TypeError: Cannot read properties of undefined (reading 'map' on 'menuItems')"
+    },
+    {
+      "severity": "ERROR",
+      "category": "JS",
+      "url": "https://archive.org/",
+      "line": 1,
+      "message": "https://archive.org/:1: UnhandledPromiseRejection: TypeError: Cannot read properties of undefined (reading 'eventCategory' on 'config')"
+    },
+    {
+      "severity": "ERROR",
+      "category": "JS",
+      "url": "https://archive.org/",
+      "line": 1,
+      "message": "https://archive.org/:1: UnhandledPromiseRejection: TypeError: Cannot read properties of undefined (reading 'eventCategory' on 'config')"
+    },
+    {
+      "severity": "ERROR",
+      "category": "JS",
+      "url": "https://archive.org/",
+      "line": 1,
+      "message": "https://archive.org/:1: UnhandledPromiseRejection: TypeError: Cannot read properties of undefined (reading 'eventCategory' on 'config')"
+    },
+    {
+      "severity": "ERROR",
+      "category": "JS",
+      "url": "https://archive.org/",
+      "line": 1,
+      "message": "https://archive.org/:1: UnhandledPromiseRejection: TypeError: Cannot read properties of undefined (reading 'eventCategory' on 'config')"
+    },
+    {
+      "severity": "ERROR",
+      "category": "JS",
+      "url": "https://archive.org/",
+      "line": 1,
+      "message": "https://archive.org/:1: UnhandledPromiseRejection: TypeError: Cannot read properties of undefined (reading 'eventCategory' on 'config')"
+    },
+    {
+      "severity": "ERROR",
+      "category": "JS",
+      "url": "https://archive.org/",
+      "line": 1,
+      "message": "https://archive.org/:1: UnhandledPromiseRejection: TypeError: Cannot read properties of undefined (reading 'eventCategory' on 'config')"
+    },
+    {
+      "severity": "ERROR",
+      "category": "JS",
+      "url": "https://archive.org/",
+      "line": 1,
+      "message": "https://archive.org/:1: UnhandledPromiseRejection: TypeError: Cannot read properties of undefined (reading 'eventCategory' on 'config')"
+    },
+    {
+      "severity": "ERROR",
+      "category": "JS",
+      "url": "https://archive.org/",
+      "line": 1,
+      "message": "https://archive.org/:1: UnhandledPromiseRejection: TypeError: Cannot read properties of undefined (reading 'eventCategory' on 'config')"
+    },
+    {
+      "severity": "ERROR",
+      "category": "JS",
+      "url": "https://archive.org/",
+      "line": 1,
+      "message": "https://archive.org/:1: UnhandledPromiseRejection: TypeError: Cannot destructure 'undefined' or 'null'."
+    },
+    {
+      "severity": "ERROR",
+      "category": "JS",
+      "url": "https://archive.org/",
+      "line": 1,
+      "message": "https://archive.org/:1: UnhandledPromiseRejection: TypeError: Cannot read properties of undefined (reading 'audio' on 'menus')"
+    },
+    {
+      "severity": "ERROR",
+      "category": "JS",
+      "url": "https://archive.org/",
+      "line": 1,
+      "message": "https://archive.org/:1: UnhandledPromiseRejection: TypeError: Cannot read properties of undefined (reading 'map' on 'menuItems')"
+    },
+    {
+      "severity": "ERROR",
+      "category": "JS",
+      "url": "https://archive.org/",
+      "line": 1,
+      "message": "https://archive.org/:1: UnhandledPromiseRejection: TypeError: Cannot read properties of undefined (reading 'eventCategory' on 'config')"
+    },
+    {
+      "severity": "ERROR",
+      "category": "JS",
+      "url": "https://archive.org/",
+      "line": 1,
+      "message": "https://archive.org/:1: UnhandledPromiseRejection: TypeError: Cannot read properties of undefined (reading 'eventCategory' on 'config')"
+    },
+    {
+      "severity": "ERROR",
+      "category": "JS",
+      "url": "https://archive.org/",
+      "line": 1,
+      "message": "https://archive.org/:1: UnhandledPromiseRejection: TypeError: Cannot read properties of undefined (reading 'eventCategory' on 'config')"
+    },
+    {
+      "severity": "ERROR",
+      "category": "JS",
+      "url": "https://archive.org/",
+      "line": 1,
+      "message": "https://archive.org/:1: UnhandledPromiseRejection: TypeError: Cannot read properties of undefined (reading 'eventCategory' on 'config')"
+    },
+    {
+      "severity": "ERROR",
+      "category": "JS",
+      "url": "https://archive.org/",
+      "line": 1,
+      "message": "https://archive.org/:1: UnhandledPromiseRejection: TypeError: Cannot read properties of undefined (reading 'eventCategory' on 'config')"
+    },
+    {
+      "severity": "ERROR",
+      "category": "JS",
+      "url": "https://archive.org/",
+      "line": 1,
+      "message": "https://archive.org/:1: UnhandledPromiseRejection: TypeError: Cannot read properties of undefined (reading 'eventCategory' on 'config')"
+    },
+    {
+      "severity": "ERROR",
+      "category": "JS",
+      "url": "https://archive.org/",
+      "line": 1,
+      "message": "https://archive.org/:1: UnhandledPromiseRejection: TypeError: Cannot read properties of undefined (reading 'eventCategory' on 'config')"
+    },
+    {
+      "severity": "ERROR",
+      "category": "JS",
+      "url": "https://archive.org/",
+      "line": 1,
+      "message": "https://archive.org/:1: UnhandledPromiseRejection: TypeError: Cannot read properties of undefined (reading 'eventCategory' on 'config')"
+    },
+    {
+      "severity": "ERROR",
+      "category": "JS",
+      "url": "https://archive.org/",
+      "line": 1,
+      "message": "https://archive.org/:1: UnhandledPromiseRejection: TypeError: Cannot destructure 'undefined' or 'null'."
+    },
+    {
+      "severity": "ERROR",
+      "category": "JS",
+      "url": "https://archive.org/",
+      "line": 1,
+      "message": "https://archive.org/:1: UnhandledPromiseRejection: TypeError: Cannot read properties of undefined (reading 'audio' on 'menus')"
+    },
+    {
+      "severity": "ERROR",
+      "category": "JS",
+      "url": "https://archive.org/",
+      "line": 1,
+      "message": "https://archive.org/:1: UnhandledPromiseRejection: TypeError: Cannot read properties of undefined (reading 'map' on 'menuItems')"
+    },
+    {
+      "severity": "ERROR",
+      "category": "JS",
+      "url": "https://archive.org/",
+      "line": 1,
+      "message": "https://archive.org/:1: UnhandledPromiseRejection: TypeError: Cannot read properties of undefined (reading 'audio' on 'menus')"
+    },
+    {
+      "severity": "ERROR",
+      "category": "JS",
+      "url": "https://archive.org/",
+      "line": 1,
+      "message": "https://archive.org/:1: UnhandledPromiseRejection: TypeError: Cannot read properties of undefined (reading 'map' on 'menuItems')"
+    },
+    {
+      "severity": "ERROR",
+      "category": "JS",
+      "url": "https://archive.org/",
+      "line": 1,
+      "message": "https://archive.org/:1: UnhandledPromiseRejection: TypeError: Cannot read properties of undefined (reading 'eventCategory' on 'config')"
+    },
+    {
+      "severity": "ERROR",
+      "category": "JS",
+      "url": "https://archive.org/",
+      "line": 1,
+      "message": "https://archive.org/:1: UnhandledPromiseRejection: TypeError: Cannot read properties of undefined (reading 'eventCategory' on 'config')"
+    },
+    {
+      "severity": "ERROR",
+      "category": "JS",
+      "url": "https://archive.org/",
+      "line": 1,
+      "message": "https://archive.org/:1: UnhandledPromiseRejection: TypeError: Cannot read properties of undefined (reading 'eventCategory' on 'config')"
+    },
+    {
+      "severity": "ERROR",
+      "category": "JS",
+      "url": "https://archive.org/",
+      "line": 1,
+      "message": "https://archive.org/:1: UnhandledPromiseRejection: TypeError: Cannot read properties of undefined (reading 'eventCategory' on 'config')"
+    },
+    {
+      "severity": "ERROR",
+      "category": "JS",
+      "url": "https://archive.org/",
+      "line": 1,
+      "message": "https://archive.org/:1: UnhandledPromiseRejection: TypeError: Cannot read properties of undefined (reading 'eventCategory' on 'config')"
+    },
+    {
+      "severity": "ERROR",
+      "category": "JS",
+      "url": "https://archive.org/",
+      "line": 1,
+      "message": "https://archive.org/:1: UnhandledPromiseRejection: TypeError: Cannot read properties of undefined (reading 'eventCategory' on 'config')"
+    },
+    {
+      "severity": "ERROR",
+      "category": "JS",
+      "url": "https://archive.org/",
+      "line": 1,
+      "message": "https://archive.org/:1: UnhandledPromiseRejection: TypeError: Cannot read properties of undefined (reading 'eventCategory' on 'config')"
+    },
+    {
+      "severity": "ERROR",
+      "category": "JS",
+      "url": "https://archive.org/",
+      "line": 1,
+      "message": "https://archive.org/:1: UnhandledPromiseRejection: TypeError: Cannot read properties of undefined (reading 'eventCategory' on 'config')"
+    },
+    {
+      "severity": "ERROR",
+      "category": "JS",
+      "url": "https://archive.org/",
+      "line": 1,
+      "message": "https://archive.org/:1: UnhandledPromiseRejection: TypeError: Cannot destructure 'undefined' or 'null'."
+    },
+    {
+      "severity": "ERROR",
+      "category": "JS",
+      "url": "https://archive.org/",
+      "line": 1,
+      "message": "https://archive.org/:1: UnhandledPromiseRejection: TypeError: Cannot destructure 'undefined' or 'null'."
+    },
+    {
+      "severity": "ERROR",
+      "category": "JS",
+      "url": "https://archive.org/",
+      "line": 1,
+      "message": "https://archive.org/:1: UnhandledPromiseRejection: TypeError: Cannot read properties of undefined (reading 'find' on 'categories')"
+    },
+    {
+      "severity": "ERROR",
+      "category": "JS",
+      "url": "https://archive.org/",
+      "line": 1,
+      "message": "https://archive.org/:1: UnhandledPromiseRejection: TypeError: Cannot read properties of undefined (reading 'find' on 'categories')"
+    },
+    {
+      "severity": "ERROR",
+      "category": "JS",
+      "url": "https://archive.org/",
+      "line": 1,
+      "message": "https://archive.org/:1: UnhandledPromiseRejection: TypeError: Cannot read properties of undefined (reading 'audio' on 'menus')"
+    },
+    {
+      "severity": "ERROR",
+      "category": "JS",
+      "url": "https://archive.org/",
+      "line": 1,
+      "message": "https://archive.org/:1: UnhandledPromiseRejection: TypeError: Cannot read properties of undefined (reading 'map' on 'menuItems')"
+    },
+    {
+      "severity": "ERROR",
+      "category": "JS",
+      "url": "https://archive.org/",
+      "line": 1,
+      "message": "https://archive.org/:1: UnhandledPromiseRejection: TypeError: Cannot read properties of undefined (reading 'eventCategory' on 'config')"
+    },
+    {
+      "severity": "ERROR",
+      "category": "JS",
+      "url": "https://archive.org/",
+      "line": 1,
+      "message": "https://archive.org/:1: UnhandledPromiseRejection: TypeError: Cannot read properties of undefined (reading 'eventCategory' on 'config')"
+    },
+    {
+      "severity": "ERROR",
+      "category": "JS",
+      "url": "https://archive.org/",
+      "line": 1,
+      "message": "https://archive.org/:1: UnhandledPromiseRejection: TypeError: Cannot read properties of undefined (reading 'eventCategory' on 'config')"
+    },
+    {
+      "severity": "ERROR",
+      "category": "JS",
+      "url": "https://archive.org/",
+      "line": 1,
+      "message": "https://archive.org/:1: UnhandledPromiseRejection: TypeError: Cannot read properties of undefined (reading 'eventCategory' on 'config')"
+    },
+    {
+      "severity": "ERROR",
+      "category": "JS",
+      "url": "https://archive.org/",
+      "line": 1,
+      "message": "https://archive.org/:1: UnhandledPromiseRejection: TypeError: Cannot read properties of undefined (reading 'eventCategory' on 'config')"
+    },
+    {
+      "severity": "ERROR",
+      "category": "JS",
+      "url": "https://archive.org/",
+      "line": 1,
+      "message": "https://archive.org/:1: UnhandledPromiseRejection: TypeError: Cannot read properties of undefined (reading 'eventCategory' on 'config')"
+    },
+    {
+      "severity": "ERROR",
+      "category": "JS",
+      "url": "https://archive.org/",
+      "line": 1,
+      "message": "https://archive.org/:1: UnhandledPromiseRejection: TypeError: Cannot read properties of undefined (reading 'eventCategory' on 'config')"
+    },
+    {
+      "severity": "ERROR",
+      "category": "JS",
+      "url": "https://archive.org/",
+      "line": 1,
+      "message": "https://archive.org/:1: UnhandledPromiseRejection: TypeError: Cannot read properties of undefined (reading 'eventCategory' on 'config')"
+    },
+    {
+      "severity": "INFO",
+      "category": "SHIELDS",
+      "url": "https://sink.archive.org/api/2/envelope/?sentry_version=7&sentry_key=f36cc7e0e3484c2ab9aa70f5999ee9ca&sentry_client=sentry.javascript.browser%2F9.46.0",
+      "line": 0,
+      "message": "Blocked fetch subresource by Shields rule"
+    },
+    {
+      "severity": "INFO",
+      "category": "SHIELDS",
+      "url": "https://archive.org/services/donations/banner.php",
+      "line": 0,
+      "message": "Blocked fetch subresource by Shields rule"
+    }
+  ]
+}

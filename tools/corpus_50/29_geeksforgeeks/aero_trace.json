@@ -1,0 +1,234 @@
+{
+  "url": "https://www.geeksforgeeks.org/",
+  "html_fetch_ms": 128.48,
+  "html_first_paint_ms": 128.48,
+  "css_fetch_ms": 169.92,
+  "js_init_ms": 1130.66,
+  "dom_interactive_ms": 1429.06,
+  "load_ms": 1429.07,
+  "total_ready_ms": 1429.07,
+  "resources": [
+    {
+      "url": "https://www.geeksforgeeks.org/",
+      "kind": "document",
+      "status": 200,
+      "start_ms": 0.0,
+      "duration_ms": 128.48,
+      "bytes": 120658,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://assets.geeksforgeeks.org/gfg-assets/_next/static/css/1142cfe37dce110f.css",
+      "kind": "css",
+      "status": 200,
+      "start_ms": 148.11,
+      "duration_ms": 124.33,
+      "bytes": 2552,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://assets.geeksforgeeks.org/gfg-assets/_next/static/css/c8cd5428dd872619.css",
+      "kind": "css",
+      "status": 200,
+      "start_ms": 148.06,
+      "duration_ms": 127.22,
+      "bytes": 49452,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://assets.geeksforgeeks.org/gfg-assets/_next/static/css/45c0a02d51c017ab.css",
+      "kind": "css",
+      "status": 200,
+      "start_ms": 148.05,
+      "duration_ms": 139.68,
+      "bytes": 195535,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://assets.geeksforgeeks.org/gfg-assets/_next/static/chunks/polyfills-c67a75d1b6f99dc8.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 353.07,
+      "duration_ms": 24.33,
+      "bytes": 91460,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://assets.geeksforgeeks.org/gfg-assets/_next/static/chunks/6218.0324a3867ff382c3.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 398.2,
+      "duration_ms": 39.34,
+      "bytes": 3016,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://assets.geeksforgeeks.org/gfg-assets/_next/static/chunks/9873.edbacbbe8e7990b2.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 439.41,
+      "duration_ms": 73.69,
+      "bytes": 20987,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://assets.geeksforgeeks.org/gfg-assets/_next/static/chunks/3914.951f46ff700fc404.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 515.43,
+      "duration_ms": 38.35,
+      "bytes": 52989,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://assets.geeksforgeeks.org/gfg-assets/_next/static/chunks/1119.ecfb8447af8524c5.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 555.57,
+      "duration_ms": 13.47,
+      "bytes": 3576,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://assets.geeksforgeeks.org/gfg-assets/_next/static/chunks/7792.f845f4f2c2ed5c7d.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 571.12,
+      "duration_ms": 16.76,
+      "bytes": 9010,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://assets.geeksforgeeks.org/gfg-assets/_next/static/chunks/webpack-d89d835602fd5b24.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 591.39,
+      "duration_ms": 13.13,
+      "bytes": 11738,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://assets.geeksforgeeks.org/gfg-assets/_next/static/chunks/framework-3412d1150754b2fb.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 609.42,
+      "duration_ms": 26.5,
+      "bytes": 130270,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://assets.geeksforgeeks.org/gfg-assets/_next/static/chunks/main-83950604a31ac5bb.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 661.93,
+      "duration_ms": 20.21,
+      "bytes": 108733,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://assets.geeksforgeeks.org/gfg-assets/_next/static/chunks/pages/_app-fac815fb222455ae.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 702.6,
+      "duration_ms": 195.41,
+      "bytes": 848890,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://assets.geeksforgeeks.org/gfg-assets/_next/static/chunks/6492-0f4941e236521dc8.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 1279.24,
+      "duration_ms": 18.64,
+      "bytes": 77005,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://assets.geeksforgeeks.org/gfg-assets/_next/static/chunks/pages/index-df659f51faea70a9.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 1302.55,
+      "duration_ms": 14.35,
+      "bytes": 50554,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://assets.geeksforgeeks.org/gfg-assets/_next/static/2026-12-28T06-00-07-315Z/_buildManifest.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 1324.23,
+      "duration_ms": 12.91,
+      "bytes": 8350,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://assets.geeksforgeeks.org/gfg-assets/_next/static/2026-12-28T06-00-07-315Z/_ssgManifest.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 1341.04,
+      "duration_ms": 15.42,
+      "bytes": 91,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://assets.geeksforgeeks.org/gfg-assets/_next/static/chunks/pages/_error-3f70f2d61eb8c6dd.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 1356.93,
+      "duration_ms": 9.49,
+      "bytes": 258,
+      "from_cache": false,
+      "error": null
+    }
+  ],
+  "script_timings": [],
+  "boot_checklist": [],
+  "issues": [
+    {
+      "severity": "WARN",
+      "category": "NET",
+      "url": "https://www.googletagmanager.com/gtag/js?id=G-DWCCJLKX3X",
+      "line": 0,
+      "message": "Failed to load script: https://www.googletagmanager.com/gtag/js?id=G-DWCCJLKX3X"
+    },
+    {
+      "severity": "WARN",
+      "category": "NET",
+      "url": "https://www.googletagmanager.com/gtm.js?id=GTM-KDVRCT5",
+      "line": 0,
+      "message": "Failed to load script: https://www.googletagmanager.com/gtm.js?id=GTM-KDVRCT5"
+    },
+    {
+      "severity": "INFO",
+      "category": "SHIELDS",
+      "url": "https://www.googletagmanager.com/gtag/js?id=G-DWCCJLKX3X",
+      "line": 0,
+      "message": "Blocked fetch subresource by Shields rule"
+    },
+    {
+      "severity": "INFO",
+      "category": "SHIELDS",
+      "url": "https://www.googletagmanager.com/gtm.js?id=GTM-KDVRCT5",
+      "line": 0,
+      "message": "Blocked fetch subresource by Shields rule"
+    }
+  ]
+}

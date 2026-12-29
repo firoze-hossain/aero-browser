@@ -1,0 +1,1257 @@
+Block #document [x=0.0 y=0.0 w=1280.0 h=10138.5] disp=Block pos=Static op=1.00 col=(17,24,39,255)
+  Block <html> [x=0.0 y=0.0 w=1280.0 h=10138.5] disp=Block pos=Static op=1.00 col=(17,24,39,255)
+    Block <body> [x=0.0 y=0.0 w=1280.0 h=10138.5] disp=Block pos=Static op=1.00 col=(24,23,29,255)
+      Block <div#__nuxt> [x=0.0 y=0.0 w=1280.0 h=10138.5] disp=Block pos=Static op=1.00 col=(24,23,29,255)
+        Block <div> [x=0.0 y=0.0 w=1280.0 h=0.0] disp=Block pos=Static op=1.00 col=(24,23,29,255) hidden=[height:0]
+        Flex <div> [x=0.0 y=0.0 w=1280.0 h=10138.5] disp=Flex pos=Static op=1.00 col=(24,23,29,255)
+          Block <div> [x=0.0 y=0.0 w=1280.0 h=720.0] disp=Block pos=Fixed op=0.00 col=(24,23,29,255) hidden=[opacity:0]
+          Block <header> [x=0.0 y=52.0 w=1280.0 h=68.0] disp=Block pos=Sticky op=1.00 col=(24,23,29,255)
+            Flex <nav> [x=24.0 y=52.0 w=1232.0 h=68.0] disp=Flex pos=Static op=1.00 col=(24,23,29,255)
+              Flex <div> [x=24.0 y=62.0 w=711.7 h=48.0] disp=Flex pos=Static op=1.00 col=(24,23,29,255)
+                Flex <a> [x=32.0 y=70.0 w=32.0 h=32.0] disp=InlineFlex pos=Static op=1.00 col=(9,105,218,255)
+                  Flex <span> [x=32.0 y=70.0 w=32.0 h=32.0] disp=InlineFlex pos=Static op=1.00 col=(9,105,218,255)
+                    Inline <svg> [x=32.0 y=70.0 w=32.0 h=32.0] disp=InlineBlock pos=Static op=1.00 col=(9,105,218,255)
+                      Inline "" [x=0.0 y=62.0 w=0.0 h=0.0] disp=Inline pos=Static op=1.00 col=(9,105,218,255)
+                      Inline <path> [x=0.0 y=62.0 w=0.0 h=0.0] disp=Inline pos=Static op=1.00 col=(9,105,218,255)
+                      Inline "" [x=0.0 y=62.0 w=0.0 h=0.0] disp=Inline pos=Static op=1.00 col=(9,105,218,255)
+                      Inline <path> [x=0.0 y=62.0 w=0.0 h=0.0] disp=Inline pos=Static op=1.00 col=(9,105,218,255)
+                      Inline "" [x=0.0 y=62.0 w=0.0 h=0.0] disp=Inline pos=Static op=1.00 col=(9,105,218,255)
+                      Inline <path> [x=0.0 y=62.0 w=0.0 h=0.0] disp=Inline pos=Static op=1.00 col=(9,105,218,255)
+                      Inline "" [x=0.0 y=62.0 w=0.0 h=0.0] disp=Inline pos=Static op=1.00 col=(9,105,218,255)
+                      Inline <path> [x=0.0 y=62.0 w=0.0 h=0.0] disp=Inline pos=Static op=1.00 col=(9,105,218,255)
+                      Inline "" [x=0.0 y=62.0 w=0.0 h=0.0] disp=Inline pos=Static op=1.00 col=(9,105,218,255)
+                Flex <ul> [x=96.0 y=62.0 w=639.7 h=48.0] disp=Flex pos=Static op=1.00 col=(24,23,29,255)
+                  Block <li> [x=108.0 y=74.0 w=79.6 h=24.0] disp=Block pos=Relative op=1.00 col=(24,23,29,255)
+                    Flex <button#navigation-submenu-trigger-0> [x=108.0 y=74.0 w=79.6 h=24.0] disp=InlineFlex pos=Static op=1.00 col=(252,251,252,255)
+                      Inline <span> [x=108.0 y=74.0 w=59.6 h=24.0] disp=Inline pos=Static op=1.00 col=(252,251,252,255)
+                        Inline "Platform" [x=108.0 y=74.0 w=59.6 h=24.0] disp=Inline pos=Static op=1.00 col=(252,251,252,255)
+                      Flex <span> [x=175.6 y=80.0 w=12.0 h=12.0] disp=InlineFlex pos=Static op=1.00 col=(252,251,252,255)
+                        Inline <svg> [x=175.6 y=80.0 w=12.0 h=12.0] disp=InlineBlock pos=Static op=1.00 col=(252,251,252,255)
+                          Inline <path> [x=139.6 y=68.0 w=0.0 h=0.0] disp=Inline pos=Static op=1.00 col=(252,251,252,255)
+                    Block <div#navigation-submenu-0> [x=96.0 y=122.0 w=260.0 h=395.5] disp=Block pos=Absolute op=0.00 col=(24,23,29,255) hidden=[opacity:0,visibility:hidden]
+                      Flex <div> [x=97.0 y=123.0 w=258.0 h=393.5] disp=Flex pos=Static op=1.00 col=(24,23,29,255) hidden=[visibility:hidden]
+                        Block <div> [x=97.0 y=123.0 w=128.5 h=393.5] disp=Block pos=Static op=1.00 col=(24,23,29,255) hidden=[visibility:hidden]
+                          Block <div> [x=113.0 y=139.0 w=190.0 h=240.0] disp=Block pos=Static op=1.00 col=(24,23,29,255) hidden=[visibility:hidden]
+                            Flex <div> [x=113.0 y=139.0 w=190.0 h=240.0] disp=Flex pos=Static op=1.00 col=(24,23,29,255) hidden=[visibility:hidden]
+                              Block <div> [x=113.0 y=139.0 w=220.0 h=240.0] disp=Block pos=Static op=1.00 col=(24,23,29,255) hidden=[visibility:hidden]
+                                Block <div#v-0-0-0-0-column-title-0> [x=129.0 y=147.0 w=188.0 h=24.0] disp=Block pos=Static op=1.00 col=(116,113,122,255) hidden=[visibility:hidden]
+                                  Inline "DevOps" [x=129.0 y=147.0 w=60.5 h=24.0] disp=Inline pos=Static op=1.00 col=(116,113,122,255) hidden=[visibility:hidden]
+                                Block <ul> [x=113.0 y=179.0 w=220.0 h=160.0] disp=Block pos=Static op=1.00 col=(24,23,29,255) hidden=[visibility:hidden]
+                                  Block <li> [x=113.0 y=179.0 w=220.0 h=40.0] disp=Block pos=Static op=1.00 col=(24,23,29,255) hidden=[visibility:hidden]
+                                    Flex <a> [x=121.0 y=187.0 w=48.0 h=24.0] disp=InlineFlex pos=Static op=1.00 col=(24,23,29,255) hidden=[visibility:hidden]
+                                      Inline "CI/CD" [x=121.0 y=187.0 w=48.0 h=24.0] disp=Inline pos=Static op=1.00 col=(24,23,29,255) hidden=[visibility:hidden]
+                                  Block <li> [x=113.0 y=219.0 w=220.0 h=40.0] disp=Block pos=Static op=1.00 col=(24,23,29,255) hidden=[visibility:hidden]
+                                    Flex <a> [x=121.0 y=227.0 w=195.7 h=24.0] disp=InlineFlex pos=Static op=1.00 col=(24,23,29,255) hidden=[visibility:hidden]
+                                      Inline "Source Code Management" [x=121.0 y=227.0 w=195.7 h=24.0] disp=Inline pos=Static op=1.00 col=(24,23,29,255) hidden=[visibility:hidden]
+                                  Block <li> [x=113.0 y=259.0 w=220.0 h=40.0] disp=Block pos=Static op=1.00 col=(24,23,29,255) hidden=[visibility:hidden]
+                                    Flex <a> [x=121.0 y=267.0 w=101.4 h=24.0] disp=InlineFlex pos=Static op=1.00 col=(24,23,29,255) hidden=[visibility:hidden]
+                                      Inline "Agile Delivery" [x=121.0 y=267.0 w=101.4 h=24.0] disp=Inline pos=Static op=1.00 col=(24,23,29,255) hidden=[visibility:hidden]
+                                  Block <li> [x=113.0 y=299.0 w=220.0 h=40.0] disp=Block pos=Static op=1.00 col=(24,23,29,255) hidden=[visibility:hidden]
+                                    Flex <a> [x=121.0 y=307.0 w=151.2 h=24.0] disp=InlineFlex pos=Static op=1.00 col=(24,23,29,255) hidden=[visibility:hidden]
+                                      Inline "Artifact Management" [x=121.0 y=307.0 w=151.2 h=24.0] disp=Inline pos=Static op=1.00 col=(24,23,29,255) hidden=[visibility:hidden]
+                              Block <div> [x=341.0 y=139.0 w=220.0 h=240.0] disp=Block pos=Static op=1.00 col=(24,23,29,255) hidden=[visibility:hidden]
+                                Block <div#v-0-0-0-0-column-title-1> [x=357.0 y=147.0 w=188.0 h=24.0] disp=Block pos=Static op=1.00 col=(116,113,122,255) hidden=[visibility:hidden]
+                                  Inline "Security & Governance" [x=357.0 y=147.0 w=176.1 h=24.0] disp=Inline pos=Static op=1.00 col=(116,113,122,255) hidden=[visibility:hidden]
+                                Block <ul> [x=341.0 y=179.0 w=220.0 h=200.0] disp=Block pos=Static op=1.00 col=(24,23,29,255) hidden=[visibility:hidden]
+                                  Block <li> [x=341.0 y=179.0 w=220.0 h=40.0] disp=Block pos=Static op=1.00 col=(24,23,29,255) hidden=[visibility:hidden]
+                                    Flex <a> [x=349.0 y=187.0 w=198.9 h=24.0] disp=InlineFlex pos=Static op=1.00 col=(24,23,29,255) hidden=[visibility:hidden]
+                                      Inline "Application Security Testing" [x=349.0 y=187.0 w=198.9 h=24.0] disp=Inline pos=Static op=1.00 col=(24,23,29,255) hidden=[visibility:hidden]
+                                  Block <li> [x=341.0 y=219.0 w=220.0 h=40.0] disp=Block pos=Static op=1.00 col=(24,23,29,255) hidden=[visibility:hidden]
+                                    Flex <a> [x=349.0 y=227.0 w=195.7 h=24.0] disp=InlineFlex pos=Static op=1.00 col=(24,23,29,255) hidden=[visibility:hidden]
+                                      Inline "Governance & Compliance" [x=349.0 y=227.0 w=195.7 h=24.0] disp=Inline pos=Static op=1.00 col=(24,23,29,255) hidden=[visibility:hidden]
+                                  Block <li> [x=341.0 y=259.0 w=220.0 h=40.0] disp=Block pos=Static op=1.00 col=(24,23,29,255) hidden=[visibility:hidden]
+                                    Flex <a> [x=349.0 y=267.0 w=156.5 h=24.0] disp=InlineFlex pos=Static op=1.00 col=(24,23,29,255) hidden=[visibility:hidden]
+                                      Inline "Secrets Management" [x=349.0 y=267.0 w=156.5 h=24.0] disp=Inline pos=Static op=1.00 col=(24,23,29,255) hidden=[visibility:hidden]
+                                  Block <li> [x=341.0 y=299.0 w=220.0 h=40.0] disp=Block pos=Static op=1.00 col=(24,23,29,255) hidden=[visibility:hidden]
+                                    Flex <a> [x=349.0 y=307.0 w=161.9 h=24.0] disp=InlineFlex pos=Static op=1.00 col=(24,23,29,255) hidden=[visibility:hidden]
+                                      Inline "Supply Chain Security" [x=349.0 y=307.0 w=161.9 h=24.0] disp=Inline pos=Static op=1.00 col=(24,23,29,255) hidden=[visibility:hidden]
+                                  Block <li> [x=341.0 y=339.0 w=220.0 h=40.0] disp=Block pos=Static op=1.00 col=(24,23,29,255) hidden=[visibility:hidden]
+                                    Flex <a> [x=349.0 y=347.0 w=153.9 h=24.0] disp=InlineFlex pos=Static op=1.00 col=(24,23,29,255) hidden=[visibility:hidden]
+                                      Inline "Dependency Firewall" [x=349.0 y=347.0 w=153.9 h=24.0] disp=Inline pos=Static op=1.00 col=(24,23,29,255) hidden=[visibility:hidden]
+                              Block <div> [x=569.0 y=139.0 w=220.0 h=240.0] disp=Block pos=Static op=1.00 col=(24,23,29,255) hidden=[visibility:hidden]
+                                Block <div#v-0-0-0-0-column-title-2> [x=585.0 y=147.0 w=188.0 h=24.0] disp=Block pos=Static op=1.00 col=(116,113,122,255) hidden=[visibility:hidden]
+                                  Inline "Agentic AI & Context" [x=585.0 y=147.0 w=158.5 h=24.0] disp=Inline pos=Static op=1.00 col=(116,113,122,255) hidden=[visibility:hidden]
+                                Block <ul> [x=569.0 y=179.0 w=220.0 h=120.0] disp=Block pos=Static op=1.00 col=(24,23,29,255) hidden=[visibility:hidden]
+                                  Block <li> [x=569.0 y=179.0 w=220.0 h=40.0] disp=Block pos=Static op=1.00 col=(24,23,29,255) hidden=[visibility:hidden]
+                                    Flex <a> [x=577.0 y=187.0 w=143.2 h=24.0] disp=InlineFlex pos=Static op=1.00 col=(24,23,29,255) hidden=[visibility:hidden]
+                                      Inline "Duo Agent Platform" [x=577.0 y=187.0 w=143.2 h=24.0] disp=Inline pos=Static op=1.00 col=(24,23,29,255) hidden=[visibility:hidden]
+                                  Block <li> [x=569.0 y=219.0 w=220.0 h=40.0] disp=Block pos=Static op=1.00 col=(24,23,29,255) hidden=[visibility:hidden]
+                                    Flex <a> [x=577.0 y=227.0 w=147.6 h=24.0] disp=InlineFlex pos=Static op=1.00 col=(24,23,29,255) hidden=[visibility:hidden]
+                                      Inline "Orbit Context Graph" [x=577.0 y=227.0 w=147.6 h=24.0] disp=Inline pos=Static op=1.00 col=(24,23,29,255) hidden=[visibility:hidden]
+                                  Block <li> [x=569.0 y=259.0 w=220.0 h=40.0] disp=Block pos=Static op=1.00 col=(24,23,29,255) hidden=[visibility:hidden]
+                                    Flex <a> [x=577.0 y=267.0 w=179.3 h=24.0] disp=InlineFlex pos=Static op=1.00 col=(24,23,29,255) hidden=[visibility:hidden]
+                                      Inline "Visibility & Measurement" [x=577.0 y=267.0 w=179.3 h=24.0] disp=Inline pos=Static op=1.00 col=(24,23,29,255) hidden=[visibility:hidden]
+                          Flex <a> [x=129.0 y=422.0 w=68.0 h=67.5] disp=InlineFlex pos=Static op=1.00 col=(24,23,29,255) hidden=[visibility:hidden]
+                            Inline "Explore the Platform" [x=129.0 y=422.0 w=48.0 h=67.5] disp=Inline pos=Static op=1.00 col=(24,23,29,255) hidden=[visibility:hidden]
+                            Flex <span> [x=181.0 y=447.8 w=16.0 h=16.0] disp=InlineFlex pos=Static op=1.00 col=(24,23,29,255) hidden=[visibility:hidden]
+                              Inline <svg> [x=181.0 y=447.8 w=16.0 h=16.0] disp=InlineBlock pos=Static op=1.00 col=(24,23,29,255) hidden=[visibility:hidden]
+                                Inline <path> [x=156.0 y=149.5 w=0.0 h=0.0] disp=Inline pos=Static op=1.00 col=(24,23,29,255) hidden=[visibility:hidden]
+                        Flex <div> [x=226.5 y=123.0 w=128.5 h=393.5] disp=Flex pos=Static op=1.00 col=(24,23,29,255) hidden=[visibility:hidden]
+                          Flex <article> [x=251.5 y=148.0 w=290.0 h=250.0] disp=Flex pos=Relative op=1.00 col=(0,0,0,255) hidden=[visibility:hidden]
+                            Flex <a> [x=251.5 y=148.0 w=290.0 h=250.0] disp=Flex pos=Relative op=1.00 col=(0,0,0,255) hidden=[visibility:hidden]
+                              Flex <div> [x=251.5 y=148.0 w=290.0 h=250.0] disp=Flex pos=Static op=1.00 col=(0,0,0,255) hidden=[visibility:hidden]
+                                Block <div> [x=251.5 y=148.0 w=290.0 h=206.0] disp=Block pos=Static op=1.00 col=(0,0,0,255) hidden=[visibility:hidden]
+                                  Block <header#feature-title-orbit ga announcement> [x=251.5 y=148.0 w=290.0 h=126.0] disp=Block pos=Static op=1.00 col=(0,0,0,255) hidden=[visibility:hidden]
+                                    Inline <span> [x=251.5 y=148.0 w=277.8 h=126.0] disp=Inline pos=Static op=1.00 col=(0,0,0,255) hidden=[visibility:hidden]
+                                      Inline "GitLab Orbit is generally available" [x=251.5 y=148.0 w=277.8 h=126.0] disp=Inline pos=Static op=1.00 col=(0,0,0,255) hidden=[visibility:hidden]
+                                  Block <p> [x=251.5 y=290.0 w=290.0 h=56.0] disp=Block pos=Static op=1.00 col=(0,0,0,255) hidden=[visibility:hidden]
+                                    Inline "Higher agent accuracy, lower token cost" [x=251.5 y=290.0 w=280.8 h=56.0] disp=Inline pos=Static op=1.00 col=(0,0,0,255) hidden=[visibility:hidden]
+                                Inline <span> [x=251.5 y=354.0 w=290.0 h=44.0] disp=Inline pos=Static op=1.00 col=(0,0,0,255) hidden=[visibility:hidden]
+                                  Inline "Read the announcement" [x=251.5 y=354.0 w=214.0 h=28.0] disp=Inline pos=Static op=1.00 col=(0,0,0,255) hidden=[visibility:hidden]
+                                  Flex <span> [x=259.5 y=382.0 w=16.0 h=16.0] disp=InlineFlex pos=Static op=1.00 col=(0,0,0,255) hidden=[visibility:hidden]
+                                    Inline <svg> [x=259.5 y=382.0 w=16.0 h=16.0] disp=InlineBlock pos=Static op=1.00 col=(0,0,0,255) hidden=[visibility:hidden]
+                                      Inline <path> [x=188.5 y=510.0 w=0.0 h=0.0] disp=Inline pos=Static op=1.00 col=(0,0,0,255) hidden=[visibility:hidden]
+                  Block <li> [x=211.6 y=74.0 w=85.8 h=24.0] disp=Block pos=Relative op=1.00 col=(24,23,29,255)
+                    Flex <button#navigation-submenu-trigger-1> [x=211.6 y=74.0 w=85.8 h=24.0] disp=InlineFlex pos=Static op=1.00 col=(252,251,252,255)
+                      Inline <span> [x=211.6 y=74.0 w=65.8 h=24.0] disp=Inline pos=Static op=1.00 col=(252,251,252,255)
+                        Inline "Solutions" [x=211.6 y=74.0 w=65.8 h=24.0] disp=Inline pos=Static op=1.00 col=(252,251,252,255)
+                      Flex <span> [x=285.4 y=80.0 w=12.0 h=12.0] disp=InlineFlex pos=Static op=1.00 col=(252,251,252,255)
+                        Inline <svg> [x=285.4 y=80.0 w=12.0 h=12.0] disp=InlineBlock pos=Static op=1.00 col=(252,251,252,255)
+                          Inline <path> [x=249.4 y=68.0 w=0.0 h=0.0] disp=Inline pos=Static op=1.00 col=(252,251,252,255)
+                    Block <div#navigation-submenu-1> [x=199.6 y=122.0 w=260.0 h=435.5] disp=Block pos=Absolute op=0.00 col=(24,23,29,255) hidden=[opacity:0,visibility:hidden]
+                      Flex <div> [x=200.6 y=123.0 w=258.0 h=433.5] disp=Flex pos=Static op=1.00 col=(24,23,29,255) hidden=[visibility:hidden]
+                        Block <div> [x=200.6 y=123.0 w=128.5 h=433.5] disp=Block pos=Static op=1.00 col=(24,23,29,255) hidden=[visibility:hidden]
+                          Block <div> [x=216.6 y=139.0 w=190.0 h=280.0] disp=Block pos=Static op=1.00 col=(24,23,29,255) hidden=[visibility:hidden]
+                            Flex <div> [x=216.6 y=139.0 w=190.0 h=280.0] disp=Flex pos=Static op=1.00 col=(24,23,29,255) hidden=[visibility:hidden]
+                              Block <div> [x=216.6 y=139.0 w=220.0 h=280.0] disp=Block pos=Static op=1.00 col=(24,23,29,255) hidden=[visibility:hidden]
+                                Block <div#v-0-0-0-1-column-title-0> [x=232.6 y=147.0 w=188.0 h=24.0] disp=Block pos=Static op=1.00 col=(116,113,122,255) hidden=[visibility:hidden]
+                                  Inline "Outcomes" [x=232.6 y=147.0 w=78.2 h=24.0] disp=Inline pos=Static op=1.00 col=(116,113,122,255) hidden=[visibility:hidden]
+                                Block <ul> [x=216.6 y=179.0 w=220.0 h=120.0] disp=Block pos=Static op=1.00 col=(24,23,29,255) hidden=[visibility:hidden]
+                                  Block <li> [x=216.6 y=179.0 w=220.0 h=40.0] disp=Block pos=Static op=1.00 col=(24,23,29,255) hidden=[visibility:hidden]
+                                    Flex <a> [x=224.6 y=187.0 w=167.2 h=24.0] disp=InlineFlex pos=Static op=1.00 col=(24,23,29,255) hidden=[visibility:hidden]
+                                      Inline "DevOps Modernization" [x=224.6 y=187.0 w=167.2 h=24.0] disp=Inline pos=Static op=1.00 col=(24,23,29,255) hidden=[visibility:hidden]
+                                  Block <li> [x=216.6 y=219.0 w=220.0 h=40.0] disp=Block pos=Static op=1.00 col=(24,23,29,255) hidden=[visibility:hidden]
+                                    Flex <a> [x=224.6 y=227.0 w=167.2 h=24.0] disp=InlineFlex pos=Static op=1.00 col=(24,23,29,255) hidden=[visibility:hidden]
+                                      Inline "Security Modernization" [x=224.6 y=227.0 w=167.2 h=24.0] disp=Inline pos=Static op=1.00 col=(24,23,29,255) hidden=[visibility:hidden]
+                                  Block <li> [x=216.6 y=259.0 w=220.0 h=40.0] disp=Block pos=Static op=1.00 col=(24,23,29,255) hidden=[visibility:hidden]
+                                    Flex <a> [x=224.6 y=267.0 w=123.6 h=24.0] disp=InlineFlex pos=Static op=1.00 col=(24,23,29,255) hidden=[visibility:hidden]
+                                      Inline "AI Modernization" [x=224.6 y=267.0 w=123.6 h=24.0] disp=Inline pos=Static op=1.00 col=(24,23,29,255) hidden=[visibility:hidden]
+                              Block <div> [x=444.6 y=139.0 w=220.0 h=280.0] disp=Block pos=Static op=1.00 col=(24,23,29,255) hidden=[visibility:hidden]
+                                Block <div#v-0-0-0-1-column-title-1> [x=460.6 y=147.0 w=188.0 h=24.0] disp=Block pos=Static op=1.00 col=(116,113,122,255) hidden=[visibility:hidden]
+                                  Inline "By size" [x=460.6 y=147.0 w=55.1 h=24.0] disp=Inline pos=Static op=1.00 col=(116,113,122,255) hidden=[visibility:hidden]
+                                Block <ul> [x=444.6 y=179.0 w=220.0 h=120.0] disp=Block pos=Static op=1.00 col=(24,23,29,255) hidden=[visibility:hidden]
+                                  Block <li> [x=444.6 y=179.0 w=220.0 h=40.0] disp=Block pos=Static op=1.00 col=(24,23,29,255) hidden=[visibility:hidden]
+                                    Flex <a> [x=452.6 y=187.0 w=77.4 h=24.0] disp=InlineFlex pos=Static op=1.00 col=(24,23,29,255) hidden=[visibility:hidden]
+                                      Inline "Enterprise" [x=452.6 y=187.0 w=77.4 h=24.0] disp=Inline pos=Static op=1.00 col=(24,23,29,255) hidden=[visibility:hidden]
+                                  Block <li> [x=444.6 y=219.0 w=220.0 h=40.0] disp=Block pos=Static op=1.00 col=(24,23,29,255) hidden=[visibility:hidden]
+                                    Flex <a> [x=452.6 y=227.0 w=113.8 h=24.0] disp=InlineFlex pos=Static op=1.00 col=(24,23,29,255) hidden=[visibility:hidden]
+                                      Inline "Small Business" [x=452.6 y=227.0 w=113.8 h=24.0] disp=Inline pos=Static op=1.00 col=(24,23,29,255) hidden=[visibility:hidden]
+                                  Block <li> [x=444.6 y=259.0 w=220.0 h=40.0] disp=Block pos=Static op=1.00 col=(24,23,29,255) hidden=[visibility:hidden]
+                                    Flex <a> [x=452.6 y=267.0 w=64.0 h=24.0] disp=InlineFlex pos=Static op=1.00 col=(24,23,29,255) hidden=[visibility:hidden]
+                                      Inline "Startups" [x=452.6 y=267.0 w=64.0 h=24.0] disp=Inline pos=Static op=1.00 col=(24,23,29,255) hidden=[visibility:hidden]
+                              Block <div> [x=672.6 y=139.0 w=220.0 h=280.0] disp=Block pos=Static op=1.00 col=(24,23,29,255) hidden=[visibility:hidden]
+                                Block <div#v-0-0-0-1-column-title-2> [x=688.6 y=147.0 w=188.0 h=24.0] disp=Block pos=Static op=1.00 col=(116,113,122,255) hidden=[visibility:hidden]
+                                  Inline "Industries" [x=688.6 y=147.0 w=76.5 h=24.0] disp=Inline pos=Static op=1.00 col=(116,113,122,255) hidden=[visibility:hidden]
+                                Block <ul> [x=672.6 y=179.0 w=220.0 h=240.0] disp=Block pos=Static op=1.00 col=(24,23,29,255) hidden=[visibility:hidden]
+                                  Block <li> [x=672.6 y=179.0 w=220.0 h=40.0] disp=Block pos=Static op=1.00 col=(24,23,29,255) hidden=[visibility:hidden]
+                                    Flex <a> [x=680.6 y=187.0 w=134.3 h=24.0] disp=InlineFlex pos=Static op=1.00 col=(24,23,29,255) hidden=[visibility:hidden]
+                                      Inline "Financial Services" [x=680.6 y=187.0 w=134.3 h=24.0] disp=Inline pos=Static op=1.00 col=(24,23,29,255) hidden=[visibility:hidden]
+                                  Block <li> [x=672.6 y=219.0 w=220.0 h=40.0] disp=Block pos=Static op=1.00 col=(24,23,29,255) hidden=[visibility:hidden]
+                                    Flex <a> [x=680.6 y=227.0 w=98.7 h=24.0] disp=InlineFlex pos=Static op=1.00 col=(24,23,29,255) hidden=[visibility:hidden]
+                                      Inline "Public Sector" [x=680.6 y=227.0 w=98.7 h=24.0] disp=Inline pos=Static op=1.00 col=(24,23,29,255) hidden=[visibility:hidden]
+                                  Block <li> [x=672.6 y=259.0 w=220.0 h=40.0] disp=Block pos=Static op=1.00 col=(24,23,29,255) hidden=[visibility:hidden]
+                                    Flex <a> [x=680.6 y=267.0 w=149.1 h=24.0] disp=InlineFlex pos=Static op=1.00 col=(24,23,29,255) hidden=[visibility:hidden]
+                                      Inline "Telecommunications" [x=680.6 y=267.0 w=149.1 h=24.0] disp=Inline pos=Static op=1.00 col=(24,23,29,255) hidden=[visibility:hidden]
+                                  Block <li> [x=672.6 y=299.0 w=220.0 h=40.0] disp=Block pos=Static op=1.00 col=(24,23,29,255) hidden=[visibility:hidden]
+                                    Flex <a> [x=680.6 y=307.0 w=83.6 h=24.0] disp=InlineFlex pos=Static op=1.00 col=(24,23,29,255) hidden=[visibility:hidden]
+                                      Inline "Automotive" [x=680.6 y=307.0 w=83.6 h=24.0] disp=Inline pos=Static op=1.00 col=(24,23,29,255) hidden=[visibility:hidden]
+                                  Block <li> [x=672.6 y=339.0 w=220.0 h=40.0] disp=Block pos=Static op=1.00 col=(24,23,29,255) hidden=[visibility:hidden]
+                                    Flex <a> [x=680.6 y=347.0 w=75.6 h=24.0] disp=InlineFlex pos=Static op=1.00 col=(24,23,29,255) hidden=[visibility:hidden]
+                                      Inline "Education" [x=680.6 y=347.0 w=75.6 h=24.0] disp=Inline pos=Static op=1.00 col=(24,23,29,255) hidden=[visibility:hidden]
+                                  Block <li> [x=672.6 y=379.0 w=220.0 h=40.0] disp=Block pos=Static op=1.00 col=(24,23,29,255) hidden=[visibility:hidden]
+                                    Flex <a> [x=680.6 y=387.0 w=80.1 h=24.0] disp=InlineFlex pos=Static op=1.00 col=(24,23,29,255) hidden=[visibility:hidden]
+                                      Inline "Aerospace" [x=680.6 y=387.0 w=80.1 h=24.0] disp=Inline pos=Static op=1.00 col=(24,23,29,255) hidden=[visibility:hidden]
+                          Flex <a> [x=232.6 y=462.0 w=68.0 h=67.5] disp=InlineFlex pos=Static op=1.00 col=(24,23,29,255) hidden=[visibility:hidden]
+                            Inline "View all Solutions" [x=232.6 y=462.0 w=48.0 h=67.5] disp=Inline pos=Static op=1.00 col=(24,23,29,255) hidden=[visibility:hidden]
+                            Flex <span> [x=284.6 y=487.8 w=16.0 h=16.0] disp=InlineFlex pos=Static op=1.00 col=(24,23,29,255) hidden=[visibility:hidden]
+                              Inline <svg> [x=284.6 y=487.8 w=16.0 h=16.0] disp=InlineBlock pos=Static op=1.00 col=(24,23,29,255) hidden=[visibility:hidden]
+                                Inline <path> [x=259.6 y=149.5 w=0.0 h=0.0] disp=Inline pos=Static op=1.00 col=(24,23,29,255) hidden=[visibility:hidden]
+                        Flex <div> [x=330.1 y=123.0 w=128.5 h=433.5] disp=Flex pos=Static op=1.00 col=(24,23,29,255) hidden=[visibility:hidden]
+                          Flex <article> [x=355.1 y=148.0 w=290.0 h=306.0] disp=Flex pos=Relative op=1.00 col=(0,0,0,255) hidden=[visibility:hidden]
+                            Flex <a> [x=355.1 y=148.0 w=290.0 h=306.0] disp=Flex pos=Relative op=1.00 col=(0,0,0,255) hidden=[visibility:hidden]
+                              Flex <div> [x=355.1 y=148.0 w=290.0 h=306.0] disp=Flex pos=Static op=1.00 col=(0,0,0,255) hidden=[visibility:hidden]
+                                Block <div> [x=355.1 y=148.0 w=290.0 h=262.0] disp=Block pos=Static op=1.00 col=(0,0,0,255) hidden=[visibility:hidden]
+                                  Block <header#feature-title-gitlab security standard> [x=355.1 y=148.0 w=290.0 h=126.0] disp=Block pos=Static op=1.00 col=(0,0,0,255) hidden=[visibility:hidden]
+                                    Inline <span> [x=355.1 y=148.0 w=173.4 h=126.0] disp=Inline pos=Static op=1.00 col=(0,0,0,255) hidden=[visibility:hidden]
+                                      Inline "GitLab Security Standard" [x=355.1 y=148.0 w=173.4 h=126.0] disp=Inline pos=Static op=1.00 col=(0,0,0,255) hidden=[visibility:hidden]
+                                  Block <p> [x=355.1 y=290.0 w=290.0 h=112.0] disp=Block pos=Static op=1.00 col=(0,0,0,255) hidden=[visibility:hidden]
+                                    Inline "Learn how to harden your software factor" [x=355.1 y=290.0 w=278.2 h=112.0] disp=Inline pos=Static op=1.00 col=(0,0,0,255) hidden=[visibility:hidden]
+                                Inline <span> [x=355.1 y=410.0 w=290.0 h=44.0] disp=Inline pos=Static op=1.00 col=(0,0,0,255) hidden=[visibility:hidden]
+                                  Inline "Explore the standard" [x=355.1 y=410.0 w=184.0 h=28.0] disp=Inline pos=Static op=1.00 col=(0,0,0,255) hidden=[visibility:hidden]
+                                  Flex <span> [x=363.1 y=438.0 w=16.0 h=16.0] disp=InlineFlex pos=Static op=1.00 col=(0,0,0,255) hidden=[visibility:hidden]
+                                    Inline <svg> [x=363.1 y=438.0 w=16.0 h=16.0] disp=InlineBlock pos=Static op=1.00 col=(0,0,0,255) hidden=[visibility:hidden]
+                                      Inline <path> [x=292.1 y=622.0 w=0.0 h=0.0] disp=Inline pos=Static op=1.00 col=(0,0,0,255) hidden=[visibility:hidden]
+                  Block <li> [x=321.4 y=74.0 w=48.9 h=24.0] disp=Block pos=Relative op=1.00 col=(24,23,29,255)
+                    Flex <a> [x=321.4 y=74.0 w=48.9 h=24.0] disp=InlineFlex pos=Static op=1.00 col=(252,251,252,255)
+                      Inline "Pricing" [x=321.4 y=74.0 w=48.9 h=24.0] disp=Inline pos=Static op=1.00 col=(252,251,252,255)
+                  Block <li> [x=394.3 y=74.0 w=96.5 h=24.0] disp=Block pos=Relative op=1.00 col=(24,23,29,255)
+                    Flex <button#navigation-submenu-trigger-3> [x=394.3 y=74.0 w=96.5 h=24.0] disp=InlineFlex pos=Static op=1.00 col=(252,251,252,255)
+                      Inline <span> [x=394.3 y=74.0 w=76.5 h=24.0] disp=Inline pos=Static op=1.00 col=(252,251,252,255)
+                        Inline "Resources" [x=394.3 y=74.0 w=76.5 h=24.0] disp=Inline pos=Static op=1.00 col=(252,251,252,255)
+                      Flex <span> [x=478.8 y=80.0 w=12.0 h=12.0] disp=InlineFlex pos=Static op=1.00 col=(252,251,252,255)
+                        Inline <svg> [x=478.8 y=80.0 w=12.0 h=12.0] disp=InlineBlock pos=Static op=1.00 col=(252,251,252,255)
+                          Inline <path> [x=442.8 y=68.0 w=0.0 h=0.0] disp=Inline pos=Static op=1.00 col=(252,251,252,255)
+                    Block <div#navigation-submenu-3> [x=382.3 y=122.0 w=260.0 h=435.5] disp=Block pos=Absolute op=0.00 col=(24,23,29,255) hidden=[opacity:0,visibility:hidden]
+                      Flex <div> [x=383.3 y=123.0 w=258.0 h=433.5] disp=Flex pos=Static op=1.00 col=(24,23,29,255) hidden=[visibility:hidden]
+                        Block <div> [x=383.3 y=123.0 w=128.5 h=433.5] disp=Block pos=Static op=1.00 col=(24,23,29,255) hidden=[visibility:hidden]
+                          Block <div> [x=399.3 y=139.0 w=190.0 h=280.0] disp=Block pos=Static op=1.00 col=(24,23,29,255) hidden=[visibility:hidden]
+                            Flex <div> [x=399.3 y=139.0 w=190.0 h=280.0] disp=Flex pos=Static op=1.00 col=(24,23,29,255) hidden=[visibility:hidden]
+                              Block <div> [x=399.3 y=139.0 w=220.0 h=280.0] disp=Block pos=Static op=1.00 col=(24,23,29,255) hidden=[visibility:hidden]
+                                Block <div#v-0-0-0-2-column-title-0> [x=415.3 y=147.0 w=188.0 h=24.0] disp=Block pos=Static op=1.00 col=(116,113,122,255) hidden=[visibility:hidden]
+                                  Inline "Discover" [x=415.3 y=147.0 w=67.6 h=24.0] disp=Inline pos=Static op=1.00 col=(116,113,122,255) hidden=[visibility:hidden]
+                                Block <ul> [x=399.3 y=179.0 w=220.0 h=240.0] disp=Block pos=Static op=1.00 col=(24,23,29,255) hidden=[visibility:hidden]
+                                  Block <li> [x=399.3 y=179.0 w=220.0 h=40.0] disp=Block pos=Static op=1.00 col=(24,23,29,255) hidden=[visibility:hidden]
+                                    Flex <a> [x=407.3 y=187.0 w=40.9 h=24.0] disp=InlineFlex pos=Static op=1.00 col=(24,23,29,255) hidden=[visibility:hidden]
+                                      Inline "Docs" [x=407.3 y=187.0 w=40.9 h=24.0] disp=Inline pos=Static op=1.00 col=(24,23,29,255) hidden=[visibility:hidden]
+                                  Block <li> [x=399.3 y=219.0 w=220.0 h=40.0] disp=Block pos=Static op=1.00 col=(24,23,29,255) hidden=[visibility:hidden]
+                                    Flex <a> [x=407.3 y=227.0 w=74.7 h=24.0] disp=InlineFlex pos=Static op=1.00 col=(24,23,29,255) hidden=[visibility:hidden]
+                                      Inline "University" [x=407.3 y=227.0 w=74.7 h=24.0] disp=Inline pos=Static op=1.00 col=(24,23,29,255) hidden=[visibility:hidden]
+                                  Block <li> [x=399.3 y=259.0 w=220.0 h=40.0] disp=Block pos=Static op=1.00 col=(24,23,29,255) hidden=[visibility:hidden]
+                                    Flex <a> [x=407.3 y=267.0 w=96.9 h=24.0] disp=InlineFlex pos=Static op=1.00 col=(24,23,29,255) hidden=[visibility:hidden]
+                                      Inline "Demo Series" [x=407.3 y=267.0 w=96.9 h=24.0] disp=Inline pos=Static op=1.00 col=(24,23,29,255) hidden=[visibility:hidden]
+                                  Block <li> [x=399.3 y=299.0 w=220.0 h=40.0] disp=Block pos=Static op=1.00 col=(24,23,29,255) hidden=[visibility:hidden]
+                                    Flex <a> [x=407.3 y=307.0 w=80.9 h=24.0] disp=InlineFlex pos=Static op=1.00 col=(24,23,29,255) hidden=[visibility:hidden]
+                                      Inline "Demo Hub" [x=407.3 y=307.0 w=80.9 h=24.0] disp=Inline pos=Static op=1.00 col=(24,23,29,255) hidden=[visibility:hidden]
+                                  Block <li> [x=399.3 y=339.0 w=220.0 h=40.0] disp=Block pos=Static op=1.00 col=(24,23,29,255) hidden=[visibility:hidden]
+                                    Flex <a> [x=407.3 y=347.0 w=65.8 h=24.0] disp=InlineFlex pos=Static op=1.00 col=(24,23,29,255) hidden=[visibility:hidden]
+                                      Inline "Services" [x=407.3 y=347.0 w=65.8 h=24.0] disp=Inline pos=Static op=1.00 col=(24,23,29,255) hidden=[visibility:hidden]
+                                  Block <li> [x=399.3 y=379.0 w=220.0 h=40.0] disp=Block pos=Static op=1.00 col=(24,23,29,255) hidden=[visibility:hidden]
+                                    Flex <a> [x=407.3 y=387.0 w=118.9 h=24.0] disp=InlineFlex pos=Static op=1.00 col=(24,23,29,255) hidden=[visibility:hidden]
+                                      Inline "Well Architected" [x=407.3 y=387.0 w=118.9 h=24.0] disp=Inline pos=Static op=1.00 col=(24,23,29,255) hidden=[visibility:hidden]
+                              Block <div> [x=627.3 y=139.0 w=220.0 h=280.0] disp=Block pos=Static op=1.00 col=(24,23,29,255) hidden=[visibility:hidden]
+                                Block <div#v-0-0-0-2-column-title-1> [x=643.3 y=147.0 w=188.0 h=24.0] disp=Block pos=Static op=1.00 col=(116,113,122,255) hidden=[visibility:hidden]
+                                  Inline "Connect" [x=643.3 y=147.0 w=64.0 h=24.0] disp=Inline pos=Static op=1.00 col=(116,113,122,255) hidden=[visibility:hidden]
+                                Block <ul> [x=627.3 y=179.0 w=220.0 h=200.0] disp=Block pos=Static op=1.00 col=(24,23,29,255) hidden=[visibility:hidden]
+                                  Block <li> [x=627.3 y=179.0 w=220.0 h=40.0] disp=Block pos=Static op=1.00 col=(24,23,29,255) hidden=[visibility:hidden]
+                                    Flex <a> [x=635.3 y=187.0 w=36.5 h=24.0] disp=InlineFlex pos=Static op=1.00 col=(24,23,29,255) hidden=[visibility:hidden]
+                                      Inline "Blog" [x=635.3 y=187.0 w=36.5 h=24.0] disp=Inline pos=Static op=1.00 col=(24,23,29,255) hidden=[visibility:hidden]
+                                  Block <li> [x=627.3 y=219.0 w=220.0 h=40.0] disp=Block pos=Static op=1.00 col=(24,23,29,255) hidden=[visibility:hidden]
+                                    Flex <a> [x=635.3 y=227.0 w=85.4 h=24.0] disp=InlineFlex pos=Static op=1.00 col=(24,23,29,255) hidden=[visibility:hidden]
+                                      Inline "Community" [x=635.3 y=227.0 w=85.4 h=24.0] disp=Inline pos=Static op=1.00 col=(24,23,29,255) hidden=[visibility:hidden]
+                                  Block <li> [x=627.3 y=259.0 w=220.0 h=40.0] disp=Block pos=Static op=1.00 col=(24,23,29,255) hidden=[visibility:hidden]
+                                    Flex <a> [x=635.3 y=267.0 w=81.8 h=24.0] disp=InlineFlex pos=Static op=1.00 col=(24,23,29,255) hidden=[visibility:hidden]
+                                      Inline "Customers" [x=635.3 y=267.0 w=81.8 h=24.0] disp=Inline pos=Static op=1.00 col=(24,23,29,255) hidden=[visibility:hidden]
+                                  Block <li> [x=627.3 y=299.0 w=220.0 h=40.0] disp=Block pos=Static op=1.00 col=(24,23,29,255) hidden=[visibility:hidden]
+                                    Flex <a> [x=635.3 y=307.0 w=64.9 h=24.0] disp=InlineFlex pos=Static op=1.00 col=(24,23,29,255) hidden=[visibility:hidden]
+                                      Inline "Partners" [x=635.3 y=307.0 w=64.9 h=24.0] disp=Inline pos=Static op=1.00 col=(24,23,29,255) hidden=[visibility:hidden]
+                                  Block <li> [x=627.3 y=339.0 w=220.0 h=40.0] disp=Block pos=Static op=1.00 col=(24,23,29,255) hidden=[visibility:hidden]
+                                    Flex <a> [x=635.3 y=347.0 w=53.4 h=24.0] disp=InlineFlex pos=Static op=1.00 col=(24,23,29,255) hidden=[visibility:hidden]
+                                      Inline "Events" [x=635.3 y=347.0 w=53.4 h=24.0] disp=Inline pos=Static op=1.00 col=(24,23,29,255) hidden=[visibility:hidden]
+                          Flex <a> [x=415.3 y=462.0 w=68.0 h=67.5] disp=InlineFlex pos=Static op=1.00 col=(24,23,29,255) hidden=[visibility:hidden]
+                            Inline "View all resources" [x=415.3 y=462.0 w=48.0 h=67.5] disp=Inline pos=Static op=1.00 col=(24,23,29,255) hidden=[visibility:hidden]
+                            Flex <span> [x=467.3 y=487.8 w=16.0 h=16.0] disp=InlineFlex pos=Static op=1.00 col=(24,23,29,255) hidden=[visibility:hidden]
+                              Inline <svg> [x=467.3 y=487.8 w=16.0 h=16.0] disp=InlineBlock pos=Static op=1.00 col=(24,23,29,255) hidden=[visibility:hidden]
+                                Inline <path> [x=442.3 y=149.5 w=0.0 h=0.0] disp=Inline pos=Static op=1.00 col=(24,23,29,255) hidden=[visibility:hidden]
+                        Flex <div> [x=512.8 y=123.0 w=128.5 h=433.5] disp=Flex pos=Static op=1.00 col=(24,23,29,255) hidden=[visibility:hidden]
+                          Flex <article> [x=537.8 y=148.0 w=290.0 h=208.0] disp=Flex pos=Relative op=1.00 col=(0,0,0,255) hidden=[visibility:hidden]
+                            Flex <a> [x=537.8 y=148.0 w=290.0 h=208.0] disp=Flex pos=Relative op=1.00 col=(0,0,0,255) hidden=[visibility:hidden]
+                              Flex <div> [x=537.8 y=148.0 w=290.0 h=208.0] disp=Flex pos=Static op=1.00 col=(0,0,0,255) hidden=[visibility:hidden]
+                                Block <div> [x=537.8 y=148.0 w=290.0 h=164.0] disp=Block pos=Static op=1.00 col=(0,0,0,255) hidden=[visibility:hidden]
+                                  Block <header#feature-title-whats new> [x=537.8 y=148.0 w=290.0 h=84.0] disp=Block pos=Static op=1.00 col=(0,0,0,255) hidden=[visibility:hidden]
+                                    Inline <span> [x=537.8 y=148.0 w=265.2 h=84.0] disp=Inline pos=Static op=1.00 col=(0,0,0,255) hidden=[visibility:hidden]
+                                      Inline "What’s new in GitLab" [x=537.8 y=148.0 w=265.2 h=84.0] disp=Inline pos=Static op=1.00 col=(0,0,0,255) hidden=[visibility:hidden]
+                                  Block <p> [x=537.8 y=248.0 w=290.0 h=56.0] disp=Block pos=Static op=1.00 col=(0,0,0,255) hidden=[visibility:hidden]
+                                    Inline "Stay updated with our latest features an" [x=537.8 y=248.0 w=292.2 h=56.0] disp=Inline pos=Static op=1.00 col=(0,0,0,255) hidden=[visibility:hidden]
+                                Inline <span> [x=537.8 y=312.0 w=290.0 h=44.0] disp=Inline pos=Static op=1.00 col=(0,0,0,255) hidden=[visibility:hidden]
+                                  Inline "Read the latest" [x=537.8 y=312.0 w=133.0 h=28.0] disp=Inline pos=Static op=1.00 col=(0,0,0,255) hidden=[visibility:hidden]
+                                  Flex <span> [x=545.8 y=340.0 w=16.0 h=16.0] disp=InlineFlex pos=Static op=1.00 col=(0,0,0,255) hidden=[visibility:hidden]
+                                    Inline <svg> [x=545.8 y=340.0 w=16.0 h=16.0] disp=InlineBlock pos=Static op=1.00 col=(0,0,0,255) hidden=[visibility:hidden]
+                                      Inline <path> [x=474.8 y=426.0 w=0.0 h=0.0] disp=Inline pos=Static op=1.00 col=(0,0,0,255) hidden=[visibility:hidden]
+                  Block <li> [x=514.8 y=74.0 w=88.5 h=24.0] disp=Block pos=Relative op=1.00 col=(24,23,29,255)
+                    Flex <button#navigation-submenu-trigger-4> [x=514.8 y=74.0 w=88.5 h=24.0] disp=InlineFlex pos=Static op=1.00 col=(252,251,252,255)
+                      Inline <span> [x=514.8 y=74.0 w=68.5 h=24.0] disp=Inline pos=Static op=1.00 col=(252,251,252,255)
+                        Inline "Company" [x=514.8 y=74.0 w=68.5 h=24.0] disp=Inline pos=Static op=1.00 col=(252,251,252,255)
+                      Flex <span> [x=591.2 y=80.0 w=12.0 h=12.0] disp=InlineFlex pos=Static op=1.00 col=(252,251,252,255)
+                        Inline <svg> [x=591.2 y=80.0 w=12.0 h=12.0] disp=InlineBlock pos=Static op=1.00 col=(252,251,252,255)
+                          Inline <path> [x=555.2 y=68.0 w=0.0 h=0.0] disp=Inline pos=Static op=1.00 col=(252,251,252,255)
+                    Block <div#navigation-submenu-4> [x=502.8 y=122.0 w=260.0 h=394.0] disp=Block pos=Absolute op=0.00 col=(24,23,29,255) hidden=[opacity:0,visibility:hidden]
+                      Flex <div> [x=503.8 y=123.0 w=258.0 h=392.0] disp=Flex pos=Static op=1.00 col=(24,23,29,255) hidden=[visibility:hidden]
+                        Block <div> [x=503.8 y=123.0 w=258.0 h=392.0] disp=Block pos=Static op=1.00 col=(24,23,29,255) hidden=[visibility:hidden]
+                          Block <div> [x=519.8 y=139.0 w=226.0 h=360.0] disp=Block pos=Static op=1.00 col=(24,23,29,255) hidden=[visibility:hidden]
+                            Flex <div> [x=519.8 y=139.0 w=226.0 h=360.0] disp=Flex pos=Static op=1.00 col=(24,23,29,255) hidden=[visibility:hidden]
+                              Block <div> [x=519.8 y=139.0 w=226.0 h=360.0] disp=Block pos=Static op=1.00 col=(24,23,29,255) hidden=[visibility:hidden]
+                                Block <ul> [x=519.8 y=139.0 w=220.0 h=360.0] disp=Block pos=Static op=1.00 col=(24,23,29,255) hidden=[visibility:hidden]
+                                  Block <li> [x=519.8 y=139.0 w=220.0 h=40.0] disp=Block pos=Static op=1.00 col=(24,23,29,255) hidden=[visibility:hidden]
+                                    Flex <a> [x=527.8 y=147.0 w=45.4 h=24.0] disp=InlineFlex pos=Static op=1.00 col=(24,23,29,255) hidden=[visibility:hidden]
+                                      Inline "About" [x=527.8 y=147.0 w=45.4 h=24.0] disp=Inline pos=Static op=1.00 col=(24,23,29,255) hidden=[visibility:hidden]
+                                  Block <li> [x=519.8 y=179.0 w=220.0 h=40.0] disp=Block pos=Static op=1.00 col=(24,23,29,255) hidden=[visibility:hidden]
+                                    Flex <a> [x=527.8 y=187.0 w=38.2 h=24.0] disp=InlineFlex pos=Static op=1.00 col=(24,23,29,255) hidden=[visibility:hidden]
+                                      Inline "Jobs" [x=527.8 y=187.0 w=38.2 h=24.0] disp=Inline pos=Static op=1.00 col=(24,23,29,255) hidden=[visibility:hidden]
+                                  Block <li> [x=519.8 y=219.0 w=220.0 h=40.0] disp=Block pos=Static op=1.00 col=(24,23,29,255) hidden=[visibility:hidden]
+                                    Flex <a> [x=527.8 y=227.0 w=45.3 h=24.0] disp=InlineFlex pos=Static op=1.00 col=(24,23,29,255) hidden=[visibility:hidden]
+                                      Inline "Press" [x=527.8 y=227.0 w=45.3 h=24.0] disp=Inline pos=Static op=1.00 col=(24,23,29,255) hidden=[visibility:hidden]
+                                  Block <li> [x=519.8 y=259.0 w=220.0 h=40.0] disp=Block pos=Static op=1.00 col=(24,23,29,255) hidden=[visibility:hidden]
+                                    Flex <a> [x=527.8 y=267.0 w=77.4 h=24.0] disp=InlineFlex pos=Static op=1.00 col=(24,23,29,255) hidden=[visibility:hidden]
+                                      Inline "Handbook" [x=527.8 y=267.0 w=77.4 h=24.0] disp=Inline pos=Static op=1.00 col=(24,23,29,255) hidden=[visibility:hidden]
+                                  Block <li> [x=519.8 y=299.0 w=220.0 h=40.0] disp=Block pos=Static op=1.00 col=(24,23,29,255) hidden=[visibility:hidden]
+                                    Flex <a> [x=527.8 y=307.0 w=83.6 h=24.0] disp=InlineFlex pos=Static op=1.00 col=(24,23,29,255) hidden=[visibility:hidden]
+                                      Inline "Leadership" [x=527.8 y=307.0 w=83.6 h=24.0] disp=Inline pos=Static op=1.00 col=(24,23,29,255) hidden=[visibility:hidden]
+                                  Block <li> [x=519.8 y=339.0 w=220.0 h=40.0] disp=Block pos=Static op=1.00 col=(24,23,29,255) hidden=[visibility:hidden]
+                                    Flex <a> [x=527.8 y=347.0 w=126.3 h=24.0] disp=InlineFlex pos=Static op=1.00 col=(24,23,29,255) hidden=[visibility:hidden]
+                                      Inline "Investor relations" [x=527.8 y=347.0 w=126.3 h=24.0] disp=Inline pos=Static op=1.00 col=(24,23,29,255) hidden=[visibility:hidden]
+                                  Block <li> [x=519.8 y=379.0 w=220.0 h=40.0] disp=Block pos=Static op=1.00 col=(24,23,29,255) hidden=[visibility:hidden]
+                                    Flex <a> [x=527.8 y=387.0 w=92.5 h=24.0] disp=InlineFlex pos=Static op=1.00 col=(24,23,29,255) hidden=[visibility:hidden]
+                                      Inline "Trust Center" [x=527.8 y=387.0 w=92.5 h=24.0] disp=Inline pos=Static op=1.00 col=(24,23,29,255) hidden=[visibility:hidden]
+                                  Block <li> [x=519.8 y=419.0 w=220.0 h=40.0] disp=Block pos=Static op=1.00 col=(24,23,29,255) hidden=[visibility:hidden]
+                                    Flex <a> [x=527.8 y=427.0 w=172.5 h=24.0] disp=InlineFlex pos=Static op=1.00 col=(24,23,29,255) hidden=[visibility:hidden]
+                                      Inline "AI Transparency Center" [x=527.8 y=427.0 w=172.5 h=24.0] disp=Inline pos=Static op=1.00 col=(24,23,29,255) hidden=[visibility:hidden]
+                                  Block <li> [x=519.8 y=459.0 w=220.0 h=40.0] disp=Block pos=Static op=1.00 col=(24,23,29,255) hidden=[visibility:hidden]
+                                    Flex <a> [x=527.8 y=467.0 w=80.0 h=24.0] disp=InlineFlex pos=Static op=1.00 col=(24,23,29,255) hidden=[visibility:hidden]
+                                      Inline "Newsletter" [x=527.8 y=467.0 w=80.0 h=24.0] disp=Inline pos=Static op=1.00 col=(24,23,29,255) hidden=[visibility:hidden]
+                  Block <li> [x=627.2 y=74.0 w=96.5 h=24.0] disp=Block pos=Relative op=1.00 col=(24,23,29,255)
+                    Flex <button#navigation-submenu-trigger-5> [x=627.2 y=74.0 w=96.5 h=24.0] disp=InlineFlex pos=Static op=1.00 col=(252,251,252,255)
+                      Inline <span> [x=627.2 y=74.0 w=76.5 h=24.0] disp=Inline pos=Static op=1.00 col=(252,251,252,255)
+                        Inline "Contact us" [x=627.2 y=74.0 w=76.5 h=24.0] disp=Inline pos=Static op=1.00 col=(252,251,252,255)
+                      Flex <span> [x=711.7 y=80.0 w=12.0 h=12.0] disp=InlineFlex pos=Static op=1.00 col=(252,251,252,255)
+                        Inline <svg> [x=711.7 y=80.0 w=12.0 h=12.0] disp=InlineBlock pos=Static op=1.00 col=(252,251,252,255)
+                          Inline <path> [x=675.7 y=68.0 w=0.0 h=0.0] disp=Inline pos=Static op=1.00 col=(252,251,252,255)
+                    Block <div#navigation-submenu-5> [x=615.2 y=122.0 w=260.0 h=154.0] disp=Block pos=Absolute op=0.00 col=(24,23,29,255) hidden=[opacity:0,visibility:hidden]
+                      Flex <div> [x=616.2 y=123.0 w=258.0 h=152.0] disp=Flex pos=Static op=1.00 col=(24,23,29,255) hidden=[visibility:hidden]
+                        Block <div> [x=616.2 y=123.0 w=258.0 h=152.0] disp=Block pos=Static op=1.00 col=(24,23,29,255) hidden=[visibility:hidden]
+                          Block <div> [x=632.2 y=139.0 w=226.0 h=120.0] disp=Block pos=Static op=1.00 col=(24,23,29,255) hidden=[visibility:hidden]
+                            Flex <div> [x=632.2 y=139.0 w=226.0 h=120.0] disp=Flex pos=Static op=1.00 col=(24,23,29,255) hidden=[visibility:hidden]
+                              Block <div> [x=632.2 y=139.0 w=226.0 h=120.0] disp=Block pos=Static op=1.00 col=(24,23,29,255) hidden=[visibility:hidden]
+                                Block <ul> [x=632.2 y=139.0 w=220.0 h=120.0] disp=Block pos=Static op=1.00 col=(24,23,29,255) hidden=[visibility:hidden]
+                                  Block <li> [x=632.2 y=139.0 w=220.0 h=40.0] disp=Block pos=Static op=1.00 col=(24,23,29,255) hidden=[visibility:hidden]
+                                    Flex <a> [x=640.2 y=147.0 w=92.2 h=24.0] disp=InlineFlex pos=Static op=1.00 col=(24,23,29,255) hidden=[visibility:hidden]
+                                      Inline "Talk to sales" [x=640.2 y=147.0 w=92.2 h=24.0] disp=Inline pos=Static op=1.00 col=(24,23,29,255) hidden=[visibility:hidden]
+                                  Block <li> [x=632.2 y=179.0 w=220.0 h=40.0] disp=Block pos=Static op=1.00 col=(24,23,29,255) hidden=[visibility:hidden]
+                                    Flex <a> [x=640.2 y=187.0 w=105.0 h=24.0] disp=InlineFlex pos=Static op=1.00 col=(24,23,29,255) hidden=[visibility:hidden]
+                                      Inline "Support portal" [x=640.2 y=187.0 w=105.0 h=24.0] disp=Inline pos=Static op=1.00 col=(24,23,29,255) hidden=[visibility:hidden]
+                                  Block <li> [x=632.2 y=219.0 w=220.0 h=40.0] disp=Block pos=Static op=1.00 col=(24,23,29,255) hidden=[visibility:hidden]
+                                    Flex <a> [x=640.2 y=227.0 w=118.3 h=24.0] disp=InlineFlex pos=Static op=1.00 col=(24,23,29,255) hidden=[visibility:hidden]
+                                      Inline "Customer portal" [x=640.2 y=227.0 w=118.3 h=24.0] disp=Inline pos=Static op=1.00 col=(24,23,29,255) hidden=[visibility:hidden]
+              Flex <div> [x=816.0 y=54.3 w=440.0 h=63.4] disp=Flex pos=Static op=1.00 col=(24,23,29,255)
+                Flex <button> [x=824.0 y=78.0 w=16.0 h=16.0] disp=InlineFlex pos=Static op=1.00 col=(252,251,252,255)
+                  Flex <span> [x=824.0 y=78.0 w=16.0 h=16.0] disp=InlineFlex pos=Static op=1.00 col=(252,251,252,255)
+                    Inline <svg> [x=824.0 y=78.0 w=16.0 h=16.0] disp=InlineBlock pos=Static op=1.00 col=(252,251,252,255)
+                      Inline "" [x=792.0 y=68.0 w=0.0 h=0.0] disp=Inline pos=Static op=1.00 col=(252,251,252,255)
+                      Inline <path> [x=792.0 y=68.0 w=0.0 h=0.0] disp=Inline pos=Static op=1.00 col=(252,251,252,255)
+                      Inline "" [x=792.0 y=68.0 w=0.0 h=0.0] disp=Inline pos=Static op=1.00 col=(252,251,252,255)
+                Flex <a> [x=856.0 y=65.3 w=137.6 h=41.4] disp=InlineFlex pos=Static op=1.00 col=(252,251,252,255)
+                  Inline "Request a demo" [x=856.0 y=65.3 w=86.0 h=41.4] disp=Inline pos=Static op=1.00 col=(252,251,252,255)
+                Flex <a> [x=1018.6 y=65.3 w=105.0 h=41.4] disp=InlineFlex pos=Static op=1.00 col=(24,23,29,255)
+                  Inline "Get free trial" [x=1018.6 y=65.3 w=68.0 h=41.4] disp=Inline pos=Static op=1.00 col=(24,23,29,255)
+                Flex <a> [x=1148.6 y=76.8 w=52.0 h=18.4] disp=InlineFlex pos=Static op=1.00 col=(252,251,252,255)
+                  Inline "Sign in" [x=1148.6 y=76.8 w=48.9 h=18.4] disp=Inline pos=Static op=1.00 col=(252,251,252,255)
+                Block <div#language-selector> [x=1216.6 y=70.0 w=40.0 h=32.0] disp=Block pos=Relative op=1.00 col=(24,23,29,255)
+                  Flex <button> [x=1216.6 y=78.0 w=40.0 h=16.0] disp=Flex pos=Static op=1.00 col=(116,113,122,255)
+                    Flex <span> [x=1216.6 y=78.0 w=16.0 h=16.0] disp=InlineFlex pos=Static op=1.00 col=(116,113,122,255)
+                      Inline <svg> [x=1216.6 y=78.0 w=16.0 h=16.0] disp=InlineBlock pos=Static op=1.00 col=(116,113,122,255)
+                        Inline "" [x=1192.6 y=70.0 w=0.0 h=0.0] disp=Inline pos=Static op=1.00 col=(116,113,122,255)
+                        Inline <g> [x=1192.6 y=70.0 w=0.0 h=0.0] disp=Inline pos=Static op=1.00 col=(116,113,122,255)
+                          Inline "" [x=1192.6 y=70.0 w=0.0 h=0.0] disp=Inline pos=Static op=1.00 col=(116,113,122,255)
+                          Inline <path> [x=1192.6 y=70.0 w=0.0 h=0.0] disp=Inline pos=Static op=1.00 col=(116,113,122,255)
+                          Inline "" [x=1192.6 y=70.0 w=0.0 h=0.0] disp=Inline pos=Static op=1.00 col=(116,113,122,255)
+                        Inline "" [x=1192.6 y=70.0 w=0.0 h=0.0] disp=Inline pos=Static op=1.00 col=(116,113,122,255)
+                        Inline <defs> [x=1192.6 y=70.0 w=0.0 h=0.0] disp=Inline pos=Static op=1.00 col=(116,113,122,255)
+                          Inline "" [x=1192.6 y=70.0 w=0.0 h=0.0] disp=Inline pos=Static op=1.00 col=(116,113,122,255)
+                          Inline <clipPath#earth-icon-clip> [x=1192.6 y=70.0 w=0.0 h=0.0] disp=Inline pos=Static op=1.00 col=(116,113,122,255)
+                            Inline "" [x=1192.6 y=70.0 w=0.0 h=0.0] disp=Inline pos=Static op=1.00 col=(116,113,122,255)
+                            Inline <rect> [x=1192.6 y=70.0 w=0.0 h=0.0] disp=Inline pos=Static op=1.00 col=(116,113,122,255)
+                            Inline "" [x=1192.6 y=70.0 w=0.0 h=0.0] disp=Inline pos=Static op=1.00 col=(116,113,122,255)
+                          Inline "" [x=1192.6 y=70.0 w=0.0 h=0.0] disp=Inline pos=Static op=1.00 col=(116,113,122,255)
+                        Inline "" [x=1192.6 y=70.0 w=0.0 h=0.0] disp=Inline pos=Static op=1.00 col=(116,113,122,255)
+                    Flex <span> [x=1240.6 y=78.0 w=16.0 h=16.0] disp=InlineFlex pos=Static op=1.00 col=(116,113,122,255)
+                      Inline <svg> [x=1240.6 y=78.0 w=16.0 h=16.0] disp=InlineBlock pos=Static op=1.00 col=(116,113,122,255)
+                        Inline <path> [x=1216.6 y=70.0 w=0.0 h=0.0] disp=Inline pos=Static op=1.00 col=(116,113,122,255)
+                  Block <div> [x=910.6 y=119.0 w=345.0 h=340.0] disp=Block pos=Absolute op=0.00 col=(24,23,29,255) hidden=[opacity:0,visibility:hidden]
+                    Flex <ul> [x=926.6 y=135.0 w=313.0 h=308.0] disp=Flex pos=Static op=1.00 col=(24,23,29,255) hidden=[visibility:hidden]
+                      Block <li> [x=926.6 y=135.0 w=313.0 h=44.0] disp=Block pos=Static op=1.00 col=(24,23,29,255) hidden=[visibility:hidden]
+                        Flex <a> [x=942.6 y=143.0 w=281.0 h=28.0] disp=Flex pos=Static op=1.00 col=(24,23,29,255) hidden=[visibility:hidden]
+                          Inline <span> [x=942.6 y=143.0 w=59.0 h=28.0] disp=Inline pos=Static op=1.00 col=(24,23,29,255) hidden=[visibility:hidden]
+                            Inline "English" [x=942.6 y=143.0 w=59.0 h=28.0] disp=Inline pos=Static op=1.00 col=(24,23,29,255) hidden=[visibility:hidden]
+                          Flex <span> [x=1207.6 y=149.0 w=16.0 h=16.0] disp=InlineFlex pos=Static op=1.00 col=(24,23,29,255) hidden=[visibility:hidden]
+                            Inline <svg> [x=1207.6 y=149.0 w=16.0 h=16.0] disp=InlineBlock pos=Static op=1.00 col=(24,23,29,255) hidden=[visibility:hidden]
+                              Inline <path> [x=1150.6 y=124.0 w=0.0 h=0.0] disp=Inline pos=Static op=1.00 col=(24,23,29,255) hidden=[visibility:hidden]
+                      Block <li> [x=926.6 y=179.0 w=313.0 h=44.0] disp=Block pos=Static op=1.00 col=(24,23,29,255) hidden=[visibility:hidden]
+                        Flex <a> [x=942.6 y=187.0 w=281.0 h=28.0] disp=Flex pos=Static op=1.00 col=(24,23,29,255) hidden=[visibility:hidden]
+                          Inline <span> [x=942.6 y=187.0 w=66.0 h=28.0] disp=Inline pos=Static op=1.00 col=(24,23,29,255) hidden=[visibility:hidden]
+                            Inline "Deutsch" [x=942.6 y=187.0 w=66.0 h=28.0] disp=Inline pos=Static op=1.00 col=(24,23,29,255) hidden=[visibility:hidden]
+                      Block <li> [x=926.6 y=223.0 w=313.0 h=44.0] disp=Block pos=Static op=1.00 col=(24,23,29,255) hidden=[visibility:hidden]
+                        Flex <a> [x=942.6 y=231.0 w=281.0 h=28.0] disp=Flex pos=Static op=1.00 col=(24,23,29,255) hidden=[visibility:hidden]
+                          Inline <span> [x=942.6 y=231.0 w=65.0 h=28.0] disp=Inline pos=Static op=1.00 col=(24,23,29,255) hidden=[visibility:hidden]
+                            Inline "Español" [x=942.6 y=231.0 w=65.0 h=28.0] disp=Inline pos=Static op=1.00 col=(24,23,29,255) hidden=[visibility:hidden]
+                      Block <li> [x=926.6 y=267.0 w=313.0 h=44.0] disp=Block pos=Static op=1.00 col=(24,23,29,255) hidden=[visibility:hidden]
+                        Flex <a> [x=942.6 y=275.0 w=281.0 h=28.0] disp=Flex pos=Static op=1.00 col=(24,23,29,255) hidden=[visibility:hidden]
+                          Inline <span> [x=942.6 y=275.0 w=69.0 h=28.0] disp=Inline pos=Static op=1.00 col=(24,23,29,255) hidden=[visibility:hidden]
+                            Inline "Français" [x=942.6 y=275.0 w=69.0 h=28.0] disp=Inline pos=Static op=1.00 col=(24,23,29,255) hidden=[visibility:hidden]
+                      Block <li> [x=926.6 y=311.0 w=313.0 h=44.0] disp=Block pos=Static op=1.00 col=(24,23,29,255) hidden=[visibility:hidden]
+                        Flex <a> [x=942.6 y=319.0 w=281.0 h=28.0] disp=Flex pos=Static op=1.00 col=(24,23,29,255) hidden=[visibility:hidden]
+                          Inline <span> [x=942.6 y=319.0 w=58.0 h=28.0] disp=Inline pos=Static op=1.00 col=(24,23,29,255) hidden=[visibility:hidden]
+                            Inline "Italiano" [x=942.6 y=319.0 w=58.0 h=28.0] disp=Inline pos=Static op=1.00 col=(24,23,29,255) hidden=[visibility:hidden]
+                      Block <li> [x=926.6 y=355.0 w=313.0 h=44.0] disp=Block pos=Static op=1.00 col=(24,23,29,255) hidden=[visibility:hidden]
+                        Flex <a> [x=942.6 y=363.0 w=281.0 h=28.0] disp=Flex pos=Static op=1.00 col=(24,23,29,255) hidden=[visibility:hidden]
+                          Inline <span> [x=942.6 y=363.0 w=54.0 h=28.0] disp=Inline pos=Static op=1.00 col=(24,23,29,255) hidden=[visibility:hidden]
+                            Inline "日本語" [x=942.6 y=363.0 w=54.0 h=28.0] disp=Inline pos=Static op=1.00 col=(24,23,29,255) hidden=[visibility:hidden]
+                      Block <li> [x=926.6 y=399.0 w=313.0 h=44.0] disp=Block pos=Static op=1.00 col=(24,23,29,255) hidden=[visibility:hidden]
+                        Flex <a> [x=942.6 y=407.0 w=281.0 h=28.0] disp=Flex pos=Static op=1.00 col=(24,23,29,255) hidden=[visibility:hidden]
+                          Inline <span> [x=942.6 y=407.0 w=82.1 h=28.0] disp=Inline pos=Static op=1.00 col=(24,23,29,255) hidden=[visibility:hidden]
+                            Inline "Português" [x=942.6 y=407.0 w=82.1 h=28.0] disp=Inline pos=Static op=1.00 col=(24,23,29,255) hidden=[visibility:hidden]
+          Block <aside> [x=0.0 y=0.0 w=1280.0 h=52.0] disp=Block pos=Static op=1.00 col=(24,23,29,255)
+            Block <a> [x=0.0 y=0.0 w=1280.0 h=52.0] disp=Block pos=Relative op=1.00 col=(106,84,192,255)
+              Flex <div> [x=0.0 y=0.0 w=1280.0 h=52.0] disp=Flex pos=Relative op=1.00 col=(106,84,192,255)
+                Flex <div> [x=226.3 y=16.0 w=827.5 h=20.0] disp=Flex pos=Relative op=1.00 col=(106,84,192,255)
+                  Inline <span> [x=226.3 y=16.0 w=616.2 h=20.0] disp=Inline pos=Static op=1.00 col=(252,251,252,255)
+                    Inline "GitLab Orbit is generally available. Inc" [x=226.3 y=16.0 w=616.2 h=20.0] disp=Inline pos=Static op=1.00 col=(252,251,252,255)
+                  Flex <span> [x=858.5 y=16.0 w=195.2 h=20.0] disp=InlineFlex pos=Static op=1.00 col=(106,84,192,255)
+                    Inline <span> [x=858.5 y=16.0 w=175.2 h=20.0] disp=Inline pos=Static op=1.00 col=(252,251,252,255)
+                      Inline "Read the announcement" [x=858.5 y=16.0 w=175.2 h=20.0] disp=Inline pos=Static op=1.00 col=(252,251,252,255)
+                    Flex <span> [x=1037.7 y=18.0 w=16.0 h=16.0] disp=Flex pos=Static op=1.00 col=(252,251,252,255)
+                      Flex <span> [x=1037.7 y=18.0 w=16.0 h=16.0] disp=InlineFlex pos=Static op=1.00 col=(252,251,252,255)
+                        Inline <svg> [x=1037.7 y=18.0 w=16.0 h=16.0] disp=InlineBlock pos=Static op=1.00 col=(252,251,252,255)
+                          Inline <path> [x=1037.7 y=2.0 w=0.0 h=0.0] disp=Inline pos=Static op=1.00 col=(252,251,252,255)
+          Block <div#page-> [x=0.0 y=121.0 w=1280.0 h=8552.9] disp=Block pos=Static op=1.00 col=(24,23,29,255)
+            Block <main#pages/en-us/index.yml> [x=0.0 y=121.0 w=1280.0 h=8552.9] disp=Block pos=Static op=1.00 col=(24,23,29,255)
+              Flex <section> [x=0.0 y=53.0 w=1280.0 h=857.2] disp=Flex pos=Relative op=1.00 col=(24,23,29,255)
+                Block <div> [x=0.0 y=53.0 w=1280.0 h=857.2] disp=Block pos=Absolute op=1.00 col=(24,23,29,255)
+                  Block <canvas> [x=0.0 y=53.0 w=1280.0 h=0.0] disp=Block pos=Relative op=0.00 col=(24,23,29,255) hidden=[opacity:0,height:0]
+                Flex <div> [x=101.5 y=54.0 w=1077.0 h=855.2] disp=Flex pos=Relative op=1.00 col=(24,23,29,255)
+                  Grid <div> [x=101.5 y=218.0 w=1077.0 h=627.2] disp=Grid pos=Relative op=1.00 col=(24,23,29,255)
+                    Block <div> [x=101.5 y=122.0 w=1076.0 h=787.2] disp=Block pos=Absolute op=1.00 col=(24,23,29,255)
+                    Block <h1> [x=101.5 y=218.0 w=1077.0 h=178.4] disp=Block pos=Relative op=1.00 col=(252,251,252,255)
+                      Block <div> [x=101.5 y=218.0 w=1077.0 h=178.4] disp=Block pos=Static op=1.00 col=(252,251,252,255)
+                        Block <p> [x=101.5 y=218.0 w=1077.0 h=178.4] disp=Block pos=Static op=1.00 col=(252,251,252,255)
+                          Inline "Speed you can trust," [x=101.5 y=218.0 w=843.5 h=89.2] disp=Inline pos=Static op=1.00 col=(252,251,252,255)
+                          Inline <br> [x=0.0 y=121.0 w=0.0 h=0.0] disp=Inline pos=Static op=1.00 col=(252,251,252,255)
+                          Inline "all the way to production" [x=101.5 y=307.2 w=1033.9 h=89.2] disp=Inline pos=Static op=1.00 col=(252,251,252,255)
+                    Block <p> [x=101.5 y=444.4 w=370.0 h=63.8] disp=Block pos=Static op=1.00 col=(255,255,255,217)
+                      Inline "Agentic software engineering for your en" [x=101.5 y=444.4 w=344.2 h=63.8] disp=Inline pos=Static op=1.00 col=(255,255,255,217)
+                    Grid <div> [x=101.5 y=556.2 w=1077.0 h=72.0] disp=Grid pos=Static op=1.00 col=(24,23,29,255)
+                      Flex <a> [x=126.5 y=581.2 w=309.0 h=22.0] disp=Flex pos=Static op=1.00 col=(252,251,252,255)
+                        Inline <span> [x=126.5 y=581.2 w=87.3 h=22.0] disp=Inline pos=Static op=1.00 col=(252,251,252,255)
+                          Inline "Try for free" [x=126.5 y=581.2 w=87.3 h=22.0] disp=Inline pos=Static op=1.00 col=(252,251,252,255)
+                        Flex <span> [x=419.5 y=584.2 w=16.0 h=16.0] disp=InlineFlex pos=Static op=1.00 col=(252,251,252,255)
+                          Inline <svg> [x=419.5 y=584.2 w=16.0 h=16.0] disp=InlineBlock pos=Static op=1.00 col=(252,251,252,255)
+                            Inline <path> [x=317.0 y=1399.1 w=0.0 h=0.0] disp=Inline pos=Static op=1.00 col=(252,251,252,255)
+                    Grid <ul> [x=101.5 y=676.2 w=1077.0 h=169.0] disp=Grid pos=Static op=1.00 col=(24,23,29,255)
+                      Block <li> [x=101.5 y=676.2 w=359.0 h=169.0] disp=Block pos=Static op=1.00 col=(24,23,29,255)
+                        Flex <a> [x=125.5 y=700.2 w=311.0 h=121.0] disp=Flex pos=Static op=1.00 col=(24,23,29,255)
+                          Block <p> [x=125.5 y=700.2 w=311.0 h=18.0] disp=Block pos=Static op=1.00 col=(162,161,166,255)
+                            Inline "Blog" [x=125.5 y=700.2 w=28.8 h=18.0] disp=Inline pos=Static op=1.00 col=(162,161,166,255)
+                          Flex <span> [x=125.5 y=742.2 w=311.0 h=56.0] disp=Flex pos=Static op=1.00 col=(24,23,29,255)
+                            Block <h2> [x=125.5 y=742.2 w=279.0 h=56.0] disp=Block pos=Relative op=1.00 col=(252,251,252,255)
+                              Inline "The best way to use your coding agents w" [x=125.5 y=742.2 w=279.0 h=56.0] disp=Inline pos=Static op=1.00 col=(252,251,252,255)
+                            Flex <span> [x=420.5 y=762.2 w=16.0 h=16.0] disp=InlineFlex pos=Static op=0.00 col=(252,251,252,255) hidden=[opacity:0]
+                              Inline <svg> [x=420.5 y=762.2 w=16.0 h=16.0] disp=InlineBlock pos=Static op=1.00 col=(252,251,252,255)
+                                Inline <path> [x=311.0 y=1862.3 w=0.0 h=0.0] disp=Inline pos=Static op=1.00 col=(252,251,252,255)
+                      Block <li> [x=460.5 y=676.2 w=359.0 h=169.0] disp=Block pos=Static op=1.00 col=(24,23,29,255)
+                        Flex <a> [x=484.5 y=700.2 w=311.0 h=121.0] disp=Flex pos=Static op=1.00 col=(24,23,29,255)
+                          Block <p> [x=484.5 y=700.2 w=311.0 h=18.0] disp=Block pos=Static op=1.00 col=(0,0,0,0)
+                            Inline "19.7" [x=484.5 y=700.2 w=28.8 h=18.0] disp=Inline pos=Static op=1.00 col=(0,0,0,0)
+                          Flex <span> [x=484.5 y=742.2 w=311.0 h=28.0] disp=Flex pos=Static op=1.00 col=(24,23,29,255)
+                            Block <h2> [x=484.5 y=742.2 w=181.3 h=28.0] disp=Block pos=Relative op=1.00 col=(252,251,252,255)
+                              Inline "What's new in GitLab" [x=484.5 y=742.2 w=181.3 h=28.0] disp=Inline pos=Static op=1.00 col=(252,251,252,255)
+                            Flex <span> [x=779.5 y=748.2 w=16.0 h=16.0] disp=InlineFlex pos=Static op=0.00 col=(252,251,252,255) hidden=[opacity:0]
+                              Inline <svg> [x=779.5 y=748.2 w=16.0 h=16.0] disp=InlineBlock pos=Static op=1.00 col=(252,251,252,255)
+                                Inline <path> [x=691.3 y=1769.7 w=0.0 h=0.0] disp=Inline pos=Static op=1.00 col=(252,251,252,255)
+                Flex <p> [x=32.0 y=839.7 w=1280.0 h=38.5] disp=Flex pos=Absolute op=1.00 col=(24,23,29,255)
+                  Inline <span> [x=669.0 y=839.7 w=6.0 h=6.0] disp=Inline pos=Static op=1.00 col=(24,23,29,255)
+                  Inline <span> [x=615.9 y=861.7 w=112.2 h=16.5] disp=Inline pos=Static op=1.00 col=(255,255,255,128)
+                    Inline "Build with GitLab" [x=615.9 y=861.7 w=112.2 h=16.5] disp=Inline pos=Static op=1.00 col=(255,255,255,128)
+              Block <section> [x=48.0 y=942.2 w=1184.0 h=24.0] disp=Block pos=Static op=1.00 col=(24,23,29,255)
+                Flex <div> [x=48.0 y=942.2 w=1184.0 h=24.0] disp=Flex pos=Relative op=1.00 col=(24,23,29,255)
+                  Flex <ul> [x=48.0 y=942.2 w=1184.0 h=24.0] disp=Flex pos=Static op=1.00 col=(24,23,29,255)
+                    Block <li> [x=48.0 y=942.2 w=111.5 h=24.0] disp=Block pos=Static op=1.00 col=(24,23,29,255)
+                      Inline <a> [x=48.0 y=942.2 w=112.5 h=24.0] disp=Inline pos=Static op=1.00 col=(106,84,192,255)
+                        Inline <img> [x=48.0 y=942.2 w=112.5 h=24.0] disp=InlineBlock pos=Static op=1.00 col=(106,84,192,255)
+                    Block <li> [x=223.5 y=942.2 w=119.0 h=24.0] disp=Block pos=Static op=1.00 col=(24,23,29,255)
+                      Inline <a> [x=223.5 y=942.2 w=121.4 h=24.0] disp=Inline pos=Static op=1.00 col=(106,84,192,255)
+                        Inline <img> [x=223.5 y=942.2 w=121.4 h=24.0] disp=InlineBlock pos=Static op=1.00 col=(106,84,192,255)
+                    Block <li> [x=406.5 y=942.2 w=119.0 h=24.0] disp=Block pos=Static op=1.00 col=(24,23,29,255)
+                      Inline <a> [x=406.5 y=942.2 w=178.3 h=24.0] disp=Inline pos=Static op=1.00 col=(106,84,192,255)
+                        Inline <img> [x=406.5 y=942.2 w=178.3 h=24.0] disp=InlineBlock pos=Static op=1.00 col=(106,84,192,255)
+                    Block <li> [x=589.5 y=942.2 w=107.1 h=24.0] disp=Block pos=Static op=1.00 col=(24,23,29,255)
+                      Inline <a> [x=589.5 y=942.2 w=108.1 h=24.0] disp=Inline pos=Static op=1.00 col=(106,84,192,255)
+                        Inline <img> [x=589.5 y=942.2 w=108.1 h=24.0] disp=InlineBlock pos=Static op=1.00 col=(106,84,192,255)
+                    Block <li> [x=760.6 y=942.2 w=119.0 h=24.0] disp=Block pos=Static op=1.00 col=(24,23,29,255)
+                      Inline <a> [x=760.6 y=942.2 w=121.4 h=24.0] disp=Inline pos=Static op=1.00 col=(106,84,192,255)
+                        Inline <img> [x=760.6 y=942.2 w=121.4 h=24.0] disp=InlineBlock pos=Static op=1.00 col=(106,84,192,255)
+                    Block <li> [x=943.6 y=942.2 w=119.0 h=24.0] disp=Block pos=Static op=1.00 col=(24,23,29,255)
+                      Inline <a> [x=943.6 y=942.2 w=191.4 h=24.0] disp=Inline pos=Static op=1.00 col=(106,84,192,255)
+                        Inline <img> [x=943.6 y=942.2 w=191.4 h=24.0] disp=InlineBlock pos=Static op=1.00 col=(106,84,192,255)
+                    Block <li> [x=1126.6 y=942.2 w=105.4 h=24.0] disp=Block pos=Static op=1.00 col=(24,23,29,255)
+                      Inline <a> [x=1126.6 y=942.2 w=106.3 h=24.0] disp=Inline pos=Static op=1.00 col=(106,84,192,255)
+                        Inline <img> [x=1126.6 y=942.2 w=106.3 h=24.0] disp=InlineBlock pos=Static op=1.00 col=(106,84,192,255)
+                  Flex <ul> [x=1296.0 y=942.2 w=1184.0 h=24.0] disp=Flex pos=Static op=1.00 col=(24,23,29,255)
+                    Block <li> [x=1296.0 y=942.2 w=111.5 h=24.0] disp=Block pos=Static op=1.00 col=(24,23,29,255)
+                      Inline <a> [x=1296.0 y=942.2 w=112.5 h=24.0] disp=Inline pos=Static op=1.00 col=(106,84,192,255)
+                        Inline <img> [x=1296.0 y=942.2 w=112.5 h=24.0] disp=InlineBlock pos=Static op=1.00 col=(106,84,192,255)
+                    Block <li> [x=1471.5 y=942.2 w=119.0 h=24.0] disp=Block pos=Static op=1.00 col=(24,23,29,255)
+                      Inline <a> [x=1471.5 y=942.2 w=121.4 h=24.0] disp=Inline pos=Static op=1.00 col=(106,84,192,255)
+                        Inline <img> [x=1471.5 y=942.2 w=121.4 h=24.0] disp=InlineBlock pos=Static op=1.00 col=(106,84,192,255)
+                    Block <li> [x=1654.5 y=942.2 w=119.0 h=24.0] disp=Block pos=Static op=1.00 col=(24,23,29,255)
+                      Inline <a> [x=1654.5 y=942.2 w=178.3 h=24.0] disp=Inline pos=Static op=1.00 col=(106,84,192,255)
+                        Inline <img> [x=1654.5 y=942.2 w=178.3 h=24.0] disp=InlineBlock pos=Static op=1.00 col=(106,84,192,255)
+                    Block <li> [x=1837.5 y=942.2 w=107.1 h=24.0] disp=Block pos=Static op=1.00 col=(24,23,29,255)
+                      Inline <a> [x=1837.5 y=942.2 w=108.1 h=24.0] disp=Inline pos=Static op=1.00 col=(106,84,192,255)
+                        Inline <img> [x=1837.5 y=942.2 w=108.1 h=24.0] disp=InlineBlock pos=Static op=1.00 col=(106,84,192,255)
+                    Block <li> [x=2008.6 y=942.2 w=119.0 h=24.0] disp=Block pos=Static op=1.00 col=(24,23,29,255)
+                      Inline <a> [x=2008.6 y=942.2 w=121.4 h=24.0] disp=Inline pos=Static op=1.00 col=(106,84,192,255)
+                        Inline <img> [x=2008.6 y=942.2 w=121.4 h=24.0] disp=InlineBlock pos=Static op=1.00 col=(106,84,192,255)
+                    Block <li> [x=2191.6 y=942.2 w=119.0 h=24.0] disp=Block pos=Static op=1.00 col=(24,23,29,255)
+                      Inline <a> [x=2191.6 y=942.2 w=191.4 h=24.0] disp=Inline pos=Static op=1.00 col=(106,84,192,255)
+                        Inline <img> [x=2191.6 y=942.2 w=191.4 h=24.0] disp=InlineBlock pos=Static op=1.00 col=(106,84,192,255)
+                    Block <li> [x=2374.6 y=942.2 w=105.4 h=24.0] disp=Block pos=Static op=1.00 col=(24,23,29,255)
+                      Inline <a> [x=2374.6 y=942.2 w=106.3 h=24.0] disp=Inline pos=Static op=1.00 col=(106,84,192,255)
+                        Inline <img> [x=2374.6 y=942.2 w=106.3 h=24.0] disp=InlineBlock pos=Static op=1.00 col=(106,84,192,255)
+                  Flex <ul> [x=2544.0 y=942.2 w=1184.0 h=24.0] disp=Flex pos=Static op=1.00 col=(24,23,29,255)
+                    Block <li> [x=2544.0 y=942.2 w=111.5 h=24.0] disp=Block pos=Static op=1.00 col=(24,23,29,255)
+                      Inline <a> [x=2544.0 y=942.2 w=112.5 h=24.0] disp=Inline pos=Static op=1.00 col=(106,84,192,255)
+                        Inline <img> [x=2544.0 y=942.2 w=112.5 h=24.0] disp=InlineBlock pos=Static op=1.00 col=(106,84,192,255)
+                    Block <li> [x=2719.5 y=942.2 w=119.0 h=24.0] disp=Block pos=Static op=1.00 col=(24,23,29,255)
+                      Inline <a> [x=2719.5 y=942.2 w=121.4 h=24.0] disp=Inline pos=Static op=1.00 col=(106,84,192,255)
+                        Inline <img> [x=2719.5 y=942.2 w=121.4 h=24.0] disp=InlineBlock pos=Static op=1.00 col=(106,84,192,255)
+                    Block <li> [x=2902.5 y=942.2 w=119.0 h=24.0] disp=Block pos=Static op=1.00 col=(24,23,29,255)
+                      Inline <a> [x=2902.5 y=942.2 w=178.3 h=24.0] disp=Inline pos=Static op=1.00 col=(106,84,192,255)
+                        Inline <img> [x=2902.5 y=942.2 w=178.3 h=24.0] disp=InlineBlock pos=Static op=1.00 col=(106,84,192,255)
+                    Block <li> [x=3085.5 y=942.2 w=107.1 h=24.0] disp=Block pos=Static op=1.00 col=(24,23,29,255)
+                      Inline <a> [x=3085.5 y=942.2 w=108.1 h=24.0] disp=Inline pos=Static op=1.00 col=(106,84,192,255)
+                        Inline <img> [x=3085.5 y=942.2 w=108.1 h=24.0] disp=InlineBlock pos=Static op=1.00 col=(106,84,192,255)
+                    Block <li> [x=3256.6 y=942.2 w=119.0 h=24.0] disp=Block pos=Static op=1.00 col=(24,23,29,255)
+                      Inline <a> [x=3256.6 y=942.2 w=121.4 h=24.0] disp=Inline pos=Static op=1.00 col=(106,84,192,255)
+                        Inline <img> [x=3256.6 y=942.2 w=121.4 h=24.0] disp=InlineBlock pos=Static op=1.00 col=(106,84,192,255)
+                    Block <li> [x=3439.6 y=942.2 w=119.0 h=24.0] disp=Block pos=Static op=1.00 col=(24,23,29,255)
+                      Inline <a> [x=3439.6 y=942.2 w=191.4 h=24.0] disp=Inline pos=Static op=1.00 col=(106,84,192,255)
+                        Inline <img> [x=3439.6 y=942.2 w=191.4 h=24.0] disp=InlineBlock pos=Static op=1.00 col=(106,84,192,255)
+                    Block <li> [x=3622.6 y=942.2 w=105.4 h=24.0] disp=Block pos=Static op=1.00 col=(24,23,29,255)
+                      Inline <a> [x=3622.6 y=942.2 w=106.3 h=24.0] disp=Inline pos=Static op=1.00 col=(106,84,192,255)
+                        Inline <img> [x=3622.6 y=942.2 w=106.3 h=24.0] disp=InlineBlock pos=Static op=1.00 col=(106,84,192,255)
+              Block <section> [x=0.0 y=1094.2 w=1280.0 h=1937.5] disp=Block pos=Relative op=1.00 col=(24,23,29,255)
+                Block <div> [x=0.0 y=902.2 w=1280.0 h=661.3] disp=Block pos=Absolute op=1.00 col=(24,23,29,255)
+                Block <div> [x=0.0 y=2578.4 w=1280.0 h=661.3] disp=Block pos=Absolute op=1.00 col=(24,23,29,255)
+                Block <div> [x=48.0 y=1094.2 w=1184.0 h=1937.5] disp=Block pos=Static op=1.00 col=(24,23,29,255)
+                  Block <div> [x=85.0 y=1094.2 w=1110.0 h=1937.5] disp=Block pos=Relative op=1.00 col=(24,23,29,255)
+                    Block <h2> [x=85.0 y=1094.2 w=1110.0 h=60.5] disp=Block pos=Relative op=1.00 col=(26,26,26,255)
+                      Inline "Ship faster.\nStay in control." [x=85.0 y=1094.2 w=718.5 h=60.5] disp=Inline pos=Static op=1.00 col=(26,26,26,255)
+                    Grid <ul> [x=85.0 y=1218.7 w=1110.0 h=1813.0] disp=Grid pos=Static op=1.00 col=(24,23,29,255)
+                      Flex <li> [x=86.0 y=1219.7 w=541.0 h=748.0] disp=Flex pos=Static op=1.00 col=(24,23,29,255)
+                        Flex <a> [x=86.0 y=1219.7 w=541.0 h=748.0] disp=Flex pos=Static op=1.00 col=(24,23,29,255)
+                          Flex <div> [x=86.0 y=1219.7 w=541.0 h=400.0] disp=Flex pos=Relative op=1.00 col=(24,23,29,255)
+                            Inline <img> [x=172.6 y=1407.7 w=367.9 h=24.0] disp=InlineBlock pos=Relative op=1.00 col=(24,23,29,255)
+                          Flex <div> [x=118.0 y=1651.7 w=477.0 h=284.0] disp=Flex pos=Static op=1.00 col=(24,23,29,255)
+                            Flex <div> [x=118.0 y=1651.7 w=477.0 h=216.0] disp=Flex pos=Static op=1.00 col=(24,23,29,255)
+                              Block <p> [x=118.0 y=1651.7 w=477.0 h=24.0] disp=Block pos=Static op=1.00 col=(116,113,122,255)
+                                Inline <span> [x=118.0 y=1651.7 w=134.4 h=24.0] disp=Inline pos=Static op=1.00 col=(116,113,122,255)
+                                  Inline "AI orchestration" [x=118.0 y=1651.7 w=134.4 h=24.0] disp=Inline pos=Static op=1.00 col=(116,113,122,255)
+                              Block <h3> [x=118.0 y=1707.7 w=477.0 h=72.0] disp=Block pos=Relative op=1.00 col=(24,23,29,255)
+                                Inline "Define how teams and AI agents work toge" [x=118.0 y=1707.7 w=460.7 h=72.0] disp=Inline pos=Static op=1.00 col=(24,23,29,255)
+                              Block <p> [x=118.0 y=1795.7 w=477.0 h=72.0] disp=Block pos=Static op=1.00 col=(116,113,122,255)
+                                Inline "Teams orchestrate, agents execute, turni" [x=118.0 y=1795.7 w=473.1 h=72.0] disp=Inline pos=Static op=1.00 col=(116,113,122,255)
+                            Flex <span> [x=118.0 y=1903.7 w=216.1 h=20.0] disp=InlineFlex pos=Static op=1.00 col=(24,23,29,255)
+                              Inline <span> [x=118.0 y=1903.7 w=192.1 h=20.0] disp=Inline pos=Static op=1.00 col=(24,23,29,255)
+                                Inline "Learn about GitLab Duo" [x=118.0 y=1903.7 w=192.1 h=20.0] disp=Inline pos=Static op=1.00 col=(24,23,29,255)
+                              Flex <span> [x=318.1 y=1905.7 w=16.0 h=16.0] disp=InlineFlex pos=Static op=1.00 col=(24,23,29,255)
+                                Inline <svg> [x=318.1 y=1905.7 w=16.0 h=16.0] disp=InlineBlock pos=Static op=1.00 col=(24,23,29,255)
+                                  Inline <path> [x=200.1 y=763.0 w=0.0 h=0.0] disp=Inline pos=Static op=1.00 col=(24,23,29,255)
+                      Flex <li> [x=653.0 y=1219.7 w=541.0 h=748.0] disp=Flex pos=Static op=1.00 col=(24,23,29,255)
+                        Flex <a> [x=653.0 y=1219.7 w=541.0 h=748.0] disp=Flex pos=Static op=1.00 col=(24,23,29,255)
+                          Flex <div> [x=653.0 y=1219.7 w=541.0 h=400.0] disp=Flex pos=Relative op=1.00 col=(24,23,29,255)
+                            Inline <img> [x=739.6 y=1407.7 w=367.9 h=24.0] disp=InlineBlock pos=Relative op=1.00 col=(24,23,29,255)
+                          Flex <div> [x=685.0 y=1651.7 w=477.0 h=284.0] disp=Flex pos=Static op=1.00 col=(24,23,29,255)
+                            Flex <div> [x=685.0 y=1651.7 w=477.0 h=216.0] disp=Flex pos=Static op=1.00 col=(24,23,29,255)
+                              Block <p> [x=685.0 y=1651.7 w=477.0 h=24.0] disp=Block pos=Static op=1.00 col=(116,113,122,255)
+                                Inline <span> [x=685.0 y=1651.7 w=67.2 h=24.0] disp=Inline pos=Static op=1.00 col=(116,113,122,255)
+                                  Inline "Platform" [x=685.0 y=1651.7 w=67.2 h=24.0] disp=Inline pos=Static op=1.00 col=(116,113,122,255)
+                              Block <h3> [x=685.0 y=1707.7 w=477.0 h=72.0] disp=Block pos=Relative op=1.00 col=(24,23,29,255)
+                                Inline "Your end-to-end delivery process in one " [x=685.0 y=1707.7 w=468.4 h=72.0] disp=Inline pos=Static op=1.00 col=(24,23,29,255)
+                              Block <p> [x=685.0 y=1795.7 w=477.0 h=72.0] disp=Block pos=Static op=1.00 col=(116,113,122,255)
+                                Inline "Planning, source control, and CI/CD in o" [x=685.0 y=1795.7 w=475.0 h=72.0] disp=Inline pos=Static op=1.00 col=(116,113,122,255)
+                            Flex <span> [x=685.0 y=1903.7 w=186.1 h=20.0] disp=InlineFlex pos=Static op=1.00 col=(24,23,29,255)
+                              Inline <span> [x=685.0 y=1903.7 w=162.1 h=20.0] disp=Inline pos=Static op=1.00 col=(24,23,29,255)
+                                Inline "Explore our platform" [x=685.0 y=1903.7 w=162.1 h=20.0] disp=Inline pos=Static op=1.00 col=(24,23,29,255)
+                              Flex <span> [x=855.1 y=1905.7 w=16.0 h=16.0] disp=InlineFlex pos=Static op=1.00 col=(24,23,29,255)
+                                Inline <svg> [x=855.1 y=1905.7 w=16.0 h=16.0] disp=InlineBlock pos=Static op=1.00 col=(24,23,29,255)
+                                  Inline <path> [x=737.1 y=763.0 w=0.0 h=0.0] disp=Inline pos=Static op=1.00 col=(24,23,29,255)
+                      Flex <li> [x=86.0 y=1993.7 w=1108.0 h=709.0] disp=Flex pos=Static op=1.00 col=(24,23,29,255)
+                        Flex <a> [x=86.0 y=1993.7 w=1108.0 h=709.0] disp=Flex pos=Static op=1.00 col=(24,23,29,255)
+                          Flex <div> [x=86.0 y=1993.7 w=1108.0 h=421.0] disp=Flex pos=Relative op=1.00 col=(24,23,29,255)
+                            Inline <img> [x=86.0 y=1993.7 w=1108.0 h=421.0] disp=InlineBlock pos=Absolute op=1.00 col=(24,23,29,255)
+                            Inline <img> [x=303.9 y=2390.7 w=672.2 h=24.0] disp=InlineBlock pos=Relative op=1.00 col=(24,23,29,255)
+                          Flex <div> [x=118.0 y=2446.7 w=1044.0 h=224.0] disp=Flex pos=Static op=1.00 col=(24,23,29,255)
+                            Flex <div> [x=118.0 y=2446.7 w=1044.0 h=156.0] disp=Flex pos=Static op=1.00 col=(24,23,29,255)
+                              Block <p> [x=118.0 y=2446.7 w=1044.0 h=24.0] disp=Block pos=Static op=1.00 col=(116,113,122,255)
+                                Inline <span> [x=118.0 y=2446.7 w=67.2 h=24.0] disp=Inline pos=Static op=1.00 col=(116,113,122,255)
+                                  Inline "Security" [x=118.0 y=2446.7 w=67.2 h=24.0] disp=Inline pos=Static op=1.00 col=(116,113,122,255)
+                              Block <h3> [x=118.0 y=2502.7 w=1044.0 h=36.0] disp=Block pos=Relative op=1.00 col=(24,23,29,255)
+                                Inline "Be proactive with security built in, not" [x=118.0 y=2502.7 w=667.0 h=36.0] disp=Inline pos=Static op=1.00 col=(24,23,29,255)
+                              Block <p> [x=118.0 y=2554.7 w=1044.0 h=48.0] disp=Block pos=Static op=1.00 col=(116,113,122,255)
+                                Inline "Scanning, policies, and approvals run in" [x=118.0 y=2554.7 w=1050.4 h=48.0] disp=Inline pos=Static op=1.00 col=(116,113,122,255)
+                            Flex <span> [x=118.0 y=2638.7 w=233.1 h=20.0] disp=InlineFlex pos=Static op=1.00 col=(24,23,29,255)
+                              Inline <span> [x=118.0 y=2638.7 w=209.1 h=20.0] disp=Inline pos=Static op=1.00 col=(24,23,29,255)
+                                Inline "Learn more about security" [x=118.0 y=2638.7 w=209.1 h=20.0] disp=Inline pos=Static op=1.00 col=(24,23,29,255)
+                              Flex <span> [x=335.1 y=2640.7 w=16.0 h=16.0] disp=InlineFlex pos=Static op=1.00 col=(24,23,29,255)
+                                Inline <svg> [x=335.1 y=2640.7 w=16.0 h=16.0] disp=InlineBlock pos=Static op=1.00 col=(24,23,29,255)
+                                  Inline <path> [x=217.1 y=1498.0 w=0.0 h=0.0] disp=Inline pos=Static op=1.00 col=(24,23,29,255)
+                      Flex <li> [x=85.0 y=2863.7 w=1110.0 h=168.0] disp=Flex pos=Static op=1.00 col=(24,23,29,255)
+                        Flex <div> [x=85.0 y=2863.7 w=1110.0 h=168.0] disp=Flex pos=Static op=1.00 col=(24,23,29,255)
+                          Flex <div> [x=133.0 y=2887.7 w=1014.0 h=120.0] disp=Flex pos=Static op=1.00 col=(24,23,29,255)
+                            Flex <div> [x=133.0 y=2887.7 w=732.0 h=120.0] disp=Flex pos=Static op=1.00 col=(24,23,29,255)
+                              Block <p> [x=133.0 y=2887.7 w=732.0 h=24.0] disp=Block pos=Static op=1.00 col=(162,161,166,255)
+                                Inline <span> [x=133.0 y=2887.7 w=92.4 h=24.0] disp=Inline pos=Static op=1.00 col=(162,161,166,255)
+                                  Inline "GitLab Flex" [x=133.0 y=2887.7 w=92.4 h=24.0] disp=Inline pos=Static op=1.00 col=(162,161,166,255)
+                              Block <h3> [x=133.0 y=2919.7 w=732.0 h=28.0] disp=Block pos=Relative op=1.00 col=(250,249,253,255)
+                                Inline "Commit once, adjust anytime with flexibl" [x=133.0 y=2919.7 w=517.5 h=28.0] disp=Inline pos=Static op=1.00 col=(250,249,253,255)
+                              Block <p> [x=133.0 y=2955.7 w=732.0 h=52.0] disp=Block pos=Static op=1.00 col=(162,161,166,255)
+                                Inline "Organizations that need pricing flexibil" [x=133.0 y=2955.7 w=722.4 h=52.0] disp=Inline pos=Static op=1.00 col=(162,161,166,255)
+                            Flex <a> [x=946.0 y=2937.7 w=167.1 h=20.0] disp=InlineFlex pos=Static op=1.00 col=(24,23,29,255)
+                              Inline <span> [x=946.0 y=2937.7 w=167.1 h=20.0] disp=Inline pos=Static op=1.00 col=(24,23,29,255)
+                                Inline "Discover GitLab Flex" [x=946.0 y=2937.7 w=167.1 h=20.0] disp=Inline pos=Static op=1.00 col=(24,23,29,255)
+              Block <section> [x=0.0 y=3311.7 w=1280.0 h=553.9] disp=Block pos=Relative op=1.00 col=(24,23,29,255)
+                Block <div> [x=1152.0 y=3422.7 w=724.0 h=724.0] disp=Block pos=Absolute op=1.00 col=(24,23,29,255)
+                  Block <canvas> [x=1152.0 y=3422.7 w=724.0 h=0.0] disp=Block pos=Static op=1.00 col=(24,23,29,255) hidden=[height:0]
+                Block <div> [x=48.0 y=3311.7 w=1184.0 h=553.9] disp=Block pos=Static op=1.00 col=(24,23,29,255)
+                  Block <div> [x=85.0 y=3311.7 w=1110.0 h=553.9] disp=Block pos=Relative op=1.00 col=(24,23,29,255)
+                    Block <h2> [x=85.0 y=3311.7 w=1110.0 h=60.5] disp=Block pos=Relative op=1.00 col=(252,251,252,255)
+                      Inline "One control plane" [x=85.0 y=3311.7 w=484.2 h=60.5] disp=Inline pos=Static op=1.00 col=(252,251,252,255)
+                    Block <p> [x=85.0 y=3396.3 w=785.0 h=56.9] disp=Block pos=Static op=1.00 col=(162,161,166,255)
+                      Inline "GitLab is the intelligent orchestration " [x=85.0 y=3396.3 w=772.8 h=56.9] disp=Inline pos=Static op=1.00 col=(162,161,166,255)
+                    Grid <ul> [x=85.0 y=3517.1 w=1110.0 h=240.0] disp=Grid pos=Static op=1.00 col=(24,23,29,255)
+                      Flex <li> [x=85.0 y=3517.1 w=354.0 h=240.0] disp=Flex pos=Static op=1.00 col=(24,23,29,255)
+                        Flex <a> [x=110.0 y=3542.1 w=304.0 h=190.0] disp=Flex pos=Static op=1.00 col=(24,23,29,255)
+                          Flex <div> [x=110.0 y=3542.1 w=304.0 h=40.0] disp=Flex pos=Static op=1.00 col=(24,23,29,255)
+                            Inline <span> [x=110.0 y=3542.1 w=38.4 h=40.0] disp=Inline pos=Static op=1.00 col=(0,0,0,0)
+                              Inline "01" [x=110.0 y=3542.1 w=38.4 h=40.0] disp=Inline pos=Static op=1.00 col=(0,0,0,0)
+                            Flex <span> [x=398.0 y=3554.1 w=16.0 h=16.0] disp=InlineFlex pos=Static op=1.00 col=(252,251,252,255)
+                              Inline <svg> [x=398.0 y=3554.1 w=16.0 h=16.0] disp=InlineBlock pos=Static op=1.00 col=(252,251,252,255)
+                                Inline <path> [x=288.0 y=143.4 w=0.0 h=0.0] disp=Inline pos=Static op=1.00 col=(252,251,252,255)
+                          Flex <div> [x=110.0 y=3614.1 w=304.0 h=118.0] disp=Flex pos=Static op=1.00 col=(24,23,29,255)
+                            Block <h3> [x=110.0 y=3614.1 w=304.0 h=28.0] disp=Block pos=Relative op=1.00 col=(247,247,245,255)
+                              Inline "One source of context" [x=110.0 y=3614.1 w=234.8 h=28.0] disp=Inline pos=Static op=1.00 col=(247,247,245,255)
+                            Block <p> [x=110.0 y=3666.1 w=304.0 h=66.0] disp=Block pos=Static op=1.00 col=(162,161,166,255)
+                              Inline "Every project, issue, and pipeline in on" [x=110.0 y=3666.1 w=288.7 h=66.0] disp=Inline pos=Static op=1.00 col=(162,161,166,255)
+                      Flex <li> [x=463.0 y=3517.1 w=354.0 h=240.0] disp=Flex pos=Static op=1.00 col=(24,23,29,255)
+                        Flex <a> [x=488.0 y=3542.1 w=304.0 h=190.0] disp=Flex pos=Static op=1.00 col=(24,23,29,255)
+                          Flex <div> [x=488.0 y=3542.1 w=304.0 h=40.0] disp=Flex pos=Static op=1.00 col=(24,23,29,255)
+                            Inline <span> [x=488.0 y=3542.1 w=38.4 h=40.0] disp=Inline pos=Static op=1.00 col=(181,182,184,255)
+                              Inline "02" [x=488.0 y=3542.1 w=38.4 h=40.0] disp=Inline pos=Static op=1.00 col=(181,182,184,255)
+                            Flex <span> [x=776.0 y=3554.1 w=16.0 h=16.0] disp=InlineFlex pos=Static op=1.00 col=(252,251,252,255)
+                              Inline <svg> [x=776.0 y=3554.1 w=16.0 h=16.0] disp=InlineBlock pos=Static op=1.00 col=(252,251,252,255)
+                                Inline <path> [x=666.0 y=143.4 w=0.0 h=0.0] disp=Inline pos=Static op=1.00 col=(252,251,252,255)
+                          Flex <div> [x=488.0 y=3614.1 w=304.0 h=118.0] disp=Flex pos=Static op=1.00 col=(24,23,29,255)
+                            Block <h3> [x=488.0 y=3614.1 w=304.0 h=28.0] disp=Block pos=Relative op=1.00 col=(247,247,245,255)
+                              Inline "Security and governance" [x=488.0 y=3614.1 w=265.5 h=28.0] disp=Inline pos=Static op=1.00 col=(247,247,245,255)
+                            Block <p> [x=488.0 y=3666.1 w=304.0 h=66.0] disp=Block pos=Static op=1.00 col=(162,161,166,255)
+                              Inline "Policies, approvals, and scanning apply " [x=488.0 y=3666.1 w=268.3 h=66.0] disp=Inline pos=Static op=1.00 col=(162,161,166,255)
+                      Flex <li> [x=841.0 y=3517.1 w=354.0 h=240.0] disp=Flex pos=Static op=1.00 col=(24,23,29,255)
+                        Flex <a> [x=866.0 y=3542.1 w=304.0 h=190.0] disp=Flex pos=Static op=1.00 col=(24,23,29,255)
+                          Flex <div> [x=866.0 y=3542.1 w=304.0 h=40.0] disp=Flex pos=Static op=1.00 col=(24,23,29,255)
+                            Inline <span> [x=866.0 y=3542.1 w=38.4 h=40.0] disp=Inline pos=Static op=1.00 col=(0,0,0,0)
+                              Inline "03" [x=866.0 y=3542.1 w=38.4 h=40.0] disp=Inline pos=Static op=1.00 col=(0,0,0,0)
+                            Flex <span> [x=1154.0 y=3554.1 w=16.0 h=16.0] disp=InlineFlex pos=Static op=1.00 col=(252,251,252,255)
+                              Inline <svg> [x=1154.0 y=3554.1 w=16.0 h=16.0] disp=InlineBlock pos=Static op=1.00 col=(252,251,252,255)
+                                Inline <path> [x=1044.0 y=143.4 w=0.0 h=0.0] disp=Inline pos=Static op=1.00 col=(252,251,252,255)
+                          Flex <div> [x=866.0 y=3614.1 w=304.0 h=118.0] disp=Flex pos=Static op=1.00 col=(24,23,29,255)
+                            Block <h3> [x=866.0 y=3614.1 w=304.0 h=28.0] disp=Block pos=Relative op=1.00 col=(247,247,245,255)
+                              Inline "Traceability you can audit" [x=866.0 y=3614.1 w=271.3 h=28.0] disp=Inline pos=Static op=1.00 col=(247,247,245,255)
+                            Block <p> [x=866.0 y=3666.1 w=304.0 h=66.0] disp=Block pos=Static op=1.00 col=(162,161,166,255)
+                              Inline "Every agent action shows up in the audit" [x=866.0 y=3666.1 w=303.5 h=66.0] disp=Inline pos=Static op=1.00 col=(162,161,166,255)
+                    Flex <div> [x=85.0 y=3821.1 w=1110.0 h=44.5] disp=Flex pos=Static op=1.00 col=(24,23,29,255)
+                      Block <p> [x=85.0 y=3831.4 w=109.2 h=24.0] disp=Block pos=Static op=1.00 col=(255,255,255,204)
+                        Inline "Migrate today" [x=85.0 y=3831.4 w=109.2 h=24.0] disp=Inline pos=Static op=1.00 col=(255,255,255,204)
+                      Flex <a> [x=238.2 y=3832.1 w=111.7 h=22.5] disp=InlineFlex pos=Static op=1.00 col=(24,23,29,255)
+                        Inline "Talk to sales" [x=238.2 y=3832.1 w=111.7 h=22.5] disp=Inline pos=Static op=1.00 col=(24,23,29,255)
+              Block <section> [x=0.0 y=3961.6 w=1280.0 h=1244.0] disp=Block pos=Relative op=1.00 col=(24,23,29,255)
+                Block <div> [x=48.0 y=3961.6 w=1184.0 h=347.6] disp=Block pos=Static op=1.00 col=(24,23,29,255)
+                  Block <div> [x=85.0 y=4057.6 w=1110.0 h=203.6] disp=Block pos=Static op=1.00 col=(24,23,29,255)
+                    Block <h2> [x=179.0 y=4057.6 w=922.0 h=121.0] disp=Block pos=Relative op=1.00 col=(247,247,245,255)
+                      Inline "Built to meet your\nindustry’s demands" [x=179.0 y=4057.6 w=536.0 h=121.0] disp=Inline pos=Static op=1.00 col=(247,247,245,255)
+                    Block <p> [x=179.0 y=4202.7 w=922.0 h=58.5] disp=Block pos=Static op=1.00 col=(162,161,166,255)
+                      Inline "Every industry faces unique security, co" [x=179.0 y=4202.7 w=913.1 h=58.5] disp=Inline pos=Static op=1.00 col=(162,161,166,255)
+                Block <div> [x=0.0 y=4373.2 w=1280.0 h=736.4] disp=Block pos=Relative op=1.00 col=(24,23,29,255)
+                  Block <div> [x=0.0 y=4309.2 w=1280.0 h=0.0] disp=Block pos=Absolute op=1.00 col=(24,23,29,255) hidden=[height:0]
+                  Block <div> [x=0.0 y=5205.6 w=1280.0 h=0.0] disp=Block pos=Absolute op=1.00 col=(24,23,29,255) hidden=[height:0]
+                  Block <div> [x=48.0 y=4373.2 w=1184.0 h=736.4] disp=Block pos=Static op=1.00 col=(24,23,29,255)
+                    Block <div> [x=85.0 y=4373.2 w=1110.0 h=736.4] disp=Block pos=Relative op=1.00 col=(24,23,29,255)
+                      Block <div> [x=85.0 y=4277.2 w=1109.0 h=928.4] disp=Block pos=Absolute op=1.00 col=(24,23,29,255)
+                      Grid <ul> [x=85.0 y=4373.2 w=1110.0 h=736.4] disp=Grid pos=Relative op=1.00 col=(24,23,29,255)
+                        Flex <li> [x=85.0 y=4373.2 w=370.0 h=346.2] disp=Flex pos=Relative op=1.00 col=(24,23,29,255)
+                          Flex <a> [x=85.0 y=4373.2 w=370.0 h=346.2] disp=Flex pos=Relative op=1.00 col=(252,251,252,255)
+                            Block <div> [x=85.0 y=4373.2 w=370.0 h=140.0] disp=Block pos=Static op=1.00 col=(252,251,252,255)
+                              Block <h3> [x=109.0 y=4397.2 w=322.0 h=24.0] disp=Block pos=Relative op=1.00 col=(252,251,252,255)
+                                Inline "Financial services" [x=109.0 y=4397.2 w=172.8 h=24.0] disp=Inline pos=Static op=1.00 col=(252,251,252,255)
+                              Grid <div> [x=85.0 y=4445.2 w=370.0 h=68.0] disp=Grid pos=Static op=0.00 col=(252,251,252,255) hidden=[opacity:0]
+                                Block <div> [x=85.0 y=4445.2 w=370.0 h=68.0] disp=Block pos=Static op=1.00 col=(252,251,252,255)
+                                  Block <p> [x=109.0 y=4445.2 w=322.0 h=44.0] disp=Block pos=Static op=1.00 col=(209,208,211,255)
+                                    Inline "Audit trails, access controls, and secur" [x=109.0 y=4445.2 w=298.0 h=44.0] disp=Inline pos=Static op=1.00 col=(209,208,211,255)
+                            Flex <div> [x=109.0 y=4538.2 w=322.0 h=157.2] disp=Flex pos=Static op=1.00 col=(252,251,252,255)
+                              Flex <p> [x=109.0 y=4538.2 w=322.0 h=101.2] disp=Flex pos=Static op=1.00 col=(252,251,252,255)
+                                Inline <span> [x=109.0 y=4538.2 w=322.0 h=71.2] disp=Inline pos=Static op=1.00 col=(252,251,252,255)
+                                  Inline "1M" [x=109.0 y=4538.2 w=68.4 h=71.2] disp=Inline pos=Static op=1.00 col=(252,251,252,255)
+                                Inline <span> [x=109.0 y=4617.4 w=322.0 h=22.0] disp=Inline pos=Static op=1.00 col=(252,251,252,255)
+                                  Inline "developer hours saved per year" [x=109.0 y=4617.4 w=196.9 h=22.0] disp=Inline pos=Static op=1.00 col=(252,251,252,255)
+                              Flex <div> [x=109.0 y=4663.4 w=322.0 h=32.0] disp=Flex pos=Static op=1.00 col=(252,251,252,255)
+                                Inline <img> [x=109.0 y=4663.4 w=140.0 h=32.0] disp=InlineBlock pos=Static op=1.00 col=(252,251,252,255)
+                        Flex <li> [x=455.0 y=4373.2 w=370.0 h=346.2] disp=Flex pos=Relative op=1.00 col=(24,23,29,255)
+                          Flex <a> [x=455.0 y=4373.2 w=370.0 h=346.2] disp=Flex pos=Relative op=1.00 col=(252,251,252,255)
+                            Block <div> [x=455.0 y=4373.2 w=370.0 h=140.0] disp=Block pos=Static op=1.00 col=(252,251,252,255)
+                              Block <h3> [x=479.0 y=4397.2 w=322.0 h=24.0] disp=Block pos=Relative op=1.00 col=(252,251,252,255)
+                                Inline "Public sector" [x=479.0 y=4397.2 w=124.8 h=24.0] disp=Inline pos=Static op=1.00 col=(252,251,252,255)
+                              Grid <div> [x=455.0 y=4445.2 w=370.0 h=68.0] disp=Grid pos=Static op=0.00 col=(252,251,252,255) hidden=[opacity:0]
+                                Block <div> [x=455.0 y=4445.2 w=370.0 h=68.0] disp=Block pos=Static op=1.00 col=(252,251,252,255)
+                                  Block <p> [x=479.0 y=4445.2 w=322.0 h=44.0] disp=Block pos=Static op=1.00 col=(209,208,211,255)
+                                    Inline "Federal security standards, air-gapped d" [x=479.0 y=4445.2 w=319.8 h=44.0] disp=Inline pos=Static op=1.00 col=(209,208,211,255)
+                            Flex <div> [x=479.0 y=4538.2 w=322.0 h=157.2] disp=Flex pos=Static op=1.00 col=(252,251,252,255)
+                              Flex <p> [x=479.0 y=4538.2 w=322.0 h=101.2] disp=Flex pos=Static op=1.00 col=(252,251,252,255)
+                                Inline <span> [x=479.0 y=4538.2 w=322.0 h=71.2] disp=Inline pos=Static op=1.00 col=(252,251,252,255)
+                                  Inline "13x" [x=479.0 y=4538.2 w=102.5 h=71.2] disp=Inline pos=Static op=1.00 col=(252,251,252,255)
+                                Inline <span> [x=479.0 y=4617.4 w=322.0 h=22.0] disp=Inline pos=Static op=1.00 col=(252,251,252,255)
+                                  Inline "faster security scanning" [x=479.0 y=4617.4 w=147.1 h=22.0] disp=Inline pos=Static op=1.00 col=(252,251,252,255)
+                              Flex <div> [x=479.0 y=4663.4 w=322.0 h=32.0] disp=Flex pos=Static op=1.00 col=(252,251,252,255)
+                                Inline <img> [x=479.0 y=4663.4 w=140.0 h=32.0] disp=InlineBlock pos=Static op=1.00 col=(252,251,252,255)
+                        Flex <li> [x=825.0 y=4373.2 w=370.0 h=368.2] disp=Flex pos=Relative op=1.00 col=(24,23,29,255)
+                          Flex <a> [x=825.0 y=4373.2 w=370.0 h=368.2] disp=Flex pos=Relative op=1.00 col=(252,251,252,255)
+                            Block <div> [x=825.0 y=4373.2 w=370.0 h=162.0] disp=Block pos=Static op=1.00 col=(252,251,252,255)
+                              Block <h3> [x=849.0 y=4397.2 w=322.0 h=24.0] disp=Block pos=Relative op=1.00 col=(252,251,252,255)
+                                Inline "Telecommunications" [x=849.0 y=4397.2 w=172.8 h=24.0] disp=Inline pos=Static op=1.00 col=(252,251,252,255)
+                              Grid <div> [x=825.0 y=4445.2 w=370.0 h=90.0] disp=Grid pos=Static op=0.00 col=(252,251,252,255) hidden=[opacity:0]
+                                Block <div> [x=825.0 y=4445.2 w=370.0 h=90.0] disp=Block pos=Static op=1.00 col=(252,251,252,255)
+                                  Block <p> [x=849.0 y=4445.2 w=322.0 h=66.0] disp=Block pos=Static op=1.00 col=(209,208,211,255)
+                                    Inline "Scale network infrastructure with confid" [x=849.0 y=4445.2 w=323.7 h=66.0] disp=Inline pos=Static op=1.00 col=(209,208,211,255)
+                            Flex <div> [x=849.0 y=4560.2 w=322.0 h=157.2] disp=Flex pos=Static op=1.00 col=(252,251,252,255)
+                              Flex <p> [x=849.0 y=4560.2 w=322.0 h=101.2] disp=Flex pos=Static op=1.00 col=(252,251,252,255)
+                                Inline <span> [x=849.0 y=4560.2 w=322.0 h=71.2] disp=Inline pos=Static op=1.00 col=(252,251,252,255)
+                                  Inline "6x" [x=849.0 y=4560.2 w=68.4 h=71.2] disp=Inline pos=Static op=1.00 col=(252,251,252,255)
+                                Inline <span> [x=849.0 y=4639.4 w=322.0 h=22.0] disp=Inline pos=Static op=1.00 col=(252,251,252,255)
+                                  Inline "faster time to market" [x=849.0 y=4639.4 w=127.6 h=22.0] disp=Inline pos=Static op=1.00 col=(252,251,252,255)
+                              Flex <div> [x=849.0 y=4685.4 w=322.0 h=32.0] disp=Flex pos=Static op=1.00 col=(252,251,252,255)
+                                Inline <img> [x=849.0 y=4685.4 w=140.0 h=32.0] disp=InlineBlock pos=Static op=1.00 col=(252,251,252,255)
+                        Flex <li> [x=85.0 y=4741.4 w=370.0 h=368.2] disp=Flex pos=Relative op=1.00 col=(24,23,29,255)
+                          Flex <a> [x=85.0 y=4741.4 w=370.0 h=368.2] disp=Flex pos=Relative op=1.00 col=(252,251,252,255)
+                            Block <div> [x=85.0 y=4741.4 w=370.0 h=162.0] disp=Block pos=Static op=1.00 col=(252,251,252,255)
+                              Block <h3> [x=109.0 y=4765.4 w=322.0 h=24.0] disp=Block pos=Relative op=1.00 col=(252,251,252,255)
+                                Inline "Automotive" [x=109.0 y=4765.4 w=96.0 h=24.0] disp=Inline pos=Static op=1.00 col=(252,251,252,255)
+                              Grid <div> [x=85.0 y=4813.4 w=370.0 h=90.0] disp=Grid pos=Static op=0.00 col=(252,251,252,255) hidden=[opacity:0]
+                                Block <div> [x=85.0 y=4813.4 w=370.0 h=90.0] disp=Block pos=Static op=1.00 col=(252,251,252,255)
+                                  Block <p> [x=109.0 y=4813.4 w=322.0 h=66.0] disp=Block pos=Static op=1.00 col=(209,208,211,255)
+                                    Inline "Automated safety-standard compliance for" [x=109.0 y=4813.4 w=297.3 h=66.0] disp=Inline pos=Static op=1.00 col=(209,208,211,255)
+                            Flex <div> [x=109.0 y=4928.4 w=322.0 h=157.2] disp=Flex pos=Static op=1.00 col=(252,251,252,255)
+                              Flex <p> [x=109.0 y=4928.4 w=322.0 h=101.2] disp=Flex pos=Static op=1.00 col=(252,251,252,255)
+                                Inline <span> [x=109.0 y=4928.4 w=322.0 h=71.2] disp=Inline pos=Static op=1.00 col=(252,251,252,255)
+                                  Inline "99%" [x=109.0 y=4928.4 w=102.5 h=71.2] disp=Inline pos=Static op=1.00 col=(252,251,252,255)
+                                Inline <span> [x=109.0 y=5007.6 w=322.0 h=22.0] disp=Inline pos=Static op=1.00 col=(252,251,252,255)
+                                  Inline "shorter feedback loops" [x=109.0 y=5007.6 w=141.6 h=22.0] disp=Inline pos=Static op=1.00 col=(252,251,252,255)
+                              Flex <div> [x=109.0 y=5053.6 w=322.0 h=32.0] disp=Flex pos=Static op=1.00 col=(252,251,252,255)
+                                Inline <img> [x=109.0 y=5053.6 w=140.0 h=32.0] disp=InlineBlock pos=Static op=1.00 col=(252,251,252,255)
+                        Flex <li> [x=455.0 y=4741.4 w=370.0 h=346.2] disp=Flex pos=Relative op=1.00 col=(24,23,29,255)
+                          Flex <a> [x=455.0 y=4741.4 w=370.0 h=346.2] disp=Flex pos=Relative op=1.00 col=(252,251,252,255)
+                            Block <div> [x=455.0 y=4741.4 w=370.0 h=140.0] disp=Block pos=Static op=1.00 col=(252,251,252,255)
+                              Block <h3> [x=479.0 y=4765.4 w=322.0 h=24.0] disp=Block pos=Relative op=1.00 col=(252,251,252,255)
+                                Inline "Education" [x=479.0 y=4765.4 w=86.4 h=24.0] disp=Inline pos=Static op=1.00 col=(252,251,252,255)
+                              Grid <div> [x=455.0 y=4813.4 w=370.0 h=68.0] disp=Grid pos=Static op=0.00 col=(252,251,252,255) hidden=[opacity:0]
+                                Block <div> [x=455.0 y=4813.4 w=370.0 h=68.0] disp=Block pos=Static op=1.00 col=(252,251,252,255)
+                                  Block <p> [x=479.0 y=4813.4 w=322.0 h=44.0] disp=Block pos=Static op=1.00 col=(209,208,211,255)
+                                    Inline "Research collaboration and student acces" [x=479.0 y=4813.4 w=300.4 h=44.0] disp=Inline pos=Static op=1.00 col=(209,208,211,255)
+                            Flex <div> [x=479.0 y=4906.4 w=322.0 h=157.2] disp=Flex pos=Static op=1.00 col=(252,251,252,255)
+                              Flex <p> [x=479.0 y=4906.4 w=322.0 h=101.2] disp=Flex pos=Static op=1.00 col=(252,251,252,255)
+                                Inline <span> [x=479.0 y=4906.4 w=322.0 h=71.2] disp=Inline pos=Static op=1.00 col=(252,251,252,255)
+                                  Inline "60%" [x=479.0 y=4906.4 w=102.5 h=71.2] disp=Inline pos=Static op=1.00 col=(252,251,252,255)
+                                Inline <span> [x=479.0 y=4985.6 w=322.0 h=22.0] disp=Inline pos=Static op=1.00 col=(252,251,252,255)
+                                  Inline "reduction in manual tasks" [x=479.0 y=4985.6 w=158.8 h=22.0] disp=Inline pos=Static op=1.00 col=(252,251,252,255)
+                              Flex <div> [x=479.0 y=5031.6 w=322.0 h=32.0] disp=Flex pos=Static op=1.00 col=(252,251,252,255)
+                                Inline <img> [x=479.0 y=5031.6 w=140.0 h=32.0] disp=InlineBlock pos=Static op=1.00 col=(252,251,252,255)
+                        Flex <li> [x=825.0 y=4741.4 w=370.0 h=346.2] disp=Flex pos=Relative op=1.00 col=(24,23,29,255)
+                          Flex <a> [x=825.0 y=4741.4 w=370.0 h=346.2] disp=Flex pos=Relative op=1.00 col=(252,251,252,255)
+                            Block <div> [x=825.0 y=4741.4 w=370.0 h=140.0] disp=Block pos=Static op=1.00 col=(252,251,252,255)
+                              Block <h3> [x=849.0 y=4765.4 w=322.0 h=24.0] disp=Block pos=Relative op=1.00 col=(252,251,252,255)
+                                Inline "Aerospace" [x=849.0 y=4765.4 w=86.4 h=24.0] disp=Inline pos=Static op=1.00 col=(252,251,252,255)
+                              Grid <div> [x=825.0 y=4813.4 w=370.0 h=68.0] disp=Grid pos=Static op=0.00 col=(252,251,252,255) hidden=[opacity:0]
+                                Block <div> [x=825.0 y=4813.4 w=370.0 h=68.0] disp=Block pos=Static op=1.00 col=(252,251,252,255)
+                                  Block <p> [x=849.0 y=4813.4 w=322.0 h=44.0] disp=Block pos=Static op=1.00 col=(209,208,211,255)
+                                    Inline "Flight-critical firmware to customer app" [x=849.0 y=4813.4 w=280.1 h=44.0] disp=Inline pos=Static op=1.00 col=(209,208,211,255)
+                            Flex <div> [x=849.0 y=4906.4 w=322.0 h=157.2] disp=Flex pos=Static op=1.00 col=(252,251,252,255)
+                              Flex <p> [x=849.0 y=4906.4 w=322.0 h=101.2] disp=Flex pos=Static op=1.00 col=(252,251,252,255)
+                                Inline <span> [x=849.0 y=4906.4 w=322.0 h=71.2] disp=Inline pos=Static op=1.00 col=(252,251,252,255)
+                                  Inline "80x" [x=849.0 y=4906.4 w=102.5 h=71.2] disp=Inline pos=Static op=1.00 col=(252,251,252,255)
+                                Inline <span> [x=849.0 y=4985.6 w=322.0 h=22.0] disp=Inline pos=Static op=1.00 col=(252,251,252,255)
+                                  Inline "faster CI pipeline builds" [x=849.0 y=4985.6 w=145.5 h=22.0] disp=Inline pos=Static op=1.00 col=(252,251,252,255)
+                              Flex <div> [x=849.0 y=5031.6 w=322.0 h=32.0] disp=Flex pos=Static op=1.00 col=(252,251,252,255)
+                                Inline <img> [x=849.0 y=5031.6 w=140.0 h=32.0] disp=InlineBlock pos=Static op=1.00 col=(252,251,252,255)
+              Block <section> [x=48.0 y=5301.6 w=1184.0 h=2163.9] disp=Block pos=Static op=1.00 col=(24,23,29,255)
+                Block <div> [x=85.0 y=5301.6 w=1110.0 h=2163.9] disp=Block pos=Static op=1.00 col=(24,23,29,255)
+                  Flex <div> [x=85.0 y=5301.6 w=1110.0 h=54.0] disp=Flex pos=Static op=1.00 col=(24,23,29,255)
+                    Block <p> [x=1039.0 y=5312.6 w=42.0 h=32.0] disp=Block pos=Static op=1.00 col=(165,163,163,255)
+                      Inline "1 / 6" [x=1039.0 y=5312.6 w=42.0 h=32.0] disp=Inline pos=Static op=1.00 col=(165,163,163,255)
+                    Flex <button> [x=1118.0 y=5308.6 w=14.0 h=40.0] disp=InlineFlex pos=Relative op=1.00 col=(252,251,252,255)
+                      Flex <span> [x=1118.0 y=5309.6 w=24.0 h=24.0] disp=InlineFlex pos=Static op=1.00 col=(252,251,252,255)
+                        Inline <svg> [x=1118.0 y=5309.6 w=24.0 h=24.0] disp=InlineBlock pos=Static op=1.00 col=(252,251,252,255)
+                          Inline <path> [x=1020.0 y=122.0 w=0.0 h=0.0] disp=Inline pos=Static op=1.00 col=(252,251,252,255)
+                    Flex <button> [x=1168.0 y=5308.6 w=14.0 h=40.0] disp=InlineFlex pos=Relative op=1.00 col=(252,251,252,255)
+                      Flex <span> [x=1168.0 y=5309.6 w=24.0 h=24.0] disp=InlineFlex pos=Static op=1.00 col=(252,251,252,255)
+                        Inline <svg> [x=1168.0 y=5309.6 w=24.0 h=24.0] disp=InlineBlock pos=Static op=1.00 col=(252,251,252,255)
+                          Inline <path> [x=1070.0 y=122.0 w=0.0 h=0.0] disp=Inline pos=Static op=1.00 col=(252,251,252,255)
+                  Block <div#v-0-0-0-0-0-panel> [x=85.0 y=5379.6 w=1110.0 h=2085.9] disp=Block pos=Static op=1.00 col=(24,23,29,255)
+                    Grid <div> [x=85.0 y=5379.6 w=1110.0 h=2085.9] disp=Grid pos=Static op=1.00 col=(24,23,29,255)
+                      Block <div> [x=85.0 y=5379.6 w=1110.0 h=398.1] disp=Block pos=Static op=1.00 col=(24,23,29,255)
+                        Block <blockquote> [x=85.0 y=5379.6 w=1110.0 h=398.1] disp=Block pos=Static op=1.00 col=(24,23,29,255)
+                          Block <p> [x=85.0 y=5379.6 w=986.0 h=242.1] disp=Block pos=Static op=1.00 col=(247,247,245,255)
+                            Inline <span> [x=85.0 y=5379.6 w=31.7 h=60.5] disp=Inline pos=Static op=1.00 col=(0,0,0,0)
+                              Inline "//" [x=85.0 y=5379.6 w=31.7 h=60.5] disp=Inline pos=Static op=1.00 col=(0,0,0,0)
+                            Inline <span> [x=140.7 y=5379.6 w=826.9 h=242.1] disp=Inline pos=Static op=1.00 col=(247,247,245,255)
+                              Inline "GitLab is helping us catch security flaw" [x=140.7 y=5379.6 w=826.9 h=242.1] disp=Inline pos=Static op=1.00 col=(247,247,245,255)
+                          Flex <div> [x=85.0 y=5685.7 w=1110.0 h=92.0] disp=Flex pos=Static op=1.00 col=(24,23,29,255)
+                            Block <p> [x=85.0 y=5685.7 w=797.2 h=92.0] disp=Block pos=Static op=1.00 col=(165,163,163,255)
+                              Inline "“An engineer can push code, get immediat" [x=85.0 y=5685.7 w=794.9 h=58.5] disp=Inline pos=Static op=1.00 col=(165,163,163,255)
+                            Flex <footer> [x=946.2 y=5685.7 w=248.8 h=92.0] disp=Flex pos=Static op=1.00 col=(24,23,29,255)
+                              Inline <img> [x=946.2 y=5685.7 w=248.8 h=32.0] disp=InlineBlock pos=Static op=1.00 col=(24,23,29,255)
+                              Flex <cite> [x=946.2 y=5725.7 w=248.8 h=52.0] disp=Flex pos=Static op=1.00 col=(247,247,245,255)
+                                Inline <span> [x=946.2 y=5725.7 w=248.8 h=28.0] disp=Inline pos=Static op=1.00 col=(247,247,245,255)
+                                  Inline "Mitch Trale" [x=946.2 y=5725.7 w=94.0 h=28.0] disp=Inline pos=Static op=1.00 col=(247,247,245,255)
+                                Inline <span> [x=946.2 y=5753.7 w=248.8 h=24.0] disp=Inline pos=Static op=1.00 col=(247,247,245,255)
+                                  Inline "Head of Infrastructure" [x=946.2 y=5753.7 w=154.7 h=24.0] disp=Inline pos=Static op=1.00 col=(247,247,245,255)
+                      Block <div> [x=85.0 y=5777.7 w=1110.0 h=398.1] disp=Block pos=Static op=0.00 col=(24,23,29,255) hidden=[opacity:0]
+                        Block <blockquote> [x=85.0 y=5777.7 w=1110.0 h=398.1] disp=Block pos=Static op=1.00 col=(24,23,29,255)
+                          Block <p> [x=85.0 y=5777.7 w=986.0 h=242.1] disp=Block pos=Static op=1.00 col=(247,247,245,255)
+                            Inline <span> [x=85.0 y=5777.7 w=31.7 h=60.5] disp=Inline pos=Static op=1.00 col=(0,0,0,0)
+                              Inline "//" [x=85.0 y=5777.7 w=31.7 h=60.5] disp=Inline pos=Static op=1.00 col=(0,0,0,0)
+                            Inline <span> [x=140.7 y=5777.7 w=821.9 h=242.1] disp=Inline pos=Static op=1.00 col=(247,247,245,255)
+                              Inline "We were able to quadruple the number of " [x=140.7 y=5777.7 w=821.9 h=242.1] disp=Inline pos=Static op=1.00 col=(247,247,245,255)
+                          Flex <div> [x=85.0 y=6083.7 w=1110.0 h=92.0] disp=Flex pos=Static op=1.00 col=(24,23,29,255)
+                            Block <p> [x=85.0 y=6083.7 w=764.8 h=92.0] disp=Block pos=Static op=1.00 col=(165,163,163,255)
+                              Inline "“As a result, the customer is receiving " [x=85.0 y=6083.7 w=752.0 h=58.5] disp=Inline pos=Static op=1.00 col=(165,163,163,255)
+                            Flex <footer> [x=913.8 y=6083.7 w=281.2 h=92.0] disp=Flex pos=Static op=1.00 col=(24,23,29,255)
+                              Inline <img> [x=913.8 y=6083.7 w=281.2 h=32.0] disp=InlineBlock pos=Static op=1.00 col=(24,23,29,255)
+                              Flex <cite> [x=913.8 y=6123.7 w=281.2 h=52.0] disp=Flex pos=Static op=1.00 col=(247,247,245,255)
+                                Inline <span> [x=913.8 y=6123.7 w=281.2 h=28.0] disp=Inline pos=Static op=1.00 col=(247,247,245,255)
+                                  Inline "Alan Hohn" [x=913.8 y=6123.7 w=90.0 h=28.0] disp=Inline pos=Static op=1.00 col=(247,247,245,255)
+                                Inline <span> [x=913.8 y=6151.7 w=281.2 h=24.0] disp=Inline pos=Static op=1.00 col=(247,247,245,255)
+                                  Inline "Director, Software Strategy" [x=913.8 y=6151.7 w=191.2 h=24.0] disp=Inline pos=Static op=1.00 col=(247,247,245,255)
+                      Block <div> [x=85.0 y=6175.7 w=1110.0 h=337.6] disp=Block pos=Static op=0.00 col=(24,23,29,255) hidden=[opacity:0]
+                        Block <blockquote> [x=85.0 y=6175.7 w=1110.0 h=337.6] disp=Block pos=Static op=1.00 col=(24,23,29,255)
+                          Block <p> [x=85.0 y=6175.7 w=986.0 h=181.6] disp=Block pos=Static op=1.00 col=(247,247,245,255)
+                            Inline <span> [x=85.0 y=6175.7 w=31.7 h=60.5] disp=Inline pos=Static op=1.00 col=(0,0,0,0)
+                              Inline "//" [x=85.0 y=6175.7 w=31.7 h=60.5] disp=Inline pos=Static op=1.00 col=(0,0,0,0)
+                            Inline <span> [x=140.7 y=6175.7 w=933.8 h=181.6] disp=Inline pos=Static op=1.00 col=(247,247,245,255)
+                              Inline "The faster deployment capabilities GitLa" [x=140.7 y=6175.7 w=933.8 h=181.6] disp=Inline pos=Static op=1.00 col=(247,247,245,255)
+                          Flex <div> [x=85.0 y=6421.3 w=1110.0 h=92.0] disp=Flex pos=Static op=1.00 col=(24,23,29,255)
+                            Block <p> [x=85.0 y=6421.3 w=572.2 h=92.0] disp=Block pos=Static op=1.00 col=(165,163,163,255)
+                              Inline "“Communications service providers choose" [x=85.0 y=6421.3 w=573.5 h=58.5] disp=Inline pos=Static op=1.00 col=(165,163,163,255)
+                            Flex <footer> [x=721.2 y=6421.3 w=473.8 h=92.0] disp=Flex pos=Static op=1.00 col=(24,23,29,255)
+                              Inline <img> [x=721.2 y=6421.3 w=473.8 h=32.0] disp=InlineBlock pos=Static op=1.00 col=(24,23,29,255)
+                              Flex <cite> [x=721.2 y=6461.3 w=473.8 h=52.0] disp=Flex pos=Static op=1.00 col=(247,247,245,255)
+                                Inline <span> [x=721.2 y=6461.3 w=473.8 h=28.0] disp=Inline pos=Static op=1.00 col=(247,247,245,255)
+                                  Inline "Daniel Costa Soares" [x=721.2 y=6461.3 w=174.1 h=28.0] disp=Inline pos=Static op=1.00 col=(247,247,245,255)
+                                Inline <span> [x=721.2 y=6489.3 w=473.8 h=24.0] disp=Inline pos=Static op=1.00 col=(247,247,245,255)
+                                  Inline "Head of Software Automation and Support" [x=721.2 y=6489.3 w=299.8 h=24.0] disp=Inline pos=Static op=1.00 col=(247,247,245,255)
+                      Block <div> [x=85.0 y=6513.3 w=1110.0 h=337.6] disp=Block pos=Static op=0.00 col=(24,23,29,255) hidden=[opacity:0]
+                        Block <blockquote> [x=85.0 y=6513.3 w=1110.0 h=337.6] disp=Block pos=Static op=1.00 col=(24,23,29,255)
+                          Block <p> [x=85.0 y=6513.3 w=986.0 h=181.6] disp=Block pos=Static op=1.00 col=(247,247,245,255)
+                            Inline <span> [x=85.0 y=6513.3 w=31.7 h=60.5] disp=Inline pos=Static op=1.00 col=(0,0,0,0)
+                              Inline "//" [x=85.0 y=6513.3 w=31.7 h=60.5] disp=Inline pos=Static op=1.00 col=(0,0,0,0)
+                            Inline <span> [x=140.7 y=6513.3 w=934.9 h=181.6] disp=Inline pos=Static op=1.00 col=(247,247,245,255)
+                              Inline "By integrating AI into the developer wor" [x=140.7 y=6513.3 w=934.9 h=181.6] disp=Inline pos=Static op=1.00 col=(247,247,245,255)
+                          Flex <div> [x=85.0 y=6758.9 w=1110.0 h=92.0] disp=Flex pos=Static op=1.00 col=(24,23,29,255)
+                            Block <p> [x=85.0 y=6758.9 w=698.3 h=92.0] disp=Block pos=Static op=1.00 col=(165,163,163,255)
+                              Inline "“Our developers are experiencing meaning" [x=85.0 y=6758.9 w=695.8 h=58.5] disp=Inline pos=Static op=1.00 col=(165,163,163,255)
+                            Flex <footer> [x=847.3 y=6758.9 w=347.7 h=92.0] disp=Flex pos=Static op=1.00 col=(24,23,29,255)
+                              Inline <img> [x=847.3 y=6758.9 w=347.7 h=32.0] disp=InlineBlock pos=Static op=1.00 col=(24,23,29,255)
+                              Flex <cite> [x=847.3 y=6798.9 w=347.7 h=52.0] disp=Flex pos=Static op=1.00 col=(247,247,245,255)
+                                Inline <span> [x=847.3 y=6798.9 w=347.7 h=28.0] disp=Inline pos=Static op=1.00 col=(247,247,245,255)
+                                  Inline "Chris Hutchison" [x=847.3 y=6798.9 w=139.0 h=28.0] disp=Inline pos=Static op=1.00 col=(247,247,245,255)
+                                Inline <span> [x=847.3 y=6826.9 w=347.7 h=24.0] disp=Inline pos=Static op=1.00 col=(247,247,245,255)
+                                  Inline "Director, Enterprise Toolchain" [x=847.3 y=6826.9 w=208.7 h=24.0] disp=Inline pos=Static op=1.00 col=(247,247,245,255)
+                      Block <div> [x=85.0 y=6850.9 w=1110.0 h=277.0] disp=Block pos=Static op=0.00 col=(24,23,29,255) hidden=[opacity:0]
+                        Block <blockquote> [x=85.0 y=6850.9 w=1110.0 h=277.0] disp=Block pos=Static op=1.00 col=(24,23,29,255)
+                          Block <p> [x=85.0 y=6850.9 w=986.0 h=121.0] disp=Block pos=Static op=1.00 col=(247,247,245,255)
+                            Inline <span> [x=85.0 y=6850.9 w=31.7 h=60.5] disp=Inline pos=Static op=1.00 col=(0,0,0,0)
+                              Inline "//" [x=85.0 y=6850.9 w=31.7 h=60.5] disp=Inline pos=Static op=1.00 col=(0,0,0,0)
+                            Inline <span> [x=140.7 y=6850.9 w=930.5 h=121.0] disp=Inline pos=Static op=1.00 col=(247,247,245,255)
+                              Inline "GitLab is helping Nasdaq achieve its vis" [x=140.7 y=6850.9 w=930.5 h=121.0] disp=Inline pos=Static op=1.00 col=(247,247,245,255)
+                          Flex <div> [x=85.0 y=7035.9 w=1110.0 h=92.0] disp=Flex pos=Static op=1.00 col=(24,23,29,255)
+                            Block <p> [x=85.0 y=7035.9 w=655.3 h=92.0] disp=Block pos=Static op=1.00 col=(165,163,163,255)
+                              Inline "“...by operating at DevOps speed and get" [x=85.0 y=7035.9 w=618.8 h=58.5] disp=Inline pos=Static op=1.00 col=(165,163,163,255)
+                            Flex <footer> [x=804.3 y=7035.9 w=390.7 h=92.0] disp=Flex pos=Static op=1.00 col=(24,23,29,255)
+                              Inline <img> [x=804.3 y=7035.9 w=390.7 h=32.0] disp=InlineBlock pos=Static op=1.00 col=(24,23,29,255)
+                              Flex <cite> [x=804.3 y=7075.9 w=390.7 h=52.0] disp=Flex pos=Static op=1.00 col=(247,247,245,255)
+                                Inline <span> [x=804.3 y=7075.9 w=390.7 h=28.0] disp=Inline pos=Static op=1.00 col=(247,247,245,255)
+                                  Inline "Stephen Cooper" [x=804.3 y=7075.9 w=139.0 h=28.0] disp=Inline pos=Static op=1.00 col=(247,247,245,255)
+                                Inline <span> [x=804.3 y=7103.9 w=390.7 h=24.0] disp=Inline pos=Static op=1.00 col=(247,247,245,255)
+                                  Inline "Sr Director of Software Engineering" [x=804.3 y=7103.9 w=251.7 h=24.0] disp=Inline pos=Static op=1.00 col=(247,247,245,255)
+                      Block <div> [x=85.0 y=7127.9 w=1110.0 h=337.6] disp=Block pos=Static op=0.00 col=(24,23,29,255) hidden=[opacity:0]
+                        Block <blockquote> [x=85.0 y=7127.9 w=1110.0 h=337.6] disp=Block pos=Static op=1.00 col=(24,23,29,255)
+                          Block <p> [x=85.0 y=7127.9 w=986.0 h=181.6] disp=Block pos=Static op=1.00 col=(247,247,245,255)
+                            Inline <span> [x=85.0 y=7127.9 w=31.7 h=60.5] disp=Inline pos=Static op=1.00 col=(0,0,0,0)
+                              Inline "//" [x=85.0 y=7127.9 w=31.7 h=60.5] disp=Inline pos=Static op=1.00 col=(0,0,0,0)
+                            Inline <span> [x=140.7 y=7127.9 w=898.3 h=181.6] disp=Inline pos=Static op=1.00 col=(247,247,245,255)
+                              Inline "With GitLab CI/CD, we are able to comple" [x=140.7 y=7127.9 w=898.3 h=181.6] disp=Inline pos=Static op=1.00 col=(247,247,245,255)
+                          Flex <div> [x=85.0 y=7373.5 w=1110.0 h=92.0] disp=Flex pos=Static op=1.00 col=(24,23,29,255)
+                            Block <p> [x=85.0 y=7373.5 w=813.0 h=92.0] disp=Block pos=Static op=1.00 col=(165,163,163,255)
+                              Inline "“Using GitLab, our teams can work on the" [x=85.0 y=7373.5 w=758.2 h=58.5] disp=Inline pos=Static op=1.00 col=(165,163,163,255)
+                            Flex <footer> [x=962.0 y=7373.5 w=233.0 h=92.0] disp=Flex pos=Static op=1.00 col=(24,23,29,255)
+                              Inline <img> [x=962.0 y=7373.5 w=233.0 h=32.0] disp=InlineBlock pos=Static op=1.00 col=(24,23,29,255)
+                              Flex <cite> [x=962.0 y=7413.5 w=233.0 h=52.0] disp=Flex pos=Static op=1.00 col=(247,247,245,255)
+                                Inline <span> [x=962.0 y=7413.5 w=233.0 h=28.0] disp=Inline pos=Static op=1.00 col=(247,247,245,255)
+                                  Inline "Fabio Huser" [x=962.0 y=7413.5 w=104.0 h=28.0] disp=Inline pos=Static op=1.00 col=(247,247,245,255)
+                                Inline <span> [x=962.0 y=7441.5 w=233.0 h=24.0] disp=Inline pos=Static op=1.00 col=(247,247,245,255)
+                                  Inline "Software Architect" [x=962.0 y=7441.5 w=128.9 h=24.0] disp=Inline pos=Static op=1.00 col=(247,247,245,255)
+              Block <section> [x=0.0 y=7586.5 w=1280.0 h=350.0] disp=Block pos=Static op=1.00 col=(24,23,29,255)
+                Grid <ul> [x=0.0 y=7586.5 w=1280.0 h=350.0] disp=Grid pos=Static op=1.00 col=(24,23,29,255)
+                  Flex <li> [x=0.0 y=7586.5 w=425.7 h=350.0] disp=Flex pos=Static op=1.00 col=(24,23,29,255)
+                    Flex <a> [x=48.0 y=7650.5 w=329.7 h=222.0] disp=Flex pos=Static op=1.00 col=(24,23,29,255)
+                      Flex <p> [x=48.0 y=7650.5 w=329.7 h=24.0] disp=Flex pos=Static op=1.00 col=(162,161,166,255)
+                        Inline <span> [x=48.0 y=7657.5 w=10.0 h=10.0] disp=Inline pos=Static op=1.00 col=(162,161,166,255)
+                        Flex <span> [x=66.0 y=7650.5 w=84.0 h=24.0] disp=Flex pos=Static op=1.00 col=(162,161,166,255)
+                          Inline <span> [x=66.0 y=7650.5 w=84.0 h=24.0] disp=Inline pos=Static op=1.00 col=(162,161,166,255)
+                            Inline "What's New" [x=66.0 y=7650.5 w=84.0 h=24.0] disp=Inline pos=Static op=1.00 col=(162,161,166,255)
+                      Block <h3> [x=48.0 y=7698.5 w=329.7 h=84.0] disp=Block pos=Relative op=1.00 col=(247,247,245,255)
+                        Inline "GitLab 19.5: Connect agents, secure secr" [x=48.0 y=7698.5 w=312.2 h=84.0] disp=Inline pos=Static op=1.00 col=(247,247,245,255)
+                      Block <p> [x=48.0 y=7806.5 w=329.7 h=66.0] disp=Block pos=Static op=1.00 col=(162,161,166,255)
+                        Inline "Connect any MCP-compatible agent to GitL" [x=48.0 y=7806.5 w=323.7 h=66.0] disp=Inline pos=Static op=1.00 col=(162,161,166,255)
+                  Flex <li> [x=426.7 y=7586.5 w=425.7 h=350.0] disp=Flex pos=Static op=1.00 col=(24,23,29,255)
+                    Flex <a> [x=474.7 y=7650.5 w=329.7 h=166.0] disp=Flex pos=Static op=1.00 col=(24,23,29,255)
+                      Flex <p> [x=474.7 y=7650.5 w=329.7 h=24.0] disp=Flex pos=Static op=1.00 col=(162,161,166,255)
+                        Inline <span> [x=474.7 y=7657.5 w=10.0 h=10.0] disp=Inline pos=Static op=1.00 col=(162,161,166,255)
+                        Flex <span> [x=492.7 y=7650.5 w=33.6 h=24.0] disp=Flex pos=Static op=1.00 col=(162,161,166,255)
+                          Inline <span> [x=492.7 y=7650.5 w=33.6 h=24.0] disp=Inline pos=Static op=1.00 col=(162,161,166,255)
+                            Inline "Blog" [x=492.7 y=7650.5 w=33.6 h=24.0] disp=Inline pos=Static op=1.00 col=(162,161,166,255)
+                      Block <h3> [x=474.7 y=7698.5 w=329.7 h=28.0] disp=Block pos=Relative op=1.00 col=(247,247,245,255)
+                        Inline "When code is abundant" [x=474.7 y=7698.5 w=252.2 h=28.0] disp=Inline pos=Static op=1.00 col=(247,247,245,255)
+                      Block <p> [x=474.7 y=7750.5 w=329.7 h=66.0] disp=Block pos=Static op=1.00 col=(162,161,166,255)
+                        Inline "Why GitLab's CEO believes the winners in" [x=474.7 y=7750.5 w=312.8 h=66.0] disp=Inline pos=Static op=1.00 col=(162,161,166,255)
+                  Flex <li> [x=853.3 y=7586.5 w=426.7 h=350.0] disp=Flex pos=Static op=1.00 col=(24,23,29,255)
+                    Flex <a> [x=901.3 y=7650.5 w=330.7 h=172.0] disp=Flex pos=Static op=1.00 col=(24,23,29,255)
+                      Flex <p> [x=901.3 y=7650.5 w=330.7 h=24.0] disp=Flex pos=Static op=1.00 col=(162,161,166,255)
+                        Inline <span> [x=901.3 y=7657.5 w=10.0 h=10.0] disp=Inline pos=Static op=1.00 col=(162,161,166,255)
+                        Flex <span> [x=919.3 y=7650.5 w=33.6 h=24.0] disp=Flex pos=Static op=1.00 col=(162,161,166,255)
+                          Inline <span> [x=919.3 y=7650.5 w=33.6 h=24.0] disp=Inline pos=Static op=1.00 col=(162,161,166,255)
+                            Inline "Blog" [x=919.3 y=7650.5 w=33.6 h=24.0] disp=Inline pos=Static op=1.00 col=(162,161,166,255)
+                      Block <h3> [x=901.3 y=7698.5 w=330.7 h=56.0] disp=Block pos=Relative op=1.00 col=(247,247,245,255)
+                        Inline "Open weight models, now on GitLab" [x=901.3 y=7698.5 w=309.5 h=56.0] disp=Inline pos=Static op=1.00 col=(247,247,245,255)
+                      Block <p> [x=901.3 y=7778.5 w=330.7 h=44.0] disp=Block pos=Static op=1.00 col=(162,161,166,255)
+                        Inline "Pick the right model for each job. Balan" [x=901.3 y=7778.5 w=305.6 h=44.0] disp=Inline pos=Static op=1.00 col=(162,161,166,255)
+              Block <section> [x=0.0 y=7936.5 w=1280.0 h=737.5] disp=Block pos=Relative op=1.00 col=(24,23,29,255)
+                Block <div> [x=48.0 y=7936.5 w=1184.0 h=407.7] disp=Block pos=Static op=1.00 col=(24,23,29,255)
+                  Flex <div> [x=85.0 y=8056.5 w=1110.0 h=223.7] disp=Flex pos=Static op=1.00 col=(24,23,29,255)
+                    Block <p> [x=85.0 y=8056.5 w=1110.0 h=40.0] disp=Block pos=Static op=1.00 col=(24,23,29,255)
+                      Inline "Start building faster today" [x=526.6 y=8056.5 w=226.8 h=40.0] disp=Inline pos=Static op=1.00 col=(24,23,29,255)
+                    Block <h2> [x=85.0 y=8112.5 w=1110.0 h=89.2] disp=Block pos=Relative op=1.00 col=(24,23,29,255)
+                      Inline "Own what’s next" [x=303.3 y=8112.5 w=673.5 h=89.2] disp=Inline pos=Static op=1.00 col=(24,23,29,255)
+                    Flex <div> [x=85.0 y=8233.7 w=1110.0 h=46.5] disp=Flex pos=Static op=1.00 col=(24,23,29,255)
+                      Flex <a> [x=466.0 y=8245.7 w=150.0 h=22.5] disp=InlineFlex pos=Static op=1.00 col=(252,251,252,255)
+                        Inline "Get your free trial" [x=466.0 y=8245.7 w=150.0 h=22.5] disp=Inline pos=Static op=1.00 col=(252,251,252,255)
+                      Flex <a> [x=673.0 y=8244.7 w=142.0 h=24.5] disp=InlineFlex pos=Static op=1.00 col=(24,23,29,255)
+                        Inline "Contact sales" [x=673.0 y=8244.7 w=122.0 h=22.5] disp=Inline pos=Static op=1.00 col=(24,23,29,255)
+                        Flex <span> [x=799.0 y=8247.9 w=16.0 h=16.0] disp=InlineFlex pos=Static op=1.00 col=(24,23,29,255)
+                          Inline <svg> [x=799.0 y=8247.9 w=16.0 h=16.0] disp=InlineBlock pos=Static op=1.00 col=(24,23,29,255)
+                            Inline <path> [x=694.0 y=301.4 w=0.0 h=0.0] disp=Inline pos=Static op=1.00 col=(24,23,29,255)
+                Block <div> [x=0.0 y=8344.2 w=1280.0 h=329.8] disp=Block pos=Relative op=1.00 col=(24,23,29,255)
+                  Block <div> [x=0.0 y=8344.2 w=1280.0 h=0.0] disp=Block pos=Absolute op=1.00 col=(24,23,29,255) hidden=[height:0]
+                    Inline <img> [x=0.0 y=8344.2 w=1280.0 h=100.0] disp=InlineBlock pos=Absolute op=1.00 col=(24,23,29,255)
+                  Inline <img> [x=640.0 y=8346.2 w=695.2 h=328.0] disp=InlineBlock pos=Absolute op=1.00 col=(24,23,29,255)
+          Block <footer#be-footer> [x=16.0 y=8713.9 w=1248.0 h=1384.6] disp=Block pos=Static op=1.00 col=(252,251,252,255)
+            Block <div> [x=101.5 y=8714.9 w=1077.0 h=1382.6] disp=Block pos=Static op=1.00 col=(252,251,252,255)
+              Flex <div> [x=101.5 y=8714.9 w=1077.0 h=1070.8] disp=Flex pos=Static op=1.00 col=(252,251,252,255)
+                Flex <div> [x=101.5 y=8714.9 w=179.5 h=32.0] disp=Flex pos=Relative op=1.00 col=(252,251,252,255)
+                  Inline <span> [x=105.5 y=8714.9 w=42.6 h=32.0] disp=Inline pos=Static op=1.00 col=(252,251,252,255)
+                    Inline <svg> [x=105.5 y=8714.9 w=134.0 h=32.0] disp=InlineBlock pos=Static op=1.00 col=(252,251,252,255)
+                      Inline "" [x=0.0 y=8673.9 w=0.0 h=0.0] disp=Inline pos=Static op=1.00 col=(252,251,252,255)
+                      Inline <path> [x=0.0 y=8673.9 w=0.0 h=0.0] disp=Inline pos=Static op=1.00 col=(252,251,252,255)
+                      Inline "" [x=0.0 y=8673.9 w=0.0 h=0.0] disp=Inline pos=Static op=1.00 col=(252,251,252,255)
+                      Inline <path> [x=0.0 y=8673.9 w=0.0 h=0.0] disp=Inline pos=Static op=1.00 col=(252,251,252,255)
+                      Inline "" [x=0.0 y=8673.9 w=0.0 h=0.0] disp=Inline pos=Static op=1.00 col=(252,251,252,255)
+                      Inline <path> [x=0.0 y=8673.9 w=0.0 h=0.0] disp=Inline pos=Static op=1.00 col=(252,251,252,255)
+                      Inline "" [x=0.0 y=8673.9 w=0.0 h=0.0] disp=Inline pos=Static op=1.00 col=(252,251,252,255)
+                      Inline <path> [x=0.0 y=8673.9 w=0.0 h=0.0] disp=Inline pos=Static op=1.00 col=(252,251,252,255)
+                      Inline "" [x=0.0 y=8673.9 w=0.0 h=0.0] disp=Inline pos=Static op=1.00 col=(252,251,252,255)
+                      Inline <path> [x=0.0 y=8673.9 w=0.0 h=0.0] disp=Inline pos=Static op=1.00 col=(252,251,252,255)
+                      Inline "" [x=0.0 y=8673.9 w=0.0 h=0.0] disp=Inline pos=Static op=1.00 col=(252,251,252,255)
+                      Inline <path> [x=0.0 y=8673.9 w=0.0 h=0.0] disp=Inline pos=Static op=1.00 col=(252,251,252,255)
+                      Inline "" [x=0.0 y=8673.9 w=0.0 h=0.0] disp=Inline pos=Static op=1.00 col=(252,251,252,255)
+                      Inline <path> [x=0.0 y=8673.9 w=0.0 h=0.0] disp=Inline pos=Static op=1.00 col=(252,251,252,255)
+                      Inline "" [x=0.0 y=8673.9 w=0.0 h=0.0] disp=Inline pos=Static op=1.00 col=(252,251,252,255)
+                      Inline <path> [x=0.0 y=8673.9 w=0.0 h=0.0] disp=Inline pos=Static op=1.00 col=(252,251,252,255)
+                      Inline "" [x=0.0 y=8673.9 w=0.0 h=0.0] disp=Inline pos=Static op=1.00 col=(252,251,252,255)
+                      Inline <path> [x=0.0 y=8673.9 w=0.0 h=0.0] disp=Inline pos=Static op=1.00 col=(252,251,252,255)
+                      Inline "" [x=0.0 y=8673.9 w=0.0 h=0.0] disp=Inline pos=Static op=1.00 col=(252,251,252,255)
+                      Inline <path> [x=0.0 y=8673.9 w=0.0 h=0.0] disp=Inline pos=Static op=1.00 col=(252,251,252,255)
+                      Inline "" [x=0.0 y=8673.9 w=0.0 h=0.0] disp=Inline pos=Static op=1.00 col=(252,251,252,255)
+                    Inline "" [x=105.5 y=8746.9 w=0.0 h=0.0] disp=Inline pos=Static op=1.00 col=(252,251,252,255)
+                  Inline <span> [x=152.1 y=8714.9 w=4.2 h=32.0] disp=Inline pos=Static op=1.00 col=(252,251,252,255)
+                    Inline "®" [x=152.1 y=8714.9 w=13.3 h=27.0] disp=Inline pos=Static op=1.00 col=(252,251,252,255)
+                Flex <div> [x=555.2 y=8714.9 w=897.5 h=1070.8] disp=Flex pos=Relative op=1.00 col=(252,251,252,255)
+                  Block <div> [x=555.2 y=8714.9 w=160.0 h=602.4] disp=Block pos=Static op=1.00 col=(252,251,252,255)
+                    Block <div> [x=555.2 y=8714.9 w=160.0 h=142.4] disp=Block pos=Static op=1.00 col=(252,251,252,255)
+                      Block <section> [x=555.2 y=8714.9 w=160.0 h=142.4] disp=Block pos=Static op=1.00 col=(252,251,252,255)
+                        Block <header> [x=555.2 y=8714.9 w=160.0 h=44.0] disp=Block pos=Static op=1.00 col=(252,251,252,255)
+                          Block <h3> [x=555.2 y=8714.9 w=160.0 h=28.0] disp=Block pos=Relative op=1.00 col=(252,251,252,255)
+                            Inline "Pricing" [x=555.2 y=8714.9 w=61.0 h=28.0] disp=Inline pos=Static op=1.00 col=(252,251,252,255)
+                        Block <ul> [x=555.2 y=8758.9 w=160.0 h=98.4] disp=Block pos=Static op=1.00 col=(252,251,252,255)
+                          Block <li> [x=555.2 y=8758.9 w=160.0 h=16.8] disp=Block pos=Static op=1.00 col=(252,251,252,255)
+                            Inline <a> [x=555.2 y=8758.9 w=67.5 h=16.8] disp=InlineBlock pos=Static op=1.00 col=(252,251,252,255)
+                              Inline "View plans" [x=555.2 y=8758.9 w=67.5 h=16.8] disp=Inline pos=Static op=1.00 col=(252,251,252,255)
+                          Block <li> [x=555.2 y=8791.7 w=160.0 h=16.8] disp=Block pos=Static op=1.00 col=(252,251,252,255)
+                            Inline <a> [x=555.2 y=8791.7 w=95.7 h=16.8] disp=InlineBlock pos=Static op=1.00 col=(252,251,252,255)
+                              Inline "Why Premium?" [x=555.2 y=8791.7 w=95.7 h=16.8] disp=Inline pos=Static op=1.00 col=(252,251,252,255)
+                          Block <li> [x=555.2 y=8824.5 w=160.0 h=16.8] disp=Block pos=Static op=1.00 col=(252,251,252,255)
+                            Inline <a> [x=555.2 y=8824.5 w=91.0 h=16.8] disp=InlineBlock pos=Static op=1.00 col=(252,251,252,255)
+                              Inline "Why Ultimate?" [x=555.2 y=8824.5 w=91.0 h=16.8] disp=Inline pos=Static op=1.00 col=(252,251,252,255)
+                    Block <div> [x=555.2 y=8881.3 w=160.0 h=278.8] disp=Block pos=Static op=1.00 col=(252,251,252,255)
+                      Block <div> [x=555.2 y=8881.3 w=160.0 h=278.8] disp=Block pos=Static op=1.00 col=(252,251,252,255)
+                        Block <section> [x=555.2 y=8881.3 w=160.0 h=278.8] disp=Block pos=Static op=1.00 col=(252,251,252,255)
+                          Block <header> [x=555.2 y=8881.3 w=160.0 h=278.8] disp=Block pos=Static op=1.00 col=(252,251,252,255)
+                            Block <h3> [x=555.2 y=8881.3 w=160.0 h=28.0] disp=Block pos=Relative op=1.00 col=(252,251,252,255)
+                              Inline "Contact Us" [x=555.2 y=8881.3 w=95.0 h=28.0] disp=Inline pos=Static op=1.00 col=(252,251,252,255)
+                            Block <ul> [x=555.2 y=8925.3 w=160.0 h=234.8] disp=Block pos=Static op=1.00 col=(252,251,252,255)
+                              Block <li> [x=555.2 y=8925.3 w=160.0 h=16.8] disp=Block pos=Static op=1.00 col=(252,251,252,255)
+                                Inline <a> [x=555.2 y=8925.3 w=84.8 h=16.8] disp=InlineBlock pos=Static op=1.00 col=(252,251,252,255)
+                                  Inline "Contact sales" [x=555.2 y=8925.3 w=84.8 h=16.8] disp=Inline pos=Static op=1.00 col=(252,251,252,255)
+                              Block <li> [x=555.2 y=8958.1 w=160.0 h=16.8] disp=Block pos=Static op=1.00 col=(252,251,252,255)
+                                Inline <a> [x=555.2 y=8958.1 w=87.9 h=16.8] disp=InlineBlock pos=Static op=1.00 col=(252,251,252,255)
+                                  Inline "Support portal" [x=555.2 y=8958.1 w=87.9 h=16.8] disp=Inline pos=Static op=1.00 col=(252,251,252,255)
+                              Block <li> [x=555.2 y=8990.9 w=160.0 h=16.8] disp=Block pos=Static op=1.00 col=(252,251,252,255)
+                                Inline <a> [x=555.2 y=8990.9 w=99.6 h=16.8] disp=InlineBlock pos=Static op=1.00 col=(252,251,252,255)
+                                  Inline "Customer portal" [x=555.2 y=8990.9 w=99.6 h=16.8] disp=Inline pos=Static op=1.00 col=(252,251,252,255)
+                              Block <li> [x=555.2 y=9023.7 w=160.0 h=16.8] disp=Block pos=Static op=1.00 col=(252,251,252,255)
+                                Inline <a> [x=555.2 y=9023.7 w=39.7 h=16.8] disp=InlineBlock pos=Static op=1.00 col=(252,251,252,255)
+                                  Inline "Status" [x=555.2 y=9023.7 w=39.7 h=16.8] disp=Inline pos=Static op=1.00 col=(252,251,252,255)
+                              Block <li> [x=555.2 y=9056.5 w=160.0 h=16.8] disp=Block pos=Static op=1.00 col=(252,251,252,255)
+                                Inline <a> [x=555.2 y=9056.5 w=80.1 h=16.8] disp=InlineBlock pos=Static op=1.00 col=(252,251,252,255)
+                                  Inline "Terms of use" [x=555.2 y=9056.5 w=80.1 h=16.8] disp=Inline pos=Static op=1.00 col=(252,251,252,255)
+                              Block <li> [x=555.2 y=9089.3 w=160.0 h=16.8] disp=Block pos=Static op=1.00 col=(252,251,252,255)
+                                Inline <a> [x=555.2 y=9089.3 w=111.3 h=16.8] disp=InlineBlock pos=Static op=1.00 col=(252,251,252,255)
+                                  Inline "Privacy statement" [x=555.2 y=9089.3 w=111.3 h=16.8] disp=Inline pos=Static op=1.00 col=(252,251,252,255)
+                              Block <li> [x=555.2 y=9122.1 w=160.0 h=22.0] disp=Block pos=Static op=1.00 col=(252,251,252,255)
+                                Inline <button#ot-sdk-btn> [x=555.2 y=9122.1 w=0.0 h=0.0] disp=InlineBlock pos=Static op=1.00 col=(252,251,252,255)
+                  Block <div> [x=751.2 y=8714.9 w=160.0 h=602.4] disp=Block pos=Static op=1.00 col=(252,251,252,255)
+                    Block <div> [x=751.2 y=8714.9 w=160.0 h=240.8] disp=Block pos=Static op=1.00 col=(252,251,252,255)
+                      Block <section> [x=751.2 y=8714.9 w=160.0 h=240.8] disp=Block pos=Static op=1.00 col=(252,251,252,255)
+                        Block <header> [x=751.2 y=8714.9 w=160.0 h=44.0] disp=Block pos=Static op=1.00 col=(252,251,252,255)
+                          Block <h3> [x=751.2 y=8714.9 w=160.0 h=28.0] disp=Block pos=Relative op=1.00 col=(252,251,252,255)
+                            Inline "Platform" [x=751.2 y=8714.9 w=73.0 h=28.0] disp=Inline pos=Static op=1.00 col=(252,251,252,255)
+                        Block <ul> [x=751.2 y=8758.9 w=160.0 h=196.8] disp=Block pos=Static op=1.00 col=(252,251,252,255)
+                          Block <li> [x=751.2 y=8758.9 w=160.0 h=16.8] disp=Block pos=Static op=1.00 col=(252,251,252,255)
+                            Inline <a> [x=751.2 y=8758.9 w=125.3 h=16.8] disp=InlineBlock pos=Static op=1.00 col=(252,251,252,255)
+                              Inline "Explore the platform" [x=751.2 y=8758.9 w=125.3 h=16.8] disp=Inline pos=Static op=1.00 col=(252,251,252,255)
+                          Block <li> [x=751.2 y=8791.7 w=160.0 h=16.8] disp=Block pos=Static op=1.00 col=(252,251,252,255)
+                            Inline <a> [x=751.2 y=8791.7 w=121.4 h=16.8] disp=InlineBlock pos=Static op=1.00 col=(252,251,252,255)
+                              Inline "Duo Agent Platform" [x=751.2 y=8791.7 w=121.4 h=16.8] disp=Inline pos=Static op=1.00 col=(252,251,252,255)
+                          Block <li> [x=751.2 y=8824.5 w=160.0 h=16.8] disp=Block pos=Static op=1.00 col=(252,251,252,255)
+                            Inline <a> [x=751.2 y=8824.5 w=38.1 h=16.8] disp=InlineBlock pos=Static op=1.00 col=(252,251,252,255)
+                              Inline "CI/CD" [x=751.2 y=8824.5 w=38.1 h=16.8] disp=Inline pos=Static op=1.00 col=(252,251,252,255)
+                          Block <li> [x=751.2 y=8857.3 w=160.0 h=16.8] disp=Block pos=Static op=1.00 col=(252,251,252,255)
+                            Inline <a> [x=751.2 y=8857.3 w=125.3 h=16.8] disp=InlineBlock pos=Static op=1.00 col=(252,251,252,255)
+                              Inline "Orbit Context Graph" [x=751.2 y=8857.3 w=125.3 h=16.8] disp=Inline pos=Static op=1.00 col=(252,251,252,255)
+                          Block <li> [x=751.2 y=8890.1 w=160.0 h=16.8] disp=Block pos=Static op=1.00 col=(252,251,252,255)
+                            Inline <a> [x=751.2 y=8890.1 w=133.1 h=16.8] disp=InlineBlock pos=Static op=1.00 col=(252,251,252,255)
+                              Inline "Secrets Management" [x=751.2 y=8890.1 w=133.1 h=16.8] disp=Inline pos=Static op=1.00 col=(252,251,252,255)
+                          Block <li> [x=751.2 y=8922.9 w=160.0 h=16.8] disp=Block pos=Static op=1.00 col=(252,251,252,255)
+                            Inline <a> [x=751.2 y=8922.9 w=73.1 h=16.8] disp=InlineBlock pos=Static op=1.00 col=(252,251,252,255)
+                              Inline "Why GitLab" [x=751.2 y=8922.9 w=73.1 h=16.8] disp=Inline pos=Static op=1.00 col=(252,251,252,255)
+                    Block <div> [x=751.2 y=8979.7 w=160.0 h=306.4] disp=Block pos=Static op=1.00 col=(252,251,252,255)
+                      Block <div> [x=751.2 y=8979.7 w=160.0 h=306.4] disp=Block pos=Static op=1.00 col=(252,251,252,255)
+                        Block <section> [x=751.2 y=8979.7 w=160.0 h=306.4] disp=Block pos=Static op=1.00 col=(252,251,252,255)
+                          Block <header> [x=751.2 y=8979.7 w=160.0 h=306.4] disp=Block pos=Static op=1.00 col=(252,251,252,255)
+                            Block <h3> [x=751.2 y=8979.7 w=160.0 h=28.0] disp=Block pos=Relative op=1.00 col=(252,251,252,255)
+                              Inline "Topics" [x=751.2 y=8979.7 w=56.7 h=28.0] disp=Inline pos=Static op=1.00 col=(252,251,252,255)
+                            Block <ul> [x=751.2 y=9023.7 w=160.0 h=262.4] disp=Block pos=Static op=1.00 col=(252,251,252,255)
+                              Block <li> [x=751.2 y=9023.7 w=160.0 h=16.8] disp=Block pos=Static op=1.00 col=(252,251,252,255)
+                                Inline <a> [x=751.2 y=9023.7 w=38.1 h=16.8] disp=InlineBlock pos=Static op=1.00 col=(252,251,252,255)
+                                  Inline "CI/CD" [x=751.2 y=9023.7 w=38.1 h=16.8] disp=Inline pos=Static op=1.00 col=(252,251,252,255)
+                              Block <li> [x=751.2 y=9056.5 w=160.0 h=16.8] disp=Block pos=Static op=1.00 col=(252,251,252,255)
+                                Inline <a> [x=751.2 y=9056.5 w=43.6 h=16.8] disp=InlineBlock pos=Static op=1.00 col=(252,251,252,255)
+                                  Inline "GitOps" [x=751.2 y=9056.5 w=43.6 h=16.8] disp=Inline pos=Static op=1.00 col=(252,251,252,255)
+                              Block <li> [x=751.2 y=9089.3 w=160.0 h=16.8] disp=Block pos=Static op=1.00 col=(252,251,252,255)
+                                Inline <a> [x=751.2 y=9089.3 w=50.6 h=16.8] disp=InlineBlock pos=Static op=1.00 col=(252,251,252,255)
+                                  Inline "DevOps" [x=751.2 y=9089.3 w=50.6 h=16.8] disp=Inline pos=Static op=1.00 col=(252,251,252,255)
+                              Block <li> [x=751.2 y=9122.1 w=160.0 h=16.8] disp=Block pos=Static op=1.00 col=(252,251,252,255)
+                                Inline <a> [x=751.2 y=9122.1 w=95.7 h=16.8] disp=InlineBlock pos=Static op=1.00 col=(252,251,252,255)
+                                  Inline "Version Control" [x=751.2 y=9122.1 w=95.7 h=16.8] disp=Inline pos=Static op=1.00 col=(252,251,252,255)
+                              Block <li> [x=751.2 y=9154.9 w=160.0 h=16.8] disp=Block pos=Static op=1.00 col=(252,251,252,255)
+                                Inline <a> [x=751.2 y=9154.9 w=74.7 h=16.8] disp=InlineBlock pos=Static op=1.00 col=(252,251,252,255)
+                                  Inline "DevSecOps" [x=751.2 y=9154.9 w=74.7 h=16.8] disp=Inline pos=Static op=1.00 col=(252,251,252,255)
+                              Block <li> [x=751.2 y=9187.7 w=160.0 h=16.8] disp=Block pos=Static op=1.00 col=(252,251,252,255)
+                                Inline <a> [x=751.2 y=9187.7 w=80.2 h=16.8] disp=InlineBlock pos=Static op=1.00 col=(252,251,252,255)
+                                  Inline "Cloud Native" [x=751.2 y=9187.7 w=80.2 h=16.8] disp=Inline pos=Static op=1.00 col=(252,251,252,255)
+                              Block <li> [x=751.2 y=9220.5 w=160.0 h=16.8] disp=Block pos=Static op=1.00 col=(252,251,252,255)
+                                Inline <a> [x=751.2 y=9220.5 w=81.7 h=16.8] disp=InlineBlock pos=Static op=1.00 col=(252,251,252,255)
+                                  Inline "AI for Coding" [x=751.2 y=9220.5 w=81.7 h=16.8] disp=Inline pos=Static op=1.00 col=(252,251,252,255)
+                              Block <li> [x=751.2 y=9253.3 w=160.0 h=16.8] disp=Block pos=Static op=1.00 col=(252,251,252,255)
+                                Inline <a> [x=751.2 y=9253.3 w=63.0 h=16.8] disp=InlineBlock pos=Static op=1.00 col=(252,251,252,255)
+                                  Inline "Agentic AI" [x=751.2 y=9253.3 w=63.0 h=16.8] disp=Inline pos=Static op=1.00 col=(252,251,252,255)
+                  Block <div> [x=947.2 y=8714.9 w=160.0 h=602.4] disp=Block pos=Static op=1.00 col=(252,251,252,255)
+                    Block <div> [x=947.2 y=8714.9 w=160.0 h=602.4] disp=Block pos=Static op=1.00 col=(252,251,252,255)
+                      Block <section> [x=947.2 y=8714.9 w=160.0 h=602.4] disp=Block pos=Static op=1.00 col=(252,251,252,255)
+                        Block <header> [x=947.2 y=8714.9 w=160.0 h=44.0] disp=Block pos=Static op=1.00 col=(252,251,252,255)
+                          Block <h3> [x=947.2 y=8714.9 w=160.0 h=28.0] disp=Block pos=Relative op=1.00 col=(252,251,252,255)
+                            Inline "Solutions" [x=947.2 y=8714.9 w=82.0 h=28.0] disp=Inline pos=Static op=1.00 col=(252,251,252,255)
+                        Block <ul> [x=947.2 y=8758.9 w=160.0 h=558.4] disp=Block pos=Static op=1.00 col=(252,251,252,255)
+                          Block <li> [x=947.2 y=8758.9 w=160.0 h=16.8] disp=Block pos=Static op=1.00 col=(252,251,252,255)
+                            Inline <a> [x=947.2 y=8758.9 w=142.4 h=16.8] disp=InlineBlock pos=Static op=1.00 col=(252,251,252,255)
+                              Inline "DevOps modernization" [x=947.2 y=8758.9 w=142.4 h=16.8] disp=Inline pos=Static op=1.00 col=(252,251,252,255)
+                          Block <li> [x=947.2 y=8791.7 w=160.0 h=16.8] disp=Block pos=Static op=1.00 col=(252,251,252,255)
+                            Inline <a> [x=947.2 y=8791.7 w=142.4 h=16.8] disp=InlineBlock pos=Static op=1.00 col=(252,251,252,255)
+                              Inline "Security modernization" [x=947.2 y=8791.7 w=142.4 h=16.8] disp=Inline pos=Static op=1.00 col=(252,251,252,255)
+                          Block <li> [x=947.2 y=8824.5 w=160.0 h=16.8] disp=Block pos=Static op=1.00 col=(252,251,252,255)
+                            Inline <a> [x=947.2 y=8824.5 w=105.1 h=16.8] disp=InlineBlock pos=Static op=1.00 col=(252,251,252,255)
+                              Inline "AI modernization" [x=947.2 y=8824.5 w=105.1 h=16.8] disp=Inline pos=Static op=1.00 col=(252,251,252,255)
+                          Block <li> [x=947.2 y=8857.3 w=160.0 h=16.8] disp=Block pos=Static op=1.00 col=(252,251,252,255)
+                            Inline <a> [x=947.2 y=8857.3 w=111.3 h=16.8] disp=InlineBlock pos=Static op=1.00 col=(252,251,252,255)
+                              Inline "Financial services" [x=947.2 y=8857.3 w=111.3 h=16.8] disp=Inline pos=Static op=1.00 col=(252,251,252,255)
+                          Block <li> [x=947.2 y=8890.1 w=160.0 h=16.8] disp=Block pos=Static op=1.00 col=(252,251,252,255)
+                            Inline <a> [x=947.2 y=8890.1 w=80.1 h=16.8] disp=InlineBlock pos=Static op=1.00 col=(252,251,252,255)
+                              Inline "Public sector" [x=947.2 y=8890.1 w=80.1 h=16.8] disp=Inline pos=Static op=1.00 col=(252,251,252,255)
+                          Block <li> [x=947.2 y=8922.9 w=160.0 h=16.8] disp=Block pos=Static op=1.00 col=(252,251,252,255)
+                            Inline <a> [x=947.2 y=8922.9 w=126.8 h=16.8] disp=InlineBlock pos=Static op=1.00 col=(252,251,252,255)
+                              Inline "Telecommunications" [x=947.2 y=8922.9 w=126.8 h=16.8] disp=Inline pos=Static op=1.00 col=(252,251,252,255)
+                          Block <li> [x=947.2 y=8955.7 w=160.0 h=16.8] disp=Block pos=Static op=1.00 col=(252,251,252,255)
+                            Inline <a> [x=947.2 y=8955.7 w=70.0 h=16.8] disp=InlineBlock pos=Static op=1.00 col=(252,251,252,255)
+                              Inline "Automotive" [x=947.2 y=8955.7 w=70.0 h=16.8] disp=Inline pos=Static op=1.00 col=(252,251,252,255)
+                          Block <li> [x=947.2 y=8988.5 w=160.0 h=16.8] disp=Block pos=Static op=1.00 col=(252,251,252,255)
+                            Inline <a> [x=947.2 y=8988.5 w=62.3 h=16.8] disp=InlineBlock pos=Static op=1.00 col=(252,251,252,255)
+                              Inline "Education" [x=947.2 y=8988.5 w=62.3 h=16.8] disp=Inline pos=Static op=1.00 col=(252,251,252,255)
+                          Block <li> [x=947.2 y=9021.3 w=160.0 h=16.8] disp=Block pos=Static op=1.00 col=(252,251,252,255)
+                            Inline <a> [x=947.2 y=9021.3 w=66.9 h=16.8] disp=InlineBlock pos=Static op=1.00 col=(252,251,252,255)
+                              Inline "Aerospace" [x=947.2 y=9021.3 w=66.9 h=16.8] disp=Inline pos=Static op=1.00 col=(252,251,252,255)
+                          Block <li> [x=947.2 y=9054.1 w=160.0 h=16.8] disp=Block pos=Static op=1.00 col=(252,251,252,255)
+                            Inline <a> [x=947.2 y=9054.1 w=63.8 h=16.8] disp=InlineBlock pos=Static op=1.00 col=(252,251,252,255)
+                              Inline "Enterprise" [x=947.2 y=9054.1 w=63.8 h=16.8] disp=Inline pos=Static op=1.00 col=(252,251,252,255)
+                          Block <li> [x=947.2 y=9086.9 w=160.0 h=16.8] disp=Block pos=Static op=1.00 col=(252,251,252,255)
+                            Inline <a> [x=947.2 y=9086.9 w=94.2 h=16.8] disp=InlineBlock pos=Static op=1.00 col=(252,251,252,255)
+                              Inline "Small business" [x=947.2 y=9086.9 w=94.2 h=16.8] disp=Inline pos=Static op=1.00 col=(252,251,252,255)
+                          Block <li> [x=947.2 y=9119.7 w=160.0 h=16.8] disp=Block pos=Static op=1.00 col=(252,251,252,255)
+                            Inline <a> [x=947.2 y=9119.7 w=52.1 h=16.8] disp=InlineBlock pos=Static op=1.00 col=(252,251,252,255)
+                              Inline "Startups" [x=947.2 y=9119.7 w=52.1 h=16.8] disp=Inline pos=Static op=1.00 col=(252,251,252,255)
+                          Block <li> [x=947.2 y=9152.5 w=160.0 h=16.8] disp=Block pos=Static op=1.00 col=(252,251,252,255)
+                            Inline <a> [x=947.2 y=9152.5 w=43.6 h=16.8] disp=InlineBlock pos=Static op=1.00 col=(252,251,252,255)
+                              Inline "GitOps" [x=947.2 y=9152.5 w=43.6 h=16.8] disp=Inline pos=Static op=1.00 col=(252,251,252,255)
+                          Block <li> [x=947.2 y=9185.3 w=160.0 h=33.6] disp=Block pos=Static op=1.00 col=(252,251,252,255)
+                            Inline <a> [x=947.2 y=9185.3 w=133.8 h=33.6] disp=InlineBlock pos=Static op=1.00 col=(252,251,252,255)
+                              Inline "Software composition analysis" [x=947.2 y=9185.3 w=133.8 h=33.6] disp=Inline pos=Static op=1.00 col=(252,251,252,255)
+                          Block <li> [x=947.2 y=9234.9 w=160.0 h=33.6] disp=Block pos=Static op=1.00 col=(252,251,252,255)
+                            Inline <a> [x=947.2 y=9234.9 w=81.7 h=33.6] disp=InlineBlock pos=Static op=1.00 col=(252,251,252,255)
+                              Inline "Value stream management" [x=947.2 y=9234.9 w=81.7 h=33.6] disp=Inline pos=Static op=1.00 col=(252,251,252,255)
+                          Block <li> [x=947.2 y=9284.5 w=160.0 h=16.8] disp=Block pos=Static op=1.00 col=(252,251,252,255)
+                            Inline <a> [x=947.2 y=9284.5 w=74.7 h=16.8] disp=InlineBlock pos=Static op=1.00 col=(252,251,252,255)
+                              Inline "All solutions" [x=947.2 y=9284.5 w=74.7 h=16.8] disp=Inline pos=Static op=1.00 col=(252,251,252,255)
+                  Block <div> [x=1143.2 y=8714.9 w=160.0 h=602.4] disp=Block pos=Static op=1.00 col=(252,251,252,255)
+                    Block <div> [x=1143.2 y=8714.9 w=160.0 h=536.0] disp=Block pos=Static op=1.00 col=(252,251,252,255)
+                      Block <section> [x=1143.2 y=8714.9 w=160.0 h=536.0] disp=Block pos=Static op=1.00 col=(252,251,252,255)
+                        Block <header> [x=1143.2 y=8714.9 w=160.0 h=44.0] disp=Block pos=Static op=1.00 col=(252,251,252,255)
+                          Block <h3> [x=1143.2 y=8714.9 w=160.0 h=28.0] disp=Block pos=Relative op=1.00 col=(252,251,252,255)
+                            Inline "Resources" [x=1143.2 y=8714.9 w=92.0 h=28.0] disp=Inline pos=Static op=1.00 col=(252,251,252,255)
+                        Block <ul> [x=1143.2 y=8758.9 w=160.0 h=492.0] disp=Block pos=Static op=1.00 col=(252,251,252,255)
+                          Block <li> [x=1143.2 y=8758.9 w=160.0 h=16.8] disp=Block pos=Static op=1.00 col=(252,251,252,255)
+                            Inline <a> [x=1143.2 y=8758.9 w=36.6 h=16.8] disp=InlineBlock pos=Static op=1.00 col=(252,251,252,255)
+                              Inline "Install" [x=1143.2 y=8758.9 w=36.6 h=16.8] disp=Inline pos=Static op=1.00 col=(252,251,252,255)
+                          Block <li> [x=1143.2 y=8791.7 w=160.0 h=16.8] disp=Block pos=Static op=1.00 col=(252,251,252,255)
+                            Inline <a> [x=1143.2 y=8791.7 w=112.0 h=16.8] disp=InlineBlock pos=Static op=1.00 col=(252,251,252,255)
+                              Inline "Quick start guides" [x=1143.2 y=8791.7 w=112.0 h=16.8] disp=Inline pos=Static op=1.00 col=(252,251,252,255)
+                          Block <li> [x=1143.2 y=8824.5 w=160.0 h=16.8] disp=Block pos=Static op=1.00 col=(252,251,252,255)
+                            Inline <a> [x=1143.2 y=8824.5 w=31.9 h=16.8] disp=InlineBlock pos=Static op=1.00 col=(252,251,252,255)
+                              Inline "Docs" [x=1143.2 y=8824.5 w=31.9 h=16.8] disp=Inline pos=Static op=1.00 col=(252,251,252,255)
+                          Block <li> [x=1143.2 y=8857.3 w=160.0 h=16.8] disp=Block pos=Static op=1.00 col=(252,251,252,255)
+                            Inline <a> [x=1143.2 y=8857.3 w=61.5 h=16.8] disp=InlineBlock pos=Static op=1.00 col=(252,251,252,255)
+                              Inline "University" [x=1143.2 y=8857.3 w=61.5 h=16.8] disp=Inline pos=Static op=1.00 col=(252,251,252,255)
+                          Block <li> [x=1143.2 y=8890.1 w=160.0 h=16.8] disp=Block pos=Static op=1.00 col=(252,251,252,255)
+                            Inline <a> [x=1143.2 y=8890.1 w=80.9 h=16.8] disp=InlineBlock pos=Static op=1.00 col=(252,251,252,255)
+                              Inline "Demo Series" [x=1143.2 y=8890.1 w=80.9 h=16.8] disp=Inline pos=Static op=1.00 col=(252,251,252,255)
+                          Block <li> [x=1143.2 y=8922.9 w=160.0 h=16.8] disp=Block pos=Static op=1.00 col=(252,251,252,255)
+                            Inline <a> [x=1143.2 y=8922.9 w=66.9 h=16.8] disp=InlineBlock pos=Static op=1.00 col=(252,251,252,255)
+                              Inline "Demo Hub" [x=1143.2 y=8922.9 w=66.9 h=16.8] disp=Inline pos=Static op=1.00 col=(252,251,252,255)
+                          Block <li> [x=1143.2 y=8955.7 w=160.0 h=16.8] disp=Block pos=Static op=1.00 col=(252,251,252,255)
+                            Inline <a> [x=1143.2 y=8955.7 w=53.7 h=16.8] disp=InlineBlock pos=Static op=1.00 col=(252,251,252,255)
+                              Inline "Services" [x=1143.2 y=8955.7 w=53.7 h=16.8] disp=Inline pos=Static op=1.00 col=(252,251,252,255)
+                          Block <li> [x=1143.2 y=8988.5 w=160.0 h=16.8] disp=Block pos=Static op=1.00 col=(252,251,252,255)
+                            Inline <a> [x=1143.2 y=8988.5 w=28.0 h=16.8] disp=InlineBlock pos=Static op=1.00 col=(252,251,252,255)
+                              Inline "Blog" [x=1143.2 y=8988.5 w=28.0 h=16.8] disp=Inline pos=Static op=1.00 col=(252,251,252,255)
+                          Block <li> [x=1143.2 y=9021.3 w=160.0 h=16.8] disp=Block pos=Static op=1.00 col=(252,251,252,255)
+                            Inline <a> [x=1143.2 y=9021.3 w=70.8 h=16.8] disp=InlineBlock pos=Static op=1.00 col=(252,251,252,255)
+                              Inline "Community" [x=1143.2 y=9021.3 w=70.8 h=16.8] disp=Inline pos=Static op=1.00 col=(252,251,252,255)
+                          Block <li> [x=1143.2 y=9054.1 w=160.0 h=16.8] disp=Block pos=Static op=1.00 col=(252,251,252,255)
+                            Inline <a> [x=1143.2 y=9054.1 w=67.7 h=16.8] disp=InlineBlock pos=Static op=1.00 col=(252,251,252,255)
+                              Inline "Customers" [x=1143.2 y=9054.1 w=67.7 h=16.8] disp=Inline pos=Static op=1.00 col=(252,251,252,255)
+                          Block <li> [x=1143.2 y=9086.9 w=160.0 h=16.8] disp=Block pos=Static op=1.00 col=(252,251,252,255)
+                            Inline <a> [x=1143.2 y=9086.9 w=52.9 h=16.8] disp=InlineBlock pos=Static op=1.00 col=(252,251,252,255)
+                              Inline "Partners" [x=1143.2 y=9086.9 w=52.9 h=16.8] disp=Inline pos=Static op=1.00 col=(252,251,252,255)
+                          Block <li> [x=1143.2 y=9119.7 w=160.0 h=16.8] disp=Block pos=Static op=1.00 col=(252,251,252,255)
+                            Inline <a> [x=1143.2 y=9119.7 w=42.8 h=16.8] disp=InlineBlock pos=Static op=1.00 col=(252,251,252,255)
+                              Inline "Events" [x=1143.2 y=9119.7 w=42.8 h=16.8] disp=Inline pos=Static op=1.00 col=(252,251,252,255)
+                          Block <li> [x=1143.2 y=9152.5 w=160.0 h=16.8] disp=Block pos=Static op=1.00 col=(252,251,252,255)
+                            Inline <a> [x=1143.2 y=9152.5 w=66.1 h=16.8] disp=InlineBlock pos=Static op=1.00 col=(252,251,252,255)
+                              Inline "Newsletter" [x=1143.2 y=9152.5 w=66.1 h=16.8] disp=Inline pos=Static op=1.00 col=(252,251,252,255)
+                          Block <li> [x=1143.2 y=9185.3 w=160.0 h=16.8] disp=Block pos=Static op=1.00 col=(252,251,252,255)
+                            Inline <a> [x=1143.2 y=9185.3 w=71.9 h=16.8] disp=InlineBlock pos=Static op=1.00 col=(252,251,252,255)
+                              Inline "What's new" [x=1143.2 y=9185.3 w=71.9 h=16.8] disp=Inline pos=Static op=1.00 col=(252,251,252,255)
+                          Block <li> [x=1143.2 y=9218.1 w=160.0 h=16.8] disp=Block pos=Static op=1.00 col=(252,251,252,255)
+                            Inline <a> [x=1143.2 y=9218.1 w=80.9 h=16.8] disp=InlineBlock pos=Static op=1.00 col=(252,251,252,255)
+                              Inline "All resources" [x=1143.2 y=9218.1 w=80.9 h=16.8] disp=Inline pos=Static op=1.00 col=(252,251,252,255)
+                  Block <div> [x=555.2 y=9347.3 w=160.0 h=438.4] disp=Block pos=Static op=1.00 col=(252,251,252,255)
+                    Block <div> [x=555.2 y=9347.3 w=160.0 h=438.4] disp=Block pos=Static op=1.00 col=(252,251,252,255)
+                      Block <section> [x=555.2 y=9347.3 w=160.0 h=438.4] disp=Block pos=Static op=1.00 col=(252,251,252,255)
+                        Block <header> [x=555.2 y=9347.3 w=160.0 h=44.0] disp=Block pos=Static op=1.00 col=(252,251,252,255)
+                          Block <h3> [x=555.2 y=9347.3 w=160.0 h=28.0] disp=Block pos=Relative op=1.00 col=(252,251,252,255)
+                            Inline "Company" [x=555.2 y=9347.3 w=82.0 h=28.0] disp=Inline pos=Static op=1.00 col=(252,251,252,255)
+                        Block <ul> [x=555.2 y=9391.3 w=160.0 h=394.4] disp=Block pos=Static op=1.00 col=(252,251,252,255)
+                          Block <li> [x=555.2 y=9391.3 w=160.0 h=16.8] disp=Block pos=Static op=1.00 col=(252,251,252,255)
+                            Inline <a> [x=555.2 y=9391.3 w=36.6 h=16.8] disp=InlineBlock pos=Static op=1.00 col=(252,251,252,255)
+                              Inline "About" [x=555.2 y=9391.3 w=36.6 h=16.8] disp=Inline pos=Static op=1.00 col=(252,251,252,255)
+                          Block <li> [x=555.2 y=9424.1 w=160.0 h=16.8] disp=Block pos=Static op=1.00 col=(252,251,252,255)
+                            Inline <a> [x=555.2 y=9424.1 w=29.6 h=16.8] disp=InlineBlock pos=Static op=1.00 col=(252,251,252,255)
+                              Inline "Jobs" [x=555.2 y=9424.1 w=29.6 h=16.8] disp=Inline pos=Static op=1.00 col=(252,251,252,255)
+                          Block <li> [x=555.2 y=9456.9 w=160.0 h=16.8] disp=Block pos=Static op=1.00 col=(252,251,252,255)
+                            Inline <a> [x=555.2 y=9456.9 w=35.8 h=16.8] disp=InlineBlock pos=Static op=1.00 col=(252,251,252,255)
+                              Inline "Press" [x=555.2 y=9456.9 w=35.8 h=16.8] disp=Inline pos=Static op=1.00 col=(252,251,252,255)
+                          Block <li> [x=555.2 y=9489.7 w=160.0 h=16.8] disp=Block pos=Static op=1.00 col=(252,251,252,255)
+                            Inline <a> [x=555.2 y=9489.7 w=63.8 h=16.8] disp=InlineBlock pos=Static op=1.00 col=(252,251,252,255)
+                              Inline "Handbook" [x=555.2 y=9489.7 w=63.8 h=16.8] disp=Inline pos=Static op=1.00 col=(252,251,252,255)
+                          Block <li> [x=555.2 y=9522.5 w=160.0 h=16.8] disp=Block pos=Static op=1.00 col=(252,251,252,255)
+                            Inline <a> [x=555.2 y=9522.5 w=69.3 h=16.8] disp=InlineBlock pos=Static op=1.00 col=(252,251,252,255)
+                              Inline "Leadership" [x=555.2 y=9522.5 w=69.3 h=16.8] disp=Inline pos=Static op=1.00 col=(252,251,252,255)
+                          Block <li> [x=555.2 y=9555.3 w=160.0 h=16.8] disp=Block pos=Static op=1.00 col=(252,251,252,255)
+                            Inline <a> [x=555.2 y=9555.3 w=106.6 h=16.8] disp=InlineBlock pos=Static op=1.00 col=(252,251,252,255)
+                              Inline "Investor relations" [x=555.2 y=9555.3 w=106.6 h=16.8] disp=Inline pos=Static op=1.00 col=(252,251,252,255)
+                          Block <li> [x=555.2 y=9588.1 w=160.0 h=16.8] disp=Block pos=Static op=1.00 col=(252,251,252,255)
+                            Inline <a> [x=555.2 y=9588.1 w=77.3 h=16.8] disp=InlineBlock pos=Static op=1.00 col=(252,251,252,255)
+                              Inline "Trust Center" [x=555.2 y=9588.1 w=77.3 h=16.8] disp=Inline pos=Static op=1.00 col=(252,251,252,255)
+                          Block <li> [x=555.2 y=9620.9 w=160.0 h=16.8] disp=Block pos=Static op=1.00 col=(252,251,252,255)
+                            Inline <a> [x=555.2 y=9620.9 w=147.8 h=16.8] disp=InlineBlock pos=Static op=1.00 col=(252,251,252,255)
+                              Inline "AI Transparency Center" [x=555.2 y=9620.9 w=147.8 h=16.8] disp=Inline pos=Static op=1.00 col=(252,251,252,255)
+                          Block <li> [x=555.2 y=9653.7 w=160.0 h=16.8] disp=Block pos=Static op=1.00 col=(252,251,252,255)
+                            Inline <a> [x=555.2 y=9653.7 w=82.5 h=16.8] disp=InlineBlock pos=Static op=1.00 col=(252,251,252,255)
+                              Inline "Sustainability" [x=555.2 y=9653.7 w=82.5 h=16.8] disp=Inline pos=Static op=1.00 col=(252,251,252,255)
+                          Block <li> [x=555.2 y=9686.5 w=160.0 h=33.6] disp=Block pos=Static op=1.00 col=(252,251,252,255)
+                            Inline <a> [x=555.2 y=9686.5 w=142.1 h=33.6] disp=InlineBlock pos=Static op=1.00 col=(252,251,252,255)
+                              Inline "Diversity, inclusion and belonging (DIB)" [x=555.2 y=9686.5 w=142.1 h=33.6] disp=Inline pos=Static op=1.00 col=(252,251,252,255)
+                          Block <li> [x=555.2 y=9736.1 w=160.0 h=33.6] disp=Block pos=Static op=1.00 col=(252,251,252,255)
+                            Inline <a> [x=555.2 y=9736.1 w=152.8 h=33.6] disp=InlineBlock pos=Static op=1.00 col=(252,251,252,255)
+                              Inline "Modern Slavery Transparency Statement" [x=555.2 y=9736.1 w=152.8 h=33.6] disp=Inline pos=Static op=1.00 col=(252,251,252,255)
+              Flex <div> [x=101.5 y=9881.7 w=1077.0 h=215.8] disp=Flex pos=Static op=1.00 col=(252,251,252,255)
+                Flex <div> [x=101.5 y=9881.7 w=1077.0 h=100.0] disp=Flex pos=Static op=1.00 col=(252,251,252,255)
+                  Block <div> [x=101.5 y=9881.7 w=0.0 h=100.0] disp=Block pos=Static op=1.00 col=(252,251,252,255)
+                    Flex <ul> [x=101.5 y=9881.7 w=0.0 h=100.0] disp=Flex pos=Static op=1.00 col=(252,251,252,255)
+                      Block <li> [x=101.5 y=9881.7 w=0.0 h=100.0] disp=Block pos=Static op=1.00 col=(252,251,252,255)
+                        Inline <a> [x=101.5 y=9881.7 w=18.0 h=100.0] disp=Inline pos=Static op=1.00 col=(252,251,252,255)
+                          Flex <span> [x=101.5 y=9881.7 w=18.0 h=100.0] disp=InlineFlex pos=Static op=1.00 col=(252,251,252,255)
+                            Inline <svg> [x=101.5 y=9881.7 w=18.0 h=100.0] disp=InlineBlock pos=Static op=1.00 col=(252,251,252,255)
+                              Inline "" [x=0.0 y=8673.9 w=0.0 h=0.0] disp=Inline pos=Static op=1.00 col=(252,251,252,255)
+                              Inline <path> [x=0.0 y=8673.9 w=0.0 h=0.0] disp=Inline pos=Static op=1.00 col=(252,251,252,255)
+                              Inline "" [x=0.0 y=8673.9 w=0.0 h=0.0] disp=Inline pos=Static op=1.00 col=(252,251,252,255)
+                      Block <li> [x=116.5 y=9881.7 w=0.0 h=100.0] disp=Block pos=Static op=1.00 col=(252,251,252,255)
+                        Inline <a> [x=116.5 y=9881.7 w=24.0 h=100.0] disp=Inline pos=Static op=1.00 col=(252,251,252,255)
+                          Flex <span> [x=116.5 y=9881.7 w=24.0 h=100.0] disp=InlineFlex pos=Static op=1.00 col=(252,251,252,255)
+                            Inline <svg> [x=116.5 y=9881.7 w=24.0 h=100.0] disp=InlineBlock pos=Static op=1.00 col=(252,251,252,255)
+                              Inline "" [x=15.0 y=8673.9 w=0.0 h=0.0] disp=Inline pos=Static op=1.00 col=(252,251,252,255)
+                              Inline <path> [x=15.0 y=8673.9 w=0.0 h=0.0] disp=Inline pos=Static op=1.00 col=(252,251,252,255)
+                              Inline "" [x=15.0 y=8673.9 w=0.0 h=0.0] disp=Inline pos=Static op=1.00 col=(252,251,252,255)
+                      Block <li> [x=131.5 y=9881.7 w=0.0 h=100.0] disp=Block pos=Static op=1.00 col=(252,251,252,255)
+                        Inline <a> [x=131.5 y=9881.7 w=24.0 h=100.0] disp=Inline pos=Static op=1.00 col=(252,251,252,255)
+                          Flex <span> [x=131.5 y=9881.7 w=24.0 h=100.0] disp=InlineFlex pos=Static op=1.00 col=(252,251,252,255)
+                            Inline <svg> [x=131.5 y=9881.7 w=24.0 h=100.0] disp=InlineBlock pos=Static op=1.00 col=(252,251,252,255)
+                              Inline "" [x=30.0 y=8673.9 w=0.0 h=0.0] disp=Inline pos=Static op=1.00 col=(252,251,252,255)
+                              Inline "" [x=30.0 y=8673.9 w=0.0 h=0.0] disp=Inline pos=Static op=1.00 col=(252,251,252,255)
+                              Inline <path> [x=30.0 y=8673.9 w=0.0 h=0.0] disp=Inline pos=Static op=1.00 col=(252,251,252,255)
+                              Inline "" [x=30.0 y=8673.9 w=0.0 h=0.0] disp=Inline pos=Static op=1.00 col=(252,251,252,255)
+                      Block <li> [x=146.5 y=9881.7 w=0.0 h=100.0] disp=Block pos=Static op=1.00 col=(252,251,252,255)
+                        Inline <a> [x=146.5 y=9881.7 w=24.0 h=100.0] disp=Inline pos=Static op=1.00 col=(252,251,252,255)
+                          Flex <span> [x=146.5 y=9881.7 w=24.0 h=100.0] disp=InlineFlex pos=Static op=1.00 col=(252,251,252,255)
+                            Inline <svg> [x=146.5 y=9881.7 w=24.0 h=100.0] disp=InlineBlock pos=Static op=1.00 col=(252,251,252,255)
+                              Inline "" [x=45.0 y=8673.9 w=0.0 h=0.0] disp=Inline pos=Static op=1.00 col=(252,251,252,255)
+                              Inline "" [x=45.0 y=8673.9 w=0.0 h=0.0] disp=Inline pos=Static op=1.00 col=(252,251,252,255)
+                              Inline <path> [x=45.0 y=8673.9 w=0.0 h=0.0] disp=Inline pos=Static op=1.00 col=(252,251,252,255)
+                              Inline "" [x=45.0 y=8673.9 w=0.0 h=0.0] disp=Inline pos=Static op=1.00 col=(252,251,252,255)
+                Flex <div> [x=101.5 y=10038.7 w=1077.0 h=58.8] disp=Flex pos=Static op=1.00 col=(252,251,252,255)
+                  Block <p> [x=101.5 y=10038.7 w=1077.0 h=21.8] disp=Block pos=Static op=1.00 col=(252,251,252,255)
+                    Inline "Git is a trademark of Software Freedom C" [x=101.5 y=10038.7 w=575.7 h=21.8] disp=Inline pos=Static op=1.00 col=(252,251,252,255)
+                  Block <p> [x=101.5 y=10068.5 w=1077.0 h=21.0] disp=Block pos=Static op=1.00 col=(252,251,252,255)
+                    Inline "© 2026 GitLab Inc." [x=101.5 y=10068.5 w=116.9 h=21.0] disp=Inline pos=Static op=1.00 col=(252,251,252,255)
+      Block <div#teleports> [x=0.0 y=10138.5 w=1280.0 h=0.0] disp=Block pos=Static op=1.00 col=(24,23,29,255) hidden=[height:0]

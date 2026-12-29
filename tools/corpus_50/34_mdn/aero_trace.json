@@ -1,0 +1,614 @@
+{
+  "url": "https://developer.mozilla.org/en-US/",
+  "html_fetch_ms": 191.23,
+  "html_first_paint_ms": 191.23,
+  "css_fetch_ms": 46.78,
+  "js_init_ms": 2662.53,
+  "dom_interactive_ms": 2900.54,
+  "load_ms": 2900.54,
+  "total_ready_ms": 2900.54,
+  "resources": [
+    {
+      "url": "https://developer.mozilla.org/en-US/",
+      "kind": "document",
+      "status": 200,
+      "start_ms": 0.0,
+      "duration_ms": 191.23,
+      "bytes": 119569,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://developer.mozilla.org/static/client/styles-homepage.0980eec27925cc11.css",
+      "kind": "css",
+      "status": 200,
+      "start_ms": 207.47,
+      "duration_ms": 12.9,
+      "bytes": 381,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://developer.mozilla.org/static/client/styles-mandala.8fbfeb0567dbde40.css",
+      "kind": "css",
+      "status": 200,
+      "start_ms": 207.66,
+      "duration_ms": 12.72,
+      "bytes": 495,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://developer.mozilla.org/static/client/styles-homepage-body.22274e9a4a78b7ae.css",
+      "kind": "css",
+      "status": 200,
+      "start_ms": 207.67,
+      "duration_ms": 12.79,
+      "bytes": 136,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://developer.mozilla.org/static/client/styles-homepage-hero.61cf31e2c2f1b72c.css",
+      "kind": "css",
+      "status": 200,
+      "start_ms": 207.62,
+      "duration_ms": 12.84,
+      "bytes": 751,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://developer.mozilla.org/static/client/styles-recent-contributions.ddcab7ad78446b98.css",
+      "kind": "css",
+      "status": 200,
+      "start_ms": 207.86,
+      "duration_ms": 12.69,
+      "bytes": 999,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://developer.mozilla.org/static/client/styles-global.11c9a1a9ee9d6692.css",
+      "kind": "css",
+      "status": 200,
+      "start_ms": 207.46,
+      "duration_ms": 13.16,
+      "bytes": 25656,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://developer.mozilla.org/static/client/styles-homepage-footer.5d6588cf8c9b4dc6.css",
+      "kind": "css",
+      "status": 200,
+      "start_ms": 207.91,
+      "duration_ms": 12.76,
+      "bytes": 140,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://developer.mozilla.org/static/client/styles-breadcrumbs.87eb742f4e711dc3.css",
+      "kind": "css",
+      "status": 200,
+      "start_ms": 208.33,
+      "duration_ms": 14.61,
+      "bytes": 888,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://developer.mozilla.org/static/client/styles-homepage-header.da8a69fafe1cfb00.css",
+      "kind": "css",
+      "status": 200,
+      "start_ms": 207.52,
+      "duration_ms": 15.43,
+      "bytes": 522,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://developer.mozilla.org/static/client/styles-navigation.c3ebf384e65df345.css",
+      "kind": "css",
+      "status": 200,
+      "start_ms": 208.14,
+      "duration_ms": 14.85,
+      "bytes": 2045,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://developer.mozilla.org/static/client/styles-a11y-menu.5796ee87cb69f93f.css",
+      "kind": "css",
+      "status": 200,
+      "start_ms": 208.13,
+      "duration_ms": 14.9,
+      "bytes": 548,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://developer.mozilla.org/static/client/styles-breadcrumbs-bar.2d1bed1ab424b6b3.css",
+      "kind": "css",
+      "status": 200,
+      "start_ms": 208.27,
+      "duration_ms": 14.8,
+      "bytes": 1325,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://developer.mozilla.org/static/client/styles-latest-news.4e8f60fdbf19d588.css",
+      "kind": "css",
+      "status": 200,
+      "start_ms": 207.81,
+      "duration_ms": 15.3,
+      "bytes": 1564,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://developer.mozilla.org/static/client/styles-menu.dda947eed04ea42d.css",
+      "kind": "css",
+      "status": 200,
+      "start_ms": 208.2,
+      "duration_ms": 14.95,
+      "bytes": 5401,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://developer.mozilla.org/static/client/styles-page-layout.5a4354f33e894319.css",
+      "kind": "css",
+      "status": 200,
+      "start_ms": 208.03,
+      "duration_ms": 15.18,
+      "bytes": 718,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://developer.mozilla.org/static/client/styles-logo.aea5ff6edf1b9cfb.css",
+      "kind": "css",
+      "status": 200,
+      "start_ms": 208.28,
+      "duration_ms": 14.94,
+      "bytes": 478,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://developer.mozilla.org/static/client/styles-footer.66072dd619a4ef50.css",
+      "kind": "css",
+      "status": 200,
+      "start_ms": 208.4,
+      "duration_ms": 14.84,
+      "bytes": 3261,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://developer.mozilla.org/static/client/styles-featured-articles.770034368883a9ae.css",
+      "kind": "css",
+      "status": 200,
+      "start_ms": 207.76,
+      "duration_ms": 15.53,
+      "bytes": 1406,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://developer.mozilla.org/static/client/3391.b611fbe2dc694a57.css",
+      "kind": "css",
+      "status": 200,
+      "start_ms": 208.45,
+      "duration_ms": 14.92,
+      "bytes": 8228,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://developer.mozilla.org/static/client/styles-homepage-contributor-spotlight.9d9b306c201f94e2.css",
+      "kind": "css",
+      "status": 200,
+      "start_ms": 208.01,
+      "duration_ms": 22.68,
+      "bytes": 1594,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://developer.mozilla.org/static/client/runtime.a47cb930e9a16c92.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 365.38,
+      "duration_ms": 15.51,
+      "bytes": 19323,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://developer.mozilla.org/static/client/5909.d36a4f4f6da05392.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 386.99,
+      "duration_ms": 11.78,
+      "bytes": 23405,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://developer.mozilla.org/static/client/4585.3cc54cf409ec4e91.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 417.55,
+      "duration_ms": 13.65,
+      "bytes": 75755,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://developer.mozilla.org/static/client/1216.adee8e88502c83c4.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 454.96,
+      "duration_ms": 16.24,
+      "bytes": 881,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://developer.mozilla.org/static/client/index.33070e990dad7339.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 471.99,
+      "duration_ms": 18.89,
+      "bytes": 50276,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://developer.mozilla.org/static/client/7489.f6b3ee80df5b2c32.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 638.76,
+      "duration_ms": 12.29,
+      "bytes": 1998,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://developer.mozilla.org/static/client/3708.a88196b3d6520529.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 652.1,
+      "duration_ms": 18.63,
+      "bytes": 1061,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://developer.mozilla.org/static/client/8280.68365438499f3f05.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 671.28,
+      "duration_ms": 29.86,
+      "bytes": 2789,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://developer.mozilla.org/static/client/1477.a63ea05a2cd6561f.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 702.3,
+      "duration_ms": 19.02,
+      "bytes": 1045,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://developer.mozilla.org/static/client/4249.420f422f1f34e46b.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 722.01,
+      "duration_ms": 18.66,
+      "bytes": 1644,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://developer.mozilla.org/static/client/9204.1747e15b240c43f8.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 741.51,
+      "duration_ms": 20.15,
+      "bytes": 11301,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://developer.mozilla.org/static/client/3690.3e8322a6ca68ece7.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 764.77,
+      "duration_ms": 16.68,
+      "bytes": 1958,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://incoming.telemetry.mozilla.org/submit/mdn-fred/events/1/6104ce57-a246-4781-898c-59b48e86a295",
+      "kind": "fetch",
+      "status": 200,
+      "start_ms": 534.37,
+      "duration_ms": 476.39,
+      "bytes": 0,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://developer.mozilla.org/static/client/2868.d84463d8a8df26d8.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 1032.71,
+      "duration_ms": 18.76,
+      "bytes": 2149,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://developer.mozilla.org/api/v1/whoami",
+      "kind": "fetch",
+      "status": 200,
+      "start_ms": 1029.59,
+      "duration_ms": 351.32,
+      "bytes": 184,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://developer.mozilla.org/static/client/8121.e3543d8dfc473b9c.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 1464.3,
+      "duration_ms": 16.45,
+      "bytes": 652,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://developer.mozilla.org/static/client/3711.22d77e7a2df89fcc.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 1498.6,
+      "duration_ms": 82.41,
+      "bytes": 6353,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://developer.mozilla.org/static/client/5542.a12dcb499ef2206a.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 1583.15,
+      "duration_ms": 18.34,
+      "bytes": 4948,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://developer.mozilla.org/static/client/9099.90886c9882a2c52d.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 1606.1,
+      "duration_ms": 15.18,
+      "bytes": 1898,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://developer.mozilla.org/static/client/9647.588ec6266a786342.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 1629.23,
+      "duration_ms": 22.6,
+      "bytes": 630,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://developer.mozilla.org/static/client/8926.14f50cc23e66c422.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 1653.51,
+      "duration_ms": 18.22,
+      "bytes": 783,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://developer.mozilla.org/static/client/1996.191495866e301a40.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 1672.69,
+      "duration_ms": 18.75,
+      "bytes": 5842,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://developer.mozilla.org/static/client/7678.e8dfa41920397672.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 1695.33,
+      "duration_ms": 15.87,
+      "bytes": 1866,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://developer.mozilla.org/static/client/4759.6fa7288ff79a471a.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 1718.23,
+      "duration_ms": 22.54,
+      "bytes": 3741,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://developer.mozilla.org/static/client/4060.40472fb58b63590e.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 1743.38,
+      "duration_ms": 58.21,
+      "bytes": 3746,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://incoming.telemetry.mozilla.org/submit/mdn-fred/events/1/2d0029de-a31a-4067-8754-ab25f4f36bbb",
+      "kind": "fetch",
+      "status": 200,
+      "start_ms": 1822.67,
+      "duration_ms": 318.3,
+      "bytes": 0,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://developer.mozilla.org/pong/get",
+      "kind": "fetch",
+      "status": 200,
+      "start_ms": 1823.07,
+      "duration_ms": 407.52,
+      "bytes": 2871,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://incoming.telemetry.mozilla.org/submit/mdn-fred/events/1/f9bb1e8d-e4f2-4301-a355-cd333388c9a1",
+      "kind": "fetch",
+      "status": 200,
+      "start_ms": 2238.61,
+      "duration_ms": 302.3,
+      "bytes": 0,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://incoming.telemetry.mozilla.org/submit/mdn-fred/events/1/158130ba-e1ad-42c7-8dae-9a1ddcf61654",
+      "kind": "fetch",
+      "status": 200,
+      "start_ms": 2247.51,
+      "duration_ms": 303.42,
+      "bytes": 0,
+      "from_cache": false,
+      "error": null
+    }
+  ],
+  "script_timings": [],
+  "boot_checklist": [],
+  "issues": [
+    {
+      "severity": "ERROR",
+      "category": "JS",
+      "url": "https://developer.mozilla.org/en-US/",
+      "line": 1,
+      "message": "https://developer.mozilla.org/en-US/:1: UnhandledPromiseRejection: TypeError: Cannot read properties of undefined (reading 'removeAttribute')"
+    },
+    {
+      "severity": "ERROR",
+      "category": "JS",
+      "url": "https://developer.mozilla.org/en-US/",
+      "line": 1,
+      "message": "https://developer.mozilla.org/en-US/:1: UnhandledPromiseRejection: TypeError: Cannot read properties of undefined (reading 'removeAttribute')"
+    },
+    {
+      "severity": "ERROR",
+      "category": "JS",
+      "url": "https://developer.mozilla.org/en-US/",
+      "line": 1,
+      "message": "https://developer.mozilla.org/en-US/:1: UnhandledPromiseRejection: TypeError: Cannot read properties of undefined (reading 'removeAttribute')"
+    },
+    {
+      "severity": "ERROR",
+      "category": "JS",
+      "url": "https://developer.mozilla.org/en-US/",
+      "line": 1,
+      "message": "https://developer.mozilla.org/en-US/:1: UnhandledPromiseRejection: TypeError: Cannot read properties of undefined (reading 'removeAttribute')"
+    },
+    {
+      "severity": "ERROR",
+      "category": "JS",
+      "url": "https://developer.mozilla.org/en-US/",
+      "line": 1,
+      "message": "https://developer.mozilla.org/en-US/:1: UnhandledPromiseRejection: TypeError: Cannot read properties of undefined (reading 'removeAttribute')"
+    },
+    {
+      "severity": "ERROR",
+      "category": "JS",
+      "url": "https://developer.mozilla.org/en-US/",
+      "line": 1,
+      "message": "https://developer.mozilla.org/en-US/:1: UnhandledPromiseRejection: TypeError: Cannot read properties of undefined (reading 'removeAttribute')"
+    },
+    {
+      "severity": "ERROR",
+      "category": "JS",
+      "url": "https://developer.mozilla.org/en-US/",
+      "line": 1,
+      "message": "https://developer.mozilla.org/en-US/:1: UnhandledPromiseRejection: TypeError: Cannot read properties of undefined (reading 'removeAttribute')"
+    },
+    {
+      "severity": "ERROR",
+      "category": "JS",
+      "url": "https://developer.mozilla.org/en-US/",
+      "line": 1,
+      "message": "https://developer.mozilla.org/en-US/:1: UnhandledPromiseRejection: TypeError: Cannot read properties of undefined (reading 'removeAttribute')"
+    },
+    {
+      "severity": "ERROR",
+      "category": "JS",
+      "url": "https://developer.mozilla.org/en-US/",
+      "line": 1,
+      "message": "https://developer.mozilla.org/en-US/:1: UnhandledPromiseRejection: TypeError: Cannot read properties of undefined (reading 'removeAttribute')"
+    },
+    {
+      "severity": "ERROR",
+      "category": "JS",
+      "url": "https://developer.mozilla.org/en-US/",
+      "line": 1,
+      "message": "https://developer.mozilla.org/en-US/:1: UnhandledPromiseRejection: TypeError: Cannot read properties of undefined (reading 'removeAttribute')"
+    },
+    {
+      "severity": "ERROR",
+      "category": "JS",
+      "url": "https://developer.mozilla.org/en-US/",
+      "line": 1,
+      "message": "https://developer.mozilla.org/en-US/:1: UnhandledPromiseRejection: TypeError: Cannot read properties of undefined (reading 'removeAttribute')"
+    },
+    {
+      "severity": "ERROR",
+      "category": "JS",
+      "url": "https://developer.mozilla.org/en-US/",
+      "line": 1,
+      "message": "https://developer.mozilla.org/en-US/:1: UnhandledPromiseRejection: TypeError: 'localeCompare' is not a function in '<anon>' pc=6 line=38"
+    },
+    {
+      "severity": "ERROR",
+      "category": "JS",
+      "url": "https://developer.mozilla.org/en-US/",
+      "line": 1,
+      "message": "https://developer.mozilla.org/en-US/:1: UnhandledPromiseRejection: TypeError: 'localeCompare' is not a function in '<anon>' pc=6 line=38"
+    },
+    {
+      "severity": "ERROR",
+      "category": "JS",
+      "url": "https://developer.mozilla.org/en-US/",
+      "line": 1,
+      "message": "https://developer.mozilla.org/en-US/:1: UnhandledPromiseRejection: TypeError: Cannot read properties of undefined (reading 'removeAttribute')"
+    }
+  ]
+}

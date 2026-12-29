@@ -1,0 +1,722 @@
+{
+  "url": "https://bdjobs.com/h/",
+  "html_fetch_ms": 371.15,
+  "html_first_paint_ms": 371.15,
+  "css_fetch_ms": 126.69,
+  "js_init_ms": 9971.11,
+  "dom_interactive_ms": 10468.96,
+  "load_ms": 10468.97,
+  "total_ready_ms": 10468.97,
+  "resources": [
+    {
+      "url": "https://bdjobs.com/h/",
+      "kind": "document",
+      "status": 200,
+      "start_ms": 0.0,
+      "duration_ms": 371.15,
+      "bytes": 117042,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://bdjobs.com/h/styles-J7OF5X2U.css",
+      "kind": "css",
+      "status": 200,
+      "start_ms": 389.07,
+      "duration_ms": 101.76,
+      "bytes": 223535,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://bdjobs.com:443/h/polyfills-B6TNHZQ6.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 559.3,
+      "duration_ms": 139.18,
+      "bytes": 34579,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://bdjobs.com:443/h/main-7RG3MCD5.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 722.73,
+      "duration_ms": 317.84,
+      "bytes": 143791,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://bdjobs.com/h/chunk-3DY4J7BN.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 1042.41,
+      "duration_ms": 36.4,
+      "bytes": 5133,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://bdjobs.com/h/chunk-I654QXJV.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 1078.87,
+      "duration_ms": 20.67,
+      "bytes": 3281,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://bdjobs.com/h/chunk-G3XLJJHG.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 1099.61,
+      "duration_ms": 111.99,
+      "bytes": 203710,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://bdjobs.com/h/chunk-ESJYUATY.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 1213.3,
+      "duration_ms": 85.6,
+      "bytes": 1182,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://bdjobs.com/h/chunk-VT5QNAY5.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 1298.93,
+      "duration_ms": 20.73,
+      "bytes": 3599,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://bdjobs.com/h/chunk-WS7QGE2S.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 1319.75,
+      "duration_ms": 29.44,
+      "bytes": 4586,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://bdjobs.com/h/chunk-6SDM44HL.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 1349.35,
+      "duration_ms": 49.73,
+      "bytes": 1130,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://bdjobs.com/h/chunk-5YW4OE4X.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 1399.14,
+      "duration_ms": 70.85,
+      "bytes": 37885,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://bdjobs.com/h/chunk-V3XVL5AV.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 1470.08,
+      "duration_ms": 29.6,
+      "bytes": 3140,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://bdjobs.com/h/chunk-K5O5WBWY.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 1499.82,
+      "duration_ms": 29.55,
+      "bytes": 2305,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://bdjobs.com/h/chunk-JXVL33ST.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 1529.45,
+      "duration_ms": 40.07,
+      "bytes": 21159,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://bdjobs.com/h/chunk-VGXFH2YZ.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 1569.78,
+      "duration_ms": 29.62,
+      "bytes": 18537,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://bdjobs.com/h/chunk-K2AHMZPL.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 1599.59,
+      "duration_ms": 29.91,
+      "bytes": 1103,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://bdjobs.com/h/chunk-26FWY62G.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 1629.7,
+      "duration_ms": 19.87,
+      "bytes": 231,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://bdjobs.com/h/chunk-CWK2SYEN.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 1649.65,
+      "duration_ms": 29.52,
+      "bytes": 2946,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://bdjobs.com/h/chunk-CNCNUKBX.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 1679.29,
+      "duration_ms": 29.86,
+      "bytes": 19673,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://bdjobs.com/h/chunk-WRWXI3SN.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 1709.19,
+      "duration_ms": 30.25,
+      "bytes": 3980,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://bdjobs.com/h/chunk-4E4VP7BP.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 1739.53,
+      "duration_ms": 30.26,
+      "bytes": 15020,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://bdjobs.com/h/chunk-DAOPUXHQ.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 1770.01,
+      "duration_ms": 19.34,
+      "bytes": 348,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://bdjobs.com/h/chunk-TCTP3ZZA.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 1789.41,
+      "duration_ms": 20.28,
+      "bytes": 341,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://bdjobs.com/h/chunk-C3CX6LYI.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 1809.79,
+      "duration_ms": 269.25,
+      "bytes": 916,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://bdjobs.com/h/chunk-3F72ZSYY.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 2079.13,
+      "duration_ms": 750.12,
+      "bytes": 5556,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://bdjobs.com/h/chunk-CHF6Q5MM.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 2829.38,
+      "duration_ms": 199.86,
+      "bytes": 4729,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://bdjobs.com/h/chunk-GQZG2QDA.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 3029.36,
+      "duration_ms": 140.29,
+      "bytes": 6901,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://bdjobs.com/h/chunk-XBLRMBEQ.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 3169.79,
+      "duration_ms": 69.13,
+      "bytes": 2560,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://bdjobs.com/h/chunk-XGSU6Z2Q.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 3239.03,
+      "duration_ms": 60.49,
+      "bytes": 9532,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://bdjobs.com/h/chunk-3PR7CTGE.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 3299.61,
+      "duration_ms": 39.31,
+      "bytes": 2166,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://bdjobs.com/h/chunk-6WLDMUL7.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 3339.04,
+      "duration_ms": 50.56,
+      "bytes": 3174,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://bdjobs.com/h/chunk-HFEXVL4P.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 3389.8,
+      "duration_ms": 389.37,
+      "bytes": 80882,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://bdjobs.com/h/chunk-GGQ7LRWG.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 3779.37,
+      "duration_ms": 21.23,
+      "bytes": 0,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://bdjobs.com/h/chunk-XHW343RZ.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 3800.66,
+      "duration_ms": 29.83,
+      "bytes": 4507,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://bdjobs.com/h/chunk-MCPNOHMS.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 3830.58,
+      "duration_ms": 30.6,
+      "bytes": 1562,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://bdjobs.com/h/chunk-LA7PHJSL.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 3861.36,
+      "duration_ms": 28.03,
+      "bytes": 426,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://bdjobs.com/h/chunk-PJ3SJLH2.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 3889.47,
+      "duration_ms": 69.57,
+      "bytes": 239,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://bdjobs.com/h/chunk-SHB5I7QK.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 3959.07,
+      "duration_ms": 30.51,
+      "bytes": 908,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://bdjobs.com/h/chunk-SEGUNK5I.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 3989.64,
+      "duration_ms": 29.42,
+      "bytes": 310,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://bdjobs.com/h/chunk-ZTS4R4U3.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 4019.16,
+      "duration_ms": 50.58,
+      "bytes": 46629,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://bdjobs.com/h/chunk-X2GQ2WBY.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 4070.15,
+      "duration_ms": 38.91,
+      "bytes": 5550,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://bdjobs.com/h/chunk-NKRA2N6E.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 4109.28,
+      "duration_ms": 50.79,
+      "bytes": 10069,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://bdjobs.com/h/chunk-PO4NBQUT.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 4160.41,
+      "duration_ms": 29.64,
+      "bytes": 1247,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://bdjobs.com/h/chunk-IV27F2L4.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 4190.12,
+      "duration_ms": 29.5,
+      "bytes": 3915,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://bdjobs.com/h/chunk-7ZPKAKZT.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 4219.71,
+      "duration_ms": 29.96,
+      "bytes": 994,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://bdjobs.com/h/chunk-S2ETSCBL.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 4249.76,
+      "duration_ms": 29.5,
+      "bytes": 2305,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://bdjobs.com/h/chunk-DELHL2N6.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 4279.41,
+      "duration_ms": 30.15,
+      "bytes": 2363,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://bdjobs.com/h/chunk-4AMNJZCH.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 4309.72,
+      "duration_ms": 29.63,
+      "bytes": 88,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://bdjobs.com/h/chunk-OCGC65HT.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 4712.78,
+      "duration_ms": 66.63,
+      "bytes": 64093,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://api.bdjobs.com/jobs/api/v1/JobSubsystem/ClientIPAddress",
+      "kind": "fetch",
+      "status": 200,
+      "start_ms": 4677.23,
+      "duration_ms": 130.98,
+      "bytes": 14,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://bdjobs.com/h/chunk-ASJHNQGD.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 4813.69,
+      "duration_ms": 96.41,
+      "bytes": 67762,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://bdjobs.com/h/assets/i18n/en.json?v=build-2026-12-23-455197",
+      "kind": "fetch",
+      "status": 200,
+      "start_ms": 4807.85,
+      "duration_ms": 151.86,
+      "bytes": 29179,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://bdjobs.com/h/chunk-N4E5SB57.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 4916.92,
+      "duration_ms": 62.46,
+      "bytes": 20215,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://bdjobs.com/h/chunk-QHSJVKUV.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 5018.8,
+      "duration_ms": 30.44,
+      "bytes": 1505,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://storage.googleapis.com/bdjobs-home-static/server-maintenance.json?t=1798467665615",
+      "kind": "fetch",
+      "status": 200,
+      "start_ms": 4802.69,
+      "duration_ms": 545.82,
+      "bytes": 678,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://storage.googleapis.com/bdjobs-home-static/DivisionwiseJobStats.json",
+      "kind": "fetch",
+      "status": 200,
+      "start_ms": 5320.5,
+      "duration_ms": 47.54,
+      "bytes": 494,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://storage.googleapis.com/bdjobs-home-static/QuicklinksJobStats.json",
+      "kind": "fetch",
+      "status": 200,
+      "start_ms": 5321.96,
+      "duration_ms": 53.22,
+      "bytes": 182,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://storage.googleapis.com/bdjobs-home-static/CategorywiseJobStats.json",
+      "kind": "fetch",
+      "status": 200,
+      "start_ms": 5323.9,
+      "duration_ms": 64.07,
+      "bytes": 17395,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://storage.googleapis.com/bdjobs-home-static/IndustrywiseJobStats.json",
+      "kind": "fetch",
+      "status": 200,
+      "start_ms": 5324.69,
+      "duration_ms": 83.41,
+      "bytes": 8719,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://storage.googleapis.com/bdjobs-home-static/LiveJobsStats.json?1798467668694",
+      "kind": "fetch",
+      "status": 200,
+      "start_ms": 7879.53,
+      "duration_ms": 208.41,
+      "bytes": 86,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://bdjobs.com/h/chunk-DAKVJ3KL.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 9136.92,
+      "duration_ms": 81.06,
+      "bytes": 3913,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://bdjobs.com/h/chunk-HP6PXKS5.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 9221.14,
+      "duration_ms": 97.57,
+      "bytes": 6796,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://bdjobs.com/h/chunk-S74TRH5V.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 9328.84,
+      "duration_ms": 89.59,
+      "bytes": 225,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://bdjobs.com/h/chunk-34TWXAPL.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 9418.54,
+      "duration_ms": 109.29,
+      "bytes": 2990,
+      "from_cache": false,
+      "error": null
+    }
+  ],
+  "script_timings": [],
+  "boot_checklist": [],
+  "issues": [
+    {
+      "severity": "WARN",
+      "category": "NET",
+      "url": "https://www.googletagservices.com/tag/js/gpt.js",
+      "line": 0,
+      "message": "Failed to load script: https://www.googletagservices.com/tag/js/gpt.js"
+    },
+    {
+      "severity": "WARN",
+      "category": "NET",
+      "url": "https://www.googletagmanager.com/gtag/js?id=G-DZMZ7HXHJ2",
+      "line": 0,
+      "message": "Failed to load script: https://www.googletagmanager.com/gtag/js?id=G-DZMZ7HXHJ2"
+    },
+    {
+      "severity": "WARN",
+      "category": "NET",
+      "url": "https://static.cloudflareinsights.com/beacon.min.js/vce701823e78c4301a35b7e07294d87301792088814092",
+      "line": 0,
+      "message": "Failed to load script: https://static.cloudflareinsights.com/beacon.min.js/vce701823e78c4301a35b7e07294d87301792088814092"
+    },
+    {
+      "severity": "WARN",
+      "category": "NET",
+      "url": "https://connect.facebook.net/en_US/fbevents.js",
+      "line": 0,
+      "message": "Failed to load script: https://connect.facebook.net/en_US/fbevents.js"
+    },
+    {
+      "severity": "INFO",
+      "category": "SHIELDS",
+      "url": "https://www.googletagservices.com/tag/js/gpt.js",
+      "line": 0,
+      "message": "Blocked js subresource by Shields rule"
+    },
+    {
+      "severity": "INFO",
+      "category": "SHIELDS",
+      "url": "https://www.googletagmanager.com/gtag/js?id=G-DZMZ7HXHJ2",
+      "line": 0,
+      "message": "Blocked fetch subresource by Shields rule"
+    },
+    {
+      "severity": "INFO",
+      "category": "SHIELDS",
+      "url": "https://static.cloudflareinsights.com/beacon.min.js/vce701823e78c4301a35b7e07294d87301792088814092",
+      "line": 0,
+      "message": "Blocked fetch subresource by Shields rule"
+    },
+    {
+      "severity": "INFO",
+      "category": "SHIELDS",
+      "url": "https://connect.facebook.net/en_US/fbevents.js",
+      "line": 0,
+      "message": "Blocked js subresource by Shields rule"
+    }
+  ]
+}

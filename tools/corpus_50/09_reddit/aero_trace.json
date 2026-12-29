@@ -1,0 +1,25 @@
+{
+  "url": "https://www.reddit.com/",
+  "html_fetch_ms": 537.75,
+  "html_first_paint_ms": 537.75,
+  "css_fetch_ms": 21.09,
+  "js_init_ms": 54.59,
+  "dom_interactive_ms": 613.44,
+  "load_ms": 613.44,
+  "total_ready_ms": 613.44,
+  "resources": [
+    {
+      "url": "https://www.reddit.com/",
+      "kind": "document",
+      "status": 200,
+      "start_ms": 0.0,
+      "duration_ms": 537.75,
+      "bytes": 8397,
+      "from_cache": false,
+      "error": null
+    }
+  ],
+  "script_timings": [],
+  "boot_checklist": [],
+  "issues": []
+}

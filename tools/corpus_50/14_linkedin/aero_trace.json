@@ -1,0 +1,155 @@
+{
+  "url": "https://www.linkedin.com/",
+  "html_fetch_ms": 540.7,
+  "html_first_paint_ms": 540.7,
+  "css_fetch_ms": 323.79,
+  "js_init_ms": 13401.07,
+  "dom_interactive_ms": 14265.55,
+  "load_ms": 14265.55,
+  "total_ready_ms": 14265.55,
+  "resources": [
+    {
+      "url": "https://www.linkedin.com/",
+      "kind": "document",
+      "status": 200,
+      "start_ms": 0.0,
+      "duration_ms": 540.7,
+      "bytes": 140551,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://static.licdn.com/aero-v1/sc/h/6sa4tom6mjygp7ipfrt8crz04",
+      "kind": "css",
+      "status": 200,
+      "start_ms": 563.46,
+      "duration_ms": 289.09,
+      "bytes": 356537,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://static.licdn.com/aero-v1/sc/h/1ikrc8ykdo1e7bdrbjdh8upei",
+      "kind": "fetch",
+      "status": 200,
+      "start_ms": 932.92,
+      "duration_ms": 298.41,
+      "bytes": 322190,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://static.licdn.com/aero-v1/sc/h/9h2fdn3z6d65mk8g14qw1vmcc",
+      "kind": "fetch",
+      "status": 200,
+      "start_ms": 1363.17,
+      "duration_ms": 412.68,
+      "bytes": 520719,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://www.linkedin.com/litms/api/metadata/user",
+      "kind": "fetch",
+      "status": 200,
+      "start_ms": 12863.56,
+      "duration_ms": 315.45,
+      "bytes": 487,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://static.licdn.com/aero-v1/sc/h/ddi43qwelxeqjxdd45pe3fvs1",
+      "kind": "fetch",
+      "status": 200,
+      "start_ms": 14236.09,
+      "duration_ms": 15.66,
+      "bytes": 2435,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://static.licdn.com/aero-v1/sc/h/7kb6sn3tm4cx918cx9a5jlb0",
+      "kind": "fetch",
+      "status": 200,
+      "start_ms": 14236.85,
+      "duration_ms": 14.92,
+      "bytes": 351,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://static.licdn.com/aero-v1/sc/h/5ofmdgombsj3cqmfn03qb7h60",
+      "kind": "fetch",
+      "status": 200,
+      "start_ms": 14236.74,
+      "duration_ms": 15.12,
+      "bytes": 563,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://static.licdn.com/aero-v1/sc/h/8fkga714vy9b2wk5auqo5reeb",
+      "kind": "fetch",
+      "status": 200,
+      "start_ms": 14236.58,
+      "duration_ms": 16.07,
+      "bytes": 2958,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://static.licdn.com/aero-v1/sc/h/8wykgzgbqy0t3fnkgborvz54u",
+      "kind": "fetch",
+      "status": 200,
+      "start_ms": 14236.99,
+      "duration_ms": 16.28,
+      "bytes": 737,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://static.licdn.com/aero-v1/sc/h/4chtt12k98xwnba1nimld2oyg",
+      "kind": "fetch",
+      "status": 200,
+      "start_ms": 14237.59,
+      "duration_ms": 15.8,
+      "bytes": 201,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://static.licdn.com/aero-v1/sc/h/4zqr0f9jf98vi2nkijyc3bex2",
+      "kind": "fetch",
+      "status": 200,
+      "start_ms": 14236.48,
+      "duration_ms": 16.93,
+      "bytes": 571,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://static.licdn.com/aero-v1/sc/h/cyolgscd0imw2ldqppkrb84vo",
+      "kind": "fetch",
+      "status": 200,
+      "start_ms": 14237.48,
+      "duration_ms": 16.0,
+      "bytes": 201,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://static.licdn.com/aero-v1/sc/h/29h8hsjuomfp50lam5ipnc3uh",
+      "kind": "fetch",
+      "status": 200,
+      "start_ms": 14237.32,
+      "duration_ms": 16.23,
+      "bytes": 1503,
+      "from_cache": false,
+      "error": null
+    }
+  ],
+  "script_timings": [],
+  "boot_checklist": [],
+  "issues": []
+}

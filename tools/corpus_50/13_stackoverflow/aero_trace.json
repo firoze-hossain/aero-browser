@@ -1,0 +1,43 @@
+{
+  "url": "https://stackoverflow.com/questions",
+  "html_fetch_ms": 439.37,
+  "html_first_paint_ms": 439.37,
+  "css_fetch_ms": 20.84,
+  "js_init_ms": 1182.65,
+  "dom_interactive_ms": 1642.86,
+  "load_ms": 1642.87,
+  "total_ready_ms": 1642.87,
+  "resources": [
+    {
+      "url": "https://stackoverflow.com/questions",
+      "kind": "document",
+      "status": 200,
+      "start_ms": 0.0,
+      "duration_ms": 439.37,
+      "bytes": 6032,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://stackoverflow.com/cdn-cgi/challenge-platform/h/g/orchestrate/precursor_interstitial/v1?ray=a71136ad2e30b255",
+      "kind": "fetch",
+      "status": 200,
+      "start_ms": 509.97,
+      "duration_ms": 845.39,
+      "bytes": 800500,
+      "from_cache": false,
+      "error": null
+    }
+  ],
+  "script_timings": [],
+  "boot_checklist": [],
+  "issues": [
+    {
+      "severity": "ERROR",
+      "category": "JS",
+      "url": "https://stackoverflow.com/cdn-cgi/challenge-platform/h/g/orchestrate/precursor_interstitial/v1?ray=a71136ad2e30b255",
+      "line": 1,
+      "message": "https://stackoverflow.com/cdn-cgi/challenge-platform/h/g/orchestrate/precursor_interstitial/v1?ray=a71136ad2e30b255:1: TypeError: value is not a function in '<anon>' pc=0"
+    }
+  ]
+}

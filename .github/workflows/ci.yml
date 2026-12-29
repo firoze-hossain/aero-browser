@@ -101,6 +101,7 @@ jobs:
         run: |
           cargo build --release --manifest-path engines/aero-js/Cargo.toml --bin aero-js-cli
           python3 tools/generate_ci_report.py
+          python3 tools/verify_gates_honesty.py
       - name: Upload CI report
         uses: actions/upload-artifact@v4
         with:

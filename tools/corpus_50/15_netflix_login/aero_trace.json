@@ -1,0 +1,420 @@
+{
+  "url": "https://www.netflix.com/bd/login",
+  "html_fetch_ms": 16192.21,
+  "html_first_paint_ms": 16192.21,
+  "css_fetch_ms": 261.42,
+  "js_init_ms": 12218.01,
+  "dom_interactive_ms": 28671.64,
+  "load_ms": 28671.64,
+  "total_ready_ms": 28671.64,
+  "resources": [
+    {
+      "url": "https://www.netflix.com/bd/login",
+      "kind": "document",
+      "status": 200,
+      "start_ms": 0.0,
+      "duration_ms": 16192.21,
+      "bytes": 551307,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://assets.nflxext.com/web/ffe/wp/@nf-web-ui/ui-shared/dist/less/pages/clcs/shared.fd4b86a52de5dc09baaa.css",
+      "kind": "css",
+      "status": 200,
+      "start_ms": 16222.27,
+      "duration_ms": 215.47,
+      "bytes": 8972,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://logs.netflix.com/log/wwwhead/cl/2?fetchType=js&eventType=WebsiteDetect&modalView=clcsLayout",
+      "kind": "fetch",
+      "status": 200,
+      "start_ms": 16534.79,
+      "duration_ms": 853.37,
+      "bytes": 0,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://logs.netflix.com/log/wwwhead/cl/2?fetchType=js&eventType=WebsiteScreen&winw=undefined&winh=undefined&screenw=undefined&screenh=undefined&ratio=unsupported",
+      "kind": "fetch",
+      "status": 200,
+      "start_ms": 17388.4,
+      "duration_ms": 1358.95,
+      "bytes": 0,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://help.nflxext.com/helpcenter/OneTrust/oneTrust_production_2026-11-30/scripttemplates/otSDKStub.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 18748.22,
+      "duration_ms": 259.72,
+      "bytes": 60277,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://help.nflxext.com/helpcenter/OneTrust/oneTrust_production_2026-11-30/consent/87b6a5c0-0104-4e96-a291-092c11350111/87b6a5c0-0104-4e96-a291-092c11350111.json",
+      "kind": "fetch",
+      "status": 200,
+      "start_ms": 19017.31,
+      "duration_ms": 50.0,
+      "bytes": 7343,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://geolocation.onetrust.com/cookieconsentpub/v1/geo/location",
+      "kind": "fetch",
+      "status": 200,
+      "start_ms": 19069.4,
+      "duration_ms": 1078.16,
+      "bytes": 74,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://assets.nflxext.com/web/ffe/wp/19.6559991476e3acc95fbc.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 20212.91,
+      "duration_ms": 104.99,
+      "bytes": 27250,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://assets.nflxext.com/web/ffe/wp/2356.a4cc39f8ba2425c9ec9b.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 20322.27,
+      "duration_ms": 55.26,
+      "bytes": 2479,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://assets.nflxext.com/web/ffe/wp/2599.148ebf8be933f9d02fa8.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 20379.27,
+      "duration_ms": 50.13,
+      "bytes": 24685,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://assets.nflxext.com/web/ffe/wp/7055.536f02cb29d82c63c613.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 20434.73,
+      "duration_ms": 53.29,
+      "bytes": 11987,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://assets.nflxext.com/web/ffe/wp/6132.60f4fe754fde6a48c272.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 20497.75,
+      "duration_ms": 49.88,
+      "bytes": 16996,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://assets.nflxext.com/web/ffe/wp/1652.0007fcd95076dbc24f7c.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 20550.18,
+      "duration_ms": 47.42,
+      "bytes": 8916,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://assets.nflxext.com/web/ffe/wp/8982.9bbc8fddc425d60a3379.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 20604.73,
+      "duration_ms": 47.73,
+      "bytes": 7000,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://assets.nflxext.com/web/ffe/wp/108.431381329402bf20dfca.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 20657.1,
+      "duration_ms": 400.42,
+      "bytes": 2949,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://assets.nflxext.com/web/ffe/wp/clcs-full-page.86198f0f5f3a483aa609.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 21060.7,
+      "duration_ms": 46.63,
+      "bytes": 31812,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://assets.nflxext.com/web/ffe/wp/8610.394d6ec53ab85e4099a2.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 21115.33,
+      "duration_ms": 52.76,
+      "bytes": 14948,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://assets.nflxext.com/web/ffe/wp/8847.f72b5595da3b5bdb9a86.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 21188.78,
+      "duration_ms": 48.9,
+      "bytes": 8210,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://assets.nflxext.com/web/ffe/wp/clcs-layout.49d321d8b9de06e4a7fc.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 21249.78,
+      "duration_ms": 47.3,
+      "bytes": 6894,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://assets.nflxext.com/web/ffe/wp/6241.bc96de4111058e35ca30.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 21303.85,
+      "duration_ms": 53.51,
+      "bytes": 9360,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://assets.nflxext.com/web/ffe/wp/clcs-text.69af2a07649edd5c0235.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 21361.61,
+      "duration_ms": 206.22,
+      "bytes": 4148,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://assets.nflxext.com/web/ffe/wp/8239.2b5d756e04eb538c6700.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 21570.66,
+      "duration_ms": 46.97,
+      "bytes": 6222,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://assets.nflxext.com/web/ffe/wp/8936.166d1f596b4caead5242.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 21621.6,
+      "duration_ms": 56.84,
+      "bytes": 14279,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://assets.nflxext.com/web/ffe/wp/clcs-ignite.0156aebe5ac89cc30553.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 21687.6,
+      "duration_ms": 230.01,
+      "bytes": 45361,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://assets.nflxext.com/web/ffe/wp/6153.69dae3e45f2d2271628d.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 21920.26,
+      "duration_ms": 196.97,
+      "bytes": 2739,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://assets.nflxext.com/web/ffe/wp/clcs-vertical-stack.84809cdc204a902e808d.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 22118.06,
+      "duration_ms": 49.39,
+      "bytes": 3327,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://assets.nflxext.com/web/ffe/wp/5315.400aa584c6c77b5a83c0.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 22168.34,
+      "duration_ms": 49.31,
+      "bytes": 18760,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://assets.nflxext.com/web/ffe/wp/clcs-button.a065b5541badbeacc042.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 22220.36,
+      "duration_ms": 46.83,
+      "bytes": 812,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://assets.nflxext.com/web/ffe/wp/9947.f70c08c3dbedc04889ea.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 22267.57,
+      "duration_ms": 49.89,
+      "bytes": 2761,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://assets.nflxext.com/web/ffe/wp/383.ac688e518f2245d15b29.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 22318.18,
+      "duration_ms": 49.36,
+      "bytes": 21103,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://assets.nflxext.com/web/ffe/wp/clcs-email-phone-input.a5f30464b0a50f058c3f.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 22370.15,
+      "duration_ms": 128.71,
+      "bytes": 19386,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://assets.nflxext.com/web/ffe/wp/8831.fbb64d2750f79d961316.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 22502.88,
+      "duration_ms": 54.7,
+      "bytes": 11607,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://assets.nflxext.com/web/ffe/wp/clcs-password-input.76c3946753a3d8554a3f.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 22563.15,
+      "duration_ms": 44.35,
+      "bytes": 14884,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://assets.nflxext.com/web/ffe/wp/clcs-horizontal-stack.9f7cf3acdd10e0426e57.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 22618.58,
+      "duration_ms": 48.76,
+      "bytes": 3335,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://assets.nflxext.com/web/ffe/wp/4768.a7502b3180d86dae3302.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 22668.51,
+      "duration_ms": 48.93,
+      "bytes": 17176,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://assets.nflxext.com/web/ffe/wp/clcs-field-dependent-content.80873314b9bf5f2277fe.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 22721.08,
+      "duration_ms": 47.12,
+      "bytes": 21234,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://assets.nflxext.com/web/ffe/wp/clcs-button-link.cd638aecfe0820b83c20.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 22770.45,
+      "duration_ms": 103.55,
+      "bytes": 9608,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://assets.nflxext.com/web/ffe/wp/clcs-icon.e20fdc4b6c65a02c6c26.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 22884.91,
+      "duration_ms": 250.11,
+      "bytes": 6779,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://assets.nflxext.com/web/ffe/wp/ui/clcs/login/client.96e3610c8748a3c266ba.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 23139.65,
+      "duration_ms": 4287.42,
+      "bytes": 3057800,
+      "from_cache": false,
+      "error": null
+    }
+  ],
+  "script_timings": [],
+  "boot_checklist": [],
+  "issues": [
+    {
+      "severity": "ERROR",
+      "category": "JS",
+      "url": "https://www.netflix.com/bd/login",
+      "line": 1,
+      "message": "https://www.netflix.com/bd/login:1: UnhandledPromiseRejection: TypeError: 'isCspTrustedType' is not a function in '<anon>' pc=3 line=0"
+    },
+    {
+      "severity": "ERROR",
+      "category": "JS",
+      "url": "https://assets.nflxext.com/web/ffe/wp/ui/clcs/login/client.96e3610c8748a3c266ba.js",
+      "line": 1,
+      "message": "https://assets.nflxext.com/web/ffe/wp/ui/clcs/login/client.96e3610c8748a3c266ba.js:1: TypeError: value is not a function in '<anon>' pc=337"
+    }
+  ]
+}

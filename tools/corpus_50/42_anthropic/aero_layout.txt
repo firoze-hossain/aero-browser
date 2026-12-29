@@ -1,0 +1,514 @@
+Block #document [x=0.0 y=0.0 w=1280.0 h=3194.9] disp=Block pos=Static op=1.00 col=(17,24,39,255)
+  Block <html> [x=0.0 y=0.0 w=1280.0 h=3194.9] disp=Block pos=Static op=1.00 col=(20,20,19,255)
+    Flex <body> [x=0.0 y=0.0 w=1280.0 h=3194.9] disp=Flex pos=Static op=1.00 col=(20,20,19,255)
+      Inline <svg> [x=0.0 y=0.0 w=300.0 h=150.0] disp=InlineBlock pos=Absolute op=1.00 col=(20,20,19,255)
+        Inline <symbol#tiny-more-button-close> [x=0.0 y=0.0 w=0.0 h=0.0] disp=Inline pos=Static op=1.00 col=(20,20,19,255)
+          Inline <path> [x=0.0 y=0.0 w=0.0 h=0.0] disp=Inline pos=Static op=1.00 col=(20,20,19,255)
+        Inline <symbol#tiny-more-button-more> [x=0.0 y=0.0 w=0.0 h=0.0] disp=Inline pos=Static op=1.00 col=(20,20,19,255)
+          Inline <path> [x=0.0 y=0.0 w=0.0 h=0.0] disp=Inline pos=Static op=1.00 col=(20,20,19,255)
+      Flex <a> [x=95.0 y=-1.0 w=188.0 h=1.0] disp=InlineFlex pos=Absolute op=1.00 col=(250,249,245,255)
+        Inline "Skip to main content" [x=130.1 y=-1.0 w=117.8 h=20.0] disp=Inline pos=Static op=1.00 col=(250,249,245,255)
+      Block <header> [x=0.0 y=0.0 w=1280.0 h=84.0] disp=Block pos=Sticky op=1.00 col=(20,20,19,255)
+        Grid <nav> [x=80.0 y=0.0 w=1120.0 h=46.0] disp=Grid pos=Static op=1.00 col=(20,20,19,255)
+          Flex <div> [x=80.0 y=0.0 w=552.0 h=46.0] disp=Flex pos=Static op=1.00 col=(20,20,19,255)
+            Block <div> [x=80.0 y=0.0 w=411.0 h=46.0] disp=Block pos=Static op=1.00 col=(20,20,19,255)
+              Flex <div> [x=80.0 y=0.0 w=411.0 h=46.0] disp=Flex pos=Static op=1.00 col=(20,20,19,255)
+                Flex <a> [x=97.0 y=9.0 w=32.5 h=28.0] disp=Flex pos=Static op=1.00 col=(61,61,58,255)
+                  Inline "News" [x=97.0 y=9.0 w=32.5 h=20.0] disp=Inline pos=Static op=1.00 col=(61,61,58,255)
+                Flex <button#base-ui-_R_6lqlkcnnb_> [x=171.5 y=9.0 w=75.6 h=28.0] disp=Flex pos=Static op=1.00 col=(61,61,58,255)
+                  Inline "Research" [x=171.5 y=9.0 w=55.6 h=20.0] disp=Inline pos=Static op=1.00 col=(61,61,58,255)
+                  Flex <span> [x=231.1 y=11.0 w=16.0 h=16.0] disp=Flex pos=Static op=1.00 col=(61,61,58,255)
+                    Block <svg> [x=231.1 y=19.0 w=16.0 h=0.0] disp=Block pos=Static op=1.00 col=(61,61,58,255) hidden=[height:0]
+                      Inline <path> [x=239.1 y=19.0 w=0.0 h=0.0] disp=Inline pos=Static op=1.00 col=(61,61,58,255)
+                Flex <button#base-ui-_R_6nqlkcnnb_> [x=285.1 y=9.0 w=54.7 h=28.0] disp=Flex pos=Static op=1.00 col=(61,61,58,255)
+                  Inline "Policy" [x=285.1 y=9.0 w=34.7 h=20.0] disp=Inline pos=Static op=1.00 col=(61,61,58,255)
+                  Flex <span> [x=323.8 y=11.0 w=16.0 h=16.0] disp=Flex pos=Static op=1.00 col=(61,61,58,255)
+                    Block <svg> [x=323.8 y=19.0 w=16.0 h=0.0] disp=Block pos=Static op=1.00 col=(61,61,58,255) hidden=[height:0]
+                      Inline <path> [x=331.8 y=19.0 w=0.0 h=0.0] disp=Inline pos=Static op=1.00 col=(61,61,58,255)
+                Flex <button#base-ui-_R_6pqlkcnnb_> [x=377.8 y=9.0 w=100.2 h=28.0] disp=Flex pos=Static op=1.00 col=(61,61,58,255)
+                  Inline "Commitments" [x=377.8 y=9.0 w=80.2 h=20.0] disp=Inline pos=Static op=1.00 col=(61,61,58,255)
+                  Flex <span> [x=462.0 y=11.0 w=16.0 h=16.0] disp=Flex pos=Static op=1.00 col=(61,61,58,255)
+                    Block <svg> [x=462.0 y=19.0 w=16.0 h=0.0] disp=Block pos=Static op=1.00 col=(61,61,58,255) hidden=[height:0]
+                      Inline <path> [x=470.0 y=19.0 w=0.0 h=0.0] disp=Inline pos=Static op=1.00 col=(61,61,58,255)
+          Flex <div> [x=80.0 y=11.0 w=552.0 h=24.0] disp=Flex pos=Static op=1.00 col=(20,20,19,255)
+            Flex <a> [x=80.0 y=11.0 w=170.0 h=24.0] disp=Flex pos=Static op=1.00 col=(20,20,19,255)
+              Flex <div> [x=80.0 y=11.0 w=170.0 h=24.0] disp=Flex pos=Relative op=1.00 col=(20,20,19,255)
+                Inline <svg> [x=80.0 y=11.0 w=170.0 h=24.0] disp=InlineBlock pos=Absolute op=1.00 col=(20,20,19,255)
+                  Inline <path> [x=0.0 y=11.0 w=0.0 h=0.0] disp=Inline pos=Static op=1.00 col=(20,20,19,255)
+                  Inline <path> [x=0.0 y=11.0 w=0.0 h=0.0] disp=Inline pos=Static op=1.00 col=(20,20,19,255)
+                  Inline <path> [x=0.0 y=11.0 w=0.0 h=0.0] disp=Inline pos=Static op=1.00 col=(20,20,19,255)
+                  Inline <path> [x=0.0 y=11.0 w=0.0 h=0.0] disp=Inline pos=Static op=1.00 col=(20,20,19,255)
+                  Inline <path> [x=0.0 y=11.0 w=0.0 h=0.0] disp=Inline pos=Static op=1.00 col=(20,20,19,255)
+                  Inline <path> [x=0.0 y=11.0 w=0.0 h=0.0] disp=Inline pos=Static op=1.00 col=(20,20,19,255)
+                  Inline <path> [x=0.0 y=11.0 w=0.0 h=0.0] disp=Inline pos=Static op=1.00 col=(20,20,19,255)
+                  Inline <path> [x=0.0 y=11.0 w=0.0 h=0.0] disp=Inline pos=Static op=1.00 col=(20,20,19,255)
+                  Inline <path> [x=0.0 y=11.0 w=0.0 h=0.0] disp=Inline pos=Static op=1.00 col=(20,20,19,255)
+                Block <div> [x=80.0 y=23.0 w=170.0 h=0.0] disp=Block pos=Relative op=1.00 col=(20,20,19,255) hidden=[height:0]
+          Flex <div> [x=648.0 y=0.0 w=552.0 h=46.0] disp=Flex pos=Static op=1.00 col=(20,20,19,255)
+            Flex <div> [x=648.0 y=0.0 w=552.0 h=46.0] disp=Flex pos=Static op=1.00 col=(20,20,19,255)
+              Flex <div> [x=648.0 y=0.0 w=480.0 h=46.0] disp=Flex pos=Static op=1.00 col=(20,20,19,255)
+                Grid <div> [x=648.0 y=0.0 w=480.0 h=46.0] disp=Grid pos=Static op=1.00 col=(20,20,19,255)
+                  Flex <div> [x=648.0 y=0.0 w=480.0 h=46.0] disp=Flex pos=Static op=1.00 col=(20,20,19,255)
+                    Flex <div> [x=648.0 y=0.0 w=226.7 h=46.0] disp=Flex pos=Static op=1.00 col=(20,20,19,255)
+                      Flex <div> [x=648.0 y=0.0 w=105.6 h=46.0] disp=Flex pos=Static op=1.00 col=(20,20,19,255)
+                        Flex <div> [x=648.0 y=0.0 w=105.6 h=46.0] disp=Flex pos=Static op=1.00 col=(20,20,19,255)
+                          Flex <button#base-ui-_R_dlelkcnnb_> [x=665.0 y=9.0 w=75.6 h=28.0] disp=Flex pos=Static op=1.00 col=(61,61,58,255)
+                            Inline "Company" [x=665.0 y=9.0 w=55.6 h=20.0] disp=Inline pos=Static op=1.00 col=(61,61,58,255)
+                            Flex <span> [x=724.6 y=11.0 w=16.0 h=16.0] disp=Flex pos=Static op=1.00 col=(61,61,58,255)
+                              Block <svg> [x=724.6 y=19.0 w=16.0 h=0.0] disp=Block pos=Static op=1.00 col=(61,61,58,255) hidden=[height:0]
+                                Inline <path> [x=732.6 y=19.0 w=0.0 h=0.0] disp=Inline pos=Static op=1.00 col=(61,61,58,255)
+                      Flex <div> [x=761.6 y=0.0 w=113.1 h=46.0] disp=Flex pos=Static op=1.00 col=(20,20,19,255)
+                        Flex <button#base-ui-_R_dpelkcnnb_> [x=778.6 y=9.0 w=83.1 h=28.0] disp=Flex pos=Static op=1.00 col=(61,61,58,255)
+                          Inline "Try Claude" [x=778.6 y=9.0 w=63.1 h=20.0] disp=Inline pos=Static op=1.00 col=(61,61,58,255)
+                          Flex <span> [x=845.7 y=11.0 w=16.0 h=16.0] disp=Flex pos=Static op=1.00 col=(61,61,58,255)
+                            Block <svg> [x=845.7 y=19.0 w=16.0 h=0.0] disp=Block pos=Static op=1.00 col=(61,61,58,255) hidden=[height:0]
+                              Inline <path> [x=853.7 y=19.0 w=0.0 h=0.0] disp=Inline pos=Static op=1.00 col=(61,61,58,255)
+                  Block <div> [x=648.0 y=8.0 w=480.0 h=30.0] disp=Block pos=Static op=1.00 col=(20,20,19,255)
+                    Flex <div> [x=648.0 y=8.0 w=480.0 h=30.0] disp=Flex pos=Relative op=1.00 col=(20,20,19,255)
+                      Flex <span> [x=660.0 y=15.0 w=480.0 h=16.0] disp=Flex pos=Absolute op=1.00 col=(94,93,89,255)
+                        Inline <svg> [x=660.0 y=15.0 w=16.0 h=16.0] disp=InlineBlock pos=Static op=1.00 col=(94,93,89,255)
+                          Inline <path> [x=592.0 y=30.0 w=0.0 h=0.0] disp=Inline pos=Static op=1.00 col=(94,93,89,255)
+                      Inline <input#base-ui-_R_aelkcnnb_> [x=665.0 y=9.0 w=446.0 h=28.0] disp=InlineBlock pos=Static op=1.00 col=(20,20,19,255)
+                      Inline <input#base-ui-_R_aelkcnnb_-hidden-input> [x=567.0 y=7.0 w=1.0 h=1.0] disp=InlineBlock pos=Fixed op=1.00 col=(17,24,39,255)
+              Flex <div> [x=1136.0 y=0.0 w=64.0 h=46.0] disp=Flex pos=Static op=1.00 col=(20,20,19,255)
+                Flex <a> [x=1145.0 y=9.0 w=10.0 h=28.0] disp=Flex pos=Static op=1.00 col=(61,61,58,255)
+                  Flex <span> [x=1145.0 y=9.0 w=20.0 h=20.0] disp=Flex pos=Static op=1.00 col=(61,61,58,255)
+                    Block <svg> [x=1145.0 y=19.0 w=20.0 h=0.0] disp=Block pos=Static op=1.00 col=(61,61,58,255) hidden=[height:0]
+                      Inline <path> [x=1145.0 y=19.0 w=0.0 h=0.0] disp=Inline pos=Static op=1.00 col=(61,61,58,255)
+                Flex <button> [x=1181.0 y=9.0 w=10.0 h=28.0] disp=Flex pos=Static op=1.00 col=(61,61,58,255)
+                  Flex <span> [x=1181.0 y=9.0 w=20.0 h=20.0] disp=Flex pos=Static op=1.00 col=(61,61,58,255)
+                    Block <svg> [x=1186.0 y=19.0 w=10.0 h=0.0] disp=Block pos=Static op=1.00 col=(61,61,58,255) hidden=[height:0]
+                      Inline <path> [x=1196.0 y=19.0 w=0.0 h=0.0] disp=Inline pos=Static op=1.00 col=(61,61,58,255)
+      Inline <main#main-content> [x=0.0 y=84.0 w=1280.0 h=2185.4] disp=Inline pos=Static op=1.00 col=(20,20,19,255)
+        Block <article> [x=0.0 y=84.0 w=1280.0 h=2185.4] disp=Block pos=Static op=1.00 col=(20,20,19,255)
+          Block <section> [x=0.0 y=84.0 w=1280.0 h=191.9] disp=Block pos=Static op=1.00 col=(20,20,19,255)
+            Block <div> [x=80.0 y=84.0 w=1120.0 h=191.9] disp=Block pos=Static op=1.00 col=(20,20,19,255)
+              Block <h1> [x=80.0 y=84.0 w=1120.0 h=191.9] disp=Block pos=Static op=1.00 col=(20,20,19,255) hidden=[visibility:hidden]
+                Inline <span> [x=80.0 y=84.0 w=1002.3 h=48.0] disp=Inline pos=Static op=1.00 col=(20,20,19,255) hidden=[visibility:hidden]
+                  Inline "AI research and products that put safety" [x=80.0 y=84.0 w=1002.3 h=48.0] disp=Inline pos=Static op=1.00 col=(20,20,19,255) hidden=[visibility:hidden]
+                Inline "" [x=1082.3 y=84.0 w=8.3 h=48.0] disp=Inline pos=Static op=1.00 col=(20,20,19,255) hidden=[visibility:hidden]
+                Inline <span> [x=1090.6 y=84.0 w=106.8 h=48.0] disp=Inline pos=Static op=1.00 col=(20,20,19,255) hidden=[visibility:hidden]
+                  Inline "AI will have a vast impact on the world." [x=1090.6 y=84.0 w=106.8 h=48.0] disp=Inline pos=Static op=1.00 col=(20,20,19,255) hidden=[visibility:hidden]
+                Inline <span> [x=80.0 y=132.0 w=1080.1 h=143.9] disp=Inline pos=Static op=1.00 col=(20,20,19,255) hidden=[visibility:hidden]
+                  Inline "AI will have a vast impact on the world." [x=80.0 y=132.0 w=1080.1 h=143.9] disp=Inline pos=Static op=1.00 col=(20,20,19,255) hidden=[visibility:hidden]
+          Block <section> [x=0.0 y=275.9 w=1280.0 h=636.2] disp=Block pos=Static op=1.00 col=(20,20,19,255)
+            Block <div> [x=0.0 y=323.9 w=1280.0 h=588.2] disp=Block pos=Static op=1.00 col=(20,20,19,255)
+              Block <div> [x=0.0 y=323.9 w=1280.0 h=588.2] disp=Block pos=Relative op=1.00 col=(20,20,19,255)
+                Inline <span> [x=0.0 y=323.9 w=1280.0 h=540.2] disp=Inline pos=Absolute op=1.00 col=(20,20,19,255)
+                Grid <div> [x=0.0 y=323.9 w=1280.0 h=588.2] disp=Grid pos=Relative op=1.00 col=(250,249,245,255)
+                  Block <div> [x=0.0 y=323.9 w=1280.0 h=588.2] disp=Block pos=Absolute op=1.00 col=(250,249,245,255)
+                    Block <video> [x=0.0 y=323.9 w=1280.0 h=0.0] disp=Block pos=Static op=1.00 col=(250,249,245,255) hidden=[height:0]
+                      Inline <source> [x=0.0 y=323.9 w=0.0 h=0.0] disp=Inline pos=Static op=1.00 col=(250,249,245,255)
+                      Inline <source> [x=0.0 y=323.9 w=0.0 h=0.0] disp=Inline pos=Static op=1.00 col=(250,249,245,255)
+                    Block <img> [x=0.0 y=323.9 w=1280.0 h=0.0] disp=Block pos=Absolute op=1.00 col=(250,249,245,255) hidden=[height:0]
+                    Inline <span> [x=0.0 y=323.9 w=1280.0 h=0.0] disp=Inline pos=Absolute op=0.00 col=(250,249,245,255) hidden=[opacity:0,height:0]
+                  Block <div> [x=80.0 y=323.9 w=1120.0 h=588.2] disp=Block pos=Relative op=1.00 col=(250,249,245,255)
+                    Grid <div> [x=80.0 y=323.9 w=1120.0 h=588.2] disp=Grid pos=Static op=1.00 col=(250,249,245,255)
+                      Block <div> [x=80.0 y=323.9 w=80.0 h=588.2] disp=Block pos=Static op=1.00 col=(250,249,245,255)
+                        Flex <div> [x=80.0 y=323.9 w=80.0 h=588.2] disp=Flex pos=Static op=1.00 col=(250,249,245,255)
+                          Block <div> [x=80.0 y=323.9 w=80.0 h=128.0] disp=Block pos=Static op=1.00 col=(250,249,245,255)
+                            Block <h2> [x=80.0 y=323.9 w=80.0 h=128.0] disp=Block pos=Static op=1.00 col=(250,249,245,255)
+                              Inline <span> [x=80.0 y=323.9 w=80.0 h=128.0] disp=InlineBlock pos=Static op=1.00 col=(250,249,245,255)
+                                Block <span> [x=80.0 y=323.9 w=80.0 h=64.0] disp=Block pos=Static op=0.00 col=(250,249,245,255) hidden=[opacity:0]
+                                  Inline <span> [x=80.0 y=323.9 w=110.5 h=32.0] disp=Inline pos=Static op=1.00 col=(250,249,245,255)
+                                    Inline "\u{e11c}" [x=80.0 y=323.9 w=110.5 h=32.0] disp=Inline pos=Static op=1.00 col=(250,249,245,255)
+                                  Inline <span> [x=79.0 y=322.9 w=1.0 h=1.0] disp=Inline pos=Absolute op=1.00 col=(250,249,245,255)
+                                    Inline "Claude" [x=79.0 y=322.9 w=106.2 h=32.0] disp=Inline pos=Static op=1.00 col=(250,249,245,255)
+                                  Inline "Opus 5.6" [x=80.0 y=355.9 w=138.1 h=32.0] disp=Inline pos=Static op=1.00 col=(250,249,245,255)
+                                Inline "" [x=80.0 y=387.9 w=6.9 h=32.0] disp=Inline pos=Static op=1.00 col=(250,249,245,255)
+                                Block <span> [x=80.0 y=419.9 w=80.0 h=32.0] disp=Block pos=Static op=0.00 col=(250,249,245,255) hidden=[opacity:0]
+                                  Inline "and Sonnet 5.6" [x=80.0 y=419.9 w=259.2 h=32.0] disp=Inline pos=Static op=1.00 col=(250,249,245,255)
+                          Flex <div> [x=80.0 y=475.9 w=80.0 h=436.2] disp=Flex pos=Static op=1.00 col=(250,249,245,255)
+                            Flex <div> [x=80.0 y=475.9 w=80.0 h=436.2] disp=Flex pos=Static op=1.00 col=(250,249,245,255)
+                              Block <div> [x=80.0 y=475.9 w=80.0 h=276.2] disp=Block pos=Static op=0.00 col=(250,249,245,255) hidden=[opacity:0]
+                                Block <div> [x=80.0 y=475.9 w=80.0 h=276.2] disp=Block pos=Static op=1.00 col=(250,249,245,255)
+                                  Block <p> [x=80.0 y=475.9 w=80.0 h=276.2] disp=Block pos=Static op=1.00 col=(250,249,245,255)
+                                    Inline "More intelligent models for coding, anal" [x=80.0 y=475.9 w=89.4 h=276.2] disp=Inline pos=Static op=1.00 col=(250,249,245,255)
+                              Flex <div> [x=80.0 y=776.1 w=80.0 h=136.0] disp=Flex pos=Static op=0.00 col=(250,249,245,255) hidden=[opacity:0]
+                                Flex <a> [x=105.0 y=789.1 w=30.0 h=36.0] disp=Flex pos=Static op=1.00 col=(20,20,19,255)
+                                  Inline "Read more" [x=105.0 y=789.1 w=30.0 h=50.7] disp=Inline pos=Static op=1.00 col=(20,20,19,255)
+                                Flex <a> [x=105.0 y=863.1 w=30.0 h=36.0] disp=Flex pos=Static op=1.00 col=(250,249,245,255)
+                                  Inline "Try Claude" [x=105.0 y=863.1 w=30.0 h=50.7] disp=Inline pos=Static op=1.00 col=(250,249,245,255)
+                  Flex <button> [x=1149.0 y=811.1 w=34.0 h=36.0] disp=Flex pos=Absolute op=1.00 col=(250,249,245,255)
+                    Block <span> [x=1156.0 y=818.1 w=20.0 h=20.0] disp=Block pos=Static op=1.00 col=(250,249,245,255)
+                      Flex <span> [x=1156.0 y=818.1 w=20.0 h=40.0] disp=Flex pos=Static op=1.00 col=(250,249,245,255)
+                        Block <svg> [x=1156.0 y=818.1 w=20.0 h=20.0] disp=Block pos=Static op=1.00 col=(250,249,245,255)
+                          Inline <path> [x=1166.0 y=818.1 w=0.0 h=0.0] disp=Inline pos=Static op=1.00 col=(250,249,245,255)
+                        Block <svg> [x=1156.0 y=838.1 w=20.0 h=20.0] disp=Block pos=Static op=1.00 col=(250,249,245,255)
+                          Inline <path> [x=1166.0 y=838.1 w=0.0 h=0.0] disp=Inline pos=Static op=1.00 col=(250,249,245,255)
+          Block <section> [x=0.0 y=960.1 w=1280.0 h=530.9] disp=Block pos=Static op=1.00 col=(20,20,19,255)
+            Block <div> [x=80.0 y=960.1 w=1120.0 h=530.9] disp=Block pos=Static op=1.00 col=(20,20,19,255)
+              Grid <div> [x=80.0 y=960.1 w=1120.0 h=530.9] disp=Grid pos=Static op=1.00 col=(20,20,19,255)
+                Flex <article> [x=112.0 y=992.1 w=298.7 h=466.9] disp=Flex pos=Static op=1.00 col=(20,20,19,255)
+                  Flex <header> [x=112.0 y=992.1 w=298.7 h=36.0] disp=Flex pos=Static op=1.00 col=(94,93,89,255)
+                    Block <div> [x=120.0 y=1000.1 w=36.0 h=20.0] disp=Block pos=Relative op=1.00 col=(94,93,89,255)
+                      Grid <button#base-ui-_R_1t5d75fiv9kcnnb_> [x=121.0 y=1001.1 w=34.0 h=18.0] disp=InlineGrid pos=Static op=1.00 col=(48,48,46,255)
+                        Inline <svg> [x=121.0 y=1003.1 w=8.0 h=8.0] disp=InlineBlock pos=Static op=0.00 col=(48,48,46,255) hidden=[opacity:0]
+                          Inline <use> [x=0.0 y=86.0 w=0.0 h=0.0] disp=Inline pos=Static op=1.00 col=(48,48,46,255)
+                        Inline <svg> [x=121.0 y=1015.1 w=12.0 h=2.0] disp=InlineBlock pos=Static op=1.00 col=(48,48,46,255)
+                          Inline <use> [x=0.0 y=98.0 w=0.0 h=0.0] disp=Inline pos=Static op=1.00 col=(48,48,46,255)
+                    Block <p> [x=180.0 y=992.1 w=94.0 h=36.0] disp=Block pos=Static op=1.00 col=(94,93,89,255)
+                      Inline <a> [x=180.0 y=992.1 w=94.0 h=20.0] disp=Inline pos=Relative op=1.00 col=(94,93,89,255)
+                        Inline "Announcements" [x=180.0 y=992.1 w=94.0 h=20.0] disp=Inline pos=Static op=1.00 col=(94,93,89,255)
+                    Inline <time> [x=290.0 y=992.1 w=77.3 h=36.0] disp=Inline pos=Static op=1.00 col=(94,93,89,255)
+                      Inline "Dec 21, 2026" [x=290.0 y=992.1 w=77.3 h=20.0] disp=Inline pos=Static op=1.00 col=(94,93,89,255)
+                  Block <div> [x=112.0 y=1044.1 w=298.7 h=196.1] disp=Block pos=Relative op=1.00 col=(20,20,19,255)
+                    Block <h3> [x=112.0 y=1044.1 w=298.7 h=52.9] disp=Block pos=Static op=1.00 col=(20,20,19,255)
+                      Inline <a> [x=112.0 y=1044.1 w=255.1 h=52.9] disp=Inline pos=Static op=1.00 col=(20,20,19,255)
+                        Inline "Introducing Opus\u{a0}5.6 and Sonnet\u{a0}5.6" [x=112.0 y=1044.1 w=255.1 h=52.9] disp=Inline pos=Static op=1.00 col=(20,20,19,255)
+                    Block <p> [x=112.0 y=1109.0 w=298.7 h=131.2] disp=Block pos=Static op=1.00 col=(48,48,46,255)
+                      Inline "More intelligent models for coding, anal" [x=112.0 y=1109.0 w=298.3 h=131.2] disp=Inline pos=Static op=1.00 col=(48,48,46,255)
+                  Block <dl> [x=112.0 y=1288.2 w=298.7 h=118.7] disp=Block pos=Static op=1.00 col=(20,20,19,255)
+                    Flex <div> [x=114.0 y=1301.2 w=294.7 h=0.0] disp=Flex pos=Static op=1.00 col=(20,20,19,255) hidden=[visibility:hidden,height:0]
+                      Inline <span> [x=114.0 y=1301.2 w=0.0 h=0.0] disp=Inline pos=Static op=1.00 col=(20,20,19,255) hidden=[visibility:hidden]
+                        Inline "" [x=114.0 y=1301.2 w=0.0 h=0.0] disp=Inline pos=Static op=1.00 col=(20,20,19,255) hidden=[visibility:hidden]
+                    Flex <div> [x=114.0 y=1326.2 w=294.7 h=21.9] disp=Flex pos=Static op=1.00 col=(20,20,19,255)
+                      Block <dt> [x=114.0 y=1326.2 w=88.3 h=21.9] disp=Block pos=Static op=1.00 col=(20,20,19,255)
+                        Inline <span> [x=114.0 y=1326.2 w=88.3 h=21.9] disp=Inline pos=Static op=1.00 col=(20,20,19,255)
+                          Inline "Model Details" [x=114.0 y=1326.2 w=88.3 h=21.9] disp=Inline pos=Static op=1.00 col=(20,20,19,255)
+                      Flex <dd> [x=271.6 y=1326.2 w=137.1 h=21.9] disp=Flex pos=Static op=1.00 col=(20,20,19,255)
+                        Flex <a> [x=271.6 y=1326.2 w=54.9 h=21.9] disp=InlineFlex pos=Static op=1.00 col=(94,93,89,255)
+                          Inline <span> [x=271.6 y=1326.2 w=34.9 h=21.9] disp=Inline pos=Static op=1.00 col=(94,93,89,255)
+                            Inline "Opus" [x=271.6 y=1326.2 w=34.9 h=21.9] disp=Inline pos=Static op=1.00 col=(94,93,89,255)
+                          Flex <div> [x=314.5 y=1331.2 w=12.0 h=12.0] disp=Flex pos=Static op=1.00 col=(94,93,89,255)
+                            Inline <svg> [x=314.5 y=1329.2 w=16.0 h=16.0] disp=InlineBlock pos=Static op=1.00 col=(94,93,89,255)
+                              Inline <path> [x=200.5 y=337.1 w=0.0 h=0.0] disp=Inline pos=Static op=1.00 col=(94,93,89,255)
+                        Flex <a> [x=342.5 y=1326.2 w=66.2 h=21.9] disp=InlineFlex pos=Static op=1.00 col=(94,93,89,255)
+                          Inline <span> [x=342.5 y=1326.2 w=46.2 h=21.9] disp=Inline pos=Static op=1.00 col=(94,93,89,255)
+                            Inline "Sonnet" [x=342.5 y=1326.2 w=46.2 h=21.9] disp=Inline pos=Static op=1.00 col=(94,93,89,255)
+                          Flex <div> [x=396.7 y=1331.2 w=12.0 h=12.0] disp=Flex pos=Static op=1.00 col=(94,93,89,255)
+                            Inline <svg> [x=396.7 y=1329.2 w=16.0 h=16.0] disp=InlineBlock pos=Static op=1.00 col=(94,93,89,255)
+                              Inline <path> [x=282.7 y=337.1 w=0.0 h=0.0] disp=Inline pos=Static op=1.00 col=(94,93,89,255)
+                    Flex <div> [x=114.0 y=1373.1 w=294.7 h=21.9] disp=Flex pos=Static op=1.00 col=(20,20,19,255)
+                      Block <dt> [x=114.0 y=1373.1 w=84.3 h=21.9] disp=Block pos=Static op=1.00 col=(20,20,19,255)
+                        Inline <span> [x=114.0 y=1373.1 w=84.3 h=21.9] disp=Inline pos=Static op=1.00 col=(20,20,19,255)
+                          Inline "System Card" [x=114.0 y=1373.1 w=84.3 h=21.9] disp=Inline pos=Static op=1.00 col=(20,20,19,255)
+                      Flex <dd> [x=357.3 y=1373.1 w=51.3 h=21.9] disp=Flex pos=Static op=1.00 col=(20,20,19,255)
+                        Flex <a> [x=357.3 y=1373.1 w=51.3 h=21.9] disp=InlineFlex pos=Static op=1.00 col=(94,93,89,255)
+                          Inline <span> [x=357.3 y=1373.1 w=31.3 h=21.9] disp=Inline pos=Static op=1.00 col=(94,93,89,255)
+                            Inline "View" [x=357.3 y=1373.1 w=31.3 h=21.9] disp=Inline pos=Static op=1.00 col=(94,93,89,255)
+                          Flex <div> [x=396.7 y=1378.0 w=12.0 h=12.0] disp=Flex pos=Static op=1.00 col=(94,93,89,255)
+                            Inline <svg> [x=396.7 y=1376.0 w=16.0 h=16.0] disp=InlineBlock pos=Static op=1.00 col=(94,93,89,255)
+                              Inline <path> [x=282.7 y=337.1 w=0.0 h=0.0] disp=Inline pos=Static op=1.00 col=(94,93,89,255)
+                  Flex <a> [x=137.0 y=1436.0 w=252.7 h=10.0] disp=Flex pos=Static op=1.00 col=(48,48,46,255)
+                    Inline "Read announcement" [x=176.4 y=1436.0 w=154.0 h=25.4] disp=Inline pos=Static op=1.00 col=(48,48,46,255)
+                    Flex <span> [x=334.3 y=1440.7 w=16.0 h=16.0] disp=Flex pos=Static op=1.00 col=(48,48,46,255)
+                      Block <svg> [x=334.3 y=1448.7 w=16.0 h=0.0] disp=Block pos=Static op=1.00 col=(48,48,46,255) hidden=[height:0]
+                        Inline <path> [x=334.3 y=1448.7 w=0.0 h=0.0] disp=Inline pos=Static op=1.00 col=(48,48,46,255)
+                Flex <article> [x=490.7 y=992.1 w=298.7 h=466.9] disp=Flex pos=Static op=1.00 col=(20,20,19,255)
+                  Flex <header> [x=490.7 y=992.1 w=298.7 h=36.0] disp=Flex pos=Static op=1.00 col=(94,93,89,255)
+                    Block <div> [x=498.7 y=1000.1 w=36.0 h=20.0] disp=Block pos=Relative op=1.00 col=(94,93,89,255)
+                      Grid <button#base-ui-_R_1t6d75fiv9kcnnb_> [x=499.7 y=1001.1 w=34.0 h=18.0] disp=InlineGrid pos=Static op=1.00 col=(48,48,46,255)
+                        Inline <svg> [x=499.7 y=1003.1 w=8.0 h=8.0] disp=InlineBlock pos=Static op=0.00 col=(48,48,46,255) hidden=[opacity:0]
+                          Inline <use> [x=378.7 y=86.0 w=0.0 h=0.0] disp=Inline pos=Static op=1.00 col=(48,48,46,255)
+                        Inline <svg> [x=499.7 y=1015.1 w=12.0 h=2.0] disp=InlineBlock pos=Static op=1.00 col=(48,48,46,255)
+                          Inline <use> [x=378.7 y=98.0 w=0.0 h=0.0] disp=Inline pos=Static op=1.00 col=(48,48,46,255)
+                    Block <p> [x=558.7 y=992.1 w=46.2 h=36.0] disp=Block pos=Static op=1.00 col=(94,93,89,255)
+                      Inline <a> [x=558.7 y=992.1 w=46.2 h=20.0] disp=Inline pos=Relative op=1.00 col=(94,93,89,255)
+                        Inline "Science" [x=558.7 y=992.1 w=46.2 h=20.0] disp=Inline pos=Static op=1.00 col=(94,93,89,255)
+                    Inline <time> [x=620.9 y=992.1 w=77.3 h=36.0] disp=Inline pos=Static op=1.00 col=(94,93,89,255)
+                      Inline "Dec 17, 2026" [x=620.9 y=992.1 w=77.3 h=20.0] disp=Inline pos=Static op=1.00 col=(94,93,89,255)
+                  Block <div> [x=490.7 y=1044.1 w=298.7 h=152.4] disp=Block pos=Relative op=1.00 col=(20,20,19,255)
+                    Block <h3> [x=490.7 y=1044.1 w=298.7 h=52.9] disp=Block pos=Static op=1.00 col=(20,20,19,255)
+                      Inline <a> [x=490.7 y=1044.1 w=192.8 h=52.9] disp=Inline pos=Static op=1.00 col=(20,20,19,255)
+                        Inline "Introducing Claude Conjectures" [x=490.7 y=1044.1 w=192.8 h=52.9] disp=Inline pos=Static op=1.00 col=(20,20,19,255)
+                    Block <p> [x=490.7 y=1109.0 w=298.7 h=87.5] disp=Block pos=Static op=1.00 col=(48,48,46,255)
+                      Inline "An open catalog of promising biology ide" [x=490.7 y=1109.0 w=278.0 h=87.5] disp=Inline pos=Static op=1.00 col=(48,48,46,255)
+                  Block <dl> [x=490.7 y=1244.5 w=298.7 h=96.9] disp=Block pos=Static op=1.00 col=(20,20,19,255)
+                    Flex <div> [x=492.7 y=1257.5 w=294.7 h=0.0] disp=Flex pos=Static op=1.00 col=(20,20,19,255) hidden=[visibility:hidden,height:0]
+                      Inline <span> [x=492.7 y=1257.5 w=0.0 h=0.0] disp=Inline pos=Static op=1.00 col=(20,20,19,255) hidden=[visibility:hidden]
+                        Inline "" [x=492.7 y=1257.5 w=0.0 h=0.0] disp=Inline pos=Static op=1.00 col=(20,20,19,255) hidden=[visibility:hidden]
+                    Flex <div> [x=492.7 y=1282.5 w=294.7 h=0.0] disp=Flex pos=Static op=1.00 col=(20,20,19,255) hidden=[visibility:hidden,height:0]
+                      Inline <span> [x=492.7 y=1282.5 w=0.0 h=0.0] disp=Inline pos=Static op=1.00 col=(20,20,19,255) hidden=[visibility:hidden]
+                        Inline "" [x=492.7 y=1282.5 w=0.0 h=0.0] disp=Inline pos=Static op=1.00 col=(20,20,19,255) hidden=[visibility:hidden]
+                    Flex <div> [x=492.7 y=1307.5 w=294.7 h=21.9] disp=Flex pos=Static op=1.00 col=(20,20,19,255)
+                      Block <dt> [x=492.7 y=1307.5 w=50.3 h=21.9] disp=Block pos=Static op=1.00 col=(20,20,19,255)
+                        Inline <span> [x=492.7 y=1307.5 w=50.3 h=21.9] disp=Inline pos=Static op=1.00 col=(20,20,19,255)
+                          Inline "Catalog" [x=492.7 y=1307.5 w=50.3 h=21.9] disp=Inline pos=Static op=1.00 col=(20,20,19,255)
+                      Flex <dd> [x=717.9 y=1307.5 w=69.4 h=21.9] disp=Flex pos=Static op=1.00 col=(20,20,19,255)
+                        Flex <a> [x=717.9 y=1307.5 w=69.4 h=21.9] disp=InlineFlex pos=Static op=1.00 col=(94,93,89,255)
+                          Inline <span> [x=717.9 y=1307.5 w=49.4 h=21.9] disp=Inline pos=Static op=1.00 col=(94,93,89,255)
+                            Inline "Explore" [x=717.9 y=1307.5 w=49.4 h=21.9] disp=Inline pos=Static op=1.00 col=(94,93,89,255)
+                          Flex <div> [x=775.3 y=1312.4 w=12.0 h=12.0] disp=Flex pos=Static op=1.00 col=(94,93,89,255)
+                            Inline <svg> [x=775.3 y=1310.4 w=16.0 h=16.0] disp=InlineBlock pos=Static op=1.00 col=(94,93,89,255)
+                              Inline <path> [x=661.3 y=293.3 w=0.0 h=0.0] disp=Inline pos=Static op=1.00 col=(94,93,89,255)
+                  Flex <a> [x=515.7 y=1370.3 w=252.7 h=10.0] disp=Flex pos=Static op=1.00 col=(48,48,46,255)
+                    Inline "Read announcement" [x=555.0 y=1370.3 w=154.0 h=25.4] disp=Inline pos=Static op=1.00 col=(48,48,46,255)
+                    Flex <span> [x=713.0 y=1375.0 w=16.0 h=16.0] disp=Flex pos=Static op=1.00 col=(48,48,46,255)
+                      Block <svg> [x=713.0 y=1383.0 w=16.0 h=0.0] disp=Block pos=Static op=1.00 col=(48,48,46,255) hidden=[height:0]
+                        Inline <path> [x=713.0 y=1383.0 w=0.0 h=0.0] disp=Inline pos=Static op=1.00 col=(48,48,46,255)
+                Flex <article> [x=869.3 y=992.1 w=298.7 h=466.9] disp=Flex pos=Static op=1.00 col=(20,20,19,255)
+                  Flex <header> [x=869.3 y=992.1 w=298.7 h=36.0] disp=Flex pos=Static op=1.00 col=(94,93,89,255)
+                    Block <div> [x=877.3 y=1000.1 w=36.0 h=20.0] disp=Block pos=Relative op=1.00 col=(94,93,89,255)
+                      Grid <button#base-ui-_R_1t7d75fiv9kcnnb_> [x=878.3 y=1001.1 w=34.0 h=18.0] disp=InlineGrid pos=Static op=1.00 col=(48,48,46,255)
+                        Inline <svg> [x=878.3 y=1003.1 w=8.0 h=8.0] disp=InlineBlock pos=Static op=0.00 col=(48,48,46,255) hidden=[opacity:0]
+                          Inline <use> [x=757.3 y=86.0 w=0.0 h=0.0] disp=Inline pos=Static op=1.00 col=(48,48,46,255)
+                        Inline <svg> [x=878.3 y=1015.1 w=12.0 h=2.0] disp=InlineBlock pos=Static op=1.00 col=(48,48,46,255)
+                          Inline <use> [x=757.3 y=98.0 w=0.0 h=0.0] disp=Inline pos=Static op=1.00 col=(48,48,46,255)
+                    Block <p> [x=937.3 y=992.1 w=94.0 h=36.0] disp=Block pos=Static op=1.00 col=(94,93,89,255)
+                      Inline <a> [x=937.3 y=992.1 w=94.0 h=20.0] disp=Inline pos=Relative op=1.00 col=(94,93,89,255)
+                        Inline "Announcements" [x=937.3 y=992.1 w=94.0 h=20.0] disp=Inline pos=Static op=1.00 col=(94,93,89,255)
+                    Inline <time> [x=1047.3 y=992.1 w=70.1 h=36.0] disp=Inline pos=Static op=1.00 col=(94,93,89,255)
+                      Inline "Nov 9, 2026" [x=1047.3 y=992.1 w=70.1 h=20.0] disp=Inline pos=Static op=1.00 col=(94,93,89,255)
+                  Block <div> [x=869.3 y=1044.1 w=298.7 h=130.5] disp=Block pos=Relative op=1.00 col=(20,20,19,255)
+                    Block <h3> [x=869.3 y=1044.1 w=298.7 h=52.9] disp=Block pos=Static op=1.00 col=(20,20,19,255)
+                      Inline <a> [x=869.3 y=1044.1 w=256.3 h=52.9] disp=Inline pos=Static op=1.00 col=(20,20,19,255)
+                        Inline "Introducing Fable 5.2 and Mythos 5.2" [x=869.3 y=1044.1 w=256.3 h=52.9] disp=Inline pos=Static op=1.00 col=(20,20,19,255)
+                    Block <p> [x=869.3 y=1109.0 w=298.7 h=65.6] disp=Block pos=Static op=1.00 col=(48,48,46,255)
+                      Inline "Our most capable models for daunting tec" [x=869.3 y=1109.0 w=285.3 h=65.6] disp=Inline pos=Static op=1.00 col=(48,48,46,255)
+                  Block <dl> [x=869.3 y=1222.6 w=298.7 h=118.7] disp=Block pos=Static op=1.00 col=(20,20,19,255)
+                    Flex <div> [x=871.3 y=1235.6 w=294.7 h=0.0] disp=Flex pos=Static op=1.00 col=(20,20,19,255) hidden=[visibility:hidden,height:0]
+                      Inline <span> [x=871.3 y=1235.6 w=0.0 h=0.0] disp=Inline pos=Static op=1.00 col=(20,20,19,255) hidden=[visibility:hidden]
+                        Inline "" [x=871.3 y=1235.6 w=0.0 h=0.0] disp=Inline pos=Static op=1.00 col=(20,20,19,255) hidden=[visibility:hidden]
+                    Flex <div> [x=871.3 y=1260.6 w=294.7 h=21.9] disp=Flex pos=Static op=1.00 col=(20,20,19,255)
+                      Block <dt> [x=871.3 y=1260.6 w=88.3 h=21.9] disp=Block pos=Static op=1.00 col=(20,20,19,255)
+                        Inline <span> [x=871.3 y=1260.6 w=88.3 h=21.9] disp=Inline pos=Static op=1.00 col=(20,20,19,255)
+                          Inline "Model Details" [x=871.3 y=1260.6 w=88.3 h=21.9] disp=Inline pos=Static op=1.00 col=(20,20,19,255)
+                      Flex <dd> [x=1026.5 y=1260.6 w=139.5 h=21.9] disp=Flex pos=Static op=1.00 col=(20,20,19,255)
+                        Flex <a> [x=1026.5 y=1260.6 w=56.5 h=21.9] disp=InlineFlex pos=Static op=1.00 col=(94,93,89,255)
+                          Inline <span> [x=1026.5 y=1260.6 w=36.5 h=21.9] disp=Inline pos=Static op=1.00 col=(94,93,89,255)
+                            Inline "Fable" [x=1026.5 y=1260.6 w=36.5 h=21.9] disp=Inline pos=Static op=1.00 col=(94,93,89,255)
+                          Flex <div> [x=1071.0 y=1265.5 w=12.0 h=12.0] disp=Flex pos=Static op=1.00 col=(94,93,89,255)
+                            Inline <svg> [x=1071.0 y=1263.5 w=16.0 h=16.0] disp=InlineBlock pos=Static op=1.00 col=(94,93,89,255)
+                              Inline <path> [x=957.0 y=271.5 w=0.0 h=0.0] disp=Inline pos=Static op=1.00 col=(94,93,89,255)
+                        Flex <a> [x=1099.0 y=1260.6 w=67.0 h=21.9] disp=InlineFlex pos=Static op=1.00 col=(94,93,89,255)
+                          Inline <span> [x=1099.0 y=1260.6 w=47.0 h=21.9] disp=Inline pos=Static op=1.00 col=(94,93,89,255)
+                            Inline "Mythos" [x=1099.0 y=1260.6 w=47.0 h=21.9] disp=Inline pos=Static op=1.00 col=(94,93,89,255)
+                          Flex <div> [x=1154.0 y=1265.5 w=12.0 h=12.0] disp=Flex pos=Static op=1.00 col=(94,93,89,255)
+                            Inline <svg> [x=1154.0 y=1263.5 w=16.0 h=16.0] disp=InlineBlock pos=Static op=1.00 col=(94,93,89,255)
+                              Inline <path> [x=1040.0 y=271.5 w=0.0 h=0.0] disp=Inline pos=Static op=1.00 col=(94,93,89,255)
+                    Flex <div> [x=871.3 y=1307.5 w=294.7 h=21.9] disp=Flex pos=Static op=1.00 col=(20,20,19,255)
+                      Block <dt> [x=871.3 y=1307.5 w=84.3 h=21.9] disp=Block pos=Static op=1.00 col=(20,20,19,255)
+                        Inline <span> [x=871.3 y=1307.5 w=84.3 h=21.9] disp=Inline pos=Static op=1.00 col=(20,20,19,255)
+                          Inline "System Card" [x=871.3 y=1307.5 w=84.3 h=21.9] disp=Inline pos=Static op=1.00 col=(20,20,19,255)
+                      Flex <dd> [x=1114.7 y=1307.5 w=51.3 h=21.9] disp=Flex pos=Static op=1.00 col=(20,20,19,255)
+                        Flex <a> [x=1114.7 y=1307.5 w=51.3 h=21.9] disp=InlineFlex pos=Static op=1.00 col=(94,93,89,255)
+                          Inline <span> [x=1114.7 y=1307.5 w=31.3 h=21.9] disp=Inline pos=Static op=1.00 col=(94,93,89,255)
+                            Inline "View" [x=1114.7 y=1307.5 w=31.3 h=21.9] disp=Inline pos=Static op=1.00 col=(94,93,89,255)
+                          Flex <div> [x=1154.0 y=1312.4 w=12.0 h=12.0] disp=Flex pos=Static op=1.00 col=(94,93,89,255)
+                            Inline <svg> [x=1154.0 y=1310.4 w=16.0 h=16.0] disp=InlineBlock pos=Static op=1.00 col=(94,93,89,255)
+                              Inline <path> [x=1040.0 y=271.5 w=0.0 h=0.0] disp=Inline pos=Static op=1.00 col=(94,93,89,255)
+                  Flex <a> [x=894.3 y=1370.3 w=252.7 h=10.0] disp=Flex pos=Static op=1.00 col=(48,48,46,255)
+                    Inline "Read announcement" [x=933.7 y=1370.3 w=154.0 h=25.4] disp=Inline pos=Static op=1.00 col=(48,48,46,255)
+                    Flex <span> [x=1091.6 y=1375.0 w=16.0 h=16.0] disp=Flex pos=Static op=1.00 col=(48,48,46,255)
+                      Block <svg> [x=1091.6 y=1383.0 w=16.0 h=0.0] disp=Block pos=Static op=1.00 col=(48,48,46,255) hidden=[height:0]
+                        Inline <path> [x=1091.6 y=1383.0 w=0.0 h=0.0] disp=Inline pos=Static op=1.00 col=(48,48,46,255)
+          Block <section> [x=0.0 y=1571.0 w=1280.0 h=602.4] disp=Block pos=Static op=1.00 col=(20,20,19,255)
+            Flex <div> [x=80.0 y=1571.0 w=1120.0 h=602.4] disp=Flex pos=Static op=1.00 col=(20,20,19,255)
+              Block <h2> [x=80.0 y=1588.0 w=1120.0 h=20.0] disp=Block pos=Static op=1.00 col=(20,20,19,255)
+                Block <div> [x=80.0 y=1588.0 w=1120.0 h=20.0] disp=Block pos=Static op=1.00 col=(20,20,19,255) hidden=[visibility:hidden]
+                  Inline "Learn more" [x=80.0 y=1588.0 w=70.8 h=20.0] disp=Inline pos=Static op=1.00 col=(20,20,19,255) hidden=[visibility:hidden]
+                Inline <span> [x=79.0 y=1587.0 w=1.0 h=1.0] disp=Inline pos=Absolute op=1.00 col=(20,20,19,255)
+                  Inline "Learn more" [x=79.0 y=1587.0 w=70.8 h=20.0] disp=Inline pos=Static op=1.00 col=(20,20,19,255)
+              Flex <div> [x=80.0 y=1657.0 w=1120.0 h=516.4] disp=Flex pos=Static op=1.00 col=(20,20,19,255) hidden=[visibility:hidden]
+                Block <div> [x=160.0 y=1665.0 w=960.0 h=500.4] disp=Block pos=Static op=1.00 col=(20,20,19,255) hidden=[visibility:hidden]
+                  Flex <ul> [x=144.0 y=1665.0 w=976.0 h=500.4] disp=Flex pos=Static op=1.00 col=(20,20,19,255) hidden=[visibility:hidden]
+                    Block <li> [x=160.0 y=1665.0 w=228.0 h=500.4] disp=Block pos=Static op=1.00 col=(20,20,19,255) hidden=[visibility:hidden]
+                      Flex <article> [x=160.0 y=1665.0 w=228.0 h=500.4] disp=Flex pos=Static op=1.00 col=(20,20,19,255) hidden=[visibility:hidden]
+                        Flex <header> [x=160.0 y=1665.0 w=228.0 h=36.0] disp=Flex pos=Static op=1.00 col=(94,93,89,255) hidden=[visibility:hidden]
+                          Block <div> [x=168.0 y=1673.0 w=36.0 h=20.0] disp=Block pos=Relative op=1.00 col=(94,93,89,255) hidden=[visibility:hidden]
+                            Grid <button#base-ui-_R_1t9d95fiv9kcnnb_> [x=169.0 y=1674.0 w=34.0 h=18.0] disp=InlineGrid pos=Static op=1.00 col=(48,48,46,255) hidden=[visibility:hidden]
+                              Inline <svg> [x=169.0 y=1676.0 w=8.0 h=8.0] disp=InlineBlock pos=Static op=0.00 col=(48,48,46,255) hidden=[opacity:0,visibility:hidden]
+                                Inline <use> [x=0.0 y=172.0 w=0.0 h=0.0] disp=Inline pos=Static op=1.00 col=(48,48,46,255) hidden=[visibility:hidden]
+                              Inline <svg> [x=169.0 y=1688.0 w=12.0 h=2.0] disp=InlineBlock pos=Static op=1.00 col=(48,48,46,255) hidden=[visibility:hidden]
+                                Inline <use> [x=0.0 y=184.0 w=0.0 h=0.0] disp=Inline pos=Static op=1.00 col=(48,48,46,255) hidden=[visibility:hidden]
+                          Block <p> [x=228.0 y=1665.0 w=45.5 h=36.0] disp=Block pos=Static op=1.00 col=(94,93,89,255) hidden=[visibility:hidden]
+                            Inline <a> [x=228.0 y=1665.0 w=45.5 h=20.0] disp=Inline pos=Relative op=1.00 col=(94,93,89,255) hidden=[visibility:hidden]
+                              Inline "Institute" [x=228.0 y=1665.0 w=45.5 h=20.0] disp=Inline pos=Static op=1.00 col=(94,93,89,255) hidden=[visibility:hidden]
+                        Flex <a> [x=160.0 y=1717.0 w=228.0 h=448.4] disp=Flex pos=Static op=1.00 col=(20,20,19,255) hidden=[visibility:hidden]
+                          Block <div> [x=160.0 y=1717.0 w=228.0 h=285.0] disp=Block pos=Static op=1.00 col=(20,20,19,255) hidden=[visibility:hidden]
+                            Block <img> [x=160.0 y=1717.0 w=228.0 h=0.0] disp=Block pos=Static op=1.00 col=(0,0,0,0) hidden=[visibility:hidden,height:0]
+                          Flex <div> [x=160.0 y=2018.0 w=228.0 h=147.4] disp=Flex pos=Static op=1.00 col=(20,20,19,255) hidden=[visibility:hidden]
+                            Block <h3> [x=160.0 y=2018.0 w=228.0 h=79.4] disp=Block pos=Static op=1.00 col=(20,20,19,255) hidden=[visibility:hidden]
+                              Inline "The Anthropic Institute" [x=160.0 y=2018.0 w=142.6 h=52.9] disp=Inline pos=Static op=1.00 col=(20,20,19,255) hidden=[visibility:hidden]
+                            Inline <span> [x=160.0 y=2105.3 w=228.0 h=60.1] disp=Inline pos=Static op=1.00 col=(94,93,89,255) hidden=[visibility:hidden]
+                              Inline "Our effort to confront the most signific" [x=160.0 y=2105.3 w=216.8 h=60.1] disp=Inline pos=Static op=1.00 col=(94,93,89,255) hidden=[visibility:hidden]
+                    Block <li> [x=404.0 y=1665.0 w=228.0 h=500.4] disp=Block pos=Static op=1.00 col=(20,20,19,255) hidden=[visibility:hidden]
+                      Flex <article> [x=404.0 y=1665.0 w=228.0 h=427.5] disp=Flex pos=Static op=1.00 col=(20,20,19,255) hidden=[visibility:hidden]
+                        Flex <header> [x=404.0 y=1665.0 w=228.0 h=36.0] disp=Flex pos=Static op=1.00 col=(94,93,89,255) hidden=[visibility:hidden]
+                          Block <div> [x=412.0 y=1673.0 w=36.0 h=20.0] disp=Block pos=Relative op=1.00 col=(94,93,89,255) hidden=[visibility:hidden]
+                            Grid <button#base-ui-_R_1tad95fiv9kcnnb_> [x=413.0 y=1674.0 w=34.0 h=18.0] disp=InlineGrid pos=Static op=1.00 col=(48,48,46,255) hidden=[visibility:hidden]
+                              Inline <svg> [x=413.0 y=1676.0 w=8.0 h=8.0] disp=InlineBlock pos=Static op=0.00 col=(48,48,46,255) hidden=[opacity:0,visibility:hidden]
+                                Inline <use> [x=244.0 y=172.0 w=0.0 h=0.0] disp=Inline pos=Static op=1.00 col=(48,48,46,255) hidden=[visibility:hidden]
+                              Inline <svg> [x=413.0 y=1688.0 w=12.0 h=2.0] disp=InlineBlock pos=Static op=1.00 col=(48,48,46,255) hidden=[visibility:hidden]
+                                Inline <use> [x=244.0 y=184.0 w=0.0 h=0.0] disp=Inline pos=Static op=1.00 col=(48,48,46,255) hidden=[visibility:hidden]
+                          Block <p> [x=472.0 y=1665.0 w=57.8 h=36.0] disp=Block pos=Static op=1.00 col=(94,93,89,255) hidden=[visibility:hidden]
+                            Inline <a> [x=472.0 y=1665.0 w=57.8 h=20.0] disp=Inline pos=Relative op=1.00 col=(94,93,89,255) hidden=[visibility:hidden]
+                              Inline "Alignment" [x=472.0 y=1665.0 w=57.8 h=20.0] disp=Inline pos=Static op=1.00 col=(94,93,89,255) hidden=[visibility:hidden]
+                        Flex <a> [x=404.0 y=1717.0 w=228.0 h=375.5] disp=Flex pos=Static op=1.00 col=(20,20,19,255) hidden=[visibility:hidden]
+                          Block <div> [x=404.0 y=1717.0 w=228.0 h=285.0] disp=Block pos=Static op=1.00 col=(20,20,19,255) hidden=[visibility:hidden]
+                            Block <img> [x=404.0 y=1717.0 w=228.0 h=0.0] disp=Block pos=Static op=1.00 col=(0,0,0,0) hidden=[visibility:hidden,height:0]
+                          Flex <div> [x=404.0 y=2018.0 w=228.0 h=74.5] disp=Flex pos=Static op=1.00 col=(20,20,19,255) hidden=[visibility:hidden]
+                            Block <h3> [x=404.0 y=2018.0 w=228.0 h=26.5] disp=Block pos=Static op=1.00 col=(20,20,19,255) hidden=[visibility:hidden]
+                              Inline "Claude's Constitution" [x=404.0 y=2018.0 w=217.8 h=26.5] disp=Inline pos=Static op=1.00 col=(20,20,19,255) hidden=[visibility:hidden]
+                            Inline <span> [x=404.0 y=2052.4 w=228.0 h=40.0] disp=Inline pos=Static op=1.00 col=(94,93,89,255) hidden=[visibility:hidden]
+                              Inline "A detailed description of our vision for" [x=404.0 y=2052.4 w=216.1 h=40.0] disp=Inline pos=Static op=1.00 col=(94,93,89,255) hidden=[visibility:hidden]
+                    Block <li> [x=648.0 y=1665.0 w=228.0 h=500.4] disp=Block pos=Static op=1.00 col=(20,20,19,255) hidden=[visibility:hidden]
+                      Flex <article> [x=648.0 y=1665.0 w=228.0 h=474.0] disp=Flex pos=Static op=1.00 col=(20,20,19,255) hidden=[visibility:hidden]
+                        Flex <header> [x=648.0 y=1665.0 w=228.0 h=36.0] disp=Flex pos=Static op=1.00 col=(94,93,89,255) hidden=[visibility:hidden]
+                          Block <div> [x=656.0 y=1673.0 w=36.0 h=20.0] disp=Block pos=Relative op=1.00 col=(94,93,89,255) hidden=[visibility:hidden]
+                            Grid <button#base-ui-_R_1tbd95fiv9kcnnb_> [x=657.0 y=1674.0 w=34.0 h=18.0] disp=InlineGrid pos=Static op=1.00 col=(48,48,46,255) hidden=[visibility:hidden]
+                              Inline <svg> [x=657.0 y=1676.0 w=8.0 h=8.0] disp=InlineBlock pos=Static op=0.00 col=(48,48,46,255) hidden=[opacity:0,visibility:hidden]
+                                Inline <use> [x=488.0 y=172.0 w=0.0 h=0.0] disp=Inline pos=Static op=1.00 col=(48,48,46,255) hidden=[visibility:hidden]
+                              Inline <svg> [x=657.0 y=1688.0 w=12.0 h=2.0] disp=InlineBlock pos=Static op=1.00 col=(48,48,46,255) hidden=[visibility:hidden]
+                                Inline <use> [x=488.0 y=184.0 w=0.0 h=0.0] disp=Inline pos=Static op=1.00 col=(48,48,46,255) hidden=[visibility:hidden]
+                          Block <p> [x=716.0 y=1665.0 w=156.1 h=36.0] disp=Block pos=Static op=1.00 col=(94,93,89,255) hidden=[visibility:hidden]
+                            Inline <a> [x=716.0 y=1665.0 w=156.1 h=20.0] disp=Inline pos=Relative op=1.00 col=(94,93,89,255) hidden=[visibility:hidden]
+                              Inline "Responsible Scaling Policy" [x=716.0 y=1665.0 w=156.1 h=20.0] disp=Inline pos=Static op=1.00 col=(94,93,89,255) hidden=[visibility:hidden]
+                        Flex <a> [x=648.0 y=1717.0 w=228.0 h=422.0] disp=Flex pos=Static op=1.00 col=(20,20,19,255) hidden=[visibility:hidden]
+                          Block <div> [x=648.0 y=1717.0 w=228.0 h=285.0] disp=Block pos=Static op=1.00 col=(20,20,19,255) hidden=[visibility:hidden]
+                            Block <img> [x=648.0 y=1717.0 w=228.0 h=0.0] disp=Block pos=Static op=1.00 col=(0,0,0,0) hidden=[visibility:hidden,height:0]
+                          Flex <div> [x=648.0 y=2018.0 w=228.0 h=121.0] disp=Flex pos=Static op=1.00 col=(20,20,19,255) hidden=[visibility:hidden]
+                            Block <h3> [x=648.0 y=2018.0 w=228.0 h=52.9] disp=Block pos=Static op=1.00 col=(20,20,19,255) hidden=[visibility:hidden]
+                              Inline "Responsible scaling policy" [x=648.0 y=2018.0 w=204.6 h=52.9] disp=Inline pos=Static op=1.00 col=(20,20,19,255) hidden=[visibility:hidden]
+                            Inline <span> [x=648.0 y=2078.9 w=228.0 h=60.1] disp=Inline pos=Static op=1.00 col=(94,93,89,255) hidden=[visibility:hidden]
+                              Inline "Our voluntary framework for managing cat" [x=648.0 y=2078.9 w=221.8 h=60.1] disp=Inline pos=Static op=1.00 col=(94,93,89,255) hidden=[visibility:hidden]
+                    Block <li> [x=892.0 y=1665.0 w=228.0 h=500.4] disp=Block pos=Static op=1.00 col=(20,20,19,255) hidden=[visibility:hidden]
+                      Flex <article> [x=892.0 y=1665.0 w=228.0 h=474.0] disp=Flex pos=Static op=1.00 col=(20,20,19,255) hidden=[visibility:hidden]
+                        Flex <header> [x=892.0 y=1665.0 w=228.0 h=36.0] disp=Flex pos=Static op=1.00 col=(94,93,89,255) hidden=[visibility:hidden]
+                          Block <div> [x=900.0 y=1673.0 w=36.0 h=20.0] disp=Block pos=Relative op=1.00 col=(94,93,89,255) hidden=[visibility:hidden]
+                            Grid <button#base-ui-_R_1tcd95fiv9kcnnb_> [x=901.0 y=1674.0 w=34.0 h=18.0] disp=InlineGrid pos=Static op=1.00 col=(48,48,46,255) hidden=[visibility:hidden]
+                              Inline <svg> [x=901.0 y=1676.0 w=8.0 h=8.0] disp=InlineBlock pos=Static op=0.00 col=(48,48,46,255) hidden=[opacity:0,visibility:hidden]
+                                Inline <use> [x=732.0 y=172.0 w=0.0 h=0.0] disp=Inline pos=Static op=1.00 col=(48,48,46,255) hidden=[visibility:hidden]
+                              Inline <svg> [x=901.0 y=1688.0 w=12.0 h=2.0] disp=InlineBlock pos=Static op=1.00 col=(48,48,46,255) hidden=[visibility:hidden]
+                                Inline <use> [x=732.0 y=184.0 w=0.0 h=0.0] disp=Inline pos=Static op=1.00 col=(48,48,46,255) hidden=[visibility:hidden]
+                          Block <p> [x=960.0 y=1665.0 w=34.7 h=36.0] disp=Block pos=Static op=1.00 col=(94,93,89,255) hidden=[visibility:hidden]
+                            Inline <a> [x=960.0 y=1665.0 w=34.7 h=20.0] disp=Inline pos=Relative op=1.00 col=(94,93,89,255) hidden=[visibility:hidden]
+                              Inline "Policy" [x=960.0 y=1665.0 w=34.7 h=20.0] disp=Inline pos=Static op=1.00 col=(94,93,89,255) hidden=[visibility:hidden]
+                        Flex <a> [x=892.0 y=1717.0 w=228.0 h=422.0] disp=Flex pos=Static op=1.00 col=(20,20,19,255) hidden=[visibility:hidden]
+                          Block <div> [x=892.0 y=1717.0 w=228.0 h=285.0] disp=Block pos=Static op=1.00 col=(20,20,19,255) hidden=[visibility:hidden]
+                            Block <img> [x=892.0 y=1717.0 w=228.0 h=0.0] disp=Block pos=Static op=1.00 col=(0,0,0,0) hidden=[visibility:hidden,height:0]
+                          Flex <div> [x=892.0 y=2018.0 w=228.0 h=121.0] disp=Flex pos=Static op=1.00 col=(20,20,19,255) hidden=[visibility:hidden]
+                            Block <h3> [x=892.0 y=2018.0 w=228.0 h=52.9] disp=Block pos=Static op=1.00 col=(20,20,19,255) hidden=[visibility:hidden]
+                              Inline "Core views on AI safety" [x=892.0 y=2018.0 w=169.7 h=52.9] disp=Inline pos=Static op=1.00 col=(20,20,19,255) hidden=[visibility:hidden]
+                            Inline <span> [x=892.0 y=2078.9 w=228.0 h=60.1] disp=Inline pos=Static op=1.00 col=(94,93,89,255) hidden=[visibility:hidden]
+                              Inline "Why we believe AI safety research is cri" [x=892.0 y=2078.9 w=211.7 h=60.1] disp=Inline pos=Static op=1.00 col=(94,93,89,255) hidden=[visibility:hidden]
+      Block <footer> [x=0.0 y=2269.4 w=1280.0 h=925.5] disp=Block pos=Relative op=1.00 col=(250,249,245,255)
+        Block <div> [x=0.0 y=2185.4 w=1280.0 h=184.0] disp=Block pos=Absolute op=1.00 col=(250,249,245,255)
+        Inline <span> [x=0.0 y=2269.4 w=1280.0 h=1.0] disp=Inline pos=Absolute op=1.00 col=(250,249,245,255) hidden=[visibility:hidden]
+        Grid <div> [x=80.0 y=2349.4 w=1120.0 h=765.5] disp=Grid pos=Static op=1.00 col=(250,249,245,255)
+          Block <div> [x=80.0 y=2349.4 w=78.7 h=19.1] disp=Block pos=Static op=1.00 col=(250,249,245,255)
+            Inline <a> [x=80.0 y=2349.4 w=570.0 h=19.1] disp=Inline pos=Static op=1.00 col=(250,249,245,255)
+              Inline <svg> [x=80.0 y=2349.4 w=570.0 h=19.1] disp=InlineBlock pos=Static op=1.00 col=(250,249,245,255)
+                Inline <path> [x=0.0 y=2269.4 w=0.0 h=0.0] disp=Inline pos=Static op=1.00 col=(250,249,245,255)
+                Inline <path> [x=0.0 y=2269.4 w=0.0 h=0.0] disp=Inline pos=Static op=1.00 col=(250,249,245,255)
+                Inline <path> [x=0.0 y=2269.4 w=0.0 h=0.0] disp=Inline pos=Static op=1.00 col=(250,249,245,255)
+                Inline <path> [x=0.0 y=2269.4 w=0.0 h=0.0] disp=Inline pos=Static op=1.00 col=(250,249,245,255)
+                Inline <path> [x=0.0 y=2269.4 w=0.0 h=0.0] disp=Inline pos=Static op=1.00 col=(250,249,245,255)
+                Inline <path> [x=0.0 y=2269.4 w=0.0 h=0.0] disp=Inline pos=Static op=1.00 col=(250,249,245,255)
+                Inline <path> [x=0.0 y=2269.4 w=0.0 h=0.0] disp=Inline pos=Static op=1.00 col=(250,249,245,255)
+                Inline <path> [x=0.0 y=2269.4 w=0.0 h=0.0] disp=Inline pos=Static op=1.00 col=(250,249,245,255)
+                Inline <path> [x=0.0 y=2269.4 w=0.0 h=0.0] disp=Inline pos=Static op=1.00 col=(250,249,245,255)
+          Block <div> [x=174.7 y=2349.4 w=362.7 h=693.0] disp=Block pos=Static op=1.00 col=(250,249,245,255)
+            Block <div> [x=174.7 y=2349.4 w=362.7 h=693.0] disp=Block pos=Static op=1.00 col=(250,249,245,255)
+              Block <div> [x=174.7 y=2349.4 w=362.7 h=77.0] disp=Block pos=Static op=1.00 col=(250,249,245,255)
+                Block <h3> [x=174.7 y=2349.4 w=362.7 h=77.0] disp=Block pos=Static op=1.00 col=(250,249,245,255)
+                  Flex <button#base-ui-_R_1adkcnnbH2_> [x=174.7 y=2362.4 w=362.7 h=52.0] disp=Flex pos=Static op=1.00 col=(135,134,127,255)
+                    Inline <span> [x=174.7 y=2365.9 w=55.6 h=20.0] disp=Inline pos=Static op=1.00 col=(135,134,127,255)
+                      Inline "Research" [x=174.7 y=2365.9 w=55.6 h=20.0] disp=Inline pos=Static op=1.00 col=(135,134,127,255)
+                    Flex <div> [x=517.3 y=2365.9 w=20.0 h=20.0] disp=Flex pos=Relative op=1.00 col=(135,134,127,255)
+                      Inline <svg> [x=517.3 y=2365.9 w=20.0 h=20.0] disp=InlineBlock pos=Static op=1.00 col=(135,134,127,255)
+                        Inline <path> [x=437.3 y=2272.9 w=0.0 h=0.0] disp=Inline pos=Static op=1.00 col=(135,134,127,255)
+              Block <div> [x=174.7 y=2426.4 w=362.7 h=77.0] disp=Block pos=Static op=1.00 col=(250,249,245,255)
+                Block <h3> [x=174.7 y=2426.4 w=362.7 h=77.0] disp=Block pos=Static op=1.00 col=(250,249,245,255)
+                  Flex <button#base-ui-_R_2adkcnnbH2_> [x=174.7 y=2439.4 w=362.7 h=52.0] disp=Flex pos=Static op=1.00 col=(135,134,127,255)
+                    Inline <span> [x=174.7 y=2442.9 w=34.7 h=20.0] disp=Inline pos=Static op=1.00 col=(135,134,127,255)
+                      Inline "Policy" [x=174.7 y=2442.9 w=34.7 h=20.0] disp=Inline pos=Static op=1.00 col=(135,134,127,255)
+                    Flex <div> [x=517.3 y=2442.9 w=20.0 h=20.0] disp=Flex pos=Relative op=1.00 col=(135,134,127,255)
+                      Inline <svg> [x=517.3 y=2442.9 w=20.0 h=20.0] disp=InlineBlock pos=Static op=1.00 col=(135,134,127,255)
+                        Inline <path> [x=437.3 y=2272.9 w=0.0 h=0.0] disp=Inline pos=Static op=1.00 col=(135,134,127,255)
+              Block <div> [x=174.7 y=2503.4 w=362.7 h=77.0] disp=Block pos=Static op=1.00 col=(250,249,245,255)
+                Block <h3> [x=174.7 y=2503.4 w=362.7 h=77.0] disp=Block pos=Static op=1.00 col=(250,249,245,255)
+                  Flex <button#base-ui-_R_3adkcnnbH2_> [x=174.7 y=2516.4 w=362.7 h=52.0] disp=Flex pos=Static op=1.00 col=(135,134,127,255)
+                    Inline <span> [x=174.7 y=2519.9 w=80.2 h=20.0] disp=Inline pos=Static op=1.00 col=(135,134,127,255)
+                      Inline "Commitments" [x=174.7 y=2519.9 w=80.2 h=20.0] disp=Inline pos=Static op=1.00 col=(135,134,127,255)
+                    Flex <div> [x=517.3 y=2519.9 w=20.0 h=20.0] disp=Flex pos=Relative op=1.00 col=(135,134,127,255)
+                      Inline <svg> [x=517.3 y=2519.9 w=20.0 h=20.0] disp=InlineBlock pos=Static op=1.00 col=(135,134,127,255)
+                        Inline <path> [x=437.3 y=2272.9 w=0.0 h=0.0] disp=Inline pos=Static op=1.00 col=(135,134,127,255)
+              Block <div> [x=174.7 y=2580.4 w=362.7 h=77.0] disp=Block pos=Static op=1.00 col=(250,249,245,255)
+                Block <h3> [x=174.7 y=2580.4 w=362.7 h=77.0] disp=Block pos=Static op=1.00 col=(250,249,245,255)
+                  Flex <button#base-ui-_R_4adkcnnbH2_> [x=174.7 y=2593.4 w=362.7 h=52.0] disp=Flex pos=Static op=1.00 col=(135,134,127,255)
+                    Inline <span> [x=174.7 y=2596.9 w=55.6 h=20.0] disp=Inline pos=Static op=1.00 col=(135,134,127,255)
+                      Inline "Company" [x=174.7 y=2596.9 w=55.6 h=20.0] disp=Inline pos=Static op=1.00 col=(135,134,127,255)
+                    Flex <div> [x=517.3 y=2596.9 w=20.0 h=20.0] disp=Flex pos=Relative op=1.00 col=(135,134,127,255)
+                      Inline <svg> [x=517.3 y=2596.9 w=20.0 h=20.0] disp=InlineBlock pos=Static op=1.00 col=(135,134,127,255)
+                        Inline <path> [x=437.3 y=2272.9 w=0.0 h=0.0] disp=Inline pos=Static op=1.00 col=(135,134,127,255)
+              Block <div> [x=174.7 y=2657.4 w=362.7 h=77.0] disp=Block pos=Static op=1.00 col=(250,249,245,255)
+                Block <h3> [x=174.7 y=2657.4 w=362.7 h=77.0] disp=Block pos=Static op=1.00 col=(250,249,245,255)
+                  Flex <button#base-ui-_R_5adkcnnbH2_> [x=174.7 y=2670.4 w=362.7 h=52.0] disp=Flex pos=Static op=1.00 col=(135,134,127,255)
+                    Inline <span> [x=174.7 y=2673.9 w=51.3 h=20.0] disp=Inline pos=Static op=1.00 col=(135,134,127,255)
+                      Inline "Products" [x=174.7 y=2673.9 w=51.3 h=20.0] disp=Inline pos=Static op=1.00 col=(135,134,127,255)
+                    Flex <div> [x=517.3 y=2673.9 w=20.0 h=20.0] disp=Flex pos=Relative op=1.00 col=(135,134,127,255)
+                      Inline <svg> [x=517.3 y=2673.9 w=20.0 h=20.0] disp=InlineBlock pos=Static op=1.00 col=(135,134,127,255)
+                        Inline <path> [x=437.3 y=2272.9 w=0.0 h=0.0] disp=Inline pos=Static op=1.00 col=(135,134,127,255)
+              Block <div> [x=174.7 y=2734.4 w=362.7 h=77.0] disp=Block pos=Static op=1.00 col=(250,249,245,255)
+                Block <h3> [x=174.7 y=2734.4 w=362.7 h=77.0] disp=Block pos=Static op=1.00 col=(250,249,245,255)
+                  Flex <button#base-ui-_R_6adkcnnbH2_> [x=174.7 y=2747.4 w=362.7 h=52.0] disp=Flex pos=Static op=1.00 col=(135,134,127,255)
+                    Inline <span> [x=174.7 y=2750.9 w=41.9 h=20.0] disp=Inline pos=Static op=1.00 col=(135,134,127,255)
+                      Inline "Models" [x=174.7 y=2750.9 w=41.9 h=20.0] disp=Inline pos=Static op=1.00 col=(135,134,127,255)
+                    Flex <div> [x=517.3 y=2750.9 w=20.0 h=20.0] disp=Flex pos=Relative op=1.00 col=(135,134,127,255)
+                      Inline <svg> [x=517.3 y=2750.9 w=20.0 h=20.0] disp=InlineBlock pos=Static op=1.00 col=(135,134,127,255)
+                        Inline <path> [x=437.3 y=2272.9 w=0.0 h=0.0] disp=Inline pos=Static op=1.00 col=(135,134,127,255)
+              Block <div> [x=174.7 y=2811.4 w=362.7 h=77.0] disp=Block pos=Static op=1.00 col=(250,249,245,255)
+                Block <h3> [x=174.7 y=2811.4 w=362.7 h=77.0] disp=Block pos=Static op=1.00 col=(250,249,245,255)
+                  Flex <button#base-ui-_R_7adkcnnbH2_> [x=174.7 y=2824.4 w=362.7 h=52.0] disp=Flex pos=Static op=1.00 col=(135,134,127,255)
+                    Inline <span> [x=174.7 y=2827.9 w=53.5 h=20.0] disp=Inline pos=Static op=1.00 col=(135,134,127,255)
+                      Inline "Solutions" [x=174.7 y=2827.9 w=53.5 h=20.0] disp=Inline pos=Static op=1.00 col=(135,134,127,255)
+                    Flex <div> [x=517.3 y=2827.9 w=20.0 h=20.0] disp=Flex pos=Relative op=1.00 col=(135,134,127,255)
+                      Inline <svg> [x=517.3 y=2827.9 w=20.0 h=20.0] disp=InlineBlock pos=Static op=1.00 col=(135,134,127,255)
+                        Inline <path> [x=437.3 y=2272.9 w=0.0 h=0.0] disp=Inline pos=Static op=1.00 col=(135,134,127,255)
+              Block <div> [x=174.7 y=2888.4 w=362.7 h=77.0] disp=Block pos=Static op=1.00 col=(250,249,245,255)
+                Block <h3> [x=174.7 y=2888.4 w=362.7 h=77.0] disp=Block pos=Static op=1.00 col=(250,249,245,255)
+                  Flex <button#base-ui-_R_8adkcnnbH2_> [x=174.7 y=2901.4 w=362.7 h=52.0] disp=Flex pos=Static op=1.00 col=(135,134,127,255)
+                    Inline <span> [x=174.7 y=2904.9 w=100.4 h=20.0] disp=Inline pos=Static op=1.00 col=(135,134,127,255)
+                      Inline "Help and security" [x=174.7 y=2904.9 w=100.4 h=20.0] disp=Inline pos=Static op=1.00 col=(135,134,127,255)
+                    Flex <div> [x=517.3 y=2904.9 w=20.0 h=20.0] disp=Flex pos=Relative op=1.00 col=(135,134,127,255)
+                      Inline <svg> [x=517.3 y=2904.9 w=20.0 h=20.0] disp=InlineBlock pos=Static op=1.00 col=(135,134,127,255)
+                        Inline <path> [x=437.3 y=2272.9 w=0.0 h=0.0] disp=Inline pos=Static op=1.00 col=(135,134,127,255)
+              Block <div> [x=174.7 y=2965.4 w=362.7 h=77.0] disp=Block pos=Static op=1.00 col=(250,249,245,255)
+                Block <h3> [x=174.7 y=2965.4 w=362.7 h=77.0] disp=Block pos=Static op=1.00 col=(250,249,245,255)
+                  Flex <button#base-ui-_R_9adkcnnbH2_> [x=174.7 y=2978.4 w=362.7 h=52.0] disp=Flex pos=Static op=1.00 col=(135,134,127,255)
+                    Inline <span> [x=174.7 y=2981.9 w=107.7 h=20.0] disp=Inline pos=Static op=1.00 col=(135,134,127,255)
+                      Inline "Terms and policies" [x=174.7 y=2981.9 w=107.7 h=20.0] disp=Inline pos=Static op=1.00 col=(135,134,127,255)
+                    Flex <div> [x=517.3 y=2981.9 w=20.0 h=20.0] disp=Flex pos=Relative op=1.00 col=(135,134,127,255)
+                      Inline <svg> [x=517.3 y=2981.9 w=20.0 h=20.0] disp=InlineBlock pos=Static op=1.00 col=(135,134,127,255)
+                        Inline <path> [x=437.3 y=2272.9 w=0.0 h=0.0] disp=Inline pos=Static op=1.00 col=(135,134,127,255)
+          Grid <div> [x=553.3 y=2349.4 w=362.7 h=693.0] disp=Grid pos=Static op=1.00 col=(250,249,245,255)
+            Block <section> [x=553.3 y=2349.4 w=165.3 h=160.2] disp=Block pos=Static op=1.00 col=(250,249,245,255)
+              Block <h3> [x=553.3 y=2349.4 w=165.3 h=20.0] disp=Block pos=Static op=1.00 col=(250,249,245,255)
+                Inline "Our mission" [x=553.3 y=2349.4 w=69.3 h=20.0] disp=Inline pos=Static op=1.00 col=(250,249,245,255)
+              Block <div> [x=553.3 y=2369.4 w=165.3 h=140.1] disp=Block pos=Static op=1.00 col=(135,134,127,255)
+                Block <p> [x=553.3 y=2369.4 w=165.3 h=140.1] disp=Block pos=Static op=1.00 col=(135,134,127,255)
+                  Inline "Anthropic is a Public Benefit Corporatio" [x=553.3 y=2369.4 w=164.1 h=140.1] disp=Inline pos=Static op=1.00 col=(135,134,127,255)
+            Block <section> [x=750.7 y=2349.4 w=165.3 h=160.2] disp=Block pos=Static op=1.00 col=(250,249,245,255)
+              Block <h3> [x=750.7 y=2349.4 w=165.3 h=20.0] disp=Block pos=Static op=1.00 col=(250,249,245,255)
+                Inline "Log in" [x=750.7 y=2349.4 w=35.4 h=20.0] disp=Inline pos=Static op=1.00 col=(250,249,245,255)
+              Block <div> [x=750.7 y=2369.4 w=165.3 h=48.0] disp=Block pos=Static op=1.00 col=(135,134,127,255)
+                Block <ul> [x=750.7 y=2369.4 w=165.3 h=48.0] disp=Block pos=Static op=1.00 col=(135,134,127,255)
+                  Block <li> [x=750.7 y=2369.4 w=165.3 h=24.0] disp=Block pos=Static op=1.00 col=(135,134,127,255)
+                    Flex <a> [x=750.7 y=2377.4 w=69.9 h=24.0] disp=InlineFlex pos=Static op=1.00 col=(176,174,165,255)
+                      Inline "Claude.ai" [x=750.7 y=2377.4 w=54.9 h=20.0] disp=Inline pos=Static op=1.00 col=(176,174,165,255)
+                      Inline <svg> [x=810.6 y=2382.4 w=10.0 h=10.0] disp=InlineBlock pos=Static op=1.00 col=(135,134,127,255)
+                        Inline <path> [x=730.6 y=2274.4 w=0.0 h=0.0] disp=Inline pos=Static op=1.00 col=(135,134,127,255)
+                  Block <li> [x=750.7 y=2393.4 w=165.3 h=24.0] disp=Block pos=Static op=1.00 col=(135,134,127,255)
+                    Flex <a> [x=750.7 y=2401.4 w=104.6 h=24.0] disp=InlineFlex pos=Static op=1.00 col=(176,174,165,255)
+                      Inline "Claude console" [x=750.7 y=2401.4 w=89.6 h=20.0] disp=Inline pos=Static op=1.00 col=(176,174,165,255)
+                      Inline <svg> [x=845.3 y=2406.4 w=10.0 h=10.0] disp=InlineBlock pos=Static op=1.00 col=(135,134,127,255)
+                        Inline <path> [x=765.3 y=2274.4 w=0.0 h=0.0] disp=Inline pos=Static op=1.00 col=(135,134,127,255)
+          Block <div> [x=80.0 y=3058.4 w=362.7 h=56.5] disp=Block pos=Static op=1.00 col=(135,134,127,255)
+            Grid <div> [x=80.0 y=3058.4 w=362.7 h=56.5] disp=Grid pos=Static op=1.00 col=(135,134,127,255)
+              Block <div> [x=80.0 y=3058.4 w=362.7 h=16.5] disp=Block pos=Static op=1.00 col=(135,134,127,255)
+                Inline "© 2026 Anthropic PBC" [x=80.0 y=3058.4 w=110.2 h=16.5] disp=Inline pos=Static op=1.00 col=(135,134,127,255)
+              Flex <ul> [x=80.0 y=3090.9 w=362.7 h=24.0] disp=Flex pos=Static op=1.00 col=(135,134,127,255)
+                Block <li> [x=80.0 y=3090.9 w=24.0 h=24.0] disp=Block pos=Static op=1.00 col=(135,134,127,255)
+                  Inline <a> [x=80.0 y=3090.9 w=24.0 h=24.0] disp=Inline pos=Static op=1.00 col=(176,174,165,255)
+                    Inline <svg> [x=80.0 y=3090.9 w=24.0 h=24.0] disp=InlineBlock pos=Static op=1.00 col=(176,174,165,255)
+                      Inline <path> [x=0.0 y=3010.9 w=0.0 h=0.0] disp=Inline pos=Static op=1.00 col=(176,174,165,255)
+                Block <li> [x=116.0 y=3090.9 w=24.0 h=24.0] disp=Block pos=Static op=1.00 col=(135,134,127,255)
+                  Inline <a> [x=116.0 y=3090.9 w=24.0 h=24.0] disp=Inline pos=Static op=1.00 col=(176,174,165,255)
+                    Inline <svg> [x=116.0 y=3090.9 w=24.0 h=24.0] disp=InlineBlock pos=Static op=1.00 col=(176,174,165,255)
+                      Inline <path> [x=36.0 y=3010.9 w=0.0 h=0.0] disp=Inline pos=Static op=1.00 col=(176,174,165,255)
+                Block <li> [x=152.0 y=3090.9 w=24.0 h=24.0] disp=Block pos=Static op=1.00 col=(135,134,127,255)
+                  Inline <a> [x=152.0 y=3090.9 w=24.0 h=24.0] disp=Inline pos=Static op=1.00 col=(176,174,165,255)
+                    Inline <svg> [x=152.0 y=3090.9 w=24.0 h=24.0] disp=InlineBlock pos=Static op=1.00 col=(176,174,165,255)
+                      Inline <path> [x=72.0 y=3010.9 w=0.0 h=0.0] disp=Inline pos=Static op=1.00 col=(176,174,165,255)

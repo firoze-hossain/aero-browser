@@ -1,0 +1,104 @@
+{
+  "url": "https://www.npmjs.com/",
+  "html_fetch_ms": 102.65,
+  "html_first_paint_ms": 102.65,
+  "css_fetch_ms": 256.92,
+  "js_init_ms": 1159.65,
+  "dom_interactive_ms": 1519.21,
+  "load_ms": 1519.21,
+  "total_ready_ms": 1519.21,
+  "resources": [
+    {
+      "url": "https://www.npmjs.com/",
+      "kind": "document",
+      "status": 200,
+      "start_ms": 0.0,
+      "duration_ms": 102.65,
+      "bytes": 32899,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://static-production.npmjs.com/styles.f8c7d49db3dc221332f9.css",
+      "kind": "css",
+      "status": 200,
+      "start_ms": 120.53,
+      "duration_ms": 127.35,
+      "bytes": 618407,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://fonts.googleapis.com/css?family=Arimo|Poppins:400,600,700&amp;display=swap",
+      "kind": "css",
+      "status": 200,
+      "start_ms": 120.53,
+      "duration_ms": 232.76,
+      "bytes": 6041,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://static-production.npmjs.com/commons.1e557f2bcd5ea788279a.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 405.05,
+      "duration_ms": 775.66,
+      "bytes": 1825459,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://static-production.npmjs.com/minicssextractbug.987397b67b80b9f6ceb5.js",
+      "kind": "js",
+      "status": 429,
+      "start_ms": 1275.01,
+      "duration_ms": 136.8,
+      "bytes": 5677,
+      "from_cache": false,
+      "error": "HTTP 429"
+    },
+    {
+      "url": "https://static-production.npmjs.com/homepage/homepage.58b5cea377d30d90e908.js",
+      "kind": "js",
+      "status": 429,
+      "start_ms": 1411.86,
+      "duration_ms": 70.02,
+      "bytes": 5669,
+      "from_cache": false,
+      "error": "HTTP 429"
+    }
+  ],
+  "script_timings": [],
+  "boot_checklist": [],
+  "issues": [
+    {
+      "severity": "WARN",
+      "category": "NET",
+      "url": "https://static-production.npmjs.com/minicssextractbug.987397b67b80b9f6ceb5.js",
+      "line": 0,
+      "message": "Failed to load script: https://static-production.npmjs.com/minicssextractbug.987397b67b80b9f6ceb5.js"
+    },
+    {
+      "severity": "WARN",
+      "category": "NET",
+      "url": "https://static-production.npmjs.com/homepage/homepage.58b5cea377d30d90e908.js",
+      "line": 0,
+      "message": "Failed to load script: https://static-production.npmjs.com/homepage/homepage.58b5cea377d30d90e908.js"
+    },
+    {
+      "severity": "ERROR",
+      "category": "NET",
+      "url": "https://static-production.npmjs.com/minicssextractbug.987397b67b80b9f6ceb5.js",
+      "line": 0,
+      "message": "HTTP 429 fetching js | GET https://static-production.npmjs.com/minicssextractbug.987397b67b80b9f6ceb5.js | req_hdrs=[] | req_body=[] | resp_hdrs=[date: Mon, 28 Dec 2026 14:24:10 GMT; content-type: text/html; charset=UTF-8; content-length: 5677; accept-ch: Sec-CH-UA-Bitness, Sec-CH-UA-Arch, Sec-CH-UA-Full-Version, Sec-CH-UA-Mobile, Sec-CH-UA-Model, Sec-CH-UA-Platform-Version, Sec-CH-UA-Full-Version-List, Sec-CH-UA-Platform, Sec-CH-UA, UA-Bitness, UA-Arch, UA-Full-Version, UA-Mobile, UA-Model, UA-Platform-Version, UA-Platform, UA; cf-mitigated: challenge; content-security-policy: default-src 'none'; script-src 'nonce-pvMWaNWe9jAqWvYRW2uhir' 'unsafe-eval' https://challenges.cloudflare.com; script-src-attr 'none'; style-src 'unsafe-inline'; img-src 'self' https://challenges.cloudflare.com; connect-src 'self' https://challenges.cloudflare.com; frame-src 'self' https://challenges.cloudflare.com blob:; child-src 'self' https://challenges.cloudflare.com blob:; worker-src blob:; form-action http: https:; base-uri 'self'; server: cloudflare; critical-ch: Sec-CH-UA-Bitness, Sec-CH-UA-Arch, Sec-CH-UA-Full-Version, Sec-CH-UA-Mobile, Sec-CH-UA-Model, Sec-CH-UA-Platform-Version, Sec-CH-UA-Full-Version-List, Sec-CH-UA-Platform, Sec-CH-UA, UA-Bitness, UA-Arch, UA-Full-Version, UA-Mobile, UA-Model, UA-Platform-Version, UA-Platform, UA; cross-origin-embedder-policy: require-corp; cross-origin-opener-policy: same-origin; cross-origin-resource-policy: same-origin; origin-agent-cluster: ?1; permissions-policy: accelerometer=(),camera=(),clipboard-read=(),clipboard-write=(),geolocation=(),gyroscope=(),hid=(),magnetometer=(),microphone=(),payment=(),publickey-credentials-get=(),screen-wake-lock=(),serial=(),sync-xhr=(),usb=(),xr-spatial-tracking=*; referrer-policy: same-origin; server-timing: chlray;desc=\"a7113a22af6e33d3\"; x-content-type-options: nosniff; x-frame-options: SAMEORIGIN; strict-transport-security: max-age=31536000; includeSubDomains; preload; set-cookie: __cf_bm=8cdpiBXqTBztUcRJc8VQxvJegcskYF80ZSIhgtPcDro-1798467850.6640565-1.0.1.1-x9Zxp41LHRiDTiaSx.4KELGJniMAdzJtH5_B_Lxdrq0d8fuGQm96QhoSt001dWa2W0Plo8_TT9rhynVso_kTuL6NstIrxkBPGrHBv_vPBlObG.vcC36d9rVWNvQQRdxT; HttpOnly; SameSite=None; Partitioned; Secure; Path=/; Domain=npmjs.com; Expires=Mon, 28 Dec 2026 14:54:10 GMT; cf-ray: a7113a22af6e33d3-DAC] | resp_body=[<!DOCTYPE html><html lang=\"en-US\"><head><title>Just a moment...</title><meta http-equiv=\"Content-Type\" content=\"text/html; charset=UTF-8\"><meta http-equiv=\"X-UA-Compatible\" content=\"IE=Edge\"><meta name=\"robots\" content=\"noindex,nofollow\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\"><meta http-equiv=\"content-security-policy\" content=\"default-src &#39;none&#39;; script-src &#39;nonce-pvMWaNWe9jAqWvYRW2uhir&#39; &#39;unsafe-eval&#39; https://challenges.cloudflare.com; script-src-attr &#39;none&#39;; style-src &#39;unsafe-inline&#39;; img-src &#39;self&#39; https://challenges.cloudflare.com; connect-src &#39;self&#39; https://challenges.cloudflare.com; frame-src &#39;self&#39; https://challenges.cloudflare.com blob:; child-src &#39;self&#39; https://challenges.cloudflare.]"
+    },
+    {
+      "severity": "ERROR",
+      "category": "NET",
+      "url": "https://static-production.npmjs.com/homepage/homepage.58b5cea377d30d90e908.js",
+      "line": 0,
+      "message": "HTTP 429 fetching js | GET https://static-production.npmjs.com/homepage/homepage.58b5cea377d30d90e908.js | req_hdrs=[] | req_body=[] | resp_hdrs=[date: Mon, 28 Dec 2026 14:24:10 GMT; content-type: text/html; charset=UTF-8; content-length: 5669; accept-ch: Sec-CH-UA-Bitness, Sec-CH-UA-Arch, Sec-CH-UA-Full-Version, Sec-CH-UA-Mobile, Sec-CH-UA-Model, Sec-CH-UA-Platform-Version, Sec-CH-UA-Full-Version-List, Sec-CH-UA-Platform, Sec-CH-UA, UA-Bitness, UA-Arch, UA-Full-Version, UA-Mobile, UA-Model, UA-Platform-Version, UA-Platform, UA; cf-mitigated: challenge; content-security-policy: default-src 'none'; script-src 'nonce-PUqPSUyxTDDDtPpA7VM5nq' 'unsafe-eval' https://challenges.cloudflare.com; script-src-attr 'none'; style-src 'unsafe-inline'; img-src 'self' https://challenges.cloudflare.com; connect-src 'self' https://challenges.cloudflare.com; frame-src 'self' https://challenges.cloudflare.com blob:; child-src 'self' https://challenges.cloudflare.com blob:; worker-src blob:; form-action http: https:; base-uri 'self'; server: cloudflare; critical-ch: Sec-CH-UA-Bitness, Sec-CH-UA-Arch, Sec-CH-UA-Full-Version, Sec-CH-UA-Mobile, Sec-CH-UA-Model, Sec-CH-UA-Platform-Version, Sec-CH-UA-Full-Version-List, Sec-CH-UA-Platform, Sec-CH-UA, UA-Bitness, UA-Arch, UA-Full-Version, UA-Mobile, UA-Model, UA-Platform-Version, UA-Platform, UA; cross-origin-embedder-policy: require-corp; cross-origin-opener-policy: same-origin; cross-origin-resource-policy: same-origin; origin-agent-cluster: ?1; permissions-policy: accelerometer=(),camera=(),clipboard-read=(),clipboard-write=(),geolocation=(),gyroscope=(),hid=(),magnetometer=(),microphone=(),payment=(),publickey-credentials-get=(),screen-wake-lock=(),serial=(),sync-xhr=(),usb=(),xr-spatial-tracking=*; referrer-policy: same-origin; server-timing: chlray;desc=\"a7113a23891d33d3\"; x-content-type-options: nosniff; x-frame-options: SAMEORIGIN; strict-transport-security: max-age=31536000; includeSubDomains; preload; set-cookie: __cf_bm=TyhIWlABdH2AZG1Y_M7NzDgvpODeQoMROCqZxuoB4Rk-1798467850.8011997-1.0.1.1-ZFoC5q93yZP5mmzoHAAt0aWuU8eyjj3_CocUWvgoIfh2UyzAhxu5J_WqzR9.NF1c1sLTu_gygeISN0elHa_NcQ_Slh8Q1Qqn3CTrbZyIHSNf3KuYCrmOPvlAqb5Pfrk2; HttpOnly; SameSite=None; Partitioned; Secure; Path=/; Domain=npmjs.com; Expires=Mon, 28 Dec 2026 14:54:10 GMT; cf-ray: a7113a23891d33d3-DAC] | resp_body=[<!DOCTYPE html><html lang=\"en-US\"><head><title>Just a moment...</title><meta http-equiv=\"Content-Type\" content=\"text/html; charset=UTF-8\"><meta http-equiv=\"X-UA-Compatible\" content=\"IE=Edge\"><meta name=\"robots\" content=\"noindex,nofollow\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\"><meta http-equiv=\"content-security-policy\" content=\"default-src &#39;none&#39;; script-src &#39;nonce-PUqPSUyxTDDDtPpA7VM5nq&#39; &#39;unsafe-eval&#39; https://challenges.cloudflare.com; script-src-attr &#39;none&#39;; style-src &#39;unsafe-inline&#39;; img-src &#39;self&#39; https://challenges.cloudflare.com; connect-src &#39;self&#39; https://challenges.cloudflare.com; frame-src &#39;self&#39; https://challenges.cloudflare.com blob:; child-src &#39;self&#39; https://challenges.cloudflare.]"
+    }
+  ]
+}

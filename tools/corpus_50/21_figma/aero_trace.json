@@ -1,0 +1,353 @@
+{
+  "url": "https://www.figma.com/",
+  "html_fetch_ms": 205.88,
+  "html_first_paint_ms": 205.88,
+  "css_fetch_ms": 127.3,
+  "js_init_ms": 2547.06,
+  "dom_interactive_ms": 2880.24,
+  "load_ms": 2880.24,
+  "total_ready_ms": 2880.24,
+  "resources": [
+    {
+      "url": "https://www.figma.com/",
+      "kind": "document",
+      "status": 200,
+      "start_ms": 0.0,
+      "duration_ms": 205.88,
+      "bytes": 2136222,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://www.figma.com/_netlify/_next/static/css/617e0bc399c83bea.css",
+      "kind": "css",
+      "status": 200,
+      "start_ms": 248.64,
+      "duration_ms": 18.35,
+      "bytes": 1074,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://www.figma.com/_netlify/_next/static/chunks/4bd1b696-9fccba3997040021.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 398.12,
+      "duration_ms": 149.74,
+      "bytes": 173408,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://www.figma.com/_netlify/_next/static/chunks/3914-0d8699f12dc48e51.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 561.41,
+      "duration_ms": 77.27,
+      "bytes": 404492,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://www.figma.com/_netlify/_next/static/chunks/main-app-210316744d0fe957.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 677.02,
+      "duration_ms": 22.63,
+      "bytes": 14344,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://www.figma.com/_netlify/_next/static/chunks/bf76e631-047ac0aae52ca139.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 704.29,
+      "duration_ms": 105.1,
+      "bytes": 134137,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://www.figma.com/_netlify/_next/static/chunks/9104-5a18d21ea507af9e.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 817.79,
+      "duration_ms": 55.41,
+      "bytes": 27449,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://www.figma.com/_netlify/_next/static/chunks/1293-9bcdee7d05c7a94e.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 876.39,
+      "duration_ms": 33.87,
+      "bytes": 158045,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://www.figma.com/_netlify/_next/static/chunks/829-dbbbfe9d89a509ef.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 930.8,
+      "duration_ms": 21.54,
+      "bytes": 106241,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://www.figma.com/_netlify/_next/static/chunks/5640-16f37ed96d007393.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 959.23,
+      "duration_ms": 18.03,
+      "bytes": 127305,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://www.figma.com/_netlify/_next/static/chunks/7217-2d1d5ced550aece5.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 1000.14,
+      "duration_ms": 21.33,
+      "bytes": 48776,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://www.figma.com/_netlify/_next/static/chunks/6416-5438a2f1b22175e5.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 1043.92,
+      "duration_ms": 16.84,
+      "bytes": 19420,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://www.figma.com/_netlify/_next/static/chunks/5880-7bb7a6edea5365e5.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 1074.91,
+      "duration_ms": 24.36,
+      "bytes": 95162,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://www.figma.com/_netlify/_next/static/chunks/8146-b69daef121606429.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 1129.21,
+      "duration_ms": 19.68,
+      "bytes": 20381,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://www.figma.com/_netlify/_next/static/chunks/6986-8e875bb9ca424092.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 1154.15,
+      "duration_ms": 228.44,
+      "bytes": 1094814,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://www.figma.com/_netlify/_next/static/chunks/9634-6798304e14a4eb2a.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 1446.23,
+      "duration_ms": 22.49,
+      "bytes": 83580,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://www.figma.com/_netlify/_next/static/chunks/2-f1bab0adbadb0108.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 1474.64,
+      "duration_ms": 13.75,
+      "bytes": 105643,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://www.figma.com/_netlify/_next/static/chunks/4070-186f380397d7f808.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 1495.03,
+      "duration_ms": 24.37,
+      "bytes": 165100,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://www.figma.com/_netlify/_next/static/chunks/3990-72c85b33a2703307.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 1534.36,
+      "duration_ms": 14.69,
+      "bytes": 13478,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://www.figma.com/_netlify/_next/static/chunks/8108-3dc41dda62f7c2b7.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 1554.11,
+      "duration_ms": 45.9,
+      "bytes": 362042,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://www.figma.com/_netlify/_next/static/chunks/8362-53b400ad93b79d5b.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 1634.48,
+      "duration_ms": 11.91,
+      "bytes": 32344,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://www.figma.com/_netlify/_next/static/chunks/2800-a35c3d0d99d8e986.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 1647.76,
+      "duration_ms": 20.56,
+      "bytes": 63214,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://www.figma.com/_netlify/_next/static/chunks/1320-768923cdbd1c4014.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 1672.88,
+      "duration_ms": 15.62,
+      "bytes": 18282,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://www.figma.com/_netlify/_next/static/chunks/3385-2be3165527c0555d.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 1691.51,
+      "duration_ms": 16.71,
+      "bytes": 29341,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://www.figma.com/_netlify/_next/static/chunks/145-4c95031069cebcf2.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 1710.58,
+      "duration_ms": 18.41,
+      "bytes": 12049,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://www.figma.com/_netlify/_next/static/chunks/app/%5Blang%5D/%5B...slug%5D/page-8b8412ba251711e7.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 1735.69,
+      "duration_ms": 13.28,
+      "bytes": 21919,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://www.figma.com/_netlify/_next/static/chunks/7056-bf0cc5db7ad33a94.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 1754.11,
+      "duration_ms": 14.4,
+      "bytes": 38894,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://www.figma.com/_netlify/_next/static/chunks/app/%5Blang%5D/(bespoke)/page-3951dd197aabb809.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 1777.31,
+      "duration_ms": 10.51,
+      "bytes": 613,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://www.figma.com/_netlify/_next/static/chunks/app/%5Blang%5D/error-2cab19ec96855491.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 1788.43,
+      "duration_ms": 19.37,
+      "bytes": 1421,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://www.figma.com/_netlify/_next/static/chunks/app/%5Blang%5D/not-found-ccd3da1f24cb61e1.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 1808.95,
+      "duration_ms": 19.33,
+      "bytes": 21138,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://www.figma.com/_netlify/_next/static/chunks/polyfills-42372ed130431b0a.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 1833.76,
+      "duration_ms": 26.48,
+      "bytes": 112594,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://www.figma.com/_netlify/_next/static/chunks/webpack-426a54aa552e6292.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 1917.0,
+      "duration_ms": 20.92,
+      "bytes": 4870,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://www.figma.com/api/user",
+      "kind": "fetch",
+      "status": 202,
+      "start_ms": 2013.88,
+      "duration_ms": 14.01,
+      "bytes": 0,
+      "from_cache": false,
+      "error": null
+    }
+  ],
+  "script_timings": [],
+  "boot_checklist": [],
+  "issues": [
+    {
+      "severity": "ERROR",
+      "category": "JS",
+      "url": "https://www.figma.com/_netlify/_next/static/chunks/1293-9bcdee7d05c7a94e.js",
+      "line": 1,
+      "message": "https://www.figma.com/_netlify/_next/static/chunks/1293-9bcdee7d05c7a94e.js:1: SyntaxError (1:13955): expected identifier, got LBracket"
+    }
+  ]
+}

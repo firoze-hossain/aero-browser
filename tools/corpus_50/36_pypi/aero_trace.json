@@ -1,0 +1,133 @@
+{
+  "url": "https://pypi.org/",
+  "html_fetch_ms": 819.07,
+  "html_first_paint_ms": 819.07,
+  "css_fetch_ms": 245.23,
+  "js_init_ms": 2049.21,
+  "dom_interactive_ms": 3113.5,
+  "load_ms": 3113.5,
+  "total_ready_ms": 3113.5,
+  "resources": [
+    {
+      "url": "https://pypi.org/",
+      "kind": "document",
+      "status": 200,
+      "start_ms": 0.0,
+      "duration_ms": 819.07,
+      "bytes": 27996,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://pypi.org/static/css/fontawesome.94176253.css",
+      "kind": "css",
+      "status": 200,
+      "start_ms": 838.25,
+      "duration_ms": 180.83,
+      "bytes": 84733,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://pypi.org/static/css/warehouse-ltr.35c548ea.css",
+      "kind": "css",
+      "status": 200,
+      "start_ms": 838.24,
+      "duration_ms": 181.42,
+      "bytes": 115577,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://pypi.org/static/css/noscript.0673c9ea.css",
+      "kind": "css",
+      "status": 200,
+      "start_ms": 838.37,
+      "duration_ms": 219.15,
+      "bytes": 222,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://pypi.org/static/css/fonts.f84c7795.css",
+      "kind": "css",
+      "status": 200,
+      "start_ms": 838.32,
+      "duration_ms": 219.45,
+      "bytes": 20696,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://pypi.org/static/js/utils/plausible-init.912dafff.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 1107.17,
+      "duration_ms": 106.06,
+      "bytes": 288,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://analytics.python.org/js/pa-Z-QYGvOKHwfKWak0xljXn.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 1213.7,
+      "duration_ms": 414.09,
+      "bytes": 6140,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://analytics.python.org/api/event",
+      "kind": "fetch",
+      "status": 202,
+      "start_ms": 1689.89,
+      "duration_ms": 799.45,
+      "bytes": 2,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://media.ethicalads.io/media/client/v1.4.0/ethicalads.min.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 1706.03,
+      "duration_ms": 1093.19,
+      "bytes": 26355,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://donate.python.org/fundraiser-banner/fundraiser-banner.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 2805.77,
+      "duration_ms": 103.05,
+      "bytes": 50497,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://pypi.org/static/js/warehouse.a0d00f85.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 2988.46,
+      "duration_ms": 32.24,
+      "bytes": 116192,
+      "from_cache": false,
+      "error": null
+    }
+  ],
+  "script_timings": [],
+  "boot_checklist": [],
+  "issues": [
+    {
+      "severity": "ERROR",
+      "category": "JS",
+      "url": "https://pypi.org/static/js/warehouse.a0d00f85.js",
+      "line": 1,
+      "message": "https://pypi.org/static/js/warehouse.a0d00f85.js:1: TypeError: Cannot read properties of undefined (reading 'includes' on 'appVersion')"
+    }
+  ]
+}

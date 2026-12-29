@@ -1,0 +1,489 @@
+{
+  "url": "https://www.netlify.com/",
+  "html_fetch_ms": 949.23,
+  "html_first_paint_ms": 949.23,
+  "css_fetch_ms": 227.64,
+  "js_init_ms": 12771.25,
+  "dom_interactive_ms": 13948.12,
+  "load_ms": 13948.13,
+  "total_ready_ms": 13948.13,
+  "resources": [
+    {
+      "url": "https://www.netlify.com/",
+      "kind": "document",
+      "status": 200,
+      "start_ms": 0.0,
+      "duration_ms": 949.23,
+      "bytes": 197986,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://www.netlify.com/_astro/DropZone.D4fiw4v7.css",
+      "kind": "css",
+      "status": 200,
+      "start_ms": 976.98,
+      "duration_ms": 74.62,
+      "bytes": 4146,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://www.netlify.com/_astro/Quote.Ny-lF5WG.css",
+      "kind": "css",
+      "status": 200,
+      "start_ms": 977.05,
+      "duration_ms": 74.69,
+      "bytes": 4989,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://www.netlify.com/_astro/social.DHsUBRnl.css",
+      "kind": "css",
+      "status": 200,
+      "start_ms": 976.74,
+      "duration_ms": 76.93,
+      "bytes": 13120,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://www.netlify.com/_astro/RebrandHeader.Dcm0J2Ih.css",
+      "kind": "css",
+      "status": 200,
+      "start_ms": 976.99,
+      "duration_ms": 87.5,
+      "bytes": 51379,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://www.netlify.com/_astro/RebrandLayout.BQ0ydpWI.css",
+      "kind": "css",
+      "status": 200,
+      "start_ms": 976.75,
+      "duration_ms": 87.85,
+      "bytes": 124461,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://www.netlify.com/_astro/PromptSection.BhotMS4r.css",
+      "kind": "css",
+      "status": 200,
+      "start_ms": 977.16,
+      "duration_ms": 177.01,
+      "bytes": 8359,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://www.netlify.com/_astro/index.DWWTKOtN.css",
+      "kind": "css",
+      "status": 200,
+      "start_ms": 976.83,
+      "duration_ms": 177.59,
+      "bytes": 37487,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://www.netlify.com/_astro/preact.d8OE9v4J.css",
+      "kind": "css",
+      "status": 200,
+      "start_ms": 977.21,
+      "duration_ms": 185.59,
+      "bytes": 28570,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://cdn.cookielaw.org/scripttemplates/otSDKStub.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 1235.73,
+      "duration_ms": 97.62,
+      "bytes": 26819,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://cdn.cookielaw.org/consent/5dec0507-5e89-4bb4-8f2d-0872be7dd9dd/5dec0507-5e89-4bb4-8f2d-0872be7dd9dd.json",
+      "kind": "fetch",
+      "status": 200,
+      "start_ms": 1335.42,
+      "duration_ms": 67.78,
+      "bytes": 6861,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://geolocation.onetrust.com/cookieconsentpub/v1/geo/location",
+      "kind": "fetch",
+      "status": 200,
+      "start_ms": 1404.35,
+      "duration_ms": 110.0,
+      "bytes": 74,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://www.netlify.com/pagefind/pagefind.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 1522.56,
+      "duration_ms": 861.02,
+      "bytes": 45555,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "/pagefind/pagefind-worker.js",
+      "kind": "js",
+      "status": 0,
+      "start_ms": 2431.46,
+      "duration_ms": 0.02,
+      "bytes": 0,
+      "from_cache": false,
+      "error": "Transport failure"
+    },
+    {
+      "url": "https://www.netlify.com/pagefind/pagefind-entry.json?ts=1798467894332",
+      "kind": "fetch",
+      "status": 200,
+      "start_ms": 2432.0,
+      "duration_ms": 254.57,
+      "bytes": 174,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://www.netlify.com/_astro/AuthNav.CXWY4x4C.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 2769.91,
+      "duration_ms": 173.44,
+      "bytes": 4152,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://www.netlify.com/_astro/auth.DXOV9Aa_.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 2944.47,
+      "duration_ms": 49.53,
+      "bytes": 4119,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://www.netlify.com/_astro/preact.module.U5m7Azr8.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 2996.2,
+      "duration_ms": 47.42,
+      "bytes": 11438,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://www.netlify.com/_astro/hooks.module.4zDtKG6W.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 3051.8,
+      "duration_ms": 51.58,
+      "bytes": 2672,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://www.netlify.com/_astro/jsxRuntime.module.D1w6icRC.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 3104.55,
+      "duration_ms": 49.1,
+      "bytes": 430,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://www.netlify.com/_astro/client.B_ks8yTP.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 3154.73,
+      "duration_ms": 49.05,
+      "bytes": 1447,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://www.netlify.com/_astro/preload-helper.DHhhL8Zf.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 3204.17,
+      "duration_ms": 49.37,
+      "bytes": 1665,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://www.netlify.com/_astro/HomepageDropZoneTracked.OLBDMeMh.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 3256.98,
+      "duration_ms": 44.22,
+      "bytes": 942,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://www.netlify.com/pagefind/pagefind.en_379227bfed.pf_meta",
+      "kind": "fetch",
+      "status": 200,
+      "start_ms": 3256.39,
+      "duration_ms": 57.65,
+      "bytes": 14743,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://www.netlify.com/pagefind/wasm.en.pagefind",
+      "kind": "fetch",
+      "status": 200,
+      "start_ms": 3256.55,
+      "duration_ms": 166.1,
+      "bytes": 72209,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://www.netlify.com/_astro/handoff.BO9tkkaL.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 3301.32,
+      "duration_ms": 121.37,
+      "bytes": 562,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://www.netlify.com/_astro/preact.CAmI0xht.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 3423.25,
+      "duration_ms": 120.56,
+      "bytes": 308681,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://www.netlify.com/_astro/ClientRouter.astro_astro_type_script_index_0_lang.BDCjmQ8c.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 4876.68,
+      "duration_ms": 137.39,
+      "bytes": 16365,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://www.netlify.com/_astro/BaseDocument.astro_astro_type_script_index_0_lang.CkdqLF3B.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 5028.04,
+      "duration_ms": 45.44,
+      "bytes": 51,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://www.netlify.com/_astro/campaignTags.CrGs1iMM.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 5074.25,
+      "duration_ms": 49.42,
+      "bytes": 1115,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://www.netlify.com/_astro/page-lifecycle.Uk0MKvgb.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 5123.7,
+      "duration_ms": 50.18,
+      "bytes": 992,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://docs.netlify.com/pagefind/pagefind-entry.json?ts=1798467896928",
+      "kind": "fetch",
+      "status": 200,
+      "start_ms": 5028.08,
+      "duration_ms": 146.09,
+      "bytes": 173,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://docs.netlify.com/pagefind/pagefind.en_56566ca56a.pf_meta",
+      "kind": "fetch",
+      "status": 200,
+      "start_ms": 5176.66,
+      "duration_ms": 54.44,
+      "bytes": 4016,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://www.netlify.com/rum.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 5176.66,
+      "duration_ms": 57.15,
+      "bytes": 106930,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://www.netlify.com/_astro/AnnouncementBar.astro_astro_type_script_index_0_lang.SwBrmfvB.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 5294.19,
+      "duration_ms": 49.54,
+      "bytes": 788,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://www.netlify.com/_astro/RebrandHeader.astro_astro_type_script_index_0_lang.BtPJ6Otz.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 6972.85,
+      "duration_ms": 50.59,
+      "bytes": 2558,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://www.netlify.com/_astro/element-state.BGsBrguX.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 7023.81,
+      "duration_ms": 50.05,
+      "bytes": 216,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://www.netlify.com/_astro/LogoBar.astro_astro_type_script_index_0_lang.BLFaAUdp.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 8330.19,
+      "duration_ms": 103.15,
+      "bytes": 1197,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://www.netlify.com/_astro/HomeHero.astro_astro_type_script_index_0_lang.D58noW-D.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 9698.87,
+      "duration_ms": 163.7,
+      "bytes": 1637,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://www.netlify.com/_astro/HomeProductScene.astro_astro_type_script_index_0_lang.BdoQa9xo.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 11080.71,
+      "duration_ms": 112.1,
+      "bytes": 507,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://www.netlify.com/_astro/PixelIcon.astro_astro_type_script_index_0_lang.DyR-e9Rn.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 12420.49,
+      "duration_ms": 102.26,
+      "bytes": 937,
+      "from_cache": false,
+      "error": null
+    }
+  ],
+  "script_timings": [],
+  "boot_checklist": [],
+  "issues": [
+    {
+      "severity": "WARN",
+      "category": "NET",
+      "url": "https://cdn.cookielaw.org/consent/5dec0507-5e89-4bb4-8f2d-0872be7dd9dd/OtAutoBlock.js",
+      "line": 0,
+      "message": "Failed to load script: https://cdn.cookielaw.org/consent/5dec0507-5e89-4bb4-8f2d-0872be7dd9dd/OtAutoBlock.js"
+    },
+    {
+      "severity": "ERROR",
+      "category": "JS",
+      "url": "https://www.netlify.com/",
+      "line": 1,
+      "message": "https://www.netlify.com/:1: UnhandledPromiseRejection: TypeError: 'isCspTrustedType' is not a function in '<anon>' pc=3 line=0"
+    },
+    {
+      "severity": "ERROR",
+      "category": "JS",
+      "url": "https://www.netlify.com/",
+      "line": 1,
+      "message": "https://www.netlify.com/:1: UnhandledPromiseRejection: Error: Pagefind: WASM Error (No pointer)"
+    },
+    {
+      "severity": "ERROR",
+      "category": "JS",
+      "url": "https://www.netlify.com/rum.js",
+      "line": 1,
+      "message": "https://www.netlify.com/rum.js:1: TypeError: Cannot read properties of undefined (reading 'bind' on 'debug')"
+    },
+    {
+      "severity": "ERROR",
+      "category": "JS",
+      "url": "https://www.netlify.com/",
+      "line": 1,
+      "message": "https://www.netlify.com/:1: UnhandledPromiseRejection: TypeError: Cannot read properties of undefined (reading '0')"
+    },
+    {
+      "severity": "ERROR",
+      "category": "JS",
+      "url": "https://www.netlify.com/_astro/HomeHero.astro_astro_type_script_index_0_lang.D58noW-D.js",
+      "line": 1,
+      "message": "https://www.netlify.com/_astro/HomeHero.astro_astro_type_script_index_0_lang.D58noW-D.js:1: TypeError: 'decode' is not a function in '<anon>' pc=2 line=1"
+    },
+    {
+      "severity": "ERROR",
+      "category": "JS",
+      "url": "https://www.netlify.com/_astro/PixelIcon.astro_astro_type_script_index_0_lang.DyR-e9Rn.js",
+      "line": 1,
+      "message": "https://www.netlify.com/_astro/PixelIcon.astro_astro_type_script_index_0_lang.DyR-e9Rn.js:1: TypeError: 'getBBox' is not a function in '<anon>' pc=4 line=1"
+    },
+    {
+      "severity": "INFO",
+      "category": "SHIELDS",
+      "url": "https://cdn.cookielaw.org/consent/5dec0507-5e89-4bb4-8f2d-0872be7dd9dd/OtAutoBlock.js",
+      "line": 0,
+      "message": "Blocked js subresource by Shields rule"
+    },
+    {
+      "severity": "ERROR",
+      "category": "NET",
+      "url": "/pagefind/pagefind-worker.js",
+      "line": 0,
+      "message": "Transport error fetching js"
+    }
+  ]
+}

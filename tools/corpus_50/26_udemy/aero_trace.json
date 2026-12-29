@@ -1,0 +1,533 @@
+{
+  "url": "https://www.udemy.com/",
+  "html_fetch_ms": 86.99,
+  "html_first_paint_ms": 86.99,
+  "css_fetch_ms": 176.47,
+  "js_init_ms": 5927.62,
+  "dom_interactive_ms": 6191.08,
+  "load_ms": 6191.08,
+  "total_ready_ms": 6191.08,
+  "resources": [
+    {
+      "url": "https://www.udemy.com/",
+      "kind": "document",
+      "status": 200,
+      "start_ms": 0.0,
+      "duration_ms": 86.99,
+      "bytes": 227985,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://frontends.udemycdn.com/frontends-logged-out-homepage/_next/static/chunks/2cf579f19c67119d.css",
+      "kind": "css",
+      "status": 200,
+      "start_ms": 108.98,
+      "duration_ms": 118.28,
+      "bytes": 8723,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://frontends.udemycdn.com/frontends-logged-out-homepage/_next/static/chunks/d3cb5112fd3919f0.css",
+      "kind": "css",
+      "status": 200,
+      "start_ms": 108.65,
+      "duration_ms": 119.31,
+      "bytes": 122288,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://frontends.udemycdn.com/frontends-logged-out-homepage/_next/static/chunks/c42c2714fc70c58d.css",
+      "kind": "css",
+      "status": 200,
+      "start_ms": 108.92,
+      "duration_ms": 127.63,
+      "bytes": 29455,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://frontends.udemycdn.com/frontends-logged-out-homepage/_next/static/chunks/4612b6659ac338a0.css",
+      "kind": "css",
+      "status": 200,
+      "start_ms": 108.73,
+      "duration_ms": 127.97,
+      "bytes": 104115,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://frontends.udemycdn.com/frontends-logged-out-homepage/_next/static/chunks/ac8a2201fe09b217.css",
+      "kind": "css",
+      "status": 200,
+      "start_ms": 108.62,
+      "duration_ms": 138.83,
+      "bytes": 122836,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://frontends.udemycdn.com/frontends-logged-out-homepage/_next/static/chunks/c8b8fabbff4f686f.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 321.24,
+      "duration_ms": 142.62,
+      "bytes": 42454,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://frontends.udemycdn.com/frontends-logged-out-homepage/_next/static/chunks/d762863535c3fd9a.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 477.75,
+      "duration_ms": 317.53,
+      "bytes": 118673,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://frontends.udemycdn.com/frontends-logged-out-homepage/_next/static/chunks/849ab8997e1ba00d.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 838.87,
+      "duration_ms": 156.07,
+      "bytes": 747673,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://frontends.udemycdn.com/frontends-logged-out-homepage/_next/static/chunks/34497477398a74df.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 1072.16,
+      "duration_ms": 34.72,
+      "bytes": 40509,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://frontends.udemycdn.com/frontends-logged-out-homepage/_next/static/chunks/turbopack-f80b1e4777a5b86a.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 1111.05,
+      "duration_ms": 35.34,
+      "bytes": 10708,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://frontends.udemycdn.com/frontends-logged-out-homepage/_next/static/chunks/0b7e831238a5e5cf.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 1152.01,
+      "duration_ms": 44.31,
+      "bytes": 30686,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://frontends.udemycdn.com/frontends-logged-out-homepage/_next/static/chunks/e87a24fee95795c9.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 1200.84,
+      "duration_ms": 25.56,
+      "bytes": 6750,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://frontends.udemycdn.com/frontends-logged-out-homepage/_next/static/chunks/336e6c808516e224.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 1228.42,
+      "duration_ms": 59.2,
+      "bytes": 40950,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://frontends.udemycdn.com/frontends-logged-out-homepage/_next/static/chunks/6da3f36575e29f37.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 1291.27,
+      "duration_ms": 45.67,
+      "bytes": 28204,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://frontends.udemycdn.com/frontends-logged-out-homepage/_next/static/chunks/2913c37c47f34284.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 1339.31,
+      "duration_ms": 67.73,
+      "bytes": 59237,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://frontends.udemycdn.com/frontends-logged-out-homepage/_next/static/chunks/9e1309bf1301ed77.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 1411.24,
+      "duration_ms": 64.65,
+      "bytes": 31929,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://frontends.udemycdn.com/frontends-logged-out-homepage/_next/static/chunks/a9a92ae508da758a.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 1482.42,
+      "duration_ms": 127.1,
+      "bytes": 339297,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://frontends.udemycdn.com/frontends-logged-out-homepage/_next/static/chunks/40ff1cefcafb73b2.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 1634.26,
+      "duration_ms": 103.86,
+      "bytes": 469038,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://frontends.udemycdn.com/frontends-logged-out-homepage/_next/static/chunks/63af09a6f22fb759.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 1758.38,
+      "duration_ms": 182.0,
+      "bytes": 338018,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://frontends.udemycdn.com/frontends-logged-out-homepage/_next/static/chunks/da4d7ee261672c3f.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 1978.41,
+      "duration_ms": 141.41,
+      "bytes": 84165,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://frontends.udemycdn.com/frontends-logged-out-homepage/_next/static/chunks/e95e9afbb9dd2530.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 2126.82,
+      "duration_ms": 93.77,
+      "bytes": 59496,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://frontends.udemycdn.com/frontends-logged-out-homepage/_next/static/chunks/c16bd6824e1c8e04.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 2232.65,
+      "duration_ms": 23.76,
+      "bytes": 12395,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://frontends.udemycdn.com/frontends-logged-out-homepage/_next/static/chunks/8808fbd5049c2791.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 2257.51,
+      "duration_ms": 89.19,
+      "bytes": 398923,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://www.udemy.com/frontends-logged-out-homepage/api/context/?lang=en",
+      "kind": "fetch",
+      "status": 200,
+      "start_ms": 2383.36,
+      "duration_ms": 283.61,
+      "bytes": 325,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://frontends.udemycdn.com/frontends-logged-out-homepage/_next/static/chunks/548a52c673188ec0.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 2668.18,
+      "duration_ms": 28.2,
+      "bytes": 2590,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://frontends.udemycdn.com/frontends-logged-out-homepage/_next/static/chunks/0e0005a9663033b2.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 2697.75,
+      "duration_ms": 18.96,
+      "bytes": 2516,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://frontends.udemycdn.com/frontends-logged-out-homepage/_next/static/chunks/a6dad97d9634a72d.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 2726.68,
+      "duration_ms": 270.96,
+      "bytes": 112594,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://frontends.udemycdn.com/frontends-logged-out-homepage/_next/static/chunks/7a78bee524f250b2.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 3076.01,
+      "duration_ms": 30.62,
+      "bytes": 33918,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://www.udemy.com/api-2.0/notices/me/?type=lohp_hero_banner",
+      "kind": "fetch",
+      "status": 204,
+      "start_ms": 2725.72,
+      "duration_ms": 490.92,
+      "bytes": 0,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://www.udemy.com/api-2.0/notices/me/?type=banner_carousel_slide",
+      "kind": "fetch",
+      "status": 200,
+      "start_ms": 2726.22,
+      "duration_ms": 580.49,
+      "bytes": 3124,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://cdn.cookielaw.org/scripttemplates/otSDKStub.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 3201.32,
+      "duration_ms": 365.22,
+      "bytes": 26819,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://cdn.cookielaw.org/consent/25ab360c-347c-4a85-8b93-1e0326234b75/25ab360c-347c-4a85-8b93-1e0326234b75.json",
+      "kind": "fetch",
+      "status": 200,
+      "start_ms": 3577.37,
+      "duration_ms": 19.63,
+      "bytes": 6927,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://geolocation.onetrust.com/cookieconsentpub/v1/geo/location",
+      "kind": "fetch",
+      "status": 200,
+      "start_ms": 3628.55,
+      "duration_ms": 1077.99,
+      "bytes": 74,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://snippet.maze.co/maze-universal-loader.js?apiKey=bd4fd946-f4f6-4c7f-a41c-09eb066b89db",
+      "kind": "fetch",
+      "status": 200,
+      "start_ms": 4706.85,
+      "duration_ms": 140.22,
+      "bytes": 6962,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://snippet.maze.co/static/4d95ce8f3435f0bcd5b01d921bc8e3c190edb5fc/contextualScaffold.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 4863.43,
+      "duration_ms": 13.6,
+      "bytes": 20031,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://prompts.maze.co/api/widgets",
+      "kind": "fetch",
+      "status": 200,
+      "start_ms": 4893.96,
+      "duration_ms": 1222.03,
+      "bytes": 2,
+      "from_cache": false,
+      "error": null
+    }
+  ],
+  "script_timings": [],
+  "boot_checklist": [],
+  "issues": [
+    {
+      "severity": "ERROR",
+      "category": "JS",
+      "url": "https://www.udemy.com/",
+      "line": 1,
+      "message": "https://www.udemy.com/:1: UnhandledPromiseRejection: Error: Connection closed."
+    },
+    {
+      "severity": "ERROR",
+      "category": "JS",
+      "url": "https://www.udemy.com/",
+      "line": 1,
+      "message": "https://www.udemy.com/:1: Error: Unexpected server data: missing bootstrap script."
+    },
+    {
+      "severity": "ERROR",
+      "category": "JS",
+      "url": "https://www.udemy.com/",
+      "line": 1,
+      "message": "https://www.udemy.com/:1: Error: Unexpected server data: missing bootstrap script."
+    },
+    {
+      "severity": "ERROR",
+      "category": "JS",
+      "url": "https://www.udemy.com/",
+      "line": 1,
+      "message": "https://www.udemy.com/:1: Error: Unexpected server data: missing bootstrap script."
+    },
+    {
+      "severity": "ERROR",
+      "category": "JS",
+      "url": "https://www.udemy.com/",
+      "line": 1,
+      "message": "https://www.udemy.com/:1: Error: Unexpected server data: missing bootstrap script."
+    },
+    {
+      "severity": "ERROR",
+      "category": "JS",
+      "url": "https://www.udemy.com/",
+      "line": 1,
+      "message": "https://www.udemy.com/:1: Error: Unexpected server data: missing bootstrap script."
+    },
+    {
+      "severity": "ERROR",
+      "category": "JS",
+      "url": "https://www.udemy.com/",
+      "line": 1,
+      "message": "https://www.udemy.com/:1: Error: Unexpected server data: missing bootstrap script."
+    },
+    {
+      "severity": "ERROR",
+      "category": "JS",
+      "url": "https://www.udemy.com/",
+      "line": 1,
+      "message": "https://www.udemy.com/:1: Error: Unexpected server data: missing bootstrap script."
+    },
+    {
+      "severity": "ERROR",
+      "category": "JS",
+      "url": "https://www.udemy.com/",
+      "line": 1,
+      "message": "https://www.udemy.com/:1: Error: Unexpected server data: missing bootstrap script."
+    },
+    {
+      "severity": "ERROR",
+      "category": "JS",
+      "url": "https://www.udemy.com/",
+      "line": 1,
+      "message": "https://www.udemy.com/:1: Error: Unexpected server data: missing bootstrap script."
+    },
+    {
+      "severity": "ERROR",
+      "category": "JS",
+      "url": "https://www.udemy.com/",
+      "line": 1,
+      "message": "https://www.udemy.com/:1: Error: Unexpected server data: missing bootstrap script."
+    },
+    {
+      "severity": "ERROR",
+      "category": "JS",
+      "url": "https://www.udemy.com/",
+      "line": 1,
+      "message": "https://www.udemy.com/:1: Error: Unexpected server data: missing bootstrap script."
+    },
+    {
+      "severity": "ERROR",
+      "category": "JS",
+      "url": "https://www.udemy.com/",
+      "line": 1,
+      "message": "https://www.udemy.com/:1: Error: Unexpected server data: missing bootstrap script."
+    },
+    {
+      "severity": "ERROR",
+      "category": "JS",
+      "url": "https://www.udemy.com/",
+      "line": 1,
+      "message": "https://www.udemy.com/:1: Error: Unexpected server data: missing bootstrap script."
+    },
+    {
+      "severity": "ERROR",
+      "category": "JS",
+      "url": "https://www.udemy.com/",
+      "line": 1,
+      "message": "https://www.udemy.com/:1: Error: Unexpected server data: missing bootstrap script."
+    },
+    {
+      "severity": "ERROR",
+      "category": "JS",
+      "url": "https://www.udemy.com/",
+      "line": 1,
+      "message": "https://www.udemy.com/:1: Error: Unexpected server data: missing bootstrap script."
+    },
+    {
+      "severity": "ERROR",
+      "category": "JS",
+      "url": "https://www.udemy.com/",
+      "line": 1,
+      "message": "https://www.udemy.com/:1: Error: Unexpected server data: missing bootstrap script."
+    },
+    {
+      "severity": "ERROR",
+      "category": "JS",
+      "url": "https://www.udemy.com/",
+      "line": 1,
+      "message": "https://www.udemy.com/:1: Error: Unexpected server data: missing bootstrap script."
+    },
+    {
+      "severity": "ERROR",
+      "category": "JS",
+      "url": "https://www.udemy.com/",
+      "line": 1,
+      "message": "https://www.udemy.com/:1: Error: Unexpected server data: missing bootstrap script."
+    },
+    {
+      "severity": "ERROR",
+      "category": "JS",
+      "url": "https://www.udemy.com/",
+      "line": 1,
+      "message": "https://www.udemy.com/:1: Error: Unexpected server data: missing bootstrap script."
+    },
+    {
+      "severity": "INFO",
+      "category": "SHIELDS",
+      "url": "https://o15335.ingest.us.sentry.io/api/4511033842925568/envelope/?sentry_version=7&sentry_key=a458cd1ea53c3fc63dc4c449a91bbd30&sentry_client=sentry.javascript.nextjs%2F10.27.0",
+      "line": 0,
+      "message": "Blocked fetch subresource by Shields rule"
+    }
+  ]
+}

@@ -34,14 +34,16 @@ def main():
     if os.path.exists(js_cli):
         rc, out = run_cmd([
             js_cli, "-e",
+            "function loop_plain(n){let s=0;for(let i=0;i<n;i++)s+=i;return s;}"
             "function loop_let(n){let s=0;for(let i=0;i<n;i++)s+=(i&7);return s;}"
             "function fib(n){if(n<=1)return n;return fib(n-1)+fib(n-2);}"
-            "let t0=Date.now();let r1=loop_let(30000000);let t1=Date.now();"
+            "let t0=Date.now();let r0=loop_plain(30000000);let t0b=Date.now();"
+            "let r1=loop_let(30000000);let t1=Date.now();"
             "let r2=fib(35);let t2=Date.now();"
             "let m=new Map();let keys=[];for(let i=0;i<500000;i++)keys.push('k'+i);"
             "let t3=Date.now();for(let i=0;i<500000;i++)m.set(keys[i],i);"
             "let sum=0;for(let i=0;i<500000;i++)sum+=m.get(keys[i]);let t4=Date.now();"
-            "console.log(JSON.stringify({loop3e7_ms:t1-t0,fib35_ms:t2-t1,map5e5_prekey_ms:t4-t3}));"
+            "console.log(JSON.stringify({loop3e7_plain_ms:t0b-t0,loop3e7_ms:t1-t0b,fib35_ms:t2-t1,map5e5_prekey_ms:t4-t3}));"
         ])
         m = re.search(r"\{.*\}", out)
         report["checks"]["js_perf"] = json.loads(m.group(0)) if m else {"rc": rc}
@@ -101,7 +103,7 @@ def main():
     ]
     for k, v in report["checks"].items():
         if k == "js_perf":
-            md_lines.append(f"| `js_perf` | measured | loop3e7={v.get('loop3e7_ms')}ms, fib35={v.get('fib35_ms')}ms, map5e5_prekey={v.get('map5e5_prekey_ms')}ms |")
+            md_lines.append(f"| `js_perf` | measured | loop3e7_plain={v.get('loop3e7_plain_ms')}ms, loop3e7_let={v.get('loop3e7_ms')}ms, fib35={v.get('fib35_ms')}ms, map5e5_prekey={v.get('map5e5_prekey_ms')}ms |")
         elif k == "test262_sample200":
             md_lines.append(f"| `test262` (`--no-skip-features --sample 200`) | {v.get('pct')}% | {v.get('passed')}/{v.get('total')} |")
         elif k == "real_world_libs":

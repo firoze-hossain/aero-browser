@@ -1,0 +1,43 @@
+{
+  "url": "https://mvnrepository.com/",
+  "html_fetch_ms": 151.56,
+  "html_first_paint_ms": 151.56,
+  "css_fetch_ms": 19.23,
+  "js_init_ms": 1053.7,
+  "dom_interactive_ms": 1224.48,
+  "load_ms": 1224.49,
+  "total_ready_ms": 1224.49,
+  "resources": [
+    {
+      "url": "https://mvnrepository.com/",
+      "kind": "document",
+      "status": 200,
+      "start_ms": 0.0,
+      "duration_ms": 151.56,
+      "bytes": 5854,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://mvnrepository.com/cdn-cgi/challenge-platform/h/g/orchestrate/chl_page/v1?ray=a711399be80d4fac",
+      "kind": "fetch",
+      "status": 200,
+      "start_ms": 223.68,
+      "duration_ms": 758.92,
+      "bytes": 790758,
+      "from_cache": false,
+      "error": null
+    }
+  ],
+  "script_timings": [],
+  "boot_checklist": [],
+  "issues": [
+    {
+      "severity": "ERROR",
+      "category": "JS",
+      "url": "https://mvnrepository.com/cdn-cgi/challenge-platform/h/g/orchestrate/chl_page/v1?ray=a711399be80d4fac",
+      "line": 1,
+      "message": "https://mvnrepository.com/cdn-cgi/challenge-platform/h/g/orchestrate/chl_page/v1?ray=a711399be80d4fac:1: SyntaxError: Cannot convert to BigInt"
+    }
+  ]
+}

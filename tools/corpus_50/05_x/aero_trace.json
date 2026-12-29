@@ -1,0 +1,125 @@
+{
+  "url": "https://x.com/",
+  "html_fetch_ms": 345.34,
+  "html_first_paint_ms": 345.34,
+  "css_fetch_ms": 542.91,
+  "js_init_ms": 13885.29,
+  "dom_interactive_ms": 14773.53,
+  "load_ms": 14773.54,
+  "total_ready_ms": 14773.54,
+  "resources": [
+    {
+      "url": "https://x.com/",
+      "kind": "document",
+      "status": 200,
+      "start_ms": 0.0,
+      "duration_ms": 345.34,
+      "bytes": 29183,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://abs.twimg.com/x-web/x-web/assets/styles-c6916cf78cd2b.css",
+      "kind": "css",
+      "status": 200,
+      "start_ms": 369.34,
+      "duration_ms": 511.74,
+      "bytes": 483487,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://abs.twimg.com/x-web/x-web/entry-client-logged-out-c485892a5085c.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 943.92,
+      "duration_ms": 163.25,
+      "bytes": 72290,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://abs.twimg.com/x-web/x-web/assets/c9f20275f3069.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 1107.63,
+      "duration_ms": 127.8,
+      "bytes": 2031,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://api.x.com/1.1/guest/activate.json",
+      "kind": "fetch",
+      "status": 200,
+      "start_ms": 942.66,
+      "duration_ms": 333.99,
+      "bytes": 37,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://abs.twimg.com/x-web/x-web/assets/startup-vendor-c5eefdcbbd55c.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 1235.48,
+      "duration_ms": 3357.43,
+      "bytes": 1157903,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://abs.twimg.com/x-web/x-web/assets/startup-cc9f3900c611c.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 4596.23,
+      "duration_ms": 4597.83,
+      "bytes": 1075334,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://abs.twimg.com/x-web/x-web/assets/startup-dynamic-ca67ced801e31.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 9202.69,
+      "duration_ms": 2770.39,
+      "bytes": 809609,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://api.x.com/1.1/guest/activate.json",
+      "kind": "fetch",
+      "status": 200,
+      "start_ms": 13527.64,
+      "duration_ms": 328.06,
+      "bytes": 37,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://x.com/sw.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 13527.64,
+      "duration_ms": 458.82,
+      "bytes": 42259,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://abs.twimg.com/x-web/x-web/assets/ca0cb9d7eb5e3.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 14012.3,
+      "duration_ms": 273.54,
+      "bytes": 30828,
+      "from_cache": false,
+      "error": null
+    }
+  ],
+  "script_timings": [],
+  "boot_checklist": [],
+  "issues": []
+}
