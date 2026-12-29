@@ -1900,6 +1900,7 @@ pub fn install_web_apis(rt: &mut Runtime, http_fn: Option<SharedHttpCallback>) -
             isHTML(v) { return v instanceof TrustedHTML; },
             isScript(v) { return v instanceof TrustedScript; },
             isScriptURL(v) { return v instanceof TrustedScriptURL; },
+            isCspTrustedType(v) { return isCspTrustedType(v); },
             getPropertyType() { return null; },
             getAttributeType() { return null; }
         };
@@ -1958,7 +1959,13 @@ pub fn install_web_apis(rt: &mut Runtime, http_fn: Option<SharedHttpCallback>) -
                     version: dbRec.version,
                     createObjectStore(sname) {
                         if (!dbRec.stores.has('' + sname)) dbRec.stores.set('' + sname, new Map());
-                        return { name: '' + sname };
+                        return {
+                            name: '' + sname,
+                            indexNames: [],
+                            createIndex(inm) { return { name: '' + inm }; },
+                            deleteIndex() {},
+                            index(inm) { return { name: '' + inm, get() { return { result: undefined, onsuccess: null }; } }; }
+                        };
                     },
                     transaction(storeNames) {
                         let sname = Array.isArray(storeNames) ? storeNames[0] : ('' + storeNames);

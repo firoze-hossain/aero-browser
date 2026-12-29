@@ -115,7 +115,7 @@ pub fn install_full_dom_webidl(rt: &mut Runtime) {
                 this._sync();
             }
         }
-        for (const [__cp, __ck] of [
+        [
             ['visibility', 'visibility'], ['display', 'display'], ['opacity', 'opacity'],
             ['color', 'color'], ['backgroundColor', 'background-color'], ['background', 'background'],
             ['width', 'width'], ['height', 'height'], ['minWidth', 'min-width'], ['minHeight', 'min-height'],
@@ -126,7 +126,8 @@ pub fn install_full_dom_webidl(rt: &mut Runtime) {
             ['position', 'position'], ['zIndex', 'z-index'], ['overflow', 'overflow'],
             ['transform', 'transform'], ['pointerEvents', 'pointer-events'], ['cursor', 'cursor'],
             ['fontSize', 'font-size'], ['cssFloat', 'float']
-        ]) {
+        ].forEach(function(pair) {
+            let __cp = pair[0], __ck = pair[1];
             Object.defineProperty(CSSStyleDeclaration.prototype, __cp, {
                 configurable: true,
                 get() { return this.getPropertyValue(__ck); },
@@ -135,7 +136,7 @@ pub fn install_full_dom_webidl(rt: &mut Runtime) {
                     else this.setProperty(__ck, v);
                 }
             });
-        }
+        });
 
         var __aeroNodeCache = new Map();
         class EventTarget {

@@ -1370,6 +1370,7 @@ pub fn install_builtins(realm: &mut Realm, heap: &mut GcHeap) {
         ("toDateString", date_to_date_string),
         ("toTimeString", date_to_time_string),
         ("toUTCString", date_to_utc_string),
+        ("toGMTString", date_to_utc_string),
         ("toLocaleString", date_to_locale_string),
         ("toLocaleDateString", date_to_locale_date_string),
         ("toLocaleTimeString", date_to_locale_time_string),

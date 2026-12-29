@@ -295,6 +295,16 @@ fn main() {
                 }
             };
             let mut rt = make_runtime();
+            let _ = rt.eval(
+                "if (typeof Path2D === 'undefined') { \
+                 globalThis.Path2D = class Path2D { \
+                   constructor(p) { this.__ops = (p && p.__ops) ? p.__ops.slice() : (typeof p === 'string' ? [p] : []); } \
+                   addPath(p) { if (p && p.__ops) this.__ops.push(...p.__ops); } \
+                   closePath() {} moveTo() {} lineTo() {} bezierCurveTo() {} quadraticCurveTo() {} \
+                   arc() {} arcTo() {} ellipse() {} rect() {} roundRect() {} \
+                 }; \
+                 }",
+            );
             process::exit(run_source(&mut rt, &src, false));
         }
     }

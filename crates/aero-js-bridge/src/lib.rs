@@ -2013,9 +2013,21 @@ mod tests {
                 el.insertAdjacentElement('beforebegin', p);
                 const pol = trustedTypes.createPolicy('p1', { createHTML: s => s });
                 const th = pol.createHTML('<span>ok</span>');
-                const ttOk = trustedTypes.isHTML(th) && isCspTrustedType(th) && !isCspTrustedType('raw');
+                const ttOk = trustedTypes.isHTML(th) && isCspTrustedType(th) && trustedTypes.isCspTrustedType(th) && !isCspTrustedType('raw');
                 const tes = new TextEncoderStream();
                 const tds = new TextDecoderStream();
+                const gmt = new Date(0).toGMTString();
+                const p2d = new Path2D('M10 10 L20 20 Z');
+                p2d.arc(5, 5, 2, 0, Math.PI * 2);
+                const c2d = document.createElement('canvas').getContext('2d');
+                c2d.fill(p2d);
+                let idbIdxOk = false;
+                const req = indexedDB.open('step4db', 1);
+                req.onupgradeneeded = (e) => {
+                    const st = e.target.result.createObjectStore('items');
+                    const idx = st.createIndex('by_name', 'name');
+                    idbIdxOk = idx && idx.name === 'by_name';
+                };
                 JSON.stringify({
                     esc,
                     unesc,
@@ -2024,11 +2036,18 @@ mod tests {
                     prevTag: el.previousElementSibling ? el.previousElementSibling.tagName : null,
                     ttOk,
                     tesOk: !!(tes.readable && tes.writable),
-                    tdsOk: !!(tds.readable && tds.writable)
+                    tdsOk: !!(tds.readable && tds.writable),
+                    gmt,
+                    p2dOps: p2d.__ops.length
                 });
                 "#,
             )
             .unwrap();
+        b.runtime.run_microtasks();
+        let idb_ok = b.eval_script("idbIdxOk").unwrap();
+        assert_eq!(idb_ok, "true");
+        assert!(res.contains("\"gmt\":\"Thu, 01 Jan 1970 00:00:00 GMT\""), "got: {res}");
+        assert!(res.contains("\"p2dOps\":4"), "got: {res}");
         assert!(res.contains("\"unesc\":\"A B\""), "got: {res}");
         assert!(res.contains("\"attrNames\":\"class,data-x,id\""), "got: {res}");
         assert!(res.contains("<i>start</i><span>mid</span><b>end</b>!"), "got: {res}");

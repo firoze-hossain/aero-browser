@@ -101,6 +101,83 @@ pub fn install_webgl_and_canvas(rt: &mut Runtime) -> Rc<RefCell<GlState>> {
                 getExtension() { return null; }
             };
         }
+        function __aeroParseSvgPath(d) {
+            let ops = [];
+            let re = /([a-zA-Z])|([-+]?(?:\d*\.\d+|\d+\.?)(?:[eE][-+]?\d+)?)/g;
+            let tokens = ('' + d).match(re) || [];
+            let i = 0, cmd = '', cx = 0, cy = 0, sx = 0, sy = 0;
+            let num = () => (i < tokens.length && !/^[a-zA-Z]$/.test(tokens[i])) ? parseFloat(tokens[i++]) : 0;
+            while (i < tokens.length) {
+                if (/^[a-zA-Z]$/.test(tokens[i])) {
+                    cmd = tokens[i++];
+                    if (cmd === 'Z' || cmd === 'z') {
+                        ops.push(['closePath']);
+                        cx = sx; cy = sy;
+                        continue;
+                    }
+                }
+                if (cmd === 'M' || cmd === 'm') {
+                    let x = num(), y = num();
+                    if (cmd === 'm') { x += cx; y += cy; cmd = 'l'; } else { cmd = 'L'; }
+                    cx = x; cy = y; sx = x; sy = y;
+                    ops.push(['moveTo', x, y]);
+                } else if (cmd === 'L' || cmd === 'l') {
+                    let x = num(), y = num();
+                    if (cmd === 'l') { x += cx; y += cy; }
+                    cx = x; cy = y;
+                    ops.push(['lineTo', x, y]);
+                } else if (cmd === 'H' || cmd === 'h') {
+                    let x = num();
+                    if (cmd === 'h') x += cx;
+                    cx = x;
+                    ops.push(['lineTo', cx, cy]);
+                } else if (cmd === 'V' || cmd === 'v') {
+                    let y = num();
+                    if (cmd === 'v') y += cy;
+                    cy = y;
+                    ops.push(['lineTo', cx, cy]);
+                } else if (cmd === 'C' || cmd === 'c') {
+                    let x1 = num(), y1 = num(), x2 = num(), y2 = num(), x = num(), y = num();
+                    if (cmd === 'c') { x1 += cx; y1 += cy; x2 += cx; y2 += cy; x += cx; y += cy; }
+                    cx = x; cy = y;
+                    ops.push(['bezierCurveTo', x1, y1, x2, y2, x, y]);
+                } else if (cmd === 'Q' || cmd === 'q') {
+                    let x1 = num(), y1 = num(), x = num(), y = num();
+                    if (cmd === 'q') { x1 += cx; y1 += cy; x += cx; y += cy; }
+                    cx = x; cy = y;
+                    ops.push(['quadraticCurveTo', x1, y1, x, y]);
+                } else {
+                    i++;
+                }
+            }
+            return ops;
+        }
+        class Path2D {
+            constructor(path) {
+                this.__ops = [];
+                if (path instanceof Path2D) {
+                    this.__ops = path.__ops.map(op => op.slice());
+                } else if (typeof path === 'string') {
+                    this.__ops = __aeroParseSvgPath(path);
+                }
+            }
+            addPath(path, _transform) {
+                if (path instanceof Path2D) {
+                    for (let i = 0; i < path.__ops.length; i++) this.__ops.push(path.__ops[i].slice());
+                }
+            }
+            closePath() { this.__ops.push(['closePath']); }
+            moveTo(x, y) { this.__ops.push(['moveTo', +x, +y]); }
+            lineTo(x, y) { this.__ops.push(['lineTo', +x, +y]); }
+            bezierCurveTo(cp1x, cp1y, cp2x, cp2y, x, y) { this.__ops.push(['bezierCurveTo', +cp1x, +cp1y, +cp2x, +cp2y, +x, +y]); }
+            quadraticCurveTo(cpx, cpy, x, y) { this.__ops.push(['quadraticCurveTo', +cpx, +cpy, +x, +y]); }
+            arc(x, y, r, sa, ea, ccw) { this.__ops.push(['arc', +x, +y, +r, +sa, +ea, !!ccw]); }
+            arcTo(x1, y1, x2, y2, r) { this.__ops.push(['arcTo', +x1, +y1, +x2, +y2, +r]); }
+            ellipse(x, y, rx, ry, rot, sa, ea, ccw) { this.__ops.push(['ellipse', +x, +y, +rx, +ry, +rot, +sa, +ea, !!ccw]); }
+            rect(x, y, w, h) { this.__ops.push(['rect', +x, +y, +w, +h]); }
+            roundRect(x, y, w, h, radii) { this.__ops.push(['roundRect', +x, +y, +w, +h, radii]); }
+        }
+        globalThis.Path2D = Path2D;
         function __aeroCreate2DContext() {
             return {
                 fillStyle: '#000',
@@ -109,9 +186,21 @@ pub fn install_webgl_and_canvas(rt: &mut Runtime) -> Rc<RefCell<GlState>> {
                 clearRect() {},
                 fillText() {},
                 beginPath() {},
+                closePath() {},
                 moveTo() {},
                 lineTo() {},
+                bezierCurveTo() {},
+                quadraticCurveTo() {},
+                arc() {},
+                arcTo() {},
+                ellipse() {},
+                rect() {},
+                roundRect() {},
+                fill() {},
                 stroke() {},
+                clip() {},
+                isPointInPath() { return false; },
+                isPointInStroke() { return false; },
                 getImageData(x, y, w, h) {
                     let len = Math.max(0, (w | 0) * (h | 0) * 4);
                     let data = new Uint8ClampedArray(len);

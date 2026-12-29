@@ -158,9 +158,22 @@ pub fn install_extra_web_apis(rt: &mut Runtime) {
                 zIndex: 'auto'
             };
             let out = Object.assign({}, defaults, st);
+            if (st && typeof st._ensureInit === 'function') st._ensureInit();
+            if (st && st.__props) {
+                for (let kv of st.__props) {
+                    let k = kv[0], v = kv[1];
+                    out[k] = v;
+                    let camel = ('' + k).replace(/-([a-z])/g, function(_, c) { return c.toUpperCase(); });
+                    out[camel] = v;
+                }
+            }
             if (el && el.hidden) out.display = 'none';
             out.getPropertyValue = function(prop) {
                 let k = String(prop || '');
+                if (st && typeof st.getPropertyValue === 'function') {
+                    let sv = st.getPropertyValue(k);
+                    if (sv !== undefined && sv !== null && sv !== '') return String(sv);
+                }
                 let camel = k.replace(/-([a-z])/g, function(_, c) { return c.toUpperCase(); });
                 if (this[k] !== undefined && this[k] !== '') return String(this[k]);
                 if (this[camel] !== undefined && this[camel] !== '') return String(this[camel]);
@@ -631,14 +644,27 @@ pub fn install_extra_web_apis(rt: &mut Runtime) {
                         let m = storeMap.get(sname) || new Map();
                         storeMap.set(sname, m);
                         flush();
-                        return { put(v, k) { m.set(k, v); flush(); }, get(k) { return { result: m.get(k) }; } };
+                        return {
+                            name: '' + sname,
+                            indexNames: [],
+                            createIndex(inm) { return { name: '' + inm }; },
+                            deleteIndex() {},
+                            index(inm) { return { name: '' + inm, get() { return { result: undefined, onsuccess: null }; } }; },
+                            put(v, k) { m.set(k, v); flush(); },
+                            get(k) { return { result: m.get(k) }; }
+                        };
                     },
                     transaction(sname) {
                         let m = storeMap.get(sname);
                         if (!m) { m = new Map(); storeMap.set(sname, m); }
                         return {
-                            objectStore() {
+                            objectStore(osName) {
                                 return {
+                                    name: '' + (osName || sname),
+                                    indexNames: [],
+                                    createIndex(inm) { return { name: '' + inm }; },
+                                    deleteIndex() {},
+                                    index(inm) { return { name: '' + inm, get() { return { result: undefined, onsuccess: null }; } }; },
                                     put(v, k) { m.set(k, v); flush(); return { result: k, onsuccess: null }; },
                                     add(v, k) { m.set(k, v); flush(); return { result: k, onsuccess: null }; },
                                     get(k) { return { result: m.get(k), onsuccess: null }; },

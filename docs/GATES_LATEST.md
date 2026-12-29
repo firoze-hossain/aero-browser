@@ -1,19 +1,19 @@
 # Aero Browser — Ground-Truth Gates Report
 
-- **Commit**: `f664f7b`
-- **Generated At**: 2026-12-29 13:45:36 UTC
+- **Commit**: `3a487e3`
+- **Generated At**: 2026-12-29 14:07:07 UTC
 - **Generator**: `bash tools/run_all_gates.sh`
 
 ## Gate Summary
 
 | Gate | Status | Measured | Target |
 |---|---|---|---|
-| `engine_repros.js` | FAIL | 2 failed (FAIL date.toGMTString got THROW [object Error] expected Thu, 01 Jan 1970 00:00:00 GMT; FAIL canvas.Path2D got undefined expected function) | 15/15 PASS |
+| `engine_repros.js` | PASS | 15/15 PASS | 15/15 PASS |
 | `vite_module_tla` | FAIL | #app empty (TLA after fetch not resumed) | `<h1>Hello world</h1>` rendered |
 | `fetch_battery` | PASS | 4 passed, 0 failed | 0 failed |
 | `real_world_libs` | PASS | 17/17 | 17/17 |
-| `test262_sample200` | FAIL | 3843/4094 (93.9%) | >= 95.0% |
-| `js_perf` | PASS | loop3e7_plain=74ms, loop3e7_let=88ms, fib35=393ms, map5e5=1360ms | loop3e7_plain <= 150ms |
+| `test262_sample200` | FAIL | 3848/4094 (94.0%) | >= 95.0% |
+| `js_perf` | PASS | loop3e7_plain=49ms, loop3e7_let=60ms, fib35=262ms, map5e5=700ms | loop3e7_plain <= 150ms |
 | `corpus_50` | FAIL | measurable=33/50, mean_ssim=0.5307, blank=25, top25_js_err=14, median_tti=3788.5ms | mean_ssim >= 0.90, blank=0, top25_err=0 |
 
 ## 50-Site Breakdown (`tools/corpus_50/report.json`)
