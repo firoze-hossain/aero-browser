@@ -60,11 +60,34 @@ pub fn install_full_dom_webidl(rt: &mut Runtime) {
         }
 
         class CSSStyleDeclaration {
-            constructor(el) { this.__el = el; this.__props = new Map(); }
-            setProperty(k, v) { this.__props.set('' + k, '' + v); this._sync(); }
-            getPropertyValue(k) { let ks = '' + k; return this.__props.get(ks) || (this[ks] !== undefined ? '' + this[ks] : ''); }
-            removeProperty(k) { this.__props.delete('' + k); this._sync(); }
+            constructor(el) {
+                this.__el = el;
+                this.__props = null;
+                this.__inited = false;
+            }
+            _ensureInit() {
+                if (this.__inited) return;
+                this.__inited = true;
+                this.__props = new Map();
+                if (this.__el && this.__el.getAttribute) {
+                    let raw = this.__el.getAttribute('style');
+                    if (raw) {
+                        for (let part of ('' + raw).split(';')) {
+                            let idx = part.indexOf(':');
+                            if (idx > 0) {
+                                let k = part.slice(0, idx).trim().toLowerCase();
+                                let val = part.slice(idx + 1).trim();
+                                if (k) this.__props.set(k, val);
+                            }
+                        }
+                    }
+                }
+            }
+            setProperty(k, v) { this._ensureInit(); this.__props.set(('' + k).toLowerCase(), '' + v); this._sync(); }
+            getPropertyValue(k) { this._ensureInit(); let ks = ('' + k).toLowerCase(); return this.__props.get(ks) || ''; }
+            removeProperty(k) { this._ensureInit(); let ks = ('' + k).toLowerCase(); let old = this.__props.get(ks) || ''; this.__props.delete(ks); this._sync(); return old; }
             _sync() {
+                if (!this.__props) return;
                 let parts = [];
                 for (let kv of this.__props) parts.push(kv[0] + ':' + kv[1]);
                 if (this.__el && this.__el.setAttribute) {
@@ -72,23 +95,46 @@ pub fn install_full_dom_webidl(rt: &mut Runtime) {
                 }
             }
             get cssText() {
+                this._ensureInit();
                 let parts = [];
                 for (let kv of this.__props) parts.push(kv[0] + ':' + kv[1]);
                 return parts.join(';');
             }
             set cssText(v) {
-                this.__props.clear();
+                this.__inited = true;
+                this.__props = new Map();
                 let s = (v === null || v === undefined) ? '' : ('' + v);
                 for (let part of s.split(';')) {
                     let idx = part.indexOf(':');
                     if (idx > 0) {
-                        let k = part.slice(0, idx).trim();
+                        let k = part.slice(0, idx).trim().toLowerCase();
                         let val = part.slice(idx + 1).trim();
                         if (k) this.__props.set(k, val);
                     }
                 }
                 this._sync();
             }
+        }
+        for (const [__cp, __ck] of [
+            ['visibility', 'visibility'], ['display', 'display'], ['opacity', 'opacity'],
+            ['color', 'color'], ['backgroundColor', 'background-color'], ['background', 'background'],
+            ['width', 'width'], ['height', 'height'], ['minWidth', 'min-width'], ['minHeight', 'min-height'],
+            ['maxWidth', 'max-width'], ['maxHeight', 'max-height'],
+            ['top', 'top'], ['left', 'left'], ['right', 'right'], ['bottom', 'bottom'],
+            ['margin', 'margin'], ['marginTop', 'margin-top'], ['marginLeft', 'margin-left'],
+            ['padding', 'padding'], ['paddingTop', 'padding-top'], ['paddingLeft', 'padding-left'],
+            ['position', 'position'], ['zIndex', 'z-index'], ['overflow', 'overflow'],
+            ['transform', 'transform'], ['pointerEvents', 'pointer-events'], ['cursor', 'cursor'],
+            ['fontSize', 'font-size'], ['cssFloat', 'float']
+        ]) {
+            Object.defineProperty(CSSStyleDeclaration.prototype, __cp, {
+                configurable: true,
+                get() { return this.getPropertyValue(__ck); },
+                set(v) {
+                    if (v === '' || v === null || v === undefined) this.removeProperty(__ck);
+                    else this.setProperty(__ck, v);
+                }
+            });
         }
 
         var __aeroNodeCache = new Map();
@@ -155,6 +201,108 @@ pub fn install_full_dom_webidl(rt: &mut Runtime) {
         class HTMLScriptElement extends HTMLElement {}
         class HTMLStyleElement extends HTMLElement {}
         class HTMLLinkElement extends HTMLElement {}
+        class CSSStyleSheet {
+            constructor(owner) {
+                this.ownerNode = owner || null;
+                this.cssRules = [];
+                this.rules = this.cssRules;
+                this.disabled = false;
+            }
+            _makeRule(rule) {
+                let s = '' + rule;
+                let t = s.trimStart();
+                let tp = t.startsWith('@media') ? 4 : t.startsWith('@import') ? 3 : 1;
+                let nested = [];
+                return {
+                    type: tp,
+                    cssText: s,
+                    style: {},
+                    cssRules: nested,
+                    rules: nested,
+                    insertRule(r, idx) {
+                        let i = (idx === undefined || idx < 0 || idx > nested.length) ? nested.length : idx;
+                        nested.splice(i, 0, { type: 1, cssText: '' + r, style: {}, cssRules: [], rules: [] });
+                        return i;
+                    },
+                    deleteRule(idx) {
+                        if (idx >= 0 && idx < nested.length) nested.splice(idx, 1);
+                    }
+                };
+            }
+            insertRule(rule, idx) {
+                let i = (idx === undefined || idx < 0 || idx > this.cssRules.length) ? this.cssRules.length : idx;
+                this.cssRules.splice(i, 0, this._makeRule(rule));
+                return i;
+            }
+            deleteRule(idx) {
+                if (idx >= 0 && idx < this.cssRules.length) this.cssRules.splice(idx, 1);
+            }
+            replaceSync(text) {
+                this.cssRules = [];
+                this.rules = this.cssRules;
+                let s = '' + (text || '');
+                let n = s.length;
+                if (n > 65536) {
+                    this.cssRules.push(this._makeRule(s.slice(0, 256)));
+                    return;
+                }
+                let pos = 0, depth = 0, start = 0;
+                while (pos < n) {
+                    let o = s.indexOf('{', pos);
+                    let c = s.indexOf('}', pos);
+                    if (c === -1) break;
+                    if (o !== -1 && o < c) {
+                        depth++;
+                        pos = o + 1;
+                    } else {
+                        if (depth > 0) depth--;
+                        if (depth === 0) {
+                            let rule = s.slice(start, c + 1).trim();
+                            if (rule) this.cssRules.push(this._makeRule(rule));
+                            start = c + 1;
+                        }
+                        pos = c + 1;
+                    }
+                }
+            }
+            replace(text) { this.replaceSync(text); return Promise.resolve(this); }
+        }
+        Object.defineProperty(HTMLStyleElement.prototype, 'sheet', {
+            configurable: true,
+            get() {
+                if (!this.__sheet) {
+                    this.__sheet = new CSSStyleSheet(this);
+                    let txt = this.textContent;
+                    if (txt) this.__sheet.replaceSync(txt);
+                }
+                return this.__sheet;
+            }
+        });
+        Object.defineProperty(HTMLLinkElement.prototype, 'sheet', {
+            configurable: true,
+            get() {
+                let rel = (this.getAttribute && this.getAttribute('rel') || '').toLowerCase();
+                if (rel !== 'stylesheet') return null;
+                if (!this.__sheet) this.__sheet = new CSSStyleSheet(this);
+                return this.__sheet;
+            }
+        });
+        Object.defineProperty(HTMLLinkElement.prototype, 'relList', {
+            configurable: true,
+            get() {
+                return {
+                    supports(tok) {
+                        let t = ('' + tok).toLowerCase();
+                        return t === 'prefetch' || t === 'preload' || t === 'stylesheet' || t === 'preconnect' || t === 'dns-prefetch';
+                    },
+                    contains(tok) {
+                        let rel = (this.getAttribute && this.getAttribute('rel') || '').toLowerCase().split(/\s+/);
+                        return rel.includes(('' + tok).toLowerCase());
+                    }
+                };
+            }
+        });
+        if (typeof globalThis.CSSStyleSheet === 'undefined') globalThis.CSSStyleSheet = CSSStyleSheet;
         class HTMLFormElement extends HTMLElement {}
         class HTMLInputElement extends HTMLElement {}
         class HTMLButtonElement extends HTMLElement {}
@@ -296,6 +444,108 @@ pub fn install_full_dom_webidl(rt: &mut Runtime) {
         class HTMLScriptElement extends HTMLElement {}
         class HTMLStyleElement extends HTMLElement {}
         class HTMLLinkElement extends HTMLElement {}
+        class CSSStyleSheet {
+            constructor(owner) {
+                this.ownerNode = owner || null;
+                this.cssRules = [];
+                this.rules = this.cssRules;
+                this.disabled = false;
+            }
+            _makeRule(rule) {
+                let s = '' + rule;
+                let t = s.trimStart();
+                let tp = t.startsWith('@media') ? 4 : t.startsWith('@import') ? 3 : 1;
+                let nested = [];
+                return {
+                    type: tp,
+                    cssText: s,
+                    style: {},
+                    cssRules: nested,
+                    rules: nested,
+                    insertRule(r, idx) {
+                        let i = (idx === undefined || idx < 0 || idx > nested.length) ? nested.length : idx;
+                        nested.splice(i, 0, { type: 1, cssText: '' + r, style: {}, cssRules: [], rules: [] });
+                        return i;
+                    },
+                    deleteRule(idx) {
+                        if (idx >= 0 && idx < nested.length) nested.splice(idx, 1);
+                    }
+                };
+            }
+            insertRule(rule, idx) {
+                let i = (idx === undefined || idx < 0 || idx > this.cssRules.length) ? this.cssRules.length : idx;
+                this.cssRules.splice(i, 0, this._makeRule(rule));
+                return i;
+            }
+            deleteRule(idx) {
+                if (idx >= 0 && idx < this.cssRules.length) this.cssRules.splice(idx, 1);
+            }
+            replaceSync(text) {
+                this.cssRules = [];
+                this.rules = this.cssRules;
+                let s = '' + (text || '');
+                let n = s.length;
+                if (n > 65536) {
+                    this.cssRules.push(this._makeRule(s.slice(0, 256)));
+                    return;
+                }
+                let pos = 0, depth = 0, start = 0;
+                while (pos < n) {
+                    let o = s.indexOf('{', pos);
+                    let c = s.indexOf('}', pos);
+                    if (c === -1) break;
+                    if (o !== -1 && o < c) {
+                        depth++;
+                        pos = o + 1;
+                    } else {
+                        if (depth > 0) depth--;
+                        if (depth === 0) {
+                            let rule = s.slice(start, c + 1).trim();
+                            if (rule) this.cssRules.push(this._makeRule(rule));
+                            start = c + 1;
+                        }
+                        pos = c + 1;
+                    }
+                }
+            }
+            replace(text) { this.replaceSync(text); return Promise.resolve(this); }
+        }
+        Object.defineProperty(HTMLStyleElement.prototype, 'sheet', {
+            configurable: true,
+            get() {
+                if (!this.__sheet) {
+                    this.__sheet = new CSSStyleSheet(this);
+                    let txt = this.textContent;
+                    if (txt) this.__sheet.replaceSync(txt);
+                }
+                return this.__sheet;
+            }
+        });
+        Object.defineProperty(HTMLLinkElement.prototype, 'sheet', {
+            configurable: true,
+            get() {
+                let rel = (this.getAttribute && this.getAttribute('rel') || '').toLowerCase();
+                if (rel !== 'stylesheet') return null;
+                if (!this.__sheet) this.__sheet = new CSSStyleSheet(this);
+                return this.__sheet;
+            }
+        });
+        Object.defineProperty(HTMLLinkElement.prototype, 'relList', {
+            configurable: true,
+            get() {
+                return {
+                    supports(tok) {
+                        let t = ('' + tok).toLowerCase();
+                        return t === 'prefetch' || t === 'preload' || t === 'stylesheet' || t === 'preconnect' || t === 'dns-prefetch';
+                    },
+                    contains(tok) {
+                        let rel = (this.getAttribute && this.getAttribute('rel') || '').toLowerCase().split(/\s+/);
+                        return rel.includes(('' + tok).toLowerCase());
+                    }
+                };
+            }
+        });
+        if (typeof globalThis.CSSStyleSheet === 'undefined') globalThis.CSSStyleSheet = CSSStyleSheet;
         class HTMLCanvasElement extends HTMLElement {}
         class Document extends Node {}
         class DocumentFragment extends Node {}
@@ -1285,6 +1535,8 @@ pub fn install_full_dom_webidl(rt: &mut Runtime) {
                 : nm === 'INPUT' ? HTMLInputElement.prototype
                 : nm === 'A' ? HTMLAnchorElement.prototype
                 : nm === 'SCRIPT' ? HTMLScriptElement.prototype
+                : nm === 'STYLE' ? HTMLStyleElement.prototype
+                : nm === 'LINK' ? HTMLLinkElement.prototype
                 : HTMLElement.prototype;
             let el = Object.create(proto);
             el.__nid = key;
@@ -2261,6 +2513,20 @@ pub fn install_full_dom_webidl(rt: &mut Runtime) {
                     configurable: true,
                     get() { return (typeof location !== 'undefined' && location.hostname) ? location.hostname : ''; },
                     set(_v) {}
+                });
+            }
+            if (document.styleSheets === undefined) {
+                Object.defineProperty(document, 'styleSheets', {
+                    configurable: true,
+                    get() {
+                        if (typeof document.querySelectorAll !== 'function') return [];
+                        let list = document.querySelectorAll('style, link[rel="stylesheet"]');
+                        let out = [];
+                        for (let i = 0; i < list.length; i++) {
+                            if (list[i] && list[i].sheet) out.push(list[i].sheet);
+                        }
+                        return out;
+                    }
                 });
             }
             if (typeof Document !== 'undefined' && !Document.prototype.hasFocus) {

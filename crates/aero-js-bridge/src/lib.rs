@@ -47,6 +47,7 @@ pub struct AeroJsBridge {
     async_fetch: web_apis::SharedAsyncFetchState,
     module_base: Rc<RefCell<String>>,
     pending_due_cbs: std::collections::VecDeque<Value>,
+    last_reflow_at: Option<std::time::Instant>,
 }
 
 impl AeroJsBridge {
@@ -212,6 +213,7 @@ impl AeroJsBridge {
             async_fetch,
             module_base,
             pending_due_cbs: std::collections::VecDeque::new(),
+            last_reflow_at: None,
         }
     }
 
@@ -336,6 +338,8 @@ impl JsEngineBackend for AeroJsBridge {
     }
 
     fn tick(&mut self, delta_ms: u64) {
+        let dbg_tick = std::env::var_os("AERO_DEBUG_TRACE").is_some();
+        let t0 = std::time::Instant::now();
         let wait_ms = if self.arena.borrow().timers.is_empty() {
             delta_ms.min(50)
         } else {
@@ -354,6 +358,7 @@ impl JsEngineBackend for AeroJsBridge {
                 });
             }
         }
+        let fetch_ms = t0.elapsed().as_millis();
         let due_cbs: Vec<Value> = {
             let mut ar = self.arena.borrow_mut();
             ar.now_ms = ar.now_ms.saturating_add(delta_ms);
@@ -383,12 +388,14 @@ impl JsEngineBackend for AeroJsBridge {
             .unwrap_or_else(|| delta_ms.max(8));
         let t_tick = std::time::Instant::now();
         let mut ran_any = false;
+        let mut ran_count = 0usize;
         while let Some(cb) = self.pending_due_cbs.pop_front() {
             if ran_any && (t_tick.elapsed().as_millis() as u64) >= slice_ms {
                 self.pending_due_cbs.push_front(cb);
                 break;
             }
             ran_any = true;
+            ran_count += 1;
             if !self.runtime.is_callable(cb) {
                 continue;
             }
@@ -402,13 +409,30 @@ impl JsEngineBackend for AeroJsBridge {
                 });
             }
         }
+        let cb_ms = t_tick.elapsed().as_millis();
+        let t_micro = std::time::Instant::now();
         self.runtime.run_microtasks();
-        if self.live_arena.borrow().dirty {
+        let micro_ms = t_micro.elapsed().as_millis();
+        let t_reflow = std::time::Instant::now();
+        let should_reflow = self.live_arena.borrow().dirty
+            && (self.pending_due_cbs.is_empty()
+                || self
+                    .last_reflow_at
+                    .is_none_or(|t| t_reflow.duration_since(t).as_millis() >= 150));
+        if should_reflow {
             self.live_arena.borrow_mut().dirty = false;
+            self.last_reflow_at = Some(t_reflow);
             let _ = self.runtime.eval(
                 "if (typeof __aeroNotifyLayoutReflow === 'function') { __aeroNotifyLayoutReflow(typeof window !== 'undefined' && window.innerWidth ? window.innerWidth : 1280, typeof window !== 'undefined' && window.innerHeight ? window.innerHeight : 720); }",
             );
             self.runtime.run_microtasks();
+        }
+        let reflow_ms = t_reflow.elapsed().as_millis();
+        if dbg_tick && (fetch_ms > 10 || cb_ms > 10 || micro_ms > 10 || reflow_ms > 10) {
+            eprintln!(
+                "[DEBUG_TICK] fetch={fetch_ms}ms cb={cb_ms}ms (ran={ran_count}, rem={}) micro={micro_ms}ms reflow={reflow_ms}ms",
+                self.pending_due_cbs.len()
+            );
         }
     }
 

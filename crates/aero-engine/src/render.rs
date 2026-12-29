@@ -768,9 +768,10 @@ fn render_layout_box(
     let styled = layout_box.get_styled_node();
     let bbox = layout_box.dimensions.border_box();
     let css_clip = styled.and_then(|s| parse_clip_box(s, bbox));
-    if styled.is_some_and(|s| s.visibility_hidden() || s.opacity() <= 0.0) {
+    if styled.is_some_and(|s| s.opacity() <= 0.0) {
         return;
     }
+    let is_vis_hidden = styled.is_some_and(|s| s.visibility_hidden());
     if let Some(cr) = css_clip {
         if cr.width <= 0.0 || cr.height <= 0.0 {
             return;
@@ -778,7 +779,8 @@ fn render_layout_box(
     }
 
     // Record interactive hit region for links, inputs, textareas, and buttons
-    if let Some(s) = styled {
+    if !is_vis_hidden {
+        if let Some(s) = styled {
         if let Some(elem) = s.node.element_data() {
             let bbox = layout_box.dimensions.border_box();
             if bbox.width > 0.0 && bbox.height > 0.0 {
@@ -823,6 +825,7 @@ fn render_layout_box(
                 }
             }
         }
+        }
     }
 
     let pos_mode = styled
@@ -866,8 +869,10 @@ fn render_layout_box(
             )
         });
 
-    render_background(list, layout_box, image_resolver);
-    render_borders(list, layout_box);
+    if !is_vis_hidden {
+        render_background(list, layout_box, image_resolver);
+        render_borders(list, layout_box);
+    }
 
     if clips {
         list.push(DisplayItem::PushClip {
@@ -875,7 +880,9 @@ fn render_layout_box(
         });
     }
 
-    render_content(list, layout_box, image_resolver);
+    if !is_vis_hidden {
+        render_content(list, layout_box, image_resolver);
+    }
 
     let child_bounds = (bbox.y, bbox.y + bbox.height);
     // Sort children by CSS z-index for proper stacking order

@@ -1342,15 +1342,32 @@ pub fn install_web_apis(rt: &mut Runtime, http_fn: Option<SharedHttpCallback>) -
             }
         }
         function __aeroNotifyLayoutReflow(vpW, vpH) {
+            let __hasRo = false;
+            for (let ro of __aeroResizeObservers) {
+                if (ro.__targets.length > 0 && typeof ro.__cb === 'function') { __hasRo = true; break; }
+            }
+            let __hasIo = false;
+            for (let io of __aeroIntersectionObservers) {
+                if (io.__targets.length > 0 && typeof io.__cb === 'function') { __hasIo = true; break; }
+            }
+            if (!__hasRo && !__hasIo) return;
             for (let ro of __aeroResizeObservers) {
                 if (ro.__targets.length === 0 || typeof ro.__cb !== 'function') continue;
-                let entries = ro.__targets.map(t => ({
-                    target: t,
-                    contentRect: t && typeof t.getBoundingClientRect === 'function'
+                if (!ro.__lastSize) ro.__lastSize = new WeakMap();
+                let changed = [];
+                for (let t of ro.__targets) {
+                    let rect = t && typeof t.getBoundingClientRect === 'function'
                         ? t.getBoundingClientRect()
-                        : { x: 0, y: 0, width: vpW, height: vpH, top: 0, right: vpW, bottom: vpH, left: 0 }
-                }));
-                ro.__cb(entries, ro);
+                        : { x: 0, y: 0, width: vpW, height: vpH, top: 0, right: vpW, bottom: vpH, left: 0 };
+                    let sig = Math.round(rect.width) + 'x' + Math.round(rect.height);
+                    if (ro.__lastSize.get(t) !== sig) {
+                        ro.__lastSize.set(t, sig);
+                        changed.push({ target: t, contentRect: rect });
+                    }
+                }
+                if (changed.length > 0) {
+                    ro.__cb(changed, ro);
+                }
             }
             for (let io of __aeroIntersectionObservers) {
                 if (io.__targets.length === 0 || typeof io.__cb !== 'function') continue;
