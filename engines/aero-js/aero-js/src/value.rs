@@ -236,7 +236,7 @@ impl Value {
         } else if let Some(s) = self.as_string() {
             !s.is_empty()
         } else if let Some(bi) = self.as_bigint() {
-            bi.0 != 0
+            !bi.0.is_zero()
         } else {
             true
         }
@@ -268,7 +268,7 @@ impl Value {
     }
 }
 
-pub struct JsBigInt(pub i128);
+pub struct JsBigInt(pub crate::bigint::BigIntVal);
 
 impl crate::heap::Trace for JsBigInt {
     fn trace(&self, _tracer: &mut crate::heap::Tracer) {}

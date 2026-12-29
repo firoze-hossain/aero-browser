@@ -1059,8 +1059,12 @@ impl Vm {
                     if va.is_object() {
                         va = try_op!(self.to_primitive(va, false));
                     }
-                    let fa = self.to_number(va);
-                    self.regs[base + dst as usize] = Value::from_bool(fa < imm as f64);
+                    let res = if let Some(ba) = va.as_bigint() {
+                        ba.0.cmp_f64(imm as f64) == Some(core::cmp::Ordering::Less)
+                    } else {
+                        self.to_number(va) < imm as f64
+                    };
+                    self.regs[base + dst as usize] = Value::from_bool(res);
                     Ok(())
                 }
                 Op::Sub { dst, a, b } => {
@@ -1080,8 +1084,11 @@ impl Vm {
                         try_op!(Err(self.make_type_error("Cannot convert a Symbol value to a number")));
                     }
                     if let (Some(ba), Some(bb)) = (va.as_bigint(), vb.as_bigint()) {
-                        let bi = self.heap.alloc(GcKind::BigInt, JsBigInt(ba.0.wrapping_sub(bb.0)));
+                        let out = ba.0.sub(&bb.0);
+                        let bi = self.heap.alloc(GcKind::BigInt, JsBigInt(out));
                         self.regs[base + dst as usize] = bi.as_value();
+                    } else if va.as_bigint().is_some() || vb.as_bigint().is_some() {
+                        try_op!(Err(self.make_type_error("Cannot mix BigInt and other types")));
                     } else {
                         let res = self.to_number(va) - self.to_number(vb);
                         self.regs[base + dst as usize] = Value::from_f64(res);
@@ -1105,8 +1112,11 @@ impl Vm {
                         try_op!(Err(self.make_type_error("Cannot convert a Symbol value to a number")));
                     }
                     if let (Some(ba), Some(bb)) = (va.as_bigint(), vb.as_bigint()) {
-                        let bi = self.heap.alloc(GcKind::BigInt, JsBigInt(ba.0.wrapping_mul(bb.0)));
+                        let out = ba.0.mul(&bb.0);
+                        let bi = self.heap.alloc(GcKind::BigInt, JsBigInt(out));
                         self.regs[base + dst as usize] = bi.as_value();
+                    } else if va.as_bigint().is_some() || vb.as_bigint().is_some() {
+                        try_op!(Err(self.make_type_error("Cannot mix BigInt and other types")));
                     } else {
                         let res = self.to_number(va) * self.to_number(vb);
                         self.regs[base + dst as usize] = Value::from_f64(res);
@@ -1125,15 +1135,17 @@ impl Vm {
                         try_op!(Err(self.make_type_error("Cannot convert a Symbol value to a number")));
                     }
                     if let (Some(ba), Some(bb)) = (va.as_bigint(), vb.as_bigint()) {
-                        if bb.0 == 0 {
+                        let Some((q, _)) = ba.0.div_rem(&bb.0) else {
                             let err = self.make_range_error("Division by zero");
                             if !self.unwind_exception(err, target_depth) {
                                 return Err(err);
                             }
                             continue;
-                        }
-                        let bi = self.heap.alloc(GcKind::BigInt, JsBigInt(ba.0.wrapping_div(bb.0)));
+                        };
+                        let bi = self.heap.alloc(GcKind::BigInt, JsBigInt(q));
                         self.regs[base + dst as usize] = bi.as_value();
+                    } else if va.as_bigint().is_some() || vb.as_bigint().is_some() {
+                        try_op!(Err(self.make_type_error("Cannot mix BigInt and other types")));
                     } else {
                         let res = self.to_number(va) / self.to_number(vb);
                         self.regs[base + dst as usize] = Value::from_f64(res);
@@ -1158,15 +1170,17 @@ impl Vm {
                         try_op!(Err(self.make_type_error("Cannot convert a Symbol value to a number")));
                     }
                     if let (Some(ba), Some(bb)) = (va.as_bigint(), vb.as_bigint()) {
-                        if bb.0 == 0 {
+                        let Some((_, r)) = ba.0.div_rem(&bb.0) else {
                             let err = self.make_range_error("Division by zero");
                             if !self.unwind_exception(err, target_depth) {
                                 return Err(err);
                             }
                             continue;
-                        }
-                        let bi = self.heap.alloc(GcKind::BigInt, JsBigInt(ba.0.wrapping_rem(bb.0)));
+                        };
+                        let bi = self.heap.alloc(GcKind::BigInt, JsBigInt(r));
                         self.regs[base + dst as usize] = bi.as_value();
+                    } else if va.as_bigint().is_some() || vb.as_bigint().is_some() {
+                        try_op!(Err(self.make_type_error("Cannot mix BigInt and other types")));
                     } else {
                         let res = self.to_number(va) % self.to_number(vb);
                         self.regs[base + dst as usize] = Value::from_f64(res);
@@ -1177,17 +1191,21 @@ impl Vm {
                     let va = self.regs[base + a as usize];
                     let vb = self.regs[base + b as usize];
                     if let (Some(ba), Some(bb)) = (va.as_bigint(), vb.as_bigint()) {
-                        if bb.0 < 0 {
-                            let err = self.make_range_error("Exponent must be positive");
-                            if !self.unwind_exception(err, target_depth) {
-                                return Err(err);
+                        match ba.0.pow(&bb.0) {
+                            Ok(out) => {
+                                let bi = self.heap.alloc(GcKind::BigInt, JsBigInt(out));
+                                self.regs[base + dst as usize] = bi.as_value();
                             }
-                            continue;
+                            Err(msg) => {
+                                let err = self.make_range_error(msg);
+                                if !self.unwind_exception(err, target_depth) {
+                                    return Err(err);
+                                }
+                            }
                         }
-                        let exp = (bb.0 as u128).min(u32::MAX as u128) as u32;
-                        let bi = self.heap.alloc(GcKind::BigInt, JsBigInt(ba.0.wrapping_pow(exp)));
-                        self.regs[base + dst as usize] = bi.as_value();
                         continue;
+                    } else if va.as_bigint().is_some() || vb.as_bigint().is_some() {
+                        try_op!(Err(self.make_type_error("Cannot mix BigInt and other types")));
                     }
                     let fa = self.to_number(va);
                     let fb = self.to_number(vb);
@@ -1210,7 +1228,7 @@ impl Vm {
                         continue;
                     }
                     if let Some(bi) = v.as_bigint() {
-                        let nb = self.heap.alloc(GcKind::BigInt, JsBigInt(bi.0.wrapping_neg()));
+                        let nb = self.heap.alloc(GcKind::BigInt, JsBigInt(bi.0.negate()));
                         self.regs[base + dst as usize] = nb.as_value();
                         continue;
                     }
@@ -1223,8 +1241,9 @@ impl Vm {
                     Ok(())
                 }
                 Op::BitNot { dst, src } => {
-                    let i = try_op!(self.to_i32_mut(self.regs[base + src as usize]));
-                    self.regs[base + dst as usize] = Value::from_i32(!i);
+                    let v = self.regs[base + src as usize];
+                    let val = try_op!(self.op_bitnot_slow(v));
+                    self.regs[base + dst as usize] = val;
                     Ok(())
                 }
                 Op::TypeOf { dst, src } => {
@@ -1234,26 +1253,24 @@ impl Vm {
                     Ok(())
                 }
                 Op::Shl { dst, a, b } => {
-                    let lhs = try_op!(self.to_i32_mut(self.regs[base + a as usize]));
-                    let rhs = (try_op!(self.to_i32_mut(self.regs[base + b as usize])) as u32) & 0x1F;
-                    self.regs[base + dst as usize] = Value::from_i32(lhs.wrapping_shl(rhs));
+                    let va = self.regs[base + a as usize];
+                    let vb = self.regs[base + b as usize];
+                    let val = try_op!(self.op_shl_slow(va, vb));
+                    self.regs[base + dst as usize] = val;
                     Ok(())
                 }
                 Op::Shr { dst, a, b } => {
-                    let lhs = try_op!(self.to_i32_mut(self.regs[base + a as usize]));
-                    let rhs = (try_op!(self.to_i32_mut(self.regs[base + b as usize])) as u32) & 0x1F;
-                    self.regs[base + dst as usize] = Value::from_i32(lhs.wrapping_shr(rhs));
+                    let va = self.regs[base + a as usize];
+                    let vb = self.regs[base + b as usize];
+                    let val = try_op!(self.op_shr_slow(va, vb));
+                    self.regs[base + dst as usize] = val;
                     Ok(())
                 }
                 Op::UShr { dst, a, b } => {
-                    let lhs = try_op!(self.to_i32_mut(self.regs[base + a as usize])) as u32;
-                    let rhs = (try_op!(self.to_i32_mut(self.regs[base + b as usize])) as u32) & 0x1F;
-                    let res = lhs.wrapping_shr(rhs);
-                    if res <= i32::MAX as u32 {
-                        self.regs[base + dst as usize] = Value::from_i32(res as i32);
-                    } else {
-                        self.regs[base + dst as usize] = Value::from_f64(res as f64);
-                    }
+                    let va = self.regs[base + a as usize];
+                    let vb = self.regs[base + b as usize];
+                    let val = try_op!(self.op_ushr_slow(va, vb));
+                    self.regs[base + dst as usize] = val;
                     Ok(())
                 }
                 Op::BitAnd { dst, a, b } => {
@@ -1263,9 +1280,8 @@ impl Vm {
                         self.regs[base + dst as usize] = Value::from_i32(ia & ib);
                         continue;
                     }
-                    let lhs = try_op!(self.to_i32_mut(va));
-                    let rhs = try_op!(self.to_i32_mut(vb));
-                    self.regs[base + dst as usize] = Value::from_i32(lhs & rhs);
+                    let val = try_op!(self.op_bitand_slow(va, vb));
+                    self.regs[base + dst as usize] = val;
                     Ok(())
                 }
                 Op::BitOr { dst, a, b } => {
@@ -1286,9 +1302,8 @@ impl Vm {
                         self.regs[base + dst as usize] = Value::from_i32(ia ^ ib);
                         continue;
                     }
-                    let lhs = try_op!(self.to_i32_mut(va));
-                    let rhs = try_op!(self.to_i32_mut(vb));
-                    self.regs[base + dst as usize] = Value::from_i32(lhs ^ rhs);
+                    let val = try_op!(self.op_bitxor_slow(va, vb));
+                    self.regs[base + dst as usize] = val;
                     Ok(())
                 }
                 Op::Lt { dst, a, b } => {
@@ -1444,7 +1459,11 @@ impl Vm {
                         } else {
                             va
                         };
-                        self.to_number(p) < imm as f64
+                        if let Some(ba) = p.as_bigint() {
+                            ba.0.cmp_f64(imm as f64) == Some(core::cmp::Ordering::Less)
+                        } else {
+                            self.to_number(p) < imm as f64
+                        }
                     };
                     if !cond {
                         pc = target as usize;
@@ -4880,6 +4899,34 @@ impl Vm {
         if let (Some(ba), Some(bb)) = (pa.as_bigint(), pb.as_bigint()) {
             return Ok(Some(ba.0.cmp(&bb.0)));
         }
+        if let Some(ba) = pa.as_bigint() {
+            if let Some(sb) = pb.as_string() {
+                let s = sb.to_rust_string();
+                let Some(bb) = crate::bigint::BigIntVal::parse_js_string(&s) else {
+                    return Ok(None);
+                };
+                return Ok(Some(ba.0.cmp(&bb)));
+            }
+            if pb.is_symbol() {
+                return Err(self.make_type_error("Cannot convert a Symbol value to a number"));
+            }
+            let nb = self.to_number(pb);
+            return Ok(ba.0.cmp_f64(nb));
+        }
+        if let Some(bb) = pb.as_bigint() {
+            if let Some(sa) = pa.as_string() {
+                let s = sa.to_rust_string();
+                let Some(ba) = crate::bigint::BigIntVal::parse_js_string(&s) else {
+                    return Ok(None);
+                };
+                return Ok(Some(ba.cmp(&bb.0)));
+            }
+            if pa.is_symbol() {
+                return Err(self.make_type_error("Cannot convert a Symbol value to a number"));
+            }
+            let na = self.to_number(pa);
+            return Ok(bb.0.cmp_f64(na).map(|o| o.reverse()));
+        }
         if pa.is_symbol() || pb.is_symbol() {
             return Err(self.make_type_error("Cannot convert a Symbol value to a number"));
         }
@@ -5086,7 +5133,7 @@ impl Vm {
             );
         }
         if let Some(bi) = v.as_bigint() {
-            let s = format!("{}", bi.0);
+            let s = bi.0.to_str_radix(10);
             return JsString::from_str_alloc(&mut self.heap, &s);
         }
         let formatted = self.format_value(v);
@@ -5138,7 +5185,7 @@ impl Vm {
             return s.to_rust_string();
         }
         if let Some(bi) = v.as_bigint() {
-            return format!("{}n", bi.0);
+            return format!("{}n", bi.0.to_str_radix(10));
         }
         if let Some(sid) = v.as_symbol() {
             let desc = self
@@ -5283,13 +5330,11 @@ impl Vm {
             }
             if let (Some(ba), Some(sb)) = (a.as_bigint(), b.as_string()) {
                 let s = sb.to_rust_string();
-                let trimmed = s.trim();
-                return Ok(trimmed.parse::<i128>().is_ok_and(|n| n == ba.0));
+                return Ok(crate::bigint::BigIntVal::parse_js_string(&s).is_some_and(|n| n == ba.0));
             }
             if let (Some(sa), Some(bb)) = (a.as_string(), b.as_bigint()) {
                 let s = sa.to_rust_string();
-                let trimmed = s.trim();
-                return Ok(trimmed.parse::<i128>().is_ok_and(|n| n == bb.0));
+                return Ok(crate::bigint::BigIntVal::parse_js_string(&s).is_some_and(|n| n == bb.0));
             }
             if let Some(ab) = a.as_bool() {
                 a = Value::from_f64(if ab { 1.0 } else { 0.0 });
@@ -5311,19 +5356,11 @@ impl Vm {
                 a = self.to_primitive(a, false)?;
                 continue;
             }
-            if let (Some(ba), Some(fb)) = (a.as_bigint(), b.as_f64()) {
-                return Ok(fb.is_finite()
-                    && fb.fract() == 0.0
-                    && fb >= i128::MIN as f64
-                    && fb <= i128::MAX as f64
-                    && (ba.0 as f64) == fb);
+            if let (Some(ba), Some(fb)) = (a.as_bigint(), b.as_f64().or_else(|| b.as_i32().map(|i| i as f64))) {
+                return Ok(ba.0.cmp_f64(fb) == Some(core::cmp::Ordering::Equal));
             }
-            if let (Some(fa), Some(bb)) = (a.as_f64(), b.as_bigint()) {
-                return Ok(fa.is_finite()
-                    && fa.fract() == 0.0
-                    && fa >= i128::MIN as f64
-                    && fa <= i128::MAX as f64
-                    && (bb.0 as f64) == fa);
+            if let (Some(fa), Some(bb)) = (a.as_f64().or_else(|| a.as_i32().map(|i| i as f64)), b.as_bigint()) {
+                return Ok(bb.0.cmp_f64(fa) == Some(core::cmp::Ordering::Equal));
             }
             return Ok(false);
         }
@@ -5469,9 +5506,10 @@ impl Vm {
             return Err(self.make_type_error("Cannot convert a Symbol value to a number"));
         }
         if let Some(bi) = p.as_bigint() {
+            let next_val = bi.0.add(&crate::bigint::BigIntVal::from_i64(delta as i64));
             let next_bi = self
                 .heap
-                .alloc(GcKind::BigInt, JsBigInt(bi.0.wrapping_add(delta as i128)))
+                .alloc(GcKind::BigInt, JsBigInt(next_val))
                 .as_value();
             self.regs[base + reg as usize] = next_bi;
             return Ok(if is_prefix { next_bi } else { p });
@@ -5520,7 +5558,7 @@ impl Vm {
             vb = self.to_primitive(vb, pref_str)?;
         }
         if let (Some(ba), Some(bb)) = (va.as_bigint(), vb.as_bigint()) {
-            let bi = self.heap.alloc(GcKind::BigInt, JsBigInt(ba.0.wrapping_add(bb.0)));
+            let bi = self.heap.alloc(GcKind::BigInt, JsBigInt(ba.0.add(&bb.0)));
             Ok(bi.as_value())
         } else if va.is_string() || vb.is_string() {
             if va.is_symbol() || vb.is_symbol() {
@@ -5541,7 +5579,16 @@ impl Vm {
     }
 
     #[inline(never)]
-    fn op_bitor_slow(&mut self, va: Value, vb: Value) -> Result<Value, Value> {
+    pub(crate) fn op_bitor_slow(&mut self, mut va: Value, mut vb: Value) -> Result<Value, Value> {
+        if va.is_object() { va = self.to_primitive(va, false)?; }
+        if vb.is_object() { vb = self.to_primitive(vb, false)?; }
+        if let (Some(ba), Some(bb)) = (va.as_bigint(), vb.as_bigint()) {
+            let out = ba.0.bitor(&bb.0);
+            return Ok(self.heap.alloc(GcKind::BigInt, JsBigInt(out)).as_value());
+        }
+        if va.as_bigint().is_some() || vb.as_bigint().is_some() {
+            return Err(self.make_type_error("Cannot mix BigInt and other types"));
+        }
         if let (Some(fa), Some(ib)) = (va.as_f64(), vb.as_i32())
             && fa.is_finite()
             && fa.abs() < 9_007_199_254_740_992.0
@@ -5551,6 +5598,98 @@ impl Vm {
         let lhs = self.to_i32_mut(va)?;
         let rhs = self.to_i32_mut(vb)?;
         Ok(Value::from_i32(lhs | rhs))
+    }
+
+    #[inline(never)]
+    pub(crate) fn op_bitand_slow(&mut self, mut va: Value, mut vb: Value) -> Result<Value, Value> {
+        if va.is_object() { va = self.to_primitive(va, false)?; }
+        if vb.is_object() { vb = self.to_primitive(vb, false)?; }
+        if let (Some(ba), Some(bb)) = (va.as_bigint(), vb.as_bigint()) {
+            let out = ba.0.bitand(&bb.0);
+            return Ok(self.heap.alloc(GcKind::BigInt, JsBigInt(out)).as_value());
+        }
+        if va.as_bigint().is_some() || vb.as_bigint().is_some() {
+            return Err(self.make_type_error("Cannot mix BigInt and other types"));
+        }
+        let lhs = self.to_i32_mut(va)?;
+        let rhs = self.to_i32_mut(vb)?;
+        Ok(Value::from_i32(lhs & rhs))
+    }
+
+    #[inline(never)]
+    pub(crate) fn op_bitxor_slow(&mut self, mut va: Value, mut vb: Value) -> Result<Value, Value> {
+        if va.is_object() { va = self.to_primitive(va, false)?; }
+        if vb.is_object() { vb = self.to_primitive(vb, false)?; }
+        if let (Some(ba), Some(bb)) = (va.as_bigint(), vb.as_bigint()) {
+            let out = ba.0.bitxor(&bb.0);
+            return Ok(self.heap.alloc(GcKind::BigInt, JsBigInt(out)).as_value());
+        }
+        if va.as_bigint().is_some() || vb.as_bigint().is_some() {
+            return Err(self.make_type_error("Cannot mix BigInt and other types"));
+        }
+        let lhs = self.to_i32_mut(va)?;
+        let rhs = self.to_i32_mut(vb)?;
+        Ok(Value::from_i32(lhs ^ rhs))
+    }
+
+    #[inline(never)]
+    pub(crate) fn op_shl_slow(&mut self, mut va: Value, mut vb: Value) -> Result<Value, Value> {
+        if va.is_object() { va = self.to_primitive(va, false)?; }
+        if vb.is_object() { vb = self.to_primitive(vb, false)?; }
+        if let (Some(ba), Some(bb)) = (va.as_bigint(), vb.as_bigint()) {
+            let out = ba.0.shl(&bb.0).map_err(|m| self.make_range_error(m))?;
+            return Ok(self.heap.alloc(GcKind::BigInt, JsBigInt(out)).as_value());
+        }
+        if va.as_bigint().is_some() || vb.as_bigint().is_some() {
+            return Err(self.make_type_error("Cannot mix BigInt and other types"));
+        }
+        let lhs = self.to_i32_mut(va)?;
+        let rhs = (self.to_i32_mut(vb)? as u32) & 0x1F;
+        Ok(Value::from_i32(lhs.wrapping_shl(rhs)))
+    }
+
+    #[inline(never)]
+    pub(crate) fn op_shr_slow(&mut self, mut va: Value, mut vb: Value) -> Result<Value, Value> {
+        if va.is_object() { va = self.to_primitive(va, false)?; }
+        if vb.is_object() { vb = self.to_primitive(vb, false)?; }
+        if let (Some(ba), Some(bb)) = (va.as_bigint(), vb.as_bigint()) {
+            let out = ba.0.shr(&bb.0).map_err(|m| self.make_range_error(m))?;
+            return Ok(self.heap.alloc(GcKind::BigInt, JsBigInt(out)).as_value());
+        }
+        if va.as_bigint().is_some() || vb.as_bigint().is_some() {
+            return Err(self.make_type_error("Cannot mix BigInt and other types"));
+        }
+        let lhs = self.to_i32_mut(va)?;
+        let rhs = (self.to_i32_mut(vb)? as u32) & 0x1F;
+        Ok(Value::from_i32(lhs.wrapping_shr(rhs)))
+    }
+
+    #[inline(never)]
+    pub(crate) fn op_ushr_slow(&mut self, mut va: Value, mut vb: Value) -> Result<Value, Value> {
+        if va.is_object() { va = self.to_primitive(va, false)?; }
+        if vb.is_object() { vb = self.to_primitive(vb, false)?; }
+        if va.as_bigint().is_some() || vb.as_bigint().is_some() {
+            return Err(self.make_type_error("BigInts have no unsigned right shift, use >> instead"));
+        }
+        let lhs = self.to_i32_mut(va)? as u32;
+        let rhs = (self.to_i32_mut(vb)? as u32) & 0x1F;
+        let res = lhs.wrapping_shr(rhs);
+        if res <= i32::MAX as u32 {
+            Ok(Value::from_i32(res as i32))
+        } else {
+            Ok(Value::from_f64(res as f64))
+        }
+    }
+
+    #[inline(never)]
+    pub(crate) fn op_bitnot_slow(&mut self, mut v: Value) -> Result<Value, Value> {
+        if v.is_object() { v = self.to_primitive(v, false)?; }
+        if let Some(bi) = v.as_bigint() {
+            let out = bi.0.bitnot();
+            return Ok(self.heap.alloc(GcKind::BigInt, JsBigInt(out)).as_value());
+        }
+        let i = self.to_i32_mut(v)?;
+        Ok(Value::from_i32(!i))
     }
 
     pub(crate) fn check_limits_and_gc(&mut self) -> Result<(), Value> {

@@ -7,6 +7,7 @@ extern crate alloc;
 #[cfg(feature = "std")]
 extern crate std;
 
+pub mod bigint;
 pub mod builtins;
 pub mod bytecode;
 pub mod compiler;

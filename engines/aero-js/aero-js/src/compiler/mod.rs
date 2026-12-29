@@ -2109,7 +2109,8 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                 }
             }
             Expr::BigInt(s) => {
-                let parsed = s.trim_end_matches('n').parse::<i128>().unwrap_or(0);
+                let parsed = crate::bigint::BigIntVal::parse_js_literal(s)
+                    .unwrap_or_else(crate::bigint::BigIntVal::zero);
                 let bi = self
                     .ctx
                     .heap

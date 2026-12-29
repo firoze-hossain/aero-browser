@@ -3480,7 +3480,7 @@ fn number_ctor_fn(vm: &mut Vm, this: Value, args: &[Value]) -> Result<Value, Val
     let n = match args.first() {
         Some(&v) => {
             if let Some(bi) = v.as_bigint() {
-                bi.0 as f64
+                bi.0.to_f64()
             } else {
                 vm.to_number_mut(v)?
             }
@@ -4114,7 +4114,7 @@ fn to_string_or_throw(vm: &mut Vm, v: Value) -> Result<String, Value> {
         return Err(vm.make_type_error("Cannot convert a Symbol value to a string"));
     }
     if let Some(bi) = prim.as_bigint() {
-        return Ok(format!("{}", bi.0));
+        return Ok(bi.0.to_str_radix(10));
     }
     Ok(vm.format_value(prim))
 }
@@ -6135,7 +6135,9 @@ fn value_hash(v: Value) -> u64 {
         return s.hash_utf16();
     }
     if let Some(bi) = v.as_bigint() {
-        return (bi.0 as u64) ^ ((bi.0 >> 64) as u64);
+        let lo = bi.0.limbs.first().copied().unwrap_or(0) as u64;
+        let hi = bi.0.limbs.get(1).copied().unwrap_or(0) as u64;
+        return lo ^ (hi << 32) ^ if bi.0.neg { 0x9e3779b97f4a7c15 } else { 0 };
     }
     v.raw_bits()
 }
@@ -7044,37 +7046,38 @@ fn symbol_key_for_fn(vm: &mut Vm, _this: Value, args: &[Value]) -> Result<Value,
 }
 
 fn bigint_ctor_fn(vm: &mut Vm, _this: Value, args: &[Value]) -> Result<Value, Value> {
+    if vm.native_construct_active {
+        return Err(vm.make_type_error("BigInt is not a constructor"));
+    }
     let mut v = args.first().copied().unwrap_or(Value::UNDEFINED);
     if v.is_object() {
         v = vm.to_primitive(v, false)?;
     }
     let n = if let Some(bi) = v.as_bigint() {
-        bi.0
+        bi.0.clone()
     } else if let Some(i) = v.as_i32() {
-        i128::from(i)
+        crate::bigint::BigIntVal::from_i64(i64::from(i))
     } else if let Some(f) = v.as_f64() {
         if f.is_nan() || f.is_infinite() || libm::trunc(f) != f {
             return Err(vm.make_range_error("The number cannot be converted to a BigInt because it is not an integer"));
         }
-        f as i128
+        if f == 0.0 {
+            crate::bigint::BigIntVal::zero()
+        } else if f >= i128::MIN as f64 && f <= i128::MAX as f64 {
+            crate::bigint::BigIntVal::from_i128(f as i128)
+        } else {
+            let s = format!("{:.0}", f);
+            crate::bigint::BigIntVal::parse_js_string(&s)
+                .ok_or_else(|| vm.make_range_error("The number cannot be converted to a BigInt"))?
+        }
     } else if let Some(b) = v.as_bool() {
-        i128::from(b)
+        crate::bigint::BigIntVal::from_i64(i64::from(b))
     } else if v.is_nullish() || v.is_symbol() {
         return Err(vm.make_type_error("Cannot convert null, undefined, or Symbol to a BigInt"));
     } else {
         let s = vm.format_value(v);
-        let trimmed = s.trim();
-        if trimmed.is_empty() {
-            0
-        } else if let Some(rest) = trimmed.strip_prefix("0b").or_else(|| trimmed.strip_prefix("0B")) {
-            i128::from_str_radix(rest, 2).map_err(|_| vm.make_syntax_error("Cannot convert to BigInt"))?
-        } else if let Some(rest) = trimmed.strip_prefix("0o").or_else(|| trimmed.strip_prefix("0O")) {
-            i128::from_str_radix(rest, 8).map_err(|_| vm.make_syntax_error("Cannot convert to BigInt"))?
-        } else if let Some(rest) = trimmed.strip_prefix("0x").or_else(|| trimmed.strip_prefix("0X")) {
-            i128::from_str_radix(rest, 16).map_err(|_| vm.make_syntax_error("Cannot convert to BigInt"))?
-        } else {
-            trimmed.parse::<i128>().map_err(|_| vm.make_syntax_error("Cannot convert to BigInt"))?
-        }
+        crate::bigint::BigIntVal::parse_js_string(&s)
+            .ok_or_else(|| vm.make_syntax_error("Cannot convert to BigInt"))?
     };
     Ok(vm.heap.alloc(GcKind::BigInt, JsBigInt(n)).as_value())
 }
@@ -11158,15 +11161,15 @@ fn atomics_ret_val(vm: &mut Vm, kind: crate::object::TypedArrayKind, v: i64) -> 
     use crate::object::TypedArrayKind as K;
     match kind {
         K::Uint32 => Value::from_f64((v as u32) as f64),
-        K::BigInt64 => vm.heap.alloc(GcKind::BigInt, JsBigInt(v as i128)).as_value(),
-        K::BigUint64 => vm.heap.alloc(GcKind::BigInt, JsBigInt((v as u64) as i128)).as_value(),
+        K::BigInt64 => vm.heap.alloc(GcKind::BigInt, JsBigInt(crate::bigint::BigIntVal::from_i64(v))).as_value(),
+        K::BigUint64 => vm.heap.alloc(GcKind::BigInt, JsBigInt(crate::bigint::BigIntVal::from_u64(v as u64))).as_value(),
         _ => Value::from_i32(v as i32),
     }
 }
 
 fn atomics_arg_i64(vm: &mut Vm, kind: crate::object::TypedArrayKind, v: Value) -> Result<i64, Value> {
     if kind.is_bigint() {
-        Ok(to_bigint_val(vm, v)? as i64)
+        Ok(to_bigint_val(vm, v)?.to_i64_wrapping())
     } else {
         Ok(vm.to_i32_mut(v)? as i64)
     }
@@ -11495,13 +11498,13 @@ pub fn read_typed_array_elem(kind: crate::object::TypedArrayKind, slice: &[u8], 
             let v = i64::from_le_bytes([
                 slice[0], slice[1], slice[2], slice[3], slice[4], slice[5], slice[6], slice[7],
             ]);
-            heap.alloc(GcKind::BigInt, JsBigInt(v as i128)).as_value()
+            heap.alloc(GcKind::BigInt, JsBigInt(crate::bigint::BigIntVal::from_i64(v))).as_value()
         }
         K::BigUint64 => {
             let v = u64::from_le_bytes([
                 slice[0], slice[1], slice[2], slice[3], slice[4], slice[5], slice[6], slice[7],
             ]);
-            heap.alloc(GcKind::BigInt, JsBigInt(v as i128)).as_value()
+            heap.alloc(GcKind::BigInt, JsBigInt(crate::bigint::BigIntVal::from_u64(v))).as_value()
         }
     }
 }
@@ -11515,13 +11518,13 @@ pub fn write_typed_array_elem(
 ) {
     use crate::object::TypedArrayKind as K;
     if kind.is_bigint() {
-        let bi = to_bigint_val(vm, val).unwrap_or(0);
+        let bi = to_bigint_val(vm, val).unwrap_or_else(|_| crate::bigint::BigIntVal::zero());
         if let Some(buf) = vm.realm.buffers.get_mut(buf_id as usize)
             && off + 8 <= buf.len()
         {
             let bytes = match kind {
-                K::BigInt64 => (bi as i64).to_le_bytes(),
-                _ => (bi as u64).to_le_bytes(),
+                K::BigInt64 => bi.to_i64_wrapping().to_le_bytes(),
+                _ => bi.to_u64_wrapping().to_le_bytes(),
             };
             buf[off..off + 8].copy_from_slice(&bytes);
         }
@@ -12162,7 +12165,7 @@ fn bigint_to_string(vm: &mut Vm, this: Value, args: &[Value]) -> Result<Value, V
     if !(2..=36).contains(&radix) {
         return Err(vm.make_range_error("toString() radix argument must be between 2 and 36"));
     }
-    let s = format_int_radix(bi.0.unsigned_abs(), bi.0 < 0, radix as u32);
+    let s = bi.0.to_str_radix(radix as u32);
     Ok(JsString::from_str_alloc(&mut vm.heap, &s).as_value())
 }
 
@@ -16614,20 +16617,21 @@ fn parse_bigint_str(s: &str) -> Option<i128> {
     t.parse::<i128>().ok()
 }
 
-fn to_bigint_val(vm: &mut Vm, v: Value) -> Result<i128, Value> {
+fn to_bigint_val(vm: &mut Vm, v: Value) -> Result<crate::bigint::BigIntVal, Value> {
     if let Some(bi) = v.as_bigint() {
-        return Ok(bi.0);
+        return Ok(bi.0.clone());
     }
     let prim = if v.is_object() { vm.to_primitive(v, false)? } else { v };
     if let Some(bi) = prim.as_bigint() {
-        return Ok(bi.0);
+        return Ok(bi.0.clone());
     }
     if let Some(b) = prim.as_bool() {
-        return Ok(if b { 1 } else { 0 });
+        return Ok(crate::bigint::BigIntVal::from_i64(if b { 1 } else { 0 }));
     }
     if let Some(s) = prim.as_string() {
         let rs = s.to_rust_string();
-        return parse_bigint_str(&rs).ok_or_else(|| vm.make_syntax_error("Cannot convert string to BigInt"));
+        return crate::bigint::BigIntVal::parse_js_string(&rs)
+            .ok_or_else(|| vm.make_syntax_error("Cannot convert string to BigInt"));
     }
     Err(vm.make_type_error("Cannot convert value to a BigInt"))
 }
@@ -16635,30 +16639,14 @@ fn to_bigint_val(vm: &mut Vm, v: Value) -> Result<i128, Value> {
 fn bigint_as_int_n(vm: &mut Vm, _this: Value, args: &[Value]) -> Result<Value, Value> {
     let bits = to_index_u64(vm, args.first().copied().unwrap_or(Value::UNDEFINED))?;
     let val = to_bigint_val(vm, args.get(1).copied().unwrap_or(Value::UNDEFINED))?;
-    let b = bits.min(128) as u32;
-    let out = if b == 0 {
-        0
-    } else if b >= 128 {
-        val
-    } else {
-        let mask = (1i128 << b) - 1;
-        let modv = val & mask;
-        let sign = 1i128 << (b - 1);
-        if (modv & sign) != 0 { modv - (1i128 << b) } else { modv }
-    };
+    let out = val.as_int_n(bits);
     Ok(vm.heap.alloc(GcKind::BigInt, JsBigInt(out)).as_value())
 }
 
 fn bigint_as_uint_n(vm: &mut Vm, _this: Value, args: &[Value]) -> Result<Value, Value> {
     let bits = to_index_u64(vm, args.first().copied().unwrap_or(Value::UNDEFINED))?;
     let val = to_bigint_val(vm, args.get(1).copied().unwrap_or(Value::UNDEFINED))?;
-    let b = bits.min(127) as u32;
-    let out = if b == 0 {
-        0
-    } else {
-        let mask = (1i128 << b) - 1;
-        val & mask
-    };
+    let out = val.as_uint_n(bits);
     Ok(vm.heap.alloc(GcKind::BigInt, JsBigInt(out)).as_value())
 }
 

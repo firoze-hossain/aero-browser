@@ -1,19 +1,19 @@
 # Aero Browser — Ground-Truth Gates Report
 
-- **Commit**: `19547dc`
-- **Generated At**: 2026-12-29 12:17:04 UTC
+- **Commit**: `598c90d`
+- **Generated At**: 2026-12-29 12:46:30 UTC
 - **Generator**: `bash tools/run_all_gates.sh`
 
 ## Gate Summary
 
 | Gate | Status | Measured | Target |
 |---|---|---|---|
-| `engine_repros.js` | FAIL | 13 failed (FAIL bigint.and got THROW [object Error] expected 1; FAIL bigint.or got THROW [object Error] expected 7; FAIL bigint.xor got THROW [object Error] expected 4) | 15/15 PASS |
+| `engine_repros.js` | FAIL | 4 failed (FAIL date.toGMTString got THROW [object Error] expected Thu, 01 Jan 1970 00:00:00 GMT; FAIL canvas.Path2D got undefined expected function; FAIL class.privateIn got THROW [object Error] expected true,false) | 15/15 PASS |
 | `vite_module_tla` | FAIL | #app empty (TLA after fetch not resumed) | `<h1>Hello world</h1>` rendered |
 | `fetch_battery` | PASS | 4 passed, 0 failed | 0 failed |
 | `real_world_libs` | PASS | 17/17 | 17/17 |
-| `test262_sample200` | FAIL | 3844/4094 (93.9%) | >= 95.0% |
-| `js_perf` | PASS | loop3e7_plain=24ms, loop3e7_let=28ms, fib35=133ms, map5e5=332ms | loop3e7_plain <= 150ms |
+| `test262_sample200` | FAIL | 3847/4094 (94.0%) | >= 95.0% |
+| `js_perf` | PASS | loop3e7_plain=61ms, loop3e7_let=103ms, fib35=435ms, map5e5=923ms | loop3e7_plain <= 150ms |
 | `corpus_50` | FAIL | measurable=32/50, mean_ssim=0.5246, blank=27, top25_js_err=15, median_tti=3204.2ms | mean_ssim >= 0.90, blank=0, top25_err=0 |
 
 ## 50-Site Breakdown (`tools/corpus_50/report.json`)

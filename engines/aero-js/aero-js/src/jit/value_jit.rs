@@ -2014,11 +2014,7 @@ extern "C" fn tramp_set_global(ctx: *mut JitRuntimeCtx, val: u64, name_id: u32, 
 ))]
 extern "C" fn tramp_bitor(ctx: *mut JitRuntimeCtx, a: u64, b: u64) -> u64 {
     let (vm, _) = unsafe { unpack_ctx(ctx) };
-    let res = (|| -> Result<crate::value::Value, crate::value::Value> {
-        let lhs = vm.to_i32_mut(crate::value::Value::from_raw_bits(a))?;
-        let rhs = vm.to_i32_mut(crate::value::Value::from_raw_bits(b))?;
-        Ok(crate::value::Value::from_i32(lhs | rhs))
-    })();
+    let res = vm.op_bitor_slow(crate::value::Value::from_raw_bits(a), crate::value::Value::from_raw_bits(b));
     finish_res(ctx, res)
 }
 
@@ -2483,11 +2479,7 @@ extern "C" fn tramp_bit_and(ctx: *mut JitRuntimeCtx, a: u64, b: u64) -> u64 {
     let (vm, _) = unsafe { unpack_ctx(ctx) };
     let va = crate::value::Value::from_raw_bits(a);
     let vb = crate::value::Value::from_raw_bits(b);
-    let res = (|| -> Result<crate::value::Value, crate::value::Value> {
-        let lhs = vm.to_i32_mut(va)?;
-        let rhs = vm.to_i32_mut(vb)?;
-        Ok(crate::value::Value::from_i32(lhs & rhs))
-    })();
+    let res = vm.op_bitand_slow(va, vb);
     finish_res(ctx, res)
 }
 
@@ -2561,11 +2553,7 @@ extern "C" fn tramp_type_of_global(ctx: *mut JitRuntimeCtx, name_id: u32) -> u64
 ))]
 extern "C" fn tramp_bit_xor(ctx: *mut JitRuntimeCtx, a: u64, b: u64) -> u64 {
     let (vm, _) = unsafe { unpack_ctx(ctx) };
-    let res = (|| -> Result<crate::value::Value, crate::value::Value> {
-        let lhs = vm.to_i32_mut(crate::value::Value::from_raw_bits(a))?;
-        let rhs = vm.to_i32_mut(crate::value::Value::from_raw_bits(b))?;
-        Ok(crate::value::Value::from_i32(lhs ^ rhs))
-    })();
+    let res = vm.op_bitxor_slow(crate::value::Value::from_raw_bits(a), crate::value::Value::from_raw_bits(b));
     finish_res(ctx, res)
 }
 
@@ -2576,11 +2564,7 @@ extern "C" fn tramp_bit_xor(ctx: *mut JitRuntimeCtx, a: u64, b: u64) -> u64 {
 ))]
 extern "C" fn tramp_shl(ctx: *mut JitRuntimeCtx, a: u64, b: u64) -> u64 {
     let (vm, _) = unsafe { unpack_ctx(ctx) };
-    let res = (|| -> Result<crate::value::Value, crate::value::Value> {
-        let lhs = vm.to_i32_mut(crate::value::Value::from_raw_bits(a))?;
-        let rhs = vm.to_i32_mut(crate::value::Value::from_raw_bits(b))? as u32;
-        Ok(crate::value::Value::from_i32(lhs.wrapping_shl(rhs & 0x1f)))
-    })();
+    let res = vm.op_shl_slow(crate::value::Value::from_raw_bits(a), crate::value::Value::from_raw_bits(b));
     finish_res(ctx, res)
 }
 
@@ -2591,11 +2575,7 @@ extern "C" fn tramp_shl(ctx: *mut JitRuntimeCtx, a: u64, b: u64) -> u64 {
 ))]
 extern "C" fn tramp_shr(ctx: *mut JitRuntimeCtx, a: u64, b: u64) -> u64 {
     let (vm, _) = unsafe { unpack_ctx(ctx) };
-    let res = (|| -> Result<crate::value::Value, crate::value::Value> {
-        let lhs = vm.to_i32_mut(crate::value::Value::from_raw_bits(a))?;
-        let rhs = vm.to_i32_mut(crate::value::Value::from_raw_bits(b))? as u32;
-        Ok(crate::value::Value::from_i32(lhs.wrapping_shr(rhs & 0x1f)))
-    })();
+    let res = vm.op_shr_slow(crate::value::Value::from_raw_bits(a), crate::value::Value::from_raw_bits(b));
     finish_res(ctx, res)
 }
 
@@ -2606,11 +2586,7 @@ extern "C" fn tramp_shr(ctx: *mut JitRuntimeCtx, a: u64, b: u64) -> u64 {
 ))]
 extern "C" fn tramp_ushr(ctx: *mut JitRuntimeCtx, a: u64, b: u64) -> u64 {
     let (vm, _) = unsafe { unpack_ctx(ctx) };
-    let res = (|| -> Result<crate::value::Value, crate::value::Value> {
-        let lhs = vm.to_i32_mut(crate::value::Value::from_raw_bits(a))? as u32;
-        let rhs = vm.to_i32_mut(crate::value::Value::from_raw_bits(b))? as u32;
-        Ok(crate::value::Value::from_f64((lhs.wrapping_shr(rhs & 0x1f)) as f64))
-    })();
+    let res = vm.op_ushr_slow(crate::value::Value::from_raw_bits(a), crate::value::Value::from_raw_bits(b));
     finish_res(ctx, res)
 }
 
@@ -2621,10 +2597,7 @@ extern "C" fn tramp_ushr(ctx: *mut JitRuntimeCtx, a: u64, b: u64) -> u64 {
 ))]
 extern "C" fn tramp_bit_not(ctx: *mut JitRuntimeCtx, a: u64) -> u64 {
     let (vm, _) = unsafe { unpack_ctx(ctx) };
-    let res = (|| -> Result<crate::value::Value, crate::value::Value> {
-        let v = vm.to_i32_mut(crate::value::Value::from_raw_bits(a))?;
-        Ok(crate::value::Value::from_i32(!v))
-    })();
+    let res = vm.op_bitnot_slow(crate::value::Value::from_raw_bits(a));
     finish_res(ctx, res)
 }
 
