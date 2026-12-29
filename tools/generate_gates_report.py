@@ -159,7 +159,7 @@ def main():
     cap_cmd = ["python3", os.path.join(ROOT, "tools", "capture_50_sites.py"), "--limit", "50"]
     if not args.live_50:
         cap_cmd.append("--recompute-from-disk")
-    rc, out = run_cmd(cap_cmd, timeout=600)
+    rc, out = run_cmd(cap_cmd, timeout=1200)
     report_path = os.path.join(ROOT, "tools", "corpus_50", "report.json")
     sites = json.load(open(report_path)) if os.path.exists(report_path) else []
     measurable = [r for r in sites if r.get("measurable")]

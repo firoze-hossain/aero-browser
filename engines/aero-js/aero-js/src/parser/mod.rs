@@ -1136,6 +1136,48 @@ impl<'a> Parser<'a> {
                         });
                     }
                 }
+                if *self.cur() == TokKind::LParen {
+                    let save_pos = self.pos;
+                    let mut depth = 0usize;
+                    while *self.cur() == TokKind::LParen {
+                        self.bump();
+                        depth += 1;
+                    }
+                    if let TokKind::Ident(var_name) = self.cur().clone() {
+                        self.bump();
+                        let mut ok = true;
+                        for _ in 0..depth {
+                            if !self.eat(&TokKind::RParen) {
+                                ok = false;
+                                break;
+                            }
+                        }
+                        if ok && *self.cur() == TokKind::Kw(Kw::In) {
+                            self.bump();
+                            let obj = self.parse_expr()?;
+                            self.expect(&TokKind::RParen)?;
+                            self.in_loop += 1;
+                            let body = Box::new(self.parse_stmt()?);
+                            self.in_loop -= 1;
+                            return Ok(Stmt::ForIn(None, var_name, obj, body));
+                        }
+                        if ok && matches!(self.cur(), TokKind::Ident(s) if s == "of") {
+                            self.bump();
+                            let iter = self.parse_expr()?;
+                            self.expect(&TokKind::RParen)?;
+                            self.reject_decl_in_single_stmt()?;
+                            self.in_loop += 1;
+                            let body = Box::new(self.parse_stmt()?);
+                            self.in_loop -= 1;
+                            return Ok(if is_await {
+                                Stmt::ForAwaitOf(None, var_name, iter, body)
+                            } else {
+                                Stmt::ForOf(None, var_name, iter, body)
+                            });
+                        }
+                    }
+                    self.pos = save_pos;
+                }
                 if matches!(self.cur(), TokKind::LBracket | TokKind::LBrace) {
                     let save_pos = self.pos;
                     let parsed_pat = if let Ok(pat) = self.parse_pat()

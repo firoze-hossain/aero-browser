@@ -926,7 +926,38 @@ pub fn tokenize(src: &str) -> Result<Vec<Token>, String> {
                     return Err(format!("SyntaxError ({}:{}): invalid unicode escape in identifier", span.line, span.col));
                 }
                 let ch = src[i..].chars().next().unwrap();
-                if word.is_empty() || ch.is_alphanumeric() || ch == '_' || ch == '$' || ch == '\u{200C}' || ch == '\u{200D}' {
+                let is_id_cont = ch.is_alphanumeric()
+                    || ch == '_'
+                    || ch == '$'
+                    || ch == '\u{200C}'
+                    || ch == '\u{200D}'
+                    || matches!(
+                        ch,
+                        '\u{00B7}'
+                            | '\u{0387}'
+                            | '\u{1369}'..='\u{1371}'
+                            | '\u{1885}'..='\u{1886}'
+                            | '\u{19DA}'
+                            | '\u{2118}'
+                            | '\u{212E}'
+                            | '\u{309B}'..='\u{309C}'
+                            | '\u{0300}'..='\u{036F}'
+                            | '\u{0483}'..='\u{0487}'
+                            | '\u{0591}'..='\u{05BD}'
+                            | '\u{064B}'..='\u{065F}'
+                            | '\u{0670}'
+                            | '\u{0901}'..='\u{0903}'
+                            | '\u{093A}'..='\u{094F}'
+                            | '\u{0981}'..='\u{0983}'
+                            | '\u{09BC}'
+                            | '\u{09BE}'..='\u{09C4}'
+                            | '\u{09CD}'
+                            | '\u{09D7}'
+                            | '\u{09E2}'..='\u{09E3}'
+                            | '\u{FE00}'..='\u{FE0F}'
+                            | '\u{FE20}'..='\u{FE2F}'
+                    );
+                if word.is_empty() || is_id_cont {
                     word.push(ch);
                     i += ch.len_utf8();
                 } else {
