@@ -1,0 +1,22 @@
+{
+  "url": "https://slack.com/signin",
+  "html_fetch_ms": 0.0,
+  "html_first_paint_ms": 0.0,
+  "css_fetch_ms": 0.0,
+  "js_init_ms": 0.0,
+  "dom_interactive_ms": 0.0,
+  "load_ms": 0.0,
+  "total_ready_ms": 344.9,
+  "resources": [],
+  "script_timings": [],
+  "boot_checklist": [],
+  "issues": [
+    {
+      "severity": "ERROR",
+      "category": "NET",
+      "url": "https://slack.com/signin",
+      "line": 0,
+      "message": "Failed to fetch HTML document"
+    }
+  ]
+}

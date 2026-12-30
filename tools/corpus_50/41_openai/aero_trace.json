@@ -1,0 +1,1655 @@
+{
+  "url": "https://openai.com/",
+  "html_fetch_ms": 552.68,
+  "html_first_paint_ms": 552.68,
+  "css_fetch_ms": 192.45,
+  "js_init_ms": 4312.89,
+  "dom_interactive_ms": 5058.02,
+  "load_ms": 5058.02,
+  "total_ready_ms": 5058.02,
+  "resources": [
+    {
+      "url": "https://openai.com/",
+      "kind": "document",
+      "status": 200,
+      "start_ms": 0.0,
+      "duration_ms": 552.68,
+      "bytes": 456066,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://openai.com/_next/static/immutable/chunks/2a_skjm26xbhe.css",
+      "kind": "css",
+      "status": 200,
+      "start_ms": 583.17,
+      "duration_ms": 13.9,
+      "bytes": 64176,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://openai.com/_next/static/immutable/chunks/134o829679d-q.css",
+      "kind": "css",
+      "status": 200,
+      "start_ms": 583.43,
+      "duration_ms": 15.01,
+      "bytes": 1881,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://openai.com/_next/static/immutable/chunks/3ws6s-63hssiy.css",
+      "kind": "css",
+      "status": 200,
+      "start_ms": 583.34,
+      "duration_ms": 15.12,
+      "bytes": 309,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://openai.com/_next/static/immutable/chunks/3zk559-ykl7yb.css",
+      "kind": "css",
+      "status": 200,
+      "start_ms": 583.33,
+      "duration_ms": 15.26,
+      "bytes": 39436,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://openai.com/_next/static/immutable/chunks/04rv7_ds8gt6r.css",
+      "kind": "css",
+      "status": 200,
+      "start_ms": 583.68,
+      "duration_ms": 16.19,
+      "bytes": 410,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://openai.com/_next/static/immutable/chunks/1gv6irxb3l7_m.css",
+      "kind": "css",
+      "status": 200,
+      "start_ms": 583.85,
+      "duration_ms": 16.06,
+      "bytes": 2645,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://openai.com/_next/static/immutable/chunks/3al9vz9jzyr1b.css",
+      "kind": "css",
+      "status": 200,
+      "start_ms": 583.58,
+      "duration_ms": 16.35,
+      "bytes": 5809,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://openai.com/_next/static/immutable/chunks/2f92iwyd8uks3.css",
+      "kind": "css",
+      "status": 200,
+      "start_ms": 583.5,
+      "duration_ms": 16.48,
+      "bytes": 18010,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://openai.com/_next/static/immutable/chunks/40e74qsfuq36o.css",
+      "kind": "css",
+      "status": 200,
+      "start_ms": 582.74,
+      "duration_ms": 18.45,
+      "bytes": 1577,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://openai.com/_next/static/immutable/chunks/35s4mpnp0uib2.css",
+      "kind": "css",
+      "status": 200,
+      "start_ms": 582.55,
+      "duration_ms": 19.07,
+      "bytes": 117466,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://openai.com/_next/static/immutable/chunks/364sl9ajjxur6.css",
+      "kind": "css",
+      "status": 200,
+      "start_ms": 582.64,
+      "duration_ms": 20.24,
+      "bytes": 1089,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://openai.com/_next/static/immutable/chunks/34-izz85lq8hd.css",
+      "kind": "css",
+      "status": 200,
+      "start_ms": 583.75,
+      "duration_ms": 86.18,
+      "bytes": 1672,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://openai.com/_next/static/immutable/chunks/1jdld30hx4b7h.css",
+      "kind": "css",
+      "status": 200,
+      "start_ms": 583.94,
+      "duration_ms": 86.14,
+      "bytes": 8506,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://openai.com/_next/static/immutable/chunks/0gpgsdhjngu_u.css",
+      "kind": "css",
+      "status": 200,
+      "start_ms": 583.16,
+      "duration_ms": 86.95,
+      "bytes": 4263,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://openai.com/_next/static/immutable/chunks/40gsp_mmoph2k.css",
+      "kind": "css",
+      "status": 200,
+      "start_ms": 584.05,
+      "duration_ms": 86.09,
+      "bytes": 878,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://openai.com/_next/static/immutable/chunks/2750psqto2y_g.css",
+      "kind": "css",
+      "status": 200,
+      "start_ms": 582.88,
+      "duration_ms": 87.28,
+      "bytes": 952,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://openai.com/_next/static/immutable/chunks/3s_k9armla1nt.css",
+      "kind": "css",
+      "status": 200,
+      "start_ms": 584.5,
+      "duration_ms": 85.85,
+      "bytes": 1128,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://openai.com/_next/static/immutable/chunks/2vloba8rlrfir.css",
+      "kind": "css",
+      "status": 200,
+      "start_ms": 584.63,
+      "duration_ms": 85.77,
+      "bytes": 1430,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://openai.com/_next/static/immutable/chunks/07bino8pp_-wi.css",
+      "kind": "css",
+      "status": 200,
+      "start_ms": 584.18,
+      "duration_ms": 86.24,
+      "bytes": 13478,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://openai.com/_next/static/immutable/chunks/03vd5dr9686se.css",
+      "kind": "css",
+      "status": 200,
+      "start_ms": 584.52,
+      "duration_ms": 85.95,
+      "bytes": 17806,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://openai.com/_next/static/immutable/chunks/313bcd2p1xcig.css",
+      "kind": "css",
+      "status": 200,
+      "start_ms": 585.37,
+      "duration_ms": 85.74,
+      "bytes": 469,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://openai.com/_next/static/immutable/chunks/1_1o320b0qy9q.css",
+      "kind": "css",
+      "status": 200,
+      "start_ms": 585.17,
+      "duration_ms": 85.99,
+      "bytes": 221,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://openai.com/_next/static/immutable/chunks/1nnn55cblp2f5.css",
+      "kind": "css",
+      "status": 200,
+      "start_ms": 585.55,
+      "duration_ms": 85.67,
+      "bytes": 770,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://openai.com/_next/static/immutable/chunks/44jyj7v35fg22.css",
+      "kind": "css",
+      "status": 200,
+      "start_ms": 585.47,
+      "duration_ms": 85.76,
+      "bytes": 275,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://openai.com/_next/static/immutable/chunks/2ctj7cny5kc_6.css",
+      "kind": "css",
+      "status": 200,
+      "start_ms": 584.88,
+      "duration_ms": 86.38,
+      "bytes": 1692,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://openai.com/_next/static/immutable/chunks/36ex705yhzmc7.css",
+      "kind": "css",
+      "status": 200,
+      "start_ms": 585.04,
+      "duration_ms": 86.25,
+      "bytes": 417,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://openai.com/_next/static/immutable/chunks/05gefdxk6i2-5.css",
+      "kind": "css",
+      "status": 200,
+      "start_ms": 584.1,
+      "duration_ms": 87.22,
+      "bytes": 386,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://openai.com/_next/static/immutable/chunks/3s5w09bt4kyg5.css",
+      "kind": "css",
+      "status": 200,
+      "start_ms": 585.0,
+      "duration_ms": 86.33,
+      "bytes": 2506,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://openai.com/_next/static/immutable/chunks/3ckihg0pw7-3p.css",
+      "kind": "css",
+      "status": 200,
+      "start_ms": 584.28,
+      "duration_ms": 87.11,
+      "bytes": 191,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://openai.com/_next/static/immutable/chunks/3ubyoxdnsbasi.css",
+      "kind": "css",
+      "status": 200,
+      "start_ms": 584.85,
+      "duration_ms": 86.58,
+      "bytes": 6210,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://openai.com/_next/static/immutable/chunks/026_lc1p-tcoj.css",
+      "kind": "css",
+      "status": 200,
+      "start_ms": 584.68,
+      "duration_ms": 87.23,
+      "bytes": 6415,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://openai.com/_next/static/immutable/chunks/3y8w4wfkca5uq.css",
+      "kind": "css",
+      "status": 200,
+      "start_ms": 585.32,
+      "duration_ms": 86.6,
+      "bytes": 765,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://openai.com/_next/static/immutable/chunks/2tq6_5lsfwjvq.css",
+      "kind": "css",
+      "status": 200,
+      "start_ms": 584.25,
+      "duration_ms": 87.81,
+      "bytes": 11402,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://openai.com/_next/static/immutable/chunks/188b4g9kwz9s2.css",
+      "kind": "css",
+      "status": 200,
+      "start_ms": 584.38,
+      "duration_ms": 87.68,
+      "bytes": 4038,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://openai.com/_next/static/immutable/chunks/2ni5-6ipcalh7.css",
+      "kind": "css",
+      "status": 200,
+      "start_ms": 585.35,
+      "duration_ms": 86.77,
+      "bytes": 929,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://openai.com/_next/static/immutable/chunks/2j_n9p737k1p2.css",
+      "kind": "css",
+      "status": 200,
+      "start_ms": 585.19,
+      "duration_ms": 87.0,
+      "bytes": 5706,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://openai.com/_next/static/immutable/chunks/2s4z74-1vnemh.css",
+      "kind": "css",
+      "status": 200,
+      "start_ms": 584.59,
+      "duration_ms": 87.78,
+      "bytes": 675,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://openai.com/_next/static/immutable/chunks/1w1jd6tfkiozi.css",
+      "kind": "css",
+      "status": 200,
+      "start_ms": 584.64,
+      "duration_ms": 87.8,
+      "bytes": 156,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://openai.com/_next/static/immutable/chunks/0hlt3n2vpuh55.css",
+      "kind": "css",
+      "status": 200,
+      "start_ms": 583.13,
+      "duration_ms": 89.52,
+      "bytes": 68997,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://openai.com/_next/static/immutable/chunks/2w2vafdwe1c25.css",
+      "kind": "css",
+      "status": 200,
+      "start_ms": 585.69,
+      "duration_ms": 88.79,
+      "bytes": 3281,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://openai.com/_next/static/immutable/chunks/0o7qbbs3aifn4.css",
+      "kind": "css",
+      "status": 200,
+      "start_ms": 585.82,
+      "duration_ms": 91.52,
+      "bytes": 905,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://openai.com/_next/static/immutable/chunks/3c_sg8x_2epsx.css",
+      "kind": "css",
+      "status": 200,
+      "start_ms": 586.51,
+      "duration_ms": 90.88,
+      "bytes": 11205,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://openai.com/_next/static/immutable/chunks/19komo8v2-7uw.css",
+      "kind": "css",
+      "status": 200,
+      "start_ms": 586.28,
+      "duration_ms": 91.29,
+      "bytes": 1060,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://openai.com/_next/static/immutable/chunks/3m_pe0v9ukk1l.css",
+      "kind": "css",
+      "status": 200,
+      "start_ms": 586.3,
+      "duration_ms": 91.33,
+      "bytes": 577,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://openai.com/_next/static/immutable/chunks/3ko1oymi5nfar.css",
+      "kind": "css",
+      "status": 200,
+      "start_ms": 586.25,
+      "duration_ms": 91.47,
+      "bytes": 403,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://openai.com/_next/static/immutable/chunks/02rizd4h1yg38.css",
+      "kind": "css",
+      "status": 200,
+      "start_ms": 586.14,
+      "duration_ms": 91.62,
+      "bytes": 1324,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://openai.com/_next/static/immutable/chunks/0nncbm0woqncw.css",
+      "kind": "css",
+      "status": 200,
+      "start_ms": 586.12,
+      "duration_ms": 91.75,
+      "bytes": 823,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://openai.com/_next/static/immutable/chunks/1-lnnfxu0j8kl.css",
+      "kind": "css",
+      "status": 200,
+      "start_ms": 585.77,
+      "duration_ms": 92.18,
+      "bytes": 79017,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://openai.com/_next/static/immutable/chunks/08qyjbu61o4v3.css",
+      "kind": "css",
+      "status": 200,
+      "start_ms": 585.99,
+      "duration_ms": 92.05,
+      "bytes": 1605,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://openai.com/_next/static/immutable/chunks/0r1ffza9lfp4m.css",
+      "kind": "css",
+      "status": 200,
+      "start_ms": 586.09,
+      "duration_ms": 91.95,
+      "bytes": 14801,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://openai.com/_next/static/immutable/chunks/0igmxlih82ytk.css",
+      "kind": "css",
+      "status": 200,
+      "start_ms": 585.93,
+      "duration_ms": 92.16,
+      "bytes": 496,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://openai.com/_next/static/immutable/chunks/22lv89cfk220o.css",
+      "kind": "css",
+      "status": 200,
+      "start_ms": 586.18,
+      "duration_ms": 91.98,
+      "bytes": 450,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://openai.com/_next/static/immutable/chunks/21np-4pg3n6e4.css",
+      "kind": "css",
+      "status": 200,
+      "start_ms": 586.0,
+      "duration_ms": 92.22,
+      "bytes": 664,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://openai.com/_next/static/immutable/chunks/306_9k50ev-y0.css",
+      "kind": "css",
+      "status": 200,
+      "start_ms": 585.85,
+      "duration_ms": 98.57,
+      "bytes": 3821,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://openai.com/_next/static/immutable/chunks/418g1ki4urs7i.css",
+      "kind": "css",
+      "status": 200,
+      "start_ms": 586.47,
+      "duration_ms": 98.03,
+      "bytes": 2628,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://openai.com/_next/static/immutable/chunks/28wzqp0yyw6uz.css",
+      "kind": "css",
+      "status": 200,
+      "start_ms": 585.81,
+      "duration_ms": 98.69,
+      "bytes": 14472,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://openai.com/_next/static/immutable/chunks/1eb20feb7-xs0.css",
+      "kind": "css",
+      "status": 200,
+      "start_ms": 586.38,
+      "duration_ms": 98.21,
+      "bytes": 2024,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://openai.com/_next/static/immutable/chunks/0nxf8nzmw5g2_.css",
+      "kind": "css",
+      "status": 200,
+      "start_ms": 585.78,
+      "duration_ms": 98.81,
+      "bytes": 1276,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://openai.com/_next/static/immutable/chunks/2tythkjpl6r5f.css",
+      "kind": "css",
+      "status": 200,
+      "start_ms": 586.41,
+      "duration_ms": 98.58,
+      "bytes": 64,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://openai.com/_next/static/immutable/chunks/3htrc5nr04yxm.css",
+      "kind": "css",
+      "status": 200,
+      "start_ms": 586.57,
+      "duration_ms": 98.46,
+      "bytes": 882,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://openai.com/_next/static/immutable/chunks/0g7qkoiav5sn-.css",
+      "kind": "css",
+      "status": 200,
+      "start_ms": 586.6,
+      "duration_ms": 98.46,
+      "bytes": 1812,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://openai.com/_next/static/immutable/chunks/3c8yjl-j2ry00.css",
+      "kind": "css",
+      "status": 200,
+      "start_ms": 586.44,
+      "duration_ms": 98.63,
+      "bytes": 2193,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://openai.com/_next/static/immutable/chunks/17_x4ky664jsj.css",
+      "kind": "css",
+      "status": 200,
+      "start_ms": 585.62,
+      "duration_ms": 99.8,
+      "bytes": 74059,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://openai.com/_next/static/immutable/chunks/08jfxo6c1ujd3.css",
+      "kind": "css",
+      "status": 200,
+      "start_ms": 582.61,
+      "duration_ms": 104.89,
+      "bytes": 774656,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://openai.com/_next/static/immutable/chunks/13yvr17_chejq.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 928.43,
+      "duration_ms": 41.75,
+      "bytes": 25700,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://openai.com/_next/static/immutable/chunks/111ku746ui9_9.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 1016.02,
+      "duration_ms": 46.15,
+      "bytes": 159891,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://openai.com/_next/static/immutable/chunks/1obz-p2tccatz.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 1142.7,
+      "duration_ms": 43.14,
+      "bytes": 208154,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://openai.com/_next/static/immutable/chunks/1pbrnof59dads.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 1245.56,
+      "duration_ms": 24.71,
+      "bytes": 30754,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://openai.com/_next/static/immutable/chunks/turbopack-2wermtckgezei.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 1285.71,
+      "duration_ms": 21.57,
+      "bytes": 11776,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://openai.com/_next/static/immutable/chunks/2v45xuneyce7y.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 1394.26,
+      "duration_ms": 78.63,
+      "bytes": 13817,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://openai.com/_next/static/immutable/chunks/0au9gpnxj09x5.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 1497.75,
+      "duration_ms": 14.4,
+      "bytes": 10989,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://openai.com/_next/static/immutable/chunks/2hw7mpwrxvf3k.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 1527.0,
+      "duration_ms": 27.92,
+      "bytes": 109675,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://openai.com/_next/static/immutable/chunks/1va4pteabce93.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 1575.37,
+      "duration_ms": 29.89,
+      "bytes": 45283,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://openai.com/_next/static/immutable/chunks/191ujmrn6tfhb.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 1630.55,
+      "duration_ms": 30.21,
+      "bytes": 24604,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://openai.com/_next/static/immutable/chunks/3bsijcuobsyha.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 1694.58,
+      "duration_ms": 57.53,
+      "bytes": 24022,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://openai.com/_next/static/immutable/chunks/3fkxgmv8_ta1d.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 1827.71,
+      "duration_ms": 28.56,
+      "bytes": 25424,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://openai.com/_next/static/immutable/chunks/3by9-_bj30djn.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 1871.02,
+      "duration_ms": 16.27,
+      "bytes": 29750,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://openai.com/_next/static/immutable/chunks/37bszeuyzi00y.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 1906.73,
+      "duration_ms": 27.47,
+      "bytes": 24833,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://openai.com/_next/static/immutable/chunks/2luwrg1-tdqie.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 1950.95,
+      "duration_ms": 29.06,
+      "bytes": 26901,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://openai.com/_next/static/immutable/chunks/3h8jx840rxqu6.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 1991.78,
+      "duration_ms": 29.87,
+      "bytes": 27835,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://openai.com/_next/static/immutable/chunks/44iaqztnwady4.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 2028.15,
+      "duration_ms": 36.47,
+      "bytes": 38870,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://openai.com/_next/static/immutable/chunks/2_2dem2od3689.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 2070.61,
+      "duration_ms": 29.66,
+      "bytes": 28094,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://openai.com/_next/static/immutable/chunks/3qlhyamg_esxb.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 2113.83,
+      "duration_ms": 27.44,
+      "bytes": 28919,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://openai.com/_next/static/immutable/chunks/27s0e7k9gjbfr.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 2147.67,
+      "duration_ms": 15.28,
+      "bytes": 24767,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://openai.com/_next/static/immutable/chunks/09voxb96-684r.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 2173.47,
+      "duration_ms": 27.64,
+      "bytes": 27928,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://openai.com/_next/static/immutable/chunks/1fq-88ciwo1uy.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 2206.09,
+      "duration_ms": 28.15,
+      "bytes": 43680,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://openai.com/_next/static/immutable/chunks/2g4ygfre5hnri.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 2252.9,
+      "duration_ms": 22.07,
+      "bytes": 66813,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://openai.com/_next/static/immutable/chunks/18ns2--qxyzp-.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 2311.51,
+      "duration_ms": 11.71,
+      "bytes": 28997,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://openai.com/_next/static/immutable/chunks/3ge4pmhy1lj-a.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 2327.5,
+      "duration_ms": 28.79,
+      "bytes": 236554,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://openai.com/_next/static/immutable/chunks/43uu5kib9_i7-.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 2442.65,
+      "duration_ms": 30.66,
+      "bytes": 46305,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://openai.com/_next/static/immutable/chunks/367lb-x70xnnx.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 2491.46,
+      "duration_ms": 27.16,
+      "bytes": 159493,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://openai.com/_next/static/immutable/chunks/0umm2-7dr4vk0.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 2537.55,
+      "duration_ms": 15.58,
+      "bytes": 28650,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://openai.com/_next/static/immutable/chunks/10_66v9q1rg23.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 2561.7,
+      "duration_ms": 27.93,
+      "bytes": 201562,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://openai.com/_next/static/immutable/chunks/1qlftjje_w3wg.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 2607.61,
+      "duration_ms": 15.39,
+      "bytes": 55624,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://openai.com/_next/static/immutable/chunks/2o3bb_dn22q6s.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 2625.51,
+      "duration_ms": 24.04,
+      "bytes": 147275,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://openai.com/_next/static/immutable/chunks/375i6794ng9k3.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 2656.78,
+      "duration_ms": 16.39,
+      "bytes": 28240,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://openai.com/_next/static/immutable/chunks/3d2eh9bpqsrug.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 2681.98,
+      "duration_ms": 15.45,
+      "bytes": 87152,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://openai.com/_next/static/immutable/chunks/2aaph7rb3kt58.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 2700.07,
+      "duration_ms": 14.25,
+      "bytes": 36396,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://openai.com/_next/static/immutable/chunks/0urc15emgqkts.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 2718.49,
+      "duration_ms": 14.29,
+      "bytes": 60921,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://openai.com/_next/static/immutable/chunks/09918r32m7vyv.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 2737.6,
+      "duration_ms": 15.84,
+      "bytes": 11744,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://openai.com/_next/static/immutable/chunks/20u9i6v5uiln8.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 2756.66,
+      "duration_ms": 16.65,
+      "bytes": 28313,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://openai.com/_next/static/immutable/chunks/00glulqvbv4ll.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 2775.48,
+      "duration_ms": 17.46,
+      "bytes": 34978,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://openai.com/_next/static/immutable/chunks/44w2xk_u7sy_o.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 2802.05,
+      "duration_ms": 15.18,
+      "bytes": 38264,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://openai.com/_next/static/immutable/chunks/0bgo-5qw3u3c2.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 2820.17,
+      "duration_ms": 13.87,
+      "bytes": 487,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://openai.com/_next/static/immutable/chunks/23xsvt2awa8nn.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 2835.55,
+      "duration_ms": 17.91,
+      "bytes": 20969,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://openai.com/_next/static/immutable/chunks/0b4ucipau7jxc.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 2855.66,
+      "duration_ms": 17.23,
+      "bytes": 27483,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://openai.com/_next/static/immutable/chunks/2zr6v_yb14nz2.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 2875.47,
+      "duration_ms": 17.64,
+      "bytes": 114453,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://openai.com/_next/static/immutable/chunks/3zmq33vla74xp.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 2906.82,
+      "duration_ms": 47.57,
+      "bytes": 328721,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://openai.com/_next/static/immutable/chunks/2qfxr-z7y6pq3.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 2961.1,
+      "duration_ms": 31.79,
+      "bytes": 62814,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://openai.com/_next/static/immutable/chunks/0ur49e78_s5x4.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 2995.88,
+      "duration_ms": 26.8,
+      "bytes": 22973,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://openai.com/_next/static/immutable/chunks/1awu4w6wwridz.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 3024.85,
+      "duration_ms": 18.07,
+      "bytes": 24128,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://openai.com/_next/static/immutable/chunks/2ml__bv5ynl3s.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 3045.11,
+      "duration_ms": 28.9,
+      "bytes": 23733,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://openai.com/_next/static/immutable/chunks/2quyg7d-jth9g.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 3076.22,
+      "duration_ms": 16.24,
+      "bytes": 22543,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://openai.com/_next/static/immutable/chunks/1klr39p-m-rw5.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 3094.28,
+      "duration_ms": 18.49,
+      "bytes": 24450,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://openai.com/_next/static/immutable/chunks/25-jwi9tr062z.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 3115.03,
+      "duration_ms": 17.76,
+      "bytes": 27422,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://openai.com/_next/static/immutable/chunks/3k5bg07f64mmr.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 3134.91,
+      "duration_ms": 18.18,
+      "bytes": 25057,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://openai.com/_next/static/immutable/chunks/3w7a-f1s6a98q.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 3161.55,
+      "duration_ms": 21.7,
+      "bytes": 23386,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://openai.com/_next/static/immutable/chunks/3qc8ov4yt3uu3.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 3185.23,
+      "duration_ms": 27.66,
+      "bytes": 33862,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://openai.com/_next/static/immutable/chunks/304bdl8xd4c1c.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 3215.91,
+      "duration_ms": 17.33,
+      "bytes": 34913,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://openai.com/_next/static/immutable/chunks/11m2tzs5mjxq_.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 3236.09,
+      "duration_ms": 16.87,
+      "bytes": 26236,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://openai.com/_next/static/immutable/chunks/17vwgbkek06qy.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 3255.14,
+      "duration_ms": 17.93,
+      "bytes": 63225,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://openai.com/_next/static/immutable/chunks/0qp_85fhv4wa3.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 3287.81,
+      "duration_ms": 26.18,
+      "bytes": 25222,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://openai.com/_next/static/immutable/chunks/3y343baajxgdx.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 3318.22,
+      "duration_ms": 30.26,
+      "bytes": 32897,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://openai.com/_next/static/immutable/chunks/022o6-a5gvjer.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 3350.57,
+      "duration_ms": 22.42,
+      "bytes": 39533,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://openai.com/_next/static/immutable/chunks/2pm3na1m_7_6i.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 3382.6,
+      "duration_ms": 34.29,
+      "bytes": 43845,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://openai.com/_next/static/immutable/chunks/3m3novamqobw5.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 3419.44,
+      "duration_ms": 22.85,
+      "bytes": 30361,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://openai.com/_next/static/immutable/chunks/2q89c1co7eruu.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 3450.81,
+      "duration_ms": 34.52,
+      "bytes": 31878,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://openai.com/_next/static/immutable/chunks/2mqj3l0gbqg-2.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 3488.92,
+      "duration_ms": 33.84,
+      "bytes": 39198,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://openai.com/_next/static/immutable/chunks/2qloq-0qvh3or.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 3525.33,
+      "duration_ms": 37.45,
+      "bytes": 50042,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://openai.com/_next/static/immutable/chunks/2gkjncmrposs5.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 3571.52,
+      "duration_ms": 31.66,
+      "bytes": 53134,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://openai.com/_next/static/immutable/chunks/3agfky_k0s7el.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 3606.08,
+      "duration_ms": 26.86,
+      "bytes": 30339,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://openai.com/_next/static/immutable/chunks/1-akp8o_zz9p2.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 3635.59,
+      "duration_ms": 27.48,
+      "bytes": 26027,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://openai.com/_next/static/immutable/chunks/1bylz-40ow5pw.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 3667.08,
+      "duration_ms": 36.04,
+      "bytes": 46903,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://openai.com/_next/static/immutable/chunks/42rb3-udgfzd9.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 3707.5,
+      "duration_ms": 25.75,
+      "bytes": 29664,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://openai.com/_next/static/immutable/chunks/3mxhsvlyyul1i.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 3735.86,
+      "duration_ms": 69.88,
+      "bytes": 196100,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://openai.com/_next/static/immutable/chunks/0eqfjuva8m388.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 3835.24,
+      "duration_ms": 18.73,
+      "bytes": 37981,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://openai.com/_next/static/immutable/chunks/43lfdpeq30wew.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 3857.03,
+      "duration_ms": 110.28,
+      "bytes": 492158,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://openai.com/_next/static/immutable/chunks/1gwk4_jm_b__v.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 4019.79,
+      "duration_ms": 23.05,
+      "bytes": 35189,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://openai.com/_next/static/immutable/chunks/2dbaop7j0ix12.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 4046.09,
+      "duration_ms": 16.94,
+      "bytes": 39575,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://openai.com/_next/static/immutable/chunks/3josrjs3knelr.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 4065.53,
+      "duration_ms": 17.77,
+      "bytes": 53451,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://openai.com/_next/static/immutable/chunks/2befgia0tt-1m.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 4089.21,
+      "duration_ms": 45.54,
+      "bytes": 291687,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://openai.com/_next/static/immutable/chunks/302aqtd5g86e4.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 4153.09,
+      "duration_ms": 19.78,
+      "bytes": 49743,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://openai.com/_next/static/immutable/chunks/0-zu7qg-83z73.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 4176.57,
+      "duration_ms": 17.75,
+      "bytes": 114155,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://openai.com/_next/static/immutable/chunks/1huds_wmpoa11.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 4198.68,
+      "duration_ms": 24.15,
+      "bytes": 50729,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://openai.com/_next/static/immutable/chunks/191tzl1qu0bjg.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 4225.92,
+      "duration_ms": 48.99,
+      "bytes": 264371,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://openai.com/_next/static/immutable/chunks/3oethbsdsemay.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 4283.44,
+      "duration_ms": 19.63,
+      "bytes": 38330,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://openai.com/_next/static/immutable/chunks/0v8hm5mpkvvwv.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 4304.88,
+      "duration_ms": 17.96,
+      "bytes": 41811,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://openai.com/_next/static/immutable/chunks/32bc_u2tx25_0.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 4326.4,
+      "duration_ms": 16.38,
+      "bytes": 46638,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://openai.com/_next/static/immutable/chunks/2_v0hz9sfke6e.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 4346.44,
+      "duration_ms": 26.83,
+      "bytes": 62367,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://openai.com/_next/static/immutable/chunks/2c5evm18xv5jk.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 4375.52,
+      "duration_ms": 17.65,
+      "bytes": 80976,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://openai.com/_next/static/immutable/chunks/2jmbd86jmy-08.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 4403.98,
+      "duration_ms": 29.69,
+      "bytes": 69343,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://openai.com/_next/static/immutable/chunks/1l1txalgsfy11.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 4446.14,
+      "duration_ms": 28.5,
+      "bytes": 92788,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://openai.com/_next/static/immutable/chunks/055a2fr2xebs2.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 4501.63,
+      "duration_ms": 21.31,
+      "bytes": 34330,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://openai.com/_next/static/immutable/chunks/1qncqiw_uo0lc.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 4536.15,
+      "duration_ms": 16.76,
+      "bytes": 27971,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://openai.com/_next/static/immutable/chunks/2m7efu_f4vl52.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 4554.92,
+      "duration_ms": 61.17,
+      "bytes": 480031,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://openai.com/_next/static/immutable/chunks/3haxw5g00-wc-.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 4661.02,
+      "duration_ms": 21.75,
+      "bytes": 50013,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://openai.com/_next/static/immutable/chunks/3da6n-epfq54-.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 4685.58,
+      "duration_ms": 27.27,
+      "bytes": 98410,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://openai.com/_next/static/immutable/chunks/2kux14hp9xeg5.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 4723.76,
+      "duration_ms": 29.75,
+      "bytes": 226057,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://openai.com/_next/static/immutable/chunks/0vlvk1h25x6lb.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 4763.17,
+      "duration_ms": 29.97,
+      "bytes": 255808,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://openai.com/_next/static/immutable/chunks/2u3kmwgij3tws.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 4812.68,
+      "duration_ms": 30.65,
+      "bytes": 242269,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://openai.com/_next/static/immutable/chunks/3uqr62ynnew22.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 4870.65,
+      "duration_ms": 12.15,
+      "bytes": 5311,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://openai.com/_next/static/immutable/chunks/0c0hxoamwjsbw.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 4891.6,
+      "duration_ms": 22.47,
+      "bytes": 112594,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://openai.com/_next/static/immutable/chunks/0pngh2vmq8elz.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 4954.3,
+      "duration_ms": 18.43,
+      "bytes": 10960,
+      "from_cache": false,
+      "error": null
+    }
+  ],
+  "script_timings": [],
+  "boot_checklist": [],
+  "issues": []
+}

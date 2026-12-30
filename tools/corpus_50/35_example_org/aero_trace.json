@@ -1,19 +1,19 @@
 {
   "url": "https://example.org/",
-  "html_fetch_ms": 99.84,
-  "html_first_paint_ms": 99.84,
-  "css_fetch_ms": 20.15,
-  "js_init_ms": 84.21,
-  "dom_interactive_ms": 204.19,
-  "load_ms": 204.2,
-  "total_ready_ms": 204.2,
+  "html_fetch_ms": 150.32,
+  "html_first_paint_ms": 150.32,
+  "css_fetch_ms": 15.63,
+  "js_init_ms": 80.46,
+  "dom_interactive_ms": 246.41,
+  "load_ms": 246.42,
+  "total_ready_ms": 246.42,
   "resources": [
     {
       "url": "https://example.org/",
       "kind": "document",
       "status": 200,
       "start_ms": 0.0,
-      "duration_ms": 99.84,
+      "duration_ms": 150.32,
       "bytes": 577,
       "from_cache": false,
       "error": null
@@ -22,8 +22,8 @@
       "url": "https://example.org:443/s.js",
       "kind": "js",
       "status": 200,
-      "start_ms": 173.42,
-      "duration_ms": 26.04,
+      "start_ms": 216.28,
+      "duration_ms": 24.0,
       "bytes": 1963,
       "from_cache": false,
       "error": null
@@ -31,13 +31,5 @@
   ],
   "script_timings": [],
   "boot_checklist": [],
-  "issues": [
-    {
-      "severity": "ERROR",
-      "category": "JS",
-      "url": "https://example.org:443/s.js",
-      "line": 1,
-      "message": "https://example.org:443/s.js:1: TypeError: Cannot read properties of undefined (reading 'some' on 'languages')"
-    }
-  ]
+  "issues": []
 }

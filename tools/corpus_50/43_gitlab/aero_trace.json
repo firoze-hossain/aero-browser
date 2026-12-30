@@ -1,30 +1,20 @@
 {
   "url": "https://about.gitlab.com/",
-  "html_fetch_ms": 107.46,
-  "html_first_paint_ms": 107.46,
-  "css_fetch_ms": 130.44,
-  "js_init_ms": 1094.88,
-  "dom_interactive_ms": 1332.77,
-  "load_ms": 1332.78,
-  "total_ready_ms": 1332.78,
+  "html_fetch_ms": 57.95,
+  "html_first_paint_ms": 57.95,
+  "css_fetch_ms": 65.81,
+  "js_init_ms": 5398.98,
+  "dom_interactive_ms": 5522.74,
+  "load_ms": 5522.74,
+  "total_ready_ms": 5522.74,
   "resources": [
     {
       "url": "https://about.gitlab.com/",
       "kind": "document",
       "status": 200,
       "start_ms": 0.0,
-      "duration_ms": 107.46,
+      "duration_ms": 57.95,
       "bytes": 230721,
-      "from_cache": false,
-      "error": null
-    },
-    {
-      "url": "https://about.gitlab.com/_nuxt/_...OKBbcv_F.css",
-      "kind": "css",
-      "status": 200,
-      "start_ms": 135.9,
-      "duration_ms": 31.25,
-      "bytes": 35541,
       "from_cache": false,
       "error": null
     },
@@ -32,9 +22,19 @@
       "url": "https://about.gitlab.com/_nuxt/Banner.D0uCQZaz.css",
       "kind": "css",
       "status": 200,
-      "start_ms": 135.85,
-      "duration_ms": 33.82,
+      "start_ms": 80.96,
+      "duration_ms": 16.04,
       "bytes": 2839,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://about.gitlab.com/_nuxt/_...OKBbcv_F.css",
+      "kind": "css",
+      "status": 200,
+      "start_ms": 81.11,
+      "duration_ms": 16.13,
+      "bytes": 35541,
       "from_cache": false,
       "error": null
     },
@@ -42,8 +42,8 @@
       "url": "https://about.gitlab.com/_nuxt/entry.DfKsiMZ9.css",
       "kind": "css",
       "status": 200,
-      "start_ms": 135.76,
-      "duration_ms": 82.58,
+      "start_ms": 80.87,
+      "duration_ms": 27.12,
       "bytes": 156085,
       "from_cache": false,
       "error": null
@@ -52,8 +52,8 @@
       "url": "https://cdn.cookielaw.org/scripttemplates/otSDKStub.js",
       "kind": "js",
       "status": 200,
-      "start_ms": 317.74,
-      "duration_ms": 259.33,
+      "start_ms": 207.75,
+      "duration_ms": 173.66,
       "bytes": 26819,
       "from_cache": false,
       "error": null
@@ -62,8 +62,8 @@
       "url": "https://cdn.cookielaw.org/consent/7f944245-c5cd-4eed-a90e-dd955adfdd08/7f944245-c5cd-4eed-a90e-dd955adfdd08.json",
       "kind": "fetch",
       "status": 200,
-      "start_ms": 588.14,
-      "duration_ms": 378.38,
+      "start_ms": 407.18,
+      "duration_ms": 23.56,
       "bytes": 8028,
       "from_cache": false,
       "error": null
@@ -72,8 +72,8 @@
       "url": "https://geolocation.onetrust.com/cookieconsentpub/v1/geo/location",
       "kind": "fetch",
       "status": 200,
-      "start_ms": 967.15,
-      "duration_ms": 72.74,
+      "start_ms": 431.57,
+      "duration_ms": 79.09,
       "bytes": 74,
       "from_cache": false,
       "error": null
@@ -82,8 +82,8 @@
       "url": "https://geolocation.onetrust.com/cookieconsentpub/v1/geo/location/geofeed",
       "kind": "fetch",
       "status": 200,
-      "start_ms": 1040.1,
-      "duration_ms": 16.6,
+      "start_ms": 522.95,
+      "duration_ms": 17.27,
       "bytes": 83,
       "from_cache": false,
       "error": null
@@ -92,9 +92,829 @@
       "url": "https://about.gitlab.com/_nuxt/DlpzOKUn.js",
       "kind": "js",
       "status": 200,
-      "start_ms": 1060.77,
-      "duration_ms": 198.57,
+      "start_ms": 560.62,
+      "duration_ms": 68.3,
       "bytes": 473268,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://about.gitlab.com/_nuxt/CNg60JUD.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 1043.08,
+      "duration_ms": 17.27,
+      "bytes": 2769,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://about.gitlab.com/_nuxt/XGlb7PSy.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 1045.42,
+      "duration_ms": 15.25,
+      "bytes": 544,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://about.gitlab.com/_nuxt/B0VHbU3h.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 1044.34,
+      "duration_ms": 17.13,
+      "bytes": 461,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://about.gitlab.com/_nuxt/bCIqj_5K.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 1043.39,
+      "duration_ms": 18.28,
+      "bytes": 10614,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://about.gitlab.com/_nuxt/BdXajD83.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 1044.09,
+      "duration_ms": 17.66,
+      "bytes": 2042,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://about.gitlab.com/_nuxt/Cbe7Jul6.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 1044.56,
+      "duration_ms": 17.26,
+      "bytes": 1192,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://about.gitlab.com/_nuxt/DBxYZl16.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 1043.87,
+      "duration_ms": 18.01,
+      "bytes": 2237,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://about.gitlab.com/_nuxt/dYAgqiz_.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 1043.64,
+      "duration_ms": 18.3,
+      "bytes": 1470,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://about.gitlab.com/_nuxt/SJBsFv28.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 1044.98,
+      "duration_ms": 22.4,
+      "bytes": 1401,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://about.gitlab.com/_nuxt/CBOuVVw_.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 1045.61,
+      "duration_ms": 24.65,
+      "bytes": 431,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://about.gitlab.com/_nuxt/DSmjrsrN.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 1045.17,
+      "duration_ms": 25.1,
+      "bytes": 1801,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://about.gitlab.com/_nuxt/Y0FTVmEZ.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 1048.27,
+      "duration_ms": 22.09,
+      "bytes": 316,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://about.gitlab.com/_nuxt/e3PC43bh.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 1045.81,
+      "duration_ms": 25.56,
+      "bytes": 463,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://about.gitlab.com/_nuxt/om5RUYAo.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 1044.76,
+      "duration_ms": 26.64,
+      "bytes": 12153,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://about.gitlab.com/_nuxt/CRTNh1zw.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 1046.35,
+      "duration_ms": 33.58,
+      "bytes": 322,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://about.gitlab.com/_nuxt/CJ-hnJZl.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 1048.47,
+      "duration_ms": 31.67,
+      "bytes": 1205,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://about.gitlab.com/_nuxt/KRAiIdLT.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 1048.66,
+      "duration_ms": 31.54,
+      "bytes": 2934,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://about.gitlab.com/_nuxt/d3LO55hk.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 1046.94,
+      "duration_ms": 33.3,
+      "bytes": 452,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://about.gitlab.com/_nuxt/BoIjcTnk.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 1046.03,
+      "duration_ms": 34.25,
+      "bytes": 2403,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://about.gitlab.com/_nuxt/CFqVtbCB.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 1047.13,
+      "duration_ms": 33.2,
+      "bytes": 1054,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://about.gitlab.com/_nuxt/DVHIZA4n.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 1048.05,
+      "duration_ms": 32.38,
+      "bytes": 726,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://about.gitlab.com/_nuxt/pHjadiuc.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 1050.04,
+      "duration_ms": 30.51,
+      "bytes": 2274,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://about.gitlab.com/_nuxt/BN16sQJk.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 1050.24,
+      "duration_ms": 30.37,
+      "bytes": 142,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://about.gitlab.com/_nuxt/DJQ2BFET.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 1050.84,
+      "duration_ms": 29.8,
+      "bytes": 2268,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://about.gitlab.com/_nuxt/DpqfMQi6.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 1046.58,
+      "duration_ms": 34.17,
+      "bytes": 6016,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://about.gitlab.com/_nuxt/DmyfIewH.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 1049.87,
+      "duration_ms": 31.04,
+      "bytes": 3588,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://about.gitlab.com/_nuxt/XBZgicjY.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 1048.86,
+      "duration_ms": 32.08,
+      "bytes": 1761,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://about.gitlab.com/_nuxt/Q5rubXC4.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 1047.36,
+      "duration_ms": 33.67,
+      "bytes": 428,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://about.gitlab.com/_nuxt/CRA9HQhj.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 1046.75,
+      "duration_ms": 34.37,
+      "bytes": 426,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://about.gitlab.com/_nuxt/Df5A5Q2V.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 1049.06,
+      "duration_ms": 32.13,
+      "bytes": 524,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://about.gitlab.com/_nuxt/-SOgpbLp.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 1049.29,
+      "duration_ms": 31.97,
+      "bytes": 644,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://about.gitlab.com/_nuxt/JuvO3Rwh.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 1049.68,
+      "duration_ms": 31.59,
+      "bytes": 455,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://about.gitlab.com/_nuxt/CmPhFlH9.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 1047.77,
+      "duration_ms": 33.57,
+      "bytes": 2414,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://about.gitlab.com/_nuxt/CQk8e7gi.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 1049.48,
+      "duration_ms": 31.91,
+      "bytes": 814,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://about.gitlab.com/_nuxt/BsC4aN3s.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 1047.56,
+      "duration_ms": 33.84,
+      "bytes": 7777,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://about.gitlab.com/_nuxt/BLuU7HZQ.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 1050.66,
+      "duration_ms": 30.81,
+      "bytes": 9159,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://about.gitlab.com/_nuxt/B36vd2Lh.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 1051.53,
+      "duration_ms": 30.0,
+      "bytes": 1869,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://about.gitlab.com/_nuxt/DdRkeKR_.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 1050.46,
+      "duration_ms": 31.06,
+      "bytes": 7241,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://about.gitlab.com/_nuxt/DrJ_iRow.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 1051.73,
+      "duration_ms": 29.85,
+      "bytes": 44,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://about.gitlab.com/_nuxt/CA8Q2px3.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 1051.03,
+      "duration_ms": 30.62,
+      "bytes": 2525,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://about.gitlab.com/_nuxt/Buz0zTpN.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 1051.92,
+      "duration_ms": 30.01,
+      "bytes": 1664,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://about.gitlab.com/_nuxt/DuVjYr70.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 1052.26,
+      "duration_ms": 29.79,
+      "bytes": 5426,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://about.gitlab.com/_nuxt/B5f7QnlC.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 1051.33,
+      "duration_ms": 30.74,
+      "bytes": 308,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://about.gitlab.com/_nuxt/Yoy_H6zG.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 1052.43,
+      "duration_ms": 35.16,
+      "bytes": 61589,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://about.gitlab.com/_nuxt/CDoRE6tO.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 1068.95,
+      "duration_ms": 22.0,
+      "bytes": 1008,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://about.gitlab.com/_nuxt/DiPN8EnK.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 1069.23,
+      "duration_ms": 31.12,
+      "bytes": 11660,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://about.gitlab.com/_nuxt/D0yzc4EU.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 1068.44,
+      "duration_ms": 32.05,
+      "bytes": 3316,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://about.gitlab.com/_nuxt/MhnWyMLu.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 1052.08,
+      "duration_ms": 68.49,
+      "bytes": 124684,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://about.gitlab.com/_nuxt/BXmkLA8S.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 1073.21,
+      "duration_ms": 47.5,
+      "bytes": 1071,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://about.gitlab.com/_nuxt/DLPrWJTv.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 1072.77,
+      "duration_ms": 48.02,
+      "bytes": 632,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://about.gitlab.com/_nuxt/Dz4lxsEW.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 1071.99,
+      "duration_ms": 48.89,
+      "bytes": 306,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://about.gitlab.com/_nuxt/BUfcDDSv.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 1072.55,
+      "duration_ms": 48.4,
+      "bytes": 306,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://about.gitlab.com/_nuxt/liGCq1lU.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 1072.98,
+      "duration_ms": 48.06,
+      "bytes": 1195,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://about.gitlab.com/_nuxt/DzdB9-Zk.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 1084.73,
+      "duration_ms": 36.36,
+      "bytes": 212,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://about.gitlab.com/_nuxt/B7Bmdah7.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 1083.15,
+      "duration_ms": 37.99,
+      "bytes": 56,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://about.gitlab.com/_nuxt/DrCzpPuo.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 1070.73,
+      "duration_ms": 50.45,
+      "bytes": 306,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://about.gitlab.com/_nuxt/BEeaxvFx.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 1082.72,
+      "duration_ms": 38.55,
+      "bytes": 64,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://about.gitlab.com/_nuxt/HmEv26VP.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 1082.53,
+      "duration_ms": 38.81,
+      "bytes": 946,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://about.gitlab.com/_nuxt/BrLA7pYy.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 1069.53,
+      "duration_ms": 51.91,
+      "bytes": 19644,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://about.gitlab.com/_nuxt/DpI1BIwy.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 1082.31,
+      "duration_ms": 39.14,
+      "bytes": 4990,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://about.gitlab.com/_nuxt/CbQGn3bt.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 1083.36,
+      "duration_ms": 38.17,
+      "bytes": 4601,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://about.gitlab.com/_nuxt/0HtrCsXX.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 1071.46,
+      "duration_ms": 50.08,
+      "bytes": 306,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://about.gitlab.com/_nuxt/DKePryYT.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 1070.9,
+      "duration_ms": 50.7,
+      "bytes": 2426,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://about.gitlab.com/_nuxt/n3Z_TwZ9.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 1071.71,
+      "duration_ms": 49.93,
+      "bytes": 306,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://about.gitlab.com/_nuxt/BTn38zKi.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 1072.26,
+      "duration_ms": 49.42,
+      "bytes": 306,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://about.gitlab.com/_nuxt/zgSpbc-k.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 1080.84,
+      "duration_ms": 40.9,
+      "bytes": 2996,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://about.gitlab.com/_nuxt/C9z9QLsY.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 1080.52,
+      "duration_ms": 41.25,
+      "bytes": 51290,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://about.gitlab.com/_nuxt/B5xbF_qQ.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 1082.0,
+      "duration_ms": 39.79,
+      "bytes": 1216,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://about.gitlab.com/_nuxt/Dvo40ezV.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 1081.65,
+      "duration_ms": 40.18,
+      "bytes": 1869,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://about.gitlab.com/_nuxt/Dj1wqsxu.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 1084.09,
+      "duration_ms": 37.79,
+      "bytes": 3146,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://about.gitlab.com/_nuxt/NEN0sTTl.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 1081.21,
+      "duration_ms": 40.69,
+      "bytes": 16731,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://about.gitlab.com/_nuxt/D4QJlByF.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 1084.36,
+      "duration_ms": 37.57,
+      "bytes": 951,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://about.gitlab.com/_nuxt/CqkleIqs.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 1080.39,
+      "duration_ms": 41.55,
+      "bytes": 116,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://about.gitlab.com/_nuxt/CU8TgA9y.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 1083.54,
+      "duration_ms": 38.46,
+      "bytes": 4849,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://about.gitlab.com/_nuxt/DNN1D_ko.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 1084.57,
+      "duration_ms": 37.54,
+      "bytes": 3363,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://about.gitlab.com/_nuxt/CZ-V5HZH.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 1070.0,
+      "duration_ms": 52.28,
+      "bytes": 290,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://about.gitlab.com/_nuxt/BaI2cV2y.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 1069.77,
+      "duration_ms": 52.66,
+      "bytes": 779,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://about.gitlab.com/_nuxt/DZ9PtI9m.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 1083.74,
+      "duration_ms": 38.82,
+      "bytes": 2913,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://about.gitlab.com/_nuxt/DwaAOd3R.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 1083.92,
+      "duration_ms": 38.75,
+      "bytes": 4579,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://about.gitlab.com/_nuxt/CBf5Mygi.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 1082.9,
+      "duration_ms": 39.81,
+      "bytes": 527,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://about.gitlab.com/_nuxt/Bv9mWGKm.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 1079.55,
+      "duration_ms": 69.19,
+      "bytes": 456924,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://about.gitlab.com/_payload.json?6ca61ab0e01e826f",
+      "kind": "fetch",
+      "status": 200,
+      "start_ms": 1093.08,
+      "duration_ms": 74.88,
+      "bytes": 306279,
       "from_cache": false,
       "error": null
     }
@@ -102,13 +922,6 @@
   "script_timings": [],
   "boot_checklist": [],
   "issues": [
-    {
-      "severity": "WARN",
-      "category": "NET",
-      "url": "https://cdn.cookielaw.org/consent/7f944245-c5cd-4eed-a90e-dd955adfdd08/OtAutoBlock.js",
-      "line": 0,
-      "message": "Failed to load script: https://cdn.cookielaw.org/consent/7f944245-c5cd-4eed-a90e-dd955adfdd08/OtAutoBlock.js"
-    },
     {
       "severity": "ERROR",
       "category": "JS",
@@ -122,13 +935,6 @@
       "url": "https://about.gitlab.com/",
       "line": 1,
       "message": "https://about.gitlab.com/:1: UnhandledPromiseRejection: TypeError: 'isCspTrustedType' is not a function in '<anon>' pc=3 line=0"
-    },
-    {
-      "severity": "ERROR",
-      "category": "JS",
-      "url": "https://about.gitlab.com/_nuxt/DlpzOKUn.js",
-      "line": 1,
-      "message": "https://about.gitlab.com/_nuxt/DlpzOKUn.js:1: SyntaxError: expected 'from', got Dot"
     },
     {
       "severity": "INFO",

@@ -1,30 +1,20 @@
 {
   "url": "https://www.ietf.org/",
-  "html_fetch_ms": 445.04,
-  "html_first_paint_ms": 445.04,
-  "css_fetch_ms": 382.36,
-  "js_init_ms": 1515.21,
-  "dom_interactive_ms": 2342.61,
-  "load_ms": 2342.61,
-  "total_ready_ms": 2342.61,
+  "html_fetch_ms": 303.64,
+  "html_first_paint_ms": 303.64,
+  "css_fetch_ms": 77.48,
+  "js_init_ms": 446.13,
+  "dom_interactive_ms": 827.25,
+  "load_ms": 827.25,
+  "total_ready_ms": 827.25,
   "resources": [
     {
       "url": "https://www.ietf.org/",
       "kind": "document",
       "status": 200,
       "start_ms": 0.0,
-      "duration_ms": 445.04,
+      "duration_ms": 303.64,
       "bytes": 85291,
-      "from_cache": false,
-      "error": null
-    },
-    {
-      "url": "https://static.ietf.org/fonts/inter/import.css",
-      "kind": "css",
-      "status": 200,
-      "start_ms": 467.88,
-      "duration_ms": 337.23,
-      "bytes": 20095,
       "from_cache": false,
       "error": null
     },
@@ -32,9 +22,19 @@
       "url": "https://www.ietf.org/static/dist/main.cfe8ebfd9423.css",
       "kind": "css",
       "status": 200,
-      "start_ms": 467.81,
-      "duration_ms": 348.81,
+      "start_ms": 326.1,
+      "duration_ms": 28.59,
       "bytes": 337973,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://static.ietf.org/fonts/inter/import.css",
+      "kind": "css",
+      "status": 200,
+      "start_ms": 326.1,
+      "duration_ms": 46.91,
+      "bytes": 20095,
       "from_cache": false,
       "error": null
     },
@@ -42,8 +42,8 @@
       "url": "https://www.ietf.org/static/dist/main.fbd56cfccb3b.js",
       "kind": "js",
       "status": 200,
-      "start_ms": 884.56,
-      "duration_ms": 1081.11,
+      "start_ms": 440.69,
+      "duration_ms": 32.64,
       "bytes": 293410,
       "from_cache": false,
       "error": null
@@ -58,13 +58,6 @@
       "url": "https://www.ietf.org/static/dist/main.fbd56cfccb3b.js",
       "line": 1,
       "message": "https://www.ietf.org/static/dist/main.fbd56cfccb3b.js:1: TypeError: Cannot read properties of undefined (reading 'setDefaults' on 'datepicker')"
-    },
-    {
-      "severity": "WARN",
-      "category": "NET",
-      "url": "https://analytics.ietf.org/matomo.js",
-      "line": 0,
-      "message": "Failed to load script: https://analytics.ietf.org/matomo.js"
     },
     {
       "severity": "INFO",

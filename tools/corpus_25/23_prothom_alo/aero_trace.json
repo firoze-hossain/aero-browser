@@ -1,0 +1,113 @@
+{
+  "url": "https://www.prothomalo.com/",
+  "html_fetch_ms": 260.67,
+  "html_first_paint_ms": 260.67,
+  "css_fetch_ms": 302.42,
+  "js_init_ms": 1003.07,
+  "dom_interactive_ms": 1566.16,
+  "load_ms": 1566.17,
+  "total_ready_ms": 1566.17,
+  "resources": [
+    {
+      "url": "https://www.prothomalo.com/",
+      "kind": "document",
+      "status": 200,
+      "start_ms": 0.0,
+      "duration_ms": 260.67,
+      "bytes": 4631368,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://assets.prothomalo.com/prothomalo/assets/app-6a85ed89239a8bec0d95.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 729.27,
+      "duration_ms": 51.31,
+      "bytes": 845713,
+      "from_cache": false,
+      "error": null
+    }
+  ],
+  "script_timings": [],
+  "boot_checklist": [],
+  "issues": [
+    {
+      "severity": "WARN",
+      "category": "NET",
+      "url": "https://static.chartbeat.com/js/chartbeat_mab.js",
+      "line": 0,
+      "message": "Failed to load script: https://static.chartbeat.com/js/chartbeat_mab.js"
+    },
+    {
+      "severity": "ERROR",
+      "category": "JS",
+      "url": "https://assets.prothomalo.com/prothomalo/assets/app-6a85ed89239a8bec0d95.js",
+      "line": 1,
+      "message": "https://assets.prothomalo.com/prothomalo/assets/app-6a85ed89239a8bec0d95.js:1: TypeError: Cannot call a class as a function"
+    },
+    {
+      "severity": "WARN",
+      "category": "NET",
+      "url": "https://securepubads.g.doubleclick.net/tag/js/gpt.js",
+      "line": 0,
+      "message": "Failed to load script: https://securepubads.g.doubleclick.net/tag/js/gpt.js"
+    },
+    {
+      "severity": "WARN",
+      "category": "NET",
+      "url": "https://clientcdn.pushengage.com/core/61a71ead19398fba5514eb0ef83d600c.js",
+      "line": 0,
+      "message": "Failed to load script: https://clientcdn.pushengage.com/core/61a71ead19398fba5514eb0ef83d600c.js"
+    },
+    {
+      "severity": "WARN",
+      "category": "NET",
+      "url": "https://www.googletagmanager.com/gtm.js?id=GTM-TDCC7GQ",
+      "line": 0,
+      "message": "Failed to load script: https://www.googletagmanager.com/gtm.js?id=GTM-TDCC7GQ"
+    },
+    {
+      "severity": "WARN",
+      "category": "NET",
+      "url": "https://static.chartbeat.com/js/chartbeat.js",
+      "line": 0,
+      "message": "Failed to load script: https://static.chartbeat.com/js/chartbeat.js"
+    },
+    {
+      "severity": "INFO",
+      "category": "SHIELDS",
+      "url": "https://static.chartbeat.com/js/chartbeat_mab.js",
+      "line": 0,
+      "message": "Blocked js subresource by Shields rule"
+    },
+    {
+      "severity": "INFO",
+      "category": "SHIELDS",
+      "url": "https://securepubads.g.doubleclick.net/tag/js/gpt.js",
+      "line": 0,
+      "message": "Blocked js subresource by Shields rule"
+    },
+    {
+      "severity": "INFO",
+      "category": "SHIELDS",
+      "url": "https://clientcdn.pushengage.com/core/61a71ead19398fba5514eb0ef83d600c.js",
+      "line": 0,
+      "message": "Blocked js subresource by Shields rule"
+    },
+    {
+      "severity": "INFO",
+      "category": "SHIELDS",
+      "url": "https://www.googletagmanager.com/gtm.js?id=GTM-TDCC7GQ",
+      "line": 0,
+      "message": "Blocked fetch subresource by Shields rule"
+    },
+    {
+      "severity": "INFO",
+      "category": "SHIELDS",
+      "url": "https://static.chartbeat.com/js/chartbeat.js",
+      "line": 0,
+      "message": "Blocked js subresource by Shields rule"
+    }
+  ]
+}

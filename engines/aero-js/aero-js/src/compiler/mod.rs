@@ -2745,6 +2745,14 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                         self.ops.push(Op::GetById { dst: f, obj: or, name: atom, ic });
                         f
                     }
+                    Expr::Index(obj, key) => {
+                        let or = self.compile_expr(obj)?;
+                        self.ops.push(Op::Move { dst: this_r, src: or });
+                        let kr = self.compile_expr(key)?;
+                        let f = self.alloc_temp();
+                        self.ops.push(Op::GetByVal { dst: f, obj: or, key: kr });
+                        f
+                    }
                     _ => {
                         self.ops.push(Op::LoadUndef { dst: this_r });
                         self.compile_expr(tag)?
@@ -2808,6 +2816,17 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                         self.ops.push(Op::GetById { dst: f, obj: or, name: atom, ic });
                         f
                     }
+                    Expr::OptIndex(obj, key) => {
+                        let or = self.compile_expr(obj)?;
+                        let jn = self.ops.len();
+                        self.ops.push(Op::JumpIfNullish { cond: or, target: 0 });
+                        j_base_null = Some((jn, or));
+                        self.ops.push(Op::Move { dst: this_r, src: or });
+                        let kr = self.compile_expr(key)?;
+                        let f = self.alloc_temp();
+                        self.ops.push(Op::GetByVal { dst: f, obj: or, key: kr });
+                        f
+                    }
                     Expr::Member(obj, prop) => {
                         let or = self.compile_expr(obj)?;
                         self.ops.push(Op::Move { dst: this_r, src: or });
@@ -2815,6 +2834,14 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                         let ic = self.alloc_ic();
                         let f = self.alloc_temp();
                         self.ops.push(Op::GetById { dst: f, obj: or, name: atom, ic });
+                        f
+                    }
+                    Expr::Index(obj, key) => {
+                        let or = self.compile_expr(obj)?;
+                        self.ops.push(Op::Move { dst: this_r, src: or });
+                        let kr = self.compile_expr(key)?;
+                        let f = self.alloc_temp();
+                        self.ops.push(Op::GetByVal { dst: f, obj: or, key: kr });
                         f
                     }
                     _ => {
@@ -3198,6 +3225,8 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
 
         let prev_super = self.super_var.clone();
         self.super_var = sup_var_name.clone();
+        let prev_strict = self.in_strict;
+        self.in_strict = true;
 
         let class_scope_reg = if let Some(ref cname) = name {
             self.push_block_scope();
@@ -3369,6 +3398,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         if class_scope_reg.is_some() {
             self.pop_block_scope_closing_upvals();
         }
+        self.in_strict = prev_strict;
         self.super_var = prev_super;
         Ok(cls_r)
     }

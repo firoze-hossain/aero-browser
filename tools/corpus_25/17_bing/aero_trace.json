@@ -1,0 +1,740 @@
+{
+  "url": "https://www.bing.com/search?q=rust",
+  "html_fetch_ms": 329.28,
+  "html_first_paint_ms": 329.28,
+  "css_fetch_ms": 407.16,
+  "js_init_ms": 214.53,
+  "dom_interactive_ms": 950.98,
+  "load_ms": 950.98,
+  "total_ready_ms": 950.98,
+  "resources": [
+    {
+      "url": "https://www.bing.com/search?q=rust",
+      "kind": "document",
+      "status": 200,
+      "start_ms": 0.0,
+      "duration_ms": 329.28,
+      "bytes": 119055,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://r.bing.com/rp/ZR-_fsN9KxLL1AB3BxsrGWBjon0.gz.css",
+      "kind": "css",
+      "status": 200,
+      "start_ms": 369.58,
+      "duration_ms": 349.26,
+      "bytes": 1778,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://r.bing.com/rp/9kJDdDdWIxfU_0cQPutODX9aTOo.gz.css",
+      "kind": "css",
+      "status": 200,
+      "start_ms": 365.99,
+      "duration_ms": 354.71,
+      "bytes": 42,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://r.bing.com/rp/yHdn7_ZzanfgKiGW6nbaJzvmlI0.gz.css",
+      "kind": "css",
+      "status": 200,
+      "start_ms": 366.09,
+      "duration_ms": 354.65,
+      "bytes": 1180,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://r.bing.com/rp/JbrtblOID-JSM32ycRNta4b7Zis.gz.css",
+      "kind": "css",
+      "status": 200,
+      "start_ms": 366.3,
+      "duration_ms": 354.56,
+      "bytes": 38,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://r.bing.com/rp/zb1K4mZcp__fkKkyTaooBX3-N0A.gz.css",
+      "kind": "css",
+      "status": 200,
+      "start_ms": 367.5,
+      "duration_ms": 353.52,
+      "bytes": 171,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://r.bing.com/rp/JhpHRy76RyFnEF39CIi9jaT7KmU.gz.css",
+      "kind": "css",
+      "status": 200,
+      "start_ms": 368.04,
+      "duration_ms": 353.1,
+      "bytes": 102,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://r.bing.com/rp/F9xRE6POxDqCXKHwsgLGzfHCLq4.gz.css",
+      "kind": "css",
+      "status": 200,
+      "start_ms": 366.37,
+      "duration_ms": 354.81,
+      "bytes": 48,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://r.bing.com/rp/MFpF4oGX8cMIK4c3ypy9EZhQ1sE.gz.css",
+      "kind": "css",
+      "status": 200,
+      "start_ms": 367.55,
+      "duration_ms": 353.71,
+      "bytes": 681,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://r.bing.com/rp/vreyWr2z4-5kI-i4RbbI2IHt3GY.gz.css",
+      "kind": "css",
+      "status": 200,
+      "start_ms": 366.5,
+      "duration_ms": 355.08,
+      "bytes": 16,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://r.bing.com/rb/5k/cc,nc/Iru1eQJrQPw6JQjcVXEb9Htl1P4.css?bu=IW9v3QbiBm_uBvUGigeMB5sHb29vmwrPC2-_DPMNb2-VDKQEpwRvUXjAA2-vGdEZb2-6Aw&or=w",
+      "kind": "css",
+      "status": 200,
+      "start_ms": 368.32,
+      "duration_ms": 353.27,
+      "bytes": 25492,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://r.bing.com/rp/7tQWLgYavaFJTm3X5GMHRQn8vrM.gz.css",
+      "kind": "css",
+      "status": 200,
+      "start_ms": 367.56,
+      "duration_ms": 354.11,
+      "bytes": 138,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://r.bing.com/rp/6iGLMmxxlBob7QEv9qAzcLG1V6A.gz.css",
+      "kind": "css",
+      "status": 200,
+      "start_ms": 367.2,
+      "duration_ms": 354.5,
+      "bytes": 42,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://r.bing.com/rp/dXVSLOM8j62rnX5cXdYYhHk6ZuE.gz.css",
+      "kind": "css",
+      "status": 200,
+      "start_ms": 368.42,
+      "duration_ms": 353.33,
+      "bytes": 961,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://r.bing.com/rb/5k/cc,nc/LVni2ofHkbxk71uPDBKxBXi-mL8.css?bu=AeUI&or=w",
+      "kind": "css",
+      "status": 200,
+      "start_ms": 367.71,
+      "duration_ms": 354.05,
+      "bytes": 1627,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://r.bing.com/rp/Km2Bnb4AWn_ur0FUajekZZ8nO-A.gz.css",
+      "kind": "css",
+      "status": 200,
+      "start_ms": 366.19,
+      "duration_ms": 355.66,
+      "bytes": 16,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://r.bing.com/rp/H0nN4C1Jq9X2dhbeOrEM4wExKmM.gz.css",
+      "kind": "css",
+      "status": 200,
+      "start_ms": 368.55,
+      "duration_ms": 353.36,
+      "bytes": 728,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://r.bing.com/rp/Jixz7f9R3an6hocMhdAHqtlY7pQ.gz.css",
+      "kind": "css",
+      "status": 200,
+      "start_ms": 369.37,
+      "duration_ms": 352.67,
+      "bytes": 193,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://r.bing.com/rb/5i/cc,nc/d72Yu_N7m0IT5PJmtaWJw1gs_dw.css?bu=BA_9GPgY7hg&or=w",
+      "kind": "css",
+      "status": 200,
+      "start_ms": 370.87,
+      "duration_ms": 351.74,
+      "bytes": 382,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://r.bing.com/rp/7ozDmyNksV5XP0nWDD1Fphu4GtE.gz.css",
+      "kind": "css",
+      "status": 200,
+      "start_ms": 369.65,
+      "duration_ms": 353.05,
+      "bytes": 686,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://r.bing.com/rp/fmHKUQPMKWFEnXaO3YZL69PkqcM.gz.css",
+      "kind": "css",
+      "status": 200,
+      "start_ms": 369.72,
+      "duration_ms": 352.99,
+      "bytes": 1866,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://r.bing.com/rp/pYGI5jcBg77e_kVSyTeSdk8Pxek.gz.css",
+      "kind": "css",
+      "status": 200,
+      "start_ms": 370.9,
+      "duration_ms": 351.9,
+      "bytes": 161,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://r.bing.com/rb/5i/cir3,cc,nc/WP4MIICPsIPg8aijmjR3p3W3uNw.css?bu=Bq8W-RXBFvgXDw8&or=w",
+      "kind": "css",
+      "status": 200,
+      "start_ms": 368.56,
+      "duration_ms": 354.24,
+      "bytes": 3365,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://r.bing.com/rp/WOlFVGCydZzX_AYUZUFu20lYeEU.gz.css",
+      "kind": "css",
+      "status": 200,
+      "start_ms": 370.71,
+      "duration_ms": 352.15,
+      "bytes": 970,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://r.bing.com/rp/-KA72UpoZPXAn1sSAuHG_UZ4kno.gz.css",
+      "kind": "css",
+      "status": 200,
+      "start_ms": 369.39,
+      "duration_ms": 353.51,
+      "bytes": 231,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://r.bing.com/rp/TQOI0Cr120Y0qmzXnw5_OlHS4QI.gz.css",
+      "kind": "css",
+      "status": 200,
+      "start_ms": 369.63,
+      "duration_ms": 353.3,
+      "bytes": 302,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://r.bing.com/rp/s9B5tFmzi7Y-J4zAiN7br8X1D_M.gz.css",
+      "kind": "css",
+      "status": 200,
+      "start_ms": 370.73,
+      "duration_ms": 352.25,
+      "bytes": 646,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://r.bing.com/rp/QLOS45fYz2dvYLs_LcSM4TdQ1Yk.gz.css",
+      "kind": "css",
+      "status": 200,
+      "start_ms": 371.19,
+      "duration_ms": 351.81,
+      "bytes": 25,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://r.bing.com/rp/BCsycagCZ_0yh0XkYhDi6AbXhLg.gz.css",
+      "kind": "css",
+      "status": 200,
+      "start_ms": 369.42,
+      "duration_ms": 353.62,
+      "bytes": 556,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://r.bing.com/rp/2sz7WpoBHfnFlm9nTwp5D3iwDtc.gz.css",
+      "kind": "css",
+      "status": 200,
+      "start_ms": 369.35,
+      "duration_ms": 353.73,
+      "bytes": 113,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://r.bing.com/rp/PU0QF5nwj3ofrc071HiSu5Pz6eA.gz.css",
+      "kind": "css",
+      "status": 200,
+      "start_ms": 369.68,
+      "duration_ms": 353.44,
+      "bytes": 124,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://r.bing.com/rp/UqY8WKp2PiGclQxnvWGyvSmeitc.gz.css",
+      "kind": "css",
+      "status": 200,
+      "start_ms": 372.1,
+      "duration_ms": 351.02,
+      "bytes": 26,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://r.bing.com/rp/5MPMta9RQ13XyWz8T1JyPQqhfIE.gz.css",
+      "kind": "css",
+      "status": 200,
+      "start_ms": 372.18,
+      "duration_ms": 350.97,
+      "bytes": 226,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://r.bing.com/rp/gePtpT_anMMHf4iTFW24Fi-RCQM.gz.css",
+      "kind": "css",
+      "status": 200,
+      "start_ms": 370.95,
+      "duration_ms": 352.24,
+      "bytes": 228,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://r.bing.com/rp/uSFhGavWs3Kn2U4s4B1sCKSEbVY.gz.css",
+      "kind": "css",
+      "status": 200,
+      "start_ms": 372.23,
+      "duration_ms": 351.0,
+      "bytes": 560,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://r.bing.com/rp/0YYHZnuh3IMCtOSOFP8h6rAYqFY.gz.css",
+      "kind": "css",
+      "status": 200,
+      "start_ms": 370.92,
+      "duration_ms": 352.34,
+      "bytes": 219,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://r.bing.com/rp/E_ZmFItf7gCIDTxvrNol1WC1GqU.gz.css",
+      "kind": "css",
+      "status": 200,
+      "start_ms": 369.45,
+      "duration_ms": 353.81,
+      "bytes": 142,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://r.bing.com/rp/OQMjRJUc5kzBSTn_cLdpvRprqSs.gz.css",
+      "kind": "css",
+      "status": 200,
+      "start_ms": 369.49,
+      "duration_ms": 353.84,
+      "bytes": 587,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://r.bing.com/rp/I1GjL3YinQyYpksD4FsfDfvzQ-E.gz.css",
+      "kind": "css",
+      "status": 200,
+      "start_ms": 370.66,
+      "duration_ms": 352.76,
+      "bytes": 2709,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://r.bing.com/rp/c41Sk9CU2pABhQ16O-k1czX_n2I.gz.css",
+      "kind": "css",
+      "status": 200,
+      "start_ms": 369.51,
+      "duration_ms": 353.99,
+      "bytes": 927,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://r.bing.com/rp/1y3MRbq5FL7zUW6-PVTOyMfrOI4.gz.css",
+      "kind": "css",
+      "status": 200,
+      "start_ms": 370.97,
+      "duration_ms": 352.62,
+      "bytes": 1024,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://r.bing.com/rp/ev0ONR4k__psaIjvYxruQNpqkEY.gz.css",
+      "kind": "css",
+      "status": 200,
+      "start_ms": 372.3,
+      "duration_ms": 351.31,
+      "bytes": 885,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://r.bing.com/rp/rouu_TuoMD53KudlVlYCrcD-LJ4.gz.css",
+      "kind": "css",
+      "status": 200,
+      "start_ms": 371.0,
+      "duration_ms": 352.67,
+      "bytes": 489,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://r.bing.com/rp/a6Hdfx0a52vGU2ZHLFnYM712ZDo.gz.css",
+      "kind": "css",
+      "status": 200,
+      "start_ms": 372.36,
+      "duration_ms": 351.31,
+      "bytes": 43,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://r.bing.com/rp/IUWjDeYt0KOXwKklZTrIB1yPeWY.gz.css",
+      "kind": "css",
+      "status": 200,
+      "start_ms": 370.81,
+      "duration_ms": 352.92,
+      "bytes": 109,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://r.bing.com/rp/TskFwiGj4B9uickpXfTDd8-J5Sc.gz.css",
+      "kind": "css",
+      "status": 200,
+      "start_ms": 372.47,
+      "duration_ms": 351.32,
+      "bytes": 382,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://r.bing.com/rp/WGpYZYFKm-_xZVBoy1VGL0ZC3h8.gz.css",
+      "kind": "css",
+      "status": 200,
+      "start_ms": 371.13,
+      "duration_ms": 352.76,
+      "bytes": 1352,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://r.bing.com/rp/r1Vu2S21h18Rj1_C7M_JAz0V3u4.gz.css",
+      "kind": "css",
+      "status": 200,
+      "start_ms": 371.02,
+      "duration_ms": 352.91,
+      "bytes": 44,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://r.bing.com/rp/7MSj9JBnbbgpOUN_R-j4sk64jqc.gz.css",
+      "kind": "css",
+      "status": 200,
+      "start_ms": 371.15,
+      "duration_ms": 352.85,
+      "bytes": 90,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://r.bing.com/rp/IYvwHLUys6dnCFzydl2Y8FXK_WM.gz.css",
+      "kind": "css",
+      "status": 200,
+      "start_ms": 369.55,
+      "duration_ms": 354.52,
+      "bytes": 1029,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://r.bing.com/rp/LGIh8a97HvZFfz3GHFb-2_1ZQtY.gz.css",
+      "kind": "css",
+      "status": 200,
+      "start_ms": 371.11,
+      "duration_ms": 353.06,
+      "bytes": 85,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://r.bing.com/rp/UkuzTZ68WPIFBIrgMD5liKYZE7s.gz.css",
+      "kind": "css",
+      "status": 200,
+      "start_ms": 371.05,
+      "duration_ms": 353.13,
+      "bytes": 110,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://r.bing.com/rp/tce-IdQLL2boCO49t4qs2k00AQM.gz.css",
+      "kind": "css",
+      "status": 200,
+      "start_ms": 372.57,
+      "duration_ms": 351.66,
+      "bytes": 57,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://r.bing.com/rp/Og_iTRTZuKZCwRyls8mpZnn2qJY.gz.css",
+      "kind": "css",
+      "status": 200,
+      "start_ms": 371.38,
+      "duration_ms": 352.88,
+      "bytes": 957,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://r.bing.com/rp/t68n7jV9uxTVwd8N23Pd82I8CoE.gz.css",
+      "kind": "css",
+      "status": 200,
+      "start_ms": 372.42,
+      "duration_ms": 351.85,
+      "bytes": 277,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://r.bing.com/rp/a7juoL7bPSUTgs46Nfpf-tATSeM.gz.css",
+      "kind": "css",
+      "status": 200,
+      "start_ms": 371.99,
+      "duration_ms": 352.34,
+      "bytes": 1140,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://r.bing.com/rp/312oAVL_UlOwvjnEw0BNLgb6z7o.gz.css",
+      "kind": "css",
+      "status": 200,
+      "start_ms": 372.62,
+      "duration_ms": 351.75,
+      "bytes": 129,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://r.bing.com/rp/eCSNjmBqRQcm_-GJfTApD2kkDzw.gz.css",
+      "kind": "css",
+      "status": 200,
+      "start_ms": 372.5,
+      "duration_ms": 351.92,
+      "bytes": 2202,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://r.bing.com/rp/M0ALdAY3i1yAg0GE3pEL_PYEF7k.gz.css",
+      "kind": "css",
+      "status": 200,
+      "start_ms": 372.65,
+      "duration_ms": 351.82,
+      "bytes": 292,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://r.bing.com/rp/Vq5RlAGfFkUul88yuXnCJS8X8eA.gz.css",
+      "kind": "css",
+      "status": 200,
+      "start_ms": 372.59,
+      "duration_ms": 351.94,
+      "bytes": 101,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://r.bing.com/rb/5k/cir3,cc,nc/6WGzoeqN9zkmW7Lej_235h9QQRQ.css?bu=EP0OiRD6EP4QmxHgErkTwRPFFKEU3RCaD2_dE29v&or=w",
+      "kind": "css",
+      "status": 200,
+      "start_ms": 368.59,
+      "duration_ms": 356.0,
+      "bytes": 7601,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://r.bing.com/rp/GWjZ3qJRWYIiUznnDfTR7Lesw9I.gz.css",
+      "kind": "css",
+      "status": 200,
+      "start_ms": 372.69,
+      "duration_ms": 351.9,
+      "bytes": 1302,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://r.bing.com/rp/sF_Yvx-NLR4mhisfGlfhTZsqkb0.gz.css",
+      "kind": "css",
+      "status": 200,
+      "start_ms": 372.58,
+      "duration_ms": 352.06,
+      "bytes": 809,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://r.bing.com/rp/auys0in9sWzt3EQQItQgqNENg6Q.gz.css",
+      "kind": "css",
+      "status": 200,
+      "start_ms": 372.75,
+      "duration_ms": 351.91,
+      "bytes": 34,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://r.bing.com/rp/IGsJHvzIvJFrDeAawgPlE-nKkho.gz.css",
+      "kind": "css",
+      "status": 200,
+      "start_ms": 366.09,
+      "duration_ms": 358.62,
+      "bytes": 571,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://www.bing.com/rp/G3VPGMHpOxyOyhTxghJRK1oGkc8.gz.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 790.23,
+      "duration_ms": 19.0,
+      "bytes": 36010,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://r.bing.com/rp/vvb1kwm71Jj1uXsF0aES1P17UAw.gz.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 822.87,
+      "duration_ms": 15.84,
+      "bytes": 25917,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://r.bing.com/rp/tODur9wS9pQ7hw1wlX5onhVmAhM.gz.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 849.96,
+      "duration_ms": 28.75,
+      "bytes": 562,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://r.bing.com/rp/Ov6kV3JaTc0Kr2ivm7aifUi62MI.gz.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 879.53,
+      "duration_ms": 19.16,
+      "bytes": 386,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://r.bing.com/rp/DNKqcxEKmgz3hIG7IJF6-A3joK4.gz.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 899.24,
+      "duration_ms": 19.57,
+      "bytes": 327,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://r.bing.com/rp/9G2lvBM7heiTySSUz5g5rVXO5RI.gz.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 919.83,
+      "duration_ms": 18.98,
+      "bytes": 128,
+      "from_cache": false,
+      "error": null
+    }
+  ],
+  "script_timings": [],
+  "boot_checklist": [],
+  "issues": [
+    {
+      "severity": "ERROR",
+      "category": "JS",
+      "url": "https://www.bing.com/rp/G3VPGMHpOxyOyhTxghJRK1oGkc8.gz.js",
+      "line": 1,
+      "message": "https://www.bing.com/rp/G3VPGMHpOxyOyhTxghJRK1oGkc8.gz.js:1: TypeError: 'toGMTString' is not a function in '<anon>' pc=53 line=1"
+    },
+    {
+      "severity": "ERROR",
+      "category": "JS",
+      "url": "https://www.bing.com/search?q=rust",
+      "line": 1,
+      "message": "async timer: TypeError: 'trigger' is not a function in '<anon>' pc=3 line=3"
+    }
+  ]
+}

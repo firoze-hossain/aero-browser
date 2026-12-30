@@ -1,0 +1,762 @@
+<!DOCTYPE html>
+<html lang="bn"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>পাঠাও - দেশের ১ নম্বর সুপার অ্যাপ</title><meta name="description" content="পাঠাও, বাংলাদেশের শীর্ষ সুপার অ্যাপ, রাইডশেয়ার, ফুড ডেলিভারি, ই-কমার্স, ফিনটেক ও কুরিয়ার সেবা দিয়ে কোটি মানুষের দৈনন্দিন জীবন সহজ, দ্রুত ও সুবিধাজনক করছে।"><style type="text/css">:root, :host {
+  --fa-font-solid: normal 900 1em/1 "Font Awesome 6 Solid";
+  --fa-font-regular: normal 400 1em/1 "Font Awesome 6 Regular";
+  --fa-font-light: normal 300 1em/1 "Font Awesome 6 Light";
+  --fa-font-thin: normal 100 1em/1 "Font Awesome 6 Thin";
+  --fa-font-duotone: normal 900 1em/1 "Font Awesome 6 Duotone";
+  --fa-font-sharp-solid: normal 900 1em/1 "Font Awesome 6 Sharp";
+  --fa-font-sharp-regular: normal 400 1em/1 "Font Awesome 6 Sharp";
+  --fa-font-sharp-light: normal 300 1em/1 "Font Awesome 6 Sharp";
+  --fa-font-brands: normal 400 1em/1 "Font Awesome 6 Brands";
+}
+
+svg:not(:root).svg-inline--fa, svg:not(:host).svg-inline--fa {
+  overflow: visible;
+  box-sizing: content-box;
+}
+
+.svg-inline--fa {
+  display: var(--fa-display, inline-block);
+  height: 1em;
+  overflow: visible;
+  vertical-align: -0.125em;
+}
+.svg-inline--fa.fa-2xs {
+  vertical-align: 0.1em;
+}
+.svg-inline--fa.fa-xs {
+  vertical-align: 0em;
+}
+.svg-inline--fa.fa-sm {
+  vertical-align: -0.0714285705em;
+}
+.svg-inline--fa.fa-lg {
+  vertical-align: -0.2em;
+}
+.svg-inline--fa.fa-xl {
+  vertical-align: -0.25em;
+}
+.svg-inline--fa.fa-2xl {
+  vertical-align: -0.3125em;
+}
+.svg-inline--fa.fa-pull-left {
+  margin-right: var(--fa-pull-margin, 0.3em);
+  width: auto;
+}
+.svg-inline--fa.fa-pull-right {
+  margin-left: var(--fa-pull-margin, 0.3em);
+  width: auto;
+}
+.svg-inline--fa.fa-li {
+  width: var(--fa-li-width, 2em);
+  top: 0.25em;
+}
+.svg-inline--fa.fa-fw {
+  width: var(--fa-fw-width, 1.25em);
+}
+
+.fa-layers svg.svg-inline--fa {
+  bottom: 0;
+  left: 0;
+  margin: auto;
+  position: absolute;
+  right: 0;
+  top: 0;
+}
+
+.fa-layers-counter, .fa-layers-text {
+  display: inline-block;
+  position: absolute;
+  text-align: center;
+}
+
+.fa-layers {
+  display: inline-block;
+  height: 1em;
+  position: relative;
+  text-align: center;
+  vertical-align: -0.125em;
+  width: 1em;
+}
+.fa-layers svg.svg-inline--fa {
+  -webkit-transform-origin: center center;
+          transform-origin: center center;
+}
+
+.fa-layers-text {
+  left: 50%;
+  top: 50%;
+  -webkit-transform: translate(-50%, -50%);
+          transform: translate(-50%, -50%);
+  -webkit-transform-origin: center center;
+          transform-origin: center center;
+}
+
+.fa-layers-counter {
+  background-color: var(--fa-counter-background-color, #ff253a);
+  border-radius: var(--fa-counter-border-radius, 1em);
+  box-sizing: border-box;
+  color: var(--fa-inverse, #fff);
+  line-height: var(--fa-counter-line-height, 1);
+  max-width: var(--fa-counter-max-width, 5em);
+  min-width: var(--fa-counter-min-width, 1.5em);
+  overflow: hidden;
+  padding: var(--fa-counter-padding, 0.25em 0.5em);
+  right: var(--fa-right, 0);
+  text-overflow: ellipsis;
+  top: var(--fa-top, 0);
+  -webkit-transform: scale(var(--fa-counter-scale, 0.25));
+          transform: scale(var(--fa-counter-scale, 0.25));
+  -webkit-transform-origin: top right;
+          transform-origin: top right;
+}
+
+.fa-layers-bottom-right {
+  bottom: var(--fa-bottom, 0);
+  right: var(--fa-right, 0);
+  top: auto;
+  -webkit-transform: scale(var(--fa-layers-scale, 0.25));
+          transform: scale(var(--fa-layers-scale, 0.25));
+  -webkit-transform-origin: bottom right;
+          transform-origin: bottom right;
+}
+
+.fa-layers-bottom-left {
+  bottom: var(--fa-bottom, 0);
+  left: var(--fa-left, 0);
+  right: auto;
+  top: auto;
+  -webkit-transform: scale(var(--fa-layers-scale, 0.25));
+          transform: scale(var(--fa-layers-scale, 0.25));
+  -webkit-transform-origin: bottom left;
+          transform-origin: bottom left;
+}
+
+.fa-layers-top-right {
+  top: var(--fa-top, 0);
+  right: var(--fa-right, 0);
+  -webkit-transform: scale(var(--fa-layers-scale, 0.25));
+          transform: scale(var(--fa-layers-scale, 0.25));
+  -webkit-transform-origin: top right;
+          transform-origin: top right;
+}
+
+.fa-layers-top-left {
+  left: var(--fa-left, 0);
+  right: auto;
+  top: var(--fa-top, 0);
+  -webkit-transform: scale(var(--fa-layers-scale, 0.25));
+          transform: scale(var(--fa-layers-scale, 0.25));
+  -webkit-transform-origin: top left;
+          transform-origin: top left;
+}
+
+.fa-1x {
+  font-size: 1em;
+}
+
+.fa-2x {
+  font-size: 2em;
+}
+
+.fa-3x {
+  font-size: 3em;
+}
+
+.fa-4x {
+  font-size: 4em;
+}
+
+.fa-5x {
+  font-size: 5em;
+}
+
+.fa-6x {
+  font-size: 6em;
+}
+
+.fa-7x {
+  font-size: 7em;
+}
+
+.fa-8x {
+  font-size: 8em;
+}
+
+.fa-9x {
+  font-size: 9em;
+}
+
+.fa-10x {
+  font-size: 10em;
+}
+
+.fa-2xs {
+  font-size: 0.625em;
+  line-height: 0.1em;
+  vertical-align: 0.225em;
+}
+
+.fa-xs {
+  font-size: 0.75em;
+  line-height: 0.0833333337em;
+  vertical-align: 0.125em;
+}
+
+.fa-sm {
+  font-size: 0.875em;
+  line-height: 0.0714285718em;
+  vertical-align: 0.0535714295em;
+}
+
+.fa-lg {
+  font-size: 1.25em;
+  line-height: 0.05em;
+  vertical-align: -0.075em;
+}
+
+.fa-xl {
+  font-size: 1.5em;
+  line-height: 0.0416666682em;
+  vertical-align: -0.125em;
+}
+
+.fa-2xl {
+  font-size: 2em;
+  line-height: 0.03125em;
+  vertical-align: -0.1875em;
+}
+
+.fa-fw {
+  text-align: center;
+  width: 1.25em;
+}
+
+.fa-ul {
+  list-style-type: none;
+  margin-left: var(--fa-li-margin, 2.5em);
+  padding-left: 0;
+}
+.fa-ul > li {
+  position: relative;
+}
+
+.fa-li {
+  left: calc(var(--fa-li-width, 2em) * -1);
+  position: absolute;
+  text-align: center;
+  width: var(--fa-li-width, 2em);
+  line-height: inherit;
+}
+
+.fa-border {
+  border-color: var(--fa-border-color, #eee);
+  border-radius: var(--fa-border-radius, 0.1em);
+  border-style: var(--fa-border-style, solid);
+  border-width: var(--fa-border-width, 0.08em);
+  padding: var(--fa-border-padding, 0.2em 0.25em 0.15em);
+}
+
+.fa-pull-left {
+  float: left;
+  margin-right: var(--fa-pull-margin, 0.3em);
+}
+
+.fa-pull-right {
+  float: right;
+  margin-left: var(--fa-pull-margin, 0.3em);
+}
+
+.fa-beat {
+  -webkit-animation-name: fa-beat;
+          animation-name: fa-beat;
+  -webkit-animation-delay: var(--fa-animation-delay, 0s);
+          animation-delay: var(--fa-animation-delay, 0s);
+  -webkit-animation-direction: var(--fa-animation-direction, normal);
+          animation-direction: var(--fa-animation-direction, normal);
+  -webkit-animation-duration: var(--fa-animation-duration, 1s);
+          animation-duration: var(--fa-animation-duration, 1s);
+  -webkit-animation-iteration-count: var(--fa-animation-iteration-count, infinite);
+          animation-iteration-count: var(--fa-animation-iteration-count, infinite);
+  -webkit-animation-timing-function: var(--fa-animation-timing, ease-in-out);
+          animation-timing-function: var(--fa-animation-timing, ease-in-out);
+}
+
+.fa-bounce {
+  -webkit-animation-name: fa-bounce;
+          animation-name: fa-bounce;
+  -webkit-animation-delay: var(--fa-animation-delay, 0s);
+          animation-delay: var(--fa-animation-delay, 0s);
+  -webkit-animation-direction: var(--fa-animation-direction, normal);
+          animation-direction: var(--fa-animation-direction, normal);
+  -webkit-animation-duration: var(--fa-animation-duration, 1s);
+          animation-duration: var(--fa-animation-duration, 1s);
+  -webkit-animation-iteration-count: var(--fa-animation-iteration-count, infinite);
+          animation-iteration-count: var(--fa-animation-iteration-count, infinite);
+  -webkit-animation-timing-function: var(--fa-animation-timing, cubic-bezier(0.28, 0.84, 0.42, 1));
+          animation-timing-function: var(--fa-animation-timing, cubic-bezier(0.28, 0.84, 0.42, 1));
+}
+
+.fa-fade {
+  -webkit-animation-name: fa-fade;
+          animation-name: fa-fade;
+  -webkit-animation-delay: var(--fa-animation-delay, 0s);
+          animation-delay: var(--fa-animation-delay, 0s);
+  -webkit-animation-direction: var(--fa-animation-direction, normal);
+          animation-direction: var(--fa-animation-direction, normal);
+  -webkit-animation-duration: var(--fa-animation-duration, 1s);
+          animation-duration: var(--fa-animation-duration, 1s);
+  -webkit-animation-iteration-count: var(--fa-animation-iteration-count, infinite);
+          animation-iteration-count: var(--fa-animation-iteration-count, infinite);
+  -webkit-animation-timing-function: var(--fa-animation-timing, cubic-bezier(0.4, 0, 0.6, 1));
+          animation-timing-function: var(--fa-animation-timing, cubic-bezier(0.4, 0, 0.6, 1));
+}
+
+.fa-beat-fade {
+  -webkit-animation-name: fa-beat-fade;
+          animation-name: fa-beat-fade;
+  -webkit-animation-delay: var(--fa-animation-delay, 0s);
+          animation-delay: var(--fa-animation-delay, 0s);
+  -webkit-animation-direction: var(--fa-animation-direction, normal);
+          animation-direction: var(--fa-animation-direction, normal);
+  -webkit-animation-duration: var(--fa-animation-duration, 1s);
+          animation-duration: var(--fa-animation-duration, 1s);
+  -webkit-animation-iteration-count: var(--fa-animation-iteration-count, infinite);
+          animation-iteration-count: var(--fa-animation-iteration-count, infinite);
+  -webkit-animation-timing-function: var(--fa-animation-timing, cubic-bezier(0.4, 0, 0.6, 1));
+          animation-timing-function: var(--fa-animation-timing, cubic-bezier(0.4, 0, 0.6, 1));
+}
+
+.fa-flip {
+  -webkit-animation-name: fa-flip;
+          animation-name: fa-flip;
+  -webkit-animation-delay: var(--fa-animation-delay, 0s);
+          animation-delay: var(--fa-animation-delay, 0s);
+  -webkit-animation-direction: var(--fa-animation-direction, normal);
+          animation-direction: var(--fa-animation-direction, normal);
+  -webkit-animation-duration: var(--fa-animation-duration, 1s);
+          animation-duration: var(--fa-animation-duration, 1s);
+  -webkit-animation-iteration-count: var(--fa-animation-iteration-count, infinite);
+          animation-iteration-count: var(--fa-animation-iteration-count, infinite);
+  -webkit-animation-timing-function: var(--fa-animation-timing, ease-in-out);
+          animation-timing-function: var(--fa-animation-timing, ease-in-out);
+}
+
+.fa-shake {
+  -webkit-animation-name: fa-shake;
+          animation-name: fa-shake;
+  -webkit-animation-delay: var(--fa-animation-delay, 0s);
+          animation-delay: var(--fa-animation-delay, 0s);
+  -webkit-animation-direction: var(--fa-animation-direction, normal);
+          animation-direction: var(--fa-animation-direction, normal);
+  -webkit-animation-duration: var(--fa-animation-duration, 1s);
+          animation-duration: var(--fa-animation-duration, 1s);
+  -webkit-animation-iteration-count: var(--fa-animation-iteration-count, infinite);
+          animation-iteration-count: var(--fa-animation-iteration-count, infinite);
+  -webkit-animation-timing-function: var(--fa-animation-timing, linear);
+          animation-timing-function: var(--fa-animation-timing, linear);
+}
+
+.fa-spin {
+  -webkit-animation-name: fa-spin;
+          animation-name: fa-spin;
+  -webkit-animation-delay: var(--fa-animation-delay, 0s);
+          animation-delay: var(--fa-animation-delay, 0s);
+  -webkit-animation-direction: var(--fa-animation-direction, normal);
+          animation-direction: var(--fa-animation-direction, normal);
+  -webkit-animation-duration: var(--fa-animation-duration, 2s);
+          animation-duration: var(--fa-animation-duration, 2s);
+  -webkit-animation-iteration-count: var(--fa-animation-iteration-count, infinite);
+          animation-iteration-count: var(--fa-animation-iteration-count, infinite);
+  -webkit-animation-timing-function: var(--fa-animation-timing, linear);
+          animation-timing-function: var(--fa-animation-timing, linear);
+}
+
+.fa-spin-reverse {
+  --fa-animation-direction: reverse;
+}
+
+.fa-pulse,
+.fa-spin-pulse {
+  -webkit-animation-name: fa-spin;
+          animation-name: fa-spin;
+  -webkit-animation-direction: var(--fa-animation-direction, normal);
+          animation-direction: var(--fa-animation-direction, normal);
+  -webkit-animation-duration: var(--fa-animation-duration, 1s);
+          animation-duration: var(--fa-animation-duration, 1s);
+  -webkit-animation-iteration-count: var(--fa-animation-iteration-count, infinite);
+          animation-iteration-count: var(--fa-animation-iteration-count, infinite);
+  -webkit-animation-timing-function: var(--fa-animation-timing, steps(8));
+          animation-timing-function: var(--fa-animation-timing, steps(8));
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .fa-beat,
+.fa-bounce,
+.fa-fade,
+.fa-beat-fade,
+.fa-flip,
+.fa-pulse,
+.fa-shake,
+.fa-spin,
+.fa-spin-pulse {
+    -webkit-animation-delay: -1ms;
+            animation-delay: -1ms;
+    -webkit-animation-duration: 1ms;
+            animation-duration: 1ms;
+    -webkit-animation-iteration-count: 1;
+            animation-iteration-count: 1;
+    -webkit-transition-delay: 0s;
+            transition-delay: 0s;
+    -webkit-transition-duration: 0s;
+            transition-duration: 0s;
+  }
+}
+@-webkit-keyframes fa-beat {
+  0%, 90% {
+    -webkit-transform: scale(1);
+            transform: scale(1);
+  }
+  45% {
+    -webkit-transform: scale(var(--fa-beat-scale, 1.25));
+            transform: scale(var(--fa-beat-scale, 1.25));
+  }
+}
+@keyframes fa-beat {
+  0%, 90% {
+    -webkit-transform: scale(1);
+            transform: scale(1);
+  }
+  45% {
+    -webkit-transform: scale(var(--fa-beat-scale, 1.25));
+            transform: scale(var(--fa-beat-scale, 1.25));
+  }
+}
+@-webkit-keyframes fa-bounce {
+  0% {
+    -webkit-transform: scale(1, 1) translateY(0);
+            transform: scale(1, 1) translateY(0);
+  }
+  10% {
+    -webkit-transform: scale(var(--fa-bounce-start-scale-x, 1.1), var(--fa-bounce-start-scale-y, 0.9)) translateY(0);
+            transform: scale(var(--fa-bounce-start-scale-x, 1.1), var(--fa-bounce-start-scale-y, 0.9)) translateY(0);
+  }
+  30% {
+    -webkit-transform: scale(var(--fa-bounce-jump-scale-x, 0.9), var(--fa-bounce-jump-scale-y, 1.1)) translateY(var(--fa-bounce-height, -0.5em));
+            transform: scale(var(--fa-bounce-jump-scale-x, 0.9), var(--fa-bounce-jump-scale-y, 1.1)) translateY(var(--fa-bounce-height, -0.5em));
+  }
+  50% {
+    -webkit-transform: scale(var(--fa-bounce-land-scale-x, 1.05), var(--fa-bounce-land-scale-y, 0.95)) translateY(0);
+            transform: scale(var(--fa-bounce-land-scale-x, 1.05), var(--fa-bounce-land-scale-y, 0.95)) translateY(0);
+  }
+  57% {
+    -webkit-transform: scale(1, 1) translateY(var(--fa-bounce-rebound, -0.125em));
+            transform: scale(1, 1) translateY(var(--fa-bounce-rebound, -0.125em));
+  }
+  64% {
+    -webkit-transform: scale(1, 1) translateY(0);
+            transform: scale(1, 1) translateY(0);
+  }
+  100% {
+    -webkit-transform: scale(1, 1) translateY(0);
+            transform: scale(1, 1) translateY(0);
+  }
+}
+@keyframes fa-bounce {
+  0% {
+    -webkit-transform: scale(1, 1) translateY(0);
+            transform: scale(1, 1) translateY(0);
+  }
+  10% {
+    -webkit-transform: scale(var(--fa-bounce-start-scale-x, 1.1), var(--fa-bounce-start-scale-y, 0.9)) translateY(0);
+            transform: scale(var(--fa-bounce-start-scale-x, 1.1), var(--fa-bounce-start-scale-y, 0.9)) translateY(0);
+  }
+  30% {
+    -webkit-transform: scale(var(--fa-bounce-jump-scale-x, 0.9), var(--fa-bounce-jump-scale-y, 1.1)) translateY(var(--fa-bounce-height, -0.5em));
+            transform: scale(var(--fa-bounce-jump-scale-x, 0.9), var(--fa-bounce-jump-scale-y, 1.1)) translateY(var(--fa-bounce-height, -0.5em));
+  }
+  50% {
+    -webkit-transform: scale(var(--fa-bounce-land-scale-x, 1.05), var(--fa-bounce-land-scale-y, 0.95)) translateY(0);
+            transform: scale(var(--fa-bounce-land-scale-x, 1.05), var(--fa-bounce-land-scale-y, 0.95)) translateY(0);
+  }
+  57% {
+    -webkit-transform: scale(1, 1) translateY(var(--fa-bounce-rebound, -0.125em));
+            transform: scale(1, 1) translateY(var(--fa-bounce-rebound, -0.125em));
+  }
+  64% {
+    -webkit-transform: scale(1, 1) translateY(0);
+            transform: scale(1, 1) translateY(0);
+  }
+  100% {
+    -webkit-transform: scale(1, 1) translateY(0);
+            transform: scale(1, 1) translateY(0);
+  }
+}
+@-webkit-keyframes fa-fade {
+  50% {
+    opacity: var(--fa-fade-opacity, 0.4);
+  }
+}
+@keyframes fa-fade {
+  50% {
+    opacity: var(--fa-fade-opacity, 0.4);
+  }
+}
+@-webkit-keyframes fa-beat-fade {
+  0%, 100% {
+    opacity: var(--fa-beat-fade-opacity, 0.4);
+    -webkit-transform: scale(1);
+            transform: scale(1);
+  }
+  50% {
+    opacity: 1;
+    -webkit-transform: scale(var(--fa-beat-fade-scale, 1.125));
+            transform: scale(var(--fa-beat-fade-scale, 1.125));
+  }
+}
+@keyframes fa-beat-fade {
+  0%, 100% {
+    opacity: var(--fa-beat-fade-opacity, 0.4);
+    -webkit-transform: scale(1);
+            transform: scale(1);
+  }
+  50% {
+    opacity: 1;
+    -webkit-transform: scale(var(--fa-beat-fade-scale, 1.125));
+            transform: scale(var(--fa-beat-fade-scale, 1.125));
+  }
+}
+@-webkit-keyframes fa-flip {
+  50% {
+    -webkit-transform: rotate3d(var(--fa-flip-x, 0), var(--fa-flip-y, 1), var(--fa-flip-z, 0), var(--fa-flip-angle, -180deg));
+            transform: rotate3d(var(--fa-flip-x, 0), var(--fa-flip-y, 1), var(--fa-flip-z, 0), var(--fa-flip-angle, -180deg));
+  }
+}
+@keyframes fa-flip {
+  50% {
+    -webkit-transform: rotate3d(var(--fa-flip-x, 0), var(--fa-flip-y, 1), var(--fa-flip-z, 0), var(--fa-flip-angle, -180deg));
+            transform: rotate3d(var(--fa-flip-x, 0), var(--fa-flip-y, 1), var(--fa-flip-z, 0), var(--fa-flip-angle, -180deg));
+  }
+}
+@-webkit-keyframes fa-shake {
+  0% {
+    -webkit-transform: rotate(-15deg);
+            transform: rotate(-15deg);
+  }
+  4% {
+    -webkit-transform: rotate(15deg);
+            transform: rotate(15deg);
+  }
+  8%, 24% {
+    -webkit-transform: rotate(-18deg);
+            transform: rotate(-18deg);
+  }
+  12%, 28% {
+    -webkit-transform: rotate(18deg);
+            transform: rotate(18deg);
+  }
+  16% {
+    -webkit-transform: rotate(-22deg);
+            transform: rotate(-22deg);
+  }
+  20% {
+    -webkit-transform: rotate(22deg);
+            transform: rotate(22deg);
+  }
+  32% {
+    -webkit-transform: rotate(-12deg);
+            transform: rotate(-12deg);
+  }
+  36% {
+    -webkit-transform: rotate(12deg);
+            transform: rotate(12deg);
+  }
+  40%, 100% {
+    -webkit-transform: rotate(0deg);
+            transform: rotate(0deg);
+  }
+}
+@keyframes fa-shake {
+  0% {
+    -webkit-transform: rotate(-15deg);
+            transform: rotate(-15deg);
+  }
+  4% {
+    -webkit-transform: rotate(15deg);
+            transform: rotate(15deg);
+  }
+  8%, 24% {
+    -webkit-transform: rotate(-18deg);
+            transform: rotate(-18deg);
+  }
+  12%, 28% {
+    -webkit-transform: rotate(18deg);
+            transform: rotate(18deg);
+  }
+  16% {
+    -webkit-transform: rotate(-22deg);
+            transform: rotate(-22deg);
+  }
+  20% {
+    -webkit-transform: rotate(22deg);
+            transform: rotate(22deg);
+  }
+  32% {
+    -webkit-transform: rotate(-12deg);
+            transform: rotate(-12deg);
+  }
+  36% {
+    -webkit-transform: rotate(12deg);
+            transform: rotate(12deg);
+  }
+  40%, 100% {
+    -webkit-transform: rotate(0deg);
+            transform: rotate(0deg);
+  }
+}
+@-webkit-keyframes fa-spin {
+  0% {
+    -webkit-transform: rotate(0deg);
+            transform: rotate(0deg);
+  }
+  100% {
+    -webkit-transform: rotate(360deg);
+            transform: rotate(360deg);
+  }
+}
+@keyframes fa-spin {
+  0% {
+    -webkit-transform: rotate(0deg);
+            transform: rotate(0deg);
+  }
+  100% {
+    -webkit-transform: rotate(360deg);
+            transform: rotate(360deg);
+  }
+}
+.fa-rotate-90 {
+  -webkit-transform: rotate(90deg);
+          transform: rotate(90deg);
+}
+
+.fa-rotate-180 {
+  -webkit-transform: rotate(180deg);
+          transform: rotate(180deg);
+}
+
+.fa-rotate-270 {
+  -webkit-transform: rotate(270deg);
+          transform: rotate(270deg);
+}
+
+.fa-flip-horizontal {
+  -webkit-transform: scale(-1, 1);
+          transform: scale(-1, 1);
+}
+
+.fa-flip-vertical {
+  -webkit-transform: scale(1, -1);
+          transform: scale(1, -1);
+}
+
+.fa-flip-both,
+.fa-flip-horizontal.fa-flip-vertical {
+  -webkit-transform: scale(-1, -1);
+          transform: scale(-1, -1);
+}
+
+.fa-rotate-by {
+  -webkit-transform: rotate(var(--fa-rotate-angle, none));
+          transform: rotate(var(--fa-rotate-angle, none));
+}
+
+.fa-stack {
+  display: inline-block;
+  vertical-align: middle;
+  height: 2em;
+  position: relative;
+  width: 2.5em;
+}
+
+.fa-stack-1x,
+.fa-stack-2x {
+  bottom: 0;
+  left: 0;
+  margin: auto;
+  position: absolute;
+  right: 0;
+  top: 0;
+  z-index: var(--fa-stack-z-index, auto);
+}
+
+.svg-inline--fa.fa-stack-1x {
+  height: 1em;
+  width: 1.25em;
+}
+.svg-inline--fa.fa-stack-2x {
+  height: 2em;
+  width: 2.5em;
+}
+
+.fa-inverse {
+  color: var(--fa-inverse, #fff);
+}
+
+.sr-only,
+.fa-sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border-width: 0;
+}
+
+.sr-only-focusable:not(:focus),
+.fa-sr-only-focusable:not(:focus) {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border-width: 0;
+}
+
+.svg-inline--fa .fa-primary {
+  fill: var(--fa-primary-color, currentColor);
+  opacity: var(--fa-primary-opacity, 1);
+}
+
+.svg-inline--fa .fa-secondary {
+  fill: var(--fa-secondary-color, currentColor);
+  opacity: var(--fa-secondary-opacity, 0.4);
+}
+
+.svg-inline--fa.fa-swap-opacity .fa-primary {
+  opacity: var(--fa-secondary-opacity, 0.4);
+}
+
+.svg-inline--fa.fa-swap-opacity .fa-secondary {
+  opacity: var(--fa-primary-opacity, 1);
+}
+
+.svg-inline--fa mask .fa-primary,
+.svg-inline--fa mask .fa-secondary {
+  fill: black;
+}
+
+.fad.fa-inverse,
+.fa-duotone.fa-inverse {
+  color: var(--fa-inverse, #fff);
+}</style><link rel="canonical" href="https://pathao.com/bn/"><link rel="icon" href="https://pathao.com/favicon.png" type="image/png"><link rel="apple-touch-icon" href="/favicon.png"><meta name="theme-color" content="#e83330"><meta name="robots" content="index, follow, max-image-preview:large"><meta name="google" content="notranslate"><meta name="google-site-verification" content="cR9H_oyGeOwedDfDrLid-CgOVQJCPyY25n52_8-gCm0"><meta name="facebook-domain-verification" content="e67c5677f3gr0rshlhbz65h0l2zois"><meta property="og:site_name" content="পাঠাও"><meta property="og:locale" content="bn_BD"><meta property="og:type" content="website"><meta property="og:title" content="পাঠাও - দেশের ১ নম্বর সুপার অ্যাপ"><meta property="og:url" content="https://pathao.com/bn/"><meta property="og:description" content="পাঠাও, বাংলাদেশের শীর্ষ সুপার অ্যাপ, রাইডশেয়ার, ফুড ডেলিভারি, ই-কমার্স, ফিনটেক ও কুরিয়ার সেবা দিয়ে কোটি মানুষের দৈনন্দিন জীবন সহজ, দ্রুত ও সুবিধাজনক করছে।"><meta property="og:image" content="https://pathao.com/img/22804549a5-pathao.webp"><meta name="twitter:card" content="summary_large_image"><script type="text/javascript" async="" src="https://www.googletagmanager.com/gtag/js?id=G-5NJ9XFXSKW&amp;is_td=1&amp;v=3&amp;t=t&amp;pid=421223193&amp;gtm=45je6cg1v9119189550za200zd9119189550xf1&amp;seq=2&amp;exp=115938466~115938469~118012008~120213116~120385422~124896446~125040403~125040411&amp;dl=pathao.com%2Fbn%2F&amp;tdp=G-5NJ9XFXSKW;119189550;0;0;0&amp;mde=G-5NJ9XFXSKW;17_1;19_1;47_1;61_1&amp;csp=G-5NJ9XFXSKW;47_1_8&amp;z=0"></script><script type="application/ld+json">{"@context":"https://schema.org","@graph":[{"@type":"Organization","@id":"https://pathao.com/#organization","name":"Pathao Ltd.","url":"https://pathao.com/","logo":"https://pathao.com/favicon.png","sameAs":["https://www.facebook.com/pathaobd","https://www.instagram.com/pathaobd","https://en.wikipedia.org/wiki/Pathao"]},{"@type":"WebSite","@id":"https://pathao.com/#website","url":"https://pathao.com/","name":"Pathao","publisher":{"@id":"https://pathao.com/#organization"}}]}</script><link rel="alternate" hreflang="en-BD" href="https://pathao.com/"><script src="/js/ga4.js" data-id="G-5NJ9XFXSKW" defer=""></script><script src="/js/gtm.js" data-id="GTM-TLN78CB" defer=""></script><link rel="stylesheet" href="/_astro/Base.D0aBYz4_.css"><link rel="stylesheet" href="/_astro/_..DcUEj015.css"><script async="" src="https://www.googletagmanager.com/gtag/js?id=G-5NJ9XFXSKW"></script><script async="" src="https://www.googletagmanager.com/gtm.js?id=GTM-TLN78CB"></script><link rel="stylesheet" href="https://toolstatic.idesk360.com/chat/stylesheet.css"><script async="" src="https://toolstatic.idesk360.com/chat/bundle.js"></script><style data-styled="active" data-styled-version="6.1.0"></style><link href="https://fonts.googleapis.com/css2?family=Roboto:ital,wght@0,300;0,400;0,500;1,700&amp;display=swap" rel="stylesheet"><style>:root{--toastify-color-light:#fff;--toastify-color-dark:#121212;--toastify-color-info:#3498db;--toastify-color-success:#07bc0c;--toastify-color-warning:#f1c40f;--toastify-color-error:#e74c3c;--toastify-color-transparent:hsla(0,0%,100%,.7);--toastify-icon-color-info:var(--toastify-color-info);--toastify-icon-color-success:var(--toastify-color-success);--toastify-icon-color-warning:var(--toastify-color-warning);--toastify-icon-color-error:var(--toastify-color-error);--toastify-toast-width:320px;--toastify-toast-background:#fff;--toastify-toast-min-height:64px;--toastify-toast-max-height:800px;--toastify-font-family:sans-serif;--toastify-z-index:9999;--toastify-text-color-light:#757575;--toastify-text-color-dark:#fff;--toastify-text-color-info:#fff;--toastify-text-color-success:#fff;--toastify-text-color-warning:#fff;--toastify-text-color-error:#fff;--toastify-spinner-color:#616161;--toastify-spinner-color-empty-area:#e0e0e0;--toastify-color-progress-light:linear-gradient(90deg,#4cd964,#5ac8fa,#007aff,#34aadc,#5856d6,#ff2d55);--toastify-color-progress-dark:#bb86fc;--toastify-color-progress-info:var(--toastify-color-info);--toastify-color-progress-success:var(--toastify-color-success);--toastify-color-progress-warning:var(--toastify-color-warning);--toastify-color-progress-error:var(--toastify-color-error)}.Toastify__toast-container{z-index:var(--toastify-z-index);-webkit-transform:translateZ(var(--toastify-z-index));position:fixed;padding:4px;width:var(--toastify-toast-width);box-sizing:border-box;color:#fff}.Toastify__toast-container--top-left{top:1em;left:1em}.Toastify__toast-container--top-center{top:1em;left:50%;transform:translateX(-50%)}.Toastify__toast-container--top-right{top:1em;right:1em}.Toastify__toast-container--bottom-left{bottom:1em;left:1em}.Toastify__toast-container--bottom-center{bottom:1em;left:50%;transform:translateX(-50%)}.Toastify__toast-container--bottom-right{bottom:1em;right:1em}@media only screen and (max-width:480px){.Toastify__toast-container{width:100vw;padding:0;left:0;margin:0}.Toastify__toast-container--top-center,.Toastify__toast-container--top-left,.Toastify__toast-container--top-right{top:0;transform:translateX(0)}.Toastify__toast-container--bottom-center,.Toastify__toast-container--bottom-left,.Toastify__toast-container--bottom-right{bottom:0;transform:translateX(0)}.Toastify__toast-container--rtl{right:0;left:auto}}.Toastify__toast{position:relative;min-height:var(--toastify-toast-min-height);box-sizing:border-box;margin-bottom:1rem;padding:8px;border-radius:4px;box-shadow:0 1px 10px 0 rgba(0,0,0,.1),0 2px 15px 0 rgba(0,0,0,.05);display:-ms-flexbox;display:flex;-ms-flex-pack:justify;justify-content:space-between;max-height:var(--toastify-toast-max-height);overflow:hidden;font-family:var(--toastify-font-family);cursor:default;direction:ltr;z-index:0}.Toastify__toast--rtl{direction:rtl}.Toastify__toast--close-on-click{cursor:pointer}.Toastify__toast-body{margin:auto 0;-ms-flex:1 1 auto;flex:1 1 auto;padding:6px;display:-ms-flexbox;display:flex;-ms-flex-align:center;align-items:center}.Toastify__toast-body>div:last-child{word-break:break-word;-ms-flex:1;flex:1}.Toastify__toast-icon{-webkit-margin-end:10px;margin-inline-end:10px;width:20px;-ms-flex-negative:0;flex-shrink:0;display:-ms-flexbox;display:flex}.Toastify--animate{animation-fill-mode:both;animation-duration:.7s}.Toastify--animate-icon{animation-fill-mode:both;animation-duration:.3s}@media only screen and (max-width:480px){.Toastify__toast{margin-bottom:0;border-radius:0}}.Toastify__toast-theme--dark{background:var(--toastify-color-dark);color:var(--toastify-text-color-dark)}.Toastify__toast-theme--colored.Toastify__toast--default,.Toastify__toast-theme--light{background:var(--toastify-color-light);color:var(--toastify-text-color-light)}.Toastify__toast-theme--colored.Toastify__toast--info{color:var(--toastify-text-color-info);background:var(--toastify-color-info)}.Toastify__toast-theme--colored.Toastify__toast--success{color:var(--toastify-text-color-success);background:var(--toastify-color-success)}.Toastify__toast-theme--colored.Toastify__toast--warning{color:var(--toastify-text-color-warning);background:var(--toastify-color-warning)}.Toastify__toast-theme--colored.Toastify__toast--error{color:var(--toastify-text-color-error);background:var(--toastify-color-error)}.Toastify__progress-bar-theme--light{background:var(--toastify-color-progress-light)}.Toastify__progress-bar-theme--dark{background:var(--toastify-color-progress-dark)}.Toastify__progress-bar--info{background:var(--toastify-color-progress-info)}.Toastify__progress-bar--success{background:var(--toastify-color-progress-success)}.Toastify__progress-bar--warning{background:var(--toastify-color-progress-warning)}.Toastify__progress-bar--error{background:var(--toastify-color-progress-error)}.Toastify__progress-bar-theme--colored.Toastify__progress-bar--error,.Toastify__progress-bar-theme--colored.Toastify__progress-bar--info,.Toastify__progress-bar-theme--colored.Toastify__progress-bar--success,.Toastify__progress-bar-theme--colored.Toastify__progress-bar--warning{background:var(--toastify-color-transparent)}.Toastify__close-button{color:#fff;background:transparent;outline:none;border:none;padding:0;cursor:pointer;opacity:.7;transition:.3s ease;-ms-flex-item-align:start;align-self:flex-start}.Toastify__close-button--light{color:#000;opacity:.3}.Toastify__close-button>svg{fill:currentColor;height:16px;width:14px}.Toastify__close-button:focus,.Toastify__close-button:hover{opacity:1}@keyframes Toastify__trackProgress{0%{transform:scaleX(1)}to{transform:scaleX(0)}}.Toastify__progress-bar{position:absolute;bottom:0;left:0;width:100%;height:5px;z-index:var(--toastify-z-index);opacity:.7;transform-origin:left}.Toastify__progress-bar--animated{animation:Toastify__trackProgress linear 1 forwards}.Toastify__progress-bar--controlled{transition:transform .2s}.Toastify__progress-bar--rtl{right:0;left:auto;transform-origin:right}.Toastify__spinner{width:20px;height:20px;box-sizing:border-box;border:2px solid;border-radius:100%;border-color:var(--toastify-spinner-color-empty-area);border-right-color:var(--toastify-spinner-color);animation:Toastify__spin .65s linear infinite}@keyframes Toastify__bounceInRight{0%,60%,75%,90%,to{animation-timing-function:cubic-bezier(.215,.61,.355,1)}0%{opacity:0;transform:translate3d(3000px,0,0)}60%{opacity:1;transform:translate3d(-25px,0,0)}75%{transform:translate3d(10px,0,0)}90%{transform:translate3d(-5px,0,0)}to{transform:none}}@keyframes Toastify__bounceOutRight{20%{opacity:1;transform:translate3d(-20px,0,0)}to{opacity:0;transform:translate3d(2000px,0,0)}}@keyframes Toastify__bounceInLeft{0%,60%,75%,90%,to{animation-timing-function:cubic-bezier(.215,.61,.355,1)}0%{opacity:0;transform:translate3d(-3000px,0,0)}60%{opacity:1;transform:translate3d(25px,0,0)}75%{transform:translate3d(-10px,0,0)}90%{transform:translate3d(5px,0,0)}to{transform:none}}@keyframes Toastify__bounceOutLeft{20%{opacity:1;transform:translate3d(20px,0,0)}to{opacity:0;transform:translate3d(-2000px,0,0)}}@keyframes Toastify__bounceInUp{0%,60%,75%,90%,to{animation-timing-function:cubic-bezier(.215,.61,.355,1)}0%{opacity:0;transform:translate3d(0,3000px,0)}60%{opacity:1;transform:translate3d(0,-20px,0)}75%{transform:translate3d(0,10px,0)}90%{transform:translate3d(0,-5px,0)}to{transform:translateZ(0)}}@keyframes Toastify__bounceOutUp{20%{transform:translate3d(0,-10px,0)}40%,45%{opacity:1;transform:translate3d(0,20px,0)}to{opacity:0;transform:translate3d(0,-2000px,0)}}@keyframes Toastify__bounceInDown{0%,60%,75%,90%,to{animation-timing-function:cubic-bezier(.215,.61,.355,1)}0%{opacity:0;transform:translate3d(0,-3000px,0)}60%{opacity:1;transform:translate3d(0,25px,0)}75%{transform:translate3d(0,-10px,0)}90%{transform:translate3d(0,5px,0)}to{transform:none}}@keyframes Toastify__bounceOutDown{20%{transform:translate3d(0,10px,0)}40%,45%{opacity:1;transform:translate3d(0,-20px,0)}to{opacity:0;transform:translate3d(0,2000px,0)}}.Toastify__bounce-enter--bottom-left,.Toastify__bounce-enter--top-left{animation-name:Toastify__bounceInLeft}.Toastify__bounce-enter--bottom-right,.Toastify__bounce-enter--top-right{animation-name:Toastify__bounceInRight}.Toastify__bounce-enter--top-center{animation-name:Toastify__bounceInDown}.Toastify__bounce-enter--bottom-center{animation-name:Toastify__bounceInUp}.Toastify__bounce-exit--bottom-left,.Toastify__bounce-exit--top-left{animation-name:Toastify__bounceOutLeft}.Toastify__bounce-exit--bottom-right,.Toastify__bounce-exit--top-right{animation-name:Toastify__bounceOutRight}.Toastify__bounce-exit--top-center{animation-name:Toastify__bounceOutUp}.Toastify__bounce-exit--bottom-center{animation-name:Toastify__bounceOutDown}@keyframes Toastify__zoomIn{0%{opacity:0;transform:scale3d(.3,.3,.3)}50%{opacity:1}}@keyframes Toastify__zoomOut{0%{opacity:1}50%{opacity:0;transform:scale3d(.3,.3,.3)}to{opacity:0}}.Toastify__zoom-enter{animation-name:Toastify__zoomIn}.Toastify__zoom-exit{animation-name:Toastify__zoomOut}@keyframes Toastify__flipIn{0%{transform:perspective(400px) rotateX(90deg);animation-timing-function:ease-in;opacity:0}40%{transform:perspective(400px) rotateX(-20deg);animation-timing-function:ease-in}60%{transform:perspective(400px) rotateX(10deg);opacity:1}80%{transform:perspective(400px) rotateX(-5deg)}to{transform:perspective(400px)}}@keyframes Toastify__flipOut{0%{transform:perspective(400px)}30%{transform:perspective(400px) rotateX(-20deg);opacity:1}to{transform:perspective(400px) rotateX(90deg);opacity:0}}.Toastify__flip-enter{animation-name:Toastify__flipIn}.Toastify__flip-exit{animation-name:Toastify__flipOut}@keyframes Toastify__slideInRight{0%{transform:translate3d(110%,0,0);visibility:visible}to{transform:translateZ(0)}}@keyframes Toastify__slideInLeft{0%{transform:translate3d(-110%,0,0);visibility:visible}to{transform:translateZ(0)}}@keyframes Toastify__slideInUp{0%{transform:translate3d(0,110%,0);visibility:visible}to{transform:translateZ(0)}}@keyframes Toastify__slideInDown{0%{transform:translate3d(0,-110%,0);visibility:visible}to{transform:translateZ(0)}}@keyframes Toastify__slideOutRight{0%{transform:translateZ(0)}to{visibility:hidden;transform:translate3d(110%,0,0)}}@keyframes Toastify__slideOutLeft{0%{transform:translateZ(0)}to{visibility:hidden;transform:translate3d(-110%,0,0)}}@keyframes Toastify__slideOutDown{0%{transform:translateZ(0)}to{visibility:hidden;transform:translate3d(0,500px,0)}}@keyframes Toastify__slideOutUp{0%{transform:translateZ(0)}to{visibility:hidden;transform:translate3d(0,-500px,0)}}.Toastify__slide-enter--bottom-left,.Toastify__slide-enter--top-left{animation-name:Toastify__slideInLeft}.Toastify__slide-enter--bottom-right,.Toastify__slide-enter--top-right{animation-name:Toastify__slideInRight}.Toastify__slide-enter--top-center{animation-name:Toastify__slideInDown}.Toastify__slide-enter--bottom-center{animation-name:Toastify__slideInUp}.Toastify__slide-exit--bottom-left,.Toastify__slide-exit--top-left{animation-name:Toastify__slideOutLeft}.Toastify__slide-exit--bottom-right,.Toastify__slide-exit--top-right{animation-name:Toastify__slideOutRight}.Toastify__slide-exit--top-center{animation-name:Toastify__slideOutUp}.Toastify__slide-exit--bottom-center{animation-name:Toastify__slideOutDown}@keyframes Toastify__spin{0%{transform:rotate(0deg)}to{transform:rotate(1turn)}}</style></head><body class=""><a href="#main" class="sr-only focus:not-sr-only focus:fixed focus:left-4 focus:top-4 focus:z-[1000] focus:rounded focus:bg-white focus:px-4 focus:py-2 focus:text-brand">Skip to content</a><header class="main-menu menu-fixed fixed top-0 z-[999] w-full shadow-[0_1px_4px_rgba(0,0,0,0.06)]" data-astro-cid-nen7h5rs=""><nav class="navbar relative min-h-[70px] border border-line bg-white p-0" data-astro-cid-nen7h5rs=""><div class="container-x flex items-center justify-between lg:justify-start" data-astro-cid-nen7h5rs=""><a class="navbar-brand mr-[15px] shrink-0 py-[18px] lg:mr-[42px] lg:py-0" href="/bn/" data-astro-cid-nen7h5rs=""><img src="/logo.svg" alt="Pathao" width="101" height="29" class="block w-[101px] max-w-none" data-astro-cid-nen7h5rs=""></a><div class="mobile-dbtn ml-auto lg:hidden" data-astro-cid-nen7h5rs=""><a href="/bn/pathao-app-download/" class="inline-block rounded-[4px] border border-line3 bg-white px-[15px] py-[9px] text-[16px] leading-[24px] text-muted" data-astro-cid-nen7h5rs="">অ্যাপ ডাউনলোড</a></div><details class="mobile-nav group ml-[15px] border-l border-line pl-[15px] lg:hidden" data-mobile="" data-astro-cid-nen7h5rs=""><summary class="navbar-toggler flex cursor-pointer list-none items-center py-[20px] pr-[15px] text-black [&amp;::-webkit-details-marker]:hidden" aria-label="Toggle navigation" data-astro-cid-nen7h5rs=""><svg class="size-[26px]" viewBox="0 0 30 30" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true" data-astro-cid-nen7h5rs=""><path d="M4 7h22M4 15h22M4 23h22" data-astro-cid-nen7h5rs=""></path></svg></summary><div class="navbar-collapse absolute inset-x-0 top-full max-h-[75vh] overflow-y-auto border-t border-line2 bg-white" data-astro-cid-nen7h5rs=""><ul class="navbar-nav topmenu m-0 w-full" data-astro-cid-nen7h5rs=""><li class="menu-item w-full border-t border-line2 px-[15px] py-[7px]" data-astro-cid-nen7h5rs=""><details class="group/m" data-astro-cid-nen7h5rs=""><summary class="nav-link flex cursor-pointer list-none items-center justify-between py-[8px] text-[17px] leading-[28px] text-ink [&amp;::-webkit-details-marker]:hidden" data-astro-cid-nen7h5rs=""><span data-astro-cid-nen7h5rs="">আয় করুন</span><svg class="h-[8px] w-[10px] transition group-open/m:rotate-180" viewBox="0 0 24 16" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" data-astro-cid-nen7h5rs=""><path d="M2 2l10 10L22 2" data-astro-cid-nen7h5rs=""></path></svg></summary><ul class="m-0 pb-[8px]" data-astro-cid-nen7h5rs=""><li data-astro-cid-nen7h5rs=""><a href="/bn/earn-with-bike/" class="block py-[6px] pl-[10px] text-[16px] text-ink" data-astro-cid-nen7h5rs="">বাইক দিয়ে আয় করুন</a></li><li data-astro-cid-nen7h5rs=""><a href="/bn/earn-with-car/" class="block py-[6px] pl-[10px] text-[16px] text-ink" data-astro-cid-nen7h5rs="">গাড়ি দিয়ে আয় করুন</a></li><li data-astro-cid-nen7h5rs=""><a href="/bn/earn-with-cycle/" class="block py-[6px] pl-[10px] text-[16px] text-ink" data-astro-cid-nen7h5rs="">সাইকেল দিয়ে আয় করুন</a></li><li data-astro-cid-nen7h5rs=""><a href="https://play.google.com/store/apps/details?id=com.pathao.driver" class="block py-[6px] pl-[10px] text-[16px] text-ink" target="_blank" rel="noopener" data-astro-cid-nen7h5rs="">ড্রাইভ অ্যাপ ডাউনলোড করুন</a></li></ul></details></li><li class="menu-item w-full border-t border-line2 px-[15px] py-[7px]" data-astro-cid-nen7h5rs=""><details class="group/m" data-astro-cid-nen7h5rs=""><summary class="nav-link flex cursor-pointer list-none items-center justify-between py-[8px] text-[17px] leading-[28px] text-ink [&amp;::-webkit-details-marker]:hidden" data-astro-cid-nen7h5rs=""><span data-astro-cid-nen7h5rs="">সার্ভিসসমূহ</span><svg class="h-[8px] w-[10px] transition group-open/m:rotate-180" viewBox="0 0 24 16" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" data-astro-cid-nen7h5rs=""><path d="M2 2l10 10L22 2" data-astro-cid-nen7h5rs=""></path></svg></summary><ul class="m-0 pb-[8px]" data-astro-cid-nen7h5rs=""><li data-astro-cid-nen7h5rs=""><a href="/bn/bike/" class="block py-[6px] pl-[10px] text-[16px] text-ink" data-astro-cid-nen7h5rs="">বাইক</a></li><li data-astro-cid-nen7h5rs=""><a href="/bn/car/" class="block py-[6px] pl-[10px] text-[16px] text-ink" data-astro-cid-nen7h5rs="">কার</a></li><li data-astro-cid-nen7h5rs=""><a href="/bn/food/" class="block py-[6px] pl-[10px] text-[16px] text-ink" data-astro-cid-nen7h5rs="">ফুড</a></li><li data-astro-cid-nen7h5rs=""><a href="/bn/parcel/" class="block py-[6px] pl-[10px] text-[16px] text-ink" data-astro-cid-nen7h5rs="">পার্সেল</a></li><li data-astro-cid-nen7h5rs=""><a href="/bn/courier/" class="block py-[6px] pl-[10px] text-[16px] text-ink" data-astro-cid-nen7h5rs="">কুরিয়ার</a></li><li data-astro-cid-nen7h5rs=""><a href="/bn/rent-a-car/" class="block py-[6px] pl-[10px] text-[16px] text-ink" data-astro-cid-nen7h5rs="">পাঠাও রেন্টালস</a></li><li data-astro-cid-nen7h5rs=""><a href="/bn/shop/" class="block py-[6px] pl-[10px] text-[16px] text-ink" data-astro-cid-nen7h5rs="">পাঠাও শপ</a></li><li data-astro-cid-nen7h5rs=""><a href="https://pathaopay.com/" class="block py-[6px] pl-[10px] text-[16px] text-ink" target="_blank" rel="noopener" data-astro-cid-nen7h5rs="">পাঠাও পে</a></li></ul></details></li><li class="menu-item w-full border-t border-line2 px-[15px] py-[7px]" data-astro-cid-nen7h5rs=""><details class="group/m" data-astro-cid-nen7h5rs=""><summary class="nav-link flex cursor-pointer list-none items-center justify-between py-[8px] text-[17px] leading-[28px] text-ink [&amp;::-webkit-details-marker]:hidden" data-astro-cid-nen7h5rs=""><span data-astro-cid-nen7h5rs="">হেল্প</span><svg class="h-[8px] w-[10px] transition group-open/m:rotate-180" viewBox="0 0 24 16" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" data-astro-cid-nen7h5rs=""><path d="M2 2l10 10L22 2" data-astro-cid-nen7h5rs=""></path></svg></summary><ul class="m-0 pb-[8px]" data-astro-cid-nen7h5rs=""><li data-astro-cid-nen7h5rs=""><a href="https://help.pathao.com/bn/category/user-help-center-bn/bike-bn" class="block py-[6px] pl-[10px] text-[16px] text-ink" target="_blank" rel="noopener" data-astro-cid-nen7h5rs="">ইউজার হেল্প সেন্টার</a></li><li data-astro-cid-nen7h5rs=""><a href="https://help.pathao.com/bn/category/rider-help-center-bn/rider-bn" class="block py-[6px] pl-[10px] text-[16px] text-ink" target="_blank" rel="noopener" data-astro-cid-nen7h5rs="">রাইডার/ক্যাপ্টেন হেল্প সেন্টার</a></li><li data-astro-cid-nen7h5rs=""><a href="https://help.pathao.com/bn/category/merchant-help-center-bn" class="block py-[6px] pl-[10px] text-[16px] text-ink" target="_blank" rel="noopener" data-astro-cid-nen7h5rs="">মার্চেন্ট হেল্প সেন্টার</a></li><li data-astro-cid-nen7h5rs=""><a href="https://help.pathao.com/bn/" class="block py-[6px] pl-[10px] text-[16px] text-ink" target="_blank" rel="noopener" data-astro-cid-nen7h5rs="">ওয়াক-ইন-সাপোর্ট সেন্টার (WIS)</a></li><li data-astro-cid-nen7h5rs=""><a href="/bn/contact/" class="block py-[6px] pl-[10px] text-[16px] text-ink" data-astro-cid-nen7h5rs="">সাপোর্টে মেসেজ দিন</a></li><li data-astro-cid-nen7h5rs=""><a href="tel:09678100800" class="block py-[6px] pl-[10px] text-[16px] text-ink" data-astro-cid-nen7h5rs="">হেল্পলাইন ০৯৬৭৮১০০৮০০</a></li></ul></details></li><li class="menu-item w-full border-t border-line2 px-[15px] py-[7px]" data-astro-cid-nen7h5rs=""><a href="/bn/blog/" class="nav-link block py-[8px] text-[17px] leading-[28px] text-ink" data-astro-cid-nen7h5rs="">ব্লগ</a></li><li class="menu-item w-full border-t border-line2 px-[15px] py-[7px]" data-astro-cid-nen7h5rs=""><a href="https://careers.pathao.com/" class="nav-link block py-[8px] text-[17px] leading-[28px] text-ink" target="_blank" rel="noopener" data-astro-cid-nen7h5rs="">ক্যারিয়ার<span class="badge ml-1 text-[12px]" data-dot="green" data-astro-cid-nen7h5rs="">◉</span></a></li><li class="menu-item w-full border-t border-line2 px-[15px] py-[7px]" data-astro-cid-nen7h5rs=""><details class="group/m" data-astro-cid-nen7h5rs=""><summary class="nav-link flex cursor-pointer list-none items-center justify-between py-[8px] text-[17px] leading-[28px] text-ink [&amp;::-webkit-details-marker]:hidden" data-astro-cid-nen7h5rs=""><span data-astro-cid-nen7h5rs="">আরো<span class="badge ml-[6px] inline-block text-[12px] leading-none" data-dot="red" data-astro-cid-nen7h5rs="">◉</span></span><svg class="h-[8px] w-[10px] transition group-open/m:rotate-180" viewBox="0 0 24 16" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" data-astro-cid-nen7h5rs=""><path d="M2 2l10 10L22 2" data-astro-cid-nen7h5rs=""></path></svg></summary><ul class="m-0 pb-[8px]" data-astro-cid-nen7h5rs=""><li data-astro-cid-nen7h5rs=""><a href="/bn/pathao-app-download/" class="block py-[6px] pl-[10px] text-[16px] text-ink" data-astro-cid-nen7h5rs="">ডাউনলোড অ্যাপ</a></li><li data-astro-cid-nen7h5rs=""><a href="/bn/about-us/" class="block py-[6px] pl-[10px] text-[16px] text-ink" data-astro-cid-nen7h5rs="">আমাদের সম্পর্কে</a></li><li data-astro-cid-nen7h5rs=""><a href="/bn/contact/" class="block py-[6px] pl-[10px] text-[16px] text-ink" data-astro-cid-nen7h5rs="">যোগাযোগ</a></li><li data-astro-cid-nen7h5rs=""><a href="/bn/press-release/" class="block py-[6px] pl-[10px] text-[16px] text-ink" data-astro-cid-nen7h5rs="">প্রেস রিলিজ</a></li><li data-astro-cid-nen7h5rs=""><a href="/bn/press-coverage/" class="block py-[6px] pl-[10px] text-[16px] text-ink" data-astro-cid-nen7h5rs="">প্রেস কভারেজ</a></li><li data-astro-cid-nen7h5rs=""><a href="/bn/press-kit/" class="block py-[6px] pl-[10px] text-[16px] text-ink" data-astro-cid-nen7h5rs="">প্রেস কিট</a></li><li data-astro-cid-nen7h5rs=""><a href="/bn/business/" class="block py-[6px] pl-[10px] text-[16px] text-ink" data-astro-cid-nen7h5rs="">পাঠাও ফর বিজনেস</a></li><li data-astro-cid-nen7h5rs=""><a href="/bn/points/" class="block py-[6px] pl-[10px] text-[16px] text-ink" data-astro-cid-nen7h5rs="">পাঠাও পয়েন্টস</a></li><li data-astro-cid-nen7h5rs=""><a href="/bn/pathao-safety/" class="block py-[6px] pl-[10px] text-[16px] text-ink" data-astro-cid-nen7h5rs="">পাঠাও সেফটি</a></li><li data-astro-cid-nen7h5rs=""><a href="/bn/cng/" class="block py-[6px] pl-[10px] text-[16px] text-ink" data-astro-cid-nen7h5rs="">পাঠাও সিএনজি<span class="badge ml-[8px] rounded-[3px] bg-brand px-[4px] text-[9px] leading-[12px] text-white" data-astro-cid-nen7h5rs="">নতুন</span></a></li></ul></details></li><li class="menu-item w-full border-t border-line2 px-[15px] py-[7px]" data-astro-cid-nen7h5rs=""><ul class="m-0 flex gap-[20px] py-[8px]" data-astro-cid-nen7h5rs=""><li data-astro-cid-nen7h5rs=""><a href="/?lang=en" class="text-[16px] text-ink" data-astro-cid-nen7h5rs="">English</a></li><li data-astro-cid-nen7h5rs=""><a href="/bn/" class="text-[16px] text-brand" data-astro-cid-nen7h5rs="">বাংলা</a></li></ul></li></ul></div></details><ul class="navbar-nav topmenu relative m-0 hidden w-full lg:flex" data-astro-cid-nen7h5rs=""><li class="menu-item menu-item-has-children dropdown mmenu-single-col relative" data-astro-cid-nen7h5rs=""><a href="#" class="nav-link dropdown-toggle relative block pb-[20px] pl-[20px] pr-[28px] pt-[20px] text-[17px] leading-[28px] text-ink" aria-haspopup="true" data-astro-cid-nen7h5rs="">আয় করুন<svg class="absolute right-[13px] top-[30px] h-[8px] w-[10px]" viewBox="0 0 24 16" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" data-astro-cid-nen7h5rs=""><path d="M2 2l10 10L22 2" data-astro-cid-nen7h5rs=""></path></svg></a><div class="dropdown-menu absolute left-0 top-full z-50 hidden rounded-b-[4px] border border-line bg-white px-[22px] py-[15px] shadow-[0_12px_15px_0_rgba(21,41,52,0.05)] before:absolute before:-top-[6px] before:left-0 before:h-[6px] before:w-full before:content-[&quot;&quot;]" data-astro-cid-nen7h5rs=""><ul class="m-0" data-astro-cid-nen7h5rs=""><li class="menu-item mb-[9px] border-0 p-0 mx-[8px] min-w-[300px]" data-astro-cid-nen7h5rs=""><a href="/bn/earn-with-bike/" class="dropdown-item block rounded-[4px] text-[16px] text-body border border-transparent bg-size-[46px] bg-position-[left_8px_center] bg-no-repeat py-[8px] pl-[68px] pr-[8px] hover:border-line2" data-icon="rides" data-astro-cid-nen7h5rs="">বাইক দিয়ে আয় করুন<span class="sub block text-[12px] text-muted3" data-astro-cid-nen7h5rs="">হয়ে যান বাইক রাইডার</span></a></li><li class="menu-item mb-[9px] border-0 p-0 mx-[8px] min-w-[300px]" data-astro-cid-nen7h5rs=""><a href="/bn/earn-with-car/" class="dropdown-item block rounded-[4px] text-[16px] text-body border border-transparent bg-size-[46px] bg-position-[left_8px_center] bg-no-repeat py-[8px] pl-[68px] pr-[8px] hover:border-line2" data-icon="cars" data-astro-cid-nen7h5rs="">গাড়ি দিয়ে আয় করুন<span class="sub block text-[12px] text-muted3" data-astro-cid-nen7h5rs="">হয়ে যান কার ক্যাপ্টেন</span></a></li><li class="menu-item mb-[9px] border-0 p-0 mx-[8px] min-w-[300px]" data-astro-cid-nen7h5rs=""><a href="/bn/earn-with-cycle/" class="dropdown-item block rounded-[4px] text-[16px] text-body border border-transparent bg-size-[46px] bg-position-[left_8px_center] bg-no-repeat py-[8px] pl-[68px] pr-[8px] hover:border-line2" data-icon="cyclist" data-astro-cid-nen7h5rs="">সাইকেল দিয়ে আয় করুন<span class="sub block text-[12px] text-muted3" data-astro-cid-nen7h5rs="">হয়ে যান সাইক্লিস্ট</span></a></li><li class="menu-item border-t border-line2 py-[13px] first:border-t-0 mx-[8px] min-w-[300px]" data-astro-cid-nen7h5rs=""><a href="https://play.google.com/store/apps/details?id=com.pathao.driver" class="dropdown-item block rounded-[4px] text-[16px] text-body p-0" target="_blank" rel="noopener" data-astro-cid-nen7h5rs="">ড্রাইভ অ্যাপ ডাউনলোড করুন</a></li></ul></div></li><li class="menu-item menu-item-has-children dropdown mmenu-full-width static" data-astro-cid-nen7h5rs=""><a href="#" class="nav-link dropdown-toggle relative block pb-[20px] pl-[20px] pr-[28px] pt-[20px] text-[17px] leading-[28px] text-ink" aria-haspopup="true" data-astro-cid-nen7h5rs="">সার্ভিসসমূহ<svg class="absolute right-[13px] top-[30px] h-[8px] w-[10px]" viewBox="0 0 24 16" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" data-astro-cid-nen7h5rs=""><path d="M2 2l10 10L22 2" data-astro-cid-nen7h5rs=""></path></svg></a><div class="dropdown-menu absolute left-0 top-full z-50 hidden rounded-b-[4px] border border-line bg-white px-[22px] py-[15px] shadow-[0_12px_15px_0_rgba(21,41,52,0.05)] before:absolute before:-top-[6px] before:left-0 before:h-[6px] before:w-full before:content-[&quot;&quot;] w-full" data-astro-cid-nen7h5rs=""><ul class="m-0 grid grid-cols-3" data-astro-cid-nen7h5rs=""><li class="menu-item mb-[9px] border-0 p-0" data-astro-cid-nen7h5rs=""><a href="/bn/bike/" class="dropdown-item block rounded-[4px] text-[16px] text-body border border-transparent bg-size-[46px] bg-position-[left_8px_center] bg-no-repeat py-[8px] pl-[68px] pr-[8px] hover:border-line2" data-icon="rides" data-astro-cid-nen7h5rs="">বাইক<span class="sub block text-[12px] text-muted3" data-astro-cid-nen7h5rs="">জ্যাম থেকে বাঁচুন, সময় বাঁচান</span></a></li><li class="menu-item mb-[9px] border-0 p-0" data-astro-cid-nen7h5rs=""><a href="/bn/car/" class="dropdown-item block rounded-[4px] text-[16px] text-body border border-transparent bg-size-[46px] bg-position-[left_8px_center] bg-no-repeat py-[8px] pl-[68px] pr-[8px] hover:border-line2" data-icon="cars" data-astro-cid-nen7h5rs="">কার<span class="sub block text-[12px] text-muted3" data-astro-cid-nen7h5rs="">নিরাপদ এবং আরামদায়ক ভ্রমন</span></a></li><li class="menu-item mb-[9px] border-0 p-0" data-astro-cid-nen7h5rs=""><a href="/bn/food/" class="dropdown-item block rounded-[4px] text-[16px] text-body border border-transparent bg-size-[46px] bg-position-[left_8px_center] bg-no-repeat py-[8px] pl-[68px] pr-[8px] hover:border-line2" data-icon="food" data-astro-cid-nen7h5rs="">ফুড<span class="sub block text-[12px] text-muted3" data-astro-cid-nen7h5rs="">দেশের দ্রুততম ফুড ডেলিভারি সার্ভিস</span></a></li><li class="menu-item mb-[9px] border-0 p-0" data-astro-cid-nen7h5rs=""><a href="/bn/parcel/" class="dropdown-item block rounded-[4px] text-[16px] text-body border border-transparent bg-size-[46px] bg-position-[left_8px_center] bg-no-repeat py-[8px] pl-[68px] pr-[8px] hover:border-line2" data-icon="parcel" data-astro-cid-nen7h5rs="">পার্সেল<span class="sub block text-[12px] text-muted3" data-astro-cid-nen7h5rs="">হাতের মুঠোয় অন ডিমান্ড ডেলিভারি</span></a></li><li class="menu-item mb-[9px] border-0 p-0" data-astro-cid-nen7h5rs=""><a href="/bn/courier/" class="dropdown-item block rounded-[4px] text-[16px] text-body border border-transparent bg-size-[46px] bg-position-[left_8px_center] bg-no-repeat py-[8px] pl-[68px] pr-[8px] hover:border-line2" data-icon="courier" data-astro-cid-nen7h5rs="">কুরিয়ার<span class="sub block text-[12px] text-muted3" data-astro-cid-nen7h5rs="">ব্যবসার বিশ্বস্ত ও আদর্শ ডেলিভারি সিস্টেম</span></a></li><li class="menu-item mb-[9px] border-0 p-0" data-astro-cid-nen7h5rs=""><a href="/bn/rent-a-car/" class="dropdown-item block rounded-[4px] text-[16px] text-body border border-transparent bg-size-[46px] bg-position-[left_8px_center] bg-no-repeat py-[8px] pl-[68px] pr-[8px] hover:border-line2" data-icon="rental" data-astro-cid-nen7h5rs="">পাঠাও রেন্টালস<span class="sub block text-[12px] text-muted3" data-astro-cid-nen7h5rs="">সাশ্রয়ী কার রেন্টালে সহজ ভ্রমণ</span></a></li><li class="menu-item mb-[9px] border-0 p-0" data-astro-cid-nen7h5rs=""><a href="/bn/shop/" class="dropdown-item block rounded-[4px] text-[16px] text-body border border-transparent bg-size-[46px] bg-position-[left_8px_center] bg-no-repeat py-[8px] pl-[68px] pr-[8px] hover:border-line2" data-icon="shop" data-astro-cid-nen7h5rs="">পাঠাও শপ<span class="sub block text-[12px] text-muted3" data-astro-cid-nen7h5rs="">অনলাইন শপিং এর সেরা সমাধান</span></a></li><li class="menu-item mb-[9px] border-0 p-0" data-astro-cid-nen7h5rs=""><a href="https://pathaopay.com/" class="dropdown-item block rounded-[4px] text-[16px] text-body border border-transparent bg-size-[46px] bg-position-[left_8px_center] bg-no-repeat py-[8px] pl-[68px] pr-[8px] hover:border-line2" data-icon="pathaopay" target="_blank" rel="noopener" data-astro-cid-nen7h5rs="">পাঠাও পে<span class="sub block text-[12px] text-muted3" data-astro-cid-nen7h5rs="">দ্য ফিউচার অফ মানি</span></a></li></ul><div class="more-menu-social mt-[10px] flex flex-wrap items-center gap-x-[25px] gap-y-[10px] border-t border-line2 px-[8px] pt-[18px]" data-astro-cid-nen7h5rs=""><span class="text-[14px] text-ink" data-astro-cid-nen7h5rs="">ইউজার অ্যাপ ডাউনলোড</span><a href="https://pathao.go.link/android" target="_blank" rel="noopener" data-astro-cid-nen7h5rs=""><img src="/img/icons/google-play-footer.png" alt="Google Play" width="94" height="30" class="h-[30px] w-auto" data-astro-cid-nen7h5rs=""></a><a href="https://pathao.go.link/ios" target="_blank" rel="noopener" data-astro-cid-nen7h5rs=""><img src="/img/icons/app-store-footer.png" alt="App Store" width="93" height="30" class="h-[30px] w-auto" data-astro-cid-nen7h5rs=""></a><span class="ml-[20px] text-[14px] text-ink" data-astro-cid-nen7h5rs="">ড্রাইভ অ্যাপ ডাউনলোড</span><a href="https://play.google.com/store/apps/details?id=com.pathao.driver" target="_blank" rel="noopener" data-astro-cid-nen7h5rs=""><img src="/img/icons/google-play-footer.png" alt="Google Play" width="94" height="30" class="h-[30px] w-auto" data-astro-cid-nen7h5rs=""></a></div></div></li><li class="menu-item menu-item-has-children dropdown mmenu-help-menu relative" data-astro-cid-nen7h5rs=""><a href="#" class="nav-link dropdown-toggle relative block pb-[20px] pl-[20px] pr-[28px] pt-[20px] text-[17px] leading-[28px] text-ink" aria-haspopup="true" data-astro-cid-nen7h5rs="">হেল্প<svg class="absolute right-[13px] top-[30px] h-[8px] w-[10px]" viewBox="0 0 24 16" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" data-astro-cid-nen7h5rs=""><path d="M2 2l10 10L22 2" data-astro-cid-nen7h5rs=""></path></svg></a><div class="dropdown-menu absolute left-0 top-full z-50 hidden rounded-b-[4px] border border-line bg-white px-[22px] py-[15px] shadow-[0_12px_15px_0_rgba(21,41,52,0.05)] before:absolute before:-top-[6px] before:left-0 before:h-[6px] before:w-full before:content-[&quot;&quot;]" data-astro-cid-nen7h5rs=""><ul class="m-0" data-astro-cid-nen7h5rs=""><li class="menu-item border-0 py-[6px] mx-[8px] min-w-[300px] mx-[8px]" data-astro-cid-nen7h5rs=""><a href="https://help.pathao.com/bn/category/user-help-center-bn/bike-bn" class="dropdown-item block rounded-[4px] text-[16px] text-body p-0" target="_blank" rel="noopener" data-astro-cid-nen7h5rs="">ইউজার হেল্প সেন্টার</a></li><li class="menu-item border-0 py-[6px] mx-[8px] min-w-[300px] mx-[8px]" data-astro-cid-nen7h5rs=""><a href="https://help.pathao.com/bn/category/rider-help-center-bn/rider-bn" class="dropdown-item block rounded-[4px] text-[16px] text-body p-0" target="_blank" rel="noopener" data-astro-cid-nen7h5rs="">রাইডার/ক্যাপ্টেন হেল্প সেন্টার</a></li><li class="menu-item border-0 py-[6px] mx-[8px] min-w-[300px] mx-[8px]" data-astro-cid-nen7h5rs=""><a href="https://help.pathao.com/bn/category/merchant-help-center-bn" class="dropdown-item block rounded-[4px] text-[16px] text-body p-0" target="_blank" rel="noopener" data-astro-cid-nen7h5rs="">মার্চেন্ট হেল্প সেন্টার</a></li><li class="menu-item border-0 py-[6px] mx-[8px] min-w-[300px] mx-[8px]" data-astro-cid-nen7h5rs=""><a href="https://help.pathao.com/bn/" class="dropdown-item block rounded-[4px] text-[16px] text-body p-0" target="_blank" rel="noopener" data-astro-cid-nen7h5rs="">ওয়াক-ইন-সাপোর্ট সেন্টার (WIS)</a></li><li class="menu-item mb-[9px] border-0 p-0 mx-[8px] min-w-[300px]" data-astro-cid-nen7h5rs=""><a href="/bn/contact/" class="dropdown-item block rounded-[4px] text-[16px] text-body bg-size-[16px] bg-position-[left_3px] bg-no-repeat pl-[24px]" data-icon="message" data-astro-cid-nen7h5rs="">সাপোর্টে মেসেজ দিন</a></li><li class="menu-item mb-[9px] border-0 p-0 mx-[8px] min-w-[300px]" data-astro-cid-nen7h5rs=""><a href="tel:09678100800" class="dropdown-item block rounded-[4px] text-[16px] text-body bg-size-[16px] bg-position-[left_3px] bg-no-repeat pl-[24px]" data-icon="call" data-astro-cid-nen7h5rs="">হেল্পলাইন ০৯৬৭৮১০০৮০০</a></li></ul></div></li><li class="menu-item" data-astro-cid-nen7h5rs=""><a href="/bn/blog/" class="nav-link block px-[20px] py-[20px] pr-[10px] text-[17px] leading-[28px] text-ink hover:text-brand" data-astro-cid-nen7h5rs="">ব্লগ</a></li><li class="menu-item" data-astro-cid-nen7h5rs=""><a href="https://careers.pathao.com/" class="nav-link block px-[20px] py-[20px] pr-[10px] text-[17px] leading-[28px] text-ink hover:text-brand" target="_blank" rel="noopener" data-astro-cid-nen7h5rs="">ক্যারিয়ার<span class="badge ml-[6px] inline-block text-[12.75px] leading-none" data-dot="green" data-astro-cid-nen7h5rs="">◉</span></a></li><li class="menu-item menu-item-has-children dropdown mmenu-more-menu relative" data-astro-cid-nen7h5rs=""><a href="#" class="nav-link dropdown-toggle relative block pb-[20px] pl-[20px] pr-[28px] pt-[20px] text-[17px] leading-[28px] text-ink" aria-haspopup="true" data-astro-cid-nen7h5rs="">আরো<span class="badge ml-[6px] inline-block text-[12.75px] leading-none" data-dot="red" data-astro-cid-nen7h5rs="">◉</span><svg class="absolute right-[13px] top-[30px] h-[8px] w-[10px]" viewBox="0 0 24 16" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" data-astro-cid-nen7h5rs=""><path d="M2 2l10 10L22 2" data-astro-cid-nen7h5rs=""></path></svg></a><div class="dropdown-menu absolute left-0 top-full z-50 hidden rounded-b-[4px] border border-line bg-white px-[22px] py-[15px] shadow-[0_12px_15px_0_rgba(21,41,52,0.05)] before:absolute before:-top-[6px] before:left-0 before:h-[6px] before:w-full before:content-[&quot;&quot;]" data-astro-cid-nen7h5rs=""><ul class="m-0" data-astro-cid-nen7h5rs=""><li class="menu-item border-0 py-[6px] min-w-[158px] mx-[8px]" data-astro-cid-nen7h5rs=""><a href="/bn/pathao-app-download/" class="dropdown-item block rounded-[4px] text-[16px] text-body p-0" data-astro-cid-nen7h5rs="">ডাউনলোড অ্যাপ</a></li><li class="menu-item border-0 py-[6px] min-w-[158px] mx-[8px]" data-astro-cid-nen7h5rs=""><a href="/bn/about-us/" class="dropdown-item block rounded-[4px] text-[16px] text-body p-0" data-astro-cid-nen7h5rs="">আমাদের সম্পর্কে</a></li><li class="menu-item border-0 py-[6px] min-w-[158px] mx-[8px]" data-astro-cid-nen7h5rs=""><a href="/bn/contact/" class="dropdown-item block rounded-[4px] text-[16px] text-body p-0" data-astro-cid-nen7h5rs="">যোগাযোগ</a></li><li class="menu-item border-0 py-[6px] min-w-[158px] mx-[8px]" data-astro-cid-nen7h5rs=""><a href="/bn/press-release/" class="dropdown-item block rounded-[4px] text-[16px] text-body p-0" data-astro-cid-nen7h5rs="">প্রেস রিলিজ</a></li><li class="menu-item border-0 py-[6px] min-w-[158px] mx-[8px]" data-astro-cid-nen7h5rs=""><a href="/bn/press-coverage/" class="dropdown-item block rounded-[4px] text-[16px] text-body p-0" data-astro-cid-nen7h5rs="">প্রেস কভারেজ</a></li><li class="menu-item border-0 py-[6px] min-w-[158px] mx-[8px]" data-astro-cid-nen7h5rs=""><a href="/bn/press-kit/" class="dropdown-item block rounded-[4px] text-[16px] text-body p-0" data-astro-cid-nen7h5rs="">প্রেস কিট</a></li><li class="menu-item border-0 py-[6px] min-w-[158px] mx-[8px]" data-astro-cid-nen7h5rs=""><a href="/bn/business/" class="dropdown-item block rounded-[4px] text-[16px] text-body p-0" data-astro-cid-nen7h5rs="">পাঠাও ফর বিজনেস</a></li><li class="menu-item border-0 py-[6px] min-w-[158px] mx-[8px]" data-astro-cid-nen7h5rs=""><a href="/bn/points/" class="dropdown-item block rounded-[4px] text-[16px] text-body p-0" data-astro-cid-nen7h5rs="">পাঠাও পয়েন্টস</a></li><li class="menu-item border-0 py-[6px] min-w-[158px] mx-[8px]" data-astro-cid-nen7h5rs=""><a href="/bn/pathao-safety/" class="dropdown-item block rounded-[4px] text-[16px] text-body p-0" data-astro-cid-nen7h5rs="">পাঠাও সেফটি</a></li><li class="menu-item border-0 py-[6px] min-w-[158px] mx-[8px]" data-astro-cid-nen7h5rs=""><a href="/bn/cng/" class="dropdown-item block rounded-[4px] text-[16px] text-body p-0" data-astro-cid-nen7h5rs="">পাঠাও সিএনজি<span class="badge ml-[8px] rounded-[3px] bg-brand px-[4px] text-[9px] leading-[12px] text-white" data-astro-cid-nen7h5rs="">নতুন</span></a></li></ul></div></li><li class="menu-item menu-item-has-children dropdown mmenu-language-menu relative !ml-auto" data-astro-cid-nen7h5rs=""><a href="#" class="nav-link dropdown-toggle relative block bg-[url('/img/icons/menu-globe-language.png')] bg-size-[16px] bg-position-[0_26px] bg-no-repeat py-[20px] pl-[25px] pr-[25px] text-[17px] leading-[28px] text-ink" aria-haspopup="true" data-astro-cid-nen7h5rs="">বাংলা<svg class="absolute right-[5px] top-[30px] h-[8px] w-[10px]" viewBox="0 0 24 16" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" data-astro-cid-nen7h5rs=""><path d="M2 2l10 10L22 2" data-astro-cid-nen7h5rs=""></path></svg></a><div class="dropdown-menu absolute right-0 top-full z-50 hidden rounded-b-[4px] border border-line bg-white px-[22px] py-[15px] shadow-[0_12px_15px_0_rgba(21,41,52,0.05)] before:absolute before:-top-[6px] before:left-0 before:h-[6px] before:w-full before:content-['']" data-astro-cid-nen7h5rs=""><ul class="m-0" data-astro-cid-nen7h5rs=""><li class="menu-item min-w-[135px] py-[5px]" data-astro-cid-nen7h5rs=""><a href="/?lang=en" class="dropdown-item block p-0 text-[16px] text-body" hreflang="en" data-astro-cid-nen7h5rs="">English</a></li><li class="menu-item min-w-[135px] py-[5px]" data-astro-cid-nen7h5rs=""><a href="/bn/" class="dropdown-item block p-0 text-[16px] text-brand" hreflang="bn" data-astro-cid-nen7h5rs="">বাংলা</a></li></ul></div></li></ul></div></nav></header><script type="module" src="/_astro/Header.astro_astro_type_script_index_0_lang.DlAZ3nSw.js"></script><div class="main-wrapper overflow-hidden pt-[70px]"><main id="main"><section class="banner-section relative w-full overflow-hidden bg-no-repeat bg-top" data-hero="" data-astro-cid-yodha2z4=""><img src="/img/home-banner-2026-10.webp" alt="" width="1600" height="700" class="pointer-events-none absolute left-0 top-0 -z-10 w-full max-w-none md:w-full" loading="eager" fetchpriority="high" aria-hidden="true" data-astro-cid-yodha2z4=""><div class="banner-section-shadow flow-root md:relative max-md:bg-[linear-gradient(to_top,#fff_63%,transparent_85%)] h-[556px] md:h-auto md:aspect-[1600/700]" data-astro-cid-yodha2z4=""><div class="container-x md:absolute md:inset-0" data-astro-cid-yodha2z4=""><div class="col-12 col-md-8 col-lg-5 md:w-1/2 md:max-w-[400px] md:h-full" data-astro-cid-yodha2z4=""><div class="banner-content-wrapper mt-[180px] md:mt-0 md:flex md:h-full md:items-center" data-astro-cid-yodha2z4=""><div class="banner-content text-center md:text-left" data-astro-cid-yodha2z4=""><h2 class="mb-[10px] text-[32px] leading-[36px] md:mb-[14px] md:px-0 md:text-[40px] md:leading-[48px] text-[#262626]" data-astro-cid-yodha2z4=""><span class="font-bold text-black" data-size="38" data-astro-cid-yodha2z4="">দেশের ১ নম্বর</span><br data-astro-cid-yodha2z4=""><span class="text-brand font-bold" data-size="45" data-astro-cid-yodha2z4="">সুপার অ্যাপ </span></h2><p class="text-[16px] leading-[24px] text-banner md:text-[20px] md:leading-[30px] mb-[35px] md:mb-[40px]" data-astro-cid-yodha2z4="">এক অ্যাপেই পাবেন সব সমাধান</p><div class="banner-buttons" data-astro-cid-yodha2z4=""><div data-astro-cid-yodha2z4=""><a href="/bn/bn/earn-with-bike/" class="btn-solid mb-[12px] max-md:h-[45px] max-md:min-w-[220px] max-md:px-[20px] max-md:text-[15px] max-md:leading-[45px] max-md:[&amp;_img]:mr-[5px] md:mb-[20px] md:min-w-[300px]" data-astro-cid-yodha2z4=""><img src="/img/8a94ff8791-money.webp" alt="" width="22" height="16" data-astro-cid-yodha2z4="">আয় করুন<i class="btn-arrow-right" data-astro-cid-yodha2z4=""></i></a></div><div data-astro-cid-yodha2z4=""><a href="https://pathao.go.link/5diVN" class="btn-solid mb-[12px] max-md:h-[45px] max-md:min-w-[220px] max-md:px-[20px] max-md:text-[15px] max-md:leading-[45px] max-md:[&amp;_img]:mr-[5px] md:mb-[20px] md:min-w-[300px] btn-solid-white" target="_blank" rel="noopener" data-astro-cid-yodha2z4=""><img src="/img/a985bef49a-mobile.webp" alt="" width="14" height="22" data-astro-cid-yodha2z4="">ডাউনলোড অ্যাপ<i class="btn-arrow-right" data-astro-cid-yodha2z4=""></i></a></div></div></div></div></div></div></div></section><section class="fun-facts-section relative h-[101px] md:pt-[100px] pt-[240px]"><div class="container-x"><div class="relative mx-auto w-full md:w-8/12"><div class="fun-facts-inner absolute left-0 top-[-320px] z-[100] mt-[30px] w-full rounded-[8px] bg-white p-[15px] shadow-[0_8px_18px_0_rgba(0,0,0,0.18)] md:top-[-150px] md:p-[30px]"><div class="flex flex-col md:flex-row"><div class="w-full border-b border-line2 md:border-b-0 md:border-r md:last:border-r-0"><div class="fun-facts-info flex h-[98px] flex-col items-center justify-center text-center"><h2 class="mb-[10px] text-[22px] leading-[30px] text-black md:text-[32px] md:leading-[40px]">১.৫ কোটি+</h2><p class="m-0 text-[14px] leading-[20px] text-muted md:text-[20px] md:leading-[30px]">অ্যাপ ডাউনলোড</p></div></div><div class="w-full border-b border-line2 md:border-b-0 md:border-r md:last:border-r-0"><div class="fun-facts-info flex h-[98px] flex-col items-center justify-center text-center"><h2 class="mb-[10px] text-[22px] leading-[30px] text-black md:text-[32px] md:leading-[40px]">৩৫ কোটি+</h2><p class="m-0 text-[14px] leading-[20px] text-muted md:text-[20px] md:leading-[30px]">সফল ট্রিপ/অর্ডার</p></div></div><div class="w-full border-b border-line2 md:border-b-0 md:border-r md:last:border-r-0"><div class="fun-facts-info flex h-[98px] flex-col items-center justify-center text-center"><h2 class="mb-[10px] text-[22px] leading-[30px] text-black md:text-[32px] md:leading-[40px]">১ কোটি+</h2><p class="m-0 text-[14px] leading-[20px] text-muted md:text-[20px] md:leading-[30px]">মানুষের অগ্রযাত্রায়</p></div></div></div></div></div></div></section><section class="main-platform pt-[94px] md:border-b md:border-line" data-tabs="" data-astro-cid-eff64k3i=""><div class="container-x" data-astro-cid-eff64k3i=""><div class="section-title text-center" data-astro-cid-eff64k3i=""><h2 class="mb20" data-astro-cid-eff64k3i="">পাঠাও প্ল্যাটফর্ম</h2><p data-astro-cid-eff64k3i="">পাঠাও সকল সুবিধা প্রদান করে শুধুমাত্র আপনার জন্য।</p></div><div class="main-platform-content" data-astro-cid-eff64k3i=""><ul class="nav-tabs m-0 flex flex-nowrap justify-between overflow-x-auto md:justify-center md:overflow-visible" role="tablist" data-astro-cid-eff64k3i=""><li class="nav-item mx-[10px] shrink-0 lg:mx-[15px] xl:mx-[10px]" data-astro-cid-eff64k3i=""><button type="button" role="tab" aria-selected="false" aria-controls="pane-bike" data-tab="bike" class="nav-link relative flex items-center border-0 bg-transparent px-0 pb-[17px] text-[13px] leading-[22px] text-ink md:px-[18px] md:text-[20px] xl:px-[40px] xl:pb-[19px]" data-astro-cid-eff64k3i=""><span class="tab-img-box mr-[10px] flex size-[20px] shrink-0 items-center justify-center rounded-[8px] md:mr-[19px] md:size-[46px]" data-astro-cid-eff64k3i=""><img src="/img/icons/menu-rides.png" alt="" width="46" height="46" class="size-[20px] md:size-auto" data-astro-cid-eff64k3i=""></span>বাইক<span class="tab-circle-box absolute bottom-0 left-0 right-0 h-[2px] bg-transparent" aria-hidden="true" data-astro-cid-eff64k3i=""></span></button></li><li class="nav-item mx-[10px] shrink-0 lg:mx-[15px] xl:mx-[10px]" data-astro-cid-eff64k3i=""><button type="button" role="tab" aria-selected="true" aria-controls="pane-car" data-tab="car" class="nav-link relative flex items-center border-0 bg-transparent px-0 pb-[17px] text-[13px] leading-[22px] text-ink md:px-[18px] md:text-[20px] xl:px-[40px] xl:pb-[19px] is-active font-bold" data-astro-cid-eff64k3i=""><span class="tab-img-box mr-[10px] flex size-[20px] shrink-0 items-center justify-center rounded-[8px] md:mr-[19px] md:size-[46px]" data-astro-cid-eff64k3i=""><img src="/img/icons/menu-cars.png" alt="" width="46" height="46" class="size-[20px] md:size-auto" data-astro-cid-eff64k3i=""></span>কার<span class="tab-circle-box absolute bottom-0 left-0 right-0 h-[2px] bg-transparent" aria-hidden="true" data-astro-cid-eff64k3i=""></span></button></li><li class="nav-item mx-[10px] shrink-0 lg:mx-[15px] xl:mx-[10px]" data-astro-cid-eff64k3i=""><button type="button" role="tab" aria-selected="false" aria-controls="pane-food" data-tab="food" class="nav-link relative flex items-center border-0 bg-transparent px-0 pb-[17px] text-[13px] leading-[22px] text-ink md:px-[18px] md:text-[20px] xl:px-[40px] xl:pb-[19px]" data-astro-cid-eff64k3i=""><span class="tab-img-box mr-[10px] flex size-[20px] shrink-0 items-center justify-center rounded-[8px] md:mr-[19px] md:size-[46px]" data-astro-cid-eff64k3i=""><img src="/img/icons/menu-food.png" alt="" width="46" height="46" class="size-[20px] md:size-auto" data-astro-cid-eff64k3i=""></span>ফুড<span class="tab-circle-box absolute bottom-0 left-0 right-0 h-[2px] bg-transparent" aria-hidden="true" data-astro-cid-eff64k3i=""></span></button></li><li class="nav-item mx-[10px] shrink-0 lg:mx-[15px] xl:mx-[10px]" data-astro-cid-eff64k3i=""><button type="button" role="tab" aria-selected="false" aria-controls="pane-parcel" data-tab="parcel" class="nav-link relative flex items-center border-0 bg-transparent px-0 pb-[17px] text-[13px] leading-[22px] text-ink md:px-[18px] md:text-[20px] xl:px-[40px] xl:pb-[19px]" data-astro-cid-eff64k3i=""><span class="tab-img-box mr-[10px] flex size-[20px] shrink-0 items-center justify-center rounded-[8px] md:mr-[19px] md:size-[46px]" data-astro-cid-eff64k3i=""><img src="/img/icons/menu-parcel.png" alt="" width="46" height="46" class="size-[20px] md:size-auto" data-astro-cid-eff64k3i=""></span>পার্সেল<span class="tab-circle-box absolute bottom-0 left-0 right-0 h-[2px] bg-transparent" aria-hidden="true" data-astro-cid-eff64k3i=""></span></button></li><li class="nav-item mx-[10px] shrink-0 lg:mx-[15px] xl:mx-[10px]" data-astro-cid-eff64k3i=""><button type="button" role="tab" aria-selected="false" aria-controls="pane-pay" data-tab="pay" class="nav-link relative flex items-center border-0 bg-transparent px-0 pb-[17px] text-[13px] leading-[22px] text-ink md:px-[18px] md:text-[20px] xl:px-[40px] xl:pb-[19px]" data-astro-cid-eff64k3i=""><span class="tab-img-box mr-[10px] flex size-[20px] shrink-0 items-center justify-center rounded-[8px] md:mr-[19px] md:size-[46px]" data-astro-cid-eff64k3i=""><img src="/img/icons/menu-pathaopay.png" alt="" width="46" height="46" class="size-[20px] md:size-auto" data-astro-cid-eff64k3i=""></span>Pay<span class="tab-circle-box absolute bottom-0 left-0 right-0 h-[2px] bg-transparent" aria-hidden="true" data-astro-cid-eff64k3i=""></span></button></li></ul><div class="tab-progress relative h-[2px] w-full bg-line2" data-astro-cid-eff64k3i=""></div><div class="tab-content" data-astro-cid-eff64k3i=""><div id="pane-bike" role="tabpanel" class="tab-pane md:px-[50px] md:pt-[25px] hidden" data-astro-cid-eff64k3i=""><div class="main-platform-box flex flex-col justify-between md:flex-row" data-astro-cid-eff64k3i=""><div class="main-platform-info w-full md:w-[40%]" data-astro-cid-eff64k3i=""><div class="main-platform-information pt-[30px] max-md:text-center md:pt-[45px]" data-astro-cid-eff64k3i=""><div class="mb-[40px] last:mb-0" data-astro-cid-eff64k3i=""><h3 class="mb-[12px] text-[18px] font-bold leading-[25px] text-black md:text-[26px] md:font-medium md:leading-[32px]" data-astro-cid-eff64k3i="">জ্যাম থেকে বাঁচুন, সময় বাঁচান</h3><p class="m-0 text-[14px] leading-[21px] text-muted2 md:text-[16px] md:leading-[26px]" data-astro-cid-eff64k3i="">অসহনীয় ট্রাফিক জ্যাম থেকে বাঁচার জন্য একমাত্র সমাধান পাঠাও বাইক!। সাশ্রয়ী মূল্যে, সময় বাঁচিয়ে গন্তব্যস্থলে পৌঁছে যান সময়মতো।</p></div><div class="mb-[40px] last:mb-0" data-astro-cid-eff64k3i=""><h3 class="mb-[12px] text-[18px] font-bold leading-[25px] text-black md:text-[26px] md:font-medium md:leading-[32px]" data-astro-cid-eff64k3i="">আমরা আছি আপনার সাথে</h3><p class="m-0 text-[14px] leading-[21px] text-muted2 md:text-[16px] md:leading-[26px]" data-astro-cid-eff64k3i="">আমাদের প্রত্যেকটি রাইড নিরাপদ এবং সেফটি কভারেজ সার্ভিসের আওতাভুক্ত, যার কারনে আমাদের সাথে আপনার প্রতিটি রাইড হবে অনেক বেশি নিরাপদ।</p></div><div class="mb-[40px] last:mb-0" data-astro-cid-eff64k3i=""><h3 class="mb-[12px] text-[18px] font-bold leading-[25px] text-black md:text-[26px] md:font-medium md:leading-[32px]" data-astro-cid-eff64k3i="">সব সময় এভেইলেবল</h3><p class="m-0 text-[14px] leading-[21px] text-muted2 md:text-[16px] md:leading-[26px]" data-astro-cid-eff64k3i="">ভোর সকাল কিংবা গভীর রাত, যেকোন সময়েই আমাদের প্রশিক্ষিত রাইডাররা প্রস্তুত আপনার নিরাপদ রাইড নিশ্চিত করতে।</p></div><a href="https://pathao.go.link/bike" class="btn-solid btn-solid-link mx-auto mt-[50px] md:mx-0" target="_blank" rel="noopener" data-astro-cid-eff64k3i="">আরো জানুন<i class="btn-arrow-right" data-astro-cid-eff64k3i=""></i></a></div></div><div class="main-platform-img relative hidden h-[638px] w-[472px] overflow-hidden bg-[url('')] bg-size-[100%_auto] md:block" data-astro-cid-eff64k3i=""><img src="/img/b98c77025c-bike-home.webp" alt="Bike Home" width="324" height="704" class="absolute right-[41px] top-[85px] w-[324px] rounded-[15px]" loading="lazy" data-astro-cid-eff64k3i=""></div></div></div><div id="pane-car" role="tabpanel" class="tab-pane md:px-[50px] md:pt-[25px]" data-astro-cid-eff64k3i=""><div class="main-platform-box flex flex-col justify-between md:flex-row" data-astro-cid-eff64k3i=""><div class="main-platform-info w-full md:w-[40%]" data-astro-cid-eff64k3i=""><div class="main-platform-information pt-[30px] max-md:text-center md:pt-[45px]" data-astro-cid-eff64k3i=""><div class="mb-[40px] last:mb-0" data-astro-cid-eff64k3i=""><h3 class="mb-[12px] text-[18px] font-bold leading-[25px] text-black md:text-[26px] md:font-medium md:leading-[32px]" data-astro-cid-eff64k3i="">বেঁছে নিন আপনার পছন্দের অপশন</h3><p class="m-0 text-[14px] leading-[21px] text-muted2 md:text-[16px] md:leading-[26px]" data-astro-cid-eff64k3i="">বাজেট টাইট? ব্যবহার করুন পাঠাও কার লাইট ! এসি কারে ট্র্যাভেল করতে চান? ব্যবহার করুন পাঠাও কার প্লাস।</p></div><div class="mb-[40px] last:mb-0" data-astro-cid-eff64k3i=""><h3 class="mb-[12px] text-[18px] font-bold leading-[25px] text-black md:text-[26px] md:font-medium md:leading-[32px]" data-astro-cid-eff64k3i="">আরামদায়ক ও সাশ্রয়ী</h3><p class="m-0 text-[14px] leading-[21px] text-muted2 md:text-[16px] md:leading-[26px]" data-astro-cid-eff64k3i="">পাঠাও কার প্লাস আপনাকে দিচ্ছে আরামদায়ক এবং সাশ্রয়ী এসি গাড়িতে ট্র্যাভেল করার সুবিধা।</p></div><div class="mb-[40px] last:mb-0" data-astro-cid-eff64k3i=""><h3 class="mb-[12px] text-[18px] font-bold leading-[25px] text-black md:text-[26px] md:font-medium md:leading-[32px]" data-astro-cid-eff64k3i="">ঝামেলামুক্ত এবং দ্রুত</h3><p class="m-0 text-[14px] leading-[21px] text-muted2 md:text-[16px] md:leading-[26px]" data-astro-cid-eff64k3i="">মাত্র কয়েকটি ক্লিক এর মাধ্যমে খুব দ্রুত কোন ঝামেলা ছাড়াই আপনি পেয়ে যাবেন আপনার কার রাইড।</p></div><a href="https://pathao.go.link/car" class="btn-solid btn-solid-link mx-auto mt-[50px] md:mx-0" target="_blank" rel="noopener" data-astro-cid-eff64k3i="">আরো জানুন<i class="btn-arrow-right" data-astro-cid-eff64k3i=""></i></a></div></div><div class="main-platform-img relative hidden h-[638px] w-[472px] overflow-hidden bg-[url('')] bg-size-[100%_auto] md:block" data-astro-cid-eff64k3i=""><img src="/img/3b1aa180f9-car-home.webp" alt="Car Home" width="324" height="704" class="absolute right-[41px] top-[85px] w-[324px] rounded-[15px]" loading="lazy" data-astro-cid-eff64k3i=""></div></div></div><div id="pane-food" role="tabpanel" class="tab-pane md:px-[50px] md:pt-[25px] hidden" data-astro-cid-eff64k3i=""><div class="main-platform-box flex flex-col justify-between md:flex-row" data-astro-cid-eff64k3i=""><div class="main-platform-info w-full md:w-[40%]" data-astro-cid-eff64k3i=""><div class="main-platform-information pt-[30px] max-md:text-center md:pt-[45px]" data-astro-cid-eff64k3i=""><div class="mb-[40px] last:mb-0" data-astro-cid-eff64k3i=""><h3 class="mb-[12px] text-[18px] font-bold leading-[25px] text-black md:text-[26px] md:font-medium md:leading-[32px]" data-astro-cid-eff64k3i="">ফাস্টেস্ট ফুড ডেলিভারি</h3><p class="m-0 text-[14px] leading-[21px] text-muted2 md:text-[16px] md:leading-[26px]" data-astro-cid-eff64k3i="">অর্ডারকৃত ফুড ডেলিভারি পাবেন মাত্র ১ ঘণ্টারও কম সময়ে! আমরাই দিচ্ছি সবচেয়ে কম সময়ে ফুড ডেলিভারি এর নিশ্চয়তা।</p></div><div class="mb-[40px] last:mb-0" data-astro-cid-eff64k3i=""><h3 class="mb-[12px] text-[18px] font-bold leading-[25px] text-black md:text-[26px] md:font-medium md:leading-[32px]" data-astro-cid-eff64k3i="">হাজারো অপশন থেকে বেছে নিন</h3><p class="m-0 text-[14px] leading-[21px] text-muted2 md:text-[16px] md:leading-[26px]" data-astro-cid-eff64k3i="">ঢাকা এবং চট্টগ্রামের ৪০০০ এর বেশি রেস্টুরেন্ট পাঠাও ফুডে এভেইলেবল আছে। বেছে নিন আপনার পছন্দের রেস্টুরেন্ট এবং ফুড আইটেম।</p></div><div class="mb-[40px] last:mb-0" data-astro-cid-eff64k3i=""><h3 class="mb-[12px] text-[18px] font-bold leading-[25px] text-black md:text-[26px] md:font-medium md:leading-[32px]" data-astro-cid-eff64k3i="">অবিশ্বাস্য ডিসকাউন্ট</h3><p class="m-0 text-[14px] leading-[21px] text-muted2 md:text-[16px] md:leading-[26px]" data-astro-cid-eff64k3i="">রেস্টুরেন্ট এর সাথে পার্টনারশিপের মাধ্যমে যুক্ত হয়ে পাঠাও আপনাকে অফার করে সাশ্রয়ী মূল্যে অবিশ্বাস্য ফুড কম্বো!</p></div><a href="https://pathao.go.link/food" class="btn-solid btn-solid-link mx-auto mt-[50px] md:mx-0" target="_blank" rel="noopener" data-astro-cid-eff64k3i="">আরো জানুন<i class="btn-arrow-right" data-astro-cid-eff64k3i=""></i></a></div></div><div class="main-platform-img relative hidden h-[638px] w-[472px] overflow-hidden bg-[url('')] bg-size-[100%_auto] md:block" data-astro-cid-eff64k3i=""><img src="/img/b23a589996-pathao-food-home.webp" alt="Pathao Food Home" width="324" height="705" class="absolute right-[41px] top-[85px] w-[324px] rounded-[15px]" loading="lazy" data-astro-cid-eff64k3i=""></div></div></div><div id="pane-parcel" role="tabpanel" class="tab-pane md:px-[50px] md:pt-[25px] hidden" data-astro-cid-eff64k3i=""><div class="main-platform-box flex flex-col justify-between md:flex-row" data-astro-cid-eff64k3i=""><div class="main-platform-info w-full md:w-[40%]" data-astro-cid-eff64k3i=""><div class="main-platform-information pt-[30px] max-md:text-center md:pt-[45px]" data-astro-cid-eff64k3i=""><div class="mb-[40px] last:mb-0" data-astro-cid-eff64k3i=""><h3 class="mb-[12px] text-[18px] font-bold leading-[25px] text-black md:text-[26px] md:font-medium md:leading-[32px]" data-astro-cid-eff64k3i="">অন ডিমান্ড ডেলিভারি</h3><p class="m-0 text-[14px] leading-[21px] text-muted2 md:text-[16px] md:leading-[26px]" data-astro-cid-eff64k3i="">আপনার চার্জার কিংবা চাবি বাসায় রেখে এসেছেন? পাঠাও পার্সেল ব্যবহার করে ডেলিভারি করুন আপনার প্রয়োজনীয় জিনিষ।</p></div><div class="mb-[40px] last:mb-0" data-astro-cid-eff64k3i=""><h3 class="mb-[12px] text-[18px] font-bold leading-[25px] text-black md:text-[26px] md:font-medium md:leading-[32px]" data-astro-cid-eff64k3i="">ভরসা রাখুন</h3><p class="m-0 text-[14px] leading-[21px] text-muted2 md:text-[16px] md:leading-[26px]" data-astro-cid-eff64k3i="">আপনার যেকোনো ধরনের জরুরী ডকুমেন্ট ডেলিভারির জন্য পাঠাও পার্সেল আছে আপনার বিশ্বস্ত সহযোগী হিসেবে।</p></div><div class="mb-[40px] last:mb-0" data-astro-cid-eff64k3i=""><h3 class="mb-[12px] text-[18px] font-bold leading-[25px] text-black md:text-[26px] md:font-medium md:leading-[32px]" data-astro-cid-eff64k3i="">ইমারজেন্সি? ডেলিভার করুন পার্সেল এর মাধ্যমে</h3><p class="m-0 text-[14px] leading-[21px] text-muted2 md:text-[16px] md:leading-[26px]" data-astro-cid-eff64k3i="">কম সময়ে দ্রুততম পার্সেল ডেলিভারির জন্য একমাত্র সমাধান। আপনার প্রয়োজনীয়তাই আমাদের কাছে সবচেয়ে বেশি গুরুত্বপূর্ণ।</p></div><a href="https://pathao.go.link/parcel" class="btn-solid btn-solid-link mx-auto mt-[50px] md:mx-0" target="_blank" rel="noopener" data-astro-cid-eff64k3i="">আরো জানুন<i class="btn-arrow-right" data-astro-cid-eff64k3i=""></i></a></div></div><div class="main-platform-img relative hidden h-[638px] w-[472px] overflow-hidden bg-[url('')] bg-size-[100%_auto] md:block" data-astro-cid-eff64k3i=""><img src="/img/6c33fc6e35-parcel-home.webp" alt="Parcel Home" width="324" height="704" class="absolute right-[41px] top-[85px] w-[324px] rounded-[15px]" loading="lazy" data-astro-cid-eff64k3i=""></div></div></div><div id="pane-pay" role="tabpanel" class="tab-pane md:px-[50px] md:pt-[25px] hidden" data-astro-cid-eff64k3i=""><div class="main-platform-box flex flex-col justify-between md:flex-row" data-astro-cid-eff64k3i=""><div class="main-platform-info w-full md:w-[40%]" data-astro-cid-eff64k3i=""><div class="main-platform-information pt-[30px] max-md:text-center md:pt-[45px]" data-astro-cid-eff64k3i=""><div class="mb-[40px] last:mb-0" data-astro-cid-eff64k3i=""><h3 class="mb-[12px] text-[18px] font-bold leading-[25px] text-black md:text-[26px] md:font-medium md:leading-[32px]" data-astro-cid-eff64k3i="">লেনদেন করুন নিজের মতো</h3><p class="m-0 text-[14px] leading-[21px] text-muted2 md:text-[16px] md:leading-[26px]" data-astro-cid-eff64k3i="">টাকা পাঠানো, মোবাইল টপ-আপ বা অনলাইন শপিং সবকিছুই করুন সহজে ও নিরাপদে।</p></div><div class="mb-[40px] last:mb-0" data-astro-cid-eff64k3i=""><h3 class="mb-[12px] text-[18px] font-bold leading-[25px] text-black md:text-[26px] md:font-medium md:leading-[32px]" data-astro-cid-eff64k3i="">ফান্ড আপনার হাতেই</h3><p class="m-0 text-[14px] leading-[21px] text-muted2 md:text-[16px] md:leading-[26px]" data-astro-cid-eff64k3i="">ফান্ড নেই? টাকা পাবেন যখন দরকার তখনই।</p></div><div class="mb-[40px] last:mb-0" data-astro-cid-eff64k3i=""><h3 class="mb-[12px] text-[18px] font-bold leading-[25px] text-black md:text-[26px] md:font-medium md:leading-[32px]" data-astro-cid-eff64k3i="">ম্যানেজ করুন সহজেই</h3><p class="m-0 text-[14px] leading-[21px] text-muted2 md:text-[16px] md:leading-[26px]" data-astro-cid-eff64k3i="">এক অ্যাপেই সব লেনদেনের ট্র্যাক ও ম্যানেজ করুন সহজেই।</p></div><a href="https://pathao.go.link/pay" class="btn-solid btn-solid-link mx-auto mt-[50px] md:mx-0" target="_blank" rel="noopener" data-astro-cid-eff64k3i="">আরো জানুন<i class="btn-arrow-right" data-astro-cid-eff64k3i=""></i></a></div></div><div class="main-platform-img relative hidden h-[638px] w-[472px] overflow-hidden bg-[url('')] bg-size-[100%_auto] md:block" data-astro-cid-eff64k3i=""><img src="/img/b1e6ed63bc-pay-screen-1.webp" alt="Pay Screen" width="324" height="826" class="absolute right-[41px] top-[85px] w-[324px] rounded-[15px]" loading="lazy" data-astro-cid-eff64k3i=""></div></div></div></div></div></div></section><script type="module" src="/_astro/Platform.astro_astro_type_script_index_0_lang.CaOjKcwO.js"></script><section class="safe-platform pt150" data-astro-cid-rhy6fmgd=""><div class="container-x" data-astro-cid-rhy6fmgd=""><div class="section-title text-center" data-astro-cid-rhy6fmgd=""><h2 class="mb-[30px] md:mb-[70px]" data-astro-cid-rhy6fmgd="">আপনার দৈনন্দিন পথ চলায় #HereWithYou!</h2></div><div class="safe-content-wrapper" data-astro-cid-rhy6fmgd=""><div class="safe-platform-frame" data-astro-cid-rhy6fmgd=""><div class="safe-image-wrapper relative flex items-center justify-center p-2 sm:p-4" data-astro-cid-rhy6fmgd=""><div class="safe-image-box-part flex w-full flex-row flex-wrap justify-between" data-astro-cid-rhy6fmgd=""><div class="safe-image-box mb-[18px] md:mb-[37px] max-md:w-[40%] md:w-[48%] xl:w-auto" data-astro-cid-rhy6fmgd=""><img src="/img/765864234c-safety-a.webp" alt="" width="484" height="448" class="h-auto w-full xl:h-[224px] xl:w-auto" loading="lazy" data-astro-cid-rhy6fmgd=""></div><div class="safe-image-box mb-[18px] md:mb-[37px] max-md:w-[55%] md:w-[48%] xl:w-auto" data-astro-cid-rhy6fmgd=""><img src="/img/edf0a16ca9-safety-b.webp" alt="" width="666" height="448" class="h-auto w-full xl:h-[224px] xl:w-auto" loading="lazy" data-astro-cid-rhy6fmgd=""></div><div class="safe-image-box mb-[18px] md:mb-[37px] max-md:w-full md:w-auto" data-astro-cid-rhy6fmgd=""><img src="/img/279d2274c3-safety-c.webp" alt="" width="846" height="448" class="h-auto w-full xl:h-[224px] xl:w-auto" loading="lazy" data-astro-cid-rhy6fmgd=""></div><div class="safe-image-box mb-[18px] md:mb-[37px] max-md:w-[40%] md:w-auto" data-astro-cid-rhy6fmgd=""><img src="/img/9d77e3c6a5-pathao-pay-features.webp" alt="Pathao Pay Features" width="484" height="448" class="h-auto w-full xl:h-[224px] xl:w-auto" loading="lazy" data-astro-cid-rhy6fmgd=""></div><div class="safe-image-box mb-[18px] md:mb-[37px] max-md:w-[55%] md:w-[48%] xl:w-auto" data-astro-cid-rhy6fmgd=""><img src="/img/70f24776cb-safety-f.webp" alt="" width="666" height="448" class="h-auto w-full xl:h-[224px] xl:w-auto" loading="lazy" data-astro-cid-rhy6fmgd=""></div><div class="safe-image-box mb-[18px] md:mb-[37px] max-md:w-full md:w-[48%] xl:w-auto" data-astro-cid-rhy6fmgd=""><img src="/img/1572329a2b-safety-d.webp" alt="" width="846" height="448" class="h-auto w-full xl:h-[224px] xl:w-auto" loading="lazy" data-astro-cid-rhy6fmgd=""></div></div><div class="safe-insurance-image absolute bottom-[-33px] left-1/2 z-[100] -translate-x-1/2" data-astro-cid-rhy6fmgd=""><img src="/img/f1c61baa34-insure-badge-v2.webp" alt="insurance image" width="200" height="65" class="w-[200px]" loading="lazy" data-astro-cid-rhy6fmgd=""></div></div></div><div class="safe-content flex flex-wrap pt-[50px] md:pt-[100px]" data-astro-cid-rhy6fmgd=""><div class="w-full pb-[40px] md:w-1/2 md:pr-[30px]" data-astro-cid-rhy6fmgd=""><h3 class="mb-[12px] text-[18px] font-bold leading-[28px] text-black md:mb-[20px] md:text-[32px] md:font-medium md:leading-[40px]" data-astro-cid-rhy6fmgd="">আপনার নিরাপত্তা আমাদের কাছে সবচেয়ে গুরুত্বপূর্ণ</h3><p class="mb-[24px] text-[14px] leading-[22px] text-muted2 md:mb-[18px] md:text-[18px] md:leading-[28px]" data-astro-cid-rhy6fmgd="">পাঠাও মানেই #HereWithYou! পাঠাও হচ্ছে এক মাত্র প্ল্যাটফর্ম যেখানে আপনার নিরাপত্তার জন্য আছে র‍্যাপিড রেসপন্স টিম, কল সেন্টার এবং লাইভ লোকেশন শেয়ারিং অপশন।</p><a href="/bn/bn/blog/safety-features/" class="btn-trans" data-astro-cid-rhy6fmgd="">আরো পড়ুন <i class="btn-arrow-right" data-astro-cid-rhy6fmgd=""></i></a></div><div class="w-full pb-[40px] md:w-1/2 md:pr-[30px]" data-astro-cid-rhy6fmgd=""><h3 class="mb-[12px] text-[18px] font-bold leading-[28px] text-black md:mb-[20px] md:text-[32px] md:font-medium md:leading-[40px]" data-astro-cid-rhy6fmgd="">লাইভ লোকেশন শেয়ার সার্ভিস</h3><p class="mb-[24px] text-[14px] leading-[22px] text-muted2 md:mb-[18px] md:text-[18px] md:leading-[28px]" data-astro-cid-rhy6fmgd="">পাঠাও অ্যাপের লাইভ লোকেশন শেয়ারিং অপশনের মাধ্যমে আপনি বর্তমান লোকেশন আপনার বন্ধু এবং পরিবারকে জানাতে পারবেন।</p><a href="/bn/bn/blog/safety-features/" class="btn-trans" data-astro-cid-rhy6fmgd="">আরো পড়ুন <i class="btn-arrow-right" data-astro-cid-rhy6fmgd=""></i></a></div></div></div></div></section><section class="earn-section pt75 pb150"><div class="container-x"><div class="section-title text-center"><h2 class="mb20">বাইক, গাড়ি অথবা সাইকেলের মাধ্যমে আয় করুন</h2><p class="!mb-[40px]">জয়েন করুন দেশের সর্বোচ্চ আয়ের প্ল্যাটফর্মে</p><a href="/bn/bn/earn-with-bike/" class="btn-solid btn-solid-link mx-auto mb-[70px]">আয় শুরু করুন<i class="btn-arrow-right"></i></a></div><div class="earn-illustration h-[100px] w-full bg-cover bg-center bg-no-repeat md:h-[410px]" data-bg=""><img src="/img/icons/pathao-ecosystem.webp" alt="" width="3288" height="588" class="size-full object-cover" loading="lazy"></div></div></section><section class="download-section pt30 bg-light2 bg-size-[100%_366px] bg-left-bottom bg-no-repeat max-md:mt-[60px] max-md:border-t max-md:border-line4 max-md:pb-[60px]"><div class="container-x"><div class="download-box flex flex-row justify-between"><div class="download-info mb-[60px] w-full lg:mb-0 lg:w-[40%]"><div class="download-information pt-0 text-center md:pt-[50px] lg:text-left"><h3 class="mb-[14px] text-[28px] leading-[38px] text-ink md:text-[42px] md:leading-[50px]">অ্যাপ ডাউনলোড করুন</h3><p class="mb-[10px] text-[16px] leading-[24px] text-muted md:text-[18px] md:leading-[28px] lg:text-[20px] lg:leading-[30px]">আমাদের নির্ভরযোগ্য সার্ভিস এবং আকর্ষণীয় অফার অপেক্ষা করছে শুধুমাত্র আপনার জন্য!</p></div><div class="download-button pt-[30px] text-center lg:text-left"><h4 class="mb-[15px] font-sans text-[16px] font-bold leading-[22px] text-ink">ইউজার অ্যাপ</h4><a href="https://pathao.go.link/android" class="mx-[7px] inline-block md:mx-0 md:mr-[20px]" target="_blank" rel="noopener"><img src="/img/8a8201f821-google-play-button-copy-2.webp" alt="Google Play" width="182" height="55" class="h-[35px] w-[125px] md:h-auto md:max-h-[55px] md:w-auto" loading="lazy"></a><a href="https://pathao.go.link/ios" class="mx-[7px] inline-block md:mx-0 md:mr-[20px]" target="_blank" rel="noopener"><img src="/img/cfa6ffce8a-appstore.webp" alt="App Store" width="185" height="55" class="h-[35px] w-[125px] md:h-auto md:max-h-[55px] md:w-auto" loading="lazy"></a></div><div class="download-button pt-[30px] text-center lg:text-left"><h4 class="mb-[15px] font-sans text-[16px] font-bold leading-[22px] text-ink">ড্রাইভ অ্যাপ</h4><a href="https://play.google.com/store/apps/details?id=com.pathao.driver" class="mx-[7px] inline-block md:mx-0 md:mr-[20px]" target="_blank" rel="noopener"><img src="/img/8a8201f821-google-play-button-copy-2.webp" alt="Google Play" width="182" height="55" class="h-[35px] w-[125px] md:h-auto md:max-h-[55px] md:w-auto" loading="lazy"></a></div></div><div class="download-img relative hidden w-[530px] overflow-hidden lg:block"><img src="/img/77962610b9-download-pathao-app.webp" alt="" width="1600" height="1560" loading="lazy"></div></div></div></section><section class="newsheadlines-section pt150 pb150" data-tabs=""><div class="container-x"><div class="section-title mb-[60px] text-center"><h2 class="mb20">আমাদের নিয়ে লেখা হয়েছে</h2></div><div class="newsheadlines-wrapper"><ul class="nav-tabs m-0 flex flex-nowrap gap-3 overflow-x-auto pb-[12px] sm:gap-4 md:mb-[8px] md:gap-5 md:overflow-visible" role="tablist"><li class="nav-item w-[42%] flex-none text-center sm:w-[32%] md:w-auto md:flex-1"><button type="button" role="tab" data-tab="news-0" aria-controls="pane-news-0" aria-selected="true" class="nav-link relative flex min-h-[82px] w-full items-center justify-center rounded-[12px] border border-transparent bg-white px-3 py-3 transition sm:min-h-[96px] md:min-h-[110px] is-active"><img src="/img/b85d2e58cd-forbes.webp" alt="Forbes" width="172" height="86" class="mx-auto max-h-[58px] max-w-full object-contain sm:max-h-[68px] md:max-h-[76px] md:max-w-[172px]" loading="lazy"><span class="tab-mark absolute -bottom-[9px] left-1/2 hidden size-[18px] -translate-x-1/2 rotate-45 border-b border-r border-[#e8ebef] bg-white" aria-hidden="true"></span></button></li><li class="nav-item w-[42%] flex-none text-center sm:w-[32%] md:w-auto md:flex-1"><button type="button" role="tab" data-tab="news-1" aria-controls="pane-news-1" aria-selected="false" class="nav-link relative flex min-h-[82px] w-full items-center justify-center rounded-[12px] border border-transparent bg-white px-3 py-3 transition sm:min-h-[96px] md:min-h-[110px]"><img src="/img/bf5217e234-1-1.webp" alt="Rest of world" width="172" height="86" class="mx-auto max-h-[58px] max-w-full object-contain sm:max-h-[68px] md:max-h-[76px] md:max-w-[172px]" loading="lazy"><span class="tab-mark absolute -bottom-[9px] left-1/2 hidden size-[18px] -translate-x-1/2 rotate-45 border-b border-r border-[#e8ebef] bg-white" aria-hidden="true"></span></button></li><li class="nav-item w-[42%] flex-none text-center sm:w-[32%] md:w-auto md:flex-1"><button type="button" role="tab" data-tab="news-2" aria-controls="pane-news-2" aria-selected="false" class="nav-link relative flex min-h-[82px] w-full items-center justify-center rounded-[12px] border border-transparent bg-white px-3 py-3 transition sm:min-h-[96px] md:min-h-[110px]"><img src="/img/6de7442a11-2-1.webp" alt="Startup Rise Asia-Pasific" width="172" height="86" class="mx-auto max-h-[58px] max-w-full object-contain sm:max-h-[68px] md:max-h-[76px] md:max-w-[172px]" loading="lazy"><span class="tab-mark absolute -bottom-[9px] left-1/2 hidden size-[18px] -translate-x-1/2 rotate-45 border-b border-r border-[#e8ebef] bg-white" aria-hidden="true"></span></button></li><li class="nav-item w-[42%] flex-none text-center sm:w-[32%] md:w-auto md:flex-1"><button type="button" role="tab" data-tab="news-3" aria-controls="pane-news-3" aria-selected="false" class="nav-link relative flex min-h-[82px] w-full items-center justify-center rounded-[12px] border border-transparent bg-white px-3 py-3 transition sm:min-h-[96px] md:min-h-[110px]"><img src="/img/6a6708fcfb-3.webp" alt="The Business Standard" width="172" height="86" class="mx-auto max-h-[58px] max-w-full object-contain sm:max-h-[68px] md:max-h-[76px] md:max-w-[172px]" loading="lazy"><span class="tab-mark absolute -bottom-[9px] left-1/2 hidden size-[18px] -translate-x-1/2 rotate-45 border-b border-r border-[#e8ebef] bg-white" aria-hidden="true"></span></button></li><li class="nav-item w-[42%] flex-none text-center sm:w-[32%] md:w-auto md:flex-1"><button type="button" role="tab" data-tab="news-4" aria-controls="pane-news-4" aria-selected="false" class="nav-link relative flex min-h-[82px] w-full items-center justify-center rounded-[12px] border border-transparent bg-white px-3 py-3 transition sm:min-h-[96px] md:min-h-[110px]"><img src="/img/897aac6255-4.webp" alt="The Financial Express" width="172" height="86" class="mx-auto max-h-[58px] max-w-full object-contain sm:max-h-[68px] md:max-h-[76px] md:max-w-[172px]" loading="lazy"><span class="tab-mark absolute -bottom-[9px] left-1/2 hidden size-[18px] -translate-x-1/2 rotate-45 border-b border-r border-[#e8ebef] bg-white" aria-hidden="true"></span></button></li></ul><div class="tab-content mt-[8px] rounded-[16px] border border-[#e8ebef] bg-white px-5 py-6 shadow-[0_8px_28px_rgba(24,39,52,0.08)] sm:px-8 sm:py-8 md:px-10 md:py-9"><div id="pane-news-0" role="tabpanel" class="tab-pane"><div class="mx-auto max-w-[960px]"><p class="title mb-2 text-[14px] font-medium leading-[22px] text-muted2 sm:text-[16px] sm:leading-[24px]">Pathao on Forbes Asia 100 to Watch</p><p class="excerpt mb-6 text-[20px] leading-[30px] text-ink sm:text-[24px] sm:leading-[34px] md:mb-8 md:text-[28px] md:leading-[40px]">Pathao, a leading Consumer Tech Superapp in Bangladesh, offers ride-hailing, food delivery, e-commerce, logistics &amp; fintech, serving millions across the region.</p><a href="https://www.forbes.com/sites/forbesasiateam/2025/08/25/forbes-asia-100-to-watch-2025/#:~:text=and%20Incubate%20Fund.-,Pathao,-Bangladesh" class="btn-trans button !font-medium" target="_blank" rel="noopener">আর্টিকেল দেখুন <i class="btn-arrow-right"></i></a></div></div><div id="pane-news-1" role="tabpanel" class="tab-pane hidden"><div class="mx-auto max-w-[960px]"><p class="title mb-2 text-[14px] font-medium leading-[22px] text-muted2 sm:text-[16px] sm:leading-[24px]">Driving Change Across Borders: Pathao is Reimagining Lifestyles in South Asia</p><p class="excerpt mb-6 text-[20px] leading-[30px] text-ink sm:text-[24px] sm:leading-[34px] md:mb-8 md:text-[28px] md:leading-[40px]">Pathao is the biggest ride-hailing company in Bangladesh and Nepal. Few startups in South Asia have managed to expand regionally, let alone also lead those markets.</p><a href="https://restofworld.org/2023/rest-vs-west/#:~:text=as%20of%202018-,Pathao,-Bangladesh%20%F0%9F%87%A7%F0%9F%87%A9" class="btn-trans button !font-medium" target="_blank" rel="noopener">আর্টিকেল দেখুন <i class="btn-arrow-right"></i></a></div></div><div id="pane-news-2" role="tabpanel" class="tab-pane hidden"><div class="mx-auto max-w-[960px]"><p class="title mb-2 text-[14px] font-medium leading-[22px] text-muted2 sm:text-[16px] sm:leading-[24px]">Pathao's $12M Funding Boosts Its Transition into Fintech Services</p><p class="excerpt mb-6 text-[20px] leading-[30px] text-ink sm:text-[24px] sm:leading-[34px] md:mb-8 md:text-[28px] md:leading-[40px]">This investment takes Pathao’s total capital raised to upwards of $50 million — the largest by a pre-series B start-up in Bangladesh.</p><a href="https://startuprise.org/funding-news-pathao-raises-12-million-in-pre-series-b-round-funding/" class="btn-trans button !font-medium" target="_blank" rel="noopener">আর্টিকেল দেখুন <i class="btn-arrow-right"></i></a></div></div><div id="pane-news-3" role="tabpanel" class="tab-pane hidden"><div class="mx-auto max-w-[960px]"><p class="title mb-2 text-[14px] font-medium leading-[22px] text-muted2 sm:text-[16px] sm:leading-[24px]">Here With You: A Promise of Convenience and Trust</p><p class="excerpt mb-6 text-[20px] leading-[30px] text-ink sm:text-[24px] sm:leading-[34px] md:mb-8 md:text-[28px] md:leading-[40px]">This brand mark serves as our promise to simplify your life, and to be your enduring companion in all of life's journey. Pathao is always Here With You.</p><a href="https://www.tbsnews.net/economy/corporates/pathao-unveils-new-brand-identity-726706" class="btn-trans button !font-medium" target="_blank" rel="noopener">আর্টিকেল দেখুন <i class="btn-arrow-right"></i></a></div></div><div id="pane-news-4" role="tabpanel" class="tab-pane hidden"><div class="mx-auto max-w-[960px]"><p class="title mb-2 text-[14px] font-medium leading-[22px] text-muted2 sm:text-[16px] sm:leading-[24px]">Pathao's 'Ogrojatrar Ogrodoot' Salutes Bangladesh's Dream Chasers!</p><p class="excerpt mb-6 text-[20px] leading-[30px] text-ink sm:text-[24px] sm:leading-[34px] md:mb-8 md:text-[28px] md:leading-[40px]">The newly launched ‘Ogrojatrar Ogrodoot’ celebrates people who are chasing their dreams and setting new standards in their fields along the way.</p><a href="https://thefinancialexpress.com.bd/trade/pathao-commemorates-10-years-of-stories-with-ogrojatrar-ogrodoot-at-ekushey-book-fair" class="btn-trans button !font-medium" target="_blank" rel="noopener">আর্টিকেল দেখুন <i class="btn-arrow-right"></i></a></div></div></div></div></div><style>
+      .newsheadlines-section .nav-link.is-active { border-color: #e8ebef; box-shadow: 0 6px 20px rgba(24, 39, 52, 0.08); }
+      .newsheadlines-section .nav-link:focus-visible { outline: 2px solid var(--color-brand); outline-offset: 3px; }
+      .newsheadlines-section .nav-link.is-active .tab-mark { display: block; }
+    </style><script type="module" src="/_astro/Press.astro_astro_type_script_index_0_lang.DqykZtt3.js"></script></section><section class="merchant-signup-section ptb100 bg-brand-tint"><div class="container-x"><div class="merchant-signup flex flex-col justify-start md:flex-row md:items-center md:justify-between"><div class="merchant-signup-info mb-[25px] w-full md:mb-0 md:w-1/2"><p class="mb-[8px] text-[20px] leading-[30px] text-muted">পাঠাও কুরিয়ার দিয়ে পণ্য ডেলিভার করুন আপনার চাহিদামত</p><h2 class="mb-0 text-[35px] leading-[45px] text-black md:text-[46px] md:leading-[56px]">আপনার ব্যবসার বিশ্বস্ত ও আদর্শ ডেলিভারি সিস্টেম</h2></div><div class="merchant-signup-button"><a href="/bn/bn/courier/" class="btn-solid w-[280px]">কুরিয়ার সম্পর্কে জানুন<i class="btn-arrow-right"></i></a></div></div></div></section><section class="blog-featured pt150 pb110"><div class="container-x"><div class="section-title-alt section-title-align mb-[40px] flex items-center justify-between"><h2 class="m-0">ব্লগ থেকে</h2><a href="/bn/blog/" class="blogall-btn max-md:hidden"><span class="view-txt">ব্লগে যান</span><i class="btn-arrow-right"></i></a></div><div class="-mx-[15px] flex flex-wrap"><div class="mb-[30px] w-full px-[15px] md:w-1/3"><div class="blog-grid rounded-[8px] border border-[#ece8eb] bg-white transition-shadow duration-500 hover:shadow-[0_10px_20px_rgba(0,0,0,0.06)]"><a href="/bn/blog/dhaka-bank-credit-card-food-cashback/" class="block"><img src="/img/1d71d08eaa-dhaka-bank-credit-card-food-cashback.webp" alt="" width="348" height="224" class="w-full rounded-t-[6px] object-cover aspect-[348/224]" loading="lazy"></a><div class="blog-info px-[30px] py-[25px]"><ul class="mb-[10px] flex items-center md:mb-[15px]"><li class="mr-[15px] text-[11px] font-light text-muted3 md:text-[13px]"><a href="/bn/blog/category/পাঠাও-ফুড/" class="font-medium text-ink">পাঠাও ফুড</a></li><li class="relative pl-[15px] text-[11px] font-light text-muted3 md:text-[13px] before:absolute before:left-[-3px] before:top-[5px] before:size-[5px] md:before:top-[8px] before:rounded-full before:bg-ink before:content-['']">ডিসেম্বর 24, 2026</li></ul><h2 class="mb-0 text-black text-[24px] leading-[32px] md:text-[22px] md:leading-[28px]"><a href="/bn/blog/dhaka-bank-credit-card-food-cashback/" class="text-black">পাঠাও ফুড অর্ডারে ঢাকা ব্যাংকের ক্রেডিট কার্ডে ১৬% ক্যাশব্যাক!</a></h2></div></div></div><div class="mb-[30px] w-full px-[15px] md:w-1/3"><div class="blog-grid rounded-[8px] border border-[#ece8eb] bg-white transition-shadow duration-500 hover:shadow-[0_10px_20px_rgba(0,0,0,0.06)]"><a href="/bn/blog/pathao-courier-earn-rewards-dpod-cod-payments/" class="block"><img src="/img/43ddd534d6-pathao-courier-earn-rewards-dpod-cod-payments.webp" alt="" width="348" height="224" class="w-full rounded-t-[6px] object-cover aspect-[348/224]" loading="lazy"></a><div class="blog-info px-[30px] py-[25px]"><ul class="mb-[10px] flex items-center md:mb-[15px]"><li class="mr-[15px] text-[11px] font-light text-muted3 md:text-[13px]"><a href="/bn/blog/category/হিরো-অব-পাঠাও/" class="font-medium text-ink">হিরো অব পাঠাও</a></li><li class="relative pl-[15px] text-[11px] font-light text-muted3 md:text-[13px] before:absolute before:left-[-3px] before:top-[5px] before:size-[5px] md:before:top-[8px] before:rounded-full before:bg-ink before:content-['']">ডিসেম্বর 23, 2026</li></ul><h2 class="mb-0 text-black text-[24px] leading-[32px] md:text-[22px] md:leading-[28px]"><a href="/bn/blog/pathao-courier-earn-rewards-dpod-cod-payments/" class="text-black">ডিসেম্বরজুড়ে ৭,০০০+ টাকা পর্যন্ত বাড়তি আয় করুন ডিজিটাল পেমেন্টে!</a></h2></div></div></div><div class="mb-[30px] w-full px-[15px] md:w-1/3"><div class="blog-grid rounded-[8px] border border-[#ece8eb] bg-white transition-shadow duration-500 hover:shadow-[0_10px_20px_rgba(0,0,0,0.06)]"><a href="/bn/blog/pathao-intercity-semester-break-kothay-jabo/" class="block"><img src="/img/358f8a5cee-pathao-intercity-semester-break-kothay-jabo.webp" alt="" width="348" height="224" class="w-full rounded-t-[6px] object-cover aspect-[348/224]" loading="lazy"></a><div class="blog-info px-[30px] py-[25px]"><ul class="mb-[10px] flex items-center md:mb-[15px]"><li class="mr-[15px] text-[11px] font-light text-muted3 md:text-[13px]"><a href="/bn/blog/category/পাঠাও-রাইডস/" class="font-medium text-ink">পাঠাও রাইডস</a></li><li class="relative pl-[15px] text-[11px] font-light text-muted3 md:text-[13px] before:absolute before:left-[-3px] before:top-[5px] before:size-[5px] md:before:top-[8px] before:rounded-full before:bg-ink before:content-['']">ডিসেম্বর 13, 2026</li></ul><h2 class="mb-0 text-black text-[24px] leading-[32px] md:text-[22px] md:leading-[28px]"><a href="/bn/blog/pathao-intercity-semester-break-kothay-jabo/" class="text-black">সেমিস্টার ব্রেকের প্ল্যান এবার হবে পাঠাও ইন্টারসিটি-এর সাথে!</a></h2></div></div></div></div></div></section></main><footer class="footer-stopper pt150 pb150 bg-black"><div class="container-x"><div class="-mx-[15px] flex flex-wrap justify-center"><div class="w-full px-[15px] md:w-1/4"><details class="footer-item group/col" open="" data-footer-col=""><summary class="widget-title mb-[35px] flex list-none items-center text-[24px] font-medium leading-[29px] text-white max-md:mb-[20px] max-md:cursor-pointer max-md:bg-[url('/img/icons/icons-white-down-arrow.png')] max-md:bg-position-[right_10px_center] max-md:bg-no-repeat max-md:group-open/col:bg-[url('/img/icons/icons-white-up-arrow.png')] md:pointer-events-none [&amp;::-webkit-details-marker]:hidden"><h4 class="m-0 text-inherit">প্লাটফর্ম</h4></summary><ul class="menu mb-[55px] max-md:mb-[30px]"><li><a href="/bn/bike/" class="block py-[4px] text-[16px] leading-[24px] text-white">পাঠাও বাইক</a></li><li><a href="/bn/car/" class="block py-[4px] text-[16px] leading-[24px] text-white">পাঠাও কার</a></li><li><a href="/bn/cng/" class="block py-[4px] text-[16px] leading-[24px] text-white">পাঠাও সিএনজি<span class="badge ml-[8px] inline-block -translate-y-[3px] rounded-[3px] bg-brand px-[4px] text-[9px] font-bold leading-[12px] text-white">নতুন</span></a></li><li><a href="/bn/rent-a-car/" class="block py-[4px] text-[16px] leading-[24px] text-white">পাঠাও রেন্টালস</a></li><li><a href="/bn/food/" class="block py-[4px] text-[16px] leading-[24px] text-white">পাঠাও ফুড</a></li><li><a href="/bn/parcel/" class="block py-[4px] text-[16px] leading-[24px] text-white">পাঠাও পার্সেল</a></li><li><a href="/bn/courier/" class="block py-[4px] text-[16px] leading-[24px] text-white">পাঠাও ক্যুরিয়ার</a></li><li><a href="https://pathaopay.com/" class="block py-[4px] text-[16px] leading-[24px] text-white" target="_blank" rel="noopener">পাঠাও পে</a></li><li><a href="/bn/shop/" class="block py-[4px] text-[16px] leading-[24px] text-white">পাঠাও শপ</a></li><li><a href="https://maps.pathao.io/" class="block py-[4px] text-[16px] leading-[24px] text-white" target="_blank" rel="noopener">পাঠাও ম্যাপস<span class="badge ml-[8px] inline-block -translate-y-[3px] rounded-[3px] bg-brand px-[4px] text-[9px] font-bold leading-[12px] text-white">বেটা</span></a></li></ul></details></div><div class="w-full px-[15px] md:w-1/4"><details class="footer-item group/col" open="" data-footer-col=""><summary class="widget-title mb-[35px] flex list-none items-center text-[24px] font-medium leading-[29px] text-white max-md:mb-[20px] max-md:cursor-pointer max-md:bg-[url('/img/icons/icons-white-down-arrow.png')] max-md:bg-position-[right_10px_center] max-md:bg-no-repeat max-md:group-open/col:bg-[url('/img/icons/icons-white-up-arrow.png')] md:pointer-events-none [&amp;::-webkit-details-marker]:hidden"><h4 class="m-0 text-inherit">আয় করুন</h4></summary><ul class="menu mb-[55px] max-md:mb-[30px]"><li><a href="/bn/earn-with-bike/" class="block py-[4px] text-[16px] leading-[24px] text-white">বাইক দিয়ে আয় করুন</a></li><li><a href="/bn/earn-with-car/" class="block py-[4px] text-[16px] leading-[24px] text-white">গাড়ি দিয়ে আয় করুন</a></li><li><a href="/bn/earn-with-cycle/" class="block py-[4px] text-[16px] leading-[24px] text-white">সাইকেল দিয়ে আয় করুন</a></li></ul></details></div><div class="w-full px-[15px] md:w-1/4"><details class="footer-item group/col" open="" data-footer-col=""><summary class="widget-title mb-[35px] flex list-none items-center text-[24px] font-medium leading-[29px] text-white max-md:mb-[20px] max-md:cursor-pointer max-md:bg-[url('/img/icons/icons-white-down-arrow.png')] max-md:bg-position-[right_10px_center] max-md:bg-no-repeat max-md:group-open/col:bg-[url('/img/icons/icons-white-up-arrow.png')] md:pointer-events-none [&amp;::-webkit-details-marker]:hidden"><h4 class="m-0 text-inherit">মার্চেন্ট</h4></summary><ul class="menu mb-[55px] max-md:mb-[30px]"><li><a href="https://merchant.pathao.com/register" class="block py-[4px] text-[16px] leading-[24px] text-white" target="_blank" rel="noopener">কুরিয়ার মার্চেন্ট সাইন আপ</a></li><li><a href="https://merchant.pathao.com/" class="block py-[4px] text-[16px] leading-[24px] text-white" target="_blank" rel="noopener">কুরিয়ার মার্চেন্ট লগইন</a></li><li><a href="https://admiral.pathao.com/login" class="block py-[4px] text-[16px] leading-[24px] text-white" target="_blank" rel="noopener">কার অ্যাডমিরাল লগইন</a></li><li><a href="/bn/food-partner-registration/" class="block py-[4px] text-[16px] leading-[24px] text-white">রেস্টুরেন্ট যোগ করুন</a></li><li><a href="https://resto.pathao.com/" class="block py-[4px] text-[16px] leading-[24px] text-white" target="_blank" rel="noopener">রেস্তো মার্চেন্ট লগইন</a></li></ul></details></div><div class="w-full px-[15px] md:w-1/4"><details class="footer-item group/col" open="" data-footer-col=""><summary class="widget-title mb-[35px] flex list-none items-center text-[24px] font-medium leading-[29px] text-white max-md:mb-[20px] max-md:cursor-pointer max-md:bg-[url('/img/icons/icons-white-down-arrow.png')] max-md:bg-position-[right_10px_center] max-md:bg-no-repeat max-md:group-open/col:bg-[url('/img/icons/icons-white-up-arrow.png')] md:pointer-events-none [&amp;::-webkit-details-marker]:hidden"><h4 class="m-0 text-inherit">হেল্প</h4></summary><ul class="menu mb-[55px] max-md:mb-[30px]"><li><a href="https://help.pathao.com/bn/" class="block py-[4px] text-[16px] leading-[24px] text-white" target="_blank" rel="noopener">ওয়াক-ইন-সাপোর্ট সেন্টার</a></li><li><a href="https://help.pathao.com/bn/category/user-help-center-bn/bike-bn" class="block py-[4px] text-[16px] leading-[24px] text-white" target="_blank" rel="noopener">ইউজার হেল্প সেন্টার</a></li><li><a href="https://help.pathao.com/bn/category/rider-help-center-bn/rider-bn" class="block py-[4px] text-[16px] leading-[24px] text-white" target="_blank" rel="noopener">রাইডার হেল্প সেন্টার</a></li><li><a href="https://help.pathao.com/bn/merchant-help-center-bn/" class="block py-[4px] text-[16px] leading-[24px] text-white" target="_blank" rel="noopener">মার্চেন্ট হেল্প সেন্টার</a></li><li><a href="tel:09678100800" class="block py-[4px] text-[16px] leading-[24px] text-white">হেল্পলাইন ০৯৬৭৮১০০৮০০</a></li><li><a href="tel:13301" class="block py-[4px] text-[16px] leading-[24px] text-white">ইমার্জেন্সি হেল্পলাইন ১৩৩০১</a></li></ul></details></div></div><div class="footer-single-menu border-t border-[#202020] py-[30px]"><div class="flex flex-wrap items-center"><div class="footer-logo hidden w-full md:block md:w-1/3"><img src="/logo-white.svg" alt="Pathao" width="101" height="29" class="w-[101px]" loading="lazy"></div><div class="w-full md:w-2/3"><ul class="single-menu-item m-0 flex flex-wrap justify-between md:gap-y-2"><li class="max-md:w-1/2"><a href="/bn/about-us/" class="p-0 text-[16px] font-light leading-[24px] text-white max-md:block max-md:py-[4px]">আমাদের সম্পর্কে</a></li><li class="max-md:w-1/2"><a href="/bn/blog/" class="p-0 text-[16px] font-light leading-[24px] text-white max-md:block max-md:py-[4px]">ব্লগ</a></li><li class="max-md:w-1/2"><a href="/bn/press-release/" class="p-0 text-[16px] font-light leading-[24px] text-white max-md:block max-md:py-[4px]">প্রেস</a></li><li class="max-md:w-1/2"><a href="/bn/contact/" class="p-0 text-[16px] font-light leading-[24px] text-white max-md:block max-md:py-[4px]">যোগাযোগ</a></li><li class="max-md:w-1/2"><a href="/bn/blog/safety-features/" class="p-0 text-[16px] font-light leading-[24px] text-white max-md:block max-md:py-[4px]">সেফটি</a></li><li class="max-md:w-1/2"><a href="/bn/terms/" class="p-0 text-[16px] font-light leading-[24px] text-white max-md:block max-md:py-[4px]">শর্তাবলী</a></li></ul></div></div></div><div class="copy-right-area border-t border-[#202020] pt-[30px] md:pb-[40px]"><div class="flex flex-wrap items-center gap-y-4"><div class="w-full md:w-7/12"><ul class="app-link m-0 flex flex-wrap items-center max-md:mb-[15px] max-md:flex-col max-md:border-b max-md:border-[rgba(216,216,216,.3)] max-md:pb-[10px] max-md:[&amp;&gt;li]:mx-0 max-md:[&amp;&gt;li]:mb-[10px] max-md:[&amp;&gt;li:last-child]:mb-[30px]"><li class="mr-[10px]"><span class="pr-[7px] text-[16px] font-extralight text-white">ইউজার অ্যাপ</span></li><li class="mr-[10px]"><a href="https://pathao.go.link/android" class="block" target="_blank" rel="noopener"><img src="/img/icons/google-play-footer.png" alt="Google Play" width="133" height="42" class="max-w-[133px]" loading="lazy"></a></li><li class="mr-[10px]"><a href="https://pathao.go.link/ios" class="block" target="_blank" rel="noopener"><img src="/img/icons/app-store-footer.png" alt="App Store" width="132" height="42" class="max-w-[133px]" loading="lazy"></a></li><li class="drive-app ml-[15px] mr-[10px] max-md:mt-[10px]"><span class="pr-[7px] text-[16px] font-extralight text-white">ড্রাইভ অ্যাপ</span></li><li><a href="https://play.google.com/store/apps/details?id=com.pathao.driver" class="block" target="_blank" rel="noopener"><img src="/img/icons/google-play-footer.png" alt="Google Play" width="133" height="42" class="max-w-[133px]" loading="lazy"></a></li></ul></div><div class="w-full md:w-3/12"><ul class="social-link m-0 flex items-center max-md:mb-[20px] max-md:justify-center md:justify-end"><li class="mx-[5px] last:mr-0"><a href="https://www.facebook.com/pathaobd/" class="block size-[33px] rounded-full text-center leading-[33px] text-white" aria-label="Facebook" target="_blank" rel="noopener"><svg class="mx-auto size-[16px]" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M14 8h2.5V4.5h-3C10.8 4.5 10 6.2 10 8.3V10H7.5v3.5H10V21h3.5v-7.5h2.8l.5-3.5H13.5V8.8c0-.5.2-.8.5-.8Z"></path></svg></a></li><li class="mx-[5px] last:mr-0"><a href="https://www.instagram.com/pathaobd/" class="block size-[33px] rounded-full text-center leading-[33px] text-white" aria-label="Instagram" target="_blank" rel="noopener"><svg class="mx-auto size-[16px]" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 7.5a4.5 4.5 0 1 0 0 9 4.5 4.5 0 0 0 0-9Zm0 7.4a2.9 2.9 0 1 1 0-5.8 2.9 2.9 0 0 1 0 5.8ZM17 6a1.1 1.1 0 1 0 0 2.2A1.1 1.1 0 0 0 17 6ZM12 3c-2.4 0-2.7 0-3.7.1-2.6.1-4.1 1.6-4.2 4.2C4 8.3 4 8.6 4 11v2c0 2.4 0 2.7.1 3.7.1 2.6 1.6 4.1 4.2 4.2 1 .1 1.3.1 3.7.1s2.7 0 3.7-.1c2.6-.1 4.1-1.6 4.2-4.2.1-1 .1-1.3.1-3.7v-2c0-2.4 0-2.7-.1-3.7-.1-2.6-1.6-4.1-4.2-4.2C14.7 3 14.4 3 12 3Zm0 1.6c2.4 0 2.6 0 3.6.1 1.8.1 2.6.9 2.7 2.7.1 1 .1 1.2.1 3.6v2c0 2.4 0 2.6-.1 3.6-.1 1.8-.9 2.6-2.7 2.7-1 .1-1.2.1-3.6.1s-2.6 0-3.6-.1c-1.8-.1-2.6-.9-2.7-2.7-.1-1-.1-1.2-.1-3.6v-2c0-2.4 0-2.6.1-3.6.1-1.8.9-2.6 2.7-2.7 1-.1 1.2-.1 3.6-.1Z"></path></svg></a></li><li class="mx-[5px] last:mr-0"><a href="https://twitter.com/pathaobd" class="block size-[33px] rounded-full text-center leading-[33px] text-white" aria-label="X" target="_blank" rel="noopener"><svg class="mx-auto size-[16px]" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M3 4h4.5l4.3 6 5-6H20l-6.7 7.9L20.5 20H16l-4.6-6.3L6 20H3.2l7-8.2L3 4Z"></path></svg></a></li><li class="mx-[5px] last:mr-0"><a href="https://dribbble.com/Pathao" class="block size-[33px] rounded-full text-center leading-[33px] text-white" aria-label="Dribbble" target="_blank" rel="noopener"><svg class="mx-auto size-[16px]" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18Zm6 4.1a7.6 7.6 0 0 1 1.7 4.8c-.3-.1-2.7-.6-5.2-.2l-.6-1.4A17 17 0 0 0 18 7.1ZM12 4.4c1.9 0 3.7.7 5.1 1.9a14 14 0 0 1-3.8 2.9c-1-1.9-2.2-3.4-2.4-3.7.4-.1.7-.1 1.1-.1Zm-2.6.6c.2.3 1.3 1.8 2.4 3.7-3.2.9-6 .8-6.3.8a7.6 7.6 0 0 1 3.9-4.5ZM4.4 12v-.2c.3 0 3.7.1 7.1-1 .2.4.4.8.6 1.2l-.3.1c-3.6 1.2-5.5 4.3-5.6 4.6A7.6 7.6 0 0 1 4.4 12Zm7.6 7.6c-1.7 0-3.3-.6-4.6-1.6.1-.3 1.5-3 5.5-4.4h.1a32 32 0 0 1 1.6 5.7c-.8.2-1.7.3-2.6.3Zm3.9-1.3a33 33 0 0 0-1.5-5.3c2.4-.4 4.5.2 4.7.3a7.6 7.6 0 0 1-3.2 5Z"></path></svg></a></li></ul></div><div class="w-full md:w-2/12"><div class="footer-language flex items-center max-md:mb-[20px] max-md:justify-center md:justify-end"><div class="menu-title pr-[20px] text-[16px] text-white">অঞ্চল</div><div class="group relative"><a href="/bn/" class="bg-[url('/img/icons/menu-globe-language-white.png')] bg-size-[16px] bg-position-[0_0] bg-no-repeat pl-[25px] text-[16px] font-light leading-[24px] text-white">BD (BN)</a><ul class="absolute bottom-full right-0 m-0 hidden min-w-[120px] rounded-[4px] bg-[#111] py-[6px] group-hover:block group-focus-within:block"><li><a href="/?lang=en" class="block px-[12px] py-[4px] text-[14px] font-light text-white hover:text-brand" hreflang="en">BD (EN)</a></li><li><a href="/np/" class="block px-[12px] py-[4px] text-[14px] font-light text-white hover:text-brand" hreflang="en">NP</a></li></ul></div></div></div></div></div><div class="footer-botoom flex flex-wrap items-center"><div class="w-full md:order-2 md:w-1/3"><ul class="footer-single-menu-item single-menu-item m-0 flex justify-start gap-[15px] max-md:mb-[25px] md:justify-end"><li><a class="text-right text-[14px] font-light leading-[24px] text-white">DBID No: 523769198</a></li><li><a href="/bn/privacy/" class="text-right text-[14px] font-light leading-[24px] text-white">নীতিমালা</a></li></ul></div><div class="copy-right-text w-full text-left md:order-1 md:w-2/3"><p class="made-in-bd m-0 text-[14px] leading-[24px] text-muted4">Made with <span class="text-[13px] text-brand" aria-hidden="true">♥</span> in Dhaka, Bangladesh. Pathao and the Pathao logo are trademarks of Pathao Ltd.</p><p class="m-0 text-[14px] leading-[24px] text-muted4">© 2015-2026 Pathao Ltd.</p></div></div></div></footer><script type="module" src="/_astro/Footer.astro_astro_type_script_index_0_lang.BQnkjEzm.js"></script></div><script src="/js/idesk.js" data-account="1694592792000" data-host="toolstatic.idesk360.com" defer=""></script><div id="webchat"><div class="rsc "><div class="sc-bYwyHq gXsXSS iDesk360__floating-button__circle iDesk360__floating-button rsc-float-button react-draggable" style="transform: translate(0px, 0px);"><svg height="24" viewBox="0 0 24 24" width="24" xmlns="http://www.w3.org/2000/svg"><path d="M20 2H4c-1.1 0-2 .9-2 2v18l4-4h14c1.1 0 2-.9 2-2V4c0-1.1-.9-2-2-2z"></path><path d="M0 0h24v24H0z" fill="none"></path></svg></div><div class="iDesk360__consent-screen" style="bottom: 81px; right: 81px;"></div><div class="Toastify"></div></div></div></body></html>

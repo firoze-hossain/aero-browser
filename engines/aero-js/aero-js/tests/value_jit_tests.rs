@@ -232,3 +232,36 @@ fn step9_m4_async_uint8array_10000_consecutive_runs() {
         vm.run_microtasks();
     }
 }
+
+#[test]
+fn opt_call_computed_this_class_strict_and_jit_iter_next() {
+    let mut vm = Vm::new();
+    let res = eval_in_vm(
+        &mut vm,
+        r#"
+        var U = class {
+            constructor(j) { this.j = j; }
+            D() { return this.j; }
+            self() { return this; }
+        };
+        const u = new U(42);
+        const c = { a: { b: () => u } };
+        const g = { d: { 97: 'a', 188: 'b', 31: 'D' } };
+        const r1 = c[g.d[97]][g.d[188]]()[g.d[31]]?.();
+        const r2 = c[g.d[97]]?.[g.d[188]]()?.[g.d[31]]?.();
+        const detached = U.prototype.self;
+        const r3 = detached() === undefined;
+
+        function sumForOf(arr) {
+            let s = 0;
+            for (const x of arr) s += x;
+            return s;
+        }
+        let total = 0;
+        for (let i = 0; i < 20; i++) total += sumForOf([1, 2, 3, 4]);
+        r1 === 42 && r2 === 42 && r3 === true && total === 200;
+        "#,
+    )
+    .unwrap();
+    assert_eq!(res.as_bool(), Some(true), "got {:?}", res);
+}

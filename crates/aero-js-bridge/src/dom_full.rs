@@ -853,6 +853,27 @@ pub fn install_full_dom_webidl(rt: &mut Runtime) {
             if (typeof __aeroCeAttrChanged === 'function') __aeroCeAttrChanged(this, ks, oldVal, null);
             if (typeof __aeroNotifyMutation === 'function') __aeroNotifyMutation('attributes', this, { attributeName: ks, oldValue: oldVal });
         };
+        Element.prototype.setAttributeNS = function(_ns, qn, v) {
+            let ks = '' + qn;
+            this.setAttribute(ks, v);
+        };
+        Element.prototype.getAttributeNS = function(_ns, ln) {
+            let ks = '' + ln;
+            let v = this.getAttribute(ks);
+            if (v !== null) return v;
+            if (this.__attrs) {
+                let suffix = ':' + ks;
+                for (let [ak, av] of this.__attrs.entries()) {
+                    if (ak.endsWith(suffix)) return av;
+                }
+            }
+            return null;
+        };
+        Element.prototype.hasAttributeNS = function(ns, ln) { return this.getAttributeNS(ns, ln) !== null; };
+        Element.prototype.removeAttributeNS = function(_ns, ln) {
+            let ks = '' + ln;
+            this.removeAttribute(ks);
+        };
         Element.prototype.toggleAttribute = function(k, force) {
             let ks = '' + k;
             let has = this.hasAttribute(ks);

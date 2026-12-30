@@ -1,20 +1,20 @@
 {
   "url": "https://www.bbc.com/",
-  "html_fetch_ms": 774.0,
-  "html_first_paint_ms": 774.0,
-  "css_fetch_ms": 70.07,
-  "js_init_ms": 3824.66,
-  "dom_interactive_ms": 4668.73,
-  "load_ms": 4668.74,
-  "total_ready_ms": 4668.74,
+  "html_fetch_ms": 1477.28,
+  "html_first_paint_ms": 1477.28,
+  "css_fetch_ms": 266.64,
+  "js_init_ms": 7629.27,
+  "dom_interactive_ms": 9373.19,
+  "load_ms": 9373.19,
+  "total_ready_ms": 9373.19,
   "resources": [
     {
       "url": "https://www.bbc.com/",
       "kind": "document",
       "status": 200,
       "start_ms": 0.0,
-      "duration_ms": 774.0,
-      "bytes": 679538,
+      "duration_ms": 1477.28,
+      "bytes": 675943,
       "from_cache": false,
       "error": null
     },
@@ -22,8 +22,8 @@
       "url": "https://static.files.bbci.co.uk/bbcdotcom/web/20261214-134836-85fa41079a-web-3.33.0-1/_next/static/chunks/03~yq9q893hmn.js",
       "kind": "js",
       "status": 200,
-      "start_ms": 893.16,
-      "duration_ms": 407.39,
+      "start_ms": 2016.82,
+      "duration_ms": 686.39,
       "bytes": 112594,
       "from_cache": false,
       "error": null
@@ -32,8 +32,8 @@
       "url": "https://static.bbci.co.uk/frameworks/requirejs/0.13.0/sharedmodules/require.js",
       "kind": "js",
       "status": 200,
-      "start_ms": 1377.76,
-      "duration_ms": 204.25,
+      "start_ms": 2935.29,
+      "duration_ms": 222.83,
       "bytes": 26631,
       "from_cache": false,
       "error": null
@@ -42,8 +42,8 @@
       "url": "https://cdn.tinypass.com/api/tinypass.min.js",
       "kind": "js",
       "status": 200,
-      "start_ms": 1591.44,
-      "duration_ms": 177.77,
+      "start_ms": 3332.37,
+      "duration_ms": 85.74,
       "bytes": 532744,
       "from_cache": false,
       "error": null
@@ -52,8 +52,8 @@
       "url": "https://gn-web-assets.api.bbc.com/ngas/latest/dotcom-bootstrap.js",
       "kind": "js",
       "status": 200,
-      "start_ms": 2001.29,
-      "duration_ms": 332.22,
+      "start_ms": 3832.75,
+      "duration_ms": 121.34,
       "bytes": 76679,
       "from_cache": false,
       "error": null
@@ -62,8 +62,8 @@
       "url": "https://www.bbc.co.uk/userinfo",
       "kind": "fetch",
       "status": 200,
-      "start_ms": 2355.78,
-      "duration_ms": 135.42,
+      "start_ms": 4068.6,
+      "duration_ms": 85.12,
       "bytes": 85,
       "from_cache": false,
       "error": null
@@ -72,29 +72,9 @@
       "url": "https://emp.bbci.co.uk/emp/bump-4/bump-4.js",
       "kind": "js",
       "status": 200,
-      "start_ms": 2359.76,
-      "duration_ms": 153.9,
+      "start_ms": 4090.52,
+      "duration_ms": 259.75,
       "bytes": 135865,
-      "from_cache": false,
-      "error": null
-    },
-    {
-      "url": "https://static.files.bbci.co.uk/bbcdotcom/web/20261214-134836-85fa41079a-web-3.33.0-1/_next/static/chunks/0d87nviml8v4v.js",
-      "kind": "js",
-      "status": 200,
-      "start_ms": 2527.73,
-      "duration_ms": 14.43,
-      "bytes": 722,
-      "from_cache": false,
-      "error": null
-    },
-    {
-      "url": "https://static.files.bbci.co.uk/bbcdotcom/web/20261214-134836-85fa41079a-web-3.33.0-1/_next/static/chunks/0r8yqy9~18zbm.js",
-      "kind": "js",
-      "status": 200,
-      "start_ms": 2542.77,
-      "duration_ms": 14.28,
-      "bytes": 28955,
       "from_cache": false,
       "error": null
     },
@@ -102,8 +82,8 @@
       "url": "https://static.files.bbci.co.uk/bbcdotcom/web/20261214-134836-85fa41079a-web-3.33.0-1/_next/static/chunks/0b-tgv1_m1uo9.js",
       "kind": "js",
       "status": 200,
-      "start_ms": 2559.31,
-      "duration_ms": 22.82,
+      "start_ms": 4437.1,
+      "duration_ms": 68.09,
       "bytes": 5926,
       "from_cache": false,
       "error": null
@@ -112,8 +92,8 @@
       "url": "https://static.files.bbci.co.uk/bbcdotcom/web/20261214-134836-85fa41079a-web-3.33.0-1/_next/static/chunks/0d9awe5d081.2.js",
       "kind": "js",
       "status": 200,
-      "start_ms": 2586.59,
-      "duration_ms": 25.78,
+      "start_ms": 4519.61,
+      "duration_ms": 60.91,
       "bytes": 34454,
       "from_cache": false,
       "error": null
@@ -122,8 +102,8 @@
       "url": "https://static.files.bbci.co.uk/bbcdotcom/web/20261214-134836-85fa41079a-web-3.33.0-1/_next/static/chunks/0s_kjwmep8yf2.js",
       "kind": "js",
       "status": 200,
-      "start_ms": 2617.74,
-      "duration_ms": 104.77,
+      "start_ms": 4588.53,
+      "duration_ms": 60.82,
       "bytes": 25448,
       "from_cache": false,
       "error": null
@@ -132,9 +112,19 @@
       "url": "https://static.files.bbci.co.uk/bbcdotcom/web/20261214-134836-85fa41079a-web-3.33.0-1/_next/static/chunks/0-a6nanpwqpag.js",
       "kind": "js",
       "status": 200,
-      "start_ms": 2725.0,
-      "duration_ms": 17.36,
+      "start_ms": 4651.4,
+      "duration_ms": 52.72,
       "bytes": 23644,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://static.files.bbci.co.uk/bbcdotcom/web/20261214-134836-85fa41079a-web-3.33.0-1/_next/static/chunks/03ck.u7u51td4.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 4707.63,
+      "duration_ms": 65.49,
+      "bytes": 4604,
       "from_cache": false,
       "error": null
     },
@@ -142,8 +132,8 @@
       "url": "https://static.files.bbci.co.uk/bbcdotcom/web/20261214-134836-85fa41079a-web-3.33.0-1/_next/static/chunks/178~uy1pz6ka4.js",
       "kind": "js",
       "status": 200,
-      "start_ms": 2746.5,
-      "duration_ms": 16.07,
+      "start_ms": 4775.53,
+      "duration_ms": 62.42,
       "bytes": 1511,
       "from_cache": false,
       "error": null
@@ -152,8 +142,8 @@
       "url": "https://static.files.bbci.co.uk/bbcdotcom/web/20261214-134836-85fa41079a-web-3.33.0-1/_next/static/chunks/02w2j6a0szhem.js",
       "kind": "js",
       "status": 200,
-      "start_ms": 2765.0,
-      "duration_ms": 17.76,
+      "start_ms": 4839.84,
+      "duration_ms": 56.65,
       "bytes": 25157,
       "from_cache": false,
       "error": null
@@ -162,8 +152,8 @@
       "url": "https://static.files.bbci.co.uk/bbcdotcom/web/20261214-134836-85fa41079a-web-3.33.0-1/_next/static/chunks/01ahds4cdfgmx.js",
       "kind": "js",
       "status": 200,
-      "start_ms": 2785.54,
-      "duration_ms": 46.84,
+      "start_ms": 4906.23,
+      "duration_ms": 57.8,
       "bytes": 1391,
       "from_cache": false,
       "error": null
@@ -172,8 +162,8 @@
       "url": "https://static.files.bbci.co.uk/bbcdotcom/web/20261214-134836-85fa41079a-web-3.33.0-1/_next/static/chunks/004vauwu48azs.js",
       "kind": "js",
       "status": 200,
-      "start_ms": 2834.07,
-      "duration_ms": 18.64,
+      "start_ms": 4965.55,
+      "duration_ms": 60.95,
       "bytes": 7574,
       "from_cache": false,
       "error": null
@@ -182,8 +172,8 @@
       "url": "https://static.files.bbci.co.uk/bbcdotcom/web/20261214-134836-85fa41079a-web-3.33.0-1/_next/static/chunks/0k530rgixl5kt.js",
       "kind": "js",
       "status": 200,
-      "start_ms": 2856.35,
-      "duration_ms": 26.23,
+      "start_ms": 5029.94,
+      "duration_ms": 54.36,
       "bytes": 36524,
       "from_cache": false,
       "error": null
@@ -192,8 +182,8 @@
       "url": "https://static.files.bbci.co.uk/bbcdotcom/web/20261214-134836-85fa41079a-web-3.33.0-1/_next/static/chunks/0zpz-874su9ks.js",
       "kind": "js",
       "status": 200,
-      "start_ms": 2885.72,
-      "duration_ms": 47.2,
+      "start_ms": 5095.94,
+      "duration_ms": 58.87,
       "bytes": 29966,
       "from_cache": false,
       "error": null
@@ -202,8 +192,8 @@
       "url": "https://static.files.bbci.co.uk/bbcdotcom/web/20261214-134836-85fa41079a-web-3.33.0-1/_next/static/chunks/0jcf7ay9pl-s0.js",
       "kind": "js",
       "status": 200,
-      "start_ms": 2934.12,
-      "duration_ms": 58.1,
+      "start_ms": 5156.52,
+      "duration_ms": 75.49,
       "bytes": 1651,
       "from_cache": false,
       "error": null
@@ -212,8 +202,8 @@
       "url": "https://static.files.bbci.co.uk/bbcdotcom/web/20261214-134836-85fa41079a-web-3.33.0-1/_next/static/chunks/11~jh~aed1od..js",
       "kind": "js",
       "status": 200,
-      "start_ms": 2994.61,
-      "duration_ms": 17.86,
+      "start_ms": 5233.56,
+      "duration_ms": 60.43,
       "bytes": 3243,
       "from_cache": false,
       "error": null
@@ -222,19 +212,9 @@
       "url": "https://static.files.bbci.co.uk/bbcdotcom/web/20261214-134836-85fa41079a-web-3.33.0-1/_next/static/chunks/0ytibk9~7yifn.js",
       "kind": "js",
       "status": 200,
-      "start_ms": 3019.08,
-      "duration_ms": 23.1,
+      "start_ms": 5305.33,
+      "duration_ms": 66.58,
       "bytes": 20079,
-      "from_cache": false,
-      "error": null
-    },
-    {
-      "url": "https://static.files.bbci.co.uk/bbcdotcom/web/20261214-134836-85fa41079a-web-3.33.0-1/_next/static/chunks/03ck.u7u51td4.js",
-      "kind": "js",
-      "status": 200,
-      "start_ms": 3045.03,
-      "duration_ms": 17.51,
-      "bytes": 4604,
       "from_cache": false,
       "error": null
     },
@@ -242,8 +222,8 @@
       "url": "https://static.files.bbci.co.uk/bbcdotcom/web/20261214-134836-85fa41079a-web-3.33.0-1/_next/static/chunks/0na6onp8uomzi.js",
       "kind": "js",
       "status": 200,
-      "start_ms": 3066.97,
-      "duration_ms": 95.37,
+      "start_ms": 5374.01,
+      "duration_ms": 64.04,
       "bytes": 4791,
       "from_cache": false,
       "error": null
@@ -252,8 +232,8 @@
       "url": "https://static.files.bbci.co.uk/bbcdotcom/web/20261214-134836-85fa41079a-web-3.33.0-1/_next/static/chunks/0hdkqjur.lzan.js",
       "kind": "js",
       "status": 200,
-      "start_ms": 3166.53,
-      "duration_ms": 75.59,
+      "start_ms": 5440.04,
+      "duration_ms": 59.16,
       "bytes": 23417,
       "from_cache": false,
       "error": null
@@ -262,8 +242,8 @@
       "url": "https://static.files.bbci.co.uk/bbcdotcom/web/20261214-134836-85fa41079a-web-3.33.0-1/_next/static/chunks/0u17oyz1d609w.js",
       "kind": "js",
       "status": 200,
-      "start_ms": 3242.99,
-      "duration_ms": 19.59,
+      "start_ms": 5504.82,
+      "duration_ms": 76.81,
       "bytes": 1361,
       "from_cache": false,
       "error": null
@@ -272,8 +252,8 @@
       "url": "https://static.files.bbci.co.uk/bbcdotcom/web/20261214-134836-85fa41079a-web-3.33.0-1/_next/static/chunks/0ogvtm3jmac~r.js",
       "kind": "js",
       "status": 200,
-      "start_ms": 3265.67,
-      "duration_ms": 27.33,
+      "start_ms": 5583.23,
+      "duration_ms": 62.63,
       "bytes": 22677,
       "from_cache": false,
       "error": null
@@ -282,8 +262,8 @@
       "url": "https://static.files.bbci.co.uk/bbcdotcom/web/20261214-134836-85fa41079a-web-3.33.0-1/_next/static/chunks/0~~24znpk8vc1.js",
       "kind": "js",
       "status": 200,
-      "start_ms": 3296.95,
-      "duration_ms": 15.23,
+      "start_ms": 5647.67,
+      "duration_ms": 56.22,
       "bytes": 1371,
       "from_cache": false,
       "error": null
@@ -292,8 +272,8 @@
       "url": "https://static.files.bbci.co.uk/bbcdotcom/web/20261214-134836-85fa41079a-web-3.33.0-1/_next/static/chunks/0wwzumtbptmor.js",
       "kind": "js",
       "status": 200,
-      "start_ms": 3314.37,
-      "duration_ms": 68.01,
+      "start_ms": 5705.35,
+      "duration_ms": 73.41,
       "bytes": 21080,
       "from_cache": false,
       "error": null
@@ -302,8 +282,8 @@
       "url": "https://static.files.bbci.co.uk/bbcdotcom/web/20261214-134836-85fa41079a-web-3.33.0-1/_next/static/chunks/16l9ajuruelh8.js",
       "kind": "js",
       "status": 200,
-      "start_ms": 3390.75,
-      "duration_ms": 21.73,
+      "start_ms": 5783.44,
+      "duration_ms": 61.86,
       "bytes": 26340,
       "from_cache": false,
       "error": null
@@ -312,8 +292,8 @@
       "url": "https://static.files.bbci.co.uk/bbcdotcom/web/20261214-134836-85fa41079a-web-3.33.0-1/_next/static/chunks/05el2iwpn3pyx.js",
       "kind": "js",
       "status": 200,
-      "start_ms": 3414.85,
-      "duration_ms": 18.19,
+      "start_ms": 5846.77,
+      "duration_ms": 57.06,
       "bytes": 25798,
       "from_cache": false,
       "error": null
@@ -322,8 +302,8 @@
       "url": "https://static.files.bbci.co.uk/bbcdotcom/web/20261214-134836-85fa41079a-web-3.33.0-1/_next/static/chunks/0ycfzl0mlx5wh.js",
       "kind": "js",
       "status": 200,
-      "start_ms": 3439.43,
-      "duration_ms": 13.3,
+      "start_ms": 5915.49,
+      "duration_ms": 63.27,
       "bytes": 32838,
       "from_cache": false,
       "error": null
@@ -332,8 +312,8 @@
       "url": "https://static.files.bbci.co.uk/bbcdotcom/web/20261214-134836-85fa41079a-web-3.33.0-1/_next/static/chunks/0ram5fz-_fo9..js",
       "kind": "js",
       "status": 200,
-      "start_ms": 3456.36,
-      "duration_ms": 16.62,
+      "start_ms": 5982.84,
+      "duration_ms": 62.6,
       "bytes": 33202,
       "from_cache": false,
       "error": null
@@ -342,8 +322,8 @@
       "url": "https://static.files.bbci.co.uk/bbcdotcom/web/20261214-134836-85fa41079a-web-3.33.0-1/_next/static/chunks/0wzhbxx_jget..js",
       "kind": "js",
       "status": 200,
-      "start_ms": 3476.98,
-      "duration_ms": 16.1,
+      "start_ms": 6047.02,
+      "duration_ms": 66.01,
       "bytes": 31953,
       "from_cache": false,
       "error": null
@@ -352,8 +332,8 @@
       "url": "https://static.files.bbci.co.uk/bbcdotcom/web/20261214-134836-85fa41079a-web-3.33.0-1/_next/static/chunks/0tu_w~zx55k.1.js",
       "kind": "js",
       "status": 200,
-      "start_ms": 3500.34,
-      "duration_ms": 22.38,
+      "start_ms": 6126.9,
+      "duration_ms": 57.05,
       "bytes": 15830,
       "from_cache": false,
       "error": null
@@ -362,8 +342,8 @@
       "url": "https://static.files.bbci.co.uk/bbcdotcom/web/20261214-134836-85fa41079a-web-3.33.0-1/_next/static/chunks/085kcdzz77wct.js",
       "kind": "js",
       "status": 200,
-      "start_ms": 3533.82,
-      "duration_ms": 19.24,
+      "start_ms": 6197.29,
+      "duration_ms": 64.71,
       "bytes": 31783,
       "from_cache": false,
       "error": null
@@ -372,8 +352,8 @@
       "url": "https://static.files.bbci.co.uk/bbcdotcom/web/20261214-134836-85fa41079a-web-3.33.0-1/_next/static/chunks/13ad5orspgznk.js",
       "kind": "js",
       "status": 200,
-      "start_ms": 3558.92,
-      "duration_ms": 13.12,
+      "start_ms": 6277.17,
+      "duration_ms": 61.66,
       "bytes": 29927,
       "from_cache": false,
       "error": null
@@ -382,8 +362,8 @@
       "url": "https://static.files.bbci.co.uk/bbcdotcom/web/20261214-134836-85fa41079a-web-3.33.0-1/_next/static/chunks/0bgaqv~n5zr-k.js",
       "kind": "js",
       "status": 200,
-      "start_ms": 3575.85,
-      "duration_ms": 17.33,
+      "start_ms": 6343.74,
+      "duration_ms": 61.73,
       "bytes": 41183,
       "from_cache": false,
       "error": null
@@ -392,8 +372,8 @@
       "url": "https://static.files.bbci.co.uk/bbcdotcom/web/20261214-134836-85fa41079a-web-3.33.0-1/_next/static/chunks/0c1z3.-2f6fwd.js",
       "kind": "js",
       "status": 200,
-      "start_ms": 3595.1,
-      "duration_ms": 17.87,
+      "start_ms": 6406.84,
+      "duration_ms": 68.43,
       "bytes": 72063,
       "from_cache": false,
       "error": null
@@ -402,8 +382,8 @@
       "url": "https://static.files.bbci.co.uk/bbcdotcom/web/20261214-134836-85fa41079a-web-3.33.0-1/_next/static/chunks/15r9_5lb6p5un.js",
       "kind": "js",
       "status": 200,
-      "start_ms": 3615.8,
-      "duration_ms": 27.74,
+      "start_ms": 6503.88,
+      "duration_ms": 80.18,
       "bytes": 191503,
       "from_cache": false,
       "error": null
@@ -412,8 +392,8 @@
       "url": "https://static.files.bbci.co.uk/bbcdotcom/web/20261214-134836-85fa41079a-web-3.33.0-1/_next/static/chunks/12w5u9fluro3i.js",
       "kind": "js",
       "status": 200,
-      "start_ms": 3668.15,
-      "duration_ms": 54.61,
+      "start_ms": 6698.51,
+      "duration_ms": 59.79,
       "bytes": 33911,
       "from_cache": false,
       "error": null
@@ -422,8 +402,8 @@
       "url": "https://static.files.bbci.co.uk/bbcdotcom/web/20261214-134836-85fa41079a-web-3.33.0-1/_next/static/chunks/0vd56y4d652a-.js",
       "kind": "js",
       "status": 200,
-      "start_ms": 3726.42,
-      "duration_ms": 55.73,
+      "start_ms": 6765.09,
+      "duration_ms": 83.13,
       "bytes": 247739,
       "from_cache": false,
       "error": null
@@ -432,8 +412,8 @@
       "url": "https://static.files.bbci.co.uk/bbcdotcom/web/20261214-134836-85fa41079a-web-3.33.0-1/_next/static/chunks/10o_~49x4~yjo.js",
       "kind": "js",
       "status": 200,
-      "start_ms": 3784.81,
-      "duration_ms": 17.76,
+      "start_ms": 6864.04,
+      "duration_ms": 59.82,
       "bytes": 24374,
       "from_cache": false,
       "error": null
@@ -442,8 +422,8 @@
       "url": "https://static.files.bbci.co.uk/bbcdotcom/web/20261214-134836-85fa41079a-web-3.33.0-1/_next/static/chunks/0n-kjrsnwe2tb.js",
       "kind": "js",
       "status": 200,
-      "start_ms": 3806.51,
-      "duration_ms": 16.93,
+      "start_ms": 6929.73,
+      "duration_ms": 85.49,
       "bytes": 192983,
       "from_cache": false,
       "error": null
@@ -452,8 +432,8 @@
       "url": "https://static.files.bbci.co.uk/bbcdotcom/web/20261214-134836-85fa41079a-web-3.33.0-1/_next/static/chunks/0.ws-k_jzc8i2.js",
       "kind": "js",
       "status": 200,
-      "start_ms": 3833.57,
-      "duration_ms": 19.01,
+      "start_ms": 7061.97,
+      "duration_ms": 63.09,
       "bytes": 45132,
       "from_cache": false,
       "error": null
@@ -462,8 +442,8 @@
       "url": "https://static.files.bbci.co.uk/bbcdotcom/web/20261214-134836-85fa41079a-web-3.33.0-1/_next/static/chunks/0sm_sfi0c1mq-.js",
       "kind": "js",
       "status": 200,
-      "start_ms": 3858.83,
-      "duration_ms": 24.42,
+      "start_ms": 7140.53,
+      "duration_ms": 74.81,
       "bytes": 91052,
       "from_cache": false,
       "error": null
@@ -472,8 +452,8 @@
       "url": "https://static.files.bbci.co.uk/bbcdotcom/web/20261214-134836-85fa41079a-web-3.33.0-1/_next/static/chunks/0-nln5u.zzf~q.js",
       "kind": "js",
       "status": 200,
-      "start_ms": 3884.89,
-      "duration_ms": 27.91,
+      "start_ms": 7229.14,
+      "duration_ms": 68.01,
       "bytes": 37689,
       "from_cache": false,
       "error": null
@@ -482,8 +462,8 @@
       "url": "https://static.files.bbci.co.uk/bbcdotcom/web/20261214-134836-85fa41079a-web-3.33.0-1/_next/static/chunks/04x5sp.r4nv-6.js",
       "kind": "js",
       "status": 200,
-      "start_ms": 3918.73,
-      "duration_ms": 25.05,
+      "start_ms": 7314.55,
+      "duration_ms": 80.76,
       "bytes": 105091,
       "from_cache": false,
       "error": null
@@ -492,8 +472,8 @@
       "url": "https://static.files.bbci.co.uk/bbcdotcom/web/20261214-134836-85fa41079a-web-3.33.0-1/_next/static/chunks/0uh7wiwlzaa8..js",
       "kind": "js",
       "status": 200,
-      "start_ms": 3957.91,
-      "duration_ms": 26.12,
+      "start_ms": 7408.87,
+      "duration_ms": 76.26,
       "bytes": 69329,
       "from_cache": false,
       "error": null
@@ -502,8 +482,8 @@
       "url": "https://static.files.bbci.co.uk/bbcdotcom/web/20261214-134836-85fa41079a-web-3.33.0-1/_next/static/chunks/turbopack-0gt6imbtrt1_l.js",
       "kind": "js",
       "status": 200,
-      "start_ms": 3990.4,
-      "duration_ms": 22.37,
+      "start_ms": 7494.14,
+      "duration_ms": 59.83,
       "bytes": 11234,
       "from_cache": false,
       "error": null
@@ -512,8 +492,8 @@
       "url": "https://static.files.bbci.co.uk/bbcdotcom/web/20261214-134836-85fa41079a-web-3.33.0-1/_next/static/chunks/0.2kqtk3c7s50.js",
       "kind": "js",
       "status": 200,
-      "start_ms": 4048.23,
-      "duration_ms": 14.56,
+      "start_ms": 7572.65,
+      "duration_ms": 60.97,
       "bytes": 21080,
       "from_cache": false,
       "error": null
@@ -522,8 +502,8 @@
       "url": "https://static.files.bbci.co.uk/bbcdotcom/web/20261214-134836-85fa41079a-web-3.33.0-1/_next/static/chunks/13lckzgg918t5.js",
       "kind": "js",
       "status": 200,
-      "start_ms": 4068.36,
-      "duration_ms": 54.14,
+      "start_ms": 7636.33,
+      "duration_ms": 63.53,
       "bytes": 23413,
       "from_cache": false,
       "error": null
@@ -532,8 +512,8 @@
       "url": "https://static.files.bbci.co.uk/bbcdotcom/web/20261214-134836-85fa41079a-web-3.33.0-1/_next/static/chunks/01xxkj.gy-f0..js",
       "kind": "js",
       "status": 200,
-      "start_ms": 4125.38,
-      "duration_ms": 17.81,
+      "start_ms": 7701.33,
+      "duration_ms": 67.54,
       "bytes": 32838,
       "from_cache": false,
       "error": null
@@ -542,8 +522,8 @@
       "url": "https://static.files.bbci.co.uk/bbcdotcom/web/20261214-134836-85fa41079a-web-3.33.0-1/_next/static/chunks/0vumwliu808a5.js",
       "kind": "js",
       "status": 200,
-      "start_ms": 4146.78,
-      "duration_ms": 15.01,
+      "start_ms": 7770.78,
+      "duration_ms": 66.19,
       "bytes": 29691,
       "from_cache": false,
       "error": null
@@ -552,8 +532,8 @@
       "url": "https://static.files.bbci.co.uk/bbcdotcom/web/20261214-134836-85fa41079a-web-3.33.0-1/_next/static/chunks/11.0cq7m2.x~s.js",
       "kind": "js",
       "status": 200,
-      "start_ms": 4165.74,
-      "duration_ms": 27.48,
+      "start_ms": 7838.89,
+      "duration_ms": 66.65,
       "bytes": 41302,
       "from_cache": false,
       "error": null
@@ -562,8 +542,8 @@
       "url": "https://static.files.bbci.co.uk/bbcdotcom/web/20261214-134836-85fa41079a-web-3.33.0-1/_next/static/chunks/137v0ph_.tdkp.js",
       "kind": "js",
       "status": 200,
-      "start_ms": 4196.05,
-      "duration_ms": 137.09,
+      "start_ms": 7908.12,
+      "duration_ms": 66.22,
       "bytes": 69329,
       "from_cache": false,
       "error": null
@@ -572,8 +552,8 @@
       "url": "https://static.files.bbci.co.uk/bbcdotcom/web/20261214-134836-85fa41079a-web-3.33.0-1/_next/static/chunks/0tj0rs7r61qcu.js",
       "kind": "js",
       "status": 200,
-      "start_ms": 4335.39,
-      "duration_ms": 18.78,
+      "start_ms": 7975.72,
+      "duration_ms": 68.32,
       "bytes": 122041,
       "from_cache": false,
       "error": null
@@ -582,8 +562,8 @@
       "url": "https://static.files.bbci.co.uk/bbcdotcom/web/20261214-134836-85fa41079a-web-3.33.0-1/_next/static/chunks/0wwc.vb7knl2d.js",
       "kind": "js",
       "status": 200,
-      "start_ms": 4364.48,
-      "duration_ms": 19.0,
+      "start_ms": 8047.02,
+      "duration_ms": 66.83,
       "bytes": 155705,
       "from_cache": false,
       "error": null
@@ -592,8 +572,8 @@
       "url": "https://static.files.bbci.co.uk/bbcdotcom/web/20261214-134836-85fa41079a-web-3.33.0-1/_next/static/chunks/0e_i3_15b69o1.js",
       "kind": "js",
       "status": 200,
-      "start_ms": 4386.96,
-      "duration_ms": 15.59,
+      "start_ms": 8115.1,
+      "duration_ms": 59.15,
       "bytes": 15860,
       "from_cache": false,
       "error": null
@@ -602,8 +582,8 @@
       "url": "https://static.files.bbci.co.uk/bbcdotcom/web/20261214-134836-85fa41079a-web-3.33.0-1/_next/static/chunks/0ba_blb8sq-hs.js",
       "kind": "js",
       "status": 200,
-      "start_ms": 4411.98,
-      "duration_ms": 40.73,
+      "start_ms": 8181.9,
+      "duration_ms": 61.94,
       "bytes": 45407,
       "from_cache": false,
       "error": null
@@ -612,8 +592,8 @@
       "url": "https://static.files.bbci.co.uk/bbcdotcom/web/20261214-134836-85fa41079a-web-3.33.0-1/_next/static/chunks/0gmiriecwihw4.js",
       "kind": "js",
       "status": 200,
-      "start_ms": 4455.01,
-      "duration_ms": 58.91,
+      "start_ms": 8245.33,
+      "duration_ms": 58.74,
       "bytes": 71738,
       "from_cache": false,
       "error": null
@@ -622,8 +602,8 @@
       "url": "https://static.files.bbci.co.uk/bbcdotcom/web/20261214-134836-85fa41079a-web-3.33.0-1/_next/static/chunks/turbopack-0dog9.wq_1g_3.js",
       "kind": "js",
       "status": 200,
-      "start_ms": 4517.1,
-      "duration_ms": 25.57,
+      "start_ms": 8308.02,
+      "duration_ms": 56.49,
       "bytes": 11399,
       "from_cache": false,
       "error": null
@@ -632,8 +612,8 @@
       "url": "https://static.files.bbci.co.uk/bbcdotcom/web/20261214-134836-85fa41079a-web-3.33.0-1/_next/static/qKJeAQ1kmlyGe_bpf0jBY/_buildManifest.js",
       "kind": "js",
       "status": 200,
-      "start_ms": 4566.65,
-      "duration_ms": 16.15,
+      "start_ms": 8392.6,
+      "duration_ms": 61.21,
       "bytes": 1693,
       "from_cache": false,
       "error": null
@@ -642,8 +622,8 @@
       "url": "https://static.files.bbci.co.uk/bbcdotcom/web/20261214-134836-85fa41079a-web-3.33.0-1/_next/static/qKJeAQ1kmlyGe_bpf0jBY/_ssgManifest.js",
       "kind": "js",
       "status": 200,
-      "start_ms": 4584.19,
-      "duration_ms": 18.6,
+      "start_ms": 8455.39,
+      "duration_ms": 58.41,
       "bytes": 80,
       "from_cache": false,
       "error": null
@@ -652,9 +632,79 @@
       "url": "https://static.files.bbci.co.uk/bbcdotcom/web/20261214-134836-85fa41079a-web-3.33.0-1/_next/static/qKJeAQ1kmlyGe_bpf0jBY/_clientMiddlewareManifest.js",
       "kind": "js",
       "status": 200,
-      "start_ms": 4604.49,
-      "duration_ms": 17.73,
+      "start_ms": 8515.01,
+      "duration_ms": 58.86,
       "bytes": 458,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://cdn.privacy-mgmt.com/unified/wrapperMessagingWithoutDetection.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 8575.01,
+      "duration_ms": 69.13,
+      "bytes": 151449,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://cdn.privacy-mgmt.com/mms/v2/get_site_data?hasCsp=true&href=https%3A%2F%2Fwww.bbc.com%2F&account_id=1786",
+      "kind": "fetch",
+      "status": 200,
+      "start_ms": 8736.91,
+      "duration_ms": 16.58,
+      "bytes": 209,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://cdn.privacy-mgmt.com/wrapper/v2/meta-data?hasCsp=true&accountId=1786&env=prod&metadata=%7B%22gdpr%22%3A%7B%7D%2C%22usnat%22%3A%7B%7D%7D&propertyId=26225&scriptVersion=4.42.0&scriptType=unified",
+      "kind": "fetch",
+      "status": 200,
+      "start_ms": 8754.75,
+      "duration_ms": 19.16,
+      "bytes": 646,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://cdn.privacy-mgmt.com/unified/4.42.0/gdpr-tcf.e7290277d588e0de9bb9.bundle.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 8774.58,
+      "duration_ms": 19.33,
+      "bytes": 164357,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://cdn.privacy-mgmt.com/wrapper/v2/messages?hasCsp=true&env=prod&body=%7B%22accountId%22%3A1786%2C%22campaignEnv%22%3A%22prod%22%2C%22campaigns%22%3A%7B%22gdpr%22%3A%7B%22consentStatus%22%3A%7B%7D%2C%22targetingParams%22%3A%7B%7D%7D%2C%22usnat%22%3A%7B%22consentStatus%22%3A%7B%7D%2C%22hasLocalData%22%3Afalse%2C%22targetingParams%22%3A%7B%7D%7D%7D%2C%22clientMMSOrigin%22%3A%22https%3A%2F%2Fcdn.privacy-mgmt.com%22%2C%22hasCSP%22%3Atrue%2C%22includeData%22%3A%7B%22localState%22%3A%7B%22type%22%3A%22string%22%7D%2C%22actions%22%3A%7B%22type%22%3A%22RecordString%22%7D%2C%22cookies%22%3A%7B%22type%22%3A%22RecordString%22%7D%7D%2C%22propertyHref%22%3A%22https%3A%2F%2Fwww.bbc.com%2F%22%7D&localState=%7B%22gdpr%22%3A%7B%22mmsCookies%22%3A%5B%22_sp_v1_ss%3D1%3AH4sIAAAAAAAAAItWqo5RKimOUbKKJoWRV5qToxOjlIrELgFLVNfWxg6khJIOpofIcqxSLABOeGMtGwEAAA%253D%253D%22%5D%2C%22propertyId%22%3A26225%2C%22messageId%22%3A0%7D%2C%22usnat%22%3A%7B%22mmsCookies%22%3A%5B%22_sp_v1_ss%3D1%3AH4sIAAAAAAAAAItWqo5RKimOUbKKpjYjrzQnRydGKRWJXQKWqK6tjR3uEkqxAE5CmbpaAQAA%22%5D%2C%22propertyId%22%3A26225%2C%22messageId%22%3A0%7D%7D&metadata=%7B%22gdpr%22%3A%7B%22applies%22%3Afalse%7D%2C%22usnat%22%3A%7B%22applies%22%3Atrue%7D%7D&nonKeyedLocalState=%7B%22gdpr%22%3A%7B%22_sp_v1_data%22%3A%221357292%22%2C%22_sp_v1_p%22%3A%22635%22%7D%2C%22usnat%22%3A%7B%22_sp_v1_data%22%3A%221344160%22%2C%22_sp_v1_p%22%3A%22594%22%7D%7D&ch=535534413535534413ef18515130582e42b&scriptVersion=4.42.0&scriptType=unified",
+      "kind": "fetch",
+      "status": 200,
+      "start_ms": 8813.28,
+      "duration_ms": 270.42,
+      "bytes": 5042,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://cdn.privacy-mgmt.com/unified/4.42.0/usnat-gpp.1af7b0a971740919848e.bundle.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 9084.31,
+      "duration_ms": 19.74,
+      "bytes": 414042,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://cdn.privacy-mgmt.com/wrapper/metrics/v1/custom-metrics",
+      "kind": "fetch",
+      "status": 200,
+      "start_ms": 9132.83,
+      "duration_ms": 181.14,
+      "bytes": 2,
       "from_cache": false,
       "error": null
     }
@@ -668,20 +718,6 @@
       "url": "https://cdn.tinypass.com/api/tinypass.min.js",
       "line": 1,
       "message": "https://cdn.tinypass.com/api/tinypass.min.js:1: SyntaxError: SyntaxError: Unexpected end of JSON"
-    },
-    {
-      "severity": "ERROR",
-      "category": "JS",
-      "url": "https://www.bbc.com/",
-      "line": 1,
-      "message": "https://www.bbc.com/:1: UnhandledPromiseRejection: TypeError: 'toGMTString' is not a function in 'o' pc=43 line=1"
-    },
-    {
-      "severity": "ERROR",
-      "category": "JS",
-      "url": "https://static.files.bbci.co.uk/bbcdotcom/web/20261214-134836-85fa41079a-web-3.33.0-1/_next/static/chunks/0r8yqy9~18zbm.js",
-      "line": 1,
-      "message": "https://static.files.bbci.co.uk/bbcdotcom/web/20261214-134836-85fa41079a-web-3.33.0-1/_next/static/chunks/0r8yqy9~18zbm.js:1: SyntaxError (1:19): unterminated template expression"
     },
     {
       "severity": "ERROR",
@@ -749,23 +785,9 @@
     {
       "severity": "ERROR",
       "category": "JS",
-      "url": "https://static.files.bbci.co.uk/bbcdotcom/web/20261214-134836-85fa41079a-web-3.33.0-1/_next/static/chunks/0wwzumtbptmor.js",
-      "line": 1,
-      "message": "https://static.files.bbci.co.uk/bbcdotcom/web/20261214-134836-85fa41079a-web-3.33.0-1/_next/static/chunks/0wwzumtbptmor.js:1: SyntaxError: Illegal 'use strict' directive in function with non-simple parameter list"
-    },
-    {
-      "severity": "ERROR",
-      "category": "JS",
       "url": "https://static.files.bbci.co.uk/bbcdotcom/web/20261214-134836-85fa41079a-web-3.33.0-1/_next/static/chunks/16l9ajuruelh8.js",
       "line": 24,
       "message": "https://static.files.bbci.co.uk/bbcdotcom/web/20261214-134836-85fa41079a-web-3.33.0-1/_next/static/chunks/16l9ajuruelh8.js:24: SyntaxError (24:12): identifier starts immediately after numeric literal"
-    },
-    {
-      "severity": "ERROR",
-      "category": "JS",
-      "url": "https://static.files.bbci.co.uk/bbcdotcom/web/20261214-134836-85fa41079a-web-3.33.0-1/_next/static/chunks/05el2iwpn3pyx.js",
-      "line": 1,
-      "message": "https://static.files.bbci.co.uk/bbcdotcom/web/20261214-134836-85fa41079a-web-3.33.0-1/_next/static/chunks/05el2iwpn3pyx.js:1: SyntaxError: Illegal 'use strict' directive in function with non-simple parameter list"
     },
     {
       "severity": "ERROR",
@@ -807,7 +829,7 @@
       "category": "JS",
       "url": "https://static.files.bbci.co.uk/bbcdotcom/web/20261214-134836-85fa41079a-web-3.33.0-1/_next/static/chunks/0-nln5u.zzf~q.js",
       "line": 1,
-      "message": "https://static.files.bbci.co.uk/bbcdotcom/web/20261214-134836-85fa41079a-web-3.33.0-1/_next/static/chunks/0-nln5u.zzf~q.js:1: SyntaxError: Illegal 'use strict' directive in function with non-simple parameter list"
+      "message": "https://static.files.bbci.co.uk/bbcdotcom/web/20261214-134836-85fa41079a-web-3.33.0-1/_next/static/chunks/0-nln5u.zzf~q.js:1: SyntaxError (1:77): unterminated template expression"
     },
     {
       "severity": "ERROR",
@@ -815,13 +837,6 @@
       "url": "https://static.files.bbci.co.uk/bbcdotcom/web/20261214-134836-85fa41079a-web-3.33.0-1/_next/static/chunks/0uh7wiwlzaa8..js",
       "line": 307,
       "message": "https://static.files.bbci.co.uk/bbcdotcom/web/20261214-134836-85fa41079a-web-3.33.0-1/_next/static/chunks/0uh7wiwlzaa8..js:307: SyntaxError (307:17): identifier starts immediately after numeric literal"
-    },
-    {
-      "severity": "ERROR",
-      "category": "JS",
-      "url": "https://static.files.bbci.co.uk/bbcdotcom/web/20261214-134836-85fa41079a-web-3.33.0-1/_next/static/chunks/0.2kqtk3c7s50.js",
-      "line": 1,
-      "message": "https://static.files.bbci.co.uk/bbcdotcom/web/20261214-134836-85fa41079a-web-3.33.0-1/_next/static/chunks/0.2kqtk3c7s50.js:1: SyntaxError: Illegal 'use strict' directive in function with non-simple parameter list"
     },
     {
       "severity": "ERROR",
@@ -875,13 +890,6 @@
     {
       "severity": "ERROR",
       "category": "JS",
-      "url": "https://static.files.bbci.co.uk/bbcdotcom/web/20261214-134836-85fa41079a-web-3.33.0-1/_next/static/chunks/0e_i3_15b69o1.js",
-      "line": 1,
-      "message": "https://static.files.bbci.co.uk/bbcdotcom/web/20261214-134836-85fa41079a-web-3.33.0-1/_next/static/chunks/0e_i3_15b69o1.js:1: SyntaxError: Illegal 'use strict' directive in function with non-simple parameter list"
-    },
-    {
-      "severity": "ERROR",
-      "category": "JS",
       "url": "https://static.files.bbci.co.uk/bbcdotcom/web/20261214-134836-85fa41079a-web-3.33.0-1/_next/static/chunks/0ba_blb8sq-hs.js",
       "line": 47,
       "message": "https://static.files.bbci.co.uk/bbcdotcom/web/20261214-134836-85fa41079a-web-3.33.0-1/_next/static/chunks/0ba_blb8sq-hs.js:47: SyntaxError (47:14): identifier starts immediately after numeric literal"
@@ -892,6 +900,13 @@
       "url": "https://static.files.bbci.co.uk/bbcdotcom/web/20261214-134836-85fa41079a-web-3.33.0-1/_next/static/chunks/0gmiriecwihw4.js",
       "line": 4,
       "message": "https://static.files.bbci.co.uk/bbcdotcom/web/20261214-134836-85fa41079a-web-3.33.0-1/_next/static/chunks/0gmiriecwihw4.js:4: SyntaxError (4:16508): identifier starts immediately after numeric literal"
+    },
+    {
+      "severity": "ERROR",
+      "category": "JS",
+      "url": "https://www.bbc.com/",
+      "line": 1,
+      "message": "https://www.bbc.com/:1: SyntaxError (1:794): expected Semi, got Colon"
     }
   ]
 }

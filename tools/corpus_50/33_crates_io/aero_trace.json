@@ -1,40 +1,20 @@
 {
   "url": "https://crates.io/",
-  "html_fetch_ms": 921.84,
-  "html_first_paint_ms": 921.84,
-  "css_fetch_ms": 31.03,
-  "js_init_ms": 47.49,
-  "dom_interactive_ms": 1000.36,
-  "load_ms": 1000.36,
-  "total_ready_ms": 1000.36,
+  "html_fetch_ms": 927.15,
+  "html_first_paint_ms": 927.15,
+  "css_fetch_ms": 31.87,
+  "js_init_ms": 137.82,
+  "dom_interactive_ms": 1096.84,
+  "load_ms": 1096.84,
+  "total_ready_ms": 1096.84,
   "resources": [
     {
       "url": "https://crates.io/",
       "kind": "document",
       "status": 200,
       "start_ms": 0.0,
-      "duration_ms": 921.84,
+      "duration_ms": 927.15,
       "bytes": 5989,
-      "from_cache": false,
-      "error": null
-    },
-    {
-      "url": "https://crates.io/_app/immutable/assets/Popover.Cyi5rRCU.css",
-      "kind": "css",
-      "status": 200,
-      "start_ms": 938.15,
-      "duration_ms": 8.72,
-      "bytes": 196,
-      "from_cache": false,
-      "error": null
-    },
-    {
-      "url": "https://crates.io/_app/immutable/assets/0.CFfczznf.css",
-      "kind": "css",
-      "status": 200,
-      "start_ms": 938.3,
-      "duration_ms": 10.53,
-      "bytes": 82100,
       "from_cache": false,
       "error": null
     },
@@ -42,19 +22,19 @@
       "url": "https://crates.io/_app/immutable/assets/Icon.BHOh2ZRl.css",
       "kind": "css",
       "status": 200,
-      "start_ms": 938.07,
-      "duration_ms": 13.02,
+      "start_ms": 943.71,
+      "duration_ms": 10.68,
       "bytes": 88,
       "from_cache": false,
       "error": null
     },
     {
-      "url": "https://crates.io/_app/immutable/assets/Avatar.BimQdCA7.css",
+      "url": "https://crates.io/_app/immutable/assets/Popover.Cyi5rRCU.css",
       "kind": "css",
       "status": 200,
-      "start_ms": 938.09,
-      "duration_ms": 13.01,
-      "bytes": 862,
+      "start_ms": 943.93,
+      "duration_ms": 10.47,
+      "bytes": 196,
       "from_cache": false,
       "error": null
     },
@@ -62,9 +42,19 @@
       "url": "https://crates.io/_app/immutable/assets/LoadingSpinner.BhywG3dZ.css",
       "kind": "css",
       "status": 200,
-      "start_ms": 938.29,
-      "duration_ms": 12.85,
+      "start_ms": 944.0,
+      "duration_ms": 10.4,
       "bytes": 697,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://crates.io/_app/immutable/assets/Avatar.BimQdCA7.css",
+      "kind": "css",
+      "status": 200,
+      "start_ms": 943.75,
+      "duration_ms": 10.72,
+      "bytes": 862,
       "from_cache": false,
       "error": null
     },
@@ -72,9 +62,69 @@
       "url": "https://crates.io/_app/immutable/assets/dropdown.DM6h-NMv.css",
       "kind": "css",
       "status": 200,
-      "start_ms": 938.24,
-      "duration_ms": 12.9,
+      "start_ms": 943.92,
+      "duration_ms": 12.81,
       "bytes": 896,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://crates.io/_app/immutable/assets/0.CFfczznf.css",
+      "kind": "css",
+      "status": 200,
+      "start_ms": 944.08,
+      "duration_ms": 13.19,
+      "bytes": 82100,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://crates.io/_app/immutable/entry/start.BNfYgUfG.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 999.88,
+      "duration_ms": 16.47,
+      "bytes": 626,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://crates.io/_app/immutable/entry/payload.DSmR2FwN.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 1016.45,
+      "duration_ms": 10.21,
+      "bytes": 65,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://crates.io/_app/immutable/chunks/R788qrqa.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 1026.81,
+      "duration_ms": 19.68,
+      "bytes": 1715,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://crates.io/_app/immutable/entry/app.DbcZbLS4.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 1051.35,
+      "duration_ms": 15.23,
+      "bytes": 14837,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://crates.io/_app/immutable/chunks/DQMYlr9Q.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 1070.11,
+      "duration_ms": 16.43,
+      "bytes": 52,
       "from_cache": false,
       "error": null
     }
@@ -87,7 +137,7 @@
       "category": "JS",
       "url": "https://crates.io/",
       "line": 1,
-      "message": "https://crates.io/:1: SyntaxError: expected 'from', got LParen"
+      "message": "https://crates.io/:1: UnhandledPromiseRejection: ReferenceError: i is not defined"
     }
   ]
 }

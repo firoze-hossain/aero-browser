@@ -1,0 +1,1150 @@
+{
+  "url": "https://www.twitch.tv/",
+  "html_fetch_ms": 302.09,
+  "html_first_paint_ms": 302.09,
+  "css_fetch_ms": 120.79,
+  "js_init_ms": 6550.53,
+  "dom_interactive_ms": 6973.41,
+  "load_ms": 6973.41,
+  "total_ready_ms": 6973.41,
+  "resources": [
+    {
+      "url": "https://www.twitch.tv/",
+      "kind": "document",
+      "status": 200,
+      "start_ms": 0.0,
+      "duration_ms": 302.09,
+      "bytes": 226522,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://assets.twitch.tv/assets/core-df023b9b64ad3816cf01.css",
+      "kind": "css",
+      "status": 200,
+      "start_ms": 330.24,
+      "duration_ms": 72.04,
+      "bytes": 101403,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://assets.twitch.tv/config/settings.6f791157284efb328a6e2a0d4bd52823.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 540.85,
+      "duration_ms": 22.98,
+      "bytes": 39015,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://assets.twitch.tv/eppo/api/flag-config/v1/config?sdkName=js-sdk-client&sdkVersion=3.1.2&apiKey=3mv-BKCSZJDyZrwfqK86har6u13NgxRh.ZWg9bTRsZHJnLmUuZXBwby5jbG91ZCZjcz1tNGxkcmc&callback=__setEppoConfig",
+      "kind": "fetch",
+      "status": 200,
+      "start_ms": 576.01,
+      "duration_ms": 317.06,
+      "bytes": 463797,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://assets.twitch.tv/assets/nomodulePolyfills-5b9e5fd5fe9dac64283b.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 1029.39,
+      "duration_ms": 67.02,
+      "bytes": 1809726,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://assets.twitch.tv/assets/polyfills-59a738c19bc31e79c29f.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 3098.8,
+      "duration_ms": 12.17,
+      "bytes": 55195,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://assets.twitch.tv/assets/flags-b2e89051bdd09747bf5c.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 3133.53,
+      "duration_ms": 18.16,
+      "bytes": 187485,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://assets.twitch.tv/assets/52361-097bd02758e61713f079.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 3200.13,
+      "duration_ms": 11.4,
+      "bytes": 19851,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://assets.twitch.tv/assets/26136-68d656cde16a7ac57a2e.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 3217.25,
+      "duration_ms": 14.16,
+      "bytes": 14761,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://assets.twitch.tv/assets/89570-87c2abdc67b6f3e13a57.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 3234.75,
+      "duration_ms": 17.05,
+      "bytes": 29164,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://assets.twitch.tv/assets/3166-4d992d393ee7994d6dc5.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 3261.48,
+      "duration_ms": 19.98,
+      "bytes": 8898,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://assets.twitch.tv/assets/87690-1c82b476866a5078360c.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 3283.53,
+      "duration_ms": 17.84,
+      "bytes": 9047,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://assets.twitch.tv/assets/39247-23fb058042f830cb97af.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 3304.45,
+      "duration_ms": 17.02,
+      "bytes": 11427,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://assets.twitch.tv/assets/23277-80e317c8fd2b50832bf4.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 3324.1,
+      "duration_ms": 17.85,
+      "bytes": 10955,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://assets.twitch.tv/assets/73409-c091f415d98ab33a9250.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 3345.82,
+      "duration_ms": 16.16,
+      "bytes": 231206,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://assets.twitch.tv/assets/59388-7407dc313f1cf44fd693.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 3432.35,
+      "duration_ms": 19.09,
+      "bytes": 15599,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://assets.twitch.tv/assets/92536-2ee57b7dc21d6653b338.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 3455.57,
+      "duration_ms": 15.96,
+      "bytes": 5962,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://assets.twitch.tv/assets/62260-ddbe49a86cef90a516a3.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 3474.52,
+      "duration_ms": 17.42,
+      "bytes": 22179,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://assets.twitch.tv/assets/21927-2c608f08f776c09f19e7.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 3512.8,
+      "duration_ms": 18.69,
+      "bytes": 28582,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://assets.twitch.tv/assets/78377-be8c20b4b098f9679e2a.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 3539.37,
+      "duration_ms": 12.07,
+      "bytes": 9012,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://assets.twitch.tv/assets/43087-c5c4d27ed8d98e461e77.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 3554.19,
+      "duration_ms": 17.28,
+      "bytes": 10487,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://assets.twitch.tv/assets/41291-dbed5c6effe204a1ce20.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 3573.91,
+      "duration_ms": 17.99,
+      "bytes": 11740,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://assets.twitch.tv/assets/9216-1732b3b1906c041d13e8.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 3594.49,
+      "duration_ms": 17.28,
+      "bytes": 83033,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://assets.twitch.tv/assets/37910-5533cf9b9d67ac54de6b.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 3635.5,
+      "duration_ms": 16.02,
+      "bytes": 10567,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://assets.twitch.tv/assets/11786-44a61afbe774c26c9228.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 3654.41,
+      "duration_ms": 17.07,
+      "bytes": 12450,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://assets.twitch.tv/assets/21131-b382ab69ba9187ef977a.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 3675.84,
+      "duration_ms": 15.83,
+      "bytes": 12590,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://assets.twitch.tv/assets/5445-9fe20d032c950fb88335.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 3695.54,
+      "duration_ms": 16.0,
+      "bytes": 29864,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://assets.twitch.tv/assets/80998-95b4be52fdcc67a049b7.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 3721.05,
+      "duration_ms": 20.74,
+      "bytes": 36541,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://assets.twitch.tv/assets/34609-73cf0617536ebdb9dacd.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 3748.49,
+      "duration_ms": 44.05,
+      "bytes": 928096,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://assets.twitch.tv/assets/20953-772ed71f272853ea1c52.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 4052.75,
+      "duration_ms": 18.74,
+      "bytes": 15827,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://assets.twitch.tv/assets/34039-f8582a4a6700f4700b76.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 4074.89,
+      "duration_ms": 16.84,
+      "bytes": 29041,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://assets.twitch.tv/assets/81270-0e701ec04193e4059b34.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 4097.83,
+      "duration_ms": 13.48,
+      "bytes": 22526,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://assets.twitch.tv/assets/66903-17a69fd07f58fa6bafff.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 4116.3,
+      "duration_ms": 15.16,
+      "bytes": 12376,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://assets.twitch.tv/assets/49019-dbb2ca62ee8c6a2c7848.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 4133.48,
+      "duration_ms": 18.0,
+      "bytes": 11433,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://assets.twitch.tv/assets/89120-149ea775887a3792eacf.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 4154.74,
+      "duration_ms": 16.92,
+      "bytes": 16686,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://assets.twitch.tv/assets/52962-bd2cc88536dead8b901c.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 4176.24,
+      "duration_ms": 16.21,
+      "bytes": 66014,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://assets.twitch.tv/assets/34401-52faa5a7ca6dd042919d.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 4217.9,
+      "duration_ms": 14.36,
+      "bytes": 30874,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://assets.twitch.tv/assets/62640-f6dae25e390b6650c698.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 4240.0,
+      "duration_ms": 11.92,
+      "bytes": 13234,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://assets.twitch.tv/assets/17952-2bb95febb9638435d7f3.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 4257.54,
+      "duration_ms": 14.34,
+      "bytes": 11635,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://assets.twitch.tv/assets/28597-8505098c96edc6f955ae.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 4277.86,
+      "duration_ms": 14.28,
+      "bytes": 12638,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://assets.twitch.tv/assets/20859-07338a1e3e35ad0dd92f.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 4299.5,
+      "duration_ms": 12.37,
+      "bytes": 9865,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://assets.twitch.tv/assets/25390-d480c37832c04b10501b.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 4318.28,
+      "duration_ms": 13.86,
+      "bytes": 19375,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://assets.twitch.tv/assets/29069-cc4f842366562f4a0c81.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 4345.44,
+      "duration_ms": 16.59,
+      "bytes": 28329,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://assets.twitch.tv/assets/70205-920280f64c5bb7c69458.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 4381.97,
+      "duration_ms": 20.08,
+      "bytes": 15430,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://assets.twitch.tv/assets/60504-171b96d7379a062e3a97.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 4412.39,
+      "duration_ms": 19.83,
+      "bytes": 40976,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://assets.twitch.tv/assets/47210-ed40a107c8e12af175b2.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 4463.14,
+      "duration_ms": 19.18,
+      "bytes": 22499,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://assets.twitch.tv/assets/4855-aed524dae2acb7bdc84b.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 4488.68,
+      "duration_ms": 13.25,
+      "bytes": 36484,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://assets.twitch.tv/assets/57195-2cba30ae167ee0b319db.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 4526.4,
+      "duration_ms": 15.86,
+      "bytes": 9042,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://assets.twitch.tv/assets/90364-032a78060ef55860bcc3.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 4550.95,
+      "duration_ms": 21.16,
+      "bytes": 13006,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://assets.twitch.tv/assets/4503-a0ef1a34247057b67f10.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 4581.63,
+      "duration_ms": 20.15,
+      "bytes": 14244,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://assets.twitch.tv/assets/76965-5b47f0c81a11f6750b67.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 4608.14,
+      "duration_ms": 13.6,
+      "bytes": 13680,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://assets.twitch.tv/assets/44513-52d604e5ecf95661b641.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 4626.64,
+      "duration_ms": 15.17,
+      "bytes": 8328,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://assets.twitch.tv/assets/56208-6fbd222f670b7bd56903.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 4646.3,
+      "duration_ms": 15.49,
+      "bytes": 11131,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://assets.twitch.tv/assets/30892-382682f75c6727c3a0f0.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 4665.62,
+      "duration_ms": 16.22,
+      "bytes": 12589,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://assets.twitch.tv/assets/84268-4ac64f57642b512af0e3.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 4691.52,
+      "duration_ms": 20.63,
+      "bytes": 18799,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://assets.twitch.tv/assets/58216-1b7f79dc8112e2e88f1f.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 4736.78,
+      "duration_ms": 15.44,
+      "bytes": 19280,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://assets.twitch.tv/assets/35757-ef00dd3731ed018cb687.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 4767.39,
+      "duration_ms": 14.75,
+      "bytes": 8561,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://assets.twitch.tv/assets/74104-11c82e8cef7077aca2eb.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 4789.47,
+      "duration_ms": 12.82,
+      "bytes": 23962,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://assets.twitch.tv/assets/14287-fbaec3b53bd9566613f8.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 4821.84,
+      "duration_ms": 20.68,
+      "bytes": 16345,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://assets.twitch.tv/assets/48696-50bdb597bb20d06700e5.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 4859.29,
+      "duration_ms": 12.87,
+      "bytes": 8435,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://assets.twitch.tv/assets/81989-292ce8f429dff95e38c6.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 4880.68,
+      "duration_ms": 21.47,
+      "bytes": 12908,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://assets.twitch.tv/assets/78585-32585e37380cc1ad0061.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 4915.47,
+      "duration_ms": 16.61,
+      "bytes": 22575,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://assets.twitch.tv/assets/995-661e577c41f033c7fa62.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 4955.59,
+      "duration_ms": 16.73,
+      "bytes": 21725,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://assets.twitch.tv/assets/80821-9bb94c44a2903be471c0.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 4986.37,
+      "duration_ms": 16.85,
+      "bytes": 53564,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://assets.twitch.tv/assets/9006-556993eacdad86403135.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 5037.69,
+      "duration_ms": 14.63,
+      "bytes": 193864,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://assets.twitch.tv/assets/93051-682ee7eafde2318f2384.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 5138.06,
+      "duration_ms": 13.83,
+      "bytes": 13475,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://assets.twitch.tv/assets/92280-ade9236b210e770b07f7.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 5156.51,
+      "duration_ms": 15.41,
+      "bytes": 10143,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://assets.twitch.tv/assets/67807-ee05ea906232e0f545b5.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 5174.87,
+      "duration_ms": 28.36,
+      "bytes": 574183,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://assets.twitch.tv/assets/73899-e6b6f22a70f802dec9e2.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 5356.93,
+      "duration_ms": 14.61,
+      "bytes": 10240,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://assets.twitch.tv/assets/33267-e1b91427ebad0e9a2cde.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 5374.2,
+      "duration_ms": 17.62,
+      "bytes": 9303,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://assets.twitch.tv/assets/48705-466143181779a89a54d4.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 5394.9,
+      "duration_ms": 16.98,
+      "bytes": 242468,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://assets.twitch.tv/assets/10747-819cd8d01b8ff0ae0d22.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 5470.1,
+      "duration_ms": 10.59,
+      "bytes": 30560,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://assets.twitch.tv/assets/34849-59fd6f10b6777ffbfbe8.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 5487.3,
+      "duration_ms": 15.68,
+      "bytes": 18534,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://assets.twitch.tv/assets/91849-8c2e06ddb45579a9afe6.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 5507.32,
+      "duration_ms": 14.39,
+      "bytes": 11760,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://assets.twitch.tv/assets/13883-3911a1eb369da6e5828d.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 5525.69,
+      "duration_ms": 16.46,
+      "bytes": 24769,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://assets.twitch.tv/assets/12664-2e8ff6d603d1fd79120c.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 5548.11,
+      "duration_ms": 13.74,
+      "bytes": 26386,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://assets.twitch.tv/assets/76743-5fa27f127a4e6f40443c.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 5569.69,
+      "duration_ms": 12.14,
+      "bytes": 8411,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://assets.twitch.tv/assets/79989-6964db031723d166c9a4.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 5585.8,
+      "duration_ms": 16.09,
+      "bytes": 48202,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://assets.twitch.tv/assets/44625-0cc580b822913adcf463.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 5617.47,
+      "duration_ms": 25.25,
+      "bytes": 516515,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://assets.twitch.tv/assets/91492-47171d6141ae585e3217.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 5767.64,
+      "duration_ms": 13.88,
+      "bytes": 13221,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://assets.twitch.tv/assets/15971-0946b94f385590320987.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 5784.55,
+      "duration_ms": 16.93,
+      "bytes": 8984,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://assets.twitch.tv/assets/12356-603e48202b801e71ab30.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 5804.19,
+      "duration_ms": 17.62,
+      "bytes": 25078,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://assets.twitch.tv/assets/29739-8c6f8358cffa7ac11cb1.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 5828.06,
+      "duration_ms": 13.83,
+      "bytes": 7339,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://assets.twitch.tv/assets/50971-76c769b87b4e06104393.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 5844.56,
+      "duration_ms": 17.24,
+      "bytes": 13664,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://assets.twitch.tv/assets/43325-0ef6b6a63507b74934f1.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 5866.7,
+      "duration_ms": 15.67,
+      "bytes": 8777,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://assets.twitch.tv/assets/40748-8f40df54313950a84091.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 5885.03,
+      "duration_ms": 16.71,
+      "bytes": 8386,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://assets.twitch.tv/assets/91869-5bcebc2dc7d1279935e7.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 5905.58,
+      "duration_ms": 16.6,
+      "bytes": 27822,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://assets.twitch.tv/assets/11845-3421e0d55adf4ed7fbe7.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 5935.43,
+      "duration_ms": 16.45,
+      "bytes": 9689,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://assets.twitch.tv/assets/65261-19046137eeabd50759b0.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 5958.04,
+      "duration_ms": 13.22,
+      "bytes": 28261,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://assets.twitch.tv/assets/8679-40e9208d3474603490e0.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 5991.08,
+      "duration_ms": 20.95,
+      "bytes": 14808,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://assets.twitch.tv/assets/59124-f00fc9ee688a3e65074c.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 6019.72,
+      "duration_ms": 12.24,
+      "bytes": 12061,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://assets.twitch.tv/assets/69522-31a0f1f41d2230904a39.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 6042.11,
+      "duration_ms": 20.84,
+      "bytes": 61478,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://assets.twitch.tv/assets/21252-d110261c060d0630263e.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 6104.18,
+      "duration_ms": 17.57,
+      "bytes": 27569,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://assets.twitch.tv/assets/8698-5dcd63e0f5318da7be3e.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 6137.15,
+      "duration_ms": 14.94,
+      "bytes": 17247,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://assets.twitch.tv/assets/10759-fe950ecd432312bcfbf3.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 6160.8,
+      "duration_ms": 21.3,
+      "bytes": 13113,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://assets.twitch.tv/assets/90220-90305b64e248e910380d.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 6191.52,
+      "duration_ms": 22.26,
+      "bytes": 128356,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://assets.twitch.tv/assets/94054-3d9b9a70229ff1bb3b65.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 6277.73,
+      "duration_ms": 14.65,
+      "bytes": 15576,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://assets.twitch.tv/assets/8252-f5dffe4efa4d407966e1.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 6298.08,
+      "duration_ms": 14.16,
+      "bytes": 20721,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://assets.twitch.tv/assets/16129-d72b57f11087fc5d004e.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 6321.65,
+      "duration_ms": 20.66,
+      "bytes": 11412,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://assets.twitch.tv/assets/77725-4bd0f36b2ed11c7b88a2.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 6349.58,
+      "duration_ms": 12.46,
+      "bytes": 13025,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://assets.twitch.tv/assets/77742-46c06a50460ed2d274eb.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 6370.4,
+      "duration_ms": 11.61,
+      "bytes": 8401,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://assets.twitch.tv/assets/84592-c7d35597507f317c9033.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 6389.3,
+      "duration_ms": 12.31,
+      "bytes": 29726,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://assets.twitch.tv/assets/52321-b5bf4c186d4923c4e28d.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 6416.7,
+      "duration_ms": 15.58,
+      "bytes": 20788,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://assets.twitch.tv/assets/features.clips-viewer-exports.viewer-exports-modal.components.hook-component-0989af162e819f715c6e.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 6444.35,
+      "duration_ms": 17.54,
+      "bytes": 9198,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://assets.twitch.tv/assets/24591-2b503f599d850d99eeac.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 6468.08,
+      "duration_ms": 13.95,
+      "bytes": 8744,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://assets.twitch.tv/assets/57054-6685e6be3fded454acf8.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 6488.47,
+      "duration_ms": 13.05,
+      "bytes": 31091,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://assets.twitch.tv/assets/70208-976f73c05eebf5517c25.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 6523.49,
+      "duration_ms": 18.94,
+      "bytes": 31349,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://assets.twitch.tv/assets/31586-ec4bcc3555e1cc258321.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 6571.16,
+      "duration_ms": 21.11,
+      "bytes": 18339,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://assets.twitch.tv/assets/90563-1e6817c0a9e6adee7962.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 6607.94,
+      "duration_ms": 14.13,
+      "bytes": 17014,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://assets.twitch.tv/assets/27803-e20104501ec401aab981.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 6633.99,
+      "duration_ms": 18.08,
+      "bytes": 9570,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://assets.twitch.tv/assets/58289-b21b4d6e5769292b0b23.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 6659.08,
+      "duration_ms": 12.73,
+      "bytes": 13131,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://assets.twitch.tv/assets/core-eab11cfdf134030ccc8f.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 6680.16,
+      "duration_ms": 35.94,
+      "bytes": 440092,
+      "from_cache": false,
+      "error": null
+    }
+  ],
+  "script_timings": [],
+  "boot_checklist": [],
+  "issues": [
+    {
+      "severity": "ERROR",
+      "category": "JS",
+      "url": "https://assets.twitch.tv/assets/polyfills-59a738c19bc31e79c29f.js",
+      "line": 1,
+      "message": "https://assets.twitch.tv/assets/polyfills-59a738c19bc31e79c29f.js:1: ReferenceError: Path2D is not defined"
+    },
+    {
+      "severity": "ERROR",
+      "category": "JS",
+      "url": "https://assets.twitch.tv/assets/core-eab11cfdf134030ccc8f.js",
+      "line": 1,
+      "message": "https://assets.twitch.tv/assets/core-eab11cfdf134030ccc8f.js:1: TypeError: '__addLocaleData' is not a function in '563569' pc=21 line=1"
+    }
+  ]
+}

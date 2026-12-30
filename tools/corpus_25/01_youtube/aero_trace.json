@@ -1,0 +1,163 @@
+{
+  "url": "https://www.youtube.com/",
+  "html_fetch_ms": 449.75,
+  "html_first_paint_ms": 449.75,
+  "css_fetch_ms": 470.58,
+  "js_init_ms": 21911.59,
+  "dom_interactive_ms": 22831.92,
+  "load_ms": 22831.92,
+  "total_ready_ms": 22831.92,
+  "resources": [
+    {
+      "url": "https://www.youtube.com/",
+      "kind": "document",
+      "status": 200,
+      "start_ms": 0.0,
+      "duration_ms": 449.75,
+      "bytes": 913861,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://www.youtube.com/s/desktop/10f48ce7/cssbin/www-onepick.css",
+      "kind": "css",
+      "status": 200,
+      "start_ms": 478.58,
+      "duration_ms": 33.03,
+      "bytes": 1399,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://www.youtube.com/s/desktop/10f48ce7/cssbin/www-main-desktop-watch-page-skeleton.css",
+      "kind": "css",
+      "status": 200,
+      "start_ms": 480.48,
+      "duration_ms": 31.31,
+      "bytes": 8539,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://www.youtube.com/s/desktop/10f48ce7/cssbin/www-main-desktop-home-page-skeleton.css",
+      "kind": "css",
+      "status": 200,
+      "start_ms": 480.83,
+      "duration_ms": 31.06,
+      "bytes": 3369,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://fonts.googleapis.com/css2?family=Roboto:wght@300;400;500;700&amp;family=YouTube+Marquee:opsz,wdth,wght@9..72,25..125,300..800&amp;display=swap",
+      "kind": "css",
+      "status": 200,
+      "start_ms": 480.7,
+      "duration_ms": 153.44,
+      "bytes": 21472,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://www.youtube.com/s/_/ytmainappweb/_/ss/k=ytmainappweb.base_module_set.bC_y1otHMAM.L.B1.O/am=AAAAAAAgAAYABGB_/d=0/rs=AGKMywFsom388x6wroY0G8oFtzzfO5o6Dw",
+      "kind": "css",
+      "status": 200,
+      "start_ms": 480.22,
+      "duration_ms": 362.45,
+      "bytes": 3192384,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://www.youtube.com/s/desktop/10f48ce7/jsbin/webcomponents-sd.vflset/webcomponents-sd.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 1171.85,
+      "duration_ms": 45.2,
+      "bytes": 78940,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://www.youtube.com/s/desktop/10f48ce7/jsbin/scheduler.vflset/scheduler.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 1287.76,
+      "duration_ms": 33.67,
+      "bytes": 9519,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://www.youtube.com/s/desktop/10f48ce7/jsbin/www-i18n-constants-en_US.vflset/www-i18n-constants.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 1330.08,
+      "duration_ms": 40.55,
+      "bytes": 5803,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://www.youtube.com/s/desktop/10f48ce7/jsbin/spf.vflset/spf.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 1373.17,
+      "duration_ms": 37.9,
+      "bytes": 38482,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://www.youtube.com/s/desktop/10f48ce7/jsbin/network.vflset/network.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 1445.43,
+      "duration_ms": 35.6,
+      "bytes": 14351,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://www.youtube.com/s/_/ytmainappweb/_/js/k=ytmainappweb.base_module_set.en_US.7y4BxdKEazE.2021.O/am=AAAAAAAgAAAABEBq/d=1/rs=AGKMywF3s3NnBAwDQKzXgo3gk7F-VfvVAw/m=base",
+      "kind": "fetch",
+      "status": 200,
+      "start_ms": 2466.48,
+      "duration_ms": 290.3,
+      "bytes": 1077354,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://www.youtube.com/s/_/ytmainappweb/_/js/k=ytmainappweb.base_module_set.en_US.7y4BxdKEazE.2021.O/am=AAAAAAAgAAAABEBq/d=1/exm=base/ed=1/rs=AGKMywF3s3NnBAwDQKzXgo3gk7F-VfvVAw/m=late,app",
+      "kind": "fetch",
+      "status": 200,
+      "start_ms": 3483.33,
+      "duration_ms": 1082.54,
+      "bytes": 8781666,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://www.youtube.com/s/_/ytmainappweb/_/js/k=ytmainappweb.base_module_set.en_US.7y4BxdKEazE.2021.O/am=AAAAAAAgAAAABEBq/d=1/exm=app,base,late/ed=1/rs=AGKMywF3s3NnBAwDQKzXgo3gk7F-VfvVAw/m=bGmj1b",
+      "kind": "fetch",
+      "status": 200,
+      "start_ms": 20148.56,
+      "duration_ms": 102.8,
+      "bytes": 401,
+      "from_cache": false,
+      "error": null
+    }
+  ],
+  "script_timings": [],
+  "boot_checklist": [],
+  "issues": [
+    {
+      "severity": "INFO",
+      "category": "SHIELDS",
+      "url": "https://googleads.g.doubleclick.net/pagead/id",
+      "line": 0,
+      "message": "Blocked fetch subresource by Shields rule"
+    }
+  ]
+}

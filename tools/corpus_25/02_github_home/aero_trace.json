@@ -1,0 +1,815 @@
+{
+  "url": "https://github.com/",
+  "html_fetch_ms": 416.78,
+  "html_first_paint_ms": 416.78,
+  "css_fetch_ms": 275.05,
+  "js_init_ms": 26150.9,
+  "dom_interactive_ms": 26842.73,
+  "load_ms": 26842.73,
+  "total_ready_ms": 26842.73,
+  "resources": [
+    {
+      "url": "https://github.com/",
+      "kind": "document",
+      "status": 200,
+      "start_ms": 0.0,
+      "duration_ms": 416.78,
+      "bytes": 532002,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://github.githubassets.com/assets/react-core.909cf0d8da539007.module.css",
+      "kind": "css",
+      "status": 200,
+      "start_ms": 446.05,
+      "duration_ms": 62.98,
+      "bytes": 395,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://github.githubassets.com/assets/tailwind-d68648b235857863.css",
+      "kind": "css",
+      "status": 200,
+      "start_ms": 445.93,
+      "duration_ms": 64.45,
+      "bytes": 125705,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://github.githubassets.com/assets/app-runtime.695b92c87f2eb9ce.module.css",
+      "kind": "css",
+      "status": 200,
+      "start_ms": 442.69,
+      "duration_ms": 67.79,
+      "bytes": 3493,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://github.githubassets.com/assets/38963.3fa46f47cc7b4aee.module.css",
+      "kind": "css",
+      "status": 200,
+      "start_ms": 446.53,
+      "duration_ms": 64.04,
+      "bytes": 249,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://github.githubassets.com/assets/7207.110f44a664d3f8cb.module.css",
+      "kind": "css",
+      "status": 200,
+      "start_ms": 446.73,
+      "duration_ms": 63.95,
+      "bytes": 18728,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://github.githubassets.com/assets/primer-primitives-83ab4ca727f90dd3.css",
+      "kind": "css",
+      "status": 200,
+      "start_ms": 441.96,
+      "duration_ms": 84.96,
+      "bytes": 11009,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://github.githubassets.com/assets/37220.e71250c8215f72e9.module.css",
+      "kind": "css",
+      "status": 200,
+      "start_ms": 447.39,
+      "duration_ms": 95.77,
+      "bytes": 6579,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://github.githubassets.com/assets/light-8a97673f00e497fa.css",
+      "kind": "css",
+      "status": 200,
+      "start_ms": 442.1,
+      "duration_ms": 101.24,
+      "bytes": 87305,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://github.githubassets.com/assets/34019.bd7879412e763660.module.css",
+      "kind": "css",
+      "status": 200,
+      "start_ms": 446.77,
+      "duration_ms": 96.71,
+      "bytes": 301,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://github.githubassets.com/assets/7309.dfd778880fc7eab9.module.css",
+      "kind": "css",
+      "status": 200,
+      "start_ms": 447.09,
+      "duration_ms": 98.13,
+      "bytes": 8572,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://github.githubassets.com/assets/marketing-73038bda23c6db42.css",
+      "kind": "css",
+      "status": 200,
+      "start_ms": 443.95,
+      "duration_ms": 101.39,
+      "bytes": 5673,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://github.githubassets.com/assets/github-ce3043acec3c407e.css",
+      "kind": "css",
+      "status": 200,
+      "start_ms": 444.06,
+      "duration_ms": 117.26,
+      "bytes": 129664,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://github.githubassets.com/assets/home-464d6290d492c2ec.css",
+      "kind": "css",
+      "status": 200,
+      "start_ms": 445.44,
+      "duration_ms": 132.08,
+      "bytes": 41090,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://github.githubassets.com/assets/primer-react-css.504a90865dc6e2e0.module.css",
+      "kind": "css",
+      "status": 200,
+      "start_ms": 442.74,
+      "duration_ms": 136.06,
+      "bytes": 344394,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://github.githubassets.com/assets/primer-tailwind-compatible-09ca927096c4fa66.css",
+      "kind": "css",
+      "status": 200,
+      "start_ms": 442.37,
+      "duration_ms": 144.71,
+      "bytes": 370194,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://github.githubassets.com/assets/global-772ec94cbdca0037.css",
+      "kind": "css",
+      "status": 200,
+      "start_ms": 442.59,
+      "duration_ms": 154.49,
+      "bytes": 287379,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://github.githubassets.com/assets/landing-pages.6f945ae958f3c852.module.css",
+      "kind": "css",
+      "status": 200,
+      "start_ms": 446.17,
+      "duration_ms": 151.4,
+      "bytes": 158718,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://github.githubassets.com/assets/primer-react-brand-css.8a0eee65c81a9278.module.css",
+      "kind": "css",
+      "status": 200,
+      "start_ms": 443.28,
+      "duration_ms": 176.07,
+      "bytes": 838890,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://github.githubassets.com/assets/high-contrast-cookie-9da5ef4cac650208.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 861.54,
+      "duration_ms": 16.01,
+      "bytes": 1070,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://github.githubassets.com/assets/react-dom-374694ada842675b.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 878.18,
+      "duration_ms": 18.2,
+      "bytes": 4972,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://github.githubassets.com/assets/react-jsx-dev-runtime-efc17d34288a51a6.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 896.42,
+      "duration_ms": 19.41,
+      "bytes": 574,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://github.githubassets.com/assets/react-jsx-runtime-eb919aca46a092ba.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 915.85,
+      "duration_ms": 20.2,
+      "bytes": 853,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://github.githubassets.com/assets/scheduler-66f27a08480bb006.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 936.09,
+      "duration_ms": 36.74,
+      "bytes": 4885,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://github.githubassets.com/assets/react-compiler-runtime-d8f000062e51da3a.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 972.87,
+      "duration_ms": 24.27,
+      "bytes": 634,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://github.githubassets.com/assets/react-is-18615a3d4ff485f6.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 997.18,
+      "duration_ms": 26.32,
+      "bytes": 3201,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://github.githubassets.com/assets/wp-runtime-3476a009465cfb0d.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 1023.52,
+      "duration_ms": 29.08,
+      "bytes": 100191,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://github.githubassets.com/assets/react-8fde0d8abb63d2b8.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 1052.69,
+      "duration_ms": 19.94,
+      "bytes": 10101,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://github.githubassets.com/assets/react-dom-client-1601a12e3a58714f.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 1072.67,
+      "duration_ms": 24.18,
+      "bytes": 204529,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://github.githubassets.com/assets/core-fd2d5e6207800fa9.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 1097.99,
+      "duration_ms": 39.38,
+      "bytes": 461198,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://github.githubassets.com/assets/app-runtime-d84655e497fe6815.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 1142.56,
+      "duration_ms": 20.2,
+      "bytes": 113444,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://github.githubassets.com/assets/react-core-276c90cc3fa2329f.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 1163.12,
+      "duration_ms": 30.63,
+      "bytes": 300393,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://github.githubassets.com/assets/96683-4e0d0bbb3a2d927d.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 1194.6,
+      "duration_ms": 22.91,
+      "bytes": 469085,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://github.githubassets.com:443/assets/9663-d13211196e71e17a.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 4269.99,
+      "duration_ms": 18.0,
+      "bytes": 20415,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://github.githubassets.com:443/assets/chunk-62872-d2e242c074dba2b0.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 4395.23,
+      "duration_ms": 27.69,
+      "bytes": 301,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://github.githubassets.com:443/assets/chunk-3591-c7a21eb8f07f62d1.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 4425.3,
+      "duration_ms": 21.31,
+      "bytes": 61555,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://github.githubassets.com:443/assets/primer-react-d7f763767d32615b.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 4844.25,
+      "duration_ms": 38.39,
+      "bytes": 473566,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://github.githubassets.com:443/assets/28372-5cc59b5bc19930bb.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 5600.62,
+      "duration_ms": 15.23,
+      "bytes": 26505,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://github.githubassets.com:443/assets/94510-8cfee7ed4df0e5e6.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 5662.77,
+      "duration_ms": 12.56,
+      "bytes": 12983,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://github.githubassets.com:443/assets/79413-f286cb7d5f13d41b.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 5691.2,
+      "duration_ms": 26.26,
+      "bytes": 544774,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://github.githubassets.com:443/assets/71387-be2ac9a399acce57.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 6005.64,
+      "duration_ms": 26.39,
+      "bytes": 118796,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://github.githubassets.com:443/assets/16951-a9faa725924b207e.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 6049.74,
+      "duration_ms": 16.01,
+      "bytes": 30995,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://github.githubassets.com:443/assets/chunk-lazy-element-ghcc-consent-29e021f0e0a5f525.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 6080.35,
+      "duration_ms": 15.09,
+      "bytes": 826,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://github.githubassets.com:443/assets/chunk-lazy-element-microsoft-analytics-846b2280c75745a9.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 6106.77,
+      "duration_ms": 18.64,
+      "bytes": 1662,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://github.githubassets.com:443/assets/chunk-lazy-element-fullstory-capture-7777f992403879a3.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 6140.31,
+      "duration_ms": 74.94,
+      "bytes": 8164,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://github.githubassets.com:443/assets/chunk-lazy-element-select-panel-821bf9d66b0f7d86.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 6590.93,
+      "duration_ms": 14.46,
+      "bytes": 17072,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://github.githubassets.com:443/assets/chunk-lazy-element-toggle-switch-bb9a4ac51f967861.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 6624.55,
+      "duration_ms": 26.29,
+      "bytes": 1005,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://github.githubassets.com:443/assets/chunk-lazy-element-webauthn-get-9ba6068b7e8f72f5.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 6652.58,
+      "duration_ms": 15.57,
+      "bytes": 191,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://github.githubassets.com:443/assets/chunk-60993-abc6c3e8dda9b51b.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 6690.87,
+      "duration_ms": 30.36,
+      "bytes": 164585,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://github.githubassets.com:443/assets/chunk-lazy-element-cookie-consent-link-7094b00612beabcc.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 7150.13,
+      "duration_ms": 15.08,
+      "bytes": 468,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://github.githubassets.com:443/assets/chunk-lazy-react-partial-marketing-footer-2472a8f46aabc635.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 7185.55,
+      "duration_ms": 49.79,
+      "bytes": 44835,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://github.githubassets.com:443/assets/74801-c14ad8f27267ca60.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 7480.62,
+      "duration_ms": 15.26,
+      "bytes": 49208,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://github.githubassets.com:443/assets/chunk-lazy-react-partial-marketing-header-2a29b35a0129d739.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 7526.79,
+      "duration_ms": 19.13,
+      "bytes": 76520,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://github.githubassets.com:443/assets/chunk-lazy-react-partial-app-install-banner-partial-1497a88c790787af.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 7662.74,
+      "duration_ms": 13.98,
+      "bytes": 13712,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://github.githubassets.com:443/assets/chunk-lazy-react-partial-marketing-global-banner-a34f97abbb960e6d.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 7732.57,
+      "duration_ms": 14.2,
+      "bytes": 40609,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://github.githubassets.com:443/assets/chunk-lazy-react-partial-keyboard-shortcuts-dialog-952c6fdaae9593e8.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 7842.76,
+      "duration_ms": 13.85,
+      "bytes": 9948,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://github.githubassets.com/assets/marketing-essentials-bae27f08d49b5905.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 7874.13,
+      "duration_ms": 23.2,
+      "bytes": 5182,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://github.githubassets.com/assets/landing-pages-8ef1ee18da988c6c.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 8274.79,
+      "duration_ms": 78.22,
+      "bytes": 2352341,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://github.githubassets.com/assets/primer-react-d7f763767d32615b.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 8367.74,
+      "duration_ms": 30.09,
+      "bytes": 473566,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://github.githubassets.com/assets/28372-5cc59b5bc19930bb.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 8406.2,
+      "duration_ms": 21.55,
+      "bytes": 26505,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://github.githubassets.com/assets/94510-8cfee7ed4df0e5e6.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 8427.86,
+      "duration_ms": 23.97,
+      "bytes": 12983,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://github.githubassets.com/assets/11346-ad3dd5c1cc057853.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 8451.9,
+      "duration_ms": 14.99,
+      "bytes": 65285,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://github.githubassets.com/assets/98103-a2b32b9b0d92d28a.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 8467.08,
+      "duration_ms": 19.51,
+      "bytes": 100278,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://github.githubassets.com/assets/34948-193fdb8f30ea8a6b.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 8486.87,
+      "duration_ms": 24.4,
+      "bytes": 70659,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://github.githubassets.com/assets/79413-f286cb7d5f13d41b.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 8511.54,
+      "duration_ms": 18.56,
+      "bytes": 544774,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://github.githubassets.com/assets/26218-af041e71bee9623f.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 8531.53,
+      "duration_ms": 15.82,
+      "bytes": 14445,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://github.githubassets.com/assets/19315-5d1ddf39e80c0585.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 8547.44,
+      "duration_ms": 26.24,
+      "bytes": 11138,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://github.githubassets.com/assets/37473-d7232e6b1d7c8fed.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 8573.74,
+      "duration_ms": 28.57,
+      "bytes": 465769,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://github.githubassets.com/assets/42918-00a2155cebe06a4b.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 8606.27,
+      "duration_ms": 25.25,
+      "bytes": 40414,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://github.githubassets.com/assets/15915-c2912d46615dc492.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 8631.65,
+      "duration_ms": 33.42,
+      "bytes": 9811,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://github.githubassets.com/assets/10124-ce68ccf867760dee.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 8665.13,
+      "duration_ms": 27.42,
+      "bytes": 126891,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://github.githubassets.com/assets/40320-7e191c6bb8bb4808.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 8692.88,
+      "duration_ms": 15.6,
+      "bytes": 3805,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://github.githubassets.com/assets/55302-ef88c1d9a5fc1779.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 8708.58,
+      "duration_ms": 27.84,
+      "bytes": 10368,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://github.githubassets.com/assets/63720-de5596671e497842.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 8736.48,
+      "duration_ms": 20.75,
+      "bytes": 23555,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://github.githubassets.com/assets/16951-a9faa725924b207e.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 8757.32,
+      "duration_ms": 26.1,
+      "bytes": 30995,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://github.githubassets.com/assets/71387-be2ac9a399acce57.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 8783.56,
+      "duration_ms": 15.15,
+      "bytes": 118796,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://github.githubassets.com/assets/57394-3458a167897ee3ed.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 8799.06,
+      "duration_ms": 17.14,
+      "bytes": 61149,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://github.githubassets.com/assets/84846-67854e688a49514b.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 8816.37,
+      "duration_ms": 26.82,
+      "bytes": 175628,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://github.githubassets.com/assets/global-banner-disable-cf67b20d60532012.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 14085.48,
+      "duration_ms": 20.8,
+      "bytes": 579,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://collector.github.com/github/collect",
+      "kind": "fetch",
+      "status": 204,
+      "start_ms": 24798.48,
+      "duration_ms": 1077.79,
+      "bytes": 0,
+      "from_cache": false,
+      "error": null
+    }
+  ],
+  "script_timings": [],
+  "boot_checklist": [],
+  "issues": []
+}

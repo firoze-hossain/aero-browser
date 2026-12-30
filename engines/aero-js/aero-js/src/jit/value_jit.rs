@@ -60,6 +60,15 @@ pub struct JitValueVtable {
     pub pop_try: extern "C" fn(*mut JitRuntimeCtx),
     pub pop_try_on_throw: extern "C" fn(*mut JitRuntimeCtx, *mut u64) -> u32,
     pub close_upval: extern "C" fn(*mut JitRuntimeCtx, u16),
+    pub delete_by_id: extern "C" fn(*mut JitRuntimeCtx, u64, u32) -> u64,
+    pub delete_by_val: extern "C" fn(*mut JitRuntimeCtx, u64, u64) -> u64,
+    pub call_spread: extern "C" fn(*mut JitRuntimeCtx, u64, u64, u64) -> u64,
+    pub new_spread: extern "C" fn(*mut JitRuntimeCtx, u64, u64) -> u64,
+    pub new_regexp: extern "C" fn(*mut JitRuntimeCtx, u16, u16) -> u64,
+    pub get_iter: extern "C" fn(*mut JitRuntimeCtx, u64) -> u64,
+    pub for_in_keys: extern "C" fn(*mut JitRuntimeCtx, u64) -> u64,
+    pub iter_next: extern "C" fn(*mut JitRuntimeCtx, u64) -> u64,
+    pub iter_close: extern "C" fn(*mut JitRuntimeCtx, u64) -> u64,
 }
 
 /// Execution context passed to Value-JIT compiled functions.
@@ -75,6 +84,7 @@ pub struct JitRuntimeCtx {
     pub try_stack_base: usize,
     pub reg_base: usize,
     pub regs_ptr: *mut u64,
+    pub scratch_u64: u64,
 }
 
 #[derive(Clone, Copy)]
@@ -349,7 +359,16 @@ fn is_value_jit_eligible(code: &CodeBlock) -> bool {
             | Op::ArrPush { .. }
             | Op::PushTry { .. }
             | Op::PopTry
-            | Op::CloseUpval { .. } => {}
+            | Op::CloseUpval { .. }
+            | Op::DeleteById { .. }
+            | Op::DeleteByVal { .. }
+            | Op::CallSpread { .. }
+            | Op::NewSpread { .. }
+            | Op::NewRegExp { .. }
+            | Op::GetIter { .. }
+            | Op::ForInKeys { .. }
+            | Op::IterNext { .. }
+            | Op::IterClose { .. } => {}
             _ => return false,
         }
     }
@@ -1396,6 +1415,93 @@ fn compile_value_x86_64(
                 buf.extend_from_slice(&(reg as u32).to_le_bytes());
                 emit_call_vtable(&mut buf, 45);
             }
+            Op::DeleteById { dst, obj, name } => {
+                buf.extend_from_slice(&[0x4C, 0x89, 0xE7]);
+                emit_load_reg(&mut buf, 6, obj);
+                buf.push(0xBA);
+                buf.extend_from_slice(&name.0.to_le_bytes());
+                emit_call_vtable(&mut buf, 46);
+                emit_check_bailout(&mut buf, &mut bailout_fixups);
+                emit_store_reg(&mut buf, 0, dst);
+            }
+            Op::DeleteByVal { dst, obj, key } => {
+                buf.extend_from_slice(&[0x4C, 0x89, 0xE7]);
+                emit_load_reg(&mut buf, 6, obj);
+                emit_load_reg(&mut buf, 2, key);
+                emit_call_vtable(&mut buf, 47);
+                emit_check_bailout(&mut buf, &mut bailout_fixups);
+                emit_store_reg(&mut buf, 0, dst);
+            }
+            Op::CallSpread {
+                dst,
+                callee,
+                this_reg,
+                args_arr,
+            } => {
+                buf.extend_from_slice(&[0x4C, 0x89, 0xE7]);
+                emit_load_reg(&mut buf, 6, callee);
+                emit_load_reg(&mut buf, 2, this_reg);
+                emit_load_reg(&mut buf, 1, args_arr);
+                emit_call_vtable(&mut buf, 48);
+                emit_check_bailout(&mut buf, &mut bailout_fixups);
+                emit_store_reg(&mut buf, 0, dst);
+            }
+            Op::NewSpread {
+                dst,
+                ctor,
+                args_arr,
+            } => {
+                buf.extend_from_slice(&[0x4C, 0x89, 0xE7]);
+                emit_load_reg(&mut buf, 6, ctor);
+                emit_load_reg(&mut buf, 2, args_arr);
+                emit_call_vtable(&mut buf, 49);
+                emit_check_bailout(&mut buf, &mut bailout_fixups);
+                emit_store_reg(&mut buf, 0, dst);
+            }
+            Op::NewRegExp { dst, pat, flags } => {
+                buf.extend_from_slice(&[0x4C, 0x89, 0xE7, 0xBE]);
+                buf.extend_from_slice(&(pat as u32).to_le_bytes());
+                buf.push(0xBA);
+                buf.extend_from_slice(&(flags as u32).to_le_bytes());
+                emit_call_vtable(&mut buf, 50);
+                emit_check_bailout(&mut buf, &mut bailout_fixups);
+                emit_store_reg(&mut buf, 0, dst);
+            }
+            Op::GetIter { dst, src } => {
+                buf.extend_from_slice(&[0x4C, 0x89, 0xE7]);
+                emit_load_reg(&mut buf, 6, src);
+                emit_call_vtable(&mut buf, 51);
+                emit_check_bailout(&mut buf, &mut bailout_fixups);
+                emit_store_reg(&mut buf, 0, dst);
+            }
+            Op::ForInKeys { dst, obj } => {
+                buf.extend_from_slice(&[0x4C, 0x89, 0xE7]);
+                emit_load_reg(&mut buf, 6, obj);
+                emit_call_vtable(&mut buf, 52);
+                emit_check_bailout(&mut buf, &mut bailout_fixups);
+                emit_store_reg(&mut buf, 0, dst);
+            }
+            Op::IterNext {
+                dst_val,
+                dst_done,
+                iter,
+            } => {
+                buf.extend_from_slice(&[0x4C, 0x89, 0xE7]);
+                emit_load_reg(&mut buf, 6, iter);
+                emit_call_vtable(&mut buf, 53);
+                emit_check_bailout(&mut buf, &mut bailout_fixups);
+                emit_store_reg(&mut buf, 0, dst_val);
+                let off = core::mem::offset_of!(JitRuntimeCtx, scratch_u64) as u32;
+                buf.extend_from_slice(&[0x49, 0x8B, 0x84, 0x24]);
+                buf.extend_from_slice(&off.to_le_bytes());
+                emit_store_reg(&mut buf, 0, dst_done);
+            }
+            Op::IterClose { iter } => {
+                buf.extend_from_slice(&[0x4C, 0x89, 0xE7]);
+                emit_load_reg(&mut buf, 6, iter);
+                emit_call_vtable(&mut buf, 54);
+                emit_check_bailout(&mut buf, &mut bailout_fixups);
+            }
             Op::Throw { src } => {
                 buf.extend_from_slice(&[0x4C, 0x89, 0xE7]);
                 emit_load_reg(&mut buf, 6, src);
@@ -1943,6 +2049,15 @@ pub(crate) fn invoke_value_jit_safe(
         pop_try: tramp_pop_try,
         pop_try_on_throw: tramp_pop_try_on_throw,
         close_upval: tramp_close_upval,
+        delete_by_id: tramp_delete_by_id,
+        delete_by_val: tramp_delete_by_val,
+        call_spread: tramp_call_spread,
+        new_spread: tramp_new_spread,
+        new_regexp: tramp_new_regexp,
+        get_iter: tramp_get_iter,
+        for_in_keys: tramp_for_in_keys,
+        iter_next: tramp_iter_next,
+        iter_close: tramp_iter_close,
     };
     if vm.jit_depth >= 128
         || vm.frames.len() + vm.jit_depth >= vm.limits.max_frames
@@ -1974,6 +2089,7 @@ pub(crate) fn invoke_value_jit_safe(
         try_stack_base: old_try_len,
         reg_base: base,
         regs_ptr,
+        scratch_u64: 0,
     };
     let raw = unsafe { jit.call_value(&mut ctx, regs_ptr, start_pc) };
     vm.jit_try_stack.truncate(old_try_len);
@@ -2733,4 +2849,180 @@ extern "C" fn tramp_close_upval(ctx: *mut JitRuntimeCtx, reg: u16) {
     let (vm, _) = unsafe { unpack_ctx(ctx) };
     let base = unsafe { (*ctx).reg_base };
     vm.close_upvalues_from(base + reg as usize);
+}
+
+#[cfg(all(
+    feature = "jit",
+    feature = "std",
+    any(target_arch = "x86_64", target_arch = "aarch64")
+))]
+extern "C" fn tramp_delete_by_id(ctx: *mut JitRuntimeCtx, obj: u64, name_id: u32) -> u64 {
+    let (vm, code) = unsafe { unpack_ctx(ctx) };
+    let recv = crate::value::Value::from_raw_bits(obj);
+    let atom = crate::string::AtomId(name_id);
+    let res = vm.delete_by_id(recv, atom, code.is_strict).map(crate::value::Value::from_bool);
+    finish_res(ctx, res)
+}
+
+#[cfg(all(
+    feature = "jit",
+    feature = "std",
+    any(target_arch = "x86_64", target_arch = "aarch64")
+))]
+extern "C" fn tramp_delete_by_val(ctx: *mut JitRuntimeCtx, obj: u64, key: u64) -> u64 {
+    let (vm, code) = unsafe { unpack_ctx(ctx) };
+    let recv = crate::value::Value::from_raw_bits(obj);
+    let kv = crate::value::Value::from_raw_bits(key);
+    let res = vm.delete_by_val(recv, kv, code.is_strict).map(crate::value::Value::from_bool);
+    finish_res(ctx, res)
+}
+
+#[cfg(all(
+    feature = "jit",
+    feature = "std",
+    any(target_arch = "x86_64", target_arch = "aarch64")
+))]
+extern "C" fn tramp_call_spread(ctx: *mut JitRuntimeCtx, callee: u64, this_v: u64, args_arr: u64) -> u64 {
+    let (vm, _) = unsafe { unpack_ctx(ctx) };
+    let c = crate::value::Value::from_raw_bits(callee);
+    let t = crate::value::Value::from_raw_bits(this_v);
+    let a = crate::value::Value::from_raw_bits(args_arr);
+    let args: alloc::vec::Vec<crate::value::Value> = a
+        .as_object()
+        .map(|o| o.elements.clone())
+        .unwrap_or_default();
+    let res = vm.call_value(c, t, &args);
+    finish_res(ctx, res)
+}
+
+#[cfg(all(
+    feature = "jit",
+    feature = "std",
+    any(target_arch = "x86_64", target_arch = "aarch64")
+))]
+extern "C" fn tramp_new_spread(ctx: *mut JitRuntimeCtx, ctor: u64, args_arr: u64) -> u64 {
+    let (vm, _) = unsafe { unpack_ctx(ctx) };
+    let c = crate::value::Value::from_raw_bits(ctor);
+    let a = crate::value::Value::from_raw_bits(args_arr);
+    let args: alloc::vec::Vec<crate::value::Value> = a
+        .as_object()
+        .map(|o| o.elements.clone())
+        .unwrap_or_default();
+    let res = vm.construct_value(c, &args);
+    finish_res(ctx, res)
+}
+
+#[cfg(all(
+    feature = "jit",
+    feature = "std",
+    any(target_arch = "x86_64", target_arch = "aarch64")
+))]
+extern "C" fn tramp_new_regexp(ctx: *mut JitRuntimeCtx, pat: u16, flags: u16) -> u64 {
+    let (vm, code) = unsafe { unpack_ctx(ctx) };
+    let res = vm.new_regexp_from_consts(code, pat, flags);
+    finish_res(ctx, res)
+}
+
+#[cfg(all(
+    feature = "jit",
+    feature = "std",
+    any(target_arch = "x86_64", target_arch = "aarch64")
+))]
+extern "C" fn tramp_get_iter(ctx: *mut JitRuntimeCtx, src: u64) -> u64 {
+    let (vm, _) = unsafe { unpack_ctx(ctx) };
+    let sv = crate::value::Value::from_raw_bits(src);
+    let res = vm.make_iterator(sv);
+    finish_res(ctx, res)
+}
+
+#[cfg(all(
+    feature = "jit",
+    feature = "std",
+    any(target_arch = "x86_64", target_arch = "aarch64")
+))]
+extern "C" fn tramp_for_in_keys(ctx: *mut JitRuntimeCtx, obj: u64) -> u64 {
+    let (vm, _) = unsafe { unpack_ctx(ctx) };
+    let v = crate::value::Value::from_raw_bits(obj);
+    let res = vm.for_in_keys_val(v);
+    finish_res(ctx, res)
+}
+
+#[cfg(all(
+    feature = "jit",
+    feature = "std",
+    any(target_arch = "x86_64", target_arch = "aarch64")
+))]
+extern "C" fn tramp_iter_next(ctx: *mut JitRuntimeCtx, iter: u64) -> u64 {
+    let (vm, _) = unsafe { unpack_ctx(ctx) };
+    let iv = crate::value::Value::from_raw_bits(iter);
+    let next_atom = vm.realm.atoms.intern("next");
+    let next_fn = if let Some(io) = iv.as_object() {
+        vm.realm.get_prop_on(io, next_atom).unwrap_or(crate::value::Value::UNDEFINED)
+    } else {
+        crate::value::Value::UNDEFINED
+    };
+    let res = match vm.call_value(next_fn, iv, &[]) {
+        Ok(r) => {
+            if r.is_object() {
+                let val_atom = vm.realm.atoms.intern("value");
+                let done_atom = vm.realm.atoms.intern("done");
+                match vm.get_prop_by_atom(r, val_atom) {
+                    Ok(vv) => match vm.get_prop_by_atom(r, done_atom) {
+                        Ok(dv) => {
+                            unsafe {
+                                (*ctx).scratch_u64 =
+                                    crate::value::Value::from_bool(dv.to_boolean()).raw_bits();
+                            }
+                            Ok(vv)
+                        }
+                        Err(e) => Err(e),
+                    },
+                    Err(e) => Err(e),
+                }
+            } else {
+                unsafe {
+                    (*ctx).scratch_u64 = crate::value::Value::from_bool(true).raw_bits();
+                }
+                Ok(crate::value::Value::UNDEFINED)
+            }
+        }
+        Err(e) => Err(e),
+    };
+    finish_res(ctx, res)
+}
+
+#[cfg(all(
+    feature = "jit",
+    feature = "std",
+    any(target_arch = "x86_64", target_arch = "aarch64")
+))]
+extern "C" fn tramp_iter_close(ctx: *mut JitRuntimeCtx, iter: u64) -> u64 {
+    let (vm, _) = unsafe { unpack_ctx(ctx) };
+    let iv = crate::value::Value::from_raw_bits(iter);
+    let res = if iv.as_object().is_some() {
+        let ret_atom = vm.realm.atoms.intern("return");
+        match vm.get_prop_by_atom(iv, ret_atom) {
+            Ok(ret_fn) => {
+                if !ret_fn.is_nullish() {
+                    if !crate::builtins::is_callable(ret_fn) {
+                        Err(vm.make_type_error("Iterator return is not a function"))
+                    } else {
+                        match vm.call_value(ret_fn, iv, &[]) {
+                            Ok(r) if !r.is_object() => {
+                                Err(vm.make_type_error("Iterator result is not an object"))
+                            }
+                            Ok(_) => Ok(crate::value::Value::UNDEFINED),
+                            Err(e) => Err(e),
+                        }
+                    }
+                } else {
+                    Ok(crate::value::Value::UNDEFINED)
+                }
+            }
+            Err(e) => Err(e),
+        }
+    } else {
+        Ok(crate::value::Value::UNDEFINED)
+    };
+    finish_res(ctx, res)
 }

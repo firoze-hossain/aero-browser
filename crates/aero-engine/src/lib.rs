@@ -248,6 +248,57 @@ pub fn compute_dom_layout_and_styles_with_sheet(
     (rects_map, styles_map)
 }
 
+/// Fast layout-rect-only pass for `getBoundingClientRect()` / `offsetWidth` / `clientWidth`.
+/// Skips building the full `styles_map` and records 0x0 rects for `display: none` nodes so
+/// repeated queries on hidden elements do not re-trigger full-document layout.
+pub fn compute_dom_layout_rects_with_sheet(
+    dom_root: &ArenaDom,
+    viewport_w: usize,
+    viewport_h: usize,
+    stylesheet: &StyleSheet,
+) -> std::collections::BTreeMap<NodeId, ComputedLayoutRect> {
+    use std::collections::BTreeMap;
+
+    let styled_root = build_style_tree(dom_root, stylesheet, None);
+    let mut layout_root = build_layout_tree(&styled_root);
+    let mut viewport_dims = Dimensions::default();
+    viewport_dims.content.width = viewport_w as f32;
+    viewport_dims.content.height = viewport_h as f32;
+    layout_root.layout_with_quirks(
+        viewport_dims,
+        (viewport_w as f32, viewport_h as f32),
+        dom_root.quirks_mode,
+    );
+
+    let mut rects_map: BTreeMap<NodeId, ComputedLayoutRect> = BTreeMap::new();
+    fn collect_rects(lb: &LayoutBox<'_>, rects: &mut BTreeMap<NodeId, ComputedLayoutRect>) {
+        if let Some(sn) = lb.get_styled_node() {
+            let bb = lb.dimensions.border_box();
+            let pb = lb.dimensions.padding_box();
+            rects.entry(sn.id).or_insert(ComputedLayoutRect {
+                border: (bb.x as f64, bb.y as f64, bb.width as f64, bb.height as f64),
+                padding_wh: (pb.width as f64, pb.height as f64),
+            });
+        }
+        for c in &lb.children {
+            collect_rects(c, rects);
+        }
+    }
+    collect_rects(&layout_root, &mut rects_map);
+
+    fn mark_hidden(sn: &StyledNode<'_>, rects: &mut BTreeMap<NodeId, ComputedLayoutRect>) {
+        rects.entry(sn.id).or_insert(ComputedLayoutRect {
+            border: (0.0, 0.0, 0.0, 0.0),
+            padding_wh: (0.0, 0.0),
+        });
+        for c in &sn.children {
+            mark_hidden(c, rects);
+        }
+    }
+    mark_hidden(&styled_root, &mut rects_map);
+    rects_map
+}
+
 /// High-level convenience function to parse HTML and CSS, reflow layout,
 /// and rasterize directly onto a 32-bit pixel surface.
 pub fn render_html_to_surface(

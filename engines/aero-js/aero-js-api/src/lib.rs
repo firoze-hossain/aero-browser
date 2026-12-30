@@ -565,7 +565,7 @@ impl Runtime {
         let cache_file = cache_dir.join(format!("{key:016x}.aeroc"));
         if let Ok(bytes) = std::fs::read(&cache_file)
             && bytes.len() >= 24
-            && bytes[..8] == *b"AEROC002"
+            && bytes[..8] == *b"AEROC003"
             && bytes[8..16] == key.to_le_bytes()
             && bytes[16..24] == (source.len() as u64).to_le_bytes()
             && let Ok(cb) = aero_js::bytecode::codec::decode_code_block(
@@ -583,7 +583,7 @@ impl Runtime {
         if let Some(&cb) = self.vm.code_cache.get(&key) {
             let encoded = aero_js::bytecode::codec::encode_code_block(&cb, &self.vm.realm.atoms);
             let mut blob = Vec::with_capacity(24 + encoded.len());
-            blob.extend_from_slice(b"AEROC002");
+            blob.extend_from_slice(b"AEROC003");
             blob.extend_from_slice(&key.to_le_bytes());
             blob.extend_from_slice(&(source.len() as u64).to_le_bytes());
             blob.extend_from_slice(&encoded);

@@ -1,0 +1,1031 @@
+{
+  "url": "https://www.notion.com/",
+  "html_fetch_ms": 311.7,
+  "html_first_paint_ms": 311.7,
+  "css_fetch_ms": 137.77,
+  "js_init_ms": 2066.57,
+  "dom_interactive_ms": 2516.04,
+  "load_ms": 2516.04,
+  "total_ready_ms": 2516.04,
+  "resources": [
+    {
+      "url": "https://www.notion.com/",
+      "kind": "document",
+      "status": 200,
+      "start_ms": 0.0,
+      "duration_ms": 311.7,
+      "bytes": 314744,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://www.notion.com/_next/static/chunks/3qpufozgxgfcu.css",
+      "kind": "css",
+      "status": 200,
+      "start_ms": 360.07,
+      "duration_ms": 26.62,
+      "bytes": 11181,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://www.notion.com/_next/static/chunks/35zggpogj3-1b.css",
+      "kind": "css",
+      "status": 200,
+      "start_ms": 359.3,
+      "duration_ms": 27.77,
+      "bytes": 222875,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://www.notion.com/_next/static/chunks/02yo_r8o7av6-.css",
+      "kind": "css",
+      "status": 200,
+      "start_ms": 359.49,
+      "duration_ms": 27.64,
+      "bytes": 111521,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://www.notion.com/_next/static/chunks/111vb9k015u3c.css",
+      "kind": "css",
+      "status": 200,
+      "start_ms": 359.44,
+      "duration_ms": 28.14,
+      "bytes": 795,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://www.notion.com/_next/static/chunks/3dc7mceb74-j3.css",
+      "kind": "css",
+      "status": 200,
+      "start_ms": 359.42,
+      "duration_ms": 28.33,
+      "bytes": 89440,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://www.notion.com/_next/static/chunks/1kh7vzrzemp8q.css",
+      "kind": "css",
+      "status": 200,
+      "start_ms": 360.17,
+      "duration_ms": 28.93,
+      "bytes": 1106,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://www.notion.com/_next/static/chunks/3buub2t49fizk.css",
+      "kind": "css",
+      "status": 200,
+      "start_ms": 359.54,
+      "duration_ms": 30.0,
+      "bytes": 83656,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://www.notion.com/_next/static/chunks/1-3jtx_d4-tat.css",
+      "kind": "css",
+      "status": 200,
+      "start_ms": 359.74,
+      "duration_ms": 29.94,
+      "bytes": 2187,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://www.notion.com/_next/static/chunks/2wknfzvvprrdf.css",
+      "kind": "css",
+      "status": 200,
+      "start_ms": 359.93,
+      "duration_ms": 30.03,
+      "bytes": 481,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://www.notion.com/_next/static/chunks/377086hyyyk8i.css",
+      "kind": "css",
+      "status": 200,
+      "start_ms": 360.21,
+      "duration_ms": 31.6,
+      "bytes": 40207,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://www.notion.com/_next/static/chunks/0hmqkwl5s_g24.css",
+      "kind": "css",
+      "status": 200,
+      "start_ms": 360.31,
+      "duration_ms": 32.91,
+      "bytes": 3350,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://www.notion.com/_next/static/chunks/10fz88--sflhl.css",
+      "kind": "css",
+      "status": 200,
+      "start_ms": 360.44,
+      "duration_ms": 34.12,
+      "bytes": 9476,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://www.notion.com/_next/static/chunks/3nqo7rs_po007.css",
+      "kind": "css",
+      "status": 200,
+      "start_ms": 360.32,
+      "duration_ms": 34.27,
+      "bytes": 13339,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://www.notion.com/_next/static/chunks/2oesaon4_q14d.css",
+      "kind": "css",
+      "status": 200,
+      "start_ms": 360.76,
+      "duration_ms": 34.96,
+      "bytes": 629,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://www.notion.com/_next/static/chunks/0su2uzofx8n20.css",
+      "kind": "css",
+      "status": 200,
+      "start_ms": 360.04,
+      "duration_ms": 35.74,
+      "bytes": 2897,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://www.notion.com/_next/static/chunks/0792w_r_21qyd.css",
+      "kind": "css",
+      "status": 200,
+      "start_ms": 360.05,
+      "duration_ms": 35.87,
+      "bytes": 1441,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://www.notion.com/_next/static/chunks/0rx1bvh4lvnyg.css",
+      "kind": "css",
+      "status": 200,
+      "start_ms": 360.78,
+      "duration_ms": 35.16,
+      "bytes": 6271,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://www.notion.com/_next/static/chunks/2m-bp95msrt77.css",
+      "kind": "css",
+      "status": 200,
+      "start_ms": 360.53,
+      "duration_ms": 35.72,
+      "bytes": 77728,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://www.notion.com/_next/static/chunks/3egn0uoqkn007.css",
+      "kind": "css",
+      "status": 200,
+      "start_ms": 359.97,
+      "duration_ms": 38.34,
+      "bytes": 201,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://www.notion.com/_next/static/chunks/33subeq4i-4uw.css",
+      "kind": "css",
+      "status": 200,
+      "start_ms": 360.91,
+      "duration_ms": 37.48,
+      "bytes": 60027,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://www.notion.com/_next/static/chunks/0d90nnoqalqh2.css",
+      "kind": "css",
+      "status": 200,
+      "start_ms": 360.88,
+      "duration_ms": 37.89,
+      "bytes": 99656,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://www.notion.com/_next/static/chunks/1ikw-jh8hny2b.css",
+      "kind": "css",
+      "status": 200,
+      "start_ms": 360.95,
+      "duration_ms": 39.85,
+      "bytes": 36423,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://www.notion.com/_next/static/chunks/1fvxydv6_vf4o.css",
+      "kind": "css",
+      "status": 200,
+      "start_ms": 360.52,
+      "duration_ms": 40.28,
+      "bytes": 14072,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://www.notion.com/_next/static/chunks/1qvennizkkvxl.css",
+      "kind": "css",
+      "status": 200,
+      "start_ms": 361.04,
+      "duration_ms": 41.2,
+      "bytes": 18847,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://www.notion.com/_next/static/chunks/1zw4pp4h0vvxv.css",
+      "kind": "css",
+      "status": 200,
+      "start_ms": 361.0,
+      "duration_ms": 41.66,
+      "bytes": 134760,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://www.notion.com/_next/static/chunks/2a-y_5wyck7-4.css",
+      "kind": "css",
+      "status": 200,
+      "start_ms": 360.6,
+      "duration_ms": 44.49,
+      "bytes": 6141,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://www.notion.com/_next/static/chunks/35vcr80iaaqcv.css",
+      "kind": "css",
+      "status": 200,
+      "start_ms": 361.27,
+      "duration_ms": 43.84,
+      "bytes": 1050,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://www.notion.com/_next/static/chunks/06tcf0q1_ypln.css",
+      "kind": "css",
+      "status": 200,
+      "start_ms": 361.19,
+      "duration_ms": 43.94,
+      "bytes": 2699,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://www.notion.com/_next/static/chunks/2a7clvvl1a5ip.css",
+      "kind": "css",
+      "status": 200,
+      "start_ms": 361.11,
+      "duration_ms": 44.04,
+      "bytes": 4459,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://www.notion.com/_next/static/chunks/1avs2zh-790f9.css",
+      "kind": "css",
+      "status": 200,
+      "start_ms": 361.35,
+      "duration_ms": 43.84,
+      "bytes": 9354,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://www.notion.com/_next/static/chunks/1goyni53k76sl.css",
+      "kind": "css",
+      "status": 200,
+      "start_ms": 360.69,
+      "duration_ms": 44.55,
+      "bytes": 2749,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://www.notion.com/_next/static/chunks/0olicoqc7rv9d.css",
+      "kind": "css",
+      "status": 200,
+      "start_ms": 361.23,
+      "duration_ms": 44.01,
+      "bytes": 3044,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://www.notion.com/_next/static/chunks/0ly549j4ujquo.css",
+      "kind": "css",
+      "status": 200,
+      "start_ms": 359.68,
+      "duration_ms": 47.09,
+      "bytes": 410982,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://www.notion.com/_next/static/chunks/2ha1_rt1s4oaj.css",
+      "kind": "css",
+      "status": 200,
+      "start_ms": 361.29,
+      "duration_ms": 45.67,
+      "bytes": 26186,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://www.notion.com/_next/static/chunks/24v-t8cw63sb5.css",
+      "kind": "css",
+      "status": 200,
+      "start_ms": 361.5,
+      "duration_ms": 46.31,
+      "bytes": 9923,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://www.notion.com/_next/static/chunks/448ygg1oaxkkp.css",
+      "kind": "css",
+      "status": 200,
+      "start_ms": 360.56,
+      "duration_ms": 47.44,
+      "bytes": 38277,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://www.notion.com/_next/static/chunks/046159p1t-7rm.css",
+      "kind": "css",
+      "status": 200,
+      "start_ms": 361.39,
+      "duration_ms": 46.78,
+      "bytes": 11408,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://www.notion.com/_next/static/chunks/3sb7d0aznvqt7.css",
+      "kind": "css",
+      "status": 200,
+      "start_ms": 361.44,
+      "duration_ms": 47.7,
+      "bytes": 1031,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://www.notion.com/_next/static/chunks/3qkoocm722gy5.css",
+      "kind": "css",
+      "status": 200,
+      "start_ms": 361.47,
+      "duration_ms": 47.81,
+      "bytes": 22018,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://www.notion.com/_next/static/chunks/2wd-nx4m6i8ho.css",
+      "kind": "css",
+      "status": 200,
+      "start_ms": 360.81,
+      "duration_ms": 49.71,
+      "bytes": 42666,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://www.notion.com/_next/static/chunks/3jryia956_ka3.css",
+      "kind": "css",
+      "status": 200,
+      "start_ms": 361.08,
+      "duration_ms": 60.66,
+      "bytes": 473133,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://www.notion.com/_next/static/chunks/0cz1d0mv5g_q7.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 531.8,
+      "duration_ms": 28.55,
+      "bytes": 112594,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://www.notion.com/_next/static/chunks/0uicwvq23q5j6.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 629.21,
+      "duration_ms": 20.71,
+      "bytes": 2544,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://www.notion.com/_next/static/chunks/3kpotddlcynqr.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 650.77,
+      "duration_ms": 16.82,
+      "bytes": 49711,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://www.notion.com/_next/static/chunks/398xs5vgfrgf3.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 677.89,
+      "duration_ms": 22.6,
+      "bytes": 36108,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://www.notion.com/_next/static/chunks/228aqmpe_a6rv.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 710.09,
+      "duration_ms": 20.5,
+      "bytes": 49227,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://www.notion.com/_next/static/chunks/2rltebvoh9y-8.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 743.46,
+      "duration_ms": 16.65,
+      "bytes": 17800,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://www.notion.com/_next/static/chunks/39r0b-ku86fhx.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 764.06,
+      "duration_ms": 17.37,
+      "bytes": 62561,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://www.notion.com/_next/static/chunks/1-8oh3n-vzukz.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 810.84,
+      "duration_ms": 13.15,
+      "bytes": 29483,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://www.notion.com/_next/static/chunks/3gbf4507r6497.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 839.2,
+      "duration_ms": 21.34,
+      "bytes": 41039,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://www.notion.com/_next/static/chunks/3htz2og7mcaj3.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 865.5,
+      "duration_ms": 15.38,
+      "bytes": 37588,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://www.notion.com/_next/static/chunks/1h-4td5pn7ic4.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 901.31,
+      "duration_ms": 19.56,
+      "bytes": 18292,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://www.notion.com/_next/static/chunks/3fvyx4xmgnl99.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 932.15,
+      "duration_ms": 18.81,
+      "bytes": 17544,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://www.notion.com/_next/static/chunks/03i09a792qx1z.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 964.9,
+      "duration_ms": 15.77,
+      "bytes": 123047,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://www.notion.com/_next/static/chunks/1kdfz-bu9m9vt.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 1049.66,
+      "duration_ms": 21.14,
+      "bytes": 205355,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://www.notion.com/_next/static/chunks/02jbvqf7gukkj.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 1165.33,
+      "duration_ms": 15.51,
+      "bytes": 21198,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://www.notion.com/_next/static/chunks/303iy02yn-5mk.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 1186.33,
+      "duration_ms": 17.44,
+      "bytes": 45253,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://www.notion.com/_next/static/chunks/00fh2nhud5v8r.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 1215.96,
+      "duration_ms": 14.89,
+      "bytes": 28462,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://www.notion.com/_next/static/chunks/3_hfq_4fnaww1.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 1235.06,
+      "duration_ms": 15.15,
+      "bytes": 53072,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://www.notion.com/_next/static/chunks/0-n4h8v7dw09q.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 1269.85,
+      "duration_ms": 12.7,
+      "bytes": 94052,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://www.notion.com/_next/static/chunks/2un92yg41rf5u.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 1320.21,
+      "duration_ms": 20.39,
+      "bytes": 29372,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://www.notion.com/_next/static/chunks/40vp51tu2sp-t.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 1347.0,
+      "duration_ms": 13.02,
+      "bytes": 35885,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://www.notion.com/_next/static/chunks/3oz59-76zng9v.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 1375.75,
+      "duration_ms": 24.47,
+      "bytes": 29920,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://www.notion.com/_next/static/chunks/26nmz_3f-c33d.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 1414.34,
+      "duration_ms": 16.94,
+      "bytes": 25700,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://www.notion.com/_next/static/chunks/1id9td7o434ul.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 1437.07,
+      "duration_ms": 13.2,
+      "bytes": 22801,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://www.notion.com/_next/static/chunks/turbopack-0rw29v8dsd-kr.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 1454.01,
+      "duration_ms": 16.45,
+      "bytes": 11576,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://www.notion.com/_next/static/chunks/34o7x0_org3p3.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 1512.73,
+      "duration_ms": 18.09,
+      "bytes": 1025,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://www.notion.com/_next/static/chunks/2-jorx3ax10wr.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 1531.84,
+      "duration_ms": 19.2,
+      "bytes": 23528,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://www.notion.com/_next/static/chunks/01bc6re8513ph.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 1558.38,
+      "duration_ms": 22.41,
+      "bytes": 22229,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://www.notion.com/_next/static/chunks/3ga4v3wxz_2k0.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 1587.61,
+      "duration_ms": 12.77,
+      "bytes": 27648,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://www.notion.com/_next/static/chunks/3dvnqha-wmgxo.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 1609.12,
+      "duration_ms": 11.68,
+      "bytes": 25932,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://www.notion.com/_next/static/chunks/0lwdjjytioflt.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 1631.13,
+      "duration_ms": 19.58,
+      "bytes": 27039,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://www.notion.com/_next/static/chunks/2t-41y5n70ub0.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 1657.04,
+      "duration_ms": 13.53,
+      "bytes": 52770,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://www.notion.com/_next/static/chunks/29843tg0qb067.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 1678.45,
+      "duration_ms": 22.64,
+      "bytes": 32875,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://www.notion.com/_next/static/chunks/1588kg1zovnhx.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 1730.0,
+      "duration_ms": 21.0,
+      "bytes": 36919,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://www.notion.com/_next/static/chunks/3l1h10to6wnw_.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 1767.8,
+      "duration_ms": 23.09,
+      "bytes": 38437,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://www.notion.com/_next/static/chunks/0bdp60b7erwbe.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 1827.29,
+      "duration_ms": 23.68,
+      "bytes": 131039,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://www.notion.com/_next/static/chunks/1lgy1ke_5o9q1.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 1887.0,
+      "duration_ms": 23.83,
+      "bytes": 57446,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://www.notion.com/_next/static/chunks/1qzi4pxffbbva.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 1946.14,
+      "duration_ms": 15.15,
+      "bytes": 158214,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://www.notion.com/_next/static/chunks/2wck392bsqui-.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 1975.13,
+      "duration_ms": 25.74,
+      "bytes": 67221,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://www.notion.com/_next/static/chunks/3p7e6q2fc_pne.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 2032.56,
+      "duration_ms": 18.12,
+      "bytes": 98309,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://www.notion.com/_next/static/chunks/40p-7lnmodisi.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 2062.43,
+      "duration_ms": 19.16,
+      "bytes": 170548,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://www.notion.com/_next/static/chunks/0ylqldenzoowz.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 2128.93,
+      "duration_ms": 22.19,
+      "bytes": 42072,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://www.notion.com/_next/static/chunks/2fyqk44a2wzkx.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 2162.01,
+      "duration_ms": 20.61,
+      "bytes": 79717,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://www.notion.com/_next/static/chunks/1w7b_hj5e05-5.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 2225.04,
+      "duration_ms": 25.78,
+      "bytes": 27279,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://www.notion.com/_next/static/chunks/06dfah2naiir6.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 2268.18,
+      "duration_ms": 23.38,
+      "bytes": 234607,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://www.notion.com/_next/static/chunks/2_5ajpc8mboxy.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 2352.1,
+      "duration_ms": 18.57,
+      "bytes": 101424,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://www.notion.com/_next/static/3b447f27939d6129611d8cd76ce32e8cc03bc8f7/_buildManifest.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 2382.88,
+      "duration_ms": 18.59,
+      "bytes": 203941,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://www.notion.com/_next/static/3b447f27939d6129611d8cd76ce32e8cc03bc8f7/_ssgManifest.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 2421.63,
+      "duration_ms": 19.29,
+      "bytes": 259,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://www.notion.com/_next/static/3b447f27939d6129611d8cd76ce32e8cc03bc8f7/_clientMiddlewareManifest.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 2442.25,
+      "duration_ms": 18.39,
+      "bytes": 1702,
+      "from_cache": false,
+      "error": null
+    }
+  ],
+  "script_timings": [],
+  "boot_checklist": [],
+  "issues": [
+    {
+      "severity": "ERROR",
+      "category": "JS",
+      "url": "https://www.notion.com/_next/static/chunks/2rltebvoh9y-8.js",
+      "line": 1,
+      "message": "https://www.notion.com/_next/static/chunks/2rltebvoh9y-8.js:1: SyntaxError: Illegal 'use strict' directive in function with non-simple parameter list"
+    },
+    {
+      "severity": "ERROR",
+      "category": "JS",
+      "url": "https://www.notion.com/_next/static/chunks/3gbf4507r6497.js",
+      "line": 1,
+      "message": "https://www.notion.com/_next/static/chunks/3gbf4507r6497.js:1: SyntaxError: Illegal 'use strict' directive in function with non-simple parameter list"
+    },
+    {
+      "severity": "ERROR",
+      "category": "JS",
+      "url": "https://www.notion.com/_next/static/chunks/2un92yg41rf5u.js",
+      "line": 1,
+      "message": "https://www.notion.com/_next/static/chunks/2un92yg41rf5u.js:1: SyntaxError: Illegal 'use strict' directive in function with non-simple parameter list"
+    },
+    {
+      "severity": "ERROR",
+      "category": "JS",
+      "url": "https://www.notion.com/_next/static/chunks/40vp51tu2sp-t.js",
+      "line": 1,
+      "message": "https://www.notion.com/_next/static/chunks/40vp51tu2sp-t.js:1: SyntaxError: Illegal 'use strict' directive in function with non-simple parameter list"
+    },
+    {
+      "severity": "ERROR",
+      "category": "JS",
+      "url": "https://www.notion.com/_next/static/chunks/1id9td7o434ul.js",
+      "line": 1,
+      "message": "https://www.notion.com/_next/static/chunks/1id9td7o434ul.js:1: SyntaxError: Illegal 'use strict' directive in function with non-simple parameter list"
+    },
+    {
+      "severity": "ERROR",
+      "category": "JS",
+      "url": "https://www.notion.com/_next/static/chunks/01bc6re8513ph.js",
+      "line": 4,
+      "message": "https://www.notion.com/_next/static/chunks/01bc6re8513ph.js:4: SyntaxError (4:2742): expected identifier, got LBracket"
+    },
+    {
+      "severity": "ERROR",
+      "category": "JS",
+      "url": "https://www.notion.com/_next/static/chunks/3ga4v3wxz_2k0.js",
+      "line": 1,
+      "message": "https://www.notion.com/_next/static/chunks/3ga4v3wxz_2k0.js:1: SyntaxError: Illegal 'use strict' directive in function with non-simple parameter list"
+    },
+    {
+      "severity": "ERROR",
+      "category": "JS",
+      "url": "https://www.notion.com/_next/static/chunks/3dvnqha-wmgxo.js",
+      "line": 1,
+      "message": "https://www.notion.com/_next/static/chunks/3dvnqha-wmgxo.js:1: SyntaxError: Illegal 'use strict' directive in function with non-simple parameter list"
+    },
+    {
+      "severity": "ERROR",
+      "category": "JS",
+      "url": "https://www.notion.com/_next/static/chunks/0lwdjjytioflt.js",
+      "line": 1,
+      "message": "https://www.notion.com/_next/static/chunks/0lwdjjytioflt.js:1: SyntaxError: Illegal 'use strict' directive in function with non-simple parameter list"
+    },
+    {
+      "severity": "ERROR",
+      "category": "JS",
+      "url": "https://www.notion.com/_next/static/chunks/2t-41y5n70ub0.js",
+      "line": 1,
+      "message": "https://www.notion.com/_next/static/chunks/2t-41y5n70ub0.js:1: SyntaxError: Illegal 'use strict' directive in function with non-simple parameter list"
+    },
+    {
+      "severity": "ERROR",
+      "category": "JS",
+      "url": "https://www.notion.com/_next/static/chunks/0bdp60b7erwbe.js",
+      "line": 1,
+      "message": "https://www.notion.com/_next/static/chunks/0bdp60b7erwbe.js:1: SyntaxError: Illegal 'use strict' directive in function with non-simple parameter list"
+    },
+    {
+      "severity": "ERROR",
+      "category": "JS",
+      "url": "https://www.notion.com/_next/static/chunks/3p7e6q2fc_pne.js",
+      "line": 1,
+      "message": "https://www.notion.com/_next/static/chunks/3p7e6q2fc_pne.js:1: SyntaxError: Illegal 'use strict' directive in function with non-simple parameter list"
+    },
+    {
+      "severity": "ERROR",
+      "category": "JS",
+      "url": "https://www.notion.com/_next/static/chunks/40p-7lnmodisi.js",
+      "line": 1,
+      "message": "https://www.notion.com/_next/static/chunks/40p-7lnmodisi.js:1: SyntaxError: Illegal 'use strict' directive in function with non-simple parameter list"
+    },
+    {
+      "severity": "ERROR",
+      "category": "JS",
+      "url": "https://www.notion.com/_next/static/chunks/0ylqldenzoowz.js",
+      "line": 1,
+      "message": "https://www.notion.com/_next/static/chunks/0ylqldenzoowz.js:1: SyntaxError: Illegal 'use strict' directive in function with non-simple parameter list"
+    },
+    {
+      "severity": "ERROR",
+      "category": "JS",
+      "url": "https://www.notion.com/_next/static/chunks/2_5ajpc8mboxy.js",
+      "line": 1,
+      "message": "https://www.notion.com/_next/static/chunks/2_5ajpc8mboxy.js:1: SyntaxError: Illegal 'use strict' directive in function with non-simple parameter list"
+    }
+  ]
+}

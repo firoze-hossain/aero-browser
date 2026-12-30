@@ -1,0 +1,215 @@
+[
+  {
+    "id": "01_youtube",
+    "url": "https://www.youtube.com/",
+    "html_captured": true,
+    "chromium_png": true,
+    "aero_ok": true,
+    "js_errors": 0,
+    "aero_boxes": 443
+  },
+  {
+    "id": "02_github_home",
+    "url": "https://github.com/",
+    "html_captured": true,
+    "chromium_png": true,
+    "aero_ok": true,
+    "js_errors": 0,
+    "aero_boxes": 671
+  },
+  {
+    "id": "03_github_repo",
+    "url": "https://github.com/rust-lang/rust",
+    "error": "Command '['/home/firoze/projects/others/aero-browser/target/release/aero', '--trace-url', 'https://github.com/rust-lang/rust', '--dump-layout', '/home/firoze/projects/others/aero-browser/tools/corpus_25/03_github_repo/aero_layout.txt']' timed out after 35 seconds"
+  },
+  {
+    "id": "04_gmail_login",
+    "url": "https://accounts.google.com/ServiceLogin?service=mail",
+    "html_captured": true,
+    "chromium_png": true,
+    "aero_ok": true,
+    "js_errors": 1,
+    "aero_boxes": 109
+  },
+  {
+    "id": "05_x",
+    "url": "https://x.com/",
+    "error": "Command '['/home/firoze/projects/others/aero-browser/target/release/aero', '--trace-url', 'https://x.com/', '--dump-layout', '/home/firoze/projects/others/aero-browser/tools/corpus_25/05_x/aero_layout.txt']' timed out after 35 seconds"
+  },
+  {
+    "id": "06_facebook",
+    "url": "https://www.facebook.com/",
+    "html_captured": true,
+    "chromium_png": true,
+    "aero_ok": true,
+    "js_errors": 1,
+    "aero_boxes": 242
+  },
+  {
+    "id": "07_wikipedia",
+    "url": "https://en.wikipedia.org/wiki/Rust_(programming_language)",
+    "html_captured": true,
+    "chromium_png": true,
+    "aero_ok": true,
+    "js_errors": 0,
+    "aero_boxes": 9604
+  },
+  {
+    "id": "08_amazon",
+    "url": "https://www.amazon.com/",
+    "html_captured": true,
+    "chromium_png": true,
+    "aero_ok": true,
+    "js_errors": 2,
+    "aero_boxes": 3
+  },
+  {
+    "id": "09_reddit",
+    "url": "https://www.reddit.com/",
+    "html_captured": true,
+    "chromium_png": true,
+    "aero_ok": true,
+    "js_errors": 0,
+    "aero_boxes": 57
+  },
+  {
+    "id": "10_bdjobs",
+    "url": "https://www.bdjobs.com/",
+    "html_captured": true,
+    "chromium_png": true,
+    "aero_ok": true,
+    "js_errors": 0,
+    "aero_boxes": 2313
+  },
+  {
+    "id": "11_bbc",
+    "url": "https://www.bbc.com/",
+    "html_captured": true,
+    "chromium_png": true,
+    "aero_ok": true,
+    "js_errors": 32,
+    "aero_boxes": 2414
+  },
+  {
+    "id": "12_cnn",
+    "url": "https://www.cnn.com/",
+    "error": "Command '['/home/firoze/projects/others/aero-browser/target/release/aero', '--trace-url', 'https://www.cnn.com/', '--dump-layout', '/home/firoze/projects/others/aero-browser/tools/corpus_25/12_cnn/aero_layout.txt']' timed out after 35 seconds"
+  },
+  {
+    "id": "13_stackoverflow",
+    "url": "https://stackoverflow.com/",
+    "html_captured": true,
+    "chromium_png": true,
+    "aero_ok": true,
+    "js_errors": 0,
+    "aero_boxes": 0
+  },
+  {
+    "id": "14_linkedin",
+    "url": "https://www.linkedin.com/",
+    "html_captured": true,
+    "chromium_png": true,
+    "aero_ok": true,
+    "js_errors": 315,
+    "aero_boxes": 334
+  },
+  {
+    "id": "15_netflix_login",
+    "url": "https://www.netflix.com/login",
+    "html_captured": true,
+    "chromium_png": true,
+    "aero_ok": true,
+    "js_errors": 2,
+    "aero_boxes": 102
+  },
+  {
+    "id": "16_google_search",
+    "url": "https://www.google.com/search?q=rust",
+    "html_captured": true,
+    "chromium_png": true,
+    "aero_ok": true,
+    "js_errors": 0,
+    "aero_boxes": 2
+  },
+  {
+    "id": "17_bing",
+    "url": "https://www.bing.com/search?q=rust",
+    "html_captured": true,
+    "chromium_png": true,
+    "aero_ok": true,
+    "js_errors": 2,
+    "aero_boxes": 275
+  },
+  {
+    "id": "18_twitch",
+    "url": "https://www.twitch.tv/",
+    "html_captured": true,
+    "chromium_png": true,
+    "aero_ok": true,
+    "js_errors": 2,
+    "aero_boxes": 20
+  },
+  {
+    "id": "19_discord_login",
+    "url": "https://discord.com/login",
+    "html_captured": true,
+    "chromium_png": true,
+    "aero_ok": true,
+    "js_errors": 2,
+    "aero_boxes": 4
+  },
+  {
+    "id": "20_notion",
+    "url": "https://www.notion.so/",
+    "html_captured": true,
+    "chromium_png": true,
+    "aero_ok": true,
+    "js_errors": 15,
+    "aero_boxes": 1651
+  },
+  {
+    "id": "21_figma",
+    "url": "https://www.figma.com/",
+    "html_captured": true,
+    "chromium_png": true,
+    "aero_ok": true,
+    "js_errors": 1,
+    "aero_boxes": 2
+  },
+  {
+    "id": "22_slack_login",
+    "url": "https://slack.com/signin",
+    "html_captured": true,
+    "chromium_png": true,
+    "aero_ok": true,
+    "js_errors": 0,
+    "aero_boxes": 0
+  },
+  {
+    "id": "23_prothom_alo",
+    "url": "https://www.prothomalo.com/",
+    "html_captured": true,
+    "chromium_png": true,
+    "aero_ok": true,
+    "js_errors": 1,
+    "aero_boxes": 360
+  },
+  {
+    "id": "24_daraz",
+    "url": "https://www.daraz.com.bd/",
+    "html_captured": true,
+    "chromium_png": true,
+    "aero_ok": true,
+    "js_errors": 7,
+    "aero_boxes": 1634
+  },
+  {
+    "id": "25_pathao",
+    "url": "https://pathao.com/",
+    "html_captured": true,
+    "chromium_png": true,
+    "aero_ok": true,
+    "js_errors": 1,
+    "aero_boxes": 408
+  }
+]

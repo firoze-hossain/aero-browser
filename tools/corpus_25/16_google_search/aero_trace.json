@@ -1,0 +1,25 @@
+{
+  "url": "https://www.google.com/search?q=rust",
+  "html_fetch_ms": 1017.29,
+  "html_first_paint_ms": 1017.29,
+  "css_fetch_ms": 19.29,
+  "js_init_ms": 112.0,
+  "dom_interactive_ms": 1148.58,
+  "load_ms": 1148.58,
+  "total_ready_ms": 1148.58,
+  "resources": [
+    {
+      "url": "https://www.google.com/search?q=rust",
+      "kind": "document",
+      "status": 200,
+      "start_ms": 0.0,
+      "duration_ms": 1017.29,
+      "bytes": 94334,
+      "from_cache": false,
+      "error": null
+    }
+  ],
+  "script_timings": [],
+  "boot_checklist": [],
+  "issues": []
+}

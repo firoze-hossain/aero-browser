@@ -1,90 +1,190 @@
 {
   "url": "https://accounts.google.com/v3/signin/",
-  "html_fetch_ms": 1170.77,
-  "html_first_paint_ms": 1170.77,
-  "css_fetch_ms": 53.28,
-  "js_init_ms": 2472.3,
-  "dom_interactive_ms": 3696.35,
-  "load_ms": 3696.36,
-  "total_ready_ms": 3696.36,
+  "html_fetch_ms": 900.03,
+  "html_first_paint_ms": 900.03,
+  "css_fetch_ms": 219.86,
+  "js_init_ms": 7237.52,
+  "dom_interactive_ms": 8357.4,
+  "load_ms": 8357.41,
+  "total_ready_ms": 8357.41,
   "resources": [
     {
       "url": "https://accounts.google.com/v3/signin/",
       "kind": "document",
       "status": 200,
       "start_ms": 0.0,
-      "duration_ms": 1170.77,
-      "bytes": 1249205,
+      "duration_ms": 900.03,
+      "bytes": 1249327,
       "from_cache": false,
       "error": null
     },
     {
-      "url": "https://www.gstatic.com/_/mss/boq-identity/_/js/k=boq-identity.AccountsSignInUi.en_US.tyslKbVys5I.es5.O/am=D_xRAgAAAAAAOOIJAQCACAAq-A0AIIBgDbinBbAChAwAAAAAACAAAHAFAACpEoA/d=1/excm=_b,_tp,identifierview/ed=1/dg=0/wt=2/ujg=1/rs=AOaEmlHtQnPIopxM4Fqnj2dolXZX8oCc2Q/dti=1/m=_b,_tp",
+      "url": "https://www.gstatic.com/_/mss/boq-identity/_/js/k=boq-identity.AccountsSignInUi.en_US.tyslKbVys5I.es5.O/am=D_xRAgAAAAAAOOIJAQCACABK-A0AIIBgDbinBbAChAwAAAAAACAAAHAFAACpEoA/d=1/excm=_b,_tp,identifierview/ed=1/dg=0/wt=2/ujg=1/rs=AOaEmlFpxBrAJ-ERz7Dc8KfZtpVQQp8WaA/dti=1/m=_b,_tp",
       "kind": "fetch",
       "status": 200,
-      "start_ms": 1495.38,
-      "duration_ms": 276.81,
+      "start_ms": 1598.83,
+      "duration_ms": 341.54,
       "bytes": 1230995,
       "from_cache": false,
       "error": null
     },
     {
-      "url": "https://www.gstatic.com/_/mss/boq-identity/_/js/k=boq-identity.AccountsSignInUi.en_US.tyslKbVys5I.es5.O/ck=boq-identity.AccountsSignInUi.GfqxjoJymj0.L.B1.O/am=D_xRAgAAAAAAOOIJAQCACAAq-A0AIIBgDbinBbAChAwAAAAAACAAAHAFAACpEoA/d=1/exm=_b,_tp/excm=_b,_tp,identifierview/ed=1/wt=2/ujg=1/rs=AOaEmlEXSU7FMIfAqCq7cHFz811hbMlQCQ/ee=ASJRFf:DAnQ7e;Al0B8:kibjWe;BcQPH:lOY4De;DaIJ8c:iAskyc;EVNhjf:pw70Gc;EkYFhd:GwYlN;EmZ2Bf:zr1jrb;F0p8ed:zkxOHd;Itn51b:BL8wqd;JsbNhc:Xd8iUd;K5nYTd:ZDZcre;LBgRLc:XVMNvd;Me32dd:MEeYgc;NJ1rfe:qTnoBf;NPKaK:PVlQOd;NSEoX:lazG7b;Pjplud:EEDORb;QGR0gd:Mlhmy;Qi0VDf:Z8tw0d;QmdKjc:F43khe;RXZJ9:NlLKQc;SMDL4c:K0PMbc;SNUn3:ZwDk9d;ScI3Yc:e7Hzgb;UpnZUd:nnwwYc;Uvc8o:VDovNc;UyjXyd:qXkWrc;VlRiDf:j7ZRif;XdiAjb:NLiXbe;YIZmRd:A1yn5d;a56pNe:JEfCwb;cEt90b:ws9Tlc;dIoSBb:SpsfSb;dowIGb:ebZ3mb;eBAeSb:zbML3c;iFQyKf:QIhFr;j9c1Cc:xywqXb;lGvXed:Gtn19d;lOO0Vd:OTA3Ae;nTuGK:JKNPM;oGtAuc:sOXFj;oSUNyd:K0PMbc;oXZmbc:tUnxGc;pXdRYb:L9OGUe;qQEoOc:KUM7Z;qafBPd:yDVVkb;qddgKe:xQtZb;sHdTOe:nSePib;tNTPZc:bCwP4c;twueg:ouk7y;vNjB7d:YTxL4;wPl4gf:eRWIQd;wR5FRb:siKnQd;wc73nd:kqeOEd;wtUFaf:tcbpC;yxTchf:KUM7Z/dti=1/m=byfTOb,lsjVmc,LEikZe",
+      "url": "https://www.gstatic.com/_/mss/boq-identity/_/js/k=boq-identity.AccountsSignInUi.en_US.tyslKbVys5I.es5.O/ck=boq-identity.AccountsSignInUi.GfqxjoJymj0.L.B1.O/am=D_xRAgAAAAAAOOIJAQCACABK-A0AIIBgDbinBbAChAwAAAAAACAAAHAFAACpEoA/d=1/exm=_b,_tp/excm=_b,_tp,identifierview/ed=1/wt=2/ujg=1/rs=AOaEmlG-8up3unMgGlo6f8_oc7HXpy8peg/ee=ASJRFf:DAnQ7e;Al0B8:kibjWe;BcQPH:lOY4De;DaIJ8c:iAskyc;EVNhjf:pw70Gc;EkYFhd:GwYlN;EmZ2Bf:zr1jrb;F0p8ed:zkxOHd;Itn51b:BL8wqd;JsbNhc:Xd8iUd;K5nYTd:ZDZcre;LBgRLc:XVMNvd;Me32dd:MEeYgc;NJ1rfe:qTnoBf;NPKaK:PVlQOd;NSEoX:lazG7b;Pjplud:EEDORb;QGR0gd:Mlhmy;Qi0VDf:Z8tw0d;QmdKjc:F43khe;RXZJ9:NlLKQc;SMDL4c:K0PMbc;SNUn3:ZwDk9d;ScI3Yc:e7Hzgb;UpnZUd:nnwwYc;Uvc8o:VDovNc;UyjXyd:qXkWrc;VlRiDf:j7ZRif;XdiAjb:NLiXbe;YIZmRd:A1yn5d;a56pNe:JEfCwb;cEt90b:ws9Tlc;dIoSBb:SpsfSb;dowIGb:ebZ3mb;eBAeSb:zbML3c;iFQyKf:QIhFr;j9c1Cc:xywqXb;lGvXed:Gtn19d;lOO0Vd:OTA3Ae;nTuGK:JKNPM;oGtAuc:sOXFj;oSUNyd:K0PMbc;oXZmbc:tUnxGc;pXdRYb:L9OGUe;qQEoOc:KUM7Z;qafBPd:yDVVkb;qddgKe:xQtZb;sHdTOe:nSePib;tNTPZc:bCwP4c;twueg:ouk7y;vNjB7d:YTxL4;wPl4gf:eRWIQd;wR5FRb:siKnQd;wc73nd:kqeOEd;wtUFaf:tcbpC;yxTchf:KUM7Z/dti=1/m=byfTOb,lsjVmc,LEikZe",
       "kind": "fetch",
       "status": 200,
-      "start_ms": 2128.43,
-      "duration_ms": 91.27,
+      "start_ms": 2869.13,
+      "duration_ms": 45.15,
       "bytes": 41535,
       "from_cache": false,
       "error": null
     },
     {
-      "url": "https://www.gstatic.com/_/mss/boq-identity/_/js/k=boq-identity.AccountsSignInUi.en_US.tyslKbVys5I.es5.O/ck=boq-identity.AccountsSignInUi.GfqxjoJymj0.L.B1.O/am=D_xRAgAAAAAAOOIJAQCACAAq-A0AIIBgDbinBbAChAwAAAAAACAAAHAFAACpEoA/d=1/exm=LEikZe,_b,_tp,byfTOb,lsjVmc/excm=_b,_tp,identifierview/ed=1/wt=2/ujg=1/rs=AOaEmlEXSU7FMIfAqCq7cHFz811hbMlQCQ/ee=ASJRFf:DAnQ7e;Al0B8:kibjWe;BcQPH:lOY4De;DaIJ8c:iAskyc;EVNhjf:pw70Gc;EkYFhd:GwYlN;EmZ2Bf:zr1jrb;F0p8ed:zkxOHd;Itn51b:BL8wqd;JsbNhc:Xd8iUd;K5nYTd:ZDZcre;LBgRLc:XVMNvd;Me32dd:MEeYgc;NJ1rfe:qTnoBf;NPKaK:PVlQOd;NSEoX:lazG7b;Pjplud:EEDORb;QGR0gd:Mlhmy;Qi0VDf:Z8tw0d;QmdKjc:F43khe;RXZJ9:NlLKQc;SMDL4c:K0PMbc;SNUn3:ZwDk9d;ScI3Yc:e7Hzgb;UpnZUd:nnwwYc;Uvc8o:VDovNc;UyjXyd:qXkWrc;VlRiDf:j7ZRif;XdiAjb:NLiXbe;YIZmRd:A1yn5d;a56pNe:JEfCwb;cEt90b:ws9Tlc;dIoSBb:SpsfSb;dowIGb:ebZ3mb;eBAeSb:zbML3c;iFQyKf:QIhFr;j9c1Cc:xywqXb;lGvXed:Gtn19d;lOO0Vd:OTA3Ae;nTuGK:JKNPM;oGtAuc:sOXFj;oSUNyd:K0PMbc;oXZmbc:tUnxGc;pXdRYb:L9OGUe;qQEoOc:KUM7Z;qafBPd:yDVVkb;qddgKe:xQtZb;sHdTOe:nSePib;tNTPZc:bCwP4c;twueg:ouk7y;vNjB7d:YTxL4;wPl4gf:eRWIQd;wR5FRb:siKnQd;wc73nd:kqeOEd;wtUFaf:tcbpC;yxTchf:KUM7Z/dti=1/m=SCuOPb,IZT63,YYmHzb,pw70Gc,ws9Tlc,KUM7Z,siKnQd,L1AAkb,qTnoBf,gJzDyc,cciGGe,m9oV,vjKJJ,y5vRwf,DqMihc,K1ZKnb,ZSzced,lkFgGf,SD8Jgb,mvkUhe,CMcBD,Fndnac,t2srLd,EN3i8d,z0u0L,xiZRqc,L9OGUe,PrPYRd,cYShmd,QIhFr,eWuMIe,inNHtf,oLggrd,WpP9Yc,lwddkf,xQtZb,jNpgbe,tUnxGc,EFQ78c,hc6Ubd,kqeOEd,SpsfSb,zbML3c,zr1jrb,OVRNMb,vHEMJe,YTxL4,YHI3We,shdUjf,Uas9Hd,zy0vNb,OgOVNe,K0PMbc,MY7mZe,qmdT9,GwYlN,NLiXbe,LDQI",
+      "url": "https://www.gstatic.com/_/mss/boq-identity/_/js/k=boq-identity.AccountsSignInUi.en_US.tyslKbVys5I.es5.O/ck=boq-identity.AccountsSignInUi.GfqxjoJymj0.L.B1.O/am=D_xRAgAAAAAAOOIJAQCACABK-A0AIIBgDbinBbAChAwAAAAAACAAAHAFAACpEoA/d=1/exm=LEikZe,_b,_tp,byfTOb,lsjVmc/excm=_b,_tp,identifierview/ed=1/wt=2/ujg=1/rs=AOaEmlG-8up3unMgGlo6f8_oc7HXpy8peg/ee=ASJRFf:DAnQ7e;Al0B8:kibjWe;BcQPH:lOY4De;DaIJ8c:iAskyc;EVNhjf:pw70Gc;EkYFhd:GwYlN;EmZ2Bf:zr1jrb;F0p8ed:zkxOHd;Itn51b:BL8wqd;JsbNhc:Xd8iUd;K5nYTd:ZDZcre;LBgRLc:XVMNvd;Me32dd:MEeYgc;NJ1rfe:qTnoBf;NPKaK:PVlQOd;NSEoX:lazG7b;Pjplud:EEDORb;QGR0gd:Mlhmy;Qi0VDf:Z8tw0d;QmdKjc:F43khe;RXZJ9:NlLKQc;SMDL4c:K0PMbc;SNUn3:ZwDk9d;ScI3Yc:e7Hzgb;UpnZUd:nnwwYc;Uvc8o:VDovNc;UyjXyd:qXkWrc;VlRiDf:j7ZRif;XdiAjb:NLiXbe;YIZmRd:A1yn5d;a56pNe:JEfCwb;cEt90b:ws9Tlc;dIoSBb:SpsfSb;dowIGb:ebZ3mb;eBAeSb:zbML3c;iFQyKf:QIhFr;j9c1Cc:xywqXb;lGvXed:Gtn19d;lOO0Vd:OTA3Ae;nTuGK:JKNPM;oGtAuc:sOXFj;oSUNyd:K0PMbc;oXZmbc:tUnxGc;pXdRYb:L9OGUe;qQEoOc:KUM7Z;qafBPd:yDVVkb;qddgKe:xQtZb;sHdTOe:nSePib;tNTPZc:bCwP4c;twueg:ouk7y;vNjB7d:YTxL4;wPl4gf:eRWIQd;wR5FRb:siKnQd;wc73nd:kqeOEd;wtUFaf:tcbpC;yxTchf:KUM7Z/dti=1/m=SCuOPb,IZT63,YYmHzb,pw70Gc,ws9Tlc,KUM7Z,siKnQd,L1AAkb,qTnoBf,gJzDyc,cciGGe,m9oV,vjKJJ,y5vRwf,DqMihc,K1ZKnb,ZSzced,lkFgGf,SD8Jgb,mvkUhe,CMcBD,Fndnac,t2srLd,EN3i8d,z0u0L,xiZRqc,L9OGUe,PrPYRd,cYShmd,QIhFr,eWuMIe,inNHtf,oLggrd,WpP9Yc,lwddkf,xQtZb,jNpgbe,tUnxGc,EFQ78c,hc6Ubd,kqeOEd,SpsfSb,zbML3c,zr1jrb,OVRNMb,vHEMJe,YTxL4,YHI3We,shdUjf,Uas9Hd,zy0vNb,OgOVNe,K0PMbc,MY7mZe,qmdT9,GwYlN,NLiXbe,LDQI",
       "kind": "fetch",
       "status": 200,
-      "start_ms": 2239.27,
-      "duration_ms": 363.24,
+      "start_ms": 2965.95,
+      "duration_ms": 161.71,
       "bytes": 2190318,
       "from_cache": false,
       "error": null
     },
     {
-      "url": "https://www.gstatic.com/_/mss/boq-identity/_/js/k=boq-identity.AccountsSignInUi.en_US.tyslKbVys5I.es5.O/ck=boq-identity.AccountsSignInUi.GfqxjoJymj0.L.B1.O/am=D_xRAgAAAAAAOOIJAQCACAAq-A0AIIBgDbinBbAChAwAAAAAACAAAHAFAACpEoA/d=1/exm=CMcBD,DqMihc,EFQ78c,EN3i8d,Fndnac,GwYlN,IZT63,K0PMbc,K1ZKnb,KUM7Z,L1AAkb,L9OGUe,LDQI,LEikZe,MY7mZe,NLiXbe,OVRNMb,OgOVNe,PrPYRd,QIhFr,SCuOPb,SD8Jgb,SpsfSb,Uas9Hd,WpP9Yc,YHI3We,YTxL4,YYmHzb,ZSzced,_b,_tp,byfTOb,cYShmd,cciGGe,eWuMIe,gJzDyc,hc6Ubd,inNHtf,jNpgbe,kqeOEd,lkFgGf,lsjVmc,lwddkf,m9oV,mvkUhe,oLggrd,pw70Gc,qTnoBf,qmdT9,shdUjf,siKnQd,t2srLd,tUnxGc,vHEMJe,vjKJJ,ws9Tlc,xQtZb,xiZRqc,y5vRwf,z0u0L,zbML3c,zr1jrb,zy0vNb/excm=_b,_tp,identifierview/ed=1/wt=2/ujg=1/rs=AOaEmlEXSU7FMIfAqCq7cHFz811hbMlQCQ/ee=ASJRFf:DAnQ7e;Al0B8:kibjWe;BcQPH:lOY4De;DaIJ8c:iAskyc;EVNhjf:pw70Gc;EkYFhd:GwYlN;EmZ2Bf:zr1jrb;F0p8ed:zkxOHd;Itn51b:BL8wqd;JsbNhc:Xd8iUd;K5nYTd:ZDZcre;LBgRLc:XVMNvd;Me32dd:MEeYgc;NJ1rfe:qTnoBf;NPKaK:PVlQOd;NSEoX:lazG7b;Pjplud:EEDORb;QGR0gd:Mlhmy;Qi0VDf:Z8tw0d;QmdKjc:F43khe;RXZJ9:NlLKQc;SMDL4c:K0PMbc;SNUn3:ZwDk9d;ScI3Yc:e7Hzgb;UpnZUd:nnwwYc;Uvc8o:VDovNc;UyjXyd:qXkWrc;VlRiDf:j7ZRif;XdiAjb:NLiXbe;YIZmRd:A1yn5d;a56pNe:JEfCwb;cEt90b:ws9Tlc;dIoSBb:SpsfSb;dowIGb:ebZ3mb;eBAeSb:zbML3c;iFQyKf:QIhFr;j9c1Cc:xywqXb;lGvXed:Gtn19d;lOO0Vd:OTA3Ae;nTuGK:JKNPM;oGtAuc:sOXFj;oSUNyd:K0PMbc;oXZmbc:tUnxGc;pXdRYb:L9OGUe;qQEoOc:KUM7Z;qafBPd:yDVVkb;qddgKe:xQtZb;sHdTOe:nSePib;tNTPZc:bCwP4c;twueg:ouk7y;vNjB7d:YTxL4;wPl4gf:eRWIQd;wR5FRb:siKnQd;wc73nd:kqeOEd;wtUFaf:tcbpC;yxTchf:KUM7Z/dti=1/m=Wt6vjf,hhhU8,FCpbqb,WhJNk",
+      "url": "https://accounts.google.com/v3/signin/_/AccountsSignInUi/jserror?script=https%3A%2F%2Faccounts.google.com%2Fv3%2Fsignin%2F&error=Wd&line=Not%20available",
+      "kind": "fetch",
+      "status": 204,
+      "start_ms": 5916.28,
+      "duration_ms": 639.13,
+      "bytes": 0,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://www.gstatic.com/_/mss/boq-identity/_/js/k=boq-identity.AccountsSignInUi.en_US.tyslKbVys5I.es5.O/ck=boq-identity.AccountsSignInUi.GfqxjoJymj0.L.B1.O/am=D_xRAgAAAAAAOOIJAQCACABK-A0AIIBgDbinBbAChAwAAAAAACAAAHAFAACpEoA/d=1/exm=CMcBD,DqMihc,EFQ78c,EN3i8d,Fndnac,GwYlN,IZT63,K0PMbc,K1ZKnb,KUM7Z,L1AAkb,L9OGUe,LDQI,LEikZe,MY7mZe,NLiXbe,OVRNMb,OgOVNe,PrPYRd,QIhFr,SCuOPb,SD8Jgb,SpsfSb,Uas9Hd,WpP9Yc,YHI3We,YTxL4,YYmHzb,ZSzced,_b,_tp,byfTOb,cYShmd,cciGGe,eWuMIe,gJzDyc,hc6Ubd,inNHtf,jNpgbe,kqeOEd,lkFgGf,lsjVmc,lwddkf,m9oV,mvkUhe,oLggrd,pw70Gc,qTnoBf,qmdT9,shdUjf,siKnQd,t2srLd,tUnxGc,vHEMJe,vjKJJ,ws9Tlc,xQtZb,xiZRqc,y5vRwf,z0u0L,zbML3c,zr1jrb,zy0vNb/excm=_b,_tp,identifierview/ed=1/wt=2/ujg=1/rs=AOaEmlG-8up3unMgGlo6f8_oc7HXpy8peg/ee=ASJRFf:DAnQ7e;Al0B8:kibjWe;BcQPH:lOY4De;DaIJ8c:iAskyc;EVNhjf:pw70Gc;EkYFhd:GwYlN;EmZ2Bf:zr1jrb;F0p8ed:zkxOHd;Itn51b:BL8wqd;JsbNhc:Xd8iUd;K5nYTd:ZDZcre;LBgRLc:XVMNvd;Me32dd:MEeYgc;NJ1rfe:qTnoBf;NPKaK:PVlQOd;NSEoX:lazG7b;Pjplud:EEDORb;QGR0gd:Mlhmy;Qi0VDf:Z8tw0d;QmdKjc:F43khe;RXZJ9:NlLKQc;SMDL4c:K0PMbc;SNUn3:ZwDk9d;ScI3Yc:e7Hzgb;UpnZUd:nnwwYc;Uvc8o:VDovNc;UyjXyd:qXkWrc;VlRiDf:j7ZRif;XdiAjb:NLiXbe;YIZmRd:A1yn5d;a56pNe:JEfCwb;cEt90b:ws9Tlc;dIoSBb:SpsfSb;dowIGb:ebZ3mb;eBAeSb:zbML3c;iFQyKf:QIhFr;j9c1Cc:xywqXb;lGvXed:Gtn19d;lOO0Vd:OTA3Ae;nTuGK:JKNPM;oGtAuc:sOXFj;oSUNyd:K0PMbc;oXZmbc:tUnxGc;pXdRYb:L9OGUe;qQEoOc:KUM7Z;qafBPd:yDVVkb;qddgKe:xQtZb;sHdTOe:nSePib;tNTPZc:bCwP4c;twueg:ouk7y;vNjB7d:YTxL4;wPl4gf:eRWIQd;wR5FRb:siKnQd;wc73nd:kqeOEd;wtUFaf:tcbpC;yxTchf:KUM7Z/dti=1/m=Wt6vjf,hhhU8,FCpbqb,WhJNk",
       "kind": "fetch",
       "status": 200,
-      "start_ms": 3024.36,
-      "duration_ms": 105.53,
+      "start_ms": 6555.77,
+      "duration_ms": 110.45,
       "bytes": 3721,
       "from_cache": false,
       "error": null
     },
     {
-      "url": "https://accounts.google.com/v3/signin/_/AccountsSignInUi/jserror?script=https%3A%2F%2Faccounts.google.com%2Fv3%2Fsignin%2F&error='N1a'%20is%20not%20a%20function%20in%20'%3Canon%3E'%20pc%3D167%20line%3D11&line=Not%20available",
-      "kind": "fetch",
-      "status": 204,
-      "start_ms": 3134.29,
-      "duration_ms": 186.18,
-      "bytes": 0,
-      "from_cache": false,
-      "error": null
-    },
-    {
-      "url": "https://www.gstatic.com/_/mss/boq-identity/_/js/k=boq-identity.AccountsSignInUi.en_US.tyslKbVys5I.es5.O/ck=boq-identity.AccountsSignInUi.GfqxjoJymj0.L.B1.O/am=D_xRAgAAAAAAOOIJAQCACAAq-A0AIIBgDbinBbAChAwAAAAAACAAAHAFAACpEoA/d=1/exm=CMcBD,DqMihc,EFQ78c,EN3i8d,FCpbqb,Fndnac,GwYlN,IZT63,K0PMbc,K1ZKnb,KUM7Z,L1AAkb,L9OGUe,LDQI,LEikZe,MY7mZe,NLiXbe,OVRNMb,OgOVNe,PrPYRd,QIhFr,SCuOPb,SD8Jgb,SpsfSb,Uas9Hd,WhJNk,WpP9Yc,Wt6vjf,YHI3We,YTxL4,YYmHzb,ZSzced,_b,_tp,byfTOb,cYShmd,cciGGe,eWuMIe,gJzDyc,hc6Ubd,hhhU8,inNHtf,jNpgbe,kqeOEd,lkFgGf,lsjVmc,lwddkf,m9oV,mvkUhe,oLggrd,pw70Gc,qTnoBf,qmdT9,shdUjf,siKnQd,t2srLd,tUnxGc,vHEMJe,vjKJJ,ws9Tlc,xQtZb,xiZRqc,y5vRwf,z0u0L,zbML3c,zr1jrb,zy0vNb/excm=_b,_tp,identifierview/ed=1/wt=2/ujg=1/rs=AOaEmlEXSU7FMIfAqCq7cHFz811hbMlQCQ/ee=ASJRFf:DAnQ7e;Al0B8:kibjWe;BcQPH:lOY4De;DaIJ8c:iAskyc;EVNhjf:pw70Gc;EkYFhd:GwYlN;EmZ2Bf:zr1jrb;F0p8ed:zkxOHd;Itn51b:BL8wqd;JsbNhc:Xd8iUd;K5nYTd:ZDZcre;LBgRLc:XVMNvd;Me32dd:MEeYgc;NJ1rfe:qTnoBf;NPKaK:PVlQOd;NSEoX:lazG7b;Pjplud:EEDORb;QGR0gd:Mlhmy;Qi0VDf:Z8tw0d;QmdKjc:F43khe;RXZJ9:NlLKQc;SMDL4c:K0PMbc;SNUn3:ZwDk9d;ScI3Yc:e7Hzgb;UpnZUd:nnwwYc;Uvc8o:VDovNc;UyjXyd:qXkWrc;VlRiDf:j7ZRif;XdiAjb:NLiXbe;YIZmRd:A1yn5d;a56pNe:JEfCwb;cEt90b:ws9Tlc;dIoSBb:SpsfSb;dowIGb:ebZ3mb;eBAeSb:zbML3c;iFQyKf:QIhFr;j9c1Cc:xywqXb;lGvXed:Gtn19d;lOO0Vd:OTA3Ae;nTuGK:JKNPM;oGtAuc:sOXFj;oSUNyd:K0PMbc;oXZmbc:tUnxGc;pXdRYb:L9OGUe;qQEoOc:KUM7Z;qafBPd:yDVVkb;qddgKe:xQtZb;sHdTOe:nSePib;tNTPZc:bCwP4c;twueg:ouk7y;vNjB7d:YTxL4;wPl4gf:eRWIQd;wR5FRb:siKnQd;wc73nd:kqeOEd;wtUFaf:tcbpC;yxTchf:KUM7Z/dti=1/m=UMu52b,rmumx,E87wgc,qPYxq,Tbb4sb,pxq3x,f8Gu1e,soHxf,YgOFye,oqkvIf,aXwZ4c,yRXbo,bTi8wc,ywOR5c,PHUIyb",
+      "url": "https://www.gstatic.com/_/mss/boq-identity/_/js/k=boq-identity.AccountsSignInUi.en_US.tyslKbVys5I.es5.O/ck=boq-identity.AccountsSignInUi.GfqxjoJymj0.L.B1.O/am=D_xRAgAAAAAAOOIJAQCACABK-A0AIIBgDbinBbAChAwAAAAAACAAAHAFAACpEoA/d=1/exm=CMcBD,DqMihc,EFQ78c,EN3i8d,FCpbqb,Fndnac,GwYlN,IZT63,K0PMbc,K1ZKnb,KUM7Z,L1AAkb,L9OGUe,LDQI,LEikZe,MY7mZe,NLiXbe,OVRNMb,OgOVNe,PrPYRd,QIhFr,SCuOPb,SD8Jgb,SpsfSb,Uas9Hd,WhJNk,WpP9Yc,Wt6vjf,YHI3We,YTxL4,YYmHzb,ZSzced,_b,_tp,byfTOb,cYShmd,cciGGe,eWuMIe,gJzDyc,hc6Ubd,hhhU8,inNHtf,jNpgbe,kqeOEd,lkFgGf,lsjVmc,lwddkf,m9oV,mvkUhe,oLggrd,pw70Gc,qTnoBf,qmdT9,shdUjf,siKnQd,t2srLd,tUnxGc,vHEMJe,vjKJJ,ws9Tlc,xQtZb,xiZRqc,y5vRwf,z0u0L,zbML3c,zr1jrb,zy0vNb/excm=_b,_tp,identifierview/ed=1/wt=2/ujg=1/rs=AOaEmlG-8up3unMgGlo6f8_oc7HXpy8peg/ee=ASJRFf:DAnQ7e;Al0B8:kibjWe;BcQPH:lOY4De;DaIJ8c:iAskyc;EVNhjf:pw70Gc;EkYFhd:GwYlN;EmZ2Bf:zr1jrb;F0p8ed:zkxOHd;Itn51b:BL8wqd;JsbNhc:Xd8iUd;K5nYTd:ZDZcre;LBgRLc:XVMNvd;Me32dd:MEeYgc;NJ1rfe:qTnoBf;NPKaK:PVlQOd;NSEoX:lazG7b;Pjplud:EEDORb;QGR0gd:Mlhmy;Qi0VDf:Z8tw0d;QmdKjc:F43khe;RXZJ9:NlLKQc;SMDL4c:K0PMbc;SNUn3:ZwDk9d;ScI3Yc:e7Hzgb;UpnZUd:nnwwYc;Uvc8o:VDovNc;UyjXyd:qXkWrc;VlRiDf:j7ZRif;XdiAjb:NLiXbe;YIZmRd:A1yn5d;a56pNe:JEfCwb;cEt90b:ws9Tlc;dIoSBb:SpsfSb;dowIGb:ebZ3mb;eBAeSb:zbML3c;iFQyKf:QIhFr;j9c1Cc:xywqXb;lGvXed:Gtn19d;lOO0Vd:OTA3Ae;nTuGK:JKNPM;oGtAuc:sOXFj;oSUNyd:K0PMbc;oXZmbc:tUnxGc;pXdRYb:L9OGUe;qQEoOc:KUM7Z;qafBPd:yDVVkb;qddgKe:xQtZb;sHdTOe:nSePib;tNTPZc:bCwP4c;twueg:ouk7y;vNjB7d:YTxL4;wPl4gf:eRWIQd;wR5FRb:siKnQd;wc73nd:kqeOEd;wtUFaf:tcbpC;yxTchf:KUM7Z/dti=1/m=UMu52b,rmumx,E87wgc,qPYxq,Tbb4sb,pxq3x,f8Gu1e,soHxf,YgOFye,oqkvIf,aXwZ4c,yRXbo,bTi8wc,ywOR5c,PHUIyb",
       "kind": "fetch",
       "status": 200,
-      "start_ms": 3321.93,
-      "duration_ms": 147.82,
+      "start_ms": 6673.22,
+      "duration_ms": 112.74,
       "bytes": 5742,
       "from_cache": false,
       "error": null
     },
     {
-      "url": "https://accounts.google.com/v3/signin/_/AccountsSignInUi/jserror?script=https%3A%2F%2Faccounts.google.com%2Fv3%2Fsignin%2F&error=value%20is%20not%20a%20constructor%20%5BPossibly%20caused%20by%3A%20error%3A%5Bobject%20Error%5D%20stack%3ATypeError%3A%20'N1a'%20is%20not%20a%20function%20in%20'%3Canon%3E'%20pc%3D167%20line%3D11%0A%20%20%20%20at%20%3Canon%3E%20(eval%3A11%3A38)%0A%20%20%20%20%7C%20var%20A5a%3Bnew%20_.yh(function(a)%7BA5a%3Da%7D)%3B_.N1a()%3B_.og(function()%7BA5a()%7D)%3B%0A%20%20%20%20%7C%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%5E%0A%20%20%20%20at%20%3Cmain%3E%20(eval%3A1%3A1)%0A%20%20%20%20%7C%20%22use%20strict%22%3Bthis.default_AccountsSignInUi%3Dthis.default_AccountsSignInUi%7C%7C%7B%7D%3B(function(_)%7Bvar%20window%3Dthis%3B%0A%20%20%20%20%7C%20%5E%5D&line=Not%20available",
+      "url": "https://www.gstatic.com/_/mss/boq-identity/_/js/k=boq-identity.AccountsSignInUi.en_US.tyslKbVys5I.es5.O/ck=boq-identity.AccountsSignInUi.GfqxjoJymj0.L.B1.O/am=D_xRAgAAAAAAOOIJAQCACABK-A0AIIBgDbinBbAChAwAAAAAACAAAHAFAACpEoA/d=1/exm=CMcBD,DqMihc,E87wgc,EFQ78c,EN3i8d,FCpbqb,Fndnac,GwYlN,IZT63,K0PMbc,K1ZKnb,KUM7Z,L1AAkb,L9OGUe,LDQI,LEikZe,MY7mZe,NLiXbe,OVRNMb,OgOVNe,PHUIyb,PrPYRd,QIhFr,SCuOPb,SD8Jgb,SpsfSb,Tbb4sb,UMu52b,Uas9Hd,WhJNk,WpP9Yc,Wt6vjf,YHI3We,YTxL4,YYmHzb,YgOFye,ZSzced,_b,_tp,aXwZ4c,bTi8wc,byfTOb,cYShmd,cciGGe,eWuMIe,f8Gu1e,gJzDyc,hc6Ubd,hhhU8,inNHtf,jNpgbe,kqeOEd,lkFgGf,lsjVmc,lwddkf,m9oV,mvkUhe,oLggrd,oqkvIf,pw70Gc,pxq3x,qPYxq,qTnoBf,qmdT9,rmumx,shdUjf,siKnQd,soHxf,t2srLd,tUnxGc,vHEMJe,vjKJJ,ws9Tlc,xQtZb,xiZRqc,y5vRwf,yRXbo,ywOR5c,z0u0L,zbML3c,zr1jrb,zy0vNb/excm=_b,_tp,identifierview/ed=1/wt=2/ujg=1/rs=AOaEmlG-8up3unMgGlo6f8_oc7HXpy8peg/ee=ASJRFf:DAnQ7e;Al0B8:kibjWe;BcQPH:lOY4De;DaIJ8c:iAskyc;EVNhjf:pw70Gc;EkYFhd:GwYlN;EmZ2Bf:zr1jrb;F0p8ed:zkxOHd;Itn51b:BL8wqd;JsbNhc:Xd8iUd;K5nYTd:ZDZcre;LBgRLc:XVMNvd;Me32dd:MEeYgc;NJ1rfe:qTnoBf;NPKaK:PVlQOd;NSEoX:lazG7b;Pjplud:EEDORb;QGR0gd:Mlhmy;Qi0VDf:Z8tw0d;QmdKjc:F43khe;RXZJ9:NlLKQc;SMDL4c:K0PMbc;SNUn3:ZwDk9d;ScI3Yc:e7Hzgb;UpnZUd:nnwwYc;Uvc8o:VDovNc;UyjXyd:qXkWrc;VlRiDf:j7ZRif;XdiAjb:NLiXbe;YIZmRd:A1yn5d;a56pNe:JEfCwb;cEt90b:ws9Tlc;dIoSBb:SpsfSb;dowIGb:ebZ3mb;eBAeSb:zbML3c;iFQyKf:QIhFr;j9c1Cc:xywqXb;lGvXed:Gtn19d;lOO0Vd:OTA3Ae;nTuGK:JKNPM;oGtAuc:sOXFj;oSUNyd:K0PMbc;oXZmbc:tUnxGc;pXdRYb:L9OGUe;qQEoOc:KUM7Z;qafBPd:yDVVkb;qddgKe:xQtZb;sHdTOe:nSePib;tNTPZc:bCwP4c;twueg:ouk7y;vNjB7d:YTxL4;wPl4gf:eRWIQd;wR5FRb:siKnQd;wc73nd:kqeOEd;wtUFaf:tcbpC;yxTchf:KUM7Z/dti=1/m=p3hmRc,LvGhrf,RqjULd",
+      "kind": "fetch",
+      "status": 200,
+      "start_ms": 6795.1,
+      "duration_ms": 110.53,
+      "bytes": 31604,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://www.gstatic.com/feedback/js/help/prod/service/lazy.min.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 6918.28,
+      "duration_ms": 37.9,
+      "bytes": 132295,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://www.gstatic.com/_/mss/boq-identity/_/js/k=boq-identity.AccountsSignInUi.en_US.tyslKbVys5I.es5.O/ck=boq-identity.AccountsSignInUi.GfqxjoJymj0.L.B1.O/am=D_xRAgAAAAAAOOIJAQCACABK-A0AIIBgDbinBbAChAwAAAAAACAAAHAFAACpEoA/d=1/exm=CMcBD,DqMihc,E87wgc,EFQ78c,EN3i8d,FCpbqb,Fndnac,GwYlN,IZT63,K0PMbc,K1ZKnb,KUM7Z,L1AAkb,L9OGUe,LDQI,LEikZe,LvGhrf,MY7mZe,NLiXbe,OVRNMb,OgOVNe,PHUIyb,PrPYRd,QIhFr,RqjULd,SCuOPb,SD8Jgb,SpsfSb,Tbb4sb,UMu52b,Uas9Hd,WhJNk,WpP9Yc,Wt6vjf,YHI3We,YTxL4,YYmHzb,YgOFye,ZSzced,_b,_tp,aXwZ4c,bTi8wc,byfTOb,cYShmd,cciGGe,eWuMIe,f8Gu1e,gJzDyc,hc6Ubd,hhhU8,inNHtf,jNpgbe,kqeOEd,lkFgGf,lsjVmc,lwddkf,m9oV,mvkUhe,oLggrd,oqkvIf,p3hmRc,pw70Gc,pxq3x,qPYxq,qTnoBf,qmdT9,rmumx,shdUjf,siKnQd,soHxf,t2srLd,tUnxGc,vHEMJe,vjKJJ,ws9Tlc,xQtZb,xiZRqc,y5vRwf,yRXbo,ywOR5c,z0u0L,zbML3c,zr1jrb,zy0vNb/excm=_b,_tp,identifierview/ed=1/wt=2/ujg=1/rs=AOaEmlG-8up3unMgGlo6f8_oc7HXpy8peg/ee=ASJRFf:DAnQ7e;Al0B8:kibjWe;BcQPH:lOY4De;DaIJ8c:iAskyc;EVNhjf:pw70Gc;EkYFhd:GwYlN;EmZ2Bf:zr1jrb;F0p8ed:zkxOHd;Itn51b:BL8wqd;JsbNhc:Xd8iUd;K5nYTd:ZDZcre;LBgRLc:XVMNvd;Me32dd:MEeYgc;NJ1rfe:qTnoBf;NPKaK:PVlQOd;NSEoX:lazG7b;Pjplud:EEDORb;QGR0gd:Mlhmy;Qi0VDf:Z8tw0d;QmdKjc:F43khe;RXZJ9:NlLKQc;SMDL4c:K0PMbc;SNUn3:ZwDk9d;ScI3Yc:e7Hzgb;UpnZUd:nnwwYc;Uvc8o:VDovNc;UyjXyd:qXkWrc;VlRiDf:j7ZRif;XdiAjb:NLiXbe;YIZmRd:A1yn5d;a56pNe:JEfCwb;cEt90b:ws9Tlc;dIoSBb:SpsfSb;dowIGb:ebZ3mb;eBAeSb:zbML3c;iFQyKf:QIhFr;j9c1Cc:xywqXb;lGvXed:Gtn19d;lOO0Vd:OTA3Ae;nTuGK:JKNPM;oGtAuc:sOXFj;oSUNyd:K0PMbc;oXZmbc:tUnxGc;pXdRYb:L9OGUe;qQEoOc:KUM7Z;qafBPd:yDVVkb;qddgKe:xQtZb;sHdTOe:nSePib;tNTPZc:bCwP4c;twueg:ouk7y;vNjB7d:YTxL4;wPl4gf:eRWIQd;wR5FRb:siKnQd;wc73nd:kqeOEd;wtUFaf:tcbpC;yxTchf:KUM7Z/dti=1/m=ZwDk9d,RMhBfe",
+      "kind": "fetch",
+      "status": 200,
+      "start_ms": 6973.27,
+      "duration_ms": 102.97,
+      "bytes": 3446,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://www.gstatic.com/_/mss/boq-identity/_/js/k=boq-identity.AccountsSignInUi.en_US.tyslKbVys5I.es5.O/ck=boq-identity.AccountsSignInUi.GfqxjoJymj0.L.B1.O/am=D_xRAgAAAAAAOOIJAQCACABK-A0AIIBgDbinBbAChAwAAAAAACAAAHAFAACpEoA/d=1/exm=CMcBD,DqMihc,E87wgc,EFQ78c,EN3i8d,FCpbqb,Fndnac,GwYlN,IZT63,K0PMbc,K1ZKnb,KUM7Z,L1AAkb,L9OGUe,LDQI,LEikZe,LvGhrf,MY7mZe,NLiXbe,OVRNMb,OgOVNe,PHUIyb,PrPYRd,QIhFr,RMhBfe,RqjULd,SCuOPb,SD8Jgb,SpsfSb,Tbb4sb,UMu52b,Uas9Hd,WhJNk,WpP9Yc,Wt6vjf,YHI3We,YTxL4,YYmHzb,YgOFye,ZSzced,ZwDk9d,_b,_tp,aXwZ4c,bTi8wc,byfTOb,cYShmd,cciGGe,eWuMIe,f8Gu1e,gJzDyc,hc6Ubd,hhhU8,inNHtf,jNpgbe,kqeOEd,lkFgGf,lsjVmc,lwddkf,m9oV,mvkUhe,oLggrd,oqkvIf,p3hmRc,pw70Gc,pxq3x,qPYxq,qTnoBf,qmdT9,rmumx,shdUjf,siKnQd,soHxf,t2srLd,tUnxGc,vHEMJe,vjKJJ,ws9Tlc,xQtZb,xiZRqc,y5vRwf,yRXbo,ywOR5c,z0u0L,zbML3c,zr1jrb,zy0vNb/excm=_b,_tp,identifierview/ed=1/wt=2/ujg=1/rs=AOaEmlG-8up3unMgGlo6f8_oc7HXpy8peg/ee=ASJRFf:DAnQ7e;Al0B8:kibjWe;BcQPH:lOY4De;DaIJ8c:iAskyc;EVNhjf:pw70Gc;EkYFhd:GwYlN;EmZ2Bf:zr1jrb;F0p8ed:zkxOHd;Itn51b:BL8wqd;JsbNhc:Xd8iUd;K5nYTd:ZDZcre;LBgRLc:XVMNvd;Me32dd:MEeYgc;NJ1rfe:qTnoBf;NPKaK:PVlQOd;NSEoX:lazG7b;Pjplud:EEDORb;QGR0gd:Mlhmy;Qi0VDf:Z8tw0d;QmdKjc:F43khe;RXZJ9:NlLKQc;SMDL4c:K0PMbc;SNUn3:ZwDk9d;ScI3Yc:e7Hzgb;UpnZUd:nnwwYc;Uvc8o:VDovNc;UyjXyd:qXkWrc;VlRiDf:j7ZRif;XdiAjb:NLiXbe;YIZmRd:A1yn5d;a56pNe:JEfCwb;cEt90b:ws9Tlc;dIoSBb:SpsfSb;dowIGb:ebZ3mb;eBAeSb:zbML3c;iFQyKf:QIhFr;j9c1Cc:xywqXb;lGvXed:Gtn19d;lOO0Vd:OTA3Ae;nTuGK:JKNPM;oGtAuc:sOXFj;oSUNyd:K0PMbc;oXZmbc:tUnxGc;pXdRYb:L9OGUe;qQEoOc:KUM7Z;qafBPd:yDVVkb;qddgKe:xQtZb;sHdTOe:nSePib;tNTPZc:bCwP4c;twueg:ouk7y;vNjB7d:YTxL4;wPl4gf:eRWIQd;wR5FRb:siKnQd;wc73nd:kqeOEd;wtUFaf:tcbpC;yxTchf:KUM7Z/dti=1/m=uKyK2e,iAskyc,ziXSP,tHIJ4c",
+      "kind": "fetch",
+      "status": 200,
+      "start_ms": 7096.94,
+      "duration_ms": 119.08,
+      "bytes": 5355,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://accounts.google.com/v3/signin/_/AccountsSignInUi/data/batchexecute?rpcids=UEkKwb&source-path=%2Fv3%2Fsignin%2F&f.sid=5158253811281570594&bl=boq_identityfrontendauthuiserver_20261215.06_p1&hl=en-US&_reqid=7149&rt=c",
+      "kind": "fetch",
+      "status": 400,
+      "start_ms": 7394.43,
+      "duration_ms": 108.15,
+      "bytes": 137,
+      "from_cache": false,
+      "error": "HTTP 400"
+    },
+    {
+      "url": "https://www.gstatic.com/_/mss/boq-identity/_/js/k=boq-identity.AccountsSignInUi.en_US.tyslKbVys5I.es5.O/ck=boq-identity.AccountsSignInUi.GfqxjoJymj0.L.B1.O/am=D_xRAgAAAAAAOOIJAQCACABK-A0AIIBgDbinBbAChAwAAAAAACAAAHAFAACpEoA/d=1/exm=CMcBD,DqMihc,E87wgc,EFQ78c,EN3i8d,FCpbqb,Fndnac,GwYlN,IZT63,K0PMbc,K1ZKnb,KUM7Z,L1AAkb,L9OGUe,LDQI,LEikZe,LvGhrf,MY7mZe,NLiXbe,OVRNMb,OgOVNe,PHUIyb,PrPYRd,QIhFr,RMhBfe,RqjULd,SCuOPb,SD8Jgb,SpsfSb,Tbb4sb,UMu52b,Uas9Hd,WhJNk,WpP9Yc,Wt6vjf,YHI3We,YTxL4,YYmHzb,YgOFye,ZSzced,ZwDk9d,_b,_tp,aXwZ4c,bTi8wc,byfTOb,cYShmd,cciGGe,eWuMIe,f8Gu1e,gJzDyc,hc6Ubd,hhhU8,iAskyc,inNHtf,jNpgbe,kqeOEd,lkFgGf,lsjVmc,lwddkf,m9oV,mvkUhe,oLggrd,oqkvIf,p3hmRc,pw70Gc,pxq3x,qPYxq,qTnoBf,qmdT9,rmumx,shdUjf,siKnQd,soHxf,t2srLd,tHIJ4c,tUnxGc,uKyK2e,vHEMJe,vjKJJ,ws9Tlc,xQtZb,xiZRqc,y5vRwf,yRXbo,ywOR5c,z0u0L,zbML3c,ziXSP,zr1jrb,zy0vNb/excm=_b,_tp,identifierview/ed=1/wt=2/ujg=1/rs=AOaEmlG-8up3unMgGlo6f8_oc7HXpy8peg/ee=ASJRFf:DAnQ7e;Al0B8:kibjWe;BcQPH:lOY4De;DaIJ8c:iAskyc;EVNhjf:pw70Gc;EkYFhd:GwYlN;EmZ2Bf:zr1jrb;F0p8ed:zkxOHd;Itn51b:BL8wqd;JsbNhc:Xd8iUd;K5nYTd:ZDZcre;LBgRLc:XVMNvd;Me32dd:MEeYgc;NJ1rfe:qTnoBf;NPKaK:PVlQOd;NSEoX:lazG7b;Pjplud:EEDORb;QGR0gd:Mlhmy;Qi0VDf:Z8tw0d;QmdKjc:F43khe;RXZJ9:NlLKQc;SMDL4c:K0PMbc;SNUn3:ZwDk9d;ScI3Yc:e7Hzgb;UpnZUd:nnwwYc;Uvc8o:VDovNc;UyjXyd:qXkWrc;VlRiDf:j7ZRif;XdiAjb:NLiXbe;YIZmRd:A1yn5d;a56pNe:JEfCwb;cEt90b:ws9Tlc;dIoSBb:SpsfSb;dowIGb:ebZ3mb;eBAeSb:zbML3c;iFQyKf:QIhFr;j9c1Cc:xywqXb;lGvXed:Gtn19d;lOO0Vd:OTA3Ae;nTuGK:JKNPM;oGtAuc:sOXFj;oSUNyd:K0PMbc;oXZmbc:tUnxGc;pXdRYb:L9OGUe;qQEoOc:KUM7Z;qafBPd:yDVVkb;qddgKe:xQtZb;sHdTOe:nSePib;tNTPZc:bCwP4c;twueg:ouk7y;vNjB7d:YTxL4;wPl4gf:eRWIQd;wR5FRb:siKnQd;wc73nd:kqeOEd;wtUFaf:tcbpC;yxTchf:KUM7Z/dti=1/m=P6sQOc",
+      "kind": "fetch",
+      "status": 200,
+      "start_ms": 7396.25,
+      "duration_ms": 106.47,
+      "bytes": 2351,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://accounts.google.com/v3/signin/_/AccountsSignInUi/reporthttp4xxerror?url=https%3A%2F%2Faccounts.google.com%2Fv3%2Fsignin%2F_%2FAccountsSignInUi%2Fdata%2Fbatchexecute%3Frpcids%3DUEkKwb%26source-path%3D%252Fv3%252Fsignin%252F%26f.sid%3D5158253811281570594%26bl%3Dboq_identityfrontendauthuiserver_20261215.06_p1%26hl%3Den-US%26_reqid%3D7149%26rt%3Dc&status=400",
+      "kind": "fetch",
+      "status": 200,
+      "start_ms": 7514.28,
+      "duration_ms": 115.85,
+      "bytes": 0,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://accounts.google.com/v3/signin/_/AccountsSignInUi/jserror?script=https%3A%2F%2Faccounts.google.com%2Fv3%2Fsignin%2F&error=Fd%60https%3A%2F%2Faccounts.google.com%2Fv3%2Fsignin%2F_%2FAccountsSignInUi%2Fdata%2Fbatchexecute%3Frpcids%3DUEkKwb%26source-path%3D%252Fv3%252Fsignin%252F%26f.sid%3D5158253811281570594%26bl%3Dboq_identityfrontendauthuiserver_20261215.06_p1%26hl%3Den-US%26_reqid%3D7149%26rt%3Dc%2560400&line=Not%20available",
       "kind": "fetch",
       "status": 204,
-      "start_ms": 3475.75,
-      "duration_ms": 154.39,
+      "start_ms": 7633.59,
+      "duration_ms": 142.06,
       "bytes": 0,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://accounts.google.com/v3/signin/_/AccountsSignInUi/reporthttp4xxerror?url=https%3A%2F%2Faccounts.google.com%2Fv3%2Fsignin%2F_%2FAccountsSignInUi%2Fdata%2Fbatchexecute%3Frpcids%3DUEkKwb%26source-path%3D%252Fv3%252Fsignin%252F%26f.sid%3D5158253811281570594%26bl%3Dboq_identityfrontendauthuiserver_20261215.06_p1%26hl%3Den-US%26_reqid%3D7149%26rt%3Dc&status=400",
+      "kind": "fetch",
+      "status": 200,
+      "start_ms": 7776.48,
+      "duration_ms": 118.87,
+      "bytes": 0,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://accounts.google.com/v3/signin/_/AccountsSignInUi/jserror?script=https%3A%2F%2Faccounts.google.com%2Fv3%2Fsignin%2F&error=Fd%60https%3A%2F%2Faccounts.google.com%2Fv3%2Fsignin%2F_%2FAccountsSignInUi%2Fdata%2Fbatchexecute%3Frpcids%3DUEkKwb%26source-path%3D%252Fv3%252Fsignin%252F%26f.sid%3D5158253811281570594%26bl%3Dboq_identityfrontendauthuiserver_20261215.06_p1%26hl%3Den-US%26_reqid%3D7149%26rt%3Dc%2560400&line=Not%20available",
+      "kind": "fetch",
+      "status": 204,
+      "start_ms": 7898.2,
+      "duration_ms": 157.34,
+      "bytes": 0,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://www.gstatic.com/_/mss/boq-identity/_/js/k=boq-identity.AccountsSignInUi.en_US.tyslKbVys5I.es5.O/ck=boq-identity.AccountsSignInUi.GfqxjoJymj0.L.B1.O/am=D_xRAgAAAAAAOOIJAQCACABK-A0AIIBgDbinBbAChAwAAAAAACAAAHAFAACpEoA/d=1/exm=CMcBD,DqMihc,E87wgc,EFQ78c,EN3i8d,FCpbqb,Fndnac,GwYlN,IZT63,K0PMbc,K1ZKnb,KUM7Z,L1AAkb,L9OGUe,LDQI,LEikZe,LvGhrf,MY7mZe,NLiXbe,OVRNMb,OgOVNe,P6sQOc,PHUIyb,PrPYRd,QIhFr,RMhBfe,RqjULd,SCuOPb,SD8Jgb,SpsfSb,Tbb4sb,UMu52b,Uas9Hd,WhJNk,WpP9Yc,Wt6vjf,YHI3We,YTxL4,YYmHzb,YgOFye,ZSzced,ZwDk9d,_b,_tp,aXwZ4c,bTi8wc,byfTOb,cYShmd,cciGGe,eWuMIe,f8Gu1e,gJzDyc,hc6Ubd,hhhU8,iAskyc,inNHtf,jNpgbe,kqeOEd,lkFgGf,lsjVmc,lwddkf,m9oV,mvkUhe,oLggrd,oqkvIf,p3hmRc,pw70Gc,pxq3x,qPYxq,qTnoBf,qmdT9,rmumx,shdUjf,siKnQd,soHxf,t2srLd,tHIJ4c,tUnxGc,uKyK2e,vHEMJe,vjKJJ,ws9Tlc,xQtZb,xiZRqc,y5vRwf,yRXbo,ywOR5c,z0u0L,zbML3c,ziXSP,zr1jrb,zy0vNb/excm=_b,_tp,identifierview/ed=1/wt=2/ujg=1/rs=AOaEmlG-8up3unMgGlo6f8_oc7HXpy8peg/ee=ASJRFf:DAnQ7e;Al0B8:kibjWe;BcQPH:lOY4De;DaIJ8c:iAskyc;EVNhjf:pw70Gc;EkYFhd:GwYlN;EmZ2Bf:zr1jrb;F0p8ed:zkxOHd;Itn51b:BL8wqd;JsbNhc:Xd8iUd;K5nYTd:ZDZcre;LBgRLc:XVMNvd;Me32dd:MEeYgc;NJ1rfe:qTnoBf;NPKaK:PVlQOd;NSEoX:lazG7b;Pjplud:EEDORb;QGR0gd:Mlhmy;Qi0VDf:Z8tw0d;QmdKjc:F43khe;RXZJ9:NlLKQc;SMDL4c:K0PMbc;SNUn3:ZwDk9d;ScI3Yc:e7Hzgb;UpnZUd:nnwwYc;Uvc8o:VDovNc;UyjXyd:qXkWrc;VlRiDf:j7ZRif;XdiAjb:NLiXbe;YIZmRd:A1yn5d;a56pNe:JEfCwb;cEt90b:ws9Tlc;dIoSBb:SpsfSb;dowIGb:ebZ3mb;eBAeSb:zbML3c;iFQyKf:QIhFr;j9c1Cc:xywqXb;lGvXed:Gtn19d;lOO0Vd:OTA3Ae;nTuGK:JKNPM;oGtAuc:sOXFj;oSUNyd:K0PMbc;oXZmbc:tUnxGc;pXdRYb:L9OGUe;qQEoOc:KUM7Z;qafBPd:yDVVkb;qddgKe:xQtZb;sHdTOe:nSePib;tNTPZc:bCwP4c;twueg:ouk7y;vNjB7d:YTxL4;wPl4gf:eRWIQd;wR5FRb:siKnQd;wc73nd:kqeOEd;wtUFaf:tcbpC;yxTchf:KUM7Z/dti=1/m=wg1P6b",
+      "kind": "fetch",
+      "status": 200,
+      "start_ms": 8078.11,
+      "duration_ms": 112.35,
+      "bytes": 5506,
       "from_cache": false,
       "error": null
     }
@@ -95,9 +195,23 @@
     {
       "severity": "ERROR",
       "category": "JS",
-      "url": "https://www.gstatic.com/_/mss/boq-identity/_/js/k=boq-identity.AccountsSignInUi.en_US.tyslKbVys5I.es5.O/ck=boq-identity.AccountsSignInUi.GfqxjoJymj0.L.B1.O/am=D_xRAgAAAAAAOOIJAQCACAAq-A0AIIBgDbinBbAChAwAAAAAACAAAHAFAACpEoA/d=1/exm=LEikZe,_b,_tp,byfTOb,lsjVmc/excm=_b,_tp,identifierview/ed=1/wt=2/ujg=1/rs=AOaEmlEXSU7FMIfAqCq7cHFz811hbMlQCQ/ee=ASJRFf:DAnQ7e;Al0B8:kibjWe;BcQPH:lOY4De;DaIJ8c:iAskyc;EVNhjf:pw70Gc;EkYFhd:GwYlN;EmZ2Bf:zr1jrb;F0p8ed:zkxOHd;Itn51b:BL8wqd;JsbNhc:Xd8iUd;K5nYTd:ZDZcre;LBgRLc:XVMNvd;Me32dd:MEeYgc;NJ1rfe:qTnoBf;NPKaK:PVlQOd;NSEoX:lazG7b;Pjplud:EEDORb;QGR0gd:Mlhmy;Qi0VDf:Z8tw0d;QmdKjc:F43khe;RXZJ9:NlLKQc;SMDL4c:K0PMbc;SNUn3:ZwDk9d;ScI3Yc:e7Hzgb;UpnZUd:nnwwYc;Uvc8o:VDovNc;UyjXyd:qXkWrc;VlRiDf:j7ZRif;XdiAjb:NLiXbe;YIZmRd:A1yn5d;a56pNe:JEfCwb;cEt90b:ws9Tlc;dIoSBb:SpsfSb;dowIGb:ebZ3mb;eBAeSb:zbML3c;iFQyKf:QIhFr;j9c1Cc:xywqXb;lGvXed:Gtn19d;lOO0Vd:OTA3Ae;nTuGK:JKNPM;oGtAuc:sOXFj;oSUNyd:K0PMbc;oXZmbc:tUnxGc;pXdRYb:L9OGUe;qQEoOc:KUM7Z;qafBPd:yDVVkb;qddgKe:xQtZb;sHdTOe:nSePib;tNTPZc:bCwP4c;twueg:ouk7y;vNjB7d:YTxL4;wPl4gf:eRWIQd;wR5FRb:siKnQd;wc73nd:kqeOEd;wtUFaf:tcbpC;yxTchf:KUM7Z/dti=1/m=SCuOPb,IZT63,YYmHzb,pw70Gc,ws9Tlc,KUM7Z,siKnQd,L1AAkb,qTnoBf,gJzDyc,cciGGe,m9oV,vjKJJ,y5vRwf,DqMihc,K1ZKnb,ZSzced,lkFgGf,SD8Jgb,mvkUhe,CMcBD,Fndnac,t2srLd,EN3i8d,z0u0L,xiZRqc,L9OGUe,PrPYRd,cYShmd,QIhFr,eWuMIe,inNHtf,oLggrd,WpP9Yc,lwddkf,xQtZb,jNpgbe,tUnxGc,EFQ78c,hc6Ubd,kqeOEd,SpsfSb,zbML3c,zr1jrb,OVRNMb,vHEMJe,YTxL4,YHI3We,shdUjf,Uas9Hd,zy0vNb,OgOVNe,K0PMbc,MY7mZe,qmdT9,GwYlN,NLiXbe,LDQI",
+      "url": "https://accounts.google.com/v3/signin/",
       "line": 1,
-      "message": "https://www.gstatic.com/_/mss/boq-identity/_/js/k=boq-identity.AccountsSignInUi.en_US.tyslKbVys5I.es5.O/ck=boq-identity.AccountsSignInUi.GfqxjoJymj0.L.B1.O/am=D_xRAgAAAAAAOOIJAQCACAAq-A0AIIBgDbinBbAChAwAAAAAACAAAHAFAACpEoA/d=1/exm=LEikZe,_b,_tp,byfTOb,lsjVmc/excm=_b,_tp,identifierview/ed=1/wt=2/ujg=1/rs=AOaEmlEXSU7FMIfAqCq7cHFz811hbMlQCQ/ee=ASJRFf:DAnQ7e;Al0B8:kibjWe;BcQPH:lOY4De;DaIJ8c:iAskyc;EVNhjf:pw70Gc;EkYFhd:GwYlN;EmZ2Bf:zr1jrb;F0p8ed:zkxOHd;Itn51b:BL8wqd;JsbNhc:Xd8iUd;K5nYTd:ZDZcre;LBgRLc:XVMNvd;Me32dd:MEeYgc;NJ1rfe:qTnoBf;NPKaK:PVlQOd;NSEoX:lazG7b;Pjplud:EEDORb;QGR0gd:Mlhmy;Qi0VDf:Z8tw0d;QmdKjc:F43khe;RXZJ9:NlLKQc;SMDL4c:K0PMbc;SNUn3:ZwDk9d;ScI3Yc:e7Hzgb;UpnZUd:nnwwYc;Uvc8o:VDovNc;UyjXyd:qXkWrc;VlRiDf:j7ZRif;XdiAjb:NLiXbe;YIZmRd:A1yn5d;a56pNe:JEfCwb;cEt90b:ws9Tlc;dIoSBb:SpsfSb;dowIGb:ebZ3mb;eBAeSb:zbML3c;iFQyKf:QIhFr;j9c1Cc:xywqXb;lGvXed:Gtn19d;lOO0Vd:OTA3Ae;nTuGK:JKNPM;oGtAuc:sOXFj;oSUNyd:K0PMbc;oXZmbc:tUnxGc;pXdRYb:L9OGUe;qQEoOc:KUM7Z;qafBPd:yDVVkb;qddgKe:xQtZb;sHdTOe:nSePib;tNTPZc:bCwP4c;twueg:ouk7y;vNjB7d:YTxL4;wPl4gf:eRWIQd;wR5FRb:siKnQd;wc73nd:kqeOEd;wtUFaf:tcbpC;yxTchf:KUM7Z/dti=1/m=SCuOPb,IZT63,YYmHzb,pw70Gc,ws9Tlc,KUM7Z,siKnQd,L1AAkb,qTnoBf,gJzDyc,cciGGe,m9oV,vjKJJ,y5vRwf,DqMihc,K1ZKnb,ZSzced,lkFgGf,SD8Jgb,mvkUhe,CMcBD,Fndnac,t2srLd,EN3i8d,z0u0L,xiZRqc,L9OGUe,PrPYRd,cYShmd,QIhFr,eWuMIe,inNHtf,oLggrd,WpP9Yc,lwddkf,xQtZb,jNpgbe,tUnxGc,EFQ78c,hc6Ubd,kqeOEd,SpsfSb,zbML3c,zr1jrb,OVRNMb,vHEMJe,YTxL4,YHI3We,shdUjf,Uas9Hd,zy0vNb,OgOVNe,K0PMbc,MY7mZe,qmdT9,GwYlN,NLiXbe,LDQI:1: TypeError: Cannot read properties of undefined (reading 'length' on 'styleSheets')"
+      "message": "async timer: [object Object]"
+    },
+    {
+      "severity": "ERROR",
+      "category": "JS",
+      "url": "https://accounts.google.com/v3/signin/",
+      "line": 1,
+      "message": "https://accounts.google.com/v3/signin/:1: UnhandledPromiseRejection: Error: Ye"
+    },
+    {
+      "severity": "ERROR",
+      "category": "NET",
+      "url": "https://accounts.google.com/v3/signin/_/AccountsSignInUi/data/batchexecute?rpcids=UEkKwb&source-path=%2Fv3%2Fsignin%2F&f.sid=5158253811281570594&bl=boq_identityfrontendauthuiserver_20261215.06_p1&hl=en-US&_reqid=7149&rt=c",
+      "line": 0,
+      "message": "HTTP 400 fetching fetch | POST https://accounts.google.com/v3/signin/_/AccountsSignInUi/data/batchexecute?rpcids=UEkKwb&source-path=%2Fv3%2Fsignin%2F&f.sid=5158253811281570594&bl=boq_identityfrontendauthuiserver_20261215.06_p1&hl=en-US&_reqid=7149&rt=c | req_hdrs=[content-type: application/x-www-form-urlencoded;charset=utf-8; origin: https://accounts.google.com; referer: https://accounts.google.com/v3/signin/; sec-ch-ua: \"Chromium\";v=\"131\", \"Aero\";v=\"1\", \"Not_A Brand\";v=\"24\"; sec-ch-ua-mobile: ?0; sec-ch-ua-platform: \"Linux\"; sec-fetch-dest: empty; sec-fetch-mode: cors; sec-fetch-site: same-origin; x-goog-ext-391502476-jspb: [\"S-1239833683:1798595941163136\"]; x-same-domain: 1] | req_body=[f.req=%5B%5B%5B%22UEkKwb%22%2C%22%5B%5C%22S-1239833683%3A1798595941163136%5C%22%5D%22%2Cnull%2C%22generic%22%5D%5D%5D&at=AJokFYfZn5s1aHQw6m-daxopTltv%3A1798595941364&] | resp_hdrs=[content-type: application/json; charset=utf-8; cache-control: no-cache, no-store, max-age=0, must-revalidate; pragma: no-cache; expires: Mon, 01 Jan 1990 00:00:00 GMT; date: Wed, 30 Dec 2026 01:59:08 GMT; x-content-type-options: nosniff; strict-transport-security: max-age=31536000; includeSubDomains; alt-svc: h3=\":443\"; ma=2592000,h3-29=\":443\"; ma=2592000; server: ESF; x-xss-protection: 0; x-frame-options: SAMEORIGIN] | resp_body=[)]}'\n\n101\n[[\"er\",null,null,null,null,400,null,null,null,3],[\"di\",3],[\"af.httprm\",2,\"7146037786153168533\",68]]\n25\n[[\"e\",4,null,null,137]]\n]"
     }
   ]
 }

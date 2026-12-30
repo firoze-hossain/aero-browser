@@ -77,13 +77,15 @@ Block #document [x=0.0 y=0.0 w=1280.0 h=816.0] disp=Block pos=Static op=1.00 col
                                 Inline "Next" [x=974.2 y=440.0 w=28.8 h=20.0] disp=Inline pos=Static op=1.00 col=(255,255,255,255)
                       Flex <div> [x=796.3 y=424.0 w=128.9 h=54.0] disp=Flex pos=Static op=1.00 col=(31,31,31,255)
                         Block <div> [x=796.3 y=424.0 w=128.9 h=54.0] disp=Block pos=Static op=1.00 col=(31,31,31,255)
-                          Flex <div> [x=796.3 y=424.0 w=128.9 h=54.0] disp=InlineFlex pos=Static op=1.00 col=(31,31,31,255)
-                            Inline <div> [x=796.3 y=424.0 w=128.9 h=54.0] disp=Inline pos=Static op=1.00 col=(31,31,31,255)
-                              Flex <button> [x=813.3 y=431.0 w=94.9 h=40.0] disp=InlineFlex pos=Relative op=1.00 col=(11,87,208,255)
-                                Block <div> [x=797.3 y=431.0 w=94.9 h=0.0] disp=Block pos=Absolute op=1.00 col=(11,87,208,255) hidden=[height:0]
-                                Block <div> [x=797.3 y=451.0 w=126.9 h=48.0] disp=Block pos=Absolute op=1.00 col=(11,87,208,255)
-                                Inline <span> [x=813.3 y=440.0 w=94.9 h=20.0] disp=Inline pos=Relative op=1.00 col=(11,87,208,255)
-                                  Inline "Create account" [x=813.3 y=440.0 w=94.9 h=20.0] disp=Inline pos=Static op=1.00 col=(11,87,208,255)
+                          Flex <div> [x=796.3 y=424.0 w=128.9 h=54.0] disp=InlineFlex pos=Relative op=1.00 col=(31,31,31,255)
+                            Block <div> [x=796.3 y=424.0 w=128.9 h=54.0] disp=Block pos=Static op=1.00 col=(31,31,31,255)
+                              Inline <div> [x=796.3 y=424.0 w=128.9 h=54.0] disp=Inline pos=Static op=1.00 col=(31,31,31,255)
+                                Flex <button> [x=813.3 y=431.0 w=94.9 h=40.0] disp=InlineFlex pos=Relative op=1.00 col=(11,87,208,255)
+                                  Block <div> [x=797.3 y=431.0 w=94.9 h=0.0] disp=Block pos=Absolute op=1.00 col=(11,87,208,255) hidden=[height:0]
+                                  Block <div> [x=797.3 y=451.0 w=126.9 h=48.0] disp=Block pos=Absolute op=1.00 col=(11,87,208,255)
+                                  Inline <span> [x=813.3 y=440.0 w=94.9 h=20.0] disp=Inline pos=Relative op=1.00 col=(11,87,208,255)
+                                    Inline "Create account" [x=813.3 y=440.0 w=94.9 h=20.0] disp=Inline pos=Static op=1.00 col=(11,87,208,255)
+                            Block <div> [x=925.2 y=424.0 w=0.0 h=54.0] disp=Block pos=Static op=1.00 col=(31,31,31,255)
                   Block <div> [x=236.0 y=468.0 w=1.0 h=4.0] disp=Block pos=Absolute op=1.00 col=(31,31,31,255)
                   Block <div> [x=200.0 y=648.0 w=408.0 h=56.0] disp=Block pos=Fixed op=0.00 col=(31,31,31,255) hidden=[opacity:0,visibility:hidden]
                     Inline <div> [x=200.0 y=648.0 w=72.0 h=56.0] disp=Inline pos=Static op=1.00 col=(31,31,31,255) hidden=[visibility:hidden]
@@ -103,7 +105,7 @@ Block #document [x=0.0 y=0.0 w=1280.0 h=816.0] disp=Block pos=Static op=1.00 col
                       Flex <div> [x=216.0 y=592.0 w=832.0 h=32.0] disp=Flex pos=Relative op=1.00 col=(31,31,31,255)
                         Flex <span> [x=200.0 y=592.0 w=832.0 h=32.0] disp=Flex pos=Absolute op=1.00 col=(31,31,31,255)
                           Inline <span> [x=201.0 y=593.0 w=11.0 h=30.0] disp=Inline pos=Static op=1.00 col=(31,31,31,255)
-                          Inline <span> [x=212.0 y=593.0 w=819.0 h=98.0] disp=Inline pos=Static op=1.00 col=(31,31,31,255)
+                          Inline <span> [x=212.0 y=593.0 w=819.0 h=0.0] disp=Inline pos=Static op=1.00 col=(31,31,31,255) hidden=[height:0]
                         Flex <span> [x=216.0 y=592.0 w=788.0 h=16.0] disp=InlineFlex pos=Static op=1.00 col=(31,31,31,255)
                           Block <span#i3> [x=216.0 y=592.0 w=788.0 h=16.0] disp=Block pos=Static op=1.00 col=(31,31,31,255)
                             Inline "English (United States)" [x=216.0 y=592.0 w=122.7 h=16.0] disp=Inline pos=Static op=1.00 col=(31,31,31,255)

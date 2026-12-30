@@ -2121,31 +2121,9 @@ impl Vm {
                     }
                 }
                 Op::NewRegExp { dst, pat, flags } => {
-                    let pat_s = code.consts[pat as usize]
-                        .as_string()
-                        .map(|s| s.to_rust_string())
-                        .unwrap_or_default();
-                    let flags_s = code.consts[flags as usize]
-                        .as_string()
-                        .map(|s| s.to_rust_string())
-                        .unwrap_or_default();
-                    match CompiledRegExp::compile(&pat_s, &flags_s) {
-                        Ok(re) => {
-                            let id = self.realm.regexps.len() as u32;
-                            self.realm.regexps.push(re);
-                            let obj = self.heap.alloc(
-                                GcKind::Object,
-                                JsObject::new(
-                                    self.realm.shapes.root(),
-                                    Some(self.realm.regexp_proto),
-                                    ObjectKind::RegExp(id),
-                                ),
-                            );
-                            self.regs[base + dst as usize] = obj.as_value();
-                            Ok(())
-                        }
-                        Err(e) => Err(self.make_syntax_error(&e)),
-                    }
+                    let obj = try_op!(self.new_regexp_from_consts(code, pat, flags));
+                    self.regs[base + dst as usize] = obj;
+                    Ok(())
                 }
                 Op::InstanceOf { dst, obj, ctor } => {
                     let ov = self.regs[base + obj as usize];
@@ -2225,92 +2203,8 @@ impl Vm {
                 }
                 Op::ForInKeys { dst, obj } => {
                     let v = self.regs[base + obj as usize];
-                    let mut arr = self.heap.alloc(
-                        GcKind::Object,
-                        JsObject::new(
-                            self.realm.shapes.root(),
-                            Some(self.realm.array_proto),
-                            ObjectKind::Array,
-                        ),
-                    );
-                    if !v.is_nullish() {
-                        if let Some(js_str) = v.as_string() {
-                            let len = js_str.len_utf16();
-                            for i in 0..len {
-                                let s = format!("{i}");
-                                arr.elements.push(
-                                    JsString::from_str_alloc(&mut self.heap, &s).as_value(),
-                                );
-                            }
-                        } else if let Some(start_obj) = v.as_object() {
-                            let mut seen = alloc::collections::BTreeSet::<String>::new();
-                            let mut cur = Some(start_obj);
-                            let mut depth = 0usize;
-                            while let Some(co) = cur {
-                                if depth > 256 {
-                                    break;
-                                }
-                                depth += 1;
-                                if matches!(co.kind, ObjectKind::Proxy { .. }) {
-                                    let (pkeys, next_proto) = try_op!(
-                                        crate::builtins::proxy_for_in_keys(self, co.as_value(), &mut seen)
-                                    );
-                                    for s in pkeys {
-                                        arr.elements.push(
-                                            JsString::from_str_alloc(&mut self.heap, &s).as_value(),
-                                        );
-                                    }
-                                    cur = next_proto;
-                                    continue;
-                                }
-                                let mut indices: Vec<(u32, String)> = Vec::new();
-                                if matches!(co.kind, ObjectKind::Array) {
-                                    for i in 0..co.elements.len() {
-                                        let s = format!("{i}");
-                                        if seen.insert(s.clone()) {
-                                            indices.push((i as u32, s));
-                                        }
-                                    }
-                                } else if let ObjectKind::TypedArray { len, .. } = co.kind {
-                                    for i in 0..len {
-                                        let s = format!("{i}");
-                                        if seen.insert(s.clone()) {
-                                            indices.push((i as u32, s));
-                                        }
-                                    }
-                                }
-                                let shape = self.realm.shapes.get(co.shape);
-                                let mut strings: Vec<String> = Vec::new();
-                                for &atom in &shape.slot_order {
-                                    let s = self.realm.atoms.get(atom).to_string();
-                                    if !seen.insert(s.clone()) {
-                                        continue;
-                                    }
-                                    if let Some((_, attrs)) = shape.slots.get(&atom)
-                                        && !attrs.contains(PropAttrs::ENUMERABLE)
-                                    {
-                                        continue;
-                                    }
-                                    if let Ok(idx) = s.parse::<u32>()
-                                        && idx < u32::MAX
-                                        && idx.to_string() == s
-                                    {
-                                        indices.push((idx, s));
-                                    } else {
-                                        strings.push(s);
-                                    }
-                                }
-                                indices.sort_by_key(|(idx, _)| *idx);
-                                for (_, s) in indices.into_iter().chain(strings.into_iter().map(|s| (0, s))) {
-                                    arr.elements.push(
-                                        JsString::from_str_alloc(&mut self.heap, &s).as_value(),
-                                    );
-                                }
-                                cur = co.prototype;
-                            }
-                        }
-                    }
-                    self.regs[base + dst as usize] = arr.as_value();
+                    let arr_val = try_op!(self.for_in_keys_val(v));
+                    self.regs[base + dst as usize] = arr_val;
                     Ok(())
                 }
                 Op::IterNext {
@@ -2718,7 +2612,7 @@ impl Vm {
         }
     }
 
-    fn delete_by_id(&mut self, recv: Value, name: crate::string::AtomId, is_strict: bool) -> Result<bool, Value> {
+    pub(crate) fn delete_by_id(&mut self, recv: Value, name: crate::string::AtomId, is_strict: bool) -> Result<bool, Value> {
         let mut cur_recv = recv;
         while let Some(mut o) = cur_recv.as_object() {
             if let ObjectKind::Proxy { target, handler } = o.kind {
@@ -4859,6 +4753,126 @@ impl Vm {
                 self.eval_start = Some(std::time::Instant::now());
             }
         }
+    }
+
+    pub(crate) fn new_regexp_from_consts(
+        &mut self,
+        code: GcPtr<CodeBlock>,
+        pat: u16,
+        flags: u16,
+    ) -> Result<Value, Value> {
+        let pat_s = code.consts[pat as usize]
+            .as_string()
+            .map(|s| s.to_rust_string())
+            .unwrap_or_default();
+        let flags_s = code.consts[flags as usize]
+            .as_string()
+            .map(|s| s.to_rust_string())
+            .unwrap_or_default();
+        match CompiledRegExp::compile(&pat_s, &flags_s) {
+            Ok(re) => {
+                let id = self.realm.regexps.len() as u32;
+                self.realm.regexps.push(re);
+                let obj = self.heap.alloc(
+                    GcKind::Object,
+                    JsObject::new(
+                        self.realm.shapes.root(),
+                        Some(self.realm.regexp_proto),
+                        ObjectKind::RegExp(id),
+                    ),
+                );
+                Ok(obj.as_value())
+            }
+            Err(e) => Err(self.make_syntax_error(&e)),
+        }
+    }
+
+    pub(crate) fn for_in_keys_val(&mut self, v: Value) -> Result<Value, Value> {
+        let mut arr = self.heap.alloc(
+            GcKind::Object,
+            JsObject::new(
+                self.realm.shapes.root(),
+                Some(self.realm.array_proto),
+                ObjectKind::Array,
+            ),
+        );
+        if !v.is_nullish() {
+            if let Some(js_str) = v.as_string() {
+                let len = js_str.len_utf16();
+                for i in 0..len {
+                    let s = format!("{i}");
+                    arr.elements.push(
+                        JsString::from_str_alloc(&mut self.heap, &s).as_value(),
+                    );
+                }
+            } else if let Some(start_obj) = v.as_object() {
+                let mut seen = alloc::collections::BTreeSet::<String>::new();
+                let mut cur = Some(start_obj);
+                let mut depth = 0usize;
+                while let Some(co) = cur {
+                    if depth > 256 {
+                        break;
+                    }
+                    depth += 1;
+                    if matches!(co.kind, ObjectKind::Proxy { .. }) {
+                        let (pkeys, next_proto) =
+                            crate::builtins::proxy_for_in_keys(self, co.as_value(), &mut seen)?;
+                        for s in pkeys {
+                            arr.elements.push(
+                                JsString::from_str_alloc(&mut self.heap, &s).as_value(),
+                            );
+                        }
+                        cur = next_proto;
+                        continue;
+                    }
+                    let mut indices: Vec<(u32, String)> = Vec::new();
+                    if matches!(co.kind, ObjectKind::Array) {
+                        for i in 0..co.elements.len() {
+                            let s = format!("{i}");
+                            if seen.insert(s.clone()) {
+                                indices.push((i as u32, s));
+                            }
+                        }
+                    } else if let ObjectKind::TypedArray { len, .. } = co.kind {
+                        for i in 0..len {
+                            let s = format!("{i}");
+                            if seen.insert(s.clone()) {
+                                indices.push((i as u32, s));
+                            }
+                        }
+                    }
+                    let shape = self.realm.shapes.get(co.shape);
+                    let mut strings: Vec<String> = Vec::new();
+                    for &atom in &shape.slot_order {
+                        let s = self.realm.atoms.get(atom).to_string();
+                        if !seen.insert(s.clone()) {
+                            continue;
+                        }
+                        if let Some((_, attrs)) = shape.slots.get(&atom)
+                            && !attrs.contains(PropAttrs::ENUMERABLE)
+                        {
+                            continue;
+                        }
+                        if let Ok(idx) = s.parse::<u32>()
+                            && idx < u32::MAX
+                            && idx.to_string() == s
+                        {
+                            indices.push((idx, s));
+                        } else {
+                            strings.push(s);
+                        }
+                    }
+                    indices.sort_by_key(|(idx, _)| *idx);
+                    for (_, s) in indices.into_iter().chain(strings.into_iter().map(|s| (0, s))) {
+                        arr.elements.push(
+                            JsString::from_str_alloc(&mut self.heap, &s).as_value(),
+                        );
+                    }
+                    cur = co.prototype;
+                }
+            }
+        }
+        Ok(arr.as_value())
     }
 
     pub fn dump_native_prof(&self) -> (u64, u64, alloc::vec::Vec<(alloc::string::String, u64, u64)>) {

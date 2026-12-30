@@ -661,17 +661,36 @@ pub fn install_live_arena(rt: &mut Runtime, state: Rc<RefCell<LiveArenaState>>) 
             .unwrap_or(720);
         let mut st = s29.borrow_mut();
         let key_id = NodeId(nid as u32);
-        let needs_recompute = match &st.layout_cache {
-            Some((m, sm, cw, ch, rects)) => {
-                *sm != st.style_mutations
-                    || *cw != vp_w
-                    || *ch != vp_h
-                    || (!rects.contains_key(&key_id) && *m != st.mutations)
-                    || st.mutations.saturating_sub(*m) >= 512
+        // Connected check: disconnected nodes have 0x0 rect and must not invalidate layout cache.
+        let mut cur = Some(key_id);
+        let mut connected = false;
+        while let Some(id) = cur {
+            if id == st.dom.doc_id {
+                connected = true;
+                break;
             }
-            None => true,
+            cur = st.dom.get(id).and_then(|n| n.parent);
+        }
+        if !connected {
+            return Ok(String::new());
+        }
+        let reason = match &st.layout_cache {
+            Some((m, sm, cw, ch, rects)) => {
+                if *sm != st.style_mutations {
+                    Some("sm")
+                } else if *cw != vp_w || *ch != vp_h {
+                    Some("vp")
+                } else if !rects.contains_key(&key_id) && *m != st.mutations {
+                    Some("missing")
+                } else if st.mutations.saturating_sub(*m) >= 4096 {
+                    Some("mut4096")
+                } else {
+                    None
+                }
+            }
+            None => Some("none"),
         };
-        if needs_recompute {
+        if reason.is_some() {
             let need_sheet = match &st.stylesheet_cache {
                 Some((sm, cw, ch, _)) => *sm != st.style_mutations || *cw != vp_w || *ch != vp_h,
                 None => true,
@@ -687,7 +706,7 @@ pub fn install_live_arena(rt: &mut Runtime, state: Rc<RefCell<LiveArenaState>>) 
                 st.stylesheet_cache = Some((st.style_mutations, vp_w, vp_h, sheet));
             }
             let rects = if let Some((_, _, _, ref sheet)) = st.stylesheet_cache {
-                aero_engine::compute_dom_layout_and_styles_with_sheet(&st.dom, vp_w, vp_h, sheet).0
+                aero_engine::compute_dom_layout_rects_with_sheet(&st.dom, vp_w, vp_h, sheet)
             } else {
                 std::collections::BTreeMap::new()
             };

@@ -155,7 +155,7 @@ Block #document [x=0.0 y=0.0 w=1280.0 h=7469.7] disp=Block pos=Static op=1.00 co
                               Inline "ভোর সক\u{9be}ল কিংব\u{9be} গভীর র\u{9be}ত, যেকোন সময়েই আম\u{9be}" [x=135.0 y=1365.0 w=361.6 h=78.0] disp=Inline pos=Static op=1.00 col=(100,100,100,255)
                           Block <a> [x=165.0 y=1493.0 w=126.0 h=43.0] disp=Block pos=Static op=1.00 col=(255,255,255,255)
                             Inline "আরো জ\u{9be}ন\u{9c1}ন" [x=165.0 y=1493.0 w=80.6 h=43.0] disp=Inline pos=Static op=1.00 col=(255,255,255,255)
-                            Inline <i> [x=274.0 y=1493.0 w=17.0 h=100.0] disp=InlineBlock pos=Static op=1.00 col=(255,255,255,255)
+                            Inline <i> [x=274.0 y=1493.0 w=17.0 h=0.0] disp=InlineBlock pos=Static op=1.00 col=(255,255,255,255) hidden=[height:0]
                       Block <div> [x=673.0 y=952.0 w=472.0 h=638.0] disp=Block pos=Relative op=1.00 col=(33,37,41,255)
                         Block <img> [x=780.0 y=1037.0 w=324.0 h=0.0] disp=Block pos=Absolute op=1.00 col=(33,37,41,255) hidden=[height:0]
           Block <section> [x=0.0 y=1711.0 w=1280.0 h=2044.0] disp=Block pos=Static op=1.00 col=(33,37,41,255)
@@ -207,7 +207,7 @@ Block #document [x=0.0 y=0.0 w=1280.0 h=7469.7] disp=Block pos=Static op=1.00 co
                   Inline "জয়েন কর\u{9c1}ন দেশের সর\u{9cd}বোচ\u{9cd}চ আয়ের প\u{9cd}ল\u{9cd}য\u{9be}টফর\u{9cd}" [x=462.5 y=3895.0 w=355.0 h=30.0] disp=Inline pos=Static op=1.00 col=(93,100,103,255)
                 Block <a> [x=577.0 y=3965.0 w=126.0 h=43.0] disp=Block pos=Static op=1.00 col=(255,255,255,255)
                   Inline "আয় শ\u{9c1}র\u{9c1} কর\u{9c1}ন" [x=577.0 y=3965.0 w=98.9 h=43.0] disp=Inline pos=Static op=1.00 col=(255,255,255,255)
-                  Inline <i> [x=686.0 y=3965.0 w=17.0 h=100.0] disp=InlineBlock pos=Static op=1.00 col=(255,255,255,255)
+                  Inline <i> [x=686.0 y=3965.0 w=17.0 h=0.0] disp=InlineBlock pos=Static op=1.00 col=(255,255,255,255) hidden=[height:0]
               Block <div> [x=85.0 y=4078.0 w=1110.0 h=410.0] disp=Block pos=Static op=1.00 col=(33,37,41,255)
                 Block <img> [x=85.0 y=4078.0 w=1110.0 h=0.0] disp=Block pos=Static op=1.00 col=(33,37,41,255) hidden=[height:0]
           Block <section> [x=0.0 y=4638.0 w=1280.0 h=318.0] disp=Block pos=Static op=1.00 col=(33,37,41,255)

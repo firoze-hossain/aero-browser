@@ -1,19 +1,19 @@
 {
   "url": "https://www.amazon.com/",
-  "html_fetch_ms": 495.37,
-  "html_first_paint_ms": 495.37,
-  "css_fetch_ms": 16.4,
-  "js_init_ms": 7517.99,
-  "dom_interactive_ms": 8029.76,
-  "load_ms": 8029.76,
-  "total_ready_ms": 8029.76,
+  "html_fetch_ms": 124.44,
+  "html_first_paint_ms": 124.44,
+  "css_fetch_ms": 73.68,
+  "js_init_ms": 1397.87,
+  "dom_interactive_ms": 1596.0,
+  "load_ms": 1596.0,
+  "total_ready_ms": 1596.0,
   "resources": [
     {
       "url": "https://www.amazon.com/",
       "kind": "document",
       "status": 200,
       "start_ms": 0.0,
-      "duration_ms": 495.37,
+      "duration_ms": 124.44,
       "bytes": 2008,
       "from_cache": false,
       "error": null
@@ -22,9 +22,9 @@
       "url": "https://1c5c1ecf7303.e10058c8.ap-south-1.token.awswaf.com/1c5c1ecf7303/d6a7a58005ec/04c5ab18cd2d/challenge.js",
       "kind": "js",
       "status": 200,
-      "start_ms": 562.35,
-      "duration_ms": 7440.45,
-      "bytes": 721870,
+      "start_ms": 366.47,
+      "duration_ms": 423.74,
+      "bytes": 721898,
       "from_cache": false,
       "error": null
     }
@@ -37,7 +37,7 @@
       "category": "JS",
       "url": "https://1c5c1ecf7303.e10058c8.ap-south-1.token.awswaf.com/1c5c1ecf7303/d6a7a58005ec/04c5ab18cd2d/challenge.js",
       "line": 1,
-      "message": "https://1c5c1ecf7303.e10058c8.ap-south-1.token.awswaf.com/1c5c1ecf7303/d6a7a58005ec/04c5ab18cd2d/challenge.js:1: SyntaxError (1:99760): invalid radix literal"
+      "message": "https://1c5c1ecf7303.e10058c8.ap-south-1.token.awswaf.com/1c5c1ecf7303/d6a7a58005ec/04c5ab18cd2d/challenge.js:1: TypeError: startsWithfunction _0x2bdb3b(){this[_0x5c4556[0x2]]=_0x5c4556[0x1];}next"
     },
     {
       "severity": "ERROR",

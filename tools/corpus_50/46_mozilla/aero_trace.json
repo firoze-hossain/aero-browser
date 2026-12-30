@@ -1,20 +1,60 @@
 {
   "url": "https://www.mozilla.org/en-US/",
-  "html_fetch_ms": 143.06,
-  "html_first_paint_ms": 143.06,
-  "css_fetch_ms": 121.33,
-  "js_init_ms": 713.8,
-  "dom_interactive_ms": 978.19,
-  "load_ms": 978.19,
-  "total_ready_ms": 978.19,
+  "html_fetch_ms": 734.86,
+  "html_first_paint_ms": 734.86,
+  "css_fetch_ms": 110.45,
+  "js_init_ms": 2701.26,
+  "dom_interactive_ms": 3546.57,
+  "load_ms": 3546.57,
+  "total_ready_ms": 3546.57,
   "resources": [
     {
       "url": "https://www.mozilla.org/en-US/",
       "kind": "document",
       "status": 200,
       "start_ms": 0.0,
-      "duration_ms": 143.06,
+      "duration_ms": 734.86,
       "bytes": 114526,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://www.mozilla.org/media/css/common-old-ie.4d14f7a84a19.css",
+      "kind": "css",
+      "status": 200,
+      "start_ms": 752.22,
+      "duration_ms": 15.07,
+      "bytes": 45189,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://www.mozilla.org/media/css/protocol-mozilla.eafbcba9bb2a.css",
+      "kind": "css",
+      "status": 200,
+      "start_ms": 752.26,
+      "duration_ms": 80.78,
+      "bytes": 63941,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://www.mozilla.org/media/css/fundraising-banner.555d9a3e2aca.css",
+      "kind": "css",
+      "status": 200,
+      "start_ms": 752.46,
+      "duration_ms": 80.62,
+      "bytes": 2415,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://www.mozilla.org/media/css/m24-home.b76e8efd70d8.css",
+      "kind": "css",
+      "status": 200,
+      "start_ms": 752.52,
+      "duration_ms": 80.62,
+      "bytes": 13463,
       "from_cache": false,
       "error": null
     },
@@ -22,8 +62,8 @@
       "url": "https://www.mozilla.org/media/css/m24-root.12db9edf7537.css",
       "kind": "css",
       "status": 200,
-      "start_ms": 164.54,
-      "duration_ms": 11.46,
+      "start_ms": 752.53,
+      "duration_ms": 80.65,
       "bytes": 2346,
       "from_cache": false,
       "error": null
@@ -32,19 +72,9 @@
       "url": "https://www.mozilla.org/media/css/m24-navigation-and-footer.212f1d098951.css",
       "kind": "css",
       "status": 200,
-      "start_ms": 164.32,
-      "duration_ms": 15.41,
+      "start_ms": 752.29,
+      "duration_ms": 81.1,
       "bytes": 39686,
-      "from_cache": false,
-      "error": null
-    },
-    {
-      "url": "https://www.mozilla.org/media/css/protocol-mozilla.eafbcba9bb2a.css",
-      "kind": "css",
-      "status": 200,
-      "start_ms": 164.2,
-      "duration_ms": 18.27,
-      "bytes": 63941,
       "from_cache": false,
       "error": null
     },
@@ -52,39 +82,9 @@
       "url": "https://www.mozilla.org/media/css/m24-base.c3746f2411e1.css",
       "kind": "css",
       "status": 200,
-      "start_ms": 164.48,
-      "duration_ms": 79.42,
+      "start_ms": 752.43,
+      "duration_ms": 81.17,
       "bytes": 11737,
-      "from_cache": false,
-      "error": null
-    },
-    {
-      "url": "https://www.mozilla.org/media/css/m24-home.b76e8efd70d8.css",
-      "kind": "css",
-      "status": 200,
-      "start_ms": 164.51,
-      "duration_ms": 79.77,
-      "bytes": 13463,
-      "from_cache": false,
-      "error": null
-    },
-    {
-      "url": "https://www.mozilla.org/media/css/fundraising-banner.555d9a3e2aca.css",
-      "kind": "css",
-      "status": 200,
-      "start_ms": 164.65,
-      "duration_ms": 79.74,
-      "bytes": 2415,
-      "from_cache": false,
-      "error": null
-    },
-    {
-      "url": "https://www.mozilla.org/media/css/common-old-ie.4d14f7a84a19.css",
-      "kind": "css",
-      "status": 200,
-      "start_ms": 164.21,
-      "duration_ms": 88.69,
-      "bytes": 45189,
       "from_cache": false,
       "error": null
     },
@@ -92,8 +92,8 @@
       "url": "https://www.mozilla.org/media/js/site.c6d6f1fa36a4.js",
       "kind": "js",
       "status": 200,
-      "start_ms": 320.65,
-      "duration_ms": 86.45,
+      "start_ms": 900.33,
+      "duration_ms": 15.33,
       "bytes": 5899,
       "from_cache": false,
       "error": null
@@ -102,8 +102,8 @@
       "url": "https://www.mozilla.org/media/js/gtm-snippet.cc9550e6b401.js",
       "kind": "js",
       "status": 200,
-      "start_ms": 409.98,
-      "duration_ms": 171.71,
+      "start_ms": 919.83,
+      "duration_ms": 13.3,
       "bytes": 2387,
       "from_cache": false,
       "error": null
@@ -112,8 +112,8 @@
       "url": "https://www.mozilla.org/media/js/newsletter.116bb838e3d3.js",
       "kind": "js",
       "status": 200,
-      "start_ms": 582.61,
-      "duration_ms": 47.46,
+      "start_ms": 935.56,
+      "duration_ms": 14.79,
       "bytes": 5400,
       "from_cache": false,
       "error": null
@@ -122,8 +122,8 @@
       "url": "https://www.mozilla.org/media/js/sentry.d1770d77b071.js",
       "kind": "js",
       "status": 200,
-      "start_ms": 635.37,
-      "duration_ms": 19.4,
+      "start_ms": 952.91,
+      "duration_ms": 45.24,
       "bytes": 65506,
       "from_cache": false,
       "error": null
@@ -132,8 +132,8 @@
       "url": "https://www.mozilla.org/media/js/lib.2cbb43db3517.js",
       "kind": "js",
       "status": 200,
-      "start_ms": 692.43,
-      "duration_ms": 19.78,
+      "start_ms": 1011.76,
+      "duration_ms": 10.93,
       "bytes": 17463,
       "from_cache": false,
       "error": null
@@ -142,8 +142,8 @@
       "url": "https://www.mozilla.org/media/js/fxa.bf74c411a79c.js",
       "kind": "js",
       "status": 200,
-      "start_ms": 717.19,
-      "duration_ms": 15.0,
+      "start_ms": 1026.72,
+      "duration_ms": 15.6,
       "bytes": 7412,
       "from_cache": false,
       "error": null
@@ -152,8 +152,8 @@
       "url": "https://www.mozilla.org/media/js/data.e306104f1b3c.js",
       "kind": "js",
       "status": 200,
-      "start_ms": 736.1,
-      "duration_ms": 16.29,
+      "start_ms": 1046.29,
+      "duration_ms": 37.81,
       "bytes": 6649,
       "from_cache": false,
       "error": null
@@ -162,8 +162,8 @@
       "url": "https://www.mozilla.org/media/js/m24-ui.54a2e7c5dc9d.js",
       "kind": "js",
       "status": 200,
-      "start_ms": 756.57,
-      "duration_ms": 15.42,
+      "start_ms": 1089.84,
+      "duration_ms": 12.81,
       "bytes": 15597,
       "from_cache": false,
       "error": null
@@ -172,8 +172,8 @@
       "url": "https://www.mozilla.org/media/js/m24-animation.ff54678f00e8.js",
       "kind": "js",
       "status": 200,
-      "start_ms": 779.83,
-      "duration_ms": 12.34,
+      "start_ms": 1114.64,
+      "duration_ms": 17.77,
       "bytes": 445,
       "from_cache": false,
       "error": null
@@ -182,8 +182,8 @@
       "url": "https://www.mozilla.org/media/js/fundraising_banner_eoy2026.2e98bb338e6e.js",
       "kind": "js",
       "status": 200,
-      "start_ms": 792.98,
-      "duration_ms": 69.02,
+      "start_ms": 1134.36,
+      "duration_ms": 18.14,
       "bytes": 1285,
       "from_cache": false,
       "error": null
@@ -192,43 +192,24 @@
       "url": "https://www.mozilla.org/media/js/consent-banner.20ae7deac179.js",
       "kind": "js",
       "status": 200,
-      "start_ms": 862.95,
-      "duration_ms": 98.74,
+      "start_ms": 1167.53,
+      "duration_ms": 15.86,
       "bytes": 5983,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://gtm.mozilla.org/script/?id=GTM-MW3R8V&l=dataLayer",
+      "kind": "fetch",
+      "status": 200,
+      "start_ms": 1191.75,
+      "duration_ms": 2085.72,
+      "bytes": 423112,
       "from_cache": false,
       "error": null
     }
   ],
   "script_timings": [],
   "boot_checklist": [],
-  "issues": [
-    {
-      "severity": "ERROR",
-      "category": "JS",
-      "url": "https://www.mozilla.org/media/js/site.c6d6f1fa36a4.js",
-      "line": 1,
-      "message": "https://www.mozilla.org/media/js/site.c6d6f1fa36a4.js:1: TypeError: Cannot read properties of undefined (reading 'indexOf')"
-    },
-    {
-      "severity": "ERROR",
-      "category": "JS",
-      "url": "https://www.mozilla.org/media/js/gtm-snippet.cc9550e6b401.js",
-      "line": 1,
-      "message": "https://www.mozilla.org/media/js/gtm-snippet.cc9550e6b401.js:1: TypeError: Cannot read properties of undefined (reading 'gpcEnabled' on 'Mozilla')"
-    },
-    {
-      "severity": "ERROR",
-      "category": "JS",
-      "url": "https://www.mozilla.org/media/js/sentry.d1770d77b071.js",
-      "line": 1,
-      "message": "https://www.mozilla.org/media/js/sentry.d1770d77b071.js:1: TypeError: Cannot read properties of undefined (reading 'gpcEnabled' on 'Mozilla')"
-    },
-    {
-      "severity": "ERROR",
-      "category": "JS",
-      "url": "https://www.mozilla.org/media/js/consent-banner.20ae7deac179.js",
-      "line": 1,
-      "message": "https://www.mozilla.org/media/js/consent-banner.20ae7deac179.js:1: TypeError: Cannot read properties of undefined (reading 'enabled' on 'Cookies')"
-    }
-  ]
+  "issues": []
 }

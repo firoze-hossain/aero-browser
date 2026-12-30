@@ -438,9 +438,9 @@ Block #document [x=0.0 y=0.0 w=1280.0 h=5354.0] disp=Block pos=Static op=1.00 co
                     Block <div> [x=24.0 y=80.0 w=1232.0 h=390.0] disp=Block pos=Relative op=1.00 col=(22,22,22,255)
                       Block <div> [x=640.0 y=295.0 w=1232.0 h=650.0] disp=Block pos=Absolute op=1.00 col=(22,22,22,255)
                         Block <div> [x=640.0 y=295.0 w=1232.0 h=650.0] disp=Block pos=Absolute op=1.00 col=(22,22,22,255)
-                          Block <div> [x=1256.0 y=345.0 w=1232.0 h=0.0] disp=Block pos=Absolute op=1.00 col=(22,22,22,255) hidden=[height:0]
-                            Block <svg> [x=1872.0 y=395.0 w=1232.0 h=0.0] disp=Block pos=Absolute op=1.00 col=(22,22,22,255) hidden=[height:0]
-                              Inline <polygon> [x=1872.0 y=395.0 w=0.0 h=0.0] disp=Inline pos=Static op=1.00 col=(22,22,22,255)
+                          Block <div> [x=1256.0 y=295.0 w=1232.0 h=0.0] disp=Block pos=Absolute op=1.00 col=(22,22,22,255) hidden=[height:0]
+                            Block <svg> [x=1872.0 y=295.0 w=1232.0 h=0.0] disp=Block pos=Absolute op=1.00 col=(22,22,22,255) hidden=[height:0]
+                              Inline <polygon> [x=1872.0 y=295.0 w=0.0 h=0.0] disp=Inline pos=Static op=1.00 col=(22,22,22,255)
                           Block <div> [x=640.0 y=295.0 w=1232.0 h=0.0] disp=Block pos=Absolute op=1.00 col=(22,22,22,255) hidden=[height:0]
                         Grid <div> [x=1256.0 y=770.0 w=1232.0 h=64.0] disp=Grid pos=Absolute op=0.00 col=(22,22,22,255) hidden=[opacity:0]
                           Inline <span> [x=1794.0 y=770.0 w=156.1 h=32.0] disp=Inline pos=Static op=1.00 col=(22,22,22,255)
