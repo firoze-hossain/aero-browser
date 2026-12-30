@@ -873,6 +873,8 @@ impl Tab {
                 && !tag_lower.contains("media=\"not all\"")
             {
                 if let Some(url_raw) = Self::find_attr_value(tag_slice, tag_lower, "href=") {
+                    let url_decoded = aero_engine::html::decode_entities(url_raw);
+                    let url_raw = url_decoded.trim();
                     if url_raw.starts_with("data:text/css") {
                         if let Some((_, payload)) = url_raw.split_once(',') {
                             let decoded = aero_engine::net::percent_decode(payload);
@@ -891,23 +893,9 @@ impl Tab {
                             && !abs_l.contains("dark_dimmed")
                             && !abs_l.contains("/dark-")
                         {
-                            let priority = if abs_l.contains("primitives") {
-                                0
-                            } else if abs_l.contains("/light-") {
-                                1
-                            } else if abs_l.contains("primer")
-                                || abs_l.contains("global")
-                                || abs_l.contains("site")
-                                || abs_l.contains("styles-")
-                                || abs_l.contains("main")
-                                || abs_l.contains("app")
-                            {
-                                2
-                            } else {
-                                3
-                            };
+                            // Preserve exact HTML document order so CSS cascade tie-breaking works.
                             if !candidates.iter().any(|(_, u)| u == &abs) {
-                                candidates.push((priority, abs));
+                                candidates.push((0, abs));
                             }
                         }
                     }
@@ -915,7 +903,6 @@ impl Tab {
             }
             pos = tag_end;
         }
-        candidates.sort_by_key(|(p, _)| *p);
         candidates.truncate(64);
 
         let site_key = Url::parse(base_url)
@@ -1402,11 +1389,13 @@ impl Tab {
             let end = start + end_rel + 1;
             let slice = &html[start..end];
             let lslice = &lower[start..end];
-            if let Some(src) = Self::find_attr_value(slice, lslice, "src=").or_else(|| {
+            if let Some(src_raw) = Self::find_attr_value(slice, lslice, "src=").or_else(|| {
                 Self::find_attr_value(slice, lslice, "srcset=")
                     .and_then(|ss| ss.split(',').next())
                     .and_then(|first| first.split_whitespace().next())
             }) {
+                let src = aero_engine::html::decode_entities(src_raw);
+                let src = src.trim();
                 if !src.is_empty() && !src.starts_with("data:") {
                     let abs = Self::resolve_web_url(base_url, src);
                     if !urls.contains(&abs) {
@@ -1576,7 +1565,8 @@ impl Tab {
                 let tag_slice = &slice[pos..pos + end_rel + 1];
                 let tag_lower = &lower[pos..pos + end_rel + 1];
                 if let Some(href) = Self::find_attr_value(tag_slice, tag_lower, "href=") {
-                    let trimmed = href.trim();
+                    let href_dec = aero_engine::html::decode_entities(href);
+                    let trimmed = href_dec.trim();
                     if !trimmed.is_empty() {
                         return Self::resolve_web_url(final_url, trimmed);
                     }
@@ -1602,7 +1592,8 @@ impl Tab {
             let tag_lower = &lower[tag_start..tag_end];
             let mut replaced = None;
             if let Some(raw_src) = Self::find_attr_value(tag_slice, tag_lower, "src=") {
-                let s = raw_src.trim();
+                let dec_src = aero_engine::html::decode_entities(raw_src);
+                let s = dec_src.trim();
                 if !s.is_empty()
                     && !s.starts_with("http://")
                     && !s.starts_with("https://")

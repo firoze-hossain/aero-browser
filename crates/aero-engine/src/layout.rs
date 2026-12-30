@@ -2972,23 +2972,26 @@ impl<'a> LayoutBox<'a> {
                 }
             }
             if let Some(h) = s.value("height") {
-                let eh = (h.to_px_with_context(
-                    16.0,
-                    viewport.0,
-                    viewport.1,
-                    containing_block.content.height,
-                ) - if is_border_box {
-                        self.dimensions.padding.top
-                            + self.dimensions.padding.bottom
-                            + self.dimensions.border.top
-                            + self.dimensions.border.bottom
-                    } else {
-                        0.0
-                    })
-                .max(0.0);
-                if eh > 0.0 {
-                    self.dimensions.content.height = eh;
-                    has_explicit_height = true;
+                let is_pct = matches!(h, Value::Length(_, Unit::Percent));
+                if !is_pct || containing_block.content.height > 0.0 {
+                    let eh = (h.to_px_with_context(
+                        16.0,
+                        viewport.0,
+                        viewport.1,
+                        containing_block.content.height,
+                    ) - if is_border_box {
+                            self.dimensions.padding.top
+                                + self.dimensions.padding.bottom
+                                + self.dimensions.border.top
+                                + self.dimensions.border.bottom
+                        } else {
+                            0.0
+                        })
+                    .max(0.0);
+                    if eh > 0.0 {
+                        self.dimensions.content.height = eh;
+                        has_explicit_height = true;
+                    }
                 }
             }
         }
@@ -3885,16 +3888,25 @@ impl<'a> LayoutBox<'a> {
                     };
                     prev_block_margin_bottom = None;
                 }
-                let eff_left = if cur_y < float_left_bottom {
+                let mut eff_left = if cur_y < float_left_bottom {
                     left_cur_x
                 } else {
                     start_x
                 };
-                let eff_right = if cur_y < float_right_bottom {
-                    right_cur_x.max(eff_left + 1.0)
+                let mut eff_right = if cur_y < float_right_bottom {
+                    right_cur_x
                 } else {
                     start_x + avail_w
                 };
+                // If floats leave too little horizontal room (< 24px), clear below the float
+                // instead of crushing the block to 1px wide.
+                if eff_right - eff_left < 24.0
+                    && (cur_y < float_left_bottom || cur_y < float_right_bottom)
+                {
+                    cur_y = cur_y.max(float_left_bottom).max(float_right_bottom);
+                    eff_left = start_x;
+                    eff_right = start_x + avail_w;
+                }
                 let mut child_cb = self.dimensions;
                 child_cb.content.x = eff_left;
                 child_cb.content.y = cur_y;
@@ -4349,28 +4361,53 @@ fn parse_grid_col_span(style: Option<&StyledNode>, num_cols: usize) -> usize {
 }
 
 #[cfg_attr(feature = "std", allow(dead_code))]
+fn split_top_level_ws(input: &str) -> Vec<String> {
+    let mut out = Vec::new();
+    let mut cur = String::new();
+    let mut pdepth = 0usize;
+    let mut bdepth = 0usize;
+    for ch in input.chars() {
+        match ch {
+            '(' => {
+                pdepth += 1;
+                cur.push(ch);
+            }
+            ')' => {
+                pdepth = pdepth.saturating_sub(1);
+                cur.push(ch);
+            }
+            '[' => {
+                bdepth += 1;
+                cur.push(ch);
+            }
+            ']' => {
+                bdepth = bdepth.saturating_sub(1);
+                cur.push(ch);
+            }
+            c if c.is_ascii_whitespace() && pdepth == 0 && bdepth == 0 => {
+                if !cur.is_empty() {
+                    out.push(std::mem::take(&mut cur));
+                }
+            }
+            _ => cur.push(ch),
+        }
+    }
+    if !cur.is_empty() {
+        out.push(cur);
+    }
+    out
+}
+
 fn resolve_grid_tracks(spec: &str, total_w: f32, gap: f32, viewport: (f32, f32)) -> Vec<f32> {
     let mut tokens: Vec<String> = Vec::new();
     let trimmed = spec.trim();
 
-    // Expand `repeat(N | auto-fit | auto-fill, track)` with balanced parens (e.g. `minmax(240px, 1fr)`)
-    if let Some(rep_start) = trimmed.find("repeat(") {
-        let rest = &trimmed[rep_start + 7..];
-        let mut pdepth = 1usize;
-        let mut rep_end = None;
-        for (i, ch) in rest.char_indices() {
-            if ch == '(' {
-                pdepth += 1;
-            } else if ch == ')' {
-                pdepth -= 1;
-                if pdepth == 0 {
-                    rep_end = Some(i);
-                    break;
-                }
-            }
+    for part in split_top_level_ws(trimmed) {
+        // Skip named grid lines like `[sidebar-start]`
+        if part.starts_with('[') && part.ends_with(']') {
+            continue;
         }
-        if let Some(end_idx) = rep_end {
-            let inner = &rest[..end_idx];
+        if let Some(inner) = part.strip_prefix("repeat(").and_then(|s| s.strip_suffix(')')) {
             if let Some(comma) = inner.find(',') {
                 let count_str = inner[..comma].trim();
                 let track = inner[comma + 1..].trim();
@@ -4391,15 +4428,16 @@ fn resolve_grid_tracks(spec: &str, total_w: f32, gap: f32, viewport: (f32, f32))
                     count_str.parse::<usize>().unwrap_or(1).min(24)
                 };
                 for _ in 0..count {
-                    tokens.push(track.to_owned());
+                    for sub in split_top_level_ws(track) {
+                        if !(sub.starts_with('[') && sub.ends_with(']')) {
+                            tokens.push(sub);
+                        }
+                    }
                 }
+                continue;
             }
         }
-    }
-    if tokens.is_empty() {
-        for part in trimmed.split_whitespace() {
-            tokens.push(part.to_owned());
-        }
+        tokens.push(part);
     }
     if tokens.is_empty() {
         return vec![total_w];

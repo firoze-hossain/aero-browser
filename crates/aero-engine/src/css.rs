@@ -375,7 +375,7 @@ impl Value {
                 if percent_basis > 0.0 {
                     percent_basis * (*val / 100.0)
                 } else {
-                    *val
+                    0.0
                 }
             }
             Value::Length(val, Unit::Vw) => vw_px * (*val / 100.0),
@@ -2932,7 +2932,7 @@ button {
     background-color: #f3f4f6;
     color: #111827;
     font-size: 13.333px;
-    padding: 6px 12px;
+    padding: 2px 6px;
     border-radius: 4px;
     border: 2px solid #9ca3af;
     text-align: center;
@@ -2946,6 +2946,14 @@ input, textarea {
     padding: 6px 10px;
     border: 1px solid #d1d5db;
 }
+input[type=\"submit\"], input[type=\"button\"], input[type=\"reset\"] {
+    background-color: #f3f4f6;
+    padding: 2px 6px;
+    border: 2px solid #9ca3af;
+    border-radius: 4px;
+    text-align: center;
+    cursor: pointer;
+}
 select {
     box-sizing: border-box;
     background-color: #ffffff;
@@ -2953,7 +2961,6 @@ select {
     font-size: 13.333px;
     padding: 2px 6px;
     border: 1px solid #d1d5db;
-}
     border-radius: 2px;
 }
 code, pre {

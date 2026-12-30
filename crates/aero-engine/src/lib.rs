@@ -2598,4 +2598,69 @@ mod tests {
         assert!(H264Decoder::new().is_some());
         assert!(PureAv1Decoder::new().is_some());
     }
+
+    #[test]
+    fn test_step8_serif_h1_and_ellipsis_text_paint() {
+        let html = r#"<!doctype html><html><body style="margin:0;background:#fff;">
+            <h1 style="font-family:'Alfa Slab One',serif;font-size:96px;font-weight:300;line-height:1.2;position:relative;z-index:999999;margin:0;color:#111827;">Rust</h1>
+            <div style="display:flex;width:600px;">
+                <div style="display:inline-block;width:300px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-family:'Source Serif',Georgia,serif;font-size:16px;color:#000;">MOS Technology 6560 (NTSC) / 6561 (PAL) very long description text</div>
+            </div>
+        </body></html>"#;
+        let dom = crate::html::HtmlParser::parse(html);
+        let mut sheet = crate::css::default_user_agent_stylesheet();
+        extract_embedded_styles_with_viewport(&dom, &mut sheet, 1280.0, 720.0);
+        let styled = crate::style::build_style_tree(&dom, &sheet, None);
+        let mut layout = crate::layout::build_layout_tree(&styled);
+        let mut vp = Dimensions::default();
+        vp.content.width = 1280.0;
+        vp.content.height = 720.0;
+        layout.layout(vp);
+        let dl = crate::render::build_display_list(&layout);
+        let mut surf = vec![0xffff_ffffu32; 1280 * 720];
+        dl.paint(&mut surf, 1280, 720, 0.0);
+        let h1_dark = (0..120).flat_map(|y| (0..400).map(move |x| (x, y))).filter(|&(x, y)| surf[y * 1280 + x] != 0xffff_ffff).count();
+        let desc_dark = (120..180).flat_map(|y| (0..300).map(move |x| (x, y))).filter(|&(x, y)| surf[y * 1280 + x] != 0xffff_ffff).count();
+        assert!(h1_dark > 50, "h1_dark={h1_dark} items={:?}", dl.items.iter().filter(|i| matches!(i, crate::render::DisplayItem::TextRun { .. } | crate::render::DisplayItem::PushClip { .. } | crate::render::DisplayItem::PopClip)).collect::<Vec<_>>());
+        assert!(desc_dark > 20, "desc_dark={desc_dark} items={:?}", dl.items);
+    }
+
+    #[test]
+    fn test_step8_grid_minmax_whitespace_and_float_clearance() {
+        let html = r#"<!doctype html><html><body style="margin:0;">
+            <div style="display:grid;grid-template-columns:196px minmax(0, 1fr);gap:24px;width:1000px;">
+                <aside id="side">Sidebar</aside>
+                <main id="main">
+                    <table style="float:right;width:300px;height:120px;"><tr><td>Box</td></tr></table>
+                    <p id="para">Hello world paragraph</p>
+                </main>
+            </div>
+        </body></html>"#;
+        let dom = crate::html::HtmlParser::parse(html);
+        let sheet = crate::css::default_user_agent_stylesheet();
+        let styled = crate::style::build_style_tree(&dom, &sheet, None);
+        let mut layout = crate::layout::build_layout_tree(&styled);
+        let mut vp = Dimensions::default();
+        vp.content.width = 1280.0;
+        vp.content.height = 720.0;
+        layout.layout(vp);
+
+        fn find_box<'a>(b: &'a LayoutBox<'a>, id: &str) -> Option<&'a LayoutBox<'a>> {
+            if b.get_styled_node().and_then(|s| s.node.element_data()).and_then(|e| e.id()) == Some(id) {
+                return Some(b);
+            }
+            for c in &b.children {
+                if let Some(found) = find_box(c, id) {
+                    return Some(found);
+                }
+            }
+            None
+        }
+        let side = find_box(&layout, "side").expect("side");
+        let main = find_box(&layout, "main").expect("main");
+        let para = find_box(&layout, "para").expect("para");
+        assert!((side.dimensions.content.width - 196.0).abs() < 2.0, "side w={}", side.dimensions.content.width);
+        assert!((main.dimensions.content.width - 780.0).abs() < 2.0, "main w={}", main.dimensions.content.width);
+        assert!(para.dimensions.content.width > 400.0, "para w={}", para.dimensions.content.width);
+    }
 }
