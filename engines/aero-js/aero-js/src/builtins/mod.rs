@@ -3370,13 +3370,16 @@ fn object_keys(vm: &mut Vm, _this: Value, args: &[Value]) -> Result<Value, Value
 }
 
 fn object_assign(vm: &mut Vm, _this: Value, args: &[Value]) -> Result<Value, Value> {
-    let target = args.first().copied().unwrap_or(Value::UNDEFINED);
-    if target.is_nullish() {
+    let raw_target = args.first().copied().unwrap_or(Value::UNDEFINED);
+    if raw_target.is_nullish() {
         return Err(vm.make_type_error("Cannot convert undefined or null to object"));
     }
-    let Some(t_obj) = target.as_object() else {
-        return Err(vm.make_type_error("Object.assign target must be an object"));
+    let target = if raw_target.is_object() {
+        raw_target
+    } else {
+        object_ctor_fn(vm, Value::UNDEFINED, &[raw_target])?
     };
+    let t_obj = target.as_object().unwrap();
     for &src in args.iter().skip(1) {
         if src.is_nullish() {
             continue;
@@ -5178,14 +5181,9 @@ fn promise_catch(vm: &mut Vm, this: Value, args: &[Value]) -> Result<Value, Valu
     if this.is_nullish() {
         return Err(vm.make_type_error("Promise.prototype.catch called on null or undefined"));
     }
-    if let Some(obj) = this.as_object() {
-        let then_atom = vm.realm.atoms.intern("then");
-        if let Some(then_fn) = get_desc_prop(vm, obj, then_atom)? {
-            return vm.call_value(then_fn, this, &[Value::UNDEFINED, on_rejected]);
-        }
-        return Err(vm.make_type_error("then is not a function"));
-    }
-    promise_then(vm, this, &[Value::UNDEFINED, on_rejected])
+    let then_atom = vm.realm.atoms.intern("then");
+    let then_fn = vm.get_prop_by_atom(this, then_atom)?;
+    vm.call_value(then_fn, this, &[Value::UNDEFINED, on_rejected])
 }
 
 fn promise_finally(vm: &mut Vm, this: Value, args: &[Value]) -> Result<Value, Value> {

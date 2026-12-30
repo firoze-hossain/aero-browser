@@ -268,7 +268,7 @@ fn temporal_cal_canon(vm: &mut Vm, _this: Value, args: &[Value]) -> Result<Value
     }
     #[cfg(not(feature = "icu"))]
     {
-        let _ = cal_raw;
+        let _ = (&cal_raw, cal_slice);
         Ok(JsString::from_str_alloc(&mut vm.heap, "iso8601").as_value())
     }
 }

@@ -1235,9 +1235,18 @@ mod ttf {
             }
             _ => (&[], 0),
         };
+        let has_outline = |f: &LoadedFont, gid: ab_glyph::GlyphId| -> bool {
+            ch.is_whitespace()
+                || f.arc
+                    .outline_glyph(gid.with_scale_and_position(
+                        ab_glyph::PxScale::from(16.0),
+                        ab_glyph::point(0.0, 0.0),
+                    ))
+                    .is_some()
+        };
         for (i, f) in fam_list.iter().enumerate() {
             let gid = f.arc.glyph_id(ch);
-            if gid.0 != 0 {
+            if gid.0 != 0 && has_outline(f, gid) {
                 return (fam_base + i, f, gid);
             }
         }
@@ -1245,7 +1254,7 @@ mod ttf {
         let base_idx = if bold { 1000 } else { 0 };
         for (i, f) in list.iter().enumerate() {
             let gid = f.arc.glyph_id(ch);
-            if gid.0 != 0 {
+            if gid.0 != 0 && has_outline(f, gid) {
                 return (base_idx + i, f, gid);
             }
         }
@@ -1253,7 +1262,7 @@ mod ttf {
         if bold {
             for (i, f) in eng.regular.iter().enumerate() {
                 let gid = f.arc.glyph_id(ch);
-                if gid.0 != 0 {
+                if gid.0 != 0 && has_outline(f, gid) {
                     return (i, f, gid);
                 }
             }
@@ -1261,7 +1270,7 @@ mod ttf {
         // Fallback into registered @font-face web fonts for icon/PUA or missing script glyphs
         for (i, wf) in web_fonts.iter().enumerate() {
             let gid = wf.arc.glyph_id(ch);
-            if gid.0 != 0 {
+            if gid.0 != 0 && has_outline(wf, gid) {
                 return (WEB_FONT_BASE_IDX + i, wf, gid);
             }
         }
