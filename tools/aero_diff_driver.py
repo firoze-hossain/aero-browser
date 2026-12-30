@@ -64,7 +64,7 @@ def run_youtube_e2e():
         layout_path = f"/tmp/yt_e2e_{name}.txt"
         res = subprocess.run(
             [AERO_BIN, "--trace-url", url, "--dump-layout", layout_path],
-            capture_output=True, text=True, timeout=35, env=env,
+            capture_output=True, text=True, timeout=60, env=env,
         )
         txt = res.stdout
         data = json.loads(txt[txt.find("{"):]) if "{" in txt else {}

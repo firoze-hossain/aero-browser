@@ -305,6 +305,24 @@ pub fn install_mse_and_webaudio(rt: &mut Runtime) -> Rc<RefCell<MseAndAudioState
             resume() { this.state = 'running'; return Promise.resolve(); }
             close() { this.state = 'closed'; return Promise.resolve(); }
         };
+        globalThis.webkitAudioContext = AudioContext;
+        globalThis.ManagedMediaSource = MediaSource;
+        if (typeof navigator === 'object' && navigator) {
+            if (!navigator.mediaCapabilities) {
+                navigator.mediaCapabilities = {
+                    decodingInfo: function(cfg) {
+                        var ct = (cfg && cfg.video && cfg.video.contentType) || (cfg && cfg.audio && cfg.audio.contentType) || '';
+                        var ok = !ct || MediaSource.isTypeSupported(ct);
+                        return Promise.resolve({ supported: ok, smooth: ok, powerEfficient: ok });
+                    },
+                    encodingInfo: function(cfg) {
+                        var ct = (cfg && cfg.video && cfg.video.contentType) || (cfg && cfg.audio && cfg.audio.contentType) || '';
+                        var ok = !ct || MediaSource.isTypeSupported(ct);
+                        return Promise.resolve({ supported: ok, smooth: ok, powerEfficient: ok });
+                    }
+                };
+            }
+        }
         "#,
     )
     .expect("install_mse_and_webaudio");
