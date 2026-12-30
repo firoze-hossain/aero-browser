@@ -2513,6 +2513,41 @@ impl Tab {
     }
 
     #[cfg(feature = "std")]
+    fn neutered_tracker_stub_for(url: &str) -> String {
+        let lower = url.to_ascii_lowercase();
+        let mut s = String::from(
+            "window.dataLayer=window.dataLayer||[];\
+             window.gtag=window.gtag||function(){window.dataLayer.push(arguments);};\
+             window.ga=window.ga||function(){};window.ga.q=window.ga.q||[];window.ga.l=+new Date();\
+             window.fbq=window.fbq||function(){};window._fbq=window._fbq||window.fbq;\
+             window.adsbygoogle=window.adsbygoogle||[];",
+        );
+        if lower.contains("cookielaw.org") || lower.contains("onetrust") {
+            s.push_str(
+                "window.OneTrust=window.OneTrust||{\
+                 IsAlertBoxClosed:function(){return true;},\
+                 GetDomainData:function(){return{Groups:[]};},\
+                 OnConsentChanged:function(){},ToggleInfoDisplay:function(){},LoadBanner:function(){}\
+                 };window.Optanon=window.OneTrust;window.OptanonWrapper=window.OptanonWrapper||function(){};",
+            );
+        }
+        if lower.contains("chartbeat") {
+            s.push_str(
+                "window._sf_async_config=window._sf_async_config||{};\
+                 window.pSUPERFLY={virtualPage:function(){},activity:function(){}};",
+            );
+        }
+        if lower.contains("doubleclick") || lower.contains("googlesyndication") || lower.contains("googletag") {
+            s.push_str(
+                "window.googletag=window.googletag||{cmd:[],\
+                 pubads:function(){return{addEventListener:function(){},enableSingleRequest:function(){},refresh:function(){}};},\
+                 enableServices:function(){},defineSlot:function(){return{addService:function(){}};}};",
+            );
+        }
+        s
+    }
+
+    #[cfg(feature = "std")]
     fn inject_cosmetic_and_css(effective_url: &str, eff_host: &str, raw_body: &str) -> String {
         Self::inject_cosmetic_and_css_with_telemetry(effective_url, eff_host, raw_body, None)
     }
@@ -2580,6 +2615,18 @@ impl Tab {
                             format!("Blocked {} subresource by Shields rule", kind),
                         ));
                     }
+                }
+                if rt == aero_engine::shields::RequestResourceType::Script {
+                    let stub = Self::neutered_tracker_stub_for(u);
+                    return Some(aero_engine::js::HttpFetchResponse {
+                        status: 200,
+                        final_url: u.to_owned(),
+                        headers: vec![
+                            ("content-type".to_owned(), "application/javascript; charset=utf-8".to_owned()),
+                            ("x-aero-shields-stub".to_owned(), "1".to_owned()),
+                        ],
+                        body: stub.into_bytes(),
+                    });
                 }
                 return None;
             }

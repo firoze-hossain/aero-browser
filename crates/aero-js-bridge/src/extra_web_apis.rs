@@ -84,6 +84,23 @@ pub fn install_extra_web_apis(rt: &mut Runtime) {
             "var __out = []; var self = globalThis;\n\
              self.postMessage = function(d) {{ __out.push(JSON.stringify(d)); }};\n\
              var postMessage = self.postMessage;\n\
+             if (typeof self.performance === 'undefined') {{ self.performance = {{ now: function() {{ return Date.now(); }} }}; }}\n\
+             if (typeof self.trustedTypes === 'undefined') {{\n\
+               self.TrustedHTML = function(v) {{ this.__v = '' + v; }};\n\
+               self.TrustedScript = function(v) {{ this.__v = '' + v; }};\n\
+               self.TrustedScriptURL = function(v) {{ this.__v = '' + v; }};\n\
+               self.trustedTypes = {{\n\
+                 defaultPolicy: null,\n\
+                 createPolicy: function(n, r) {{ return {{ name: '' + n, createHTML: function(x) {{ return new self.TrustedHTML(r && r.createHTML ? r.createHTML(x) : x); }}, createScript: function(x) {{ return new self.TrustedScript(r && r.createScript ? r.createScript(x) : x); }}, createScriptURL: function(x) {{ return new self.TrustedScriptURL(r && r.createScriptURL ? r.createScriptURL(x) : x); }} }}; }},\n\
+                 isHTML: function(v) {{ return v instanceof self.TrustedHTML; }},\n\
+                 isScript: function(v) {{ return v instanceof self.TrustedScript; }},\n\
+                 isScriptURL: function(v) {{ return v instanceof self.TrustedScriptURL; }},\n\
+                 isCspTrustedType: function(v) {{ return self.isCspTrustedType(v); }},\n\
+                 getPropertyType: function() {{ return null; }},\n\
+                 getAttributeType: function() {{ return null; }}\n\
+               }};\n\
+               self.isCspTrustedType = function(v) {{ return v instanceof self.TrustedHTML || v instanceof self.TrustedScript || v instanceof self.TrustedScriptURL; }};\n\
+             }}\n\
              {script}\n\
              if (typeof self.onmessage === 'function') {{ self.onmessage({{ data: JSON.parse({msg_json:?}) }}); }}\n\
              JSON.stringify(__out);"
@@ -188,6 +205,39 @@ pub fn install_extra_web_apis(rt: &mut Runtime) {
         }
         var __aeroClipboardText = '';
         if (typeof navigator === 'object' && navigator) {
+            if (!navigator.languages) navigator.languages = ['en-US', 'en'];
+            if (!navigator.appVersion) navigator.appVersion = '5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/134.0.0.0 Safari/537.36';
+            if (!navigator.platform) navigator.platform = 'Linux x86_64';
+            if (!navigator.vendor) navigator.vendor = 'Google Inc.';
+            if (navigator.onLine === undefined) navigator.onLine = true;
+            if (navigator.cookieEnabled === undefined) navigator.cookieEnabled = true;
+            if (navigator.maxTouchPoints === undefined) navigator.maxTouchPoints = 0;
+            if (!navigator.userAgentData) {
+                navigator.userAgentData = {
+                    brands: [
+                        { brand: 'Chromium', version: '134' },
+                        { brand: 'Not:A-Brand', version: '24' }
+                    ],
+                    mobile: false,
+                    platform: 'Linux',
+                    getHighEntropyValues(hints) {
+                        return Promise.resolve({
+                            brands: this.brands,
+                            mobile: false,
+                            platform: 'Linux',
+                            platformVersion: '6.8.0',
+                            architecture: 'x86',
+                            bitness: '64',
+                            model: '',
+                            uaFullVersion: '134.0.0.0',
+                            fullVersionList: this.brands
+                        });
+                    },
+                    toJSON() {
+                        return { brands: this.brands, mobile: this.mobile, platform: this.platform };
+                    }
+                };
+            }
             navigator.clipboard = {
                 writeText(t) { __aeroClipboardText = '' + t; return Promise.resolve(); },
                 readText() { return Promise.resolve(__aeroClipboardText); }
@@ -645,6 +695,12 @@ pub fn install_extra_web_apis(rt: &mut Runtime) {
                 };
                 let db = {
                     name: '' + name,
+                    get objectStoreNames() {
+                        let names = Array.from(storeMap.keys());
+                        names.contains = function(s) { return names.indexOf('' + s) >= 0; };
+                        names.item = function(i) { return names[i] || null; };
+                        return names;
+                    },
                     createObjectStore(sname) {
                         let m = storeMap.get(sname) || new Map();
                         storeMap.set(sname, m);

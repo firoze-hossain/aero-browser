@@ -2047,8 +2047,11 @@ mod tests {
                 req.onupgradeneeded = (e) => {
                     const st = e.target.result.createObjectStore('items');
                     const idx = st.createIndex('by_name', 'name');
-                    idbIdxOk = idx && idx.name === 'by_name';
+                    idbIdxOk = idx && idx.name === 'by_name' && e.target.result.objectStoreNames.contains('items');
                 };
+                const navOk = Array.isArray(navigator.languages) && navigator.languages.length > 0
+                    && typeof navigator.appVersion === 'string' && navigator.appVersion.length > 0
+                    && typeof navigator.userAgentData === 'object' && Array.isArray(navigator.userAgentData.brands);
                 JSON.stringify({
                     esc,
                     unesc,
@@ -2059,7 +2062,8 @@ mod tests {
                     tesOk: !!(tes.readable && tes.writable),
                     tdsOk: !!(tds.readable && tds.writable),
                     gmt,
-                    p2dOps: p2d.__ops.length
+                    p2dOps: p2d.__ops.length,
+                    navOk
                 });
                 "#,
             )
@@ -2069,6 +2073,7 @@ mod tests {
         assert_eq!(idb_ok, "true");
         assert!(res.contains("\"gmt\":\"Thu, 01 Jan 1970 00:00:00 GMT\""), "got: {res}");
         assert!(res.contains("\"p2dOps\":4"), "got: {res}");
+        assert!(res.contains("\"navOk\":true"), "got: {res}");
         assert!(res.contains("\"unesc\":\"A B\""), "got: {res}");
         assert!(res.contains("\"attrNames\":\"class,data-x,id\""), "got: {res}");
         assert!(res.contains("<i>start</i><span>mid</span><b>end</b>!"), "got: {res}");

@@ -1968,6 +1968,12 @@ pub fn install_web_apis(rt: &mut Runtime, http_fn: Option<SharedHttpCallback>) -
                 let db = {
                     name: dbRec.name,
                     version: dbRec.version,
+                    get objectStoreNames() {
+                        let names = Array.from(dbRec.stores.keys());
+                        names.contains = function(s) { return names.indexOf('' + s) >= 0; };
+                        names.item = function(i) { return names[i] || null; };
+                        return names;
+                    },
                     createObjectStore(sname) {
                         if (!dbRec.stores.has('' + sname)) dbRec.stores.set('' + sname, new Map());
                         return {
