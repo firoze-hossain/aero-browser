@@ -1232,7 +1232,8 @@ pub fn install_web_apis(rt: &mut Runtime, http_fn: Option<SharedHttpCallback>) -
                     let rect = target && typeof target.getBoundingClientRect === 'function'
                         ? target.getBoundingClientRect()
                         : { x: 0, y: 0, width: 0, height: 0, top: 0, right: 0, bottom: 0, left: 0 };
-                    self.__cb([{ target: target, contentRect: rect }], self);
+                    let sz = [{ inlineSize: rect.width, blockSize: rect.height }];
+                    self.__cb([{ target: target, contentRect: rect, borderBoxSize: sz, contentBoxSize: sz, devicePixelContentBoxSize: sz }], self);
                 });
             }
             unobserve(target) { this.__targets = this.__targets.filter(t => t !== target); }
@@ -1362,7 +1363,8 @@ pub fn install_web_apis(rt: &mut Runtime, http_fn: Option<SharedHttpCallback>) -
                     let sig = Math.round(rect.width) + 'x' + Math.round(rect.height);
                     if (ro.__lastSize.get(t) !== sig) {
                         ro.__lastSize.set(t, sig);
-                        changed.push({ target: t, contentRect: rect });
+                        let sz = [{ inlineSize: rect.width, blockSize: rect.height }];
+                        changed.push({ target: t, contentRect: rect, borderBoxSize: sz, contentBoxSize: sz, devicePixelContentBoxSize: sz });
                     }
                 }
                 if (changed.length > 0) {

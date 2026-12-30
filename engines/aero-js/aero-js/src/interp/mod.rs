@@ -4861,6 +4861,32 @@ impl Vm {
         }
     }
 
+    pub fn dump_native_prof(&self) -> (u64, u64, alloc::vec::Vec<(alloc::string::String, u64, u64)>) {
+        #[cfg(feature = "std")]
+        {
+            let mut top: alloc::vec::Vec<(alloc::string::String, u64, u64)> = self
+                .native_prof
+                .iter()
+                .enumerate()
+                .filter(|(_, (us, cnt))| *cnt > 0 && *us > 1000)
+                .map(|(idx, (us, cnt))| {
+                    let name = self.realm.native_meta.get(idx).map(|m| m.1).unwrap_or("");
+                    let label = if name.is_empty() {
+                        alloc::format!("host#{idx}")
+                    } else {
+                        alloc::string::String::from(name)
+                    };
+                    (label, *us, *cnt)
+                })
+                .collect();
+            top.sort_by(|a, b| b.1.cmp(&a.1));
+            top.truncate(20);
+            (self.total_ops, self.steps, top)
+        }
+        #[cfg(not(feature = "std"))]
+        (0, self.steps, alloc::vec::Vec::new())
+    }
+
     pub fn make_type_error(&mut self, msg: &str) -> Value {
         let proto = self.realm.type_error_proto;
         self.make_named_error("TypeError", msg, proto)

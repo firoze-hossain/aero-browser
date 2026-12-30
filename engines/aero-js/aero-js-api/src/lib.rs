@@ -379,6 +379,10 @@ impl Runtime {
         core::mem::take(&mut self.vm.unhandled_rejections)
     }
 
+    pub fn dump_native_prof(&self) -> (u64, u64, Vec<(String, u64, u64)>) {
+        self.vm.dump_native_prof()
+    }
+
     pub fn code_cache_len(&self) -> usize {
         self.vm.code_cache.len()
     }

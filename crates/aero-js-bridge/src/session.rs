@@ -450,6 +450,10 @@ impl AeroJsBridge {
         self.runtime.console_output().to_vec()
     }
 
+    pub fn dump_native_prof(&self) -> (u64, u64, Vec<(String, u64, u64)>) {
+        self.runtime.dump_native_prof()
+    }
+
     pub fn eval(&mut self, code: &str) -> Result<String, String> {
         let out = self.runtime.eval_formatted(code)?;
         self.runtime.run_microtasks();

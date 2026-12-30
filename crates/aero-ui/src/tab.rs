@@ -2869,6 +2869,8 @@ impl Tab {
                 }
                 if std::env::var_os("AERO_DEBUG_TRACE").is_some() {
                     eprintln!("[DEBUG_TRACE] remaining={} mut={}", sess.pending_script_count(), sess.dom_mutations());
+                    let (ops, steps, top) = sess.dump_native_prof();
+                    eprintln!("[DEBUG_NATIVES] ops={ops} steps={steps} top={:?}", top.iter().map(|(n, us, c)| format!("{n}:{}ms(x{c})", us / 1000)).collect::<Vec<_>>());
                     for l in sess.drain_console_logs().iter().take(20) {
                         eprintln!("[DEBUG_CONSOLE] {l}");
                     }
