@@ -383,6 +383,7 @@ pub fn install_builtins(realm: &mut Realm, heap: &mut GcHeap) {
         ("toReversed", array_to_reversed),
         ("toSorted", array_to_sorted),
         ("toSpliced", array_to_spliced),
+        ("with", array_with),
         ("copyWithin", array_copy_within),
         ("keys", array_keys),
         ("values", array_values),
@@ -396,7 +397,7 @@ pub fn install_builtins(realm: &mut Realm, heap: &mut GcHeap) {
             | "forEach" | "find" | "findIndex" | "findLast" | "findLastIndex" | "some"
             | "every" | "includes" | "indexOf" | "lastIndexOf" | "sort" | "join" | "at"
             | "flatMap" | "toSorted" => 1,
-            "slice" | "copyWithin" | "splice" | "toSpliced" => 2,
+            "slice" | "copyWithin" | "splice" | "toSpliced" | "with" => 2,
             "fill" => 1,
             _ => 0,
         };
@@ -1328,6 +1329,11 @@ pub fn install_builtins(realm: &mut Realm, heap: &mut GcHeap) {
         if let Some(tv) = realm.get_prop_on(ta_p, ta_val_atom) {
             ta_p.symbol_props.insert(sid, tv);
         }
+        let str_iter_fn = realm
+            .register_native_fn(heap, string_symbol_iterator, "[Symbol.iterator]", 0)
+            .as_value();
+        let mut str_p = realm.string_proto;
+        str_p.symbol_props.insert(sid, str_iter_fn);
     }
     if let Some(_sid) = sym_tag.as_symbol() {
         let ta_tag_getter = realm
@@ -2079,6 +2085,13 @@ fn array_like_get(vm: &mut Vm, this: Value, idx: usize) -> Result<Option<Value>,
     }
     let key = format!("{idx}");
     let atom = vm.realm.atoms.intern(&key);
+    if let ObjectKind::TypedArray { buf_id, kind, byte_offset, .. } = obj.kind {
+        let (eff_len, _) = typedarray_effective_len(vm, obj);
+        if idx < eff_len {
+            return Ok(Some(ta_read_idx(vm, buf_id, kind, byte_offset, idx)));
+        }
+        return Ok(None);
+    }
     if matches!(obj.kind, ObjectKind::Array) {
         if let Some(&(getter, _)) = obj.accessors.get(&atom) {
             if getter.is_undefined() {
@@ -2390,8 +2403,27 @@ fn string_includes(vm: &mut Vm, this: Value, args: &[Value]) -> Result<Value, Va
         return Err(vm.make_type_error("String.prototype.includes called on null or undefined"));
     }
     let hay = to_string_or_throw(vm, this)?;
-    let needle = to_string_or_throw(vm, args.first().copied().unwrap_or(Value::UNDEFINED))?;
-    Ok(Value::from_bool(hay.contains(&needle)))
+    let search_arg = args.first().copied().unwrap_or(Value::UNDEFINED);
+    if search_arg.as_object().is_some_and(|o| matches!(o.kind, ObjectKind::RegExp(_))) {
+        return Err(vm.make_type_error("First argument to String.prototype.includes must not be a regular expression"));
+    }
+    let needle = to_string_or_throw(vm, search_arg)?;
+    let units: Vec<u16> = hay.encode_utf16().collect();
+    let pos = match args.get(1) {
+        Some(&v) if !v.is_undefined() => {
+            let n = to_number_or_throw(vm, v)?;
+            if n.is_nan() || n <= 0.0 {
+                0
+            } else if n >= units.len() as f64 {
+                units.len()
+            } else {
+                libm::trunc(n) as usize
+            }
+        }
+        _ => 0,
+    };
+    let sub = String::from_utf16_lossy(&units[pos..]);
+    Ok(Value::from_bool(sub.contains(&needle)))
 }
 
 fn string_starts_with(vm: &mut Vm, this: Value, args: &[Value]) -> Result<Value, Value> {
@@ -13123,7 +13155,7 @@ fn typedarray_subarray(vm: &mut Vm, this: Value, args: &[Value]) -> Result<Value
             return Err(vm.make_type_error("TypedArray constructor is not an object"));
         }
     }
-    let obj = vm.heap.alloc(
+    let mut obj = vm.heap.alloc(
         GcKind::Object,
         JsObject::new(
             vm.realm.shapes.root(),
@@ -13136,6 +13168,9 @@ fn typedarray_subarray(vm: &mut Vm, this: Value, args: &[Value]) -> Result<Value
             },
         ),
     );
+    if args.get(1).is_none_or(|v| v.is_undefined()) && this_obj_raw.symbol_props.contains_key(&AUTO_TA_LEN_SYM) {
+        obj.symbol_props.insert(AUTO_TA_LEN_SYM, Value::TRUE);
+    }
     Ok(obj.as_value())
 }
 
@@ -14045,11 +14080,45 @@ fn array_at(vm: &mut Vm, this: Value, args: &[Value]) -> Result<Value, Value> {
 }
 
 fn array_to_reversed(vm: &mut Vm, this: Value, _args: &[Value]) -> Result<Value, Value> {
-    let Some(obj) = this.as_object() else {
-        return Err(vm.make_type_error("Array.prototype.toReversed called on non-object"));
-    };
-    let mut elems = obj.elements.clone();
-    elems.reverse();
+    if this.is_nullish() {
+        return Err(vm.make_type_error("Array.prototype.toReversed called on null or undefined"));
+    }
+    let len = array_like_len(vm, this)?;
+    let mut elems = Vec::with_capacity(len);
+    for i in (0..len).rev() {
+        let v = array_like_get(vm, this, i)?.unwrap_or(Value::UNDEFINED);
+        elems.push(if v.is_tdz() { Value::UNDEFINED } else { v });
+    }
+    let mut arr = vm.heap.alloc(
+        GcKind::Object,
+        JsObject::new(vm.realm.shapes.root(), Some(vm.realm.array_proto), ObjectKind::Array),
+    );
+    arr.elements = elems;
+    Ok(arr.as_value())
+}
+
+fn array_with(vm: &mut Vm, this: Value, args: &[Value]) -> Result<Value, Value> {
+    if this.is_nullish() {
+        return Err(vm.make_type_error("Array.prototype.with called on null or undefined"));
+    }
+    let len = array_like_len(vm, this)?;
+    let n = to_number_or_throw(vm, args.first().copied().unwrap_or(Value::UNDEFINED))?;
+    let rel = if n.is_nan() || n == 0.0 { 0.0 } else { libm::trunc(n) };
+    let actual = if rel < 0.0 { (len as f64) + rel } else { rel };
+    if actual < 0.0 || actual >= len as f64 || !actual.is_finite() {
+        return Err(vm.make_range_error("Invalid index"));
+    }
+    let idx = actual as usize;
+    let val = args.get(1).copied().unwrap_or(Value::UNDEFINED);
+    let mut elems = Vec::with_capacity(len);
+    for i in 0..len {
+        if i == idx {
+            elems.push(val);
+        } else {
+            let v = array_like_get(vm, this, i)?.unwrap_or(Value::UNDEFINED);
+            elems.push(if v.is_tdz() { Value::UNDEFINED } else { v });
+        }
+    }
     let mut arr = vm.heap.alloc(
         GcKind::Object,
         JsObject::new(vm.realm.shapes.root(), Some(vm.realm.array_proto), ObjectKind::Array),
@@ -14083,20 +14152,36 @@ fn array_to_spliced(vm: &mut Vm, this: Value, args: &[Value]) -> Result<Value, V
     Ok(arr.as_value())
 }
 
-fn string_at(vm: &mut Vm, this: Value, args: &[Value]) -> Result<Value, Value> {
-    let s = to_string_or_throw(vm, this)?;
-    let chars: Vec<char> = s.chars().collect();
-    let len = chars.len() as i32;
-    let mut idx = vm.to_i32(args.first().copied().unwrap_or(Value::from_i32(0)));
-    if idx < 0 {
-        idx += len;
+fn string_symbol_iterator(vm: &mut Vm, this: Value, _args: &[Value]) -> Result<Value, Value> {
+    if this.is_nullish() {
+        return Err(vm.make_type_error("String.prototype[Symbol.iterator] called on null or undefined"));
     }
-    if idx < 0 || idx >= len {
+    let s = to_string_or_throw(vm, this)?;
+    let sv = JsString::from_str_alloc(&mut vm.heap, &s).as_value();
+    vm.make_iterator(sv)
+}
+
+fn string_at(vm: &mut Vm, this: Value, args: &[Value]) -> Result<Value, Value> {
+    if this.is_nullish() {
+        return Err(vm.make_type_error("String.prototype.at called on null or undefined"));
+    }
+    let s = to_string_or_throw(vm, this)?;
+    let units: Vec<u16> = s.encode_utf16().collect();
+    let len = units.len() as f64;
+    let idx_arg = args.first().copied().unwrap_or(Value::UNDEFINED);
+    let rel = if idx_arg.is_undefined() {
+        0.0
+    } else {
+        let n = to_number_or_throw(vm, idx_arg)?;
+        if n.is_nan() || n == 0.0 { 0.0 } else { libm::trunc(n) }
+    };
+    let k = if rel < 0.0 { len + rel } else { rel };
+    if k < 0.0 || k >= len || !k.is_finite() {
         Ok(Value::UNDEFINED)
     } else {
-        let mut buf = [0u8; 4];
-        let cs = chars[idx as usize].encode_utf8(&mut buf);
-        Ok(JsString::from_str_alloc(&mut vm.heap, cs).as_value())
+        let cu = units[k as usize];
+        let cs = String::from_utf16_lossy(&[cu]);
+        Ok(JsString::from_str_alloc(&mut vm.heap, &cs).as_value())
     }
 }
 
@@ -14609,7 +14694,7 @@ fn typedarray_to_string_tag_getter(vm: &mut Vm, this: Value, _args: &[Value]) ->
     Ok(JsString::from_str_alloc(&mut vm.heap, name).as_value())
 }
 
-fn typedarray_effective_len(vm: &Vm, obj: GcPtr<JsObject>) -> (usize, usize) {
+pub(crate) fn typedarray_effective_len(vm: &Vm, obj: GcPtr<JsObject>) -> (usize, usize) {
     let ObjectKind::TypedArray { buf_id, byte_offset, len, kind } = obj.kind else {
         return (0, 0);
     };
@@ -16485,7 +16570,8 @@ fn typedarray_at(vm: &mut Vm, this: Value, args: &[Value]) -> Result<Value, Valu
     let n = to_number_or_throw(vm, args.first().copied().unwrap_or(Value::UNDEFINED))?;
     let int = if n.is_nan() || n == 0.0 { 0.0 } else { libm::trunc(n) };
     let k = if int < 0.0 { (len as f64) + int } else { int };
-    if k < 0.0 || k >= len as f64 {
+    let cur_len = this.as_object().map_or(len, |o| typedarray_effective_len(vm, o).0);
+    if k < 0.0 || k >= cur_len as f64 {
         return Ok(Value::UNDEFINED);
     }
     Ok(ta_read_idx(vm, buf_id, kind, byte_offset, k as usize))
@@ -16552,11 +16638,19 @@ fn typedarray_copy_within(vm: &mut Vm, this: Value, args: &[Value]) -> Result<Va
     let to = to_rel_index(vm, args.first().copied().unwrap_or(Value::UNDEFINED), len, 0)?;
     let from = to_rel_index(vm, args.get(1).copied().unwrap_or(Value::UNDEFINED), len, 0)?;
     let fin = to_rel_index(vm, args.get(2).copied().unwrap_or(Value::UNDEFINED), len, len)?;
-    let count = fin.saturating_sub(from).min(len.saturating_sub(to));
+    let cur_len = this.as_object().map_or(len, |o| typedarray_effective_len(vm, o).0);
+    let count = fin
+        .saturating_sub(from)
+        .min(cur_len.saturating_sub(to))
+        .min(cur_len.saturating_sub(from));
     let es = kind.elem_size();
     if count > 0 {
         let buf = &mut vm.realm.buffers[buf_id as usize];
-        buf.copy_within(byte_offset + from * es..byte_offset + (from + count) * es, byte_offset + to * es);
+        if byte_offset + (from + count) * es <= buf.len()
+            && byte_offset + (to + count) * es <= buf.len()
+        {
+            buf.copy_within(byte_offset + from * es..byte_offset + (from + count) * es, byte_offset + to * es);
+        }
     }
     Ok(this)
 }

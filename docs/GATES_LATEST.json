@@ -1,6 +1,6 @@
 {
-  "commit": "d110166",
-  "generated_at": "2026-12-30 13:35:03 UTC",
+  "commit": "bca3562",
+  "generated_at": "2026-12-30 16:05:54 UTC",
   "gates": {
     "engine_repros": {
       "status": "PASS",
@@ -26,17 +26,17 @@
     "test262_sample200": {
       "status": "FAIL",
       "passed": false,
-      "pct": 94.4,
-      "details": "3866/4094 (94.4%)"
+      "pct": 94.9,
+      "details": "3886/4094 (94.9%)"
     },
     "js_perf": {
       "status": "PASS",
       "passed": true,
-      "loop3e7_plain_ms": 58,
-      "loop3e7_let_ms": 151,
-      "fib35_ms": 402,
-      "map5e5_prekey_ms": 987,
-      "details": "loop3e7_plain=58ms, loop3e7_let=151ms, fib35=402ms, map5e5=987ms"
+      "loop3e7_plain_ms": 35,
+      "loop3e7_let_ms": 38,
+      "fib35_ms": 191,
+      "map5e5_prekey_ms": 456,
+      "details": "loop3e7_plain=35ms, loop3e7_let=38ms, fib35=191ms, map5e5=456ms"
     },
     "corpus_50": {
       "status": "FAIL",
@@ -47,9 +47,9 @@
       "mean_ssim": 0.5188,
       "blank_pages": 21,
       "top25_with_js_errors": 15,
-      "median_tti_ms": 4379.3,
-      "sites_gt_10s": 9,
-      "details": "measurable=33/50, mean_ssim=0.5188, blank=21, top25_js_err=15, median_tti=4379.3ms"
+      "median_tti_ms": 4577.6,
+      "sites_gt_10s": 10,
+      "details": "measurable=33/50, mean_ssim=0.5188, blank=21, top25_js_err=15, median_tti=4577.6ms"
     }
   },
   "sites": [
@@ -130,14 +130,19 @@
     {
       "id": "05_x",
       "url": "https://x.com/",
-      "aero_ok": false,
+      "aero_ok": true,
       "measurable": false,
-      "unmeasurable_reason": "probe_exception",
-      "error": "Command '['/home/firoze/projects/others/aero-browser/target/release/aero', '--trace-url', 'https://x.com/', '--dump-layout', '/home/firoze/projects/others/aero-browser/tools/corpus_50/05_x/aero_layout.txt', '--screenshot', '/home/firoze/projects/others/aero-browser/tools/corpus_50/05_x/aero.png']' timed out after 30 seconds",
-      "blank_ratio": 1.0,
+      "unmeasurable_reason": "missing_chromium_golden",
+      "fp_ms": 345.34,
+      "tti_ms": 14773.54,
+      "js_errors": 0,
+      "first_js_exception": null,
+      "first_failing_request": null,
+      "failed_scripts": [],
+      "aero_boxes": 149,
+      "blank_ratio": 0.9186,
       "chromium_blank_ratio": 1.0,
-      "ssim": 0.0,
-      "js_errors": -1
+      "ssim": 0.0
     },
     {
       "id": "06_facebook",

@@ -2654,6 +2654,18 @@ impl<'a> Parser<'a> {
         &mut self,
         require_name: bool,
     ) -> Result<(Option<String>, Option<Expr>, Option<(FnSig, Vec<Stmt>)>, Vec<ClassMethod>), String> {
+        let prev_strict = self.in_strict;
+        self.in_strict = true;
+        let res = self.parse_class_body_inner(require_name);
+        self.in_strict = prev_strict;
+        res
+    }
+
+    #[allow(clippy::type_complexity)]
+    fn parse_class_body_inner(
+        &mut self,
+        require_name: bool,
+    ) -> Result<(Option<String>, Option<Expr>, Option<(FnSig, Vec<Stmt>)>, Vec<ClassMethod>), String> {
         let class_sp = self.toks.get(self.pos.saturating_sub(1)).map_or(self.cur_span(), |t| t.span);
         let name = if let TokKind::Ident(n) = self.cur().clone() {
             self.bump();

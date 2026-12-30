@@ -562,8 +562,8 @@ pub const TEMPORAL_BOOTSTRAP_JS: &str = r#"
             let merged = {
                 calendar: this.__cal,
                 era: hasYear ? undefined : (fields.era !== undefined ? fields.era : this.era),
-                eraYear: hasYear ? undefined : (fields.eraYear !== undefined ? fields.eraYear : (hasEra ? this.eraYear : undefined)),
-                year: hasEra ? undefined : (hasYear ? fields.year : this.year),
+                eraYear: hasYear ? undefined : (fields.eraYear !== undefined ? fields.eraYear : this.eraYear),
+                year: (hasEra || (!hasYear && this.era !== undefined)) ? undefined : (hasYear ? fields.year : this.year),
                 month: hasMonthCode ? undefined : (hasMonth ? fields.month : (!hasMonthCode ? this.month : undefined)),
                 monthCode: hasMonth ? undefined : (hasMonthCode ? fields.monthCode : undefined),
                 day: fields.day !== undefined ? fields.day : this.day
@@ -863,6 +863,11 @@ pub const TEMPORAL_BOOTSTRAP_JS: &str = r#"
         toPlainDateTime() {
             let dt = new Date(this.epochMilliseconds);
             return new PlainDateTime(dt.getUTCFullYear(), dt.getUTCMonth() + 1, dt.getUTCDate(), this.hour, this.minute, this.second, this.millisecond, this.microsecond, this.nanosecond, this.__cal);
+        }
+        startOfDay() {
+            let pd = this.toPlainDate();
+            let ms = Date.UTC(pd.__isoYear, pd.__isoMonth - 1, pd.__isoDay, 0, 0, 0, 0);
+            return new ZonedDateTime(BigInt(Math.trunc(ms)) * 1000000n, this.timeZoneId, this.__cal);
         }
         toLocaleString(locales, opts) { return this.toPlainDateTime().toLocaleString(locales, opts); }
         toJSON() { return this.toString(); }

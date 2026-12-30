@@ -2973,11 +2973,20 @@ impl Vm {
             };
             return Ok(Value::from_i32(len as i32));
         }
-        if let ObjectKind::TypedArray { byte_offset, len, kind, .. } = obj.kind {
+        if let ObjectKind::TypedArray { kind, .. } = obj.kind {
             match self.realm.atoms.get(name) {
-                "length" => return Ok(Value::from_i32(len as i32)),
-                "byteLength" => return Ok(Value::from_i32((len * kind.elem_size()) as i32)),
-                "byteOffset" => return Ok(Value::from_i32(byte_offset as i32)),
+                "length" => {
+                    let (eff_len, _) = crate::builtins::typedarray_effective_len(self, obj);
+                    return Ok(Value::from_i32(eff_len as i32));
+                }
+                "byteLength" => {
+                    let (eff_len, _) = crate::builtins::typedarray_effective_len(self, obj);
+                    return Ok(Value::from_i32((eff_len * kind.elem_size()) as i32));
+                }
+                "byteOffset" => {
+                    let (eff_len, eff_off) = crate::builtins::typedarray_effective_len(self, obj);
+                    return Ok(Value::from_i32(if eff_len == 0 && eff_off > 0 { 0 } else { eff_off as i32 }));
+                }
                 _ => {}
             }
         }

@@ -76,14 +76,19 @@
   {
     "id": "05_x",
     "url": "https://x.com/",
-    "aero_ok": false,
+    "aero_ok": true,
     "measurable": false,
-    "unmeasurable_reason": "probe_exception",
-    "error": "Command '['/home/firoze/projects/others/aero-browser/target/release/aero', '--trace-url', 'https://x.com/', '--dump-layout', '/home/firoze/projects/others/aero-browser/tools/corpus_50/05_x/aero_layout.txt', '--screenshot', '/home/firoze/projects/others/aero-browser/tools/corpus_50/05_x/aero.png']' timed out after 30 seconds",
-    "blank_ratio": 1.0,
+    "unmeasurable_reason": "missing_chromium_golden",
+    "fp_ms": 345.34,
+    "tti_ms": 14773.54,
+    "js_errors": 0,
+    "first_js_exception": null,
+    "first_failing_request": null,
+    "failed_scripts": [],
+    "aero_boxes": 149,
+    "blank_ratio": 0.9186,
     "chromium_blank_ratio": 1.0,
-    "ssim": 0.0,
-    "js_errors": -1
+    "ssim": 0.0
   },
   {
     "id": "06_facebook",

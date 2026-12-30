@@ -1,7 +1,7 @@
 # Aero Browser — Ground-Truth Gates Report
 
-- **Commit**: `d110166`
-- **Generated At**: 2026-12-30 13:35:03 UTC
+- **Commit**: `bca3562`
+- **Generated At**: 2026-12-30 16:05:54 UTC
 - **Generator**: `bash tools/run_all_gates.sh`
 
 ## Gate Summary
@@ -12,9 +12,9 @@
 | `vite_module_tla` | PASS | <h1>Hello world</h1> rendered | `<h1>Hello world</h1>` rendered |
 | `fetch_battery` | PASS | 4 passed, 0 failed | 0 failed |
 | `real_world_libs` | PASS | 17/17 | 17/17 |
-| `test262_sample200` | FAIL | 3866/4094 (94.4%) | >= 95.0% |
-| `js_perf` | PASS | loop3e7_plain=58ms, loop3e7_let=151ms, fib35=402ms, map5e5=987ms | loop3e7_plain <= 150ms |
-| `corpus_50` | FAIL | measurable=33/50, mean_ssim=0.5188, blank=21, top25_js_err=15, median_tti=4379.3ms | mean_ssim >= 0.90, blank=0, top25_err=0 |
+| `test262_sample200` | FAIL | 3886/4094 (94.9%) | >= 95.0% |
+| `js_perf` | PASS | loop3e7_plain=35ms, loop3e7_let=38ms, fib35=191ms, map5e5=456ms | loop3e7_plain <= 150ms |
+| `corpus_50` | FAIL | measurable=33/50, mean_ssim=0.5188, blank=21, top25_js_err=15, median_tti=4577.6ms | mean_ssim >= 0.90, blank=0, top25_err=0 |
 
 ## 50-Site Breakdown (`tools/corpus_50/report.json`)
 
@@ -24,7 +24,7 @@
 | `02_github_home` | yes | 0.6986 | 0.98 | 0.75 | 14735 | 0 |  |
 | `03_github_repo` | yes | 0.6494 | 0.08 | 0.08 | 11865 | 2 | https://github.com/rust-lang/rust:1: UnhandledPromiseRejection: ReferenceError:  |
 | `04_gmail_login` | no (blank_chromium_golden) | 0.0000 | 0.49 | 0.96 | 6598 | 2 | async timer: [object Object] |
-| `05_x` | no (probe_exception) | 0.0000 | 1.00 | 1.00 | timeout | -1 |  |
+| `05_x` | no (missing_chromium_golden) | 0.0000 | 0.92 | 1.00 | 14774 | 0 |  |
 | `06_facebook` | yes | 0.2993 | 0.01 | 0.02 | 4379 | 1 | data:application/x-javascript; charset=utf-8;base64,Oy8qRkJfUEtHX0RFTElNKi8KCiJ1 |
 | `07_wikipedia` | yes | 0.3738 | 0.81 | 0.65 | 14334 | 0 |  |
 | `08_amazon` | no (blank_chromium_golden) | 0.0000 | 1.00 | 1.00 | 1271 | 2 | https://1c5c1ecf7303.e10058c8.ap-south-1.token.awswaf.com/1c5c1ecf7303/d6a7a5800 |
