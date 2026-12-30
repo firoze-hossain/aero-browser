@@ -715,6 +715,9 @@ impl Vm {
             }
             return Err(self.make_range_error("Maximum call stack size exceeded"));
         }
+        if closure.code.lazy {
+            self.materialize_lazy_code(closure.code)?;
+        }
         let code = closure.code;
         let base = self.reg_top;
         let needed = (code.max_regs as usize).max(args.len() + 2);

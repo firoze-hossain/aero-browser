@@ -1971,8 +1971,11 @@ impl<'a> LayoutBox<'a> {
 
     fn intrinsic_min_max_width(&self, viewport: (f32, f32)) -> (f32, f32) {
         if let Some(s) = self.get_styled_node() {
+            if matches!(s.position(), Position::Absolute | Position::Fixed) {
+                return (0.0, 0.0);
+            }
             if let NodeType::Text(ref text) = s.node.node_type {
-                if text.trim().is_empty() && text != " " {
+                if text.is_empty() {
                     return (0.0, 0.0);
                 }
                 let font_size = s
@@ -2766,7 +2769,7 @@ impl<'a> LayoutBox<'a> {
                     s.value("white-space"),
                     Some(Value::Keyword(k)) if matches!(k.to_ascii_lowercase().as_str(), "pre" | "pre-wrap" | "pre-line" | "break-spaces")
                 );
-                if text.trim().is_empty() && text != " " {
+                if text.is_empty() {
                     self.dimensions.content.width = 0.0;
                     self.dimensions.content.height = 0.0;
                     return;
@@ -2852,7 +2855,28 @@ impl<'a> LayoutBox<'a> {
                                 (240.0, 16.0)
                             }
                         }
-                        "select" => (180.0, 16.0),
+                        "select" => {
+                            let fs = s
+                                .value("font-size")
+                                .map(|v| v.to_px_with_context(16.0, viewport.0, viewport.1, 16.0))
+                                .unwrap_or(14.0);
+                            let mut max_opt_w = 0.0f32;
+                            for &cid in &s.node.children {
+                                if let Some(opt) = s.arena.element_data(cid) {
+                                    if opt.tag_name.eq_ignore_ascii_case("option") {
+                                        let txt = s.arena.text_content(cid);
+                                        let (tw, _) = crate::font::measure_text(txt.trim(), fs);
+                                        max_opt_w = max_opt_w.max(tw);
+                                    }
+                                }
+                            }
+                            let w = if max_opt_w > 0.0 {
+                                (max_opt_w + 26.0).clamp(60.0, 220.0)
+                            } else {
+                                140.0
+                            };
+                            (w, (fs + 4.0).max(16.0))
+                        }
                         "textarea" => (280.0, 80.0),
                         "svg" => (300.0, 150.0),
                         "img" => {
@@ -2999,25 +3023,39 @@ impl<'a> LayoutBox<'a> {
             self.dimensions.content.width = explicit_width;
         }
 
-        let avail_child_w = if explicit_width > 0.0 {
-            explicit_width
-        } else {
-            (containing_block.content.width
-                - self.dimensions.margin.left
-                - self.dimensions.margin.right
-                - self.dimensions.border.left
-                - self.dimensions.border.right
-                - self.dimensions.padding.left
-                - self.dimensions.padding.right)
-                .max(0.0)
-        };
-
         let has_block_children = self.children.iter().any(|c| {
             matches!(
                 c.box_type,
                 BoxType::BlockNode(_) | BoxType::FlexNode(_) | BoxType::GridNode(_)
             )
         });
+        let avail_child_w = if explicit_width > 0.0 {
+            explicit_width
+        } else {
+            let raw_avail = (containing_block.content.width
+                - self.dimensions.margin.left
+                - self.dimensions.margin.right
+                - self.dimensions.border.left
+                - self.dimensions.border.right
+                - self.dimensions.padding.left
+                - self.dimensions.padding.right)
+                .max(0.0);
+            if style.is_some_and(|s| s.display() == Display::InlineBlock) && has_block_children {
+                let child_max = self
+                    .children
+                    .iter()
+                    .filter(|c| {
+                        !c.get_styled_node().is_some_and(|cs| {
+                            matches!(cs.position(), Position::Absolute | Position::Fixed)
+                        })
+                    })
+                    .map(|c| c.intrinsic_min_max_width(viewport).1)
+                    .fold(0.0f32, f32::max);
+                raw_avail.min(child_max)
+            } else {
+                raw_avail
+            }
+        };
         if has_block_children {
             let mut cur_y = self.dimensions.content.y;
             let mut max_w = explicit_width;
@@ -4114,7 +4152,28 @@ impl<'a> LayoutBox<'a> {
                         .and_then(|v| v.trim_end_matches("px").parse::<f32>().ok());
                     let def = match tag {
                         "svg" => 300.0,
-                        "input" | "select" => 220.0,
+                        "input" => 220.0,
+                        "select" => {
+                            let fs = s
+                                .value("font-size")
+                                .map(|v| v.to_px_with_context(16.0, viewport.0, viewport.1, 16.0))
+                                .unwrap_or(14.0);
+                            let mut max_opt_w = 0.0f32;
+                            for &cid in &s.node.children {
+                                if let Some(opt) = s.arena.element_data(cid) {
+                                    if opt.tag_name.eq_ignore_ascii_case("option") {
+                                        let txt = s.arena.text_content(cid);
+                                        let (tw, _) = crate::font::measure_text(txt.trim(), fs);
+                                        max_opt_w = max_opt_w.max(tw);
+                                    }
+                                }
+                            }
+                            if max_opt_w > 0.0 {
+                                (max_opt_w + 26.0).clamp(60.0, 220.0)
+                            } else {
+                                140.0
+                            }
+                        }
                         "textarea" => 280.0,
                         _ => 120.0,
                     };

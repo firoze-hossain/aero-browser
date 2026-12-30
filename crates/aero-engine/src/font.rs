@@ -1048,7 +1048,11 @@ mod ttf {
             if let Some((idx, slot)) = guard
                 .iter_mut()
                 .enumerate()
-                .find(|(_, (name, _))| name == &key)
+                .find(|(_, (name, existing))| {
+                    name == &key
+                        && existing.raw.len() == loaded.raw.len()
+                        && existing.raw.as_ref() == loaded.raw.as_ref()
+                })
             {
                 *slot = (key, loaded);
                 if let Some(eng) = engine() {
@@ -2157,6 +2161,7 @@ pub fn decompress_woff2(bytes: &[u8]) -> Option<Vec<u8>> {
         tag: [u8; 4],
         orig_len: usize,
         stream_len: usize,
+        transform_ver: u8,
     }
 
     let mut pos = 48usize;
@@ -2189,6 +2194,7 @@ pub fn decompress_woff2(bytes: &[u8]) -> Option<Vec<u8>> {
             tag,
             orig_len,
             stream_len,
+            transform_ver,
         });
     }
 
@@ -2197,6 +2203,39 @@ pub fn decompress_woff2(bytes: &[u8]) -> Option<Vec<u8>> {
     let mut decompressed = Vec::new();
     let mut cursor = std::io::Cursor::new(compressed);
     brotli::BrotliDecompress(&mut cursor, &mut decompressed).ok()?;
+
+    // Extract raw decompressed stream slices for each table.
+    let mut stream_pos = 0usize;
+    let mut raw_slices: Vec<(Woff2DirEntry, Vec<u8>)> = Vec::with_capacity(num_tables);
+    for ent in entries {
+        let slice_end = stream_pos.checked_add(ent.stream_len)?;
+        let slice = decompressed.get(stream_pos..slice_end)?.to_vec();
+        stream_pos = slice_end;
+        raw_slices.push((ent, slice));
+    }
+
+    // Check if glyf is transformed (transform_ver == 0) and reconstruct glyf + loca.
+    let glyf_transformed = raw_slices
+        .iter()
+        .any(|(e, _)| e.tag == *b"glyf" && e.transform_ver != 3);
+    if glyf_transformed {
+        let glyf_raw = raw_slices
+            .iter()
+            .find(|(e, _)| e.tag == *b"glyf")
+            .map(|(_, s)| s.as_slice())?;
+        let (glyf_out, loca_out, index_format) = reconstruct_woff2_glyf_loca(glyf_raw)?;
+        for (ent, payload) in &mut raw_slices {
+            if ent.tag == *b"glyf" {
+                *payload = glyf_out.clone();
+            } else if ent.tag == *b"loca" {
+                *payload = loca_out.clone();
+            } else if ent.tag == *b"head" && payload.len() >= 52 {
+                let fmt = (index_format as u16).to_be_bytes();
+                payload[50] = fmt[0];
+                payload[51] = fmt[1];
+            }
+        }
+    }
 
     // Reconstruct SFNT header + 16-byte table records + 4-byte padded table payloads
     let mut sfnt = Vec::with_capacity(12 + num_tables * 16 + decompressed.len());
@@ -2216,14 +2255,9 @@ pub fn decompress_woff2(bytes: &[u8]) -> Option<Vec<u8>> {
     sfnt.extend_from_slice(&range_shift.to_be_bytes());
 
     let mut data_offset = 12 + num_tables * 16;
-    let mut stream_pos = 0usize;
-    let mut table_slices: Vec<(Woff2DirEntry, &[u8], u32, usize)> = Vec::with_capacity(num_tables);
-    for ent in entries {
-        let take_len = ent.stream_len.min(ent.orig_len);
-        let slice_end = stream_pos.checked_add(ent.stream_len)?;
-        let slice = decompressed.get(stream_pos..slice_end)?;
-        stream_pos = slice_end;
-        let payload = &slice[..take_len];
+    let mut table_slices: Vec<(Woff2DirEntry, Vec<u8>, u32, usize)> =
+        Vec::with_capacity(num_tables);
+    for (ent, payload) in raw_slices {
         let mut csum = 0u32;
         for chunk in payload.chunks(4) {
             let mut b = [0u8; 4];
@@ -2247,6 +2281,279 @@ pub fn decompress_woff2(bytes: &[u8]) -> Option<Vec<u8>> {
         sfnt.resize(sfnt.len() + pad, 0);
     }
     Some(sfnt)
+}
+
+fn read_255u16(data: &[u8], pos: &mut usize) -> Option<u16> {
+    let code = *data.get(*pos)?;
+    *pos += 1;
+    if code == 253 {
+        let hi = *data.get(*pos)? as u16;
+        let lo = *data.get(*pos + 1)? as u16;
+        *pos += 2;
+        Some((hi << 8) | lo)
+    } else if code == 255 {
+        let v = *data.get(*pos)? as u16;
+        *pos += 1;
+        Some(v + 253)
+    } else if code == 254 {
+        let v = *data.get(*pos)? as u16;
+        *pos += 1;
+        Some(v + 506)
+    } else {
+        Some(code as u16)
+    }
+}
+
+fn reconstruct_woff2_glyf_loca(data: &[u8]) -> Option<(Vec<u8>, Vec<u8>, u16)> {
+    if data.len() < 36 {
+        return None;
+    }
+    let be_u16 = |o: usize| u16::from_be_bytes([data[o], data[o + 1]]);
+    let be_u32 = |o: usize| u32::from_be_bytes([data[o], data[o + 1], data[o + 2], data[o + 3]]);
+    let _version = be_u32(0);
+    let num_glyphs = be_u16(4) as usize;
+    let index_format = be_u16(6);
+    let n_contour_sz = be_u32(8) as usize;
+    let n_points_sz = be_u32(12) as usize;
+    let flag_sz = be_u32(16) as usize;
+    let glyph_sz = be_u32(20) as usize;
+    let composite_sz = be_u32(24) as usize;
+    let bbox_sz = be_u32(28) as usize;
+    let inst_sz = be_u32(32) as usize;
+
+    let mut off = 36usize;
+    let take = |o: &mut usize, len: usize| -> Option<&[u8]> {
+        let end = o.checked_add(len)?;
+        let s = data.get(*o..end)?;
+        *o = end;
+        Some(s)
+    };
+    let n_contour_stream = take(&mut off, n_contour_sz)?;
+    let n_points_stream = take(&mut off, n_points_sz)?;
+    let flag_stream = take(&mut off, flag_sz)?;
+    let glyph_stream = take(&mut off, glyph_sz)?;
+    let composite_stream = take(&mut off, composite_sz)?;
+    let bbox_stream = take(&mut off, bbox_sz)?;
+    let inst_stream = take(&mut off, inst_sz)?;
+
+    let bitmap_len = ((num_glyphs + 31) / 32) * 4;
+    if bbox_stream.len() < bitmap_len {
+        return None;
+    }
+    let bbox_bitmap = &bbox_stream[..bitmap_len];
+    let mut bbox_pos = bitmap_len;
+
+    let mut nc_pos = 0usize;
+    let mut np_pos = 0usize;
+    let mut fl_pos = 0usize;
+    let mut gl_pos = 0usize;
+    let mut co_pos = 0usize;
+    let mut in_pos = 0usize;
+
+    let mut glyf_out = Vec::with_capacity(data.len() * 2);
+    let mut loca_offsets: Vec<u32> = Vec::with_capacity(num_glyphs + 1);
+
+    for gid in 0..num_glyphs {
+        loca_offsets.push(glyf_out.len() as u32);
+        let nc = i16::from_be_bytes([
+            *n_contour_stream.get(nc_pos)?,
+            *n_contour_stream.get(nc_pos + 1)?,
+        ]);
+        nc_pos += 2;
+        let has_bbox = (bbox_bitmap[gid >> 3] & (0x80 >> (gid & 7))) != 0;
+        let mut explicit_bbox = [0u8; 8];
+        if has_bbox {
+            explicit_bbox.copy_from_slice(bbox_stream.get(bbox_pos..bbox_pos + 8)?);
+            bbox_pos += 8;
+        }
+
+        if nc == 0 {
+            continue;
+        } else if nc < 0 {
+            // Composite glyph
+            let glyf_start = glyf_out.len();
+            glyf_out.extend_from_slice(&nc.to_be_bytes());
+            glyf_out.extend_from_slice(&explicit_bbox);
+            let mut have_inst = false;
+            loop {
+                let cflags = u16::from_be_bytes([
+                    *composite_stream.get(co_pos)?,
+                    *composite_stream.get(co_pos + 1)?,
+                ]);
+                let comp_start = co_pos;
+                co_pos += 4; // flags + glyphIndex
+                if (cflags & 0x0001) != 0 {
+                    co_pos += 4;
+                } else {
+                    co_pos += 2;
+                }
+                if (cflags & 0x0008) != 0 {
+                    co_pos += 2;
+                } else if (cflags & 0x0040) != 0 {
+                    co_pos += 4;
+                } else if (cflags & 0x0080) != 0 {
+                    co_pos += 8;
+                }
+                glyf_out.extend_from_slice(composite_stream.get(comp_start..co_pos)?);
+                if (cflags & 0x0100) != 0 {
+                    have_inst = true;
+                }
+                if (cflags & 0x0020) == 0 {
+                    break;
+                }
+            }
+            if have_inst {
+                let inst_len = read_255u16(glyph_stream, &mut gl_pos)? as usize;
+                glyf_out.extend_from_slice(&(inst_len as u16).to_be_bytes());
+                let ib = inst_stream.get(in_pos..in_pos + inst_len)?;
+                in_pos += inst_len;
+                glyf_out.extend_from_slice(ib);
+            }
+            while (glyf_out.len() - glyf_start) % 4 != 0 {
+                glyf_out.push(0);
+            }
+        } else {
+            // Simple glyph
+            let n_contours = nc as usize;
+            let mut end_pts = Vec::with_capacity(n_contours);
+            let mut total_pts = 0usize;
+            for _ in 0..n_contours {
+                let cnt = read_255u16(n_points_stream, &mut np_pos)? as usize;
+                total_pts += cnt;
+                end_pts.push((total_pts.saturating_sub(1)) as u16);
+            }
+            let mut xs = Vec::with_capacity(total_pts);
+            let mut ys = Vec::with_capacity(total_pts);
+            let mut tt_flags = Vec::with_capacity(total_pts);
+            let mut cur_x: i32 = 0;
+            let mut cur_y: i32 = 0;
+            let mut min_x = i16::MAX;
+            let mut min_y = i16::MAX;
+            let mut max_x = i16::MIN;
+            let mut max_y = i16::MIN;
+
+            for _ in 0..total_pts {
+                let raw_flag = *flag_stream.get(fl_pos)?;
+                fl_pos += 1;
+                let on_curve = (raw_flag & 0x80) == 0;
+                let f = raw_flag & 0x7f;
+                let (dx, dy): (i32, i32) = if f < 10 {
+                    let b0 = *glyph_stream.get(gl_pos)? as i32;
+                    gl_pos += 1;
+                    let sign = if (f & 1) == 0 { -1 } else { 1 };
+                    (0, sign * (((f >> 1) as i32) * 256 + b0))
+                } else if f < 20 {
+                    let b0 = *glyph_stream.get(gl_pos)? as i32;
+                    gl_pos += 1;
+                    let k = f - 10;
+                    let sign = if (k & 1) == 0 { -1 } else { 1 };
+                    (sign * (((k >> 1) as i32) * 256 + b0), 0)
+                } else if f < 84 {
+                    let b0 = (f - 20) as i32;
+                    let b1 = *glyph_stream.get(gl_pos)? as i32;
+                    gl_pos += 1;
+                    let x_sign = if (b0 & 1) == 0 { -1 } else { 1 };
+                    let y_sign = if (b0 & 2) == 0 { -1 } else { 1 };
+                    let dx_val = 1 + ((b0 >> 2) & 3) * 16 + (b1 >> 4);
+                    let dy_val = 1 + ((b0 >> 4) & 3) * 16 + (b1 & 0x0f);
+                    (x_sign * dx_val, y_sign * dy_val)
+                } else if f < 120 {
+                    let b0 = (f - 84) as i32;
+                    let b1 = *glyph_stream.get(gl_pos)? as i32;
+                    let b2 = *glyph_stream.get(gl_pos + 1)? as i32;
+                    gl_pos += 2;
+                    let x_sign = if (b0 & 1) == 0 { -1 } else { 1 };
+                    let y_sign = if (b0 & 2) == 0 { -1 } else { 1 };
+                    let k = b0 >> 2;
+                    let dx_val = 1 + (k / 3) * 256 + b1;
+                    let dy_val = 1 + (k % 3) * 256 + b2;
+                    (x_sign * dx_val, y_sign * dy_val)
+                } else if f < 124 {
+                    let b0 = (f - 120) as i32;
+                    let b1 = *glyph_stream.get(gl_pos)? as i32;
+                    let b2 = *glyph_stream.get(gl_pos + 1)? as i32;
+                    let b3 = *glyph_stream.get(gl_pos + 2)? as i32;
+                    gl_pos += 3;
+                    let x_sign = if (b0 & 1) == 0 { -1 } else { 1 };
+                    let y_sign = if (b0 & 2) == 0 { -1 } else { 1 };
+                    let dx_val = (b1 << 4) | (b2 >> 4);
+                    let dy_val = ((b2 & 0x0f) << 8) | b3;
+                    (x_sign * dx_val, y_sign * dy_val)
+                } else {
+                    let b0 = (f - 124) as i32;
+                    let b1 = *glyph_stream.get(gl_pos)? as i32;
+                    let b2 = *glyph_stream.get(gl_pos + 1)? as i32;
+                    let b3 = *glyph_stream.get(gl_pos + 2)? as i32;
+                    let b4 = *glyph_stream.get(gl_pos + 3)? as i32;
+                    gl_pos += 4;
+                    let x_sign = if (b0 & 1) == 0 { -1 } else { 1 };
+                    let y_sign = if (b0 & 2) == 0 { -1 } else { 1 };
+                    let dx_val = (b1 << 8) | b2;
+                    let dy_val = (b3 << 8) | b4;
+                    (x_sign * dx_val, y_sign * dy_val)
+                };
+                cur_x += dx;
+                cur_y += dy;
+                if gid == 113 && xs.len() < 4 && std::env::var_os("AERO_DEBUG_WOFF2").is_some() {
+                    eprintln!("gid=113 pt={} raw_flag={:#04x} f={} dx={} dy={} cur=({},{}) has_bbox={} exp={:?}", xs.len(), raw_flag, f, dx, dy, cur_x, cur_y, has_bbox, explicit_bbox);
+                }
+                let xi = cur_x as i16;
+                let yi = cur_y as i16;
+                min_x = min_x.min(xi);
+                min_y = min_y.min(yi);
+                max_x = max_x.max(xi);
+                max_y = max_y.max(yi);
+                xs.push(dx as i16);
+                ys.push(dy as i16);
+                tt_flags.push(if on_curve { 0x01u8 } else { 0x00u8 });
+            }
+
+            let inst_len = read_255u16(glyph_stream, &mut gl_pos)? as usize;
+            let ib = inst_stream.get(in_pos..in_pos + inst_len)?;
+            in_pos += inst_len;
+
+            let glyf_start = glyf_out.len();
+            glyf_out.extend_from_slice(&nc.to_be_bytes());
+            if has_bbox {
+                glyf_out.extend_from_slice(&explicit_bbox);
+            } else if total_pts > 0 {
+                glyf_out.extend_from_slice(&min_x.to_be_bytes());
+                glyf_out.extend_from_slice(&min_y.to_be_bytes());
+                glyf_out.extend_from_slice(&max_x.to_be_bytes());
+                glyf_out.extend_from_slice(&max_y.to_be_bytes());
+            } else {
+                glyf_out.extend_from_slice(&[0u8; 8]);
+            }
+            for ep in end_pts {
+                glyf_out.extend_from_slice(&ep.to_be_bytes());
+            }
+            glyf_out.extend_from_slice(&(inst_len as u16).to_be_bytes());
+            glyf_out.extend_from_slice(ib);
+            glyf_out.extend_from_slice(&tt_flags);
+            for dx in xs {
+                glyf_out.extend_from_slice(&dx.to_be_bytes());
+            }
+            for dy in ys {
+                glyf_out.extend_from_slice(&dy.to_be_bytes());
+            }
+            while (glyf_out.len() - glyf_start) % 4 != 0 {
+                glyf_out.push(0);
+            }
+        }
+    }
+    loca_offsets.push(glyf_out.len() as u32);
+
+    let use_long = index_format != 0 || glyf_out.len() > 0x1_FFFE;
+    let final_fmt = if use_long { 1u16 } else { 0u16 };
+    let mut loca_out = Vec::with_capacity(loca_offsets.len() * if use_long { 4 } else { 2 });
+    for off in loca_offsets {
+        if use_long {
+            loca_out.extend_from_slice(&off.to_be_bytes());
+        } else {
+            loca_out.extend_from_slice(&((off / 2) as u16).to_be_bytes());
+        }
+    }
+    Some((glyf_out, loca_out, final_fmt))
 }
 
 /// CSS `@font-face` `font-display` strategy.
@@ -2365,5 +2672,38 @@ mod web_font_tests {
             }
         }
         ttf::clear_web_fonts();
+    }
+
+    #[test]
+    fn test_woff2_alfa_slab_one_rust() {
+        let Ok(bytes) = std::fs::read("/tmp/alfa.woff2") else {
+            return;
+        };
+        let sfnt = decompress_woff2(&bytes).expect("decompress_woff2");
+        let face = rustybuzz::Face::from_slice(&sfnt, 0).expect("rustybuzz");
+        let mut buf = rustybuzz::UnicodeBuffer::new();
+        buf.push_str("Rust");
+        buf.guess_segment_properties();
+        let gbuf = rustybuzz::shape(&face, &[], buf);
+        for (info, pos) in gbuf.glyph_infos().iter().zip(gbuf.glyph_positions().iter()) {
+            eprintln!("rb gid={} x_adv={} x_off={} y_off={}", info.glyph_id, pos.x_advance, pos.x_offset, pos.y_offset);
+        }
+        use ab_glyph::{Font, FontArc};
+        let arc = FontArc::try_from_vec(sfnt).expect("FontArc");
+        for ch in ['R', 'u', 's', 't'] {
+            let gid = arc.glyph_id(ch);
+            let sg = gid.with_scale(96.0);
+            let mut npts = 0;
+            let bounds = arc.outline_glyph(sg).map(|o| {
+                let b = o.px_bounds();
+                let mut first = None;
+                o.draw(|x, y, _| {
+                    if first.is_none() { first = Some((x, y)); }
+                    npts += 1;
+                });
+                (b, first, npts)
+            });
+            eprintln!("ab '{ch}' gid={gid:?} bounds={bounds:?}");
+        }
     }
 }

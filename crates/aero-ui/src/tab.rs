@@ -734,6 +734,26 @@ impl Tab {
         None
     }
 
+    /// Resolves a cached external image URL, resolving relative URLs against `base_url`.
+    #[cfg(feature = "std")]
+    pub fn resolve_cached_image_for_base(
+        base_url: &str,
+        src: &str,
+    ) -> Option<aero_engine::media::ImageSurface> {
+        if let Some(surf) = Self::resolve_cached_image(src) {
+            return Some(surf);
+        }
+        let key = src.trim();
+        if key.is_empty() || key.starts_with("data:") {
+            return None;
+        }
+        let abs = Self::resolve_web_url(base_url, key);
+        if abs != key {
+            return Self::resolve_cached_image(&abs);
+        }
+        None
+    }
+
     #[cfg(feature = "std")]
     fn find_attr_value<'a>(
         tag_slice: &'a str,
@@ -1179,7 +1199,7 @@ impl Tab {
         let mut results: Vec<(String, String)> = Vec::new();
         let lower = html.to_ascii_lowercase();
         let mut pos = 0usize;
-        while results.len() < 16 {
+        while results.len() < 48 {
             let Some(rel) = lower[pos..].find("@font-face") else {
                 break;
             };
@@ -1296,6 +1316,16 @@ impl Tab {
 
     #[cfg(feature = "std")]
     fn prefetch_web_fonts(base_url: &str, html: &str) {
+        Self::prefetch_web_fonts_impl(base_url, html, false);
+    }
+
+    #[cfg(feature = "std")]
+    pub fn prefetch_web_fonts_sync(base_url: &str, html: &str) {
+        Self::prefetch_web_fonts_impl(base_url, html, true);
+    }
+
+    #[cfg(feature = "std")]
+    fn prefetch_web_fonts_impl(base_url: &str, html: &str, blocking: bool) {
         let mut fonts = Self::extract_font_face_sources(base_url, html);
         if fonts.is_empty() {
             return;
@@ -1311,7 +1341,7 @@ impl Tab {
         let site_key = Url::parse(base_url)
             .map(|u| u.host)
             .unwrap_or_else(|| base_url.to_owned());
-        let _ = std::thread::Builder::new()
+        let handle = std::thread::Builder::new()
             .name("aero-nav".to_owned())
             .stack_size(16 * 1024 * 1024)
             .spawn(move || {
@@ -1374,10 +1404,25 @@ impl Tab {
                     }
                 }
             });
+        if blocking {
+            if let Ok(h) = handle {
+                let _ = h.join();
+            }
+        }
     }
 
     #[cfg(feature = "std")]
     fn prefetch_page_images(base_url: &str, html: &str) {
+        Self::prefetch_page_images_impl(base_url, html, false);
+    }
+
+    #[cfg(feature = "std")]
+    pub fn prefetch_page_images_sync(base_url: &str, html: &str) {
+        Self::prefetch_page_images_impl(base_url, html, true);
+    }
+
+    #[cfg(feature = "std")]
+    fn prefetch_page_images_impl(base_url: &str, html: &str, blocking: bool) {
         let mut urls: Vec<String> = Vec::new();
         let lower = html.to_ascii_lowercase();
         let mut pos = 0usize;
@@ -1423,16 +1468,20 @@ impl Tab {
                 .trim()
                 .trim_matches(|c| c == '"' || c == '\'');
             let rl = raw.to_ascii_lowercase();
-            if (rl.starts_with("http://") || rl.starts_with("https://"))
+            if !raw.is_empty()
+                && !rl.starts_with("data:")
+                && !rl.starts_with('#')
                 && !rl.ends_with(".woff2")
                 && !rl.ends_with(".woff")
                 && !rl.ends_with(".ttf")
                 && !rl.ends_with(".eot")
                 && !rl.ends_with(".css")
                 && !rl.ends_with(".js")
-                && !urls.iter().any(|u| u == raw)
             {
-                urls.push(raw.to_owned());
+                let abs = Self::resolve_web_url(base_url, raw);
+                if !urls.contains(&abs) {
+                    urls.push(abs);
+                }
             }
             cpos = start + end_rel + 1;
         }
@@ -1461,7 +1510,7 @@ impl Tab {
         let site_key = Url::parse(base_url)
             .map(|u| u.host)
             .unwrap_or_else(|| base_url.to_owned());
-        let _ = std::thread::Builder::new()
+        let handle = std::thread::Builder::new()
             .name("aero-nav".to_owned())
             .stack_size(16 * 1024 * 1024)
             .spawn(move || {
@@ -1552,6 +1601,11 @@ impl Tab {
                 }
             });
         });
+        if blocking {
+            if let Ok(h) = handle {
+                let _ = h.join();
+            }
+        }
     }
 
     #[cfg(feature = "std")]
@@ -2796,6 +2850,8 @@ impl Tab {
             &raw_body,
             Some(&telemetry),
         );
+        Self::prefetch_web_fonts_sync(&effective_url, &body);
+        Self::prefetch_page_images_sync(&effective_url, &body);
         trace.css_fetch_ms = t_css.elapsed().as_secs_f64() * 1000.0;
         let t_js = std::time::Instant::now();
         let http_fn =

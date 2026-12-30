@@ -66,6 +66,9 @@ fn compile_program_with_live_imports(
                 c.ops.push(Op::Ret { src: r });
                 return Ok(c.finish());
             }
+        if matches!(s, Stmt::FnDecl(..)) {
+            continue;
+        }
         c.compile_stmt(s, false)?;
     }
     let ret_r = c.alloc_temp();
@@ -890,6 +893,9 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             sub.ops.push(Op::Yield { dst: yr, src: yr });
         }
         for s in body {
+            if matches!(s, Stmt::FnDecl(..)) {
+                continue;
+            }
             sub.compile_stmt(s, true)?;
         }
         sub.emit_check_super_called()?;

@@ -4793,7 +4793,7 @@ impl AeroBrowser {
                         vp_w,
                         vp_h,
                         cur_scroll_y,
-                        Some(&|src: &str| Tab::resolve_cached_image(src)),
+                        Some(&|src: &str| Tab::resolve_cached_image_for_base(&cur_url, src)),
                     )
                 } else {
                     render_html_to_surface_with_images(
@@ -4802,7 +4802,7 @@ impl AeroBrowser {
                         vp_w,
                         vp_h,
                         cur_scroll_y,
-                        Some(&|src: &str| Tab::resolve_cached_image(src)),
+                        Some(&|src: &str| Tab::resolve_cached_image_for_base(&cur_url, src)),
                     )
                 }
             }

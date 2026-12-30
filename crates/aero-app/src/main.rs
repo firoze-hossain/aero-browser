@@ -581,7 +581,14 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         }
         if let (Some(ref ss_path), Some(ref dom)) = (screenshot_path, &dom_opt) {
             let mut surface = vec![0xFF_FF_FF_FFu32; 1280 * 720];
-            aero_engine::render_dom_to_surface(dom, &mut surface, 1280, 720, 0.0);
+            aero_engine::render_dom_to_surface_with_images(
+                dom,
+                &mut surface,
+                1280,
+                720,
+                0.0,
+                Some(&|src: &str| aero_ui::Tab::resolve_cached_image_for_base(&trace.url, src)),
+            );
             aero_engine::save_surface_image(ss_path, &surface, 1280, 720)?;
             eprintln!("[Aero] Trace screenshot saved: {}", ss_path);
         }
