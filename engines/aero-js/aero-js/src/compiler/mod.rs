@@ -2313,30 +2313,22 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                             return Ok(dst);
                         }
                         let cur = self.compile_expr(&Expr::Ident(name.clone(), *sp))?;
-                        let zero = self.alloc_temp();
-                        self.ops.push(Op::LoadI32 { dst: zero, val: 0 });
-                        let num = self.alloc_temp();
-                        self.ops.push(Op::Sub { dst: num, a: cur, b: zero });
-                        let one = self.alloc_temp();
-                        self.ops.push(Op::LoadI32 { dst: one, val: 1 });
-                        let next_v = self.alloc_temp();
-                        self.ops.push(if *is_inc {
-                            Op::Add { dst: next_v, a: num, b: one }
-                        } else {
-                            Op::Sub { dst: next_v, a: num, b: one }
-                        });
-                        self.ops.push(Op::Move {
+                        let tmp = self.alloc_temp();
+                        self.ops.push(Op::Move { dst: tmp, src: cur });
+                        self.ops.push(Op::UpdateLocal {
                             dst,
-                            src: if *is_prefix { next_v } else { num },
+                            reg: tmp,
+                            delta: if *is_inc { 1 } else { -1 },
+                            is_prefix: *is_prefix,
                         });
                         if let Some(local) = self.scopes[self.scope_idx].lookup_local(name) {
-                            self.ops.push(Op::Move { dst: local, src: next_v });
+                            self.ops.push(Op::Move { dst: local, src: tmp });
                         } else if let Some(uv) = resolve_upvalue(self.scopes, self.scope_idx, name) {
-                            self.ops.push(Op::SetUpval { src: next_v, uv });
+                            self.ops.push(Op::SetUpval { src: tmp, uv });
                         } else {
                             let atom = self.ctx.atoms.intern(name);
                             let ic = self.alloc_ic();
-                            self.ops.push(Op::SetGlobal { src: next_v, name: atom, ic });
+                            self.ops.push(Op::SetGlobal { src: tmp, name: atom, ic });
                         }
                     }
                     Expr::Member(obj, prop) => {
@@ -2345,24 +2337,14 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                         let get_ic = self.alloc_ic();
                         let cur = self.alloc_temp();
                         self.ops.push(Op::GetById { dst: cur, obj: obj_r, name: atom, ic: get_ic });
-                        let zero = self.alloc_temp();
-                        self.ops.push(Op::LoadI32 { dst: zero, val: 0 });
-                        let num = self.alloc_temp();
-                        self.ops.push(Op::Sub { dst: num, a: cur, b: zero });
-                        let one = self.alloc_temp();
-                        self.ops.push(Op::LoadI32 { dst: one, val: 1 });
-                        let next_v = self.alloc_temp();
-                        self.ops.push(if *is_inc {
-                            Op::Add { dst: next_v, a: num, b: one }
-                        } else {
-                            Op::Sub { dst: next_v, a: num, b: one }
+                        self.ops.push(Op::UpdateLocal {
+                            dst,
+                            reg: cur,
+                            delta: if *is_inc { 1 } else { -1 },
+                            is_prefix: *is_prefix,
                         });
                         let set_ic = self.alloc_ic();
-                        self.ops.push(Op::SetById { obj: obj_r, name: atom, val: next_v, ic: set_ic });
-                        self.ops.push(Op::Move {
-                            dst,
-                            src: if *is_prefix { next_v } else { num },
-                        });
+                        self.ops.push(Op::SetById { obj: obj_r, name: atom, val: cur, ic: set_ic });
                     }
                     Expr::Index(obj, idx) => {
                         let obj_r = self.compile_expr(obj)?;
@@ -2370,23 +2352,13 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                         self.ops.push(Op::ToPropKey { dst: idx_r, src: idx_r });
                         let cur = self.alloc_temp();
                         self.ops.push(Op::GetByVal { dst: cur, obj: obj_r, key: idx_r });
-                        let zero = self.alloc_temp();
-                        self.ops.push(Op::LoadI32 { dst: zero, val: 0 });
-                        let num = self.alloc_temp();
-                        self.ops.push(Op::Sub { dst: num, a: cur, b: zero });
-                        let one = self.alloc_temp();
-                        self.ops.push(Op::LoadI32 { dst: one, val: 1 });
-                        let next_v = self.alloc_temp();
-                        self.ops.push(if *is_inc {
-                            Op::Add { dst: next_v, a: num, b: one }
-                        } else {
-                            Op::Sub { dst: next_v, a: num, b: one }
-                        });
-                        self.ops.push(Op::SetByVal { obj: obj_r, key: idx_r, val: next_v });
-                        self.ops.push(Op::Move {
+                        self.ops.push(Op::UpdateLocal {
                             dst,
-                            src: if *is_prefix { next_v } else { num },
+                            reg: cur,
+                            delta: if *is_inc { 1 } else { -1 },
+                            is_prefix: *is_prefix,
                         });
+                        self.ops.push(Op::SetByVal { obj: obj_r, key: idx_r, val: cur });
                     }
                     _ => return Err("SyntaxError: invalid update target".to_string()),
                 }

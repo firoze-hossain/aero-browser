@@ -251,9 +251,17 @@ fn temporal_cal_from_fields(vm: &mut Vm, _this: Value, args: &[Value]) -> Result
 
 fn temporal_cal_canon(vm: &mut Vm, _this: Value, args: &[Value]) -> Result<Value, Value> {
     let cal_raw = arg_str(vm, args, 0);
+    let cal_slice = if let Some(pos) = cal_raw.find("[u-ca=") {
+        let rest = &cal_raw[pos + 6..];
+        rest.split(']').next().unwrap_or(&cal_raw)
+    } else if cal_raw.contains('[') && cal_raw.contains('T') {
+        "iso8601"
+    } else {
+        cal_raw.as_str()
+    };
     #[cfg(feature = "icu")]
     {
-        let Some(c) = canonical_cal_id(&cal_raw) else {
+        let Some(c) = canonical_cal_id(cal_slice) else {
             return Err(vm.make_range_error(&format!("Unknown calendar: {cal_raw}")));
         };
         return Ok(JsString::from_str_alloc(&mut vm.heap, c).as_value());
@@ -699,6 +707,11 @@ pub const TEMPORAL_BOOTSTRAP_JS: &str = r#"
         }
         toPlainDate() { return this.__date; }
         toPlainTime() { return this.__time; }
+        toZonedDateTime(tz) {
+            let ms = Date.UTC(this.__date.__isoYear, this.__date.__isoMonth - 1, this.__date.__isoDay, this.__time.hour, this.__time.minute, this.__time.second, this.__time.millisecond);
+            let ns = BigInt(Math.trunc(ms)) * 1000000n + BigInt(this.__time.microsecond) * 1000n + BigInt(this.__time.nanosecond);
+            return new ZonedDateTime(ns, typeof tz === 'string' ? tz : (tz && tz.timeZone) || 'UTC', this.__date.__cal);
+        }
         toLocaleString(locales, opts) { return this.__date.toLocaleString(locales, opts); }
         toJSON() { return this.toString(); }
         toString(opts) {
@@ -822,6 +835,21 @@ pub const TEMPORAL_BOOTSTRAP_JS: &str = r#"
             return new ZonedDateTime(ns, this.timeZoneId, nd.__cal);
         }
         withCalendar(cal) { return new ZonedDateTime(this.__ns, this.timeZoneId, cal); }
+        until(other, opts) { return this.toPlainDateTime().until(ZonedDateTime.from(other).toPlainDateTime(), opts); }
+        since(other, opts) { return ZonedDateTime.from(other).toPlainDateTime().until(this.toPlainDateTime(), opts); }
+        round(opts) {
+            let unit = typeof opts === 'string' ? opts : (opts && opts.smallestUnit) || 'nanosecond';
+            let factor = 1n;
+            if (unit === 'microsecond' || unit === 'microseconds') factor = 1000n;
+            else if (unit === 'millisecond' || unit === 'milliseconds') factor = 1000000n;
+            else if (unit === 'second' || unit === 'seconds') factor = 1000000000n;
+            else if (unit === 'minute' || unit === 'minutes') factor = 60000000000n;
+            else if (unit === 'hour' || unit === 'hours') factor = 3600000000000n;
+            else if (unit === 'day' || unit === 'days') factor = 86400000000000n;
+            let rem = this.__ns % factor;
+            let rounded = this.__ns - rem + (rem * 2n >= factor ? factor : 0n);
+            return new ZonedDateTime(rounded, this.timeZoneId, this.__cal);
+        }
         equals(other) {
             let o = ZonedDateTime.from(other);
             return this.__ns === o.__ns && this.timeZoneId === o.timeZoneId && this.__cal === o.__cal;

@@ -1,40 +1,20 @@
 {
   "url": "https://www.cloudflare.com/",
-  "html_fetch_ms": 478.27,
-  "html_first_paint_ms": 478.27,
-  "css_fetch_ms": 175.72,
-  "js_init_ms": 14082.83,
-  "dom_interactive_ms": 14736.82,
-  "load_ms": 14736.82,
-  "total_ready_ms": 14736.82,
+  "html_fetch_ms": 353.73,
+  "html_first_paint_ms": 353.73,
+  "css_fetch_ms": 149.63,
+  "js_init_ms": 4866.07,
+  "dom_interactive_ms": 5369.44,
+  "load_ms": 5369.44,
+  "total_ready_ms": 5369.44,
   "resources": [
     {
       "url": "https://www.cloudflare.com/",
       "kind": "document",
       "status": 200,
       "start_ms": 0.0,
-      "duration_ms": 478.27,
+      "duration_ms": 353.73,
       "bytes": 1374884,
-      "from_cache": false,
-      "error": null
-    },
-    {
-      "url": "https://www.cloudflare.com/_astro/DomainSearchApp.-5o5LLek.css",
-      "kind": "css",
-      "status": 200,
-      "start_ms": 529.96,
-      "duration_ms": 14.1,
-      "bytes": 8796,
-      "from_cache": false,
-      "error": null
-    },
-    {
-      "url": "https://www.cloudflare.com/_astro/index.B6tXNLCn.css",
-      "kind": "css",
-      "status": 200,
-      "start_ms": 529.81,
-      "duration_ms": 18.2,
-      "bytes": 10625,
       "from_cache": false,
       "error": null
     },
@@ -42,9 +22,29 @@
       "url": "https://www.cloudflare.com/_astro/index.CN3UJUeJ.css",
       "kind": "css",
       "status": 200,
-      "start_ms": 529.9,
-      "duration_ms": 18.15,
+      "start_ms": 382.31,
+      "duration_ms": 15.0,
       "bytes": 5982,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://www.cloudflare.com/_astro/index.B6tXNLCn.css",
+      "kind": "css",
+      "status": 200,
+      "start_ms": 382.05,
+      "duration_ms": 15.31,
+      "bytes": 10625,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://www.cloudflare.com/_astro/DomainSearchApp.-5o5LLek.css",
+      "kind": "css",
+      "status": 200,
+      "start_ms": 382.4,
+      "duration_ms": 17.54,
+      "bytes": 8796,
       "from_cache": false,
       "error": null
     },
@@ -52,8 +52,8 @@
       "url": "https://www.cloudflare.com/_astro/_separator.D68NBNkc.css",
       "kind": "css",
       "status": 200,
-      "start_ms": 529.78,
-      "duration_ms": 36.36,
+      "start_ms": 382.05,
+      "duration_ms": 45.91,
       "bytes": 662573,
       "from_cache": false,
       "error": null
@@ -62,8 +62,8 @@
       "url": "https://ot.www.cloudflare.com/ot/scripttemplates/otSDKStub.js",
       "kind": "js",
       "status": 200,
-      "start_ms": 837.48,
-      "duration_ms": 53.91,
+      "start_ms": 634.7,
+      "duration_ms": 118.54,
       "bytes": 27863,
       "from_cache": false,
       "error": null
@@ -72,8 +72,8 @@
       "url": "https://ot.www.cloudflare.com/ot/consent/b1e05d49-f072-4bae-9116-bdb78af15448/b1e05d49-f072-4bae-9116-bdb78af15448.json",
       "kind": "fetch",
       "status": 200,
-      "start_ms": 894.62,
-      "duration_ms": 16.88,
+      "start_ms": 761.51,
+      "duration_ms": 21.09,
       "bytes": 6076,
       "from_cache": false,
       "error": null
@@ -82,8 +82,8 @@
       "url": "https://geolocation.onetrust.com/cookieconsentpub/v1/geo/location",
       "kind": "fetch",
       "status": 200,
-      "start_ms": 912.06,
-      "duration_ms": 39.89,
+      "start_ms": 784.15,
+      "duration_ms": 38.99,
       "bytes": 74,
       "from_cache": false,
       "error": null
@@ -92,8 +92,8 @@
       "url": "https://www.cloudflare.com/_astro/_popups.CmZ4yN42.js",
       "kind": "js",
       "status": 200,
-      "start_ms": 5015.96,
-      "duration_ms": 14.76,
+      "start_ms": 2187.99,
+      "duration_ms": 24.34,
       "bytes": 6049,
       "from_cache": false,
       "error": null
@@ -102,8 +102,8 @@
       "url": "https://www.cloudflare.com/_astro/jsx-runtime.DXco-PnT.js",
       "kind": "js",
       "status": 200,
-      "start_ms": 5031.36,
-      "duration_ms": 34.51,
+      "start_ms": 2213.05,
+      "duration_ms": 69.72,
       "bytes": 531,
       "from_cache": false,
       "error": null
@@ -112,8 +112,8 @@
       "url": "https://www.cloudflare.com/_astro/index.DEuOKImm.js",
       "kind": "js",
       "status": 200,
-      "start_ms": 5066.28,
-      "duration_ms": 24.54,
+      "start_ms": 2283.14,
+      "duration_ms": 40.01,
       "bytes": 69945,
       "from_cache": false,
       "error": null
@@ -122,8 +122,8 @@
       "url": "https://www.cloudflare.com/_astro/client.BobvjJnu.js",
       "kind": "js",
       "status": 200,
-      "start_ms": 5112.69,
-      "duration_ms": 17.67,
+      "start_ms": 2354.33,
+      "duration_ms": 18.3,
       "bytes": 1950,
       "from_cache": false,
       "error": null
@@ -132,8 +132,8 @@
       "url": "https://www.cloudflare.com/_astro/index.Bvt71uJM.js",
       "kind": "js",
       "status": 200,
-      "start_ms": 5130.65,
-      "duration_ms": 30.26,
+      "start_ms": 2373.1,
+      "duration_ms": 19.8,
       "bytes": 8310,
       "from_cache": false,
       "error": null
@@ -142,8 +142,8 @@
       "url": "https://www.cloudflare.com/_astro/client.NJmn-zt1.js",
       "kind": "js",
       "status": 200,
-      "start_ms": 5164.49,
-      "duration_ms": 96.0,
+      "start_ms": 2398.13,
+      "duration_ms": 35.23,
       "bytes": 176650,
       "from_cache": false,
       "error": null
@@ -152,8 +152,8 @@
       "url": "https://www.cloudflare.com/_astro/index.C9KgyGeR.js",
       "kind": "js",
       "status": 200,
-      "start_ms": 5284.41,
-      "duration_ms": 16.75,
+      "start_ms": 2477.41,
+      "duration_ms": 25.48,
       "bytes": 3665,
       "from_cache": false,
       "error": null
@@ -162,8 +162,8 @@
       "url": "https://www.cloudflare.com/_astro/index.Ci0mnyLk.js",
       "kind": "js",
       "status": 200,
-      "start_ms": 5303.2,
-      "duration_ms": 57.33,
+      "start_ms": 2505.5,
+      "duration_ms": 27.47,
       "bytes": 3706,
       "from_cache": false,
       "error": null
@@ -172,8 +172,8 @@
       "url": "https://www.cloudflare.com/_astro/_shipping.CHgV-VVX.js",
       "kind": "js",
       "status": 200,
-      "start_ms": 5431.25,
-      "duration_ms": 19.33,
+      "start_ms": 2619.53,
+      "duration_ms": 33.0,
       "bytes": 20168,
       "from_cache": false,
       "error": null
@@ -182,8 +182,8 @@
       "url": "https://www.cloudflare.com/_astro/_image.Dyfk1B4O.js",
       "kind": "js",
       "status": 200,
-      "start_ms": 5452.26,
-      "duration_ms": 139.29,
+      "start_ms": 2654.99,
+      "duration_ms": 100.3,
       "bytes": 653131,
       "from_cache": false,
       "error": null
@@ -192,8 +192,8 @@
       "url": "https://www.cloudflare.com/_astro/_open-ai.CobRdYXe.js",
       "kind": "js",
       "status": 200,
-      "start_ms": 5626.0,
-      "duration_ms": 20.19,
+      "start_ms": 2813.14,
+      "duration_ms": 19.25,
       "bytes": 6011,
       "from_cache": false,
       "error": null
@@ -202,8 +202,8 @@
       "url": "https://www.cloudflare.com/_astro/_privacy-choices.DXDu5hg2.js",
       "kind": "js",
       "status": 200,
-      "start_ms": 5649.41,
-      "duration_ms": 118.22,
+      "start_ms": 2833.66,
+      "duration_ms": 19.34,
       "bytes": 974,
       "from_cache": false,
       "error": null
@@ -212,8 +212,8 @@
       "url": "https://www.cloudflare.com/_astro/index.Tx2m30wf.js",
       "kind": "js",
       "status": 200,
-      "start_ms": 5767.91,
-      "duration_ms": 103.67,
+      "start_ms": 2853.49,
+      "duration_ms": 19.72,
       "bytes": 2057,
       "from_cache": false,
       "error": null
@@ -222,8 +222,8 @@
       "url": "https://www.cloudflare.com/_astro/utils.lB_l3zhK.js",
       "kind": "js",
       "status": 200,
-      "start_ms": 5873.09,
-      "duration_ms": 201.73,
+      "start_ms": 2876.96,
+      "duration_ms": 26.24,
       "bytes": 27283,
       "from_cache": false,
       "error": null
@@ -232,8 +232,8 @@
       "url": "https://www.cloudflare.com/_astro/index.BHJWNCIg.js",
       "kind": "js",
       "status": 200,
-      "start_ms": 6140.88,
-      "duration_ms": 20.39,
+      "start_ms": 2972.08,
+      "duration_ms": 20.6,
       "bytes": 178,
       "from_cache": false,
       "error": null
@@ -242,8 +242,8 @@
       "url": "https://www.cloudflare.com/_astro/_sprite-icon.DRrJ0Sts.js",
       "kind": "js",
       "status": 200,
-      "start_ms": 6161.51,
-      "duration_ms": 119.0,
+      "start_ms": 2993.06,
+      "duration_ms": 30.14,
       "bytes": 8417,
       "from_cache": false,
       "error": null
@@ -252,8 +252,8 @@
       "url": "https://www.cloudflare.com/_astro/proxy.Zs9tcg7y.js",
       "kind": "js",
       "status": 200,
-      "start_ms": 6282.0,
-      "duration_ms": 29.36,
+      "start_ms": 3025.28,
+      "duration_ms": 108.16,
       "bytes": 122354,
       "from_cache": false,
       "error": null
@@ -262,8 +262,8 @@
       "url": "https://www.cloudflare.com/_astro/index.BWVBTTGG.js",
       "kind": "js",
       "status": 200,
-      "start_ms": 6334.57,
-      "duration_ms": 16.06,
+      "start_ms": 3193.36,
+      "duration_ms": 29.18,
       "bytes": 328,
       "from_cache": false,
       "error": null
@@ -272,9 +272,99 @@
       "url": "https://www.cloudflare.com/_astro/use-reduced-motion.CIlg_-Qh.js",
       "kind": "js",
       "status": 200,
-      "start_ms": 6402.76,
-      "duration_ms": 88.77,
+      "start_ms": 3258.53,
+      "duration_ms": 23.78,
       "bytes": 226,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://www.cloudflare.com/_astro/_layout.astro_astro_type_script_index_1_lang.DouSPgal.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 4107.59,
+      "duration_ms": 24.78,
+      "bytes": 9707,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://www.cloudflare.com/_astro/consts.D4qKVTeB.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 4132.75,
+      "duration_ms": 19.67,
+      "bytes": 334,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://www.cloudflare.com/_astro/marketing-paths.CBJKr9bc.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 4152.45,
+      "duration_ms": 20.51,
+      "bytes": 480,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://www.cloudflare.com/_b/v/latest/entry.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 4178.04,
+      "duration_ms": 14.35,
+      "bytes": 2507,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://www.cloudflare.com/_astro/index.astro_astro_type_script_index_0_lang.q11NC2v0.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 4194.98,
+      "duration_ms": 17.63,
+      "bytes": 622,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://www.cloudflare.com/_astro/theme-preference.BpY-vazH.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 4213.12,
+      "duration_ms": 19.58,
+      "bytes": 1274,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://www.cloudflare.com/_astro/_ai-search-modal.astro_astro_type_script_index_0_lang.B0TZFBn6.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 4256.17,
+      "duration_ms": 36.46,
+      "bytes": 90503,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://www.cloudflare.com:443/go9u/",
+      "kind": "fetch",
+      "status": 200,
+      "start_ms": 4322.49,
+      "duration_ms": 410.51,
+      "bytes": 556554,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://www.cloudflare.com:443/static/z/i.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 5026.68,
+      "duration_ms": 27.2,
+      "bytes": 1986,
       "from_cache": false,
       "error": null
     }
@@ -287,7 +377,21 @@
       "category": "JS",
       "url": "https://www.cloudflare.com/",
       "line": 1,
-      "message": "https://www.cloudflare.com/:1: UnhandledPromiseRejection: TypeError: 'isCspTrustedType' is not a function in '<anon>' pc=3 line=0"
+      "message": "https://www.cloudflare.com/:1: UnhandledPromiseRejection: TypeError: 'isCspTrustedType' is not a function in '<anon>' pc=3 line=1"
+    },
+    {
+      "severity": "WARN",
+      "category": "NET",
+      "url": "https://static.cloudflareinsights.com/beacon.min.js/vce701823e78c4301a35b7e07294d87301792088814092",
+      "line": 0,
+      "message": "Failed to load script: https://static.cloudflareinsights.com/beacon.min.js/vce701823e78c4301a35b7e07294d87301792088814092"
+    },
+    {
+      "severity": "INFO",
+      "category": "SHIELDS",
+      "url": "https://static.cloudflareinsights.com/beacon.min.js/vce701823e78c4301a35b7e07294d87301792088814092",
+      "line": 0,
+      "message": "Blocked fetch subresource by Shields rule"
     }
   ]
 }

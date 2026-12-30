@@ -360,25 +360,8 @@ pub fn tokenize(src: &str) -> Result<Vec<Token>, String> {
                             }
                             b'`' => {
                                 i += 1;
-                                let mut inner_depth = 0usize;
-                                while i < b.len() {
-                                    if b[i] == b'\\' {
-                                        i += 2;
-                                        continue;
-                                    }
-                                    if inner_depth == 0 && b[i] == b'`' {
-                                        break;
-                                    }
-                                    if b[i] == b'$' && i + 1 < b.len() && b[i + 1] == b'{' {
-                                        inner_depth += 1;
-                                        i += 2;
-                                        continue;
-                                    }
-                                    if inner_depth > 0 && b[i] == b'}' {
-                                        inner_depth -= 1;
-                                    }
-                                    i += 1;
-                                }
+                                skip_template_literal(b, &mut i);
+                                continue;
                             }
                             b'/' if i + 1 < b.len() && b[i + 1] == b'/' => {
                                 i += 2;
@@ -1145,4 +1128,120 @@ pub fn tokenize(src: &str) -> Result<Vec<Token>, String> {
         offset: i as u32,
     });
     Ok(out)
+}
+
+fn skip_template_literal(b: &[u8], i: &mut usize) {
+    while *i < b.len() {
+        if b[*i] == b'\\' {
+            *i = (*i + 2).min(b.len());
+            continue;
+        }
+        if b[*i] == b'`' {
+            *i += 1;
+            return;
+        }
+        if b[*i] == b'$' && *i + 1 < b.len() && b[*i + 1] == b'{' {
+            *i += 2;
+            skip_template_expr(b, i);
+            continue;
+        }
+        *i += 1;
+    }
+}
+
+fn skip_template_expr(b: &[u8], i: &mut usize) {
+    let expr_start = *i;
+    let mut depth = 1usize;
+    while *i < b.len() && depth > 0 {
+        match b[*i] {
+            b'{' => depth += 1,
+            b'}' => {
+                depth -= 1;
+                *i += 1;
+                if depth == 0 {
+                    return;
+                }
+                continue;
+            }
+            b'\'' | b'"' => {
+                let q = b[*i];
+                *i += 1;
+                while *i < b.len() && b[*i] != q {
+                    if b[*i] == b'\\' {
+                        *i += 1;
+                    }
+                    *i += 1;
+                }
+            }
+            b'`' => {
+                *i += 1;
+                skip_template_literal(b, i);
+                continue;
+            }
+            b'/' if *i + 1 < b.len() && b[*i + 1] == b'/' => {
+                *i += 2;
+                while *i < b.len() && b[*i] != b'\n' {
+                    *i += 1;
+                }
+            }
+            b'/' if *i + 1 < b.len() && b[*i + 1] == b'*' => {
+                *i += 2;
+                while *i + 1 < b.len() && !(b[*i] == b'*' && b[*i + 1] == b'/') {
+                    *i += 1;
+                }
+                *i += 1;
+            }
+            b'/' => {
+                let mut j = *i;
+                while j > expr_start && b[j - 1].is_ascii_whitespace() {
+                    j -= 1;
+                }
+                let prev_is_kw = if j > expr_start {
+                    let seg = &b[expr_start..j];
+                    ["return", "throw", "case", "delete", "typeof", "void", "await", "yield", "in", "of", "instanceof", "else", "do"]
+                        .iter()
+                        .any(|kw| {
+                            let kb = kw.as_bytes();
+                            seg.ends_with(kb)
+                                && (seg.len() == kb.len()
+                                    || !(seg[seg.len() - kb.len() - 1].is_ascii_alphanumeric()
+                                        || seg[seg.len() - kb.len() - 1] == b'_'
+                                        || seg[seg.len() - kb.len() - 1] == b'$'))
+                        })
+                } else {
+                    false
+                };
+                let is_regex = j == expr_start
+                    || prev_is_kw
+                    || matches!(
+                        b[j - 1],
+                        b'(' | b'[' | b'{' | b',' | b';' | b':' | b'?' | b'!' | b'~'
+                            | b'=' | b'<' | b'>' | b'+' | b'-' | b'*' | b'/' | b'%'
+                            | b'&' | b'|' | b'^'
+                    );
+                if is_regex {
+                    *i += 1;
+                    let mut in_class = false;
+                    while *i < b.len() {
+                        if b[*i] == b'\\' {
+                            *i += 2;
+                            continue;
+                        }
+                        if b[*i] == b'[' {
+                            in_class = true;
+                        } else if b[*i] == b']' {
+                            in_class = false;
+                        } else if !in_class && b[*i] == b'/' {
+                            break;
+                        } else if b[*i] == b'\n' || b[*i] == b'\r' {
+                            break;
+                        }
+                        *i += 1;
+                    }
+                }
+            }
+            _ => {}
+        }
+        *i += 1;
+    }
 }

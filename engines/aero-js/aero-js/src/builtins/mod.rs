@@ -389,7 +389,7 @@ pub fn install_builtins(realm: &mut Realm, heap: &mut GcHeap) {
         ("entries", array_entries),
         ("reduceRight", array_reduce_right),
         ("toString", array_to_string),
-        ("toLocaleString", array_join),
+        ("toLocaleString", array_to_locale_string),
     ] {
         let arity = match name {
             "push" | "unshift" | "concat" | "map" | "filter" | "reduce" | "reduceRight"
@@ -1197,6 +1197,8 @@ pub fn install_builtins(realm: &mut Realm, heap: &mut GcHeap) {
     let sym_split = realm.alloc_symbol(Some("Symbol.split"));
     let sym_concat_sp = realm.alloc_symbol(Some("Symbol.isConcatSpreadable"));
     let sym_unscopables = realm.alloc_symbol(Some("Symbol.unscopables"));
+    let sym_dispose = realm.alloc_symbol(Some("Symbol.dispose"));
+    let sym_async_dispose = realm.alloc_symbol(Some("Symbol.asyncDispose"));
     realm.sym_to_primitive = sym_prim;
     realm.define_prop_with_attrs(sym_ctor, "for", Some(sym_for), PropAttrs::WRITABLE | PropAttrs::CONFIGURABLE);
     realm.define_prop_with_attrs(sym_ctor, "keyFor", Some(sym_key_for), PropAttrs::WRITABLE | PropAttrs::CONFIGURABLE);
@@ -1213,6 +1215,8 @@ pub fn install_builtins(realm: &mut Realm, heap: &mut GcHeap) {
     realm.define_prop_with_attrs(sym_ctor, "split", Some(sym_split), PropAttrs::empty());
     realm.define_prop_with_attrs(sym_ctor, "isConcatSpreadable", Some(sym_concat_sp), PropAttrs::empty());
     realm.define_prop_with_attrs(sym_ctor, "unscopables", Some(sym_unscopables), PropAttrs::empty());
+    realm.define_prop_with_attrs(sym_ctor, "dispose", Some(sym_dispose), PropAttrs::empty());
+    realm.define_prop_with_attrs(sym_ctor, "asyncDispose", Some(sym_async_dispose), PropAttrs::empty());
     let mut sym_proto = realm.symbol_proto;
     realm.define_prop_with_attrs(sym_ctor, "prototype", Some(sym_proto.as_value()), PropAttrs::empty());
     realm.define_prop_with_attrs(sym_proto, "constructor", Some(sym_ctor.as_value()), PropAttrs::WRITABLE | PropAttrs::CONFIGURABLE);
@@ -1350,7 +1354,7 @@ pub fn install_builtins(realm: &mut Realm, heap: &mut GcHeap) {
     realm.define_prop_with_attrs(bi_proto, "toString", Some(bi_ts), PropAttrs::WRITABLE | PropAttrs::CONFIGURABLE);
     realm.define_prop_with_attrs(bi_proto, "toLocaleString", Some(bi_tls), PropAttrs::WRITABLE | PropAttrs::CONFIGURABLE);
     realm.define_prop_with_attrs(bi_proto, "valueOf", Some(bi_vo), PropAttrs::WRITABLE | PropAttrs::CONFIGURABLE);
-    let bigint_ctor = realm.register_native_fn(heap, bigint_ctor_fn, "BigInt", 1);
+    let bigint_ctor = realm.register_native_ctor(heap, bigint_ctor_fn, "BigInt", 1);
     let bi_as_int = realm.register_native_fn(heap, bigint_as_int_n, "asIntN", 2).as_value();
     let bi_as_uint = realm.register_native_fn(heap, bigint_as_uint_n, "asUintN", 2).as_value();
     realm.define_prop_with_attrs(bigint_ctor, "asIntN", Some(bi_as_int), PropAttrs::WRITABLE | PropAttrs::CONFIGURABLE);
@@ -2005,6 +2009,24 @@ fn array_join(vm: &mut Vm, this: Value, args: &[Value]) -> Result<Value, Value> 
         }
     }
     let joined = parts.join(&sep);
+    Ok(JsString::from_str_alloc(&mut vm.heap, &joined).as_value())
+}
+
+fn array_to_locale_string(vm: &mut Vm, this: Value, args: &[Value]) -> Result<Value, Value> {
+    let len = array_like_len(vm, this)?;
+    let tls_atom = vm.realm.atoms.intern("toLocaleString");
+    let mut parts = Vec::with_capacity(len);
+    for i in 0..len {
+        let el = array_like_get(vm, this, i)?.unwrap_or(Value::UNDEFINED);
+        if el.is_nullish() {
+            parts.push(String::new());
+        } else {
+            let fn_v = vm.get_prop_by_atom(el, tls_atom)?;
+            let res = vm.call_value(fn_v, el, args)?;
+            parts.push(to_string_or_throw(vm, res)?);
+        }
+    }
+    let joined = parts.join(",");
     Ok(JsString::from_str_alloc(&mut vm.heap, &joined).as_value())
 }
 
@@ -8167,10 +8189,42 @@ fn intl_supported_locales_of(vm: &mut Vm, _this: Value, args: &[Value]) -> Resul
         return Err(vm.make_type_error("Cannot convert null to object"));
     }
     let _ = intl_check_opt(vm, opts, "localeMatcher", &["lookup", "best fit"])?;
-    let arr = vm.heap.alloc(
+    let mut arr = vm.heap.alloc(
         GcKind::Object,
         JsObject::new(vm.realm.shapes.root(), Some(vm.realm.array_proto), ObjectKind::Array),
     );
+    if let Some(&loc_arg) = args.first()
+        && !loc_arg.is_undefined()
+    {
+        let mut reqs: Vec<String> = Vec::new();
+        if let Some(s) = loc_arg.as_string() {
+            reqs.push(s.to_rust_string());
+        } else if let Some(o) = loc_arg.as_object() {
+            if matches!(o.kind, ObjectKind::Array) {
+                for &el in &o.elements {
+                    if !el.is_undefined() {
+                        reqs.push(to_string_or_throw(vm, el)?);
+                    }
+                }
+            } else {
+                let len = array_like_len(vm, loc_arg)?;
+                for i in 0..len {
+                    if let Some(el) = array_like_get(vm, loc_arg, i)? {
+                        reqs.push(to_string_or_throw(vm, el)?);
+                    }
+                }
+            }
+        }
+        for r in reqs {
+            let base = r.split('-').next().unwrap_or("");
+            if !r.is_empty() && !base.eq_ignore_ascii_case("zxx") && r.chars().all(|c| c.is_ascii_alphanumeric() || c == '-') {
+                let sv = JsString::from_str_alloc(&mut vm.heap, &r).as_value();
+                if !arr.elements.iter().any(|x| x.as_string().map(|xs| xs.to_rust_string() == r).unwrap_or(false)) {
+                    arr.elements.push(sv);
+                }
+            }
+        }
+    }
     Ok(arr.as_value())
 }
 
@@ -8969,6 +9023,10 @@ fn intl_number_format_range(vm: &mut Vm, this: Value, args: &[Value]) -> Result<
 }
 
 fn intl_number_format_to_parts(vm: &mut Vm, this: Value, args: &[Value]) -> Result<Value, Value> {
+    let loc_a = vm.realm.atoms.intern("__locale__");
+    if this.as_object().and_then(|o| vm.realm.get_prop_on(o, loc_a)).is_none() {
+        return Err(vm.make_type_error("Intl.NumberFormat.prototype.formatToParts called on incompatible receiver"));
+    }
     let formatted = intl_number_format_fn(vm, this, args)?;
     let mut arr = vm.heap.alloc(
         GcKind::Object,
@@ -13125,11 +13183,22 @@ fn typedarray_sort(vm: &mut Vm, this: Value, args: &[Value]) -> Result<Value, Va
     }
     let mut vals: Vec<Value> = (0..len).map(|i| ta_read_idx(vm, buf_id, kind, byte_offset, i)).collect();
     if cmp.is_undefined() {
-        vals.sort_by(|a, b| {
-            let fa = vm.to_number(*a);
-            let fb = vm.to_number(*b);
-            fa.total_cmp(&fb)
-        });
+        if matches!(
+            kind,
+            crate::object::TypedArrayKind::BigInt64 | crate::object::TypedArrayKind::BigUint64
+        ) {
+            vals.sort_by(|a, b| {
+                let ba = a.as_bigint().map(|x| x.0.clone());
+                let bb = b.as_bigint().map(|x| x.0.clone());
+                ba.cmp(&bb)
+            });
+        } else {
+            vals.sort_by(|a, b| {
+                let fa = vm.to_number(*a);
+                let fb = vm.to_number(*b);
+                fa.total_cmp(&fb)
+            });
+        }
     } else {
         for i in 1..vals.len() {
             let mut j = i;

@@ -1,20 +1,20 @@
 {
   "url": "https://www.youtube.com/",
-  "html_fetch_ms": 377.96,
-  "html_first_paint_ms": 377.96,
-  "css_fetch_ms": 503.78,
-  "js_init_ms": 14728.56,
-  "dom_interactive_ms": 15610.29,
-  "load_ms": 15610.29,
-  "total_ready_ms": 15610.29,
+  "html_fetch_ms": 760.04,
+  "html_first_paint_ms": 760.04,
+  "css_fetch_ms": 546.75,
+  "js_init_ms": 11701.67,
+  "dom_interactive_ms": 13008.46,
+  "load_ms": 13008.46,
+  "total_ready_ms": 13008.46,
   "resources": [
     {
       "url": "https://www.youtube.com/",
       "kind": "document",
       "status": 200,
       "start_ms": 0.0,
-      "duration_ms": 377.96,
-      "bytes": 916681,
+      "duration_ms": 760.04,
+      "bytes": 915303,
       "from_cache": false,
       "error": null
     },
@@ -22,19 +22,9 @@
       "url": "https://www.youtube.com/s/desktop/10f48ce7/cssbin/www-onepick.css",
       "kind": "css",
       "status": 200,
-      "start_ms": 420.11,
-      "duration_ms": 50.16,
+      "start_ms": 823.43,
+      "duration_ms": 138.32,
       "bytes": 1399,
-      "from_cache": false,
-      "error": null
-    },
-    {
-      "url": "https://www.youtube.com/s/desktop/10f48ce7/cssbin/www-main-desktop-watch-page-skeleton.css",
-      "kind": "css",
-      "status": 200,
-      "start_ms": 420.21,
-      "duration_ms": 50.12,
-      "bytes": 8539,
       "from_cache": false,
       "error": null
     },
@@ -42,9 +32,19 @@
       "url": "https://www.youtube.com/s/desktop/10f48ce7/cssbin/www-main-desktop-home-page-skeleton.css",
       "kind": "css",
       "status": 200,
-      "start_ms": 420.07,
-      "duration_ms": 50.33,
+      "start_ms": 825.84,
+      "duration_ms": 237.7,
       "bytes": 3369,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://www.youtube.com/s/desktop/10f48ce7/cssbin/www-main-desktop-watch-page-skeleton.css",
+      "kind": "css",
+      "status": 200,
+      "start_ms": 823.95,
+      "duration_ms": 239.61,
+      "bytes": 8539,
       "from_cache": false,
       "error": null
     },
@@ -52,8 +52,8 @@
       "url": "https://fonts.googleapis.com/css2?family=Roboto:wght@300;400;500;700&family=YouTube+Marquee:opsz,wdth,wght@9..72,25..125,300..800&display=swap",
       "kind": "css",
       "status": 200,
-      "start_ms": 420.09,
-      "duration_ms": 251.0,
+      "start_ms": 823.43,
+      "duration_ms": 256.9,
       "bytes": 23724,
       "from_cache": false,
       "error": null
@@ -62,8 +62,8 @@
       "url": "https://www.youtube.com/s/_/ytmainappweb/_/ss/k=ytmainappweb.base_module_set.bC_y1otHMAM.L.B1.O/am=AAAAAAAIAAYABGB_/d=0/br=1/rs=AGKMywE7gyhoMdRaXG7GFlvHhaKR6k2j5g",
       "kind": "css",
       "status": 200,
-      "start_ms": 420.19,
-      "duration_ms": 403.52,
+      "start_ms": 823.67,
+      "duration_ms": 420.61,
       "bytes": 3192384,
       "from_cache": false,
       "error": null
@@ -72,8 +72,8 @@
       "url": "https://www.youtube.com/s/desktop/10f48ce7/jsbin/webcomponents-sd.vflset/webcomponents-sd.js",
       "kind": "js",
       "status": 200,
-      "start_ms": 1000.17,
-      "duration_ms": 53.14,
+      "start_ms": 1433.46,
+      "duration_ms": 55.55,
       "bytes": 78940,
       "from_cache": false,
       "error": null
@@ -82,8 +82,8 @@
       "url": "https://www.youtube.com/s/desktop/10f48ce7/jsbin/scheduler.vflset/scheduler.js",
       "kind": "js",
       "status": 200,
-      "start_ms": 1076.46,
-      "duration_ms": 37.18,
+      "start_ms": 1512.56,
+      "duration_ms": 56.42,
       "bytes": 9519,
       "from_cache": false,
       "error": null
@@ -92,8 +92,8 @@
       "url": "https://www.youtube.com/s/desktop/10f48ce7/jsbin/www-i18n-constants-en_US.vflset/www-i18n-constants.js",
       "kind": "js",
       "status": 200,
-      "start_ms": 1116.45,
-      "duration_ms": 37.97,
+      "start_ms": 1579.87,
+      "duration_ms": 58.98,
       "bytes": 5803,
       "from_cache": false,
       "error": null
@@ -102,8 +102,8 @@
       "url": "https://www.youtube.com/s/desktop/10f48ce7/jsbin/spf.vflset/spf.js",
       "kind": "js",
       "status": 200,
-      "start_ms": 1155.46,
-      "duration_ms": 34.91,
+      "start_ms": 1639.85,
+      "duration_ms": 59.2,
       "bytes": 38482,
       "from_cache": false,
       "error": null
@@ -112,8 +112,8 @@
       "url": "https://www.youtube.com/s/desktop/10f48ce7/jsbin/network.vflset/network.js",
       "kind": "js",
       "status": 200,
-      "start_ms": 1198.64,
-      "duration_ms": 35.67,
+      "start_ms": 1705.6,
+      "duration_ms": 53.63,
       "bytes": 14351,
       "from_cache": false,
       "error": null
@@ -122,8 +122,8 @@
       "url": "https://www.youtube.com/s/_/ytmainappweb/_/js/k=ytmainappweb.base_module_set.en_US.7y4BxdKEazE.2021.O/am=AAAAAAAIAAAABEBq/d=1/br=1/rs=AGKMywF6jOL4T9utkOwS-MSjNCWAlznF4A/m=base",
       "kind": "fetch",
       "status": 200,
-      "start_ms": 1835.68,
-      "duration_ms": 110.24,
+      "start_ms": 2027.7,
+      "duration_ms": 152.14,
       "bytes": 1077354,
       "from_cache": false,
       "error": null
@@ -132,8 +132,8 @@
       "url": "https://www.youtube.com/s/_/ytmainappweb/_/js/k=ytmainappweb.base_module_set.en_US.7y4BxdKEazE.2021.O/am=AAAAAAAIAAAABEBq/d=1/exm=base/ed=1/br=1/rs=AGKMywF6jOL4T9utkOwS-MSjNCWAlznF4A/m=late,app",
       "kind": "fetch",
       "status": 200,
-      "start_ms": 2032.2,
-      "duration_ms": 226.4,
+      "start_ms": 2644.45,
+      "duration_ms": 342.44,
       "bytes": 8781602,
       "from_cache": false,
       "error": null
@@ -142,19 +142,19 @@
       "url": "https://www.youtube.com/s/_/ytmainappweb/_/js/k=ytmainappweb.base_module_set.en_US.7y4BxdKEazE.2021.O/am=AAAAAAAIAAAABEBq/d=1/exm=app,base,late/ed=1/br=1/rs=AGKMywF6jOL4T9utkOwS-MSjNCWAlznF4A/m=bGmj1b",
       "kind": "fetch",
       "status": 200,
-      "start_ms": 8384.97,
-      "duration_ms": 68.69,
+      "start_ms": 7066.88,
+      "duration_ms": 141.61,
       "bytes": 401,
       "from_cache": false,
       "error": null
     },
     {
-      "url": "https://www.google.com/js/th/nKLRcHtW_TigpJtdLQ2WeF90rKv1zjHUtN6f6v7nnck.js",
+      "url": "https://www.google.com/js/th/SrE9lmNHZRUHZAIpC3zluyiNxq2GZclQpTUpAPOey1Y.js",
       "kind": "js",
       "status": 200,
-      "start_ms": 9481.16,
-      "duration_ms": 412.78,
-      "bytes": 64595,
+      "start_ms": 7212.65,
+      "duration_ms": 255.69,
+      "bytes": 64289,
       "from_cache": false,
       "error": null
     },
@@ -162,9 +162,9 @@
       "url": "https://www.youtube.com/sw.js",
       "kind": "js",
       "status": 200,
-      "start_ms": 11123.83,
-      "duration_ms": 100.42,
-      "bytes": 12223,
+      "start_ms": 7750.35,
+      "duration_ms": 169.75,
+      "bytes": 12283,
       "from_cache": false,
       "error": null
     },
@@ -172,9 +172,139 @@
       "url": "https://www.youtube.com/youtubei/v1/log_event?alt=json",
       "kind": "fetch",
       "status": 200,
-      "start_ms": 11378.14,
-      "duration_ms": 75.77,
+      "start_ms": 8100.1,
+      "duration_ms": 128.16,
       "bytes": 28,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://www.youtube.com/youtubei/v1/log_event?alt=json",
+      "kind": "fetch",
+      "status": 200,
+      "start_ms": 9579.48,
+      "duration_ms": 387.95,
+      "bytes": 28,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://youtube.com",
+      "kind": "fetch",
+      "status": 200,
+      "start_ms": 10112.3,
+      "duration_ms": 787.62,
+      "bytes": 916440,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://fonts.gstatic.com/s/i/youtube_outline_experimental/search/v17/24px.svg",
+      "kind": "img",
+      "status": 200,
+      "start_ms": 11034.02,
+      "duration_ms": 64.12,
+      "bytes": 288,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://fonts.gstatic.com/s/i/youtube_outline_experimental/menu/v1/24px.svg",
+      "kind": "img",
+      "status": 200,
+      "start_ms": 11034.12,
+      "duration_ms": 64.02,
+      "bytes": 224,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://fonts.gstatic.com/s/i/youtube_outline_experimental/overflow_vertical/v15/24px.svg",
+      "kind": "img",
+      "status": 200,
+      "start_ms": 12120.68,
+      "duration_ms": 34.74,
+      "bytes": 209,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://fonts.gstatic.com/s/i/youtube_outline_experimental/mic/v16/24px.svg",
+      "kind": "img",
+      "status": 200,
+      "start_ms": 12120.3,
+      "duration_ms": 35.15,
+      "bytes": 421,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://www.gstatic.com/youtube/img/icons/web/youtube_outline/refresh/v1/24px.svg",
+      "kind": "img",
+      "status": 200,
+      "start_ms": 12119.98,
+      "duration_ms": 35.54,
+      "bytes": 324,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://www.gstatic.com/youtube/img/icons/web/youtube_fill/yt-logo-updated/v3/24px.svg",
+      "kind": "img",
+      "status": 200,
+      "start_ms": 12119.82,
+      "duration_ms": 35.71,
+      "bytes": 3313,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://fonts.gstatic.com/s/i/youtube_outline_experimental/person_circle/v10/24px.svg",
+      "kind": "img",
+      "status": 200,
+      "start_ms": 12120.47,
+      "duration_ms": 37.99,
+      "bytes": 414,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://fonts.gstatic.com/s/i/youtube_outline_experimental/location_pin/v4/24px.svg",
+      "kind": "img",
+      "status": 200,
+      "start_ms": 12120.87,
+      "duration_ms": 47.27,
+      "bytes": 447,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://fonts.gstatic.com/s/i/youtube_outline_experimental/chevron_down/v12/24px.svg",
+      "kind": "img",
+      "status": 200,
+      "start_ms": 12120.15,
+      "duration_ms": 48.0,
+      "bytes": 233,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://www.youtube.com/s/_/ytmainappweb/_/js/k=ytmainappweb.base_module_set.en_US.7y4BxdKEazE.2021.O/am=AAAAAAAIAAAABEBq/d=1/exm=app,bGmj1b,base,late/ed=1/br=1/rs=AGKMywF6jOL4T9utkOwS-MSjNCWAlznF4A/m=QlbBce,De8mUc",
+      "kind": "fetch",
+      "status": 200,
+      "start_ms": 12137.95,
+      "duration_ms": 50.18,
+      "bytes": 591,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://www.youtube.com/s/_/ytmainappweb/_/js/k=ytmainappweb.base_module_set.en_US.7y4BxdKEazE.2021.O/am=AAAAAAAIAAAABEBq/d=1/exm=De8mUc,QlbBce,app,bGmj1b,base,late/ed=1/br=1/rs=AGKMywF6jOL4T9utkOwS-MSjNCWAlznF4A/m=yTIahe",
+      "kind": "fetch",
+      "status": 200,
+      "start_ms": 12237.23,
+      "duration_ms": 50.97,
+      "bytes": 329,
       "from_cache": false,
       "error": null
     }
@@ -187,7 +317,77 @@
       "category": "JS",
       "url": "https://www.youtube.com/",
       "line": 1,
-      "message": "https://www.youtube.com/:1: UnhandledPromiseRejection: Error: Z"
+      "message": "https://www.youtube.com/:1: UnhandledPromiseRejection: TypeError: 'getPlayerPromise' is not a function in 'playerApi' pc=7 line=1"
+    },
+    {
+      "severity": "ERROR",
+      "category": "JS",
+      "url": "https://www.youtube.com/",
+      "line": 1,
+      "message": "https://www.youtube.com/:1: UnhandledPromiseRejection: TypeError: 'getPlayerPromise' is not a function in 'playerApi' pc=7 line=1"
+    },
+    {
+      "severity": "ERROR",
+      "category": "JS",
+      "url": "https://www.youtube.com/",
+      "line": 1,
+      "message": "https://www.youtube.com/:1: UnhandledPromiseRejection: undefined"
+    },
+    {
+      "severity": "ERROR",
+      "category": "JS",
+      "url": "https://www.youtube.com/",
+      "line": 1,
+      "message": "https://www.youtube.com/:1: UnhandledPromiseRejection: undefined"
+    },
+    {
+      "severity": "ERROR",
+      "category": "JS",
+      "url": "https://www.youtube.com/",
+      "line": 1,
+      "message": "https://www.youtube.com/:1: UnhandledPromiseRejection: undefined"
+    },
+    {
+      "severity": "ERROR",
+      "category": "JS",
+      "url": "https://www.youtube.com/",
+      "line": 1,
+      "message": "https://www.youtube.com/:1: UnhandledPromiseRejection: undefined"
+    },
+    {
+      "severity": "ERROR",
+      "category": "JS",
+      "url": "https://www.youtube.com/",
+      "line": 1,
+      "message": "https://www.youtube.com/:1: UnhandledPromiseRejection: undefined"
+    },
+    {
+      "severity": "ERROR",
+      "category": "JS",
+      "url": "https://www.youtube.com/",
+      "line": 1,
+      "message": "https://www.youtube.com/:1: UnhandledPromiseRejection: undefined"
+    },
+    {
+      "severity": "ERROR",
+      "category": "JS",
+      "url": "https://www.youtube.com/",
+      "line": 1,
+      "message": "https://www.youtube.com/:1: UnhandledPromiseRejection: undefined"
+    },
+    {
+      "severity": "ERROR",
+      "category": "JS",
+      "url": "https://www.youtube.com/",
+      "line": 1,
+      "message": "https://www.youtube.com/:1: UnhandledPromiseRejection: undefined"
+    },
+    {
+      "severity": "ERROR",
+      "category": "JS",
+      "url": "https://www.youtube.com/",
+      "line": 1,
+      "message": "https://www.youtube.com/:1: UnhandledPromiseRejection: undefined"
     },
     {
       "severity": "INFO",

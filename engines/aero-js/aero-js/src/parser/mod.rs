@@ -2365,7 +2365,9 @@ impl<'a> Parser<'a> {
                         }
                         continue;
                     }
-                    let key = match self.bump().kind {
+                    let key_tok = self.bump().kind;
+                    let is_shorthand_ident = matches!(key_tok, TokKind::Ident(_) | TokKind::Kw(_));
+                    let key = match key_tok {
                         TokKind::Ident(k) | TokKind::Str(k) => k,
                         TokKind::Num(n) => {
                             if (n as i64 as f64) == n && n.abs() < 9_007_199_254_740_992.0 {
@@ -2465,6 +2467,8 @@ impl<'a> Parser<'a> {
                     } else if self.eat(&TokKind::Assign) {
                         let def = self.parse_assign()?;
                         entries.push(ObjEntry::Prop(key.clone(), Expr::Assign(key, Box::new(def))));
+                    } else if !is_shorthand_ident {
+                        return Err("SyntaxError: invalid shorthand property in object literal".to_string());
                     } else {
                         entries.push(ObjEntry::Prop(key.clone(), Expr::Ident(key, sp)));
                     }

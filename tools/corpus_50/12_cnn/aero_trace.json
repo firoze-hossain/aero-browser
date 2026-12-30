@@ -1,0 +1,70 @@
+{
+  "url": "https://edition.cnn.com/",
+  "html_fetch_ms": 445.39,
+  "html_first_paint_ms": 445.39,
+  "css_fetch_ms": 301.84,
+  "js_init_ms": 12032.99,
+  "dom_interactive_ms": 12780.22,
+  "load_ms": 12780.22,
+  "total_ready_ms": 12780.22,
+  "resources": [
+    {
+      "url": "https://edition.cnn.com/",
+      "kind": "document",
+      "status": 200,
+      "start_ms": 0.0,
+      "duration_ms": 445.39,
+      "bytes": 7371280,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://cdn.optimizely.com/public/125375509/s/landingprod.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 7713.52,
+      "duration_ms": 1419.09,
+      "bytes": 515569,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://lightning.cnn.com/launch/7be62238e4c3/97fa00444124/launch-2878c87af5e3.min.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 9686.09,
+      "duration_ms": 540.48,
+      "bytes": 200969,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://registry.api.cnn.io/bundles/fave/latest-4.x/js",
+      "kind": "fetch",
+      "status": 200,
+      "start_ms": 10265.38,
+      "duration_ms": 116.21,
+      "bytes": 177861,
+      "from_cache": false,
+      "error": null
+    }
+  ],
+  "script_timings": [],
+  "boot_checklist": [],
+  "issues": [
+    {
+      "severity": "ERROR",
+      "category": "JS",
+      "url": "https://edition.cnn.com/",
+      "line": 734,
+      "message": "https://edition.cnn.com/:734: SyntaxError (734:210615): expected RBrace, got Ident(\"\\u{103a}\")"
+    },
+    {
+      "severity": "ERROR",
+      "category": "JS",
+      "url": "https://registry.api.cnn.io/bundles/fave/latest-4.x/js",
+      "line": 1,
+      "message": "https://registry.api.cnn.io/bundles/fave/latest-4.x/js:1: TypeError: Cannot read properties of undefined (reading 'expando')"
+    }
+  ]
+}

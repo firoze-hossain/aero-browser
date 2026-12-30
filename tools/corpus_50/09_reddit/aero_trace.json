@@ -1,19 +1,19 @@
 {
   "url": "https://www.reddit.com/",
-  "html_fetch_ms": 222.51,
-  "html_first_paint_ms": 222.51,
-  "css_fetch_ms": 122.7,
-  "js_init_ms": 225.85,
-  "dom_interactive_ms": 571.07,
-  "load_ms": 571.07,
-  "total_ready_ms": 571.07,
+  "html_fetch_ms": 308.18,
+  "html_first_paint_ms": 308.18,
+  "css_fetch_ms": 18.47,
+  "js_init_ms": 53.19,
+  "dom_interactive_ms": 379.83,
+  "load_ms": 379.83,
+  "total_ready_ms": 379.83,
   "resources": [
     {
       "url": "https://www.reddit.com/",
       "kind": "document",
       "status": 200,
       "start_ms": 0.0,
-      "duration_ms": 222.51,
+      "duration_ms": 308.18,
       "bytes": 8397,
       "from_cache": false,
       "error": null
