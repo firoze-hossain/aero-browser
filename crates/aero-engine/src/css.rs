@@ -447,8 +447,8 @@ impl AttributeSelector {
         }
     }
 
-    pub fn matches(&self, elem: &ElementData) -> bool {
-        let key = match self {
+    pub fn attr_name(&self) -> &str {
+        match self {
             AttributeSelector::Presence(k)
             | AttributeSelector::Equals(k, _)
             | AttributeSelector::Includes(k, _)
@@ -456,8 +456,11 @@ impl AttributeSelector {
             | AttributeSelector::Prefix(k, _)
             | AttributeSelector::Suffix(k, _)
             | AttributeSelector::Substring(k, _) => k.as_str(),
-        };
-        self.matches_attr_val(elem.get_attr(key))
+        }
+    }
+
+    pub fn matches(&self, elem: &ElementData) -> bool {
+        self.matches_attr_val(elem.get_attr(self.attr_name()))
     }
 
     pub fn matches_in_dom<D: DomTreeView>(&self, dom: &D, node_id: usize) -> bool {

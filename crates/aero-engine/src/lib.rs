@@ -179,9 +179,7 @@ pub fn compute_dom_layout_and_styles_with_sheet(
     let mut styles_map: BTreeMap<NodeId, BTreeMap<String, String>> = BTreeMap::new();
     fn collect_styles(sn: &StyledNode<'_>, out: &mut BTreeMap<NodeId, BTreeMap<String, String>>) {
         let mut props = BTreeMap::new();
-        for (k, v) in sn.custom_props.iter() {
-            props.insert(k.clone(), v.clone());
-        }
+        sn.custom_props.collect_into(&mut props);
         for (k, v) in &sn.specified_values {
             props.insert(k.clone(), style::value_to_css_string(v));
         }

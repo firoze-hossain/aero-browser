@@ -51,6 +51,35 @@ pub enum Overflow {
     Auto,
 }
 
+/// Persistent parent-linked map of CSS custom properties (`--*`) for O(1) inheritance.
+#[derive(Debug, Clone, Default)]
+pub struct CustomPropsChain {
+    pub local: BTreeMap<String, String>,
+    pub parent: Option<Rc<CustomPropsChain>>,
+}
+
+impl CustomPropsChain {
+    pub fn get(&self, key: &str) -> Option<&str> {
+        let mut cur = Some(self);
+        while let Some(c) = cur {
+            if let Some(v) = c.local.get(key) {
+                return Some(v.as_str());
+            }
+            cur = c.parent.as_deref();
+        }
+        None
+    }
+
+    pub fn collect_into(&self, out: &mut BTreeMap<String, String>) {
+        if let Some(ref p) = self.parent {
+            p.collect_into(out);
+        }
+        for (k, v) in &self.local {
+            out.insert(k.clone(), v.clone());
+        }
+    }
+}
+
 /// A node in the computed style tree.
 #[derive(Debug, Clone)]
 pub struct StyledNode<'a> {
@@ -58,7 +87,7 @@ pub struct StyledNode<'a> {
     pub id: NodeId,
     pub node: &'a ArenaNode,
     pub specified_values: Vec<(String, Value)>,
-    pub custom_props: Rc<BTreeMap<String, String>>,
+    pub custom_props: Rc<CustomPropsChain>,
     pub children: Vec<StyledNode<'a>>,
 }
 
@@ -239,6 +268,7 @@ struct RuleIndex<'a> {
     by_id: RuleMap,
     by_class: RuleMap,
     by_tag: RuleMap,
+    by_attr: RuleMap,
     universal: Vec<usize>,
     container_rules: Vec<usize>,
 }
@@ -248,6 +278,7 @@ impl<'a> RuleIndex<'a> {
         let mut by_id = RuleMap::default();
         let mut by_class = RuleMap::default();
         let mut by_tag = RuleMap::default();
+        let mut by_attr = RuleMap::default();
         let mut universal: Vec<usize> = Vec::new();
         let mut container_rules: Vec<usize> = Vec::new();
 
@@ -269,13 +300,10 @@ impl<'a> RuleIndex<'a> {
                             by_id.entry(id.clone()).or_default().push(order);
                         } else if let Some(cls) = rm.classes.first() {
                             by_class.entry(cls.clone()).or_default().push(order);
-                        } else if let Some(ref tag) = rm.tag_name {
-                            if tag != "*" {
-                                by_tag.entry(tag.clone()).or_default().push(order);
-                            } else if !added_univ {
-                                universal.push(order);
-                                added_univ = true;
-                            }
+                        } else if let Some(ref tag) = rm.tag_name.as_ref().filter(|t| *t != "*") {
+                            by_tag.entry((*tag).clone()).or_default().push(order);
+                        } else if let Some(attr) = rm.attributes.first() {
+                            by_attr.entry(attr.attr_name().to_ascii_lowercase()).or_default().push(order);
                         } else if !added_univ {
                             universal.push(order);
                             added_univ = true;
@@ -292,13 +320,10 @@ impl<'a> RuleIndex<'a> {
                         by_id.entry(id.clone()).or_default().push(order);
                     } else if let Some(cls) = sel.classes.first() {
                         by_class.entry(cls.clone()).or_default().push(order);
-                    } else if let Some(ref tag) = sel.tag_name {
-                        if tag != "*" {
-                            by_tag.entry(tag.clone()).or_default().push(order);
-                        } else if !added_univ {
-                            universal.push(order);
-                            added_univ = true;
-                        }
+                    } else if let Some(ref tag) = sel.tag_name.as_ref().filter(|t| *t != "*") {
+                        by_tag.entry((*tag).clone()).or_default().push(order);
+                    } else if let Some(attr) = sel.attributes.first() {
+                        by_attr.entry(attr.attr_name().to_ascii_lowercase()).or_default().push(order);
                     } else if !added_univ {
                         universal.push(order);
                         added_univ = true;
@@ -312,6 +337,7 @@ impl<'a> RuleIndex<'a> {
             by_id,
             by_class,
             by_tag,
+            by_attr,
             universal,
             container_rules,
         }
@@ -320,7 +346,7 @@ impl<'a> RuleIndex<'a> {
     fn candidate_orders(&self, elem: &crate::dom::ElementData) -> Vec<usize> {
         let mut cand_orders: Vec<usize> = Vec::with_capacity(64);
         cand_orders.extend_from_slice(&self.universal);
-        if let Some(list) = self.by_tag.get(&elem.tag_name.to_lowercase()) {
+        if let Some(list) = self.by_tag.get(&elem.tag_name) {
             cand_orders.extend_from_slice(list);
         }
         if let Some(id) = elem.id() {
@@ -329,9 +355,22 @@ impl<'a> RuleIndex<'a> {
             }
         }
         if !self.by_class.is_empty() {
-            for cls in elem.classes() {
-                if let Some(list) = self.by_class.get(cls) {
+            if let Some(cls_attr) = elem.get_attr("class") {
+                for cls in cls_attr.split_ascii_whitespace() {
+                    if let Some(list) = self.by_class.get(cls) {
+                        cand_orders.extend_from_slice(list);
+                    }
+                }
+            }
+        }
+        if !self.by_attr.is_empty() {
+            for (k, _) in &elem.attributes {
+                if let Some(list) = self.by_attr.get(k) {
                     cand_orders.extend_from_slice(list);
+                } else if k.bytes().any(|b| b.is_ascii_uppercase()) {
+                    if let Some(list) = self.by_attr.get(&k.to_ascii_lowercase()) {
+                        cand_orders.extend_from_slice(list);
+                    }
                 }
             }
         }
@@ -347,7 +386,21 @@ pub fn build_style_tree<'a>(
     stylesheet: &StyleSheet,
     parent_style: Option<&StyledNode<'a>>,
 ) -> StyledNode<'a> {
+    let prof = std::env::var_os("AERO_PROFILE_RENDER").is_some();
+    let t0 = std::time::Instant::now();
     let index = RuleIndex::new(stylesheet);
+    if prof {
+        eprintln!(
+            "[prof] RuleIndex: {:.1}ms (rules={} univ={} id={} cls={} tag={} attr={})",
+            t0.elapsed().as_secs_f64() * 1000.0,
+            stylesheet.rules.len(),
+            index.universal.len(),
+            index.by_id.len(),
+            index.by_class.len(),
+            index.by_tag.len(),
+            index.by_attr.len(),
+        );
+    }
     let init_fs = parent_style
         .and_then(|p| p.value("font-size"))
         .map(|v| v.to_px())
@@ -457,22 +510,23 @@ fn build_style_tree_inner<'a>(
         }
     }
 
-    // Inherit ALL CSS custom properties (`--*`) across the entire ancestor chain via copy-on-write Rc
+    // Inherit ALL CSS custom properties (`--*`) across the entire ancestor chain via O(1) persistent Rc chain
     let has_local_vars = specified_values.iter().any(|(k, _)| k.starts_with("--"));
     let custom_props = if has_local_vars {
-        let mut map = parent_style
-            .map(|p| (*p.custom_props).clone())
-            .unwrap_or_default();
+        let mut local = BTreeMap::new();
         for (k, v) in &specified_values {
             if k.starts_with("--") {
-                map.insert(k.clone(), value_to_css_string(v));
+                local.insert(k.clone(), value_to_css_string(v));
             }
         }
-        Rc::new(map)
+        Rc::new(CustomPropsChain {
+            local,
+            parent: parent_style.map(|p| p.custom_props.clone()),
+        })
     } else if let Some(parent) = parent_style {
         parent.custom_props.clone()
     } else {
-        Rc::new(BTreeMap::new())
+        Rc::new(CustomPropsChain::default())
     };
 
     // Resolve `var(--name, fallback)`, `inherit`, and `currentColor`
@@ -580,7 +634,7 @@ pub fn value_to_css_string(val: &Value) -> String {
 
 fn resolve_variables_and_keywords(
     values: &mut Vec<(String, Value)>,
-    custom_props: &BTreeMap<String, String>,
+    custom_props: &CustomPropsChain,
     parent_style: Option<&StyledNode>,
 ) {
     let color_val = values
@@ -690,7 +744,7 @@ fn resolve_variables_and_keywords(
 
 fn resolve_var_expr_recursive(
     expr: &str,
-    vars: &BTreeMap<String, String>,
+    vars: &CustomPropsChain,
     depth: u8,
 ) -> Option<String> {
     if depth > 8 {
@@ -771,19 +825,6 @@ fn match_rules_in_tree(
 
     for order in cand_orders {
         let rule = &index.stylesheet.rules[order];
-        if let Some((ref req_name, ref cquery)) = rule.container_query {
-            if !eval_container_query_for_node(arena, node_id, index, req_name.as_deref(), cquery) {
-                continue;
-            }
-        }
-        let scope_prox = if let Some((ref root_sels, ref limit_sels)) = rule.scope {
-            match match_scope_proximity(arena, node_id.0 as usize, root_sels, limit_sels.as_deref()) {
-                Some(dist) => dist,
-                None => continue,
-            }
-        } else {
-            usize::MAX
-        };
         let mut best_spec: Option<Specificity> = None;
         if !rule.complex_selectors.is_empty() {
             for sel in &rule.complex_selectors {
@@ -795,6 +836,11 @@ fn match_rules_in_tree(
                     }
                     if let Some(ref id) = rightmost.id {
                         if elem.id() != Some(id.as_str()) {
+                            continue;
+                        }
+                    }
+                    if let Some(cls) = rightmost.classes.first() {
+                        if !elem.classes().iter().any(|&c| c == cls) {
                             continue;
                         }
                     }
@@ -817,6 +863,19 @@ fn match_rules_in_tree(
             }
         }
         if let Some(specificity) = best_spec {
+            if let Some((ref req_name, ref cquery)) = rule.container_query {
+                if !eval_container_query_for_node(arena, node_id, index, req_name.as_deref(), cquery) {
+                    continue;
+                }
+            }
+            let scope_prox = if let Some((ref root_sels, ref limit_sels)) = rule.scope {
+                match match_scope_proximity(arena, node_id.0 as usize, root_sels, limit_sels.as_deref()) {
+                    Some(dist) => dist,
+                    None => continue,
+                }
+            } else {
+                usize::MAX
+            };
             let layer_rank = match rule.layer.as_deref() {
                 None => usize::MAX,
                 Some(name) => index

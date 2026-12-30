@@ -11742,6 +11742,9 @@ fn make_typed_array(
                     collect_iterable(vm, first)?
                 } else {
                     let l = array_like_len(vm, first)?;
+                    if l > 64 * 1024 * 1024 {
+                        return Err(vm.make_range_error("TypedArray length out of range"));
+                    }
                     let mut v = Vec::with_capacity(l);
                     for i in 0..l {
                         v.push(array_like_get(vm, first, i)?.unwrap_or(Value::UNDEFINED));

@@ -1040,21 +1040,45 @@ fn compile_value_x86_64(
                 emit_store_reg(&mut buf, 0, dst);
             }
             Op::GetById { dst, obj, name, ic } => {
-                let mut slow_fixups = [0usize; 6];
-                let mut has_fast = false;
-                let mut j_done = 0usize;
-                if let Some(&crate::bytecode::FeedbackSlot::Monomorphic { shape, slot }) =
-                    feedback.get(ic as usize)
-                    && slot <= 0x0fff_ffff
-                {
-                    has_fast = true;
+                let poly_entries: [(u32, u32); 4];
+                let poly_len: usize = match feedback.get(ic as usize) {
+                    Some(&crate::bytecode::FeedbackSlot::Monomorphic { shape, slot })
+                        if slot <= 0x0fff_ffff =>
+                    {
+                        poly_entries = [(shape.0, slot), (0, 0), (0, 0), (0, 0)];
+                        1
+                    }
+                    Some(&crate::bytecode::FeedbackSlot::Polymorphic { entries, len })
+                        if len > 0 =>
+                    {
+                        let n = (len as usize).min(4);
+                        let mut arr = [(0u32, 0u32); 4];
+                        let mut valid = 0usize;
+                        for &(sh, sl) in &entries[..n] {
+                            if sl <= 0x0fff_ffff {
+                                arr[valid] = (sh.0, sl);
+                                valid += 1;
+                            }
+                        }
+                        poly_entries = arr;
+                        valid
+                    }
+                    _ => {
+                        poly_entries = [(0, 0); 4];
+                        0
+                    }
+                };
+                let mut slow_fixups: alloc::vec::Vec<usize> = alloc::vec::Vec::new();
+                let mut done_fixups: alloc::vec::Vec<usize> = alloc::vec::Vec::new();
+                let has_fast = poly_len > 0;
+                if has_fast {
                     emit_load_reg(&mut buf, 0, obj);
                     // Check TAG_PTR (0x7ffe)
                     buf.extend_from_slice(&[
                         0x48, 0x89, 0xC1, 0x48, 0xC1, 0xE9, 0x30, 0x81, 0xF9, 0xFE, 0x7F, 0x00,
                         0x00, 0x0F, 0x85, 0, 0, 0, 0,
                     ]);
-                    slow_fixups[0] = buf.len() - 4;
+                    slow_fixups.push(buf.len() - 4);
                     // rcx = rax & 0x0000_FFFF_FFFF_FFFF
                     buf.extend_from_slice(&[
                         0x48, 0xB9, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0x00, 0x00, 0x48, 0x21,
@@ -1064,37 +1088,44 @@ fn compile_value_x86_64(
                     buf.extend_from_slice(&[0x80, 0xB9]);
                     buf.extend_from_slice(&(kind_off as i32).to_le_bytes());
                     buf.extend_from_slice(&[0x02, 0x0F, 0x85, 0, 0, 0, 0]);
-                    slow_fixups[1] = buf.len() - 4;
-                    // cmp dword ptr [rcx + shape_off], shape.0
-                    buf.extend_from_slice(&[0x81, 0xB9]);
-                    buf.extend_from_slice(&(shape_off as i32).to_le_bytes());
-                    buf.extend_from_slice(&shape.0.to_le_bytes());
-                    buf.extend_from_slice(&[0x0F, 0x85, 0, 0, 0, 0]);
-                    slow_fixups[2] = buf.len() - 4;
+                    slow_fixups.push(buf.len() - 4);
                     // cmp byte ptr [rcx + has_acc_off], 0
                     buf.extend_from_slice(&[0x80, 0xB9]);
                     buf.extend_from_slice(&(has_acc_off as i32).to_le_bytes());
                     buf.extend_from_slice(&[0x00, 0x0F, 0x85, 0, 0, 0, 0]);
-                    slow_fixups[3] = buf.len() - 4;
-                    // cmp qword ptr [rcx + slots_len_off], slot; jbe slow
-                    buf.extend_from_slice(&[0x48, 0x81, 0xB9]);
-                    buf.extend_from_slice(&(slots_len_off as i32).to_le_bytes());
-                    buf.extend_from_slice(&(slot as i32).to_le_bytes());
-                    buf.extend_from_slice(&[0x0F, 0x86, 0, 0, 0, 0]);
-                    slow_fixups[4] = buf.len() - 4;
-                    // mov rdx, [rcx + slots_ptr_off]; mov rax, [rdx + slot*8]
-                    buf.extend_from_slice(&[0x48, 0x8B, 0x91]);
-                    buf.extend_from_slice(&(slots_ptr_off as i32).to_le_bytes());
-                    buf.extend_from_slice(&[0x48, 0x8B, 0x82]);
-                    buf.extend_from_slice(&((slot as i32) * 8).to_le_bytes());
-                    // Check !TDZ (0x7ffd_0000_0000_0005)
-                    buf.extend_from_slice(&[0x48, 0xBA]);
-                    buf.extend_from_slice(&0x7ffd_0000_0000_0005u64.to_le_bytes());
-                    buf.extend_from_slice(&[0x48, 0x39, 0xD0, 0x0F, 0x84, 0, 0, 0, 0]);
-                    slow_fixups[5] = buf.len() - 4;
-                    // jmp done
-                    buf.extend_from_slice(&[0xE9, 0, 0, 0, 0]);
-                    j_done = buf.len() - 4;
+                    slow_fixups.push(buf.len() - 4);
+
+                    for &(shape_id, slot) in &poly_entries[..poly_len] {
+                        // cmp dword ptr [rcx + shape_off], shape_id
+                        buf.extend_from_slice(&[0x81, 0xB9]);
+                        buf.extend_from_slice(&(shape_off as i32).to_le_bytes());
+                        buf.extend_from_slice(&shape_id.to_le_bytes());
+                        buf.extend_from_slice(&[0x0F, 0x85, 0, 0, 0, 0]);
+                        let j_next_shape = buf.len() - 4;
+                        // cmp qword ptr [rcx + slots_len_off], slot; jbe slow
+                        buf.extend_from_slice(&[0x48, 0x81, 0xB9]);
+                        buf.extend_from_slice(&(slots_len_off as i32).to_le_bytes());
+                        buf.extend_from_slice(&(slot as i32).to_le_bytes());
+                        buf.extend_from_slice(&[0x0F, 0x86, 0, 0, 0, 0]);
+                        slow_fixups.push(buf.len() - 4);
+                        // mov rdx, [rcx + slots_ptr_off]; mov rax, [rdx + slot*8]
+                        buf.extend_from_slice(&[0x48, 0x8B, 0x91]);
+                        buf.extend_from_slice(&(slots_ptr_off as i32).to_le_bytes());
+                        buf.extend_from_slice(&[0x48, 0x8B, 0x82]);
+                        buf.extend_from_slice(&((slot as i32) * 8).to_le_bytes());
+                        // Check !TDZ (0x7ffd_0000_0000_0005)
+                        buf.extend_from_slice(&[0x48, 0xBA]);
+                        buf.extend_from_slice(&0x7ffd_0000_0000_0005u64.to_le_bytes());
+                        buf.extend_from_slice(&[0x48, 0x39, 0xD0, 0x0F, 0x84, 0, 0, 0, 0]);
+                        slow_fixups.push(buf.len() - 4);
+                        // jmp done
+                        buf.extend_from_slice(&[0xE9, 0, 0, 0, 0]);
+                        done_fixups.push(buf.len() - 4);
+
+                        let next_off = buf.len() as i32;
+                        let rel = next_off - ((j_next_shape + 4) as i32);
+                        buf[j_next_shape..j_next_shape + 4].copy_from_slice(&rel.to_le_bytes());
+                    }
 
                     let slow_off = buf.len() as i32;
                     for &pos in &slow_fixups {
@@ -1112,26 +1143,52 @@ fn compile_value_x86_64(
                 emit_check_bailout(&mut buf, &mut bailout_fixups);
                 if has_fast {
                     let done_off = buf.len() as i32;
-                    let rel = done_off - ((j_done + 4) as i32);
-                    buf[j_done..j_done + 4].copy_from_slice(&rel.to_le_bytes());
+                    for &j_done in &done_fixups {
+                        let rel = done_off - ((j_done + 4) as i32);
+                        buf[j_done..j_done + 4].copy_from_slice(&rel.to_le_bytes());
+                    }
                 }
                 emit_store_reg(&mut buf, 0, dst);
             }
             Op::SetById { obj, name, val, ic } => {
-                let mut slow_fixups = [0usize; 5];
-                let mut has_fast = false;
-                let mut j_done = 0usize;
-                if let Some(&crate::bytecode::FeedbackSlot::Monomorphic { shape, slot }) =
-                    feedback.get(ic as usize)
-                    && slot <= 0x0fff_ffff
-                {
-                    has_fast = true;
+                let poly_entries: [(u32, u32); 4];
+                let poly_len: usize = match feedback.get(ic as usize) {
+                    Some(&crate::bytecode::FeedbackSlot::Monomorphic { shape, slot })
+                        if slot <= 0x0fff_ffff =>
+                    {
+                        poly_entries = [(shape.0, slot), (0, 0), (0, 0), (0, 0)];
+                        1
+                    }
+                    Some(&crate::bytecode::FeedbackSlot::Polymorphic { entries, len })
+                        if len > 0 =>
+                    {
+                        let n = (len as usize).min(4);
+                        let mut arr = [(0u32, 0u32); 4];
+                        let mut valid = 0usize;
+                        for &(sh, sl) in &entries[..n] {
+                            if sl <= 0x0fff_ffff {
+                                arr[valid] = (sh.0, sl);
+                                valid += 1;
+                            }
+                        }
+                        poly_entries = arr;
+                        valid
+                    }
+                    _ => {
+                        poly_entries = [(0, 0); 4];
+                        0
+                    }
+                };
+                let mut slow_fixups: alloc::vec::Vec<usize> = alloc::vec::Vec::new();
+                let mut done_fixups: alloc::vec::Vec<usize> = alloc::vec::Vec::new();
+                let has_fast = poly_len > 0;
+                if has_fast {
                     emit_load_reg(&mut buf, 0, obj);
                     buf.extend_from_slice(&[
                         0x48, 0x89, 0xC1, 0x48, 0xC1, 0xE9, 0x30, 0x81, 0xF9, 0xFE, 0x7F, 0x00,
                         0x00, 0x0F, 0x85, 0, 0, 0, 0,
                     ]);
-                    slow_fixups[0] = buf.len() - 4;
+                    slow_fixups.push(buf.len() - 4);
                     buf.extend_from_slice(&[
                         0x48, 0xB9, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0x00, 0x00, 0x48, 0x21,
                         0xC1,
@@ -1139,29 +1196,36 @@ fn compile_value_x86_64(
                     buf.extend_from_slice(&[0x80, 0xB9]);
                     buf.extend_from_slice(&(kind_off as i32).to_le_bytes());
                     buf.extend_from_slice(&[0x02, 0x0F, 0x85, 0, 0, 0, 0]);
-                    slow_fixups[1] = buf.len() - 4;
-                    buf.extend_from_slice(&[0x81, 0xB9]);
-                    buf.extend_from_slice(&(shape_off as i32).to_le_bytes());
-                    buf.extend_from_slice(&shape.0.to_le_bytes());
-                    buf.extend_from_slice(&[0x0F, 0x85, 0, 0, 0, 0]);
-                    slow_fixups[2] = buf.len() - 4;
+                    slow_fixups.push(buf.len() - 4);
                     buf.extend_from_slice(&[0x80, 0xB9]);
                     buf.extend_from_slice(&(has_acc_off as i32).to_le_bytes());
                     buf.extend_from_slice(&[0x00, 0x0F, 0x85, 0, 0, 0, 0]);
-                    slow_fixups[3] = buf.len() - 4;
-                    buf.extend_from_slice(&[0x48, 0x81, 0xB9]);
-                    buf.extend_from_slice(&(slots_len_off as i32).to_le_bytes());
-                    buf.extend_from_slice(&(slot as i32).to_le_bytes());
-                    buf.extend_from_slice(&[0x0F, 0x86, 0, 0, 0, 0]);
-                    slow_fixups[4] = buf.len() - 4;
+                    slow_fixups.push(buf.len() - 4);
 
-                    emit_load_reg(&mut buf, 0, val);
-                    buf.extend_from_slice(&[0x48, 0x8B, 0x91]);
-                    buf.extend_from_slice(&(slots_ptr_off as i32).to_le_bytes());
-                    buf.extend_from_slice(&[0x48, 0x89, 0x82]);
-                    buf.extend_from_slice(&((slot as i32) * 8).to_le_bytes());
-                    buf.extend_from_slice(&[0xE9, 0, 0, 0, 0]);
-                    j_done = buf.len() - 4;
+                    for &(shape_id, slot) in &poly_entries[..poly_len] {
+                        buf.extend_from_slice(&[0x81, 0xB9]);
+                        buf.extend_from_slice(&(shape_off as i32).to_le_bytes());
+                        buf.extend_from_slice(&shape_id.to_le_bytes());
+                        buf.extend_from_slice(&[0x0F, 0x85, 0, 0, 0, 0]);
+                        let j_next_shape = buf.len() - 4;
+                        buf.extend_from_slice(&[0x48, 0x81, 0xB9]);
+                        buf.extend_from_slice(&(slots_len_off as i32).to_le_bytes());
+                        buf.extend_from_slice(&(slot as i32).to_le_bytes());
+                        buf.extend_from_slice(&[0x0F, 0x86, 0, 0, 0, 0]);
+                        slow_fixups.push(buf.len() - 4);
+
+                        emit_load_reg(&mut buf, 0, val);
+                        buf.extend_from_slice(&[0x48, 0x8B, 0x91]);
+                        buf.extend_from_slice(&(slots_ptr_off as i32).to_le_bytes());
+                        buf.extend_from_slice(&[0x48, 0x89, 0x82]);
+                        buf.extend_from_slice(&((slot as i32) * 8).to_le_bytes());
+                        buf.extend_from_slice(&[0xE9, 0, 0, 0, 0]);
+                        done_fixups.push(buf.len() - 4);
+
+                        let next_off = buf.len() as i32;
+                        let rel = next_off - ((j_next_shape + 4) as i32);
+                        buf[j_next_shape..j_next_shape + 4].copy_from_slice(&rel.to_le_bytes());
+                    }
 
                     let slow_off = buf.len() as i32;
                     for &pos in &slow_fixups {
@@ -1181,8 +1245,10 @@ fn compile_value_x86_64(
                 emit_check_bailout(&mut buf, &mut bailout_fixups);
                 if has_fast {
                     let done_off = buf.len() as i32;
-                    let rel = done_off - ((j_done + 4) as i32);
-                    buf[j_done..j_done + 4].copy_from_slice(&rel.to_le_bytes());
+                    for &j_done in &done_fixups {
+                        let rel = done_off - ((j_done + 4) as i32);
+                        buf[j_done..j_done + 4].copy_from_slice(&rel.to_le_bytes());
+                    }
                 }
             }
             Op::GetByVal { dst, obj, key } => {

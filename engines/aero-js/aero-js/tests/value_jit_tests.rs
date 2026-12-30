@@ -204,3 +204,31 @@ fn step10_m4_async_uint8array_gc_stress_1000_iters() {
     let _ = res;
     assert_eq!(final_out.as_i32(), Some(250128));
 }
+
+#[test]
+fn step9_m4_async_uint8array_10000_consecutive_runs() {
+    let mut vm = Vm::new();
+    vm.heap.stress_mode = true;
+    for run in 0..10_000 {
+        let res = eval_in_vm(
+            &mut vm,
+            r#"
+            (async function() {
+                let acc = 0;
+                for (let i = 0; i < 10; i++) {
+                    let u = new Uint8Array(64);
+                    u.set([i & 255, (i + 1) & 255, (i + 2) & 255]);
+                    let s = u.subarray(1, 32);
+                    let c = s.slice(0, 8);
+                    let g = { k: "s" + i, arr: [i, i + 1, i + 2] };
+                    await Promise.resolve(g);
+                    acc += c[0] + s[1];
+                }
+                return acc;
+            })();
+            "#,
+        );
+        assert!(res.is_ok(), "run {run} failed: {:?}", res);
+        vm.run_microtasks();
+    }
+}
