@@ -2850,8 +2850,12 @@ impl Tab {
             &raw_body,
             Some(&telemetry),
         );
-        Self::prefetch_web_fonts_sync(&effective_url, &body);
-        Self::prefetch_page_images_sync(&effective_url, &body);
+        std::thread::scope(|s| {
+            let u = &effective_url;
+            let b = &body;
+            s.spawn(move || Self::prefetch_web_fonts_sync(u, b));
+            s.spawn(move || Self::prefetch_page_images_sync(u, b));
+        });
         trace.css_fetch_ms = t_css.elapsed().as_secs_f64() * 1000.0;
         let t_js = std::time::Instant::now();
         let http_fn =

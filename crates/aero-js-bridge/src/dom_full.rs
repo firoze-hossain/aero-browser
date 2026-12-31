@@ -815,7 +815,7 @@ pub fn install_full_dom_webidl(rt: &mut Runtime) {
         };
         Element.prototype.setAttribute = function(k, v) {
             let ks = '' + k, vs = '' + v;
-            let oldVal = this.getAttribute(ks);
+            let oldVal = typeof this.getAttribute === 'function' ? this.getAttribute(ks) : null;
             let attrs = this.__attrs || (this.__attrs = new Map());
             attrs.set(ks, vs);
             if (typeof __aeroLiveSetAttr === 'function' && this.__nid !== undefined) {
@@ -833,7 +833,7 @@ pub fn install_full_dom_webidl(rt: &mut Runtime) {
             let v = this.__attrs ? this.__attrs.get(ks) : undefined;
             return v === undefined ? null : v;
         };
-        Element.prototype.hasAttribute = function(k) { return this.getAttribute(k) !== null; };
+        Element.prototype.hasAttribute = function(k) { return typeof this.getAttribute === 'function' && this.getAttribute(k) !== null; };
         Element.prototype.hasAttributes = function() { return !!(this.attributes && this.attributes.length > 0); };
         Element.prototype.getAttributeNames = function() {
             let names = [];
@@ -845,7 +845,7 @@ pub fn install_full_dom_webidl(rt: &mut Runtime) {
         };
         Element.prototype.removeAttribute = function(k) {
             let ks = '' + k;
-            let oldVal = this.getAttribute(ks);
+            let oldVal = typeof this.getAttribute === 'function' ? this.getAttribute(ks) : null;
             if (this.__attrs) this.__attrs.delete(ks);
             if (typeof __aeroLiveRemoveAttr === 'function' && this.__nid !== undefined) {
                 __aeroLiveRemoveAttr(this.__nid, ks);
