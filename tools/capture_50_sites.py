@@ -120,7 +120,152 @@ def save_failed_scripts(sid: str, js_issues: list) -> list:
     return saved
 
 
-def probe_site(site, chromium_bin, timeout_s=20, recompute_only=False):
+def capture_chromium_cdp(sites, chromium_bin, out_dir, refresh=False, only_blank=False):
+    import base64, socket, struct, tempfile, time
+    targets = []
+    for s in sites:
+        ch_png = os.path.join(out_dir, s["id"], "chromium.png")
+        os.makedirs(os.path.join(out_dir, s["id"]), exist_ok=True)
+        if refresh or not os.path.exists(ch_png) or (only_blank and compute_blank_ratio(ch_png) > 0.90):
+            targets.append((s, ch_png))
+    if not targets or not chromium_bin:
+        return
+
+    def ws_connect(ws_url):
+        hostport, path = ws_url[5:].split("/", 1)
+        host, port = hostport.split(":")
+        sock = socket.create_connection((host, int(port)), timeout=20)
+        key = base64.b64encode(os.urandom(16)).decode()
+        req = (
+            f"GET /{path} HTTP/1.1\r\nHost: {hostport}\r\n"
+            f"Upgrade: websocket\r\nConnection: Upgrade\r\n"
+            f"Sec-WebSocket-Key: {key}\r\nSec-WebSocket-Version: 13\r\n\r\n"
+        )
+        sock.sendall(req.encode())
+        buf = b""
+        while b"\r\n\r\n" not in buf:
+            buf += sock.recv(4096)
+        return sock
+
+    def ws_send(sock, obj):
+        data = json.dumps(obj).encode()
+        mask = os.urandom(4)
+        hdr = bytearray([0x81])
+        n = len(data)
+        if n < 126:
+            hdr.append(0x80 | n)
+        elif n < 65536:
+            hdr.append(0x80 | 126)
+            hdr.extend(struct.pack("!H", n))
+        else:
+            hdr.append(0x80 | 127)
+            hdr.extend(struct.pack("!Q", n))
+        hdr.extend(mask)
+        sock.sendall(bytes(hdr) + bytes(b ^ mask[i % 4] for i, b in enumerate(data)))
+
+    def ws_recv(sock, timeout_s=15):
+        sock.settimeout(timeout_s)
+        def read_exact(n):
+            out = bytearray()
+            while len(out) < n:
+                c = sock.recv(n - len(out))
+                if not c:
+                    raise EOFError()
+                out.extend(c)
+            return bytes(out)
+        while True:
+            b1, b2 = read_exact(2)
+            op = b1 & 0x0f
+            ln = b2 & 0x7f
+            if ln == 126:
+                ln = struct.unpack("!H", read_exact(2))[0]
+            elif ln == 127:
+                ln = struct.unpack("!Q", read_exact(8))[0]
+            if b2 & 0x80:
+                read_exact(4)
+            payload = read_exact(ln)
+            if op == 8:
+                raise EOFError()
+            if op == 9:
+                continue
+            if op == 1:
+                return json.loads(payload.decode())
+
+    prof = tempfile.mkdtemp(prefix="aero_cdp_goldens_")
+    port = 9244
+    cmd = [
+        chromium_bin,
+        f"--remote-debugging-port={port}",
+        f"--user-data-dir={prof}",
+        "--window-size=1280,720",
+        "--no-first-run",
+        "--no-default-browser-check",
+        "--disable-blink-features=AutomationControlled",
+    ]
+    if not os.environ.get("DISPLAY"):
+        cmd.append("--headless=new")
+    cmd.append("about:blank")
+    proc = subprocess.Popen(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    try:
+        ws_url = None
+        for _ in range(40):
+            try:
+                pages = json.loads(urllib.request.urlopen(f"http://127.0.0.1:{port}/json/list", timeout=2).read())
+                for pg in pages:
+                    if pg.get("type") == "page":
+                        ws_url = pg["webSocketDebuggerUrl"]
+                        break
+                if ws_url:
+                    break
+            except Exception:
+                time.sleep(0.25)
+        if not ws_url:
+            return
+        sock = ws_connect(ws_url)
+        mid = 1
+        ws_send(sock, {"id": mid, "method": "Page.enable"})
+        mid += 1
+        ws_send(sock, {"id": mid, "method": "Emulation.setDeviceMetricsOverride", "params": {"width": 1280, "height": 720, "deviceScaleFactor": 1, "mobile": False}})
+        for s, ch_png in targets:
+            try:
+                mid += 1
+                nav_id = mid
+                ws_send(sock, {"id": nav_id, "method": "Page.navigate", "params": {"url": s["url"]}})
+                t0 = time.time()
+                loaded = False
+                while time.time() - t0 < 12.0:
+                    try:
+                        msg = ws_recv(sock, timeout_s=2.0)
+                        if msg.get("method") == "Page.loadEventFired":
+                            loaded = True
+                            break
+                    except Exception:
+                        break
+                time.sleep(3.0 if loaded else 4.0)
+                mid += 1
+                cap_id = mid
+                ws_send(sock, {"id": cap_id, "method": "Page.captureScreenshot", "params": {"format": "png"}})
+                t1 = time.time()
+                while time.time() - t1 < 10.0:
+                    msg = ws_recv(sock, timeout_s=3.0)
+                    if msg.get("id") == cap_id and "result" in msg and "data" in msg["result"]:
+                        with open(ch_png, "wb") as f:
+                            f.write(base64.b64decode(msg["result"]["data"]))
+                        print(f"[CDP] {s['id']} blank={compute_blank_ratio(ch_png):.2f}", flush=True)
+                        break
+            except Exception as e:
+                print(f"[CDP] {s['id']} err={e}", flush=True)
+        sock.close()
+    finally:
+        proc.terminate()
+        try:
+            proc.wait(timeout=5)
+        except Exception:
+            proc.kill()
+        shutil.rmtree(prof, ignore_errors=True)
+
+
+def probe_site(site, chromium_bin, timeout_s=60, recompute_only=False):
     sid = site["id"]
     url = site["url"]
     site_dir = os.path.join(OUT_DIR, sid)
@@ -144,6 +289,7 @@ def probe_site(site, chromium_bin, timeout_s=20, recompute_only=False):
     js_errors = -1
     first_js_exception = None
     first_failing_request = None
+    hang_diag = None
     fp_ms = None
     tti_ms = None
     boxes_count = 0
@@ -153,18 +299,27 @@ def probe_site(site, chromium_bin, timeout_s=20, recompute_only=False):
     if not recompute_only and os.path.exists(AERO_BIN):
         env = os.environ.copy()
         env.setdefault("AERO_TRACE_MAX_MS", "12000")
-        res = subprocess.run(
-            [AERO_BIN, "--trace-url", url, "--dump-layout", aero_layout_path, "--screenshot", aero_png],
-            capture_output=True, text=True, timeout=timeout_s + 10, env=env,
-        )
-        txt = res.stdout
-        if "{" in txt:
-            try:
-                data = json.loads(txt[txt.find("{"):])
-                with open(aero_trace_path, "w") as f:
-                    json.dump(data, f, indent=2)
-            except Exception:
-                data = None
+        env.setdefault("AERO_DEBUG_TRACE", "1")
+        try:
+            res = subprocess.run(
+                [AERO_BIN, "--trace-url", url, "--dump-layout", aero_layout_path, "--screenshot", aero_png],
+                capture_output=True, text=True, timeout=timeout_s, env=env,
+            )
+            txt = res.stdout
+            if "{" in txt:
+                try:
+                    data = json.loads(txt[txt.find("{"):])
+                    with open(aero_trace_path, "w") as f:
+                        json.dump(data, f, indent=2)
+                except Exception:
+                    data = None
+            if data is None:
+                dbg = [ln for ln in (res.stderr or "").splitlines() if "[DEBUG_" in ln or "[NAV]" in ln]
+                hang_diag = "; ".join(dbg[-3:])[:200] if dbg else f"rc={res.returncode}"
+        except subprocess.TimeoutExpired as te:
+            err_txt = te.stderr.decode("utf-8", "replace") if isinstance(te.stderr, bytes) else (te.stderr or "")
+            dbg = [ln for ln in err_txt.splitlines() if "[DEBUG_" in ln or "[NAV]" in ln]
+            hang_diag = f"timeout_{timeout_s}s: " + ("; ".join(dbg[-3:])[:180] if dbg else "no_debug_lines")
     elif recompute_only and os.path.exists(aero_trace_path):
         try:
             data = json.load(open(aero_trace_path))
@@ -218,6 +373,7 @@ def probe_site(site, chromium_bin, timeout_s=20, recompute_only=False):
         "js_errors": js_errors,
         "first_js_exception": first_js_exception,
         "first_failing_request": first_failing_request,
+        "hang_diag": hang_diag,
         "failed_scripts": failed_scripts,
         "aero_boxes": boxes_count,
         "blank_ratio": blank_ratio,
@@ -229,17 +385,22 @@ def probe_site(site, chromium_bin, timeout_s=20, recompute_only=False):
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--limit", type=int, default=50)
+    ap.add_argument("--timeout", type=int, default=60)
     ap.add_argument("--enforce-gate", action="store_true")
     ap.add_argument("--recompute-from-disk", action="store_true")
+    ap.add_argument("--refresh-chromium", action="store_true")
+    ap.add_argument("--refresh-blank-chromium", action="store_true")
     args = ap.parse_args()
 
     sites = json.load(open(SITES_JSON))[: args.limit]
     chromium_bin = find_chromium()
     os.makedirs(OUT_DIR, exist_ok=True)
+    if args.refresh_chromium or args.refresh_blank_chromium:
+        capture_chromium_cdp(sites, chromium_bin, OUT_DIR, refresh=args.refresh_chromium, only_blank=args.refresh_blank_chromium)
     report = []
     for s in sites:
         try:
-            r = probe_site(s, chromium_bin, recompute_only=args.recompute_from_disk)
+            r = probe_site(s, chromium_bin, timeout_s=args.timeout, recompute_only=args.recompute_from_disk)
         except Exception as e:
             r = {
                 "id": s["id"],

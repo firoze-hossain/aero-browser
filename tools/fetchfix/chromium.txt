@@ -1,0 +1,26 @@
+bin.len/sum: [259,33277,255,255,254,128]
+bin.headers: [200,true,'OK','application/octet-stream','abc','1',false]
+bin.blob: [259,'application/octet-stream']
+json: {'a':[1,2,3],'u':'é€'}
+text.utf8: 22
+404: [404,false,'Not Found','nope']
+204: [204,true,'']
+redirect: [200,true,'/json',3]
+post.json: {'m':'POST','h':{'content-type':'application/json','x-a':'1','accept':'*/*'},'b':'7b2271223a22c3a9227d'}
+post.pairs: {'m':'POST','h':{'content-type':'text/plain;charset=UTF-8','x-a':'1','x-b':'2','accept':'*/*'},'b':'6869'}
+post.Headers: {'m':'POST','h':{'content-type':'text/plain;charset=UTF-8','x-a':'7','x-b':'8','accept':'*/*'},'b':'6869'}
+post.u8: {'m':'POST','h':{'accept':'*/*'},'b':'0001feff80'}
+post.blob: {'m':'POST','h':{'content-type':'application/x-test','accept':'*/*'},'b':'c8c9c3a9'}
+post.usp: {'m':'POST','h':{'content-type':'application/x-www-form-urlencoded;charset=UTF-8','accept':'*/*'},'b':'613d3126623d254333254139'}
+post.Request: {'m':'POST','h':{'content-type':'text/plain;charset=UTF-8','x-a':'req','accept':'*/*'},'b':'7262'}
+Request.in.fetch.init: {'m':'GET','h':{'x-b':'i2','accept':'*/*'},'b':''}
+abort.pre: ERR AbortError DOMException
+neterr.rejects: ERR TypeError TypeError
+Response.ctor: [201,'',true,'text/plain;charset=UTF-8','z','héllo']
+Response.bodyUsed: [true,'TypeError']
+Response.clone: ['abc','abc']
+Response.json.static: ['application/json','{\'a\':1}']
+Response.bin: '0102ff'
+Blob.text: ['éx',2]
+Blob.bin.size: [3,'010203']
+Headers.iter: [['a','2'],['b','1, 3']]

@@ -92,17 +92,31 @@ def main():
     # 2. vite_module_tla
     gates["vite_module_tla"] = run_vite_tla_fixture()
 
-    # 3. fetch battery (step1_ + step2_ in aero-js-bridge)
+    # 3. fetchfix (26-case Chromium battery) + aero-js-bridge fetch tests
     rc, out = run_cmd(["cargo", "test", "--release", "-p", "aero-js-bridge", "--lib", "step1_"], timeout=180)
     m1 = re.search(r"test result:\s+(\w+)\.\s+(\d+)\s+passed;\s+(\d+)\s+failed", out)
     rc2, out2 = run_cmd(["cargo", "test", "--release", "-p", "aero-js-bridge", "--lib", "step2_"], timeout=180)
     m2 = re.search(r"test result:\s+(\w+)\.\s+(\d+)\s+passed;\s+(\d+)\s+failed", out2)
     p1, f1 = (int(m1.group(2)), int(m1.group(3))) if m1 else (0, 1)
     p2, f2 = (int(m2.group(2)), int(m2.group(3))) if m2 else (0, 1)
+    ff_cmp = os.path.join(ROOT, "tools", "fetchfix", "cmp.py")
+    rc_ff, out_ff = run_cmd(["python3", ff_cmp], timeout=120) if os.path.exists(ff_cmp) else (1, "")
+    m_ff = re.search(r"FETCHFIX:\s+(\d+)/(\d+)", out_ff)
+    ff_p, ff_t = (int(m_ff.group(1)), int(m_ff.group(2))) if m_ff else (0, 26)
     gates["fetch_battery"] = {
-        "status": "PASS" if (rc == 0 and rc2 == 0 and f1 + f2 == 0) else "FAIL",
-        "passed": bool(rc == 0 and rc2 == 0 and f1 + f2 == 0),
-        "details": f"{p1 + p2} passed, {f1 + f2} failed",
+        "status": "PASS" if (rc == 0 and rc2 == 0 and f1 + f2 == 0 and rc_ff == 0 and ff_p == ff_t) else "FAIL",
+        "passed": bool(rc == 0 and rc2 == 0 and f1 + f2 == 0 and rc_ff == 0 and ff_p == ff_t),
+        "details": f"fetchfix {ff_p}/{ff_t} + bridge {p1 + p2} passed, {f1 + f2} failed",
+    }
+
+    # 3c. cssbat (CSS fidelity battery)
+    rc_css, out_css = run_cmd(["cargo", "test", "--release", "-p", "aero-engine", "--test", "css_fidelity_battery"], timeout=180)
+    m_css = re.search(r"test result:\s+(\w+)\.\s+(\d+)\s+passed;\s+(\d+)\s+failed", out_css)
+    pc, fc = (int(m_css.group(2)), int(m_css.group(3))) if m_css else (0, 1)
+    gates["cssbat"] = {
+        "status": "PASS" if (rc_css == 0 and pc >= 1 and fc == 0) else "FAIL",
+        "passed": bool(rc_css == 0 and pc >= 1 and fc == 0),
+        "details": f"{pc} passed, {fc} failed",
     }
 
     # 3b. P1 input_events_battery (exact Chromium 29-event match)
@@ -169,7 +183,7 @@ def main():
     cap_cmd = ["python3", os.path.join(ROOT, "tools", "capture_50_sites.py"), "--limit", "50"]
     if not args.live_50:
         cap_cmd.append("--recompute-from-disk")
-    rc, out = run_cmd(cap_cmd, timeout=1200)
+    rc, out = run_cmd(cap_cmd, timeout=2400)
     report_path = os.path.join(ROOT, "tools", "corpus_50", "report.json")
     sites = json.load(open(report_path)) if os.path.exists(report_path) else []
     measurable = [r for r in sites if r.get("measurable")]
@@ -211,7 +225,8 @@ def main():
         "|---|---|---|---|",
         f"| `engine_repros.js` | {gates['engine_repros']['status']} | {gates['engine_repros']['details']} | 15/15 PASS |",
         f"| `vite_module_tla` | {gates['vite_module_tla']['status']} | {gates['vite_module_tla']['details']} | `<h1>Hello world</h1>` rendered |",
-        f"| `fetch_battery` | {gates['fetch_battery']['status']} | {gates['fetch_battery']['details']} | 0 failed |",
+        f"| `fetch_battery` | {gates['fetch_battery']['status']} | {gates['fetch_battery']['details']} | fetchfix 26/26, 0 failed |",
+        f"| `cssbat` | {gates.get('cssbat', {}).get('status', 'SKIP')} | {gates.get('cssbat', {}).get('details', '-')} | 0 failed |",
         f"| `input_events_battery` | {gates.get('input_events_battery', {}).get('status', 'SKIP')} | {gates.get('input_events_battery', {}).get('details', '-')} | 29/29 Chromium events |",
         f"| `real_world_libs` | {gates.get('real_world_libs', {}).get('status', 'SKIP')} | {gates.get('real_world_libs', {}).get('details', '-')} | 17/17 |",
         f"| `test262_sample200` | {gates.get('test262_sample200', {}).get('status', 'SKIP')} | {gates.get('test262_sample200', {}).get('details', '-')} | >= 95.0% |",
