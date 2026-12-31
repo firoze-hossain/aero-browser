@@ -400,7 +400,10 @@ impl<'a> LayoutBox<'a> {
                 };
 
                 // Stretch width/height when both opposite inset edges (`left`+`right` / `top`+`bottom`) are specified
-                if style.value("width").is_none() {
+                let is_auto_w = style.value("width").is_none_or(|v| {
+                    matches!(v, Value::Keyword(k) if k.eq_ignore_ascii_case("auto"))
+                });
+                if is_auto_w {
                     if let (Some(l), Some(r)) = (style.value("left"), style.value("right")) {
                         let lp = l.to_px_with_context(16.0, viewport.0, viewport.1, anchor_w);
                         let rp = r.to_px_with_context(16.0, viewport.0, viewport.1, anchor_w);
@@ -417,7 +420,10 @@ impl<'a> LayoutBox<'a> {
                         self.dimensions.content.width = span;
                     }
                 }
-                if style.value("height").is_none() {
+                let is_auto_h = style.value("height").is_none_or(|v| {
+                    matches!(v, Value::Keyword(k) if k.eq_ignore_ascii_case("auto"))
+                });
+                if is_auto_h {
                     if let (Some(t), Some(b)) = (style.value("top"), style.value("bottom")) {
                         let tp = t.to_px_with_context(16.0, viewport.0, viewport.1, anchor_h);
                         let bp = b.to_px_with_context(16.0, viewport.0, viewport.1, anchor_h);
@@ -433,6 +439,13 @@ impl<'a> LayoutBox<'a> {
                             .max(0.0);
                         if span > 0.0 {
                             self.dimensions.content.height = span;
+                        }
+                    }
+                } else if let Some(Value::Length(pct, Unit::Percent)) = style.value("height") {
+                    if pb.height > 0.0 && self.dimensions.content.height == 0.0 {
+                        let resolved = (pb.height * (*pct / 100.0)).max(0.0);
+                        if resolved > 0.0 {
+                            self.dimensions.content.height = resolved;
                         }
                     }
                 }
@@ -4039,6 +4052,7 @@ impl<'a> LayoutBox<'a> {
         if let Some(style) = self.get_styled_node() {
             let has_explicit_h = style.value("height").is_some_and(|v| {
                 !matches!(v, Value::Keyword(k) if k.eq_ignore_ascii_case("auto"))
+                    && !matches!(v, Value::Length(_, Unit::Percent))
             });
             if let Some(h_val) = style.value("height") {
                 if !matches!(h_val, Value::Length(_, Unit::Percent))

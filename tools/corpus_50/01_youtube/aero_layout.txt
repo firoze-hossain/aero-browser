@@ -1,262 +1,198 @@
 Block #document [x=0.0 y=0.0 w=1280.0 h=0.0] disp=Block pos=Static op=1.00 col=(17,24,39,255) hidden=[height:0]
   Block <html> [x=0.0 y=0.0 w=1280.0 h=0.0] disp=Block pos=Static op=1.00 col=(17,24,39,255) hidden=[height:0]
     Block <body> [x=0.0 y=0.0 w=1280.0 h=0.0] disp=Block pos=Static op=1.00 col=(17,24,39,255) hidden=[height:0]
-      Block <ytd-app> [x=0.0 y=0.0 w=1280.0 h=208.0] disp=Block pos=Absolute op=1.00 col=(17,24,39,255)
-        Inline <yt-guide-manager#guide-service> [x=0.0 y=0.0 w=0.0 h=0.0] disp=Inline pos=Static op=1.00 col=(17,24,39,255)
-          Inline "" [x=0.0 y=0.0 w=0.0 h=0.0] disp=Inline pos=Static op=1.00 col=(17,24,39,255)
-        Inline "" [x=0.0 y=0.0 w=0.0 h=0.0] disp=Inline pos=Static op=1.00 col=(17,24,39,255)
-        Inline <yt-mdx-manager> [x=0.0 y=0.0 w=0.0 h=0.0] disp=Inline pos=Static op=1.00 col=(17,24,39,255)
-        Inline "" [x=0.0 y=0.0 w=0.0 h=0.0] disp=Inline pos=Static op=1.00 col=(17,24,39,255)
-        Inline <yt-playlist-manager> [x=0.0 y=0.0 w=0.0 h=0.0] disp=Inline pos=Static op=1.00 col=(17,24,39,255)
-        Block <div#content> [x=0.0 y=0.0 w=1280.0 h=208.0] disp=Block pos=Static op=1.00 col=(17,24,39,255)
+      Block <ytd-app> [x=0.0 y=0.0 w=1280.0 h=268.0] disp=Block pos=Absolute op=1.00 col=(17,24,39,255)
+        Inline <yt-guide-manager#guide-service> [x=0.0 y=0.0 w=4.4 h=20.0] disp=Inline pos=Static op=1.00 col=(17,24,39,255)
+          Inline "" [x=0.0 y=0.0 w=4.4 h=20.0] disp=Inline pos=Static op=1.00 col=(17,24,39,255)
+        Inline "" [x=4.4 y=0.0 w=4.4 h=20.0] disp=Inline pos=Static op=1.00 col=(17,24,39,255)
+        Inline <yt-mdx-manager> [x=8.9 y=20.0 w=0.0 h=0.0] disp=Inline pos=Static op=1.00 col=(17,24,39,255)
+        Inline "" [x=8.9 y=0.0 w=4.4 h=20.0] disp=Inline pos=Static op=1.00 col=(17,24,39,255)
+        Inline <yt-playlist-manager> [x=13.3 y=20.0 w=0.0 h=0.0] disp=Inline pos=Static op=1.00 col=(17,24,39,255)
+        Block <div#content> [x=0.0 y=20.0 w=1280.0 h=228.0] disp=Block pos=Static op=1.00 col=(17,24,39,255)
           Block <div#masthead-container> [x=0.0 y=0.0 w=1280.0 h=56.0] disp=Block pos=Fixed op=1.00 col=(17,24,39,255)
             Block <ytd-masthead#masthead> [x=0.0 y=0.0 w=1280.0 h=56.0] disp=Block pos=Static op=1.00 col=(17,24,39,255)
               Block <div#ticker> [x=0.0 y=0.0 w=1280.0 h=0.0] disp=Block pos=Static op=1.00 col=(17,24,39,255) hidden=[height:0]
               Block <div#interstitial> [x=0.0 y=0.0 w=1280.0 h=0.0] disp=Block pos=Static op=1.00 col=(17,24,39,255) hidden=[height:0]
               Block <div#background> [x=0.0 y=0.0 w=1280.0 h=56.0] disp=Block pos=Absolute op=1.00 col=(17,24,39,255)
               Flex <div#container> [x=16.0 y=0.0 w=1248.0 h=56.0] disp=Flex pos=Static op=1.00 col=(17,24,39,255)
-                Flex <div#start> [x=16.0 y=0.0 w=185.0 h=56.0] disp=Flex pos=Static op=1.00 col=(17,24,39,255)
-                  Inline <yt-icon-button#guide-button> [x=24.0 y=16.0 w=24.0 h=24.0] disp=InlineBlock pos=Relative op=1.00 col=(15,15,15,255)
-                    Inline <button#button> [x=24.0 y=16.0 w=24.0 h=24.0] disp=InlineBlock pos=Static op=1.00 col=(15,15,15,255)
-                      Inline "" [x=24.0 y=16.0 w=0.0 h=0.0] disp=Inline pos=Static op=1.00 col=(15,15,15,255)
-                      Flex <yt-icon#guide-icon> [x=24.0 y=16.0 w=24.0 h=24.0] disp=InlineFlex pos=Relative op=1.00 col=(15,15,15,255)
-                      Inline "" [x=24.0 y=40.0 w=0.0 h=0.0] disp=Inline pos=Static op=1.00 col=(15,15,15,255)
-                    Inline <yt-interaction#interaction> [x=16.0 y=32.0 w=40.0 h=40.0] disp=InlineBlock pos=Absolute op=1.00 col=(15,15,15,255)
-                      Block <div> [x=17.0 y=33.0 w=22.0 h=0.0] disp=Block pos=Absolute op=0.00 col=(15,15,15,255) hidden=[opacity:0,height:0]
-                      Block <div> [x=16.0 y=34.0 w=24.0 h=0.0] disp=Block pos=Absolute op=0.00 col=(15,15,15,255) hidden=[opacity:0,height:0]
-                  Flex <ytd-topbar-logo-renderer#logo> [x=56.0 y=0.0 w=129.0 h=56.0] disp=Flex pos=Static op=1.00 col=(17,24,39,255)
-                    Flex <a#logo> [x=56.0 y=0.0 w=129.0 h=56.0] disp=Flex pos=Static op=1.00 col=(15,15,15,255)
-                      Block <div> [x=56.0 y=0.0 w=0.1 h=56.0] disp=Block pos=Static op=1.00 col=(15,15,15,255)
-                        Inline <ytd-logo> [x=56.0 y=0.0 w=123.0 h=56.0] disp=Inline pos=Static op=1.00 col=(15,15,15,255)
-                          Flex <yt-icon#logo-icon> [x=72.0 y=18.0 w=93.0 h=20.0] disp=InlineFlex pos=Relative op=1.00 col=(0,0,0,255)
-                            Flex <span> [x=72.0 y=18.0 w=93.0 h=20.0] disp=Flex pos=Static op=1.00 col=(0,0,0,255)
-                              Block <div> [x=72.0 y=28.0 w=93.0 h=0.0] disp=Block pos=Static op=1.00 col=(0,0,0,255) hidden=[height:0]
-                                Block <svg#yt-ringo2-svg> [x=72.0 y=28.0 w=93.0 h=0.0] disp=Block pos=Static op=1.00 col=(0,0,0,255) hidden=[height:0]
-                                  Inline <g> [x=72.0 y=28.0 w=0.0 h=0.0] disp=Inline pos=Static op=1.00 col=(0,0,0,255)
-                                    Inline "" [x=72.0 y=28.0 w=0.0 h=0.0] disp=Inline pos=Static op=1.00 col=(0,0,0,255)
-                                    Inline <path> [x=72.0 y=28.0 w=0.0 h=0.0] disp=Inline pos=Static op=1.00 col=(0,0,0,255)
-                                    Inline "" [x=72.0 y=28.0 w=0.0 h=0.0] disp=Inline pos=Static op=1.00 col=(0,0,0,255)
-                                    Inline <path> [x=72.0 y=28.0 w=0.0 h=0.0] disp=Inline pos=Static op=1.00 col=(0,0,0,255)
-                                    Inline "" [x=72.0 y=28.0 w=0.0 h=0.0] disp=Inline pos=Static op=1.00 col=(0,0,0,255)
-                                  Inline "" [x=72.0 y=28.0 w=0.0 h=0.0] disp=Inline pos=Static op=1.00 col=(0,0,0,255)
-                                  Inline <g#youtube-paths> [x=72.0 y=28.0 w=0.0 h=0.0] disp=Inline pos=Static op=1.00 col=(0,0,0,255)
-                                    Inline "" [x=72.0 y=28.0 w=0.0 h=0.0] disp=Inline pos=Static op=1.00 col=(0,0,0,255)
-                                    Inline <path> [x=72.0 y=28.0 w=0.0 h=0.0] disp=Inline pos=Static op=1.00 col=(0,0,0,255)
-                                    Inline "" [x=72.0 y=28.0 w=0.0 h=0.0] disp=Inline pos=Static op=1.00 col=(0,0,0,255)
-                                    Inline <path> [x=72.0 y=28.0 w=0.0 h=0.0] disp=Inline pos=Static op=1.00 col=(0,0,0,255)
-                                    Inline "" [x=72.0 y=28.0 w=0.0 h=0.0] disp=Inline pos=Static op=1.00 col=(0,0,0,255)
-                                    Inline <path> [x=72.0 y=28.0 w=0.0 h=0.0] disp=Inline pos=Static op=1.00 col=(0,0,0,255)
-                                    Inline "" [x=72.0 y=28.0 w=0.0 h=0.0] disp=Inline pos=Static op=1.00 col=(0,0,0,255)
-                                    Inline <path> [x=72.0 y=28.0 w=0.0 h=0.0] disp=Inline pos=Static op=1.00 col=(0,0,0,255)
-                                    Inline "" [x=72.0 y=28.0 w=0.0 h=0.0] disp=Inline pos=Static op=1.00 col=(0,0,0,255)
-                                    Inline <path> [x=72.0 y=28.0 w=0.0 h=0.0] disp=Inline pos=Static op=1.00 col=(0,0,0,255)
-                                    Inline "" [x=72.0 y=28.0 w=0.0 h=0.0] disp=Inline pos=Static op=1.00 col=(0,0,0,255)
-                                    Inline <path> [x=72.0 y=28.0 w=0.0 h=0.0] disp=Inline pos=Static op=1.00 col=(0,0,0,255)
-                                    Inline "" [x=72.0 y=28.0 w=0.0 h=0.0] disp=Inline pos=Static op=1.00 col=(0,0,0,255)
-                                    Inline <path> [x=72.0 y=28.0 w=0.0 h=0.0] disp=Inline pos=Static op=1.00 col=(0,0,0,255)
-                                    Inline "" [x=72.0 y=28.0 w=0.0 h=0.0] disp=Inline pos=Static op=1.00 col=(0,0,0,255)
-                      Flex <ytd-yoodle-renderer> [x=56.1 y=0.0 w=128.9 h=56.0] disp=Flex pos=Static op=1.00 col=(15,15,15,255)
-                        Inline <picture> [x=56.1 y=0.0 w=128.9 h=56.0] disp=Inline pos=Static op=1.00 col=(15,15,15,255)
-                          Inline "" [x=56.1 y=28.0 w=0.0 h=0.0] disp=Inline pos=Static op=1.00 col=(15,15,15,255)
-                          Inline <img> [x=56.1 y=0.0 w=300.0 h=56.0] disp=InlineBlock pos=Static op=1.00 col=(15,15,15,255)
-                          Inline "" [x=56.1 y=56.0 w=0.0 h=0.0] disp=Inline pos=Static op=1.00 col=(15,15,15,255)
-                    Inline <span#country-code> [x=175.0 y=12.0 w=10.0 h=44.0] disp=Inline pos=Static op=1.00 col=(96,96,96,255)
+                Flex <div#start> [x=16.0 y=0.0 w=185.0 h=96.0] disp=Flex pos=Static op=1.00 col=(17,24,39,255)
+                  Inline <yt-icon-button#guide-button> [x=24.0 y=36.0 w=24.0 h=24.0] disp=InlineBlock pos=Relative op=1.00 col=(15,15,15,255)
+                    Inline <button#button> [x=24.0 y=36.0 w=24.0 h=24.0] disp=InlineBlock pos=Static op=1.00 col=(15,15,15,255)
+                      Inline "" [x=24.0 y=36.0 w=3.7 h=0.0] disp=Inline pos=Static op=1.00 col=(15,15,15,255) hidden=[height:0]
+                      Flex <yt-icon#guide-icon> [x=24.0 y=36.0 w=24.0 h=24.0] disp=InlineFlex pos=Relative op=1.00 col=(15,15,15,255)
+                      Inline "" [x=24.0 y=60.0 w=3.7 h=0.0] disp=Inline pos=Static op=1.00 col=(15,15,15,255) hidden=[height:0]
+                    Inline <yt-interaction#interaction> [x=16.0 y=52.0 w=40.0 h=40.0] disp=InlineBlock pos=Absolute op=1.00 col=(15,15,15,255)
+                      Block <div> [x=17.0 y=53.0 w=0.0 h=0.0] disp=Block pos=Absolute op=0.00 col=(15,15,15,255) hidden=[opacity:0]
+                      Block <div> [x=16.0 y=54.0 w=0.0 h=0.0] disp=Block pos=Absolute op=0.00 col=(15,15,15,255) hidden=[opacity:0]
+                  Flex <ytd-topbar-logo-renderer#logo> [x=56.0 y=0.0 w=129.0 h=96.0] disp=Flex pos=Static op=1.00 col=(17,24,39,255)
+                    Flex <a#logo> [x=56.0 y=0.0 w=129.0 h=96.0] disp=Flex pos=Static op=1.00 col=(15,15,15,255)
+                      Block <div> [x=56.0 y=20.0 w=0.1 h=56.0] disp=Block pos=Static op=1.00 col=(15,15,15,255)
+                        Inline <ytd-logo> [x=56.0 y=20.0 w=123.0 h=56.0] disp=Inline pos=Static op=1.00 col=(15,15,15,255)
+                          Flex <yt-icon#logo-icon> [x=72.0 y=38.0 w=93.0 h=20.0] disp=InlineFlex pos=Relative op=1.00 col=(0,0,0,255)
+                            Inline <span> [x=118.5 y=48.0 w=0.0 h=0.0] disp=Inline pos=Static op=1.00 col=(0,0,0,255)
+                      Flex <ytd-yoodle-renderer> [x=56.1 y=0.0 w=128.9 h=96.0] disp=Flex pos=Static op=1.00 col=(15,15,15,255)
+                        Inline <picture> [x=56.1 y=0.0 w=128.9 h=96.0] disp=Inline pos=Static op=1.00 col=(15,15,15,255)
+                          Inline "" [x=56.1 y=0.0 w=4.4 h=20.0] disp=Inline pos=Static op=1.00 col=(15,15,15,255)
+                          Inline <img> [x=56.1 y=20.0 w=300.0 h=56.0] disp=InlineBlock pos=Static op=1.00 col=(15,15,15,255)
+                          Inline "" [x=56.1 y=76.0 w=4.4 h=20.0] disp=Inline pos=Static op=1.00 col=(15,15,15,255)
+                    Inline <span#country-code> [x=175.0 y=12.0 w=10.0 h=84.0] disp=Inline pos=Static op=1.00 col=(96,96,96,255)
                       Inline "BD" [x=175.0 y=12.0 w=31.1 h=18.4] disp=Inline pos=Static op=1.00 col=(96,96,96,255)
                   Block <div#skip-navigation> [x=16.0 y=-1000.0 w=185.0 h=42.0] disp=Block pos=Absolute op=1.00 col=(17,24,39,255)
-                    Inline <ytd-button-renderer> [x=16.0 y=-1000.0 w=185.0 h=42.0] disp=InlineBlock pos=Static op=1.00 col=(17,24,39,255)
-                      Flex <yt-button-shape> [x=16.0 y=-1000.0 w=185.0 h=42.0] disp=Flex pos=Static op=1.00 col=(17,24,39,255)
-                        Flex <button> [x=33.0 y=-999.0 w=151.0 h=40.0] disp=Flex pos=Relative op=1.00 col=(15,15,15,255)
-                          Block <div> [x=61.0 y=-999.0 w=95.0 h=40.0] disp=Block pos=Static op=1.00 col=(15,15,15,255)
-                            Inline <span> [x=61.0 y=-999.0 w=95.0 h=40.0] disp=Inline pos=Static op=1.00 col=(15,15,15,255)
-                              Inline "Skip navigation" [x=61.0 y=-999.0 w=95.0 h=40.0] disp=Inline pos=Static op=1.00 col=(15,15,15,255)
-                          Inline <yt-touch-feedback-shape> [x=17.0 y=-999.0 w=183.0 h=40.0] disp=InlineBlock pos=Absolute op=1.00 col=(15,15,15,255)
+                    Inline <ytd-button-renderer> [x=16.0 y=-1000.0 w=129.0 h=42.0] disp=InlineBlock pos=Static op=1.00 col=(17,24,39,255)
+                      Flex <yt-button-shape> [x=16.0 y=-1000.0 w=129.0 h=42.0] disp=Flex pos=Static op=1.00 col=(17,24,39,255)
+                        Flex <button> [x=33.0 y=-999.0 w=95.0 h=40.0] disp=Flex pos=Relative op=1.00 col=(15,15,15,255)
+                          Block <div> [x=33.0 y=-999.0 w=95.0 h=40.0] disp=Block pos=Static op=1.00 col=(15,15,15,255)
+                            Inline <span> [x=33.0 y=-999.0 w=95.0 h=40.0] disp=Inline pos=Static op=1.00 col=(15,15,15,255)
+                              Inline "Skip navigation" [x=33.0 y=-999.0 w=95.0 h=40.0] disp=Inline pos=Static op=1.00 col=(15,15,15,255)
+                          Inline <yt-touch-feedback-shape> [x=17.0 y=-999.0 w=127.0 h=40.0] disp=InlineBlock pos=Absolute op=1.00 col=(15,15,15,255)
                             Inline "" [x=17.0 y=-999.0 w=0.0 h=0.0] disp=Inline pos=Static op=1.00 col=(15,15,15,255)
-                            Block <div> [x=18.0 y=-998.0 w=149.0 h=38.0] disp=Block pos=Absolute op=0.00 col=(15,15,15,255) hidden=[opacity:0]
-                            Block <div> [x=17.0 y=-959.0 w=151.0 h=40.0] disp=Block pos=Absolute op=0.00 col=(15,15,15,255) hidden=[opacity:0]
-                          Block <yt-light-shape> [x=17.0 y=-999.0 w=183.0 h=40.0] disp=Block pos=Absolute op=1.00 col=(15,15,15,255)
-                            Block <div> [x=17.0 y=-999.0 w=151.0 h=0.0] disp=Block pos=Absolute op=1.00 col=(15,15,15,255) hidden=[height:0]
-                      Block <tp-yt-paper-tooltip> [x=16.0 y=-958.0 w=185.0 h=0.0] disp=Block pos=Absolute op=1.00 col=(17,24,39,255) hidden=[height:0]
-                Flex <div#center> [x=254.0 y=7.0 w=732.0 h=42.0] disp=Flex pos=Static op=1.00 col=(17,24,39,255)
-                  Flex <yt-searchbox> [x=298.0 y=8.0 w=598.0 h=40.0] disp=Flex pos=Relative op=1.00 col=(15,15,15,255)
-                    Block <div> [x=298.0 y=8.0 w=598.0 h=40.0] disp=Block pos=Static op=1.00 col=(15,15,15,255)
-                      Flex <div> [x=298.0 y=8.0 w=598.0 h=40.0] disp=Flex pos=Static op=1.00 col=(15,15,15,255)
-                        Flex <div> [x=347.0 y=9.0 w=481.0 h=38.0] disp=Flex pos=Relative op=1.00 col=(15,15,15,255)
-                          Flex <form> [x=347.0 y=9.0 w=481.0 h=18.0] disp=Flex pos=Static op=1.00 col=(15,15,15,255)
-                            Inline <input> [x=347.0 y=10.0 w=481.0 h=16.0] disp=InlineBlock pos=Static op=1.00 col=(15,15,15,255)
-                        Inline <button> [x=833.0 y=9.0 w=62.0 h=38.0] disp=InlineBlock pos=Static op=1.00 col=(15,15,15,255)
-                          Flex <span> [x=833.0 y=9.0 w=24.0 h=24.0] disp=InlineFlex pos=Relative op=1.00 col=(15,15,15,255)
-                            Flex <span> [x=833.0 y=9.0 w=24.0 h=24.0] disp=Flex pos=Static op=1.00 col=(15,15,15,255)
-                              Block <div> [x=833.0 y=21.0 w=24.0 h=0.0] disp=Block pos=Static op=1.00 col=(15,15,15,255) hidden=[height:0]
-                                Block <svg> [x=833.0 y=21.0 w=24.0 h=0.0] disp=Block pos=Static op=1.00 col=(15,15,15,255) hidden=[height:0]
-                                  Inline <path> [x=845.0 y=21.0 w=0.0 h=0.0] disp=Inline pos=Static op=1.00 col=(15,15,15,255)
-                  Block <div#voice-search-button> [x=912.0 y=7.0 w=74.0 h=42.0] disp=Block pos=Static op=1.00 col=(17,24,39,255)
-                    Inline <ytd-button-renderer> [x=912.0 y=7.0 w=74.0 h=42.0] disp=InlineBlock pos=Static op=1.00 col=(17,24,39,255)
-                      Flex <yt-button-shape> [x=912.0 y=7.0 w=74.0 h=42.0] disp=Flex pos=Static op=1.00 col=(17,24,39,255)
-                        Flex <button> [x=929.0 y=8.0 w=40.0 h=40.0] disp=Flex pos=Relative op=1.00 col=(15,15,15,255)
-                          Block <div> [x=929.0 y=15.0 w=6.0 h=24.0] disp=Block pos=Static op=1.00 col=(15,15,15,255)
-                            Flex <span> [x=929.0 y=15.0 w=24.0 h=24.0] disp=InlineFlex pos=Relative op=1.00 col=(15,15,15,255)
-                              Flex <span> [x=929.0 y=15.0 w=24.0 h=24.0] disp=Flex pos=Static op=1.00 col=(15,15,15,255)
-                                Block <div> [x=929.0 y=27.0 w=24.0 h=0.0] disp=Block pos=Static op=1.00 col=(15,15,15,255) hidden=[height:0]
-                                  Block <svg> [x=929.0 y=27.0 w=24.0 h=0.0] disp=Block pos=Static op=1.00 col=(15,15,15,255) hidden=[height:0]
-                                    Inline <path> [x=941.0 y=27.0 w=0.0 h=0.0] disp=Inline pos=Static op=1.00 col=(15,15,15,255)
-                          Inline <yt-touch-feedback-shape> [x=913.0 y=8.0 w=38.0 h=40.0] disp=InlineBlock pos=Absolute op=1.00 col=(15,15,15,255)
-                            Inline "" [x=913.0 y=8.0 w=0.0 h=0.0] disp=Inline pos=Static op=1.00 col=(15,15,15,255)
-                            Block <div> [x=914.0 y=9.0 w=4.0 h=38.0] disp=Block pos=Absolute op=0.00 col=(15,15,15,255) hidden=[opacity:0]
-                            Block <div> [x=913.0 y=48.0 w=6.0 h=40.0] disp=Block pos=Absolute op=0.00 col=(15,15,15,255) hidden=[opacity:0]
-                      Block <tp-yt-paper-tooltip> [x=912.0 y=49.0 w=74.0 h=0.0] disp=Block pos=Absolute op=1.00 col=(17,24,39,255) hidden=[height:0]
-                Flex <div#end> [x=1039.0 y=8.0 w=225.0 h=40.0] disp=Flex pos=Static op=1.00 col=(17,24,39,255)
-                  Flex <div#buttons> [x=1097.2 y=8.0 w=166.8 h=40.0] disp=Flex pos=Static op=1.00 col=(17,24,39,255)
-                    Flex <ytd-topbar-menu-button-renderer> [x=1097.2 y=8.0 w=56.0 h=40.0] disp=Flex pos=Static op=1.00 col=(15,15,15,255)
-                      Block <div#button> [x=1097.2 y=8.0 w=56.0 h=40.0] disp=Block pos=Static op=1.00 col=(15,15,15,255)
-                        Flex <a> [x=1097.2 y=8.0 w=56.0 h=40.0] disp=Flex pos=Static op=1.00 col=(15,15,15,255)
-                          Inline <yt-icon-button#button> [x=1105.2 y=16.0 w=24.0 h=24.0] disp=InlineBlock pos=Relative op=1.00 col=(15,15,15,255)
-                            Inline <button#button> [x=1105.2 y=16.0 w=24.0 h=24.0] disp=InlineBlock pos=Static op=1.00 col=(15,15,15,255)
-                              Flex <yt-icon> [x=1105.2 y=16.0 w=24.0 h=24.0] disp=InlineFlex pos=Relative op=1.00 col=(15,15,15,255)
-                                Flex <span> [x=1105.2 y=16.0 w=24.0 h=24.0] disp=Flex pos=Static op=1.00 col=(15,15,15,255)
-                                  Block <div> [x=1105.2 y=28.0 w=24.0 h=0.0] disp=Block pos=Static op=1.00 col=(15,15,15,255) hidden=[height:0]
-                                    Block <svg> [x=1105.2 y=28.0 w=24.0 h=0.0] disp=Block pos=Static op=1.00 col=(15,15,15,255) hidden=[height:0]
-                                      Inline <path> [x=1117.2 y=28.0 w=0.0 h=0.0] disp=Inline pos=Static op=1.00 col=(15,15,15,255)
-                            Inline <yt-interaction#interaction> [x=1097.2 y=32.0 w=40.0 h=40.0] disp=InlineBlock pos=Absolute op=1.00 col=(15,15,15,255)
-                              Block <div> [x=1098.2 y=33.0 w=22.0 h=0.0] disp=Block pos=Absolute op=0.00 col=(15,15,15,255) hidden=[opacity:0,height:0]
-                              Block <div> [x=1097.2 y=34.0 w=24.0 h=0.0] disp=Block pos=Absolute op=0.00 col=(15,15,15,255) hidden=[opacity:0,height:0]
-                    Flex <ytd-button-renderer> [x=1161.2 y=8.0 w=102.8 h=40.0] disp=Flex pos=Static op=1.00 col=(17,24,39,255)
-                      Flex <yt-button-shape> [x=1161.2 y=8.0 w=102.8 h=40.0] disp=Flex pos=Static op=1.00 col=(17,24,39,255)
-                        Flex <a> [x=1176.2 y=8.0 w=72.8 h=40.0] disp=Flex pos=Relative op=1.00 col=(6,95,212,255)
-                          Block <div> [x=1176.2 y=16.0 w=24.0 h=24.0] disp=Block pos=Static op=1.00 col=(6,95,212,255)
-                            Flex <span> [x=1176.2 y=16.0 w=24.0 h=24.0] disp=InlineFlex pos=Relative op=1.00 col=(6,95,212,255)
-                              Flex <span> [x=1176.2 y=16.0 w=24.0 h=24.0] disp=Flex pos=Static op=1.00 col=(6,95,212,255)
-                                Block <div> [x=1176.2 y=28.0 w=24.0 h=0.0] disp=Block pos=Static op=1.00 col=(6,95,212,255) hidden=[height:0]
-                                  Block <svg> [x=1176.2 y=28.0 w=24.0 h=0.0] disp=Block pos=Static op=1.00 col=(6,95,212,255) hidden=[height:0]
-                                    Inline <path> [x=1176.2 y=28.0 w=0.0 h=0.0] disp=Inline pos=Static op=1.00 col=(6,95,212,255)
-                          Block <div> [x=1206.2 y=8.0 w=42.8 h=40.0] disp=Block pos=Static op=1.00 col=(6,95,212,255)
-                            Inline <span> [x=1206.2 y=8.0 w=42.8 h=40.0] disp=Inline pos=Static op=1.00 col=(6,95,212,255)
-                              Inline "Sign in" [x=1206.2 y=8.0 w=42.8 h=40.0] disp=Inline pos=Static op=1.00 col=(6,95,212,255)
-                          Inline <yt-touch-feedback-shape> [x=1161.2 y=8.0 w=102.8 h=40.0] disp=InlineBlock pos=Absolute op=1.00 col=(6,95,212,255)
-                            Inline "" [x=1161.2 y=8.0 w=0.0 h=0.0] disp=Inline pos=Static op=1.00 col=(6,95,212,255)
-                            Block <div> [x=1162.2 y=9.0 w=70.8 h=38.0] disp=Block pos=Absolute op=0.00 col=(6,95,212,255) hidden=[opacity:0]
-                            Block <div> [x=1161.2 y=48.0 w=72.8 h=40.0] disp=Block pos=Absolute op=0.00 col=(6,95,212,255) hidden=[opacity:0]
-                      Block <tp-yt-paper-tooltip> [x=1161.2 y=8.0 w=102.8 h=0.0] disp=Block pos=Absolute op=1.00 col=(17,24,39,255) hidden=[height:0]
+                            Block <div> [x=18.0 y=-998.0 w=0.0 h=38.0] disp=Block pos=Absolute op=0.00 col=(15,15,15,255) hidden=[opacity:0]
+                            Block <div> [x=17.0 y=-959.0 w=0.0 h=40.0] disp=Block pos=Absolute op=0.00 col=(15,15,15,255) hidden=[opacity:0]
+                          Block <yt-light-shape> [x=17.0 y=-999.0 w=127.0 h=40.0] disp=Block pos=Absolute op=1.00 col=(15,15,15,255)
+                            Block <div> [x=17.0 y=-999.0 w=95.0 h=0.0] disp=Block pos=Absolute op=1.00 col=(15,15,15,255) hidden=[height:0]
+                      Block <tp-yt-paper-tooltip> [x=16.0 y=-958.0 w=129.0 h=0.0] disp=Block pos=Absolute op=1.00 col=(17,24,39,255) hidden=[height:0]
+                Flex <div#center> [x=254.0 y=27.0 w=732.0 h=42.0] disp=Flex pos=Static op=1.00 col=(17,24,39,255)
+                  Flex <yt-searchbox> [x=298.0 y=28.0 w=598.0 h=40.0] disp=Flex pos=Relative op=1.00 col=(15,15,15,255)
+                    Block <div> [x=298.0 y=28.0 w=598.0 h=40.0] disp=Block pos=Static op=1.00 col=(15,15,15,255)
+                      Flex <div> [x=298.0 y=28.0 w=598.0 h=40.0] disp=Flex pos=Static op=1.00 col=(15,15,15,255)
+                        Flex <div> [x=347.0 y=29.0 w=481.0 h=38.0] disp=Flex pos=Relative op=1.00 col=(15,15,15,255)
+                          Flex <form> [x=347.0 y=29.0 w=481.0 h=18.0] disp=Flex pos=Static op=1.00 col=(15,15,15,255)
+                            Inline <input> [x=347.0 y=30.0 w=481.0 h=16.0] disp=InlineBlock pos=Static op=1.00 col=(15,15,15,255)
+                        Inline <button> [x=833.0 y=29.0 w=62.0 h=38.0] disp=InlineBlock pos=Static op=1.00 col=(15,15,15,255)
+                          Flex <span> [x=833.0 y=29.0 w=24.0 h=24.0] disp=InlineFlex pos=Relative op=1.00 col=(15,15,15,255)
+                            Flex <span> [x=833.0 y=29.0 w=24.0 h=24.0] disp=Flex pos=Static op=1.00 col=(15,15,15,255)
+                              Block <div> [x=833.0 y=41.0 w=24.0 h=0.0] disp=Block pos=Static op=1.00 col=(15,15,15,255) hidden=[height:0]
+                                Block <svg> [x=833.0 y=41.0 w=24.0 h=0.0] disp=Block pos=Static op=1.00 col=(15,15,15,255) hidden=[height:0]
+                                  Inline <path> [x=845.0 y=41.0 w=0.0 h=0.0] disp=Inline pos=Static op=1.00 col=(15,15,15,255)
+                  Block <div#voice-search-button> [x=912.0 y=27.0 w=74.0 h=42.0] disp=Block pos=Static op=1.00 col=(17,24,39,255)
+                    Inline <ytd-button-renderer> [x=912.0 y=27.0 w=74.0 h=42.0] disp=InlineBlock pos=Static op=1.00 col=(17,24,39,255)
+                      Flex <yt-button-shape> [x=912.0 y=27.0 w=74.0 h=42.0] disp=Flex pos=Static op=1.00 col=(17,24,39,255)
+                        Flex <button> [x=929.0 y=28.0 w=40.0 h=40.0] disp=Flex pos=Relative op=1.00 col=(15,15,15,255)
+                          Block <div> [x=929.0 y=35.0 w=6.0 h=24.0] disp=Block pos=Static op=1.00 col=(15,15,15,255)
+                            Flex <span> [x=929.0 y=35.0 w=24.0 h=24.0] disp=InlineFlex pos=Relative op=1.00 col=(15,15,15,255)
+                              Inline <span> [x=941.0 y=47.0 w=0.0 h=0.0] disp=Inline pos=Static op=1.00 col=(15,15,15,255)
+                          Inline <yt-touch-feedback-shape> [x=913.0 y=28.0 w=38.0 h=40.0] disp=InlineBlock pos=Absolute op=1.00 col=(15,15,15,255)
+                            Inline "" [x=913.0 y=28.0 w=0.0 h=0.0] disp=Inline pos=Static op=1.00 col=(15,15,15,255)
+                            Block <div> [x=914.0 y=29.0 w=0.0 h=38.0] disp=Block pos=Absolute op=0.00 col=(15,15,15,255) hidden=[opacity:0]
+                            Block <div> [x=913.0 y=68.0 w=0.0 h=40.0] disp=Block pos=Absolute op=0.00 col=(15,15,15,255) hidden=[opacity:0]
+                      Block <tp-yt-paper-tooltip> [x=912.0 y=69.0 w=74.0 h=0.0] disp=Block pos=Absolute op=1.00 col=(17,24,39,255) hidden=[height:0]
+                Flex <div#end> [x=1039.0 y=28.0 w=225.0 h=40.0] disp=Flex pos=Static op=1.00 col=(17,24,39,255)
+                  Flex <div#buttons> [x=1097.2 y=28.0 w=166.8 h=40.0] disp=Flex pos=Static op=1.00 col=(17,24,39,255)
+                    Flex <ytd-topbar-menu-button-renderer> [x=1097.2 y=28.0 w=56.0 h=40.0] disp=Flex pos=Static op=1.00 col=(15,15,15,255)
+                      Block <div#button> [x=1097.2 y=28.0 w=56.0 h=40.0] disp=Block pos=Static op=1.00 col=(15,15,15,255)
+                        Flex <a> [x=1097.2 y=28.0 w=56.0 h=40.0] disp=Flex pos=Static op=1.00 col=(15,15,15,255)
+                          Inline <yt-icon-button#button> [x=1105.2 y=36.0 w=24.0 h=24.0] disp=InlineBlock pos=Relative op=1.00 col=(15,15,15,255)
+                            Inline <button#button> [x=1105.2 y=36.0 w=24.0 h=24.0] disp=InlineBlock pos=Static op=1.00 col=(15,15,15,255)
+                              Flex <yt-icon> [x=1105.2 y=36.0 w=24.0 h=24.0] disp=InlineFlex pos=Relative op=1.00 col=(15,15,15,255)
+                                Inline <span> [x=1117.2 y=48.0 w=0.0 h=0.0] disp=Inline pos=Static op=1.00 col=(15,15,15,255)
+                            Inline <yt-interaction#interaction> [x=1097.2 y=52.0 w=40.0 h=40.0] disp=InlineBlock pos=Absolute op=1.00 col=(15,15,15,255)
+                              Block <div> [x=1098.2 y=53.0 w=0.0 h=0.0] disp=Block pos=Absolute op=0.00 col=(15,15,15,255) hidden=[opacity:0]
+                              Block <div> [x=1097.2 y=54.0 w=0.0 h=0.0] disp=Block pos=Absolute op=0.00 col=(15,15,15,255) hidden=[opacity:0]
+                    Flex <ytd-button-renderer> [x=1161.2 y=28.0 w=102.8 h=40.0] disp=Flex pos=Static op=1.00 col=(17,24,39,255)
+                      Flex <yt-button-shape> [x=1161.2 y=28.0 w=102.8 h=40.0] disp=Flex pos=Static op=1.00 col=(17,24,39,255)
+                        Flex <a> [x=1176.2 y=28.0 w=72.8 h=40.0] disp=Flex pos=Relative op=1.00 col=(6,95,212,255)
+                          Block <div> [x=1176.2 y=36.0 w=24.0 h=24.0] disp=Block pos=Static op=1.00 col=(6,95,212,255)
+                            Flex <span> [x=1176.2 y=36.0 w=24.0 h=24.0] disp=InlineFlex pos=Relative op=1.00 col=(6,95,212,255)
+                              Inline <span> [x=1188.2 y=48.0 w=0.0 h=0.0] disp=Inline pos=Static op=1.00 col=(6,95,212,255)
+                          Block <div> [x=1206.2 y=28.0 w=42.8 h=40.0] disp=Block pos=Static op=1.00 col=(6,95,212,255)
+                            Inline <span> [x=1206.2 y=28.0 w=42.8 h=40.0] disp=Inline pos=Static op=1.00 col=(6,95,212,255)
+                              Inline "Sign in" [x=1206.2 y=28.0 w=42.8 h=40.0] disp=Inline pos=Static op=1.00 col=(6,95,212,255)
+                          Inline <yt-touch-feedback-shape> [x=1161.2 y=28.0 w=102.8 h=40.0] disp=InlineBlock pos=Absolute op=1.00 col=(6,95,212,255)
+                            Inline "" [x=1161.2 y=28.0 w=0.0 h=0.0] disp=Inline pos=Static op=1.00 col=(6,95,212,255)
+                            Block <div> [x=1162.2 y=29.0 w=0.0 h=38.0] disp=Block pos=Absolute op=0.00 col=(6,95,212,255) hidden=[opacity:0]
+                            Block <div> [x=1161.2 y=68.0 w=0.0 h=40.0] disp=Block pos=Absolute op=0.00 col=(6,95,212,255) hidden=[opacity:0]
+                      Block <tp-yt-paper-tooltip> [x=1161.2 y=28.0 w=102.8 h=0.0] disp=Block pos=Absolute op=1.00 col=(17,24,39,255) hidden=[height:0]
           Inline <tp-yt-app-drawer#guide> [x=0.0 y=-120.0 w=1280.0 h=960.0] disp=Inline pos=Fixed op=1.00 col=(17,24,39,255) hidden=[visibility:hidden]
             Block <div#scrim> [x=0.0 y=-120.0 w=1280.0 h=0.0] disp=Block pos=Absolute op=0.00 col=(17,24,39,255) hidden=[opacity:0,visibility:hidden,height:0]
-            Inline "" [x=0.0 y=-120.0 w=0.0 h=0.0] disp=Inline pos=Static op=1.00 col=(17,24,39,255) hidden=[visibility:hidden]
-            Block <div#contentContainer> [x=0.0 y=0.0 w=240.0 h=0.0] disp=Block pos=Absolute op=1.00 col=(17,24,39,255) hidden=[visibility:hidden,height:0]
-              Flex <div#guide-wrapper> [x=0.0 y=0.0 w=240.0 h=0.0] disp=Flex pos=Static op=1.00 col=(17,24,39,255) hidden=[visibility:hidden]
-                Flex <div#guide-content> [x=0.0 y=0.0 w=240.0 h=0.0] disp=Flex pos=Static op=1.00 col=(17,24,39,255) hidden=[visibility:hidden]
-                  Flex <div#header> [x=16.0 y=0.0 w=224.0 h=56.0] disp=Flex pos=Static op=1.00 col=(17,24,39,255) hidden=[visibility:hidden]
-                    Inline <yt-icon-button#guide-button> [x=24.0 y=16.0 w=20.1 h=24.0] disp=InlineBlock pos=Relative op=1.00 col=(15,15,15,255) hidden=[visibility:hidden]
-                      Inline <button#button> [x=24.0 y=16.0 w=24.0 h=24.0] disp=InlineBlock pos=Static op=1.00 col=(15,15,15,255) hidden=[visibility:hidden]
-                        Inline "" [x=24.0 y=16.0 w=0.0 h=0.0] disp=Inline pos=Static op=1.00 col=(15,15,15,255) hidden=[visibility:hidden]
-                        Flex <yt-icon#guide-icon> [x=24.0 y=16.0 w=24.0 h=24.0] disp=InlineFlex pos=Relative op=1.00 col=(15,15,15,255) hidden=[visibility:hidden]
-                          Flex <span> [x=24.0 y=16.0 w=24.0 h=24.0] disp=Flex pos=Static op=1.00 col=(15,15,15,255) hidden=[visibility:hidden]
-                            Block <div> [x=24.0 y=28.0 w=24.0 h=0.0] disp=Block pos=Static op=1.00 col=(15,15,15,255) hidden=[visibility:hidden,height:0]
-                              Block <svg> [x=24.0 y=28.0 w=24.0 h=0.0] disp=Block pos=Static op=1.00 col=(15,15,15,255) hidden=[visibility:hidden,height:0]
-                                Inline <path> [x=36.0 y=28.0 w=0.0 h=0.0] disp=Inline pos=Static op=1.00 col=(15,15,15,255) hidden=[visibility:hidden]
-                        Inline "" [x=24.0 y=40.0 w=0.0 h=0.0] disp=Inline pos=Static op=1.00 col=(15,15,15,255) hidden=[visibility:hidden]
-                      Inline <yt-interaction#interaction> [x=16.0 y=32.0 w=40.0 h=40.0] disp=InlineBlock pos=Absolute op=1.00 col=(15,15,15,255) hidden=[visibility:hidden]
-                        Block <div> [x=17.0 y=33.0 w=22.0 h=38.0] disp=Block pos=Absolute op=0.00 col=(15,15,15,255) hidden=[opacity:0,visibility:hidden]
-                        Block <div> [x=16.0 y=72.0 w=24.0 h=40.0] disp=Block pos=Absolute op=0.00 col=(15,15,15,255) hidden=[opacity:0,visibility:hidden]
-                    Flex <ytd-topbar-logo-renderer> [x=52.1 y=0.0 w=187.9 h=56.0] disp=Flex pos=Static op=1.00 col=(17,24,39,255) hidden=[visibility:hidden]
-                      Flex <a#logo> [x=52.1 y=0.0 w=187.9 h=56.0] disp=Flex pos=Static op=1.00 col=(15,15,15,255) hidden=[visibility:hidden]
-                        Block <div> [x=52.1 y=0.0 w=59.0 h=56.0] disp=Block pos=Static op=1.00 col=(15,15,15,255) hidden=[visibility:hidden]
-                          Inline <ytd-logo> [x=52.1 y=0.0 w=123.0 h=56.0] disp=Inline pos=Static op=1.00 col=(15,15,15,255) hidden=[visibility:hidden]
-                            Flex <yt-icon#logo-icon> [x=68.1 y=18.0 w=93.0 h=20.0] disp=InlineFlex pos=Relative op=1.00 col=(0,0,0,255) hidden=[visibility:hidden]
-                              Flex <span> [x=68.1 y=18.0 w=93.0 h=20.0] disp=Flex pos=Static op=1.00 col=(0,0,0,255) hidden=[visibility:hidden]
-                                Block <div> [x=68.1 y=28.0 w=93.0 h=0.0] disp=Block pos=Static op=1.00 col=(0,0,0,255) hidden=[visibility:hidden,height:0]
-                                  Block <svg#yt-ringo2-svg> [x=68.1 y=28.0 w=93.0 h=0.0] disp=Block pos=Static op=1.00 col=(0,0,0,255) hidden=[visibility:hidden,height:0]
-                                    Inline <g> [x=68.1 y=28.0 w=0.0 h=0.0] disp=Inline pos=Static op=1.00 col=(0,0,0,255) hidden=[visibility:hidden]
-                                      Inline "" [x=68.1 y=28.0 w=0.0 h=0.0] disp=Inline pos=Static op=1.00 col=(0,0,0,255) hidden=[visibility:hidden]
-                                      Inline <path> [x=68.1 y=28.0 w=0.0 h=0.0] disp=Inline pos=Static op=1.00 col=(0,0,0,255) hidden=[visibility:hidden]
-                                      Inline "" [x=68.1 y=28.0 w=0.0 h=0.0] disp=Inline pos=Static op=1.00 col=(0,0,0,255) hidden=[visibility:hidden]
-                                      Inline <path> [x=68.1 y=28.0 w=0.0 h=0.0] disp=Inline pos=Static op=1.00 col=(0,0,0,255) hidden=[visibility:hidden]
-                                      Inline "" [x=68.1 y=28.0 w=0.0 h=0.0] disp=Inline pos=Static op=1.00 col=(0,0,0,255) hidden=[visibility:hidden]
-                                    Inline "" [x=68.1 y=28.0 w=0.0 h=0.0] disp=Inline pos=Static op=1.00 col=(0,0,0,255) hidden=[visibility:hidden]
-                                    Inline <g#youtube-paths> [x=68.1 y=28.0 w=0.0 h=0.0] disp=Inline pos=Static op=1.00 col=(0,0,0,255) hidden=[visibility:hidden]
-                                      Inline "" [x=68.1 y=28.0 w=0.0 h=0.0] disp=Inline pos=Static op=1.00 col=(0,0,0,255) hidden=[visibility:hidden]
-                                      Inline <path> [x=68.1 y=28.0 w=0.0 h=0.0] disp=Inline pos=Static op=1.00 col=(0,0,0,255) hidden=[visibility:hidden]
-                                      Inline "" [x=68.1 y=28.0 w=0.0 h=0.0] disp=Inline pos=Static op=1.00 col=(0,0,0,255) hidden=[visibility:hidden]
-                                      Inline <path> [x=68.1 y=28.0 w=0.0 h=0.0] disp=Inline pos=Static op=1.00 col=(0,0,0,255) hidden=[visibility:hidden]
-                                      Inline "" [x=68.1 y=28.0 w=0.0 h=0.0] disp=Inline pos=Static op=1.00 col=(0,0,0,255) hidden=[visibility:hidden]
-                                      Inline <path> [x=68.1 y=28.0 w=0.0 h=0.0] disp=Inline pos=Static op=1.00 col=(0,0,0,255) hidden=[visibility:hidden]
-                                      Inline "" [x=68.1 y=28.0 w=0.0 h=0.0] disp=Inline pos=Static op=1.00 col=(0,0,0,255) hidden=[visibility:hidden]
-                                      Inline <path> [x=68.1 y=28.0 w=0.0 h=0.0] disp=Inline pos=Static op=1.00 col=(0,0,0,255) hidden=[visibility:hidden]
-                                      Inline "" [x=68.1 y=28.0 w=0.0 h=0.0] disp=Inline pos=Static op=1.00 col=(0,0,0,255) hidden=[visibility:hidden]
-                                      Inline <path> [x=68.1 y=28.0 w=0.0 h=0.0] disp=Inline pos=Static op=1.00 col=(0,0,0,255) hidden=[visibility:hidden]
-                                      Inline "" [x=68.1 y=28.0 w=0.0 h=0.0] disp=Inline pos=Static op=1.00 col=(0,0,0,255) hidden=[visibility:hidden]
-                                      Inline <path> [x=68.1 y=28.0 w=0.0 h=0.0] disp=Inline pos=Static op=1.00 col=(0,0,0,255) hidden=[visibility:hidden]
-                                      Inline "" [x=68.1 y=28.0 w=0.0 h=0.0] disp=Inline pos=Static op=1.00 col=(0,0,0,255) hidden=[visibility:hidden]
-                                      Inline <path> [x=68.1 y=28.0 w=0.0 h=0.0] disp=Inline pos=Static op=1.00 col=(0,0,0,255) hidden=[visibility:hidden]
-                                      Inline "" [x=68.1 y=28.0 w=0.0 h=0.0] disp=Inline pos=Static op=1.00 col=(0,0,0,255) hidden=[visibility:hidden]
-                        Flex <ytd-yoodle-renderer> [x=111.1 y=0.0 w=128.9 h=56.0] disp=Flex pos=Static op=1.00 col=(15,15,15,255) hidden=[visibility:hidden]
-                          Inline <picture> [x=111.1 y=0.0 w=128.9 h=56.0] disp=Inline pos=Static op=1.00 col=(15,15,15,255) hidden=[visibility:hidden]
-                            Inline "" [x=111.1 y=28.0 w=0.0 h=0.0] disp=Inline pos=Static op=1.00 col=(15,15,15,255) hidden=[visibility:hidden]
-                            Inline <img> [x=111.1 y=0.0 w=300.0 h=56.0] disp=InlineBlock pos=Static op=1.00 col=(15,15,15,255) hidden=[visibility:hidden]
-                            Inline "" [x=111.1 y=56.0 w=0.0 h=0.0] disp=Inline pos=Static op=1.00 col=(15,15,15,255) hidden=[visibility:hidden]
-                      Inline <span#country-code> [x=230.0 y=12.0 w=10.0 h=44.0] disp=Inline pos=Static op=1.00 col=(96,96,96,255) hidden=[visibility:hidden]
-                        Inline "BD" [x=230.0 y=12.0 w=31.1 h=18.4] disp=Inline pos=Static op=1.00 col=(96,96,96,255) hidden=[visibility:hidden]
-                  Block <div#guide-inner-content> [x=0.0 y=56.0 w=240.0 h=0.0] disp=Block pos=Static op=1.00 col=(17,24,39,255) hidden=[visibility:hidden,height:0]
-            Inline "" [x=0.0 y=120.0 w=0.0 h=0.0] disp=Inline pos=Static op=1.00 col=(17,24,39,255) hidden=[visibility:hidden]
-          Inline "" [x=0.0 y=0.0 w=0.0 h=0.0] disp=Inline pos=Static op=1.00 col=(17,24,39,255)
+            Inline "" [x=0.0 y=-120.0 w=4.4 h=20.0] disp=Inline pos=Static op=1.00 col=(17,24,39,255) hidden=[visibility:hidden]
+            Block <div#contentContainer> [x=0.0 y=20.0 w=240.0 h=0.0] disp=Block pos=Absolute op=1.00 col=(17,24,39,255) hidden=[visibility:hidden,height:0]
+              Flex <div#guide-wrapper> [x=0.0 y=20.0 w=240.0 h=0.0] disp=Flex pos=Static op=1.00 col=(17,24,39,255) hidden=[visibility:hidden]
+                Flex <div#guide-content> [x=0.0 y=20.0 w=240.0 h=0.0] disp=Flex pos=Static op=1.00 col=(17,24,39,255) hidden=[visibility:hidden]
+                  Flex <div#header> [x=16.0 y=20.0 w=224.0 h=56.0] disp=Flex pos=Static op=1.00 col=(17,24,39,255) hidden=[visibility:hidden]
+                    Inline <yt-icon-button#guide-button> [x=24.0 y=56.0 w=20.1 h=24.0] disp=InlineBlock pos=Relative op=1.00 col=(15,15,15,255) hidden=[visibility:hidden]
+                      Inline <button#button> [x=24.0 y=56.0 w=24.0 h=24.0] disp=InlineBlock pos=Static op=1.00 col=(15,15,15,255) hidden=[visibility:hidden]
+                        Inline "" [x=24.0 y=56.0 w=3.7 h=0.0] disp=Inline pos=Static op=1.00 col=(15,15,15,255) hidden=[visibility:hidden,height:0]
+                        Flex <yt-icon#guide-icon> [x=24.0 y=56.0 w=24.0 h=24.0] disp=InlineFlex pos=Relative op=1.00 col=(15,15,15,255) hidden=[visibility:hidden]
+                          Flex <span> [x=24.0 y=56.0 w=24.0 h=24.0] disp=Flex pos=Static op=1.00 col=(15,15,15,255) hidden=[visibility:hidden]
+                            Block <div> [x=24.0 y=68.0 w=24.0 h=0.0] disp=Block pos=Static op=1.00 col=(15,15,15,255) hidden=[visibility:hidden,height:0]
+                              Block <svg> [x=24.0 y=68.0 w=24.0 h=0.0] disp=Block pos=Static op=1.00 col=(15,15,15,255) hidden=[visibility:hidden,height:0]
+                                Inline <path> [x=36.0 y=68.0 w=0.0 h=0.0] disp=Inline pos=Static op=1.00 col=(15,15,15,255) hidden=[visibility:hidden]
+                        Inline "" [x=24.0 y=80.0 w=3.7 h=0.0] disp=Inline pos=Static op=1.00 col=(15,15,15,255) hidden=[visibility:hidden,height:0]
+                      Inline <yt-interaction#interaction> [x=16.0 y=72.0 w=40.0 h=40.0] disp=InlineBlock pos=Absolute op=1.00 col=(15,15,15,255) hidden=[visibility:hidden]
+                        Block <div> [x=17.0 y=73.0 w=0.0 h=38.0] disp=Block pos=Absolute op=0.00 col=(15,15,15,255) hidden=[opacity:0,visibility:hidden]
+                        Block <div> [x=16.0 y=112.0 w=0.0 h=40.0] disp=Block pos=Absolute op=0.00 col=(15,15,15,255) hidden=[opacity:0,visibility:hidden]
+                    Flex <ytd-topbar-logo-renderer> [x=52.1 y=20.0 w=187.9 h=96.0] disp=Flex pos=Static op=1.00 col=(17,24,39,255) hidden=[visibility:hidden]
+                      Flex <a#logo> [x=52.1 y=20.0 w=187.9 h=96.0] disp=Flex pos=Static op=1.00 col=(15,15,15,255) hidden=[visibility:hidden]
+                        Block <div> [x=52.1 y=40.0 w=59.0 h=56.0] disp=Block pos=Static op=1.00 col=(15,15,15,255) hidden=[visibility:hidden]
+                          Inline <ytd-logo> [x=52.1 y=40.0 w=123.0 h=56.0] disp=Inline pos=Static op=1.00 col=(15,15,15,255) hidden=[visibility:hidden]
+                            Flex <yt-icon#logo-icon> [x=68.1 y=58.0 w=93.0 h=20.0] disp=InlineFlex pos=Relative op=1.00 col=(0,0,0,255) hidden=[visibility:hidden]
+                              Inline <span> [x=114.6 y=68.0 w=0.0 h=0.0] disp=Inline pos=Static op=1.00 col=(0,0,0,255) hidden=[visibility:hidden]
+                        Flex <ytd-yoodle-renderer> [x=111.1 y=20.0 w=128.9 h=96.0] disp=Flex pos=Static op=1.00 col=(15,15,15,255) hidden=[visibility:hidden]
+                          Inline <picture> [x=111.1 y=20.0 w=128.9 h=96.0] disp=Inline pos=Static op=1.00 col=(15,15,15,255) hidden=[visibility:hidden]
+                            Inline "" [x=111.1 y=20.0 w=4.4 h=20.0] disp=Inline pos=Static op=1.00 col=(15,15,15,255) hidden=[visibility:hidden]
+                            Inline <img> [x=111.1 y=40.0 w=300.0 h=56.0] disp=InlineBlock pos=Static op=1.00 col=(15,15,15,255) hidden=[visibility:hidden]
+                            Inline "" [x=111.1 y=96.0 w=4.4 h=20.0] disp=Inline pos=Static op=1.00 col=(15,15,15,255) hidden=[visibility:hidden]
+                      Inline <span#country-code> [x=230.0 y=32.0 w=10.0 h=84.0] disp=Inline pos=Static op=1.00 col=(96,96,96,255) hidden=[visibility:hidden]
+                        Inline "BD" [x=230.0 y=32.0 w=31.1 h=18.4] disp=Inline pos=Static op=1.00 col=(96,96,96,255) hidden=[visibility:hidden]
+                  Block <div#guide-inner-content> [x=0.0 y=76.0 w=240.0 h=0.0] disp=Block pos=Static op=1.00 col=(17,24,39,255) hidden=[visibility:hidden,height:0]
+            Inline "" [x=0.0 y=140.0 w=4.4 h=20.0] disp=Inline pos=Static op=1.00 col=(17,24,39,255) hidden=[visibility:hidden]
+          Inline "" [x=0.0 y=20.0 w=4.4 h=20.0] disp=Inline pos=Static op=1.00 col=(17,24,39,255)
           Inline <ytd-mini-guide-renderer> [x=12.0 y=56.0 w=48.0 h=664.0] disp=InlineBlock pos=Fixed op=1.00 col=(17,24,39,255)
             Flex <div#items> [x=12.0 y=68.0 w=48.0 h=0.0] disp=Flex pos=Static op=1.00 col=(17,24,39,255) hidden=[height:0]
-            Inline "" [x=12.0 y=68.0 w=0.0 h=0.0] disp=Inline pos=Static op=1.00 col=(17,24,39,255)
-          Flex <ytd-page-manager#page-manager> [x=0.0 y=56.0 w=1280.0 h=152.0] disp=Flex pos=Static op=1.00 col=(17,24,39,255)
-            Flex <ytd-browse> [x=0.0 y=56.0 w=1280.0 h=152.0] disp=Flex pos=Static op=1.00 col=(17,24,39,255)
-              Flex <div#alert-banner> [x=0.0 y=56.0 w=1280.0 h=0.0] disp=Flex pos=Static op=1.00 col=(17,24,39,255) hidden=[height:0]
-              Block <div#personal-greeting> [x=0.0 y=56.0 w=1280.0 h=0.0] disp=Block pos=Static op=1.00 col=(17,24,39,255) hidden=[height:0]
-              Flex <div#masthead-ad> [x=0.0 y=56.0 w=1280.0 h=0.0] disp=Flex pos=Static op=1.00 col=(17,24,39,255) hidden=[height:0]
-              Block <div#header> [x=0.0 y=56.0 w=1280.0 h=0.0] disp=Block pos=Static op=1.00 col=(17,24,39,255) hidden=[height:0]
-              Block <div#alerts> [x=0.0 y=56.0 w=1280.0 h=0.0] disp=Block pos=Static op=1.00 col=(17,24,39,255) hidden=[height:0]
-              Flex <ytd-playlist-header-renderer> [x=0.0 y=56.0 w=360.0 h=664.0] disp=Flex pos=Fixed op=1.00 col=(255,255,255,255)
-              Flex <ytd-two-column-browse-results-renderer> [x=0.0 y=56.0 w=1280.0 h=136.0] disp=Flex pos=Static op=1.00 col=(17,24,39,255)
-                Block <div#primary> [x=0.0 y=56.0 w=1280.0 h=136.0] disp=Block pos=Static op=1.00 col=(17,24,39,255)
-                  Flex <ytd-rich-grid-renderer> [x=0.0 y=56.0 w=1280.0 h=136.0] disp=Flex pos=Static op=1.00 col=(17,24,39,255)
-                    Block <div#header> [x=0.0 y=56.0 w=1280.0 h=0.0] disp=Block pos=Static op=1.00 col=(17,24,39,255) hidden=[height:0]
-                    Block <div#big-yoodle> [x=0.0 y=56.0 w=1280.0 h=0.0] disp=Block pos=Static op=1.00 col=(17,24,39,255) hidden=[height:0]
-                    Flex <div#masthead-ad> [x=0.0 y=56.0 w=1280.0 h=0.0] disp=Flex pos=Static op=1.00 col=(17,24,39,255) hidden=[height:0]
-                    Flex <div#title-container> [x=0.0 y=80.0 w=1280.0 h=0.0] disp=Flex pos=Static op=1.00 col=(17,24,39,255) hidden=[height:0]
-                      Inline <div#title> [x=24.0 y=80.0 w=1232.0 h=0.0] disp=Inline pos=Static op=1.00 col=(15,15,15,255) hidden=[height:0]
-                        Inline "" [x=24.0 y=80.0 w=0.0 h=0.0] disp=Inline pos=Static op=1.00 col=(15,15,15,255)
-                    Block <div#footer> [x=0.0 y=80.0 w=1280.0 h=0.0] disp=Block pos=Static op=1.00 col=(17,24,39,255) hidden=[height:0]
-                    Flex <div#contents> [x=16.0 y=104.0 w=1248.0 h=88.0] disp=Flex pos=Static op=1.00 col=(17,24,39,255)
-                      Flex <ytd-rich-section-renderer> [x=16.0 y=104.0 w=1248.0 h=88.0] disp=Flex pos=Static op=1.00 col=(17,24,39,255)
-                        Block <div#content> [x=16.0 y=104.0 w=1248.0 h=88.0] disp=Block pos=Static op=1.00 col=(17,24,39,255)
-                          Flex <ytd-feed-nudge-renderer> [x=16.0 y=104.0 w=1248.0 h=88.0] disp=Flex pos=Static op=1.00 col=(17,24,39,255)
-                            Flex <div#dismissible> [x=390.0 y=104.0 w=500.0 h=88.0] disp=Flex pos=Relative op=1.00 col=(17,24,39,255)
-                              Flex <div#dismiss-button> [x=390.0 y=112.0 w=496.0 h=0.0] disp=Flex pos=Absolute op=1.00 col=(17,24,39,255) hidden=[height:0]
-                              Flex <div#content-wrapper> [x=420.0 y=104.0 w=440.0 h=88.0] disp=Flex pos=Static op=1.00 col=(17,24,39,255)
-                                Flex <div#header-container> [x=420.0 y=112.0 w=440.0 h=0.0] disp=Flex pos=Static op=1.00 col=(17,24,39,255) hidden=[height:0]
-                                  Flex <div#image-container> [x=580.0 y=112.0 w=120.0 h=0.0] disp=Flex pos=Static op=1.00 col=(17,24,39,255) hidden=[height:0]
-                                    Inline <yt-img-shadow#nudge-image> [x=580.0 y=112.0 w=120.0 h=0.0] disp=InlineBlock pos=Static op=1.00 col=(17,24,39,255) hidden=[height:0]
-                                      Block <img#img> [x=580.0 y=112.0 w=120.0 h=0.0] disp=Block pos=Static op=1.00 col=(17,24,39,255) hidden=[height:0]
-                                Flex <div#text-container> [x=420.0 y=128.0 w=440.0 h=44.0] disp=Flex pos=Static op=1.00 col=(17,24,39,255)
-                                  Block <h2#title-container> [x=420.0 y=128.0 w=440.0 h=32.0] disp=Block pos=Static op=1.00 col=(15,15,15,255)
-                                    Inline <yt-formatted-string#title> [x=640.0 y=128.0 w=0.0 h=0.0] disp=Inline pos=Static op=1.00 col=(15,15,15,255)
-                                  Block <div#subtitle-container> [x=420.0 y=172.0 w=440.0 h=0.0] disp=Block pos=Static op=1.00 col=(96,96,96,255) hidden=[height:0]
-                                    Inline <yt-formatted-string#subtitle> [x=640.0 y=172.0 w=0.0 h=0.0] disp=Inline pos=Static op=1.00 col=(96,96,96,255)
-                                Block <div#contents> [x=420.0 y=184.0 w=440.0 h=0.0] disp=Block pos=Static op=1.00 col=(17,24,39,255) hidden=[height:0]
-                                Flex <div#button-container> [x=420.0 y=184.0 w=440.0 h=0.0] disp=Flex pos=Static op=1.00 col=(17,24,39,255) hidden=[height:0]
-                                  Block <div#primary-button> [x=420.0 y=184.0 w=440.0 h=0.0] disp=Block pos=Static op=1.00 col=(17,24,39,255) hidden=[height:0]
-                                  Block <div#secondary-button> [x=420.0 y=184.0 w=440.0 h=0.0] disp=Block pos=Static op=1.00 col=(17,24,39,255) hidden=[height:0]
-                Block <div#secondary> [x=1280.0 y=56.0 w=0.0 h=136.0] disp=Block pos=Static op=1.00 col=(17,24,39,255)
-              Block <div#survey> [x=0.0 y=208.0 w=1280.0 h=0.0] disp=Block pos=Static op=1.00 col=(17,24,39,255) hidden=[height:0]
-              Block <div#metadata> [x=0.0 y=208.0 w=1280.0 h=0.0] disp=Block pos=Static op=1.00 col=(17,24,39,255) hidden=[height:0]
-              Block <div#footer> [x=0.0 y=208.0 w=1280.0 h=0.0] disp=Block pos=Static op=1.00 col=(17,24,39,255) hidden=[height:0]
+            Inline "" [x=12.0 y=68.0 w=4.4 h=20.0] disp=Inline pos=Static op=1.00 col=(17,24,39,255)
+          Flex <ytd-page-manager#page-manager> [x=0.0 y=96.0 w=1280.0 h=152.0] disp=Flex pos=Static op=1.00 col=(17,24,39,255)
+            Flex <ytd-browse> [x=0.0 y=96.0 w=1280.0 h=152.0] disp=Flex pos=Static op=1.00 col=(17,24,39,255)
+              Flex <div#alert-banner> [x=0.0 y=96.0 w=1280.0 h=0.0] disp=Flex pos=Static op=1.00 col=(17,24,39,255) hidden=[height:0]
+              Block <div#personal-greeting> [x=0.0 y=96.0 w=1280.0 h=0.0] disp=Block pos=Static op=1.00 col=(17,24,39,255) hidden=[height:0]
+              Flex <div#masthead-ad> [x=0.0 y=96.0 w=1280.0 h=0.0] disp=Flex pos=Static op=1.00 col=(17,24,39,255) hidden=[height:0]
+              Block <div#header> [x=0.0 y=96.0 w=1280.0 h=0.0] disp=Block pos=Static op=1.00 col=(17,24,39,255) hidden=[height:0]
+              Block <div#alerts> [x=0.0 y=96.0 w=1280.0 h=0.0] disp=Block pos=Static op=1.00 col=(17,24,39,255) hidden=[height:0]
+              Flex <ytd-playlist-header-renderer> [x=0.0 y=96.0 w=360.0 h=664.0] disp=Flex pos=Fixed op=1.00 col=(255,255,255,255)
+              Flex <ytd-two-column-browse-results-renderer> [x=0.0 y=96.0 w=1280.0 h=136.0] disp=Flex pos=Static op=1.00 col=(17,24,39,255)
+                Block <div#primary> [x=0.0 y=96.0 w=1280.0 h=136.0] disp=Block pos=Static op=1.00 col=(17,24,39,255)
+                  Flex <ytd-rich-grid-renderer> [x=0.0 y=96.0 w=1280.0 h=136.0] disp=Flex pos=Static op=1.00 col=(17,24,39,255)
+                    Block <div#header> [x=0.0 y=96.0 w=1280.0 h=0.0] disp=Block pos=Static op=1.00 col=(17,24,39,255) hidden=[height:0]
+                    Block <div#big-yoodle> [x=0.0 y=96.0 w=1280.0 h=0.0] disp=Block pos=Static op=1.00 col=(17,24,39,255) hidden=[height:0]
+                    Flex <div#masthead-ad> [x=0.0 y=96.0 w=1280.0 h=0.0] disp=Flex pos=Static op=1.00 col=(17,24,39,255) hidden=[height:0]
+                    Flex <div#title-container> [x=0.0 y=120.0 w=1280.0 h=0.0] disp=Flex pos=Static op=1.00 col=(17,24,39,255) hidden=[height:0]
+                      Inline <div#title> [x=24.0 y=120.0 w=1232.0 h=0.0] disp=Inline pos=Static op=1.00 col=(15,15,15,255) hidden=[height:0]
+                        Inline "" [x=24.0 y=120.0 w=0.0 h=0.0] disp=Inline pos=Static op=1.00 col=(15,15,15,255)
+                    Block <div#footer> [x=0.0 y=120.0 w=1280.0 h=0.0] disp=Block pos=Static op=1.00 col=(17,24,39,255) hidden=[height:0]
+                    Flex <div#contents> [x=16.0 y=144.0 w=1248.0 h=88.0] disp=Flex pos=Static op=1.00 col=(17,24,39,255)
+                      Flex <ytd-rich-section-renderer> [x=16.0 y=144.0 w=1248.0 h=88.0] disp=Flex pos=Static op=1.00 col=(17,24,39,255)
+                        Block <div#content> [x=16.0 y=144.0 w=1248.0 h=88.0] disp=Block pos=Static op=1.00 col=(17,24,39,255)
+                          Flex <ytd-feed-nudge-renderer> [x=16.0 y=144.0 w=1248.0 h=88.0] disp=Flex pos=Static op=1.00 col=(17,24,39,255)
+                            Flex <div#dismissible> [x=390.0 y=144.0 w=500.0 h=88.0] disp=Flex pos=Relative op=1.00 col=(17,24,39,255)
+                              Flex <div#dismiss-button> [x=390.0 y=152.0 w=496.0 h=0.0] disp=Flex pos=Absolute op=1.00 col=(17,24,39,255) hidden=[height:0]
+                              Flex <div#content-wrapper> [x=420.0 y=144.0 w=440.0 h=88.0] disp=Flex pos=Static op=1.00 col=(17,24,39,255)
+                                Flex <div#header-container> [x=420.0 y=152.0 w=440.0 h=0.0] disp=Flex pos=Static op=1.00 col=(17,24,39,255) hidden=[height:0]
+                                  Flex <div#image-container> [x=580.0 y=152.0 w=120.0 h=0.0] disp=Flex pos=Static op=1.00 col=(17,24,39,255) hidden=[height:0]
+                                    Inline <yt-img-shadow#nudge-image> [x=580.0 y=152.0 w=0.0 h=0.0] disp=InlineBlock pos=Static op=1.00 col=(17,24,39,255)
+                                      Block <img#img> [x=580.0 y=152.0 w=0.0 h=0.0] disp=Block pos=Static op=1.00 col=(17,24,39,255)
+                                Flex <div#text-container> [x=420.0 y=168.0 w=440.0 h=44.0] disp=Flex pos=Static op=1.00 col=(17,24,39,255)
+                                  Block <h2#title-container> [x=420.0 y=168.0 w=440.0 h=32.0] disp=Block pos=Static op=1.00 col=(15,15,15,255)
+                                    Inline <yt-formatted-string#title> [x=640.0 y=168.0 w=0.0 h=0.0] disp=Inline pos=Static op=1.00 col=(15,15,15,255)
+                                  Block <div#subtitle-container> [x=420.0 y=212.0 w=440.0 h=0.0] disp=Block pos=Static op=1.00 col=(96,96,96,255) hidden=[height:0]
+                                    Inline <yt-formatted-string#subtitle> [x=640.0 y=212.0 w=0.0 h=0.0] disp=Inline pos=Static op=1.00 col=(96,96,96,255)
+                                Block <div#contents> [x=420.0 y=224.0 w=440.0 h=0.0] disp=Block pos=Static op=1.00 col=(17,24,39,255) hidden=[height:0]
+                                Flex <div#button-container> [x=420.0 y=224.0 w=440.0 h=0.0] disp=Flex pos=Static op=1.00 col=(17,24,39,255) hidden=[height:0]
+                                  Block <div#primary-button> [x=420.0 y=224.0 w=440.0 h=0.0] disp=Block pos=Static op=1.00 col=(17,24,39,255) hidden=[height:0]
+                                  Block <div#secondary-button> [x=420.0 y=224.0 w=440.0 h=0.0] disp=Block pos=Static op=1.00 col=(17,24,39,255) hidden=[height:0]
+                Block <div#secondary> [x=1280.0 y=96.0 w=0.0 h=136.0] disp=Block pos=Static op=1.00 col=(17,24,39,255)
+              Block <div#survey> [x=0.0 y=248.0 w=1280.0 h=0.0] disp=Block pos=Static op=1.00 col=(17,24,39,255) hidden=[height:0]
+              Block <div#metadata> [x=0.0 y=248.0 w=1280.0 h=0.0] disp=Block pos=Static op=1.00 col=(17,24,39,255) hidden=[height:0]
+              Block <div#footer> [x=0.0 y=248.0 w=1280.0 h=0.0] disp=Block pos=Static op=1.00 col=(17,24,39,255) hidden=[height:0]
         Flex <ytd-permission-role-bottom-bar-renderer> [x=0.0 y=712.0 w=1280.0 h=8.0] disp=Flex pos=Fixed op=1.00 col=(241,241,241,255)
           Block <div> [x=640.0 y=716.0 w=0.0 h=0.0] disp=Block pos=Static op=1.00 col=(241,241,241,255)
         Block <ytd-popup-container> [x=0.0 y=0.0 w=1280.0 h=0.0] disp=Block pos=Absolute op=1.00 col=(17,24,39,255) hidden=[height:0]
-        Inline <ytd-third-party-manager> [x=0.0 y=208.0 w=0.0 h=0.0] disp=Inline pos=Static op=1.00 col=(17,24,39,255)
-        Inline "" [x=0.0 y=208.0 w=0.0 h=0.0] disp=Inline pos=Static op=1.00 col=(17,24,39,255)
+        Inline <ytd-third-party-manager> [x=0.0 y=268.0 w=0.0 h=0.0] disp=Inline pos=Static op=1.00 col=(17,24,39,255)
+        Inline "" [x=0.0 y=248.0 w=4.4 h=20.0] disp=Inline pos=Static op=1.00 col=(17,24,39,255)
         Inline <snackbar-container> [x=0.0 y=720.0 w=0.0 h=0.0] disp=Inline pos=Fixed op=1.00 col=(17,24,39,255)
           Inline "" [x=0.0 y=720.0 w=0.0 h=0.0] disp=Inline pos=Static op=1.00 col=(17,24,39,255)
-        Block <div#video-preview> [x=0.0 y=208.0 w=1280.0 h=0.0] disp=Block pos=Static op=1.00 col=(17,24,39,255) hidden=[height:0]
-          Block <ytd-video-preview-loader> [x=0.0 y=208.0 w=1280.0 h=0.0] disp=Block pos=Static op=1.00 col=(17,24,39,255) hidden=[height:0]
+        Block <div#video-preview> [x=0.0 y=268.0 w=1280.0 h=0.0] disp=Block pos=Static op=1.00 col=(17,24,39,255) hidden=[height:0]
+          Block <ytd-video-preview-loader> [x=0.0 y=268.0 w=1280.0 h=0.0] disp=Block pos=Static op=1.00 col=(17,24,39,255) hidden=[height:0]
         Inline <yt-ephemeral-actions> [x=-9999.0 y=-9999.0 w=0.0 h=1.0] disp=Inline pos=Absolute op=1.00 col=(17,24,39,255)
           Inline "" [x=-9999.0 y=-9999.0 w=0.0 h=0.0] disp=Inline pos=Static op=1.00 col=(17,24,39,255)
-        Inline "" [x=0.0 y=208.0 w=0.0 h=0.0] disp=Inline pos=Static op=1.00 col=(17,24,39,255)
-        Inline "" [x=0.0 y=208.0 w=0.0 h=0.0] disp=Inline pos=Static op=1.00 col=(17,24,39,255)
-        Inline <yt-page-navigation-progress> [x=0.0 y=0.0 w=1280.0 h=2.0] disp=Inline pos=Fixed op=1.00 col=(17,24,39,255)
-          Block <div#progress> [x=0.0 y=0.0 w=1280.0 h=2.0] disp=Block pos=Fixed op=1.00 col=(17,24,39,255)
-          Inline "" [x=0.0 y=2.0 w=0.0 h=0.0] disp=Inline pos=Static op=1.00 col=(17,24,39,255)
       Inline <svg> [x=0.0 y=0.0 w=300.0 h=150.0] disp=InlineBlock pos=Absolute op=1.00 col=(17,24,39,255)
         Inline <defs> [x=0.0 y=0.0 w=0.0 h=0.0] disp=Inline pos=Static op=1.00 col=(17,24,39,255)
           Inline <mask#artwork__b> [x=0.0 y=0.0 w=0.0 h=0.0] disp=Inline pos=Static op=1.00 col=(17,24,39,255)

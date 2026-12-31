@@ -4719,7 +4719,7 @@ impl Vm {
         if self.frames.is_empty() {
             stack.push_str("\n    at <main> (eval:1:1)");
         } else {
-            for frame in self.frames.iter().rev() {
+            for frame in self.frames.iter().rev().take(20) {
                 let fn_name = if frame.code.name.is_empty() {
                     "<anonymous>"
                 } else {
@@ -4738,13 +4738,6 @@ impl Vm {
                     .copied()
                     .unwrap_or(1);
                 stack.push_str(&format!("\n    at {fn_name} (eval:{line}:{col})"));
-                if let Some(ref src) = self.last_source
-                    && let Some(src_line) = src.lines().nth(line.saturating_sub(1) as usize)
-                {
-                    let trimmed = src_line.trim_end();
-                    let caret_col = (col as usize).saturating_sub(1).min(trimmed.len());
-                    stack.push_str(&format!("\n    | {trimmed}\n    | {}^", " ".repeat(caret_col)));
-                }
             }
         }
         let stack_v = JsString::from_str_alloc(&mut self.heap, &stack).as_value();

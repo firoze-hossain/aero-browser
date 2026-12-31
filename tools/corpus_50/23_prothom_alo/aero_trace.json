@@ -1,20 +1,20 @@
 {
   "url": "https://www.prothomalo.com/",
-  "html_fetch_ms": 360.75,
-  "html_first_paint_ms": 360.75,
-  "css_fetch_ms": 150.32,
-  "js_init_ms": 608.48,
-  "dom_interactive_ms": 1119.55,
-  "load_ms": 1119.55,
-  "total_ready_ms": 1119.55,
+  "html_fetch_ms": 274.82,
+  "html_first_paint_ms": 274.82,
+  "css_fetch_ms": 802.94,
+  "js_init_ms": 1218.94,
+  "dom_interactive_ms": 2296.7,
+  "load_ms": 2296.7,
+  "total_ready_ms": 2296.7,
   "resources": [
     {
       "url": "https://www.prothomalo.com/",
       "kind": "document",
       "status": 200,
       "start_ms": 0.0,
-      "duration_ms": 360.75,
-      "bytes": 4680307,
+      "duration_ms": 274.82,
+      "bytes": 4622893,
       "from_cache": false,
       "error": null
     },
@@ -22,9 +22,39 @@
       "url": "https://assets.prothomalo.com/prothomalo/assets/app-6a85ed89239a8bec0d95.js",
       "kind": "js",
       "status": 200,
-      "start_ms": 604.52,
-      "duration_ms": 163.79,
+      "start_ms": 1171.44,
+      "duration_ms": 230.41,
       "bytes": 845713,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://www.prothomalo.com/api/auth/v1/users/me",
+      "kind": "fetch",
+      "status": 401,
+      "start_ms": 1931.45,
+      "duration_ms": 29.4,
+      "bytes": 88,
+      "from_cache": false,
+      "error": "HTTP 401"
+    },
+    {
+      "url": "https://www.prothomalo.com/service-worker.js",
+      "kind": "js",
+      "status": 200,
+      "start_ms": 1959.59,
+      "duration_ms": 90.91,
+      "bytes": 30502,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://services.prothomalo.com/qt-api/fetch-data/header-collection/headline,slug,url,hero-image-s3-key,alternative,story-template,metadata/3/bn",
+      "kind": "fetch",
+      "status": 200,
+      "start_ms": 1930.09,
+      "duration_ms": 141.19,
+      "bytes": 8940,
       "from_cache": false,
       "error": null
     }
@@ -35,9 +65,16 @@
     {
       "severity": "ERROR",
       "category": "JS",
-      "url": "https://assets.prothomalo.com/prothomalo/assets/app-6a85ed89239a8bec0d95.js",
+      "url": "https://www.prothomalo.com/",
       "line": 1,
-      "message": "https://assets.prothomalo.com/prothomalo/assets/app-6a85ed89239a8bec0d95.js:1: TypeError: Cannot call a class as a function"
+      "message": "https://www.prothomalo.com/:1: UnhandledPromiseRejection: TypeError: Cannot read properties of undefined (reading 'length' on 'mimeTypes')"
+    },
+    {
+      "severity": "ERROR",
+      "category": "JS",
+      "url": "https://www.prothomalo.com/",
+      "line": 1,
+      "message": "https://www.prothomalo.com/:1: UnhandledPromiseRejection: Error: {\"error\":{\"message\":\"Could not find qt-auth cookie or X-QT-AUTH header, please Login.\"}}"
     },
     {
       "severity": "WARN",
@@ -52,6 +89,13 @@
       "url": "https://static.chartbeat.com/js/chartbeat_mab.js",
       "line": 0,
       "message": "Blocked js subresource by Shields rule"
+    },
+    {
+      "severity": "ERROR",
+      "category": "NET",
+      "url": "https://www.prothomalo.com/api/auth/v1/users/me",
+      "line": 0,
+      "message": "HTTP 401 fetching fetch | GET https://www.prothomalo.com/api/auth/v1/users/me | req_hdrs=[referer: https://www.prothomalo.com/; sec-ch-ua: \"Chromium\";v=\"131\", \"Aero\";v=\"1\", \"Not_A Brand\";v=\"24\"; sec-ch-ua-mobile: ?0; sec-ch-ua-platform: \"Linux\"; sec-fetch-dest: empty; sec-fetch-mode: cors; sec-fetch-site: same-origin] | req_body=[] | resp_hdrs=[date: Thu, 31 Dec 2026 13:30:07 GMT; content-type: application/json;charset=UTF-8; content-length: 88; cache-control: private,no-cache,no-store; server: cloudflare; cf-ray: a729a311bbd6dae2-DAC] | resp_body=[{\"error\":{\"message\":\"Could not find qt-auth cookie or X-QT-AUTH header, please Login.\"}}]"
     },
     {
       "severity": "INFO",
@@ -78,6 +122,13 @@
       "severity": "INFO",
       "category": "SHIELDS",
       "url": "https://static.chartbeat.com/js/chartbeat.js",
+      "line": 0,
+      "message": "Blocked js subresource by Shields rule"
+    },
+    {
+      "severity": "INFO",
+      "category": "SHIELDS",
+      "url": "https://www.prothomalo.com:443/qlitics.js",
       "line": 0,
       "message": "Blocked js subresource by Shields rule"
     }

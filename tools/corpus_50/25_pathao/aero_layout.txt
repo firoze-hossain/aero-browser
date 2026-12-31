@@ -222,15 +222,15 @@ Block #document [x=0.0 y=0.0 w=1280.0 h=7469.7] disp=Block pos=Static op=1.00 co
                   Block <div> [x=85.0 y=4852.0 w=444.0 h=37.0] disp=Block pos=Static op=1.00 col=(33,37,41,255)
                     Block <h4> [x=85.0 y=4852.0 w=444.0 h=22.0] disp=Block pos=Static op=1.00 col=(21,41,52,255)
                       Inline "ইউজ\u{9be}র অ\u{9cd}য\u{9be}প" [x=85.0 y=4852.0 w=93.4 h=22.0] disp=Inline pos=Static op=1.00 col=(21,41,52,255)
-                    Inline <a> [x=85.0 y=4889.0 w=424.0 h=0.0] disp=InlineBlock pos=Static op=1.00 col=(33,37,41,255) hidden=[height:0]
-                      Block <img> [x=85.0 y=4889.0 w=424.0 h=0.0] disp=Block pos=Static op=1.00 col=(33,37,41,255) hidden=[height:0]
-                    Inline <a> [x=85.0 y=4889.0 w=424.0 h=0.0] disp=InlineBlock pos=Static op=1.00 col=(33,37,41,255) hidden=[height:0]
-                      Block <img> [x=85.0 y=4889.0 w=424.0 h=0.0] disp=Block pos=Static op=1.00 col=(33,37,41,255) hidden=[height:0]
+                    Inline <a> [x=85.0 y=4889.0 w=182.0 h=0.0] disp=InlineBlock pos=Static op=1.00 col=(33,37,41,255) hidden=[height:0]
+                      Block <img> [x=85.0 y=4889.0 w=182.0 h=0.0] disp=Block pos=Static op=1.00 col=(33,37,41,255) hidden=[height:0]
+                    Inline <a> [x=287.0 y=4889.0 w=185.0 h=0.0] disp=InlineBlock pos=Static op=1.00 col=(33,37,41,255) hidden=[height:0]
+                      Block <img> [x=287.0 y=4889.0 w=185.0 h=0.0] disp=Block pos=Static op=1.00 col=(33,37,41,255) hidden=[height:0]
                   Block <div> [x=85.0 y=4919.0 w=444.0 h=37.0] disp=Block pos=Static op=1.00 col=(33,37,41,255)
                     Block <h4> [x=85.0 y=4919.0 w=444.0 h=22.0] disp=Block pos=Static op=1.00 col=(21,41,52,255)
                       Inline "ড\u{9cd}র\u{9be}ইভ অ\u{9cd}য\u{9be}প" [x=85.0 y=4919.0 w=79.4 h=22.0] disp=Inline pos=Static op=1.00 col=(21,41,52,255)
-                    Inline <a> [x=85.0 y=4956.0 w=424.0 h=0.0] disp=InlineBlock pos=Static op=1.00 col=(33,37,41,255) hidden=[height:0]
-                      Block <img> [x=85.0 y=4956.0 w=424.0 h=0.0] disp=Block pos=Static op=1.00 col=(33,37,41,255) hidden=[height:0]
+                    Inline <a> [x=85.0 y=4956.0 w=182.0 h=0.0] disp=InlineBlock pos=Static op=1.00 col=(33,37,41,255) hidden=[height:0]
+                      Block <img> [x=85.0 y=4956.0 w=182.0 h=0.0] disp=Block pos=Static op=1.00 col=(33,37,41,255) hidden=[height:0]
                 Block <div> [x=665.0 y=4638.0 w=530.0 h=318.0] disp=Block pos=Relative op=1.00 col=(33,37,41,255)
                   Block <img> [x=665.0 y=4638.0 w=530.0 h=0.0] disp=Block pos=Static op=1.00 col=(33,37,41,255) hidden=[height:0]
           Block <section> [x=0.0 y=5076.0 w=1280.0 h=455.0] disp=Block pos=Static op=1.00 col=(33,37,41,255)

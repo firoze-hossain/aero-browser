@@ -1,20 +1,20 @@
 {
   "url": "https://www.daraz.com.bd/",
-  "html_fetch_ms": 795.7,
-  "html_first_paint_ms": 795.7,
-  "css_fetch_ms": 542.22,
-  "js_init_ms": 3908.84,
-  "dom_interactive_ms": 5246.75,
-  "load_ms": 5246.75,
-  "total_ready_ms": 5246.75,
+  "html_fetch_ms": 790.0,
+  "html_first_paint_ms": 790.0,
+  "css_fetch_ms": 1335.9,
+  "js_init_ms": 3175.57,
+  "dom_interactive_ms": 5301.46,
+  "load_ms": 5301.46,
+  "total_ready_ms": 5301.46,
   "resources": [
     {
       "url": "https://www.daraz.com.bd/",
       "kind": "document",
       "status": 200,
       "start_ms": 0.0,
-      "duration_ms": 795.7,
-      "bytes": 527768,
+      "duration_ms": 790.0,
+      "bytes": 527163,
       "from_cache": false,
       "error": null
     },
@@ -22,8 +22,8 @@
       "url": "https://g.lazcdn.com/g/psolution/lzd-head-foot/1.4.5/css/p_index-index.css",
       "kind": "css",
       "status": 200,
-      "start_ms": 860.6,
-      "duration_ms": 452.68,
+      "start_ms": 807.75,
+      "duration_ms": 180.43,
       "bytes": 7567,
       "from_cache": false,
       "error": null
@@ -32,8 +32,8 @@
       "url": "https://g.lazcdn.com/g/lazada-search-fe/lzd-searchbox/0.4.28/index.css",
       "kind": "css",
       "status": 200,
-      "start_ms": 860.67,
-      "duration_ms": 452.69,
+      "start_ms": 807.79,
+      "duration_ms": 191.71,
       "bytes": 10028,
       "from_cache": false,
       "error": null
@@ -42,8 +42,8 @@
       "url": "https://g.lazcdn.com/g/psolution/lzd-head-foot/1.4.5/css/615.css",
       "kind": "css",
       "status": 200,
-      "start_ms": 860.55,
-      "duration_ms": 453.15,
+      "start_ms": 807.77,
+      "duration_ms": 192.06,
       "bytes": 46668,
       "from_cache": false,
       "error": null
@@ -52,8 +52,8 @@
       "url": "https://g.lazcdn.com/g/mtb/lib-mtop/2.7.3/mtop.js",
       "kind": "js",
       "status": 200,
-      "start_ms": 1389.55,
-      "duration_ms": 68.6,
+      "start_ms": 2194.8,
+      "duration_ms": 14.08,
       "bytes": 28393,
       "from_cache": false,
       "error": null
@@ -62,8 +62,8 @@
       "url": "https://g.lazcdn.com/g/lzd/assets/1.2.13/??react/16.8.0/react.production.min.js,react-dom/16.8.0/react-dom.production.min.js",
       "kind": "js",
       "status": 200,
-      "start_ms": 1462.86,
-      "duration_ms": 129.01,
+      "start_ms": 2212.82,
+      "duration_ms": 16.73,
       "bytes": 118955,
       "from_cache": false,
       "error": null
@@ -72,8 +72,8 @@
       "url": "https://g.lazcdn.com/g/lzd/??polyfill/0.0.1/index.js",
       "kind": "js",
       "status": 200,
-      "start_ms": 1613.1,
-      "duration_ms": 80.27,
+      "start_ms": 2237.93,
+      "duration_ms": 22.14,
       "bytes": 56771,
       "from_cache": false,
       "error": null
@@ -82,8 +82,8 @@
       "url": "https://g.lazcdn.com/g/lzd/assets/0.0.5/next/0.19.21/next.min.js",
       "kind": "js",
       "status": 200,
-      "start_ms": 1704.65,
-      "duration_ms": 197.94,
+      "start_ms": 2267.29,
+      "duration_ms": 54.12,
       "bytes": 931662,
       "from_cache": false,
       "error": null
@@ -92,8 +92,8 @@
       "url": "https://g.lazcdn.com/g/??mui/feloader/5.0.5/feloader-min.js,code/npm/@ali/pnpm-react/18.2.0/6a96e9f5.js,code/npm/@ali/pnpm-react/18.2.0/index.js,code/npm/@ali/pnpm-react-dom/18.2.1/280b565f.js,code/npm/@ali/pnpm-react-dom/18.2.1/client.js,code/npm/@ali/pnpm-react-dom/18.2.1/index.js,code/npm/@ali/gcom-lzd-sites/1.7.0/index.js,code/npm/@ali/gcom-lzd-cookie/1.7.0/index.js,code/npm/@ali/gcom-lzd-env/1.5.0/index.js,code/npm/@ali/gcom-lzd-qs/1.3.4/index.js,code/npm/@ali/gcom-jsonp/1.4.0/index.js,code/npm/@ali/gcom-lzd-mtop/1.3.0/index.js,code/npm/@ali/gcom-lzd-data-prefetch/1.4.0/index.js,code/npm/@ali/gcom-lzd-resize/1.5.4/index.js,code/npm/@ali/pnpm-react/18.2.0/jsx-runtime.js,code/npm/@ali/gcom-lzd-version-compare/1.4.0/index.js,code/npm/@ali/gcom-lzd-device/0.0.1/index.js,code/npm/@ali/gcom-lzd-push/0.0.16/index.js,code/npm/@ali/gcom-lzd-render-v3/1.0.110/index.js",
       "kind": "js",
       "status": 200,
-      "start_ms": 2033.08,
-      "duration_ms": 379.3,
+      "start_ms": 2384.61,
+      "duration_ms": 75.83,
       "bytes": 539535,
       "from_cache": false,
       "error": null
@@ -102,8 +102,8 @@
       "url": "https://g.lazcdn.com/g/lazada-search-fe/lzd-searchbox/0.4.28/index.js",
       "kind": "js",
       "status": 200,
-      "start_ms": 2511.49,
-      "duration_ms": 71.0,
+      "start_ms": 2499.44,
+      "duration_ms": 24.49,
       "bytes": 148434,
       "from_cache": false,
       "error": null
@@ -112,9 +112,19 @@
       "url": "https://g.lazcdn.com/g/code/npm/@ali/multimod-lzd-member__signup-login-pop/1.0.5/lib-signuppop/index.umd.es5.production.js",
       "kind": "js",
       "status": 200,
-      "start_ms": 2665.86,
-      "duration_ms": 96.47,
+      "start_ms": 2568.18,
+      "duration_ms": 32.43,
       "bytes": 680432,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://acs-m.daraz.com.bd/h5/mtop.lazada.member.user.biz.getuser/1.0/?jsv=2.7.2&appKey=24937400&t=1798723811041&sign=8d5648aaf173d90e285e93f2d89b60d5&api=mtop.lazada.member.user.biz.getUser&v=1.0&type=originaljson&isSec=1&AntiCreep=true&timeout=20000&dataType=json&sessionOption=AutoLoginOnly&x-i18n-language=en&x-i18n-regionID=BD&data=%7B%7D",
+      "kind": "fetch",
+      "status": 200,
+      "start_ms": 2634.6,
+      "duration_ms": 534.95,
+      "bytes": 115,
       "from_cache": false,
       "error": null
     },
@@ -122,8 +132,8 @@
       "url": "https://g.lazcdn.com/g/??mmfe/cps-rt-tracking/0.0.6/index.js,lzdmod/back-to-third-party-app/5.0.2/m/button.js",
       "kind": "js",
       "status": 200,
-      "start_ms": 2944.92,
-      "duration_ms": 77.32,
+      "start_ms": 3170.74,
+      "duration_ms": 8.33,
       "bytes": 9453,
       "from_cache": false,
       "error": null
@@ -132,8 +142,8 @@
       "url": "https://g.lazcdn.com/g/psolution/lzd-head-foot/1.4.5/js/809.js",
       "kind": "js",
       "status": 200,
-      "start_ms": 3026.51,
-      "duration_ms": 65.05,
+      "start_ms": 3182.91,
+      "duration_ms": 16.1,
       "bytes": 17415,
       "from_cache": false,
       "error": null
@@ -142,8 +152,8 @@
       "url": "https://g.lazcdn.com/g/psolution/lzd-head-foot/1.4.5/js/772.js",
       "kind": "js",
       "status": 200,
-      "start_ms": 3093.97,
-      "duration_ms": 68.84,
+      "start_ms": 3200.24,
+      "duration_ms": 19.67,
       "bytes": 28832,
       "from_cache": false,
       "error": null
@@ -152,8 +162,8 @@
       "url": "https://g.lazcdn.com/g/psolution/lzd-head-foot/1.4.5/js/432.js",
       "kind": "js",
       "status": 200,
-      "start_ms": 3166.87,
-      "duration_ms": 65.38,
+      "start_ms": 3221.25,
+      "duration_ms": 17.72,
       "bytes": 7621,
       "from_cache": false,
       "error": null
@@ -162,8 +172,8 @@
       "url": "https://g.lazcdn.com/g/psolution/lzd-head-foot/1.4.5/js/158.js",
       "kind": "js",
       "status": 200,
-      "start_ms": 3236.23,
-      "duration_ms": 67.09,
+      "start_ms": 3241.93,
+      "duration_ms": 17.3,
       "bytes": 10054,
       "from_cache": false,
       "error": null
@@ -172,8 +182,8 @@
       "url": "https://g.lazcdn.com/g/psolution/lzd-head-foot/1.4.5/js/p_index-index.js",
       "kind": "js",
       "status": 200,
-      "start_ms": 3309.7,
-      "duration_ms": 72.32,
+      "start_ms": 3263.67,
+      "duration_ms": 16.56,
       "bytes": 5755,
       "from_cache": false,
       "error": null
@@ -182,8 +192,8 @@
       "url": "https://g.lazcdn.com/g/psolution/lzd-head-foot/1.4.5/js/framework.js",
       "kind": "js",
       "status": 200,
-      "start_ms": 3387.38,
-      "duration_ms": 75.45,
+      "start_ms": 3282.79,
+      "duration_ms": 36.37,
       "bytes": 203398,
       "from_cache": false,
       "error": null
@@ -192,8 +202,8 @@
       "url": "https://g.lazcdn.com/g/psolution/lzd-head-foot/1.4.5/js/386.js",
       "kind": "js",
       "status": 200,
-      "start_ms": 3499.77,
-      "duration_ms": 72.98,
+      "start_ms": 3325.67,
+      "duration_ms": 13.4,
       "bytes": 30947,
       "from_cache": false,
       "error": null
@@ -202,8 +212,8 @@
       "url": "https://g.lazcdn.com/g/psolution/lzd-head-foot/1.4.5/js/main.js",
       "kind": "js",
       "status": 200,
-      "start_ms": 3579.44,
-      "duration_ms": 72.9,
+      "start_ms": 3341.09,
+      "duration_ms": 7.94,
       "bytes": 23350,
       "from_cache": false,
       "error": null
@@ -212,9 +222,19 @@
       "url": "https://g.lazcdn.com/g/woodpeckerx/itrace-next/??itrace-jserror.iife.js,itrace-interface.iife.js,itrace-perf.iife.js,itrace-flow.iife.js,itrace-blank.iife.js,itrace-resource.iife.js,itrace.iife.js",
       "kind": "js",
       "status": 200,
-      "start_ms": 4056.3,
-      "duration_ms": 75.89,
+      "start_ms": 3844.73,
+      "duration_ms": 24.6,
       "bytes": 74893,
+      "from_cache": false,
+      "error": null
+    },
+    {
+      "url": "https://px-intl.ucweb.com/api/v1/jconfig?wpk-header=app%3Dt8h20ib5-k98ohdir%26tm%3D1798723812%26ud%3D97211210-1cc4-484b-a359-4d75b965fa54%26sver%3D2.3.35%26sign%3Dc41e43c828c16c16a6eb1c9c1e68e8ce",
+      "kind": "fetch",
+      "status": 200,
+      "start_ms": 3873.97,
+      "duration_ms": 1035.04,
+      "bytes": 119,
       "from_cache": false,
       "error": null
     },
@@ -222,18 +242,18 @@
       "url": "https://g.lazcdn.com/res-o/lzdfe/lzd-h5-itrace/index-module.js",
       "kind": "js",
       "status": 200,
-      "start_ms": 4137.67,
-      "duration_ms": 74.81,
+      "start_ms": 4914.21,
+      "duration_ms": 15.09,
       "bytes": 62789,
       "from_cache": false,
       "error": null
     },
     {
-      "url": "https://px-intl.ucweb.com/api/v1/jssdk/upload?wpk-header=app%3Dt8h20ib5-k98ohdir%26cp%3Dnone%26de%3D1%26seq%3D17986381156124%26tm%3D1798638115%26ud%3D2acbfd6e-60cf-4b79-bf3e-977fa1a47911%26ver%3D%26type%3Dflow%26sver%3D2.3.35%26sign%3D9bf8a190ef82c5049df7b199c599c45b&uc_param_str=prveosfrnwutmisvbditcu",
+      "url": "https://px-intl.ucweb.com/api/v1/jssdk/upload?wpk-header=app%3Dt8h20ib5-k98ohdir%26cp%3Dnone%26de%3D1%26seq%3D17987238135989%26tm%3D1798723813%26ud%3D1743df06-da3b-4401-396a-93b673789c68%26ver%3D%26type%3Dflow%26sver%3D2.3.35%26sign%3D9bf8a190ef82c5049df7b199c599c45b&uc_param_str=prveosfrnwutmisvbditcu",
       "kind": "fetch",
       "status": 200,
-      "start_ms": 4137.46,
-      "duration_ms": 983.91,
+      "start_ms": 4913.95,
+      "duration_ms": 224.9,
       "bytes": 0,
       "from_cache": false,
       "error": null
@@ -245,13 +265,6 @@
     {
       "severity": "ERROR",
       "category": "JS",
-      "url": "https://www.daraz.com.bd/",
-      "line": 1,
-      "message": "https://www.daraz.com.bd/:1: TypeError: 'getAttribute' is not a function in '<anon>' pc=16 line=810"
-    },
-    {
-      "severity": "ERROR",
-      "category": "JS",
       "url": "https://g.lazcdn.com/g/lazada-search-fe/lzd-searchbox/0.4.28/index.js",
       "line": 1,
       "message": "https://g.lazcdn.com/g/lazada-search-fe/lzd-searchbox/0.4.28/index.js:1: TypeError: value is not a function in '<anon>' pc=529 line=1"
@@ -259,16 +272,16 @@
     {
       "severity": "ERROR",
       "category": "JS",
-      "url": "https://g.lazcdn.com/g/code/npm/@ali/multimod-lzd-member__signup-login-pop/1.0.5/lib-signuppop/index.umd.es5.production.js",
+      "url": "https://www.daraz.com.bd/",
       "line": 1,
-      "message": "https://g.lazcdn.com/g/code/npm/@ali/multimod-lzd-member__signup-login-pop/1.0.5/lib-signuppop/index.umd.es5.production.js:1: TypeError: Reflect.construct target is not a constructor"
+      "message": "https://www.daraz.com.bd/:1: UnhandledPromiseRejection: TypeError: value is not a function in 'n' pc=22"
     },
     {
       "severity": "ERROR",
       "category": "JS",
       "url": "https://www.daraz.com.bd/",
       "line": 1,
-      "message": "https://www.daraz.com.bd/:1: UnhandledPromiseRejection: TypeError: Cannot call a class as a function"
+      "message": "https://www.daraz.com.bd/:1: UnhandledPromiseRejection: [object Object]"
     },
     {
       "severity": "ERROR",

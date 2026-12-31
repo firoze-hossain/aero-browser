@@ -1,19 +1,19 @@
 {
   "url": "https://example.org/",
-  "html_fetch_ms": 215.27,
-  "html_first_paint_ms": 215.27,
-  "css_fetch_ms": 55.17,
-  "js_init_ms": 276.58,
-  "dom_interactive_ms": 547.03,
-  "load_ms": 547.03,
-  "total_ready_ms": 547.03,
+  "html_fetch_ms": 63.31,
+  "html_first_paint_ms": 63.31,
+  "css_fetch_ms": 17.01,
+  "js_init_ms": 79.74,
+  "dom_interactive_ms": 160.07,
+  "load_ms": 160.07,
+  "total_ready_ms": 160.07,
   "resources": [
     {
       "url": "https://example.org/",
       "kind": "document",
       "status": 200,
       "start_ms": 0.0,
-      "duration_ms": 215.27,
+      "duration_ms": 63.31,
       "bytes": 577,
       "from_cache": false,
       "error": null
@@ -22,8 +22,8 @@
       "url": "https://example.org:443/s.js",
       "kind": "js",
       "status": 200,
-      "start_ms": 406.25,
-      "duration_ms": 116.82,
+      "start_ms": 124.22,
+      "duration_ms": 28.98,
       "bytes": 1963,
       "from_cache": false,
       "error": null

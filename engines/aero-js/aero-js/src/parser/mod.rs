@@ -101,7 +101,7 @@ pub enum Stmt {
     },
     ExportDecl(Box<Stmt>),
     ExportDefault(Expr),
-    ExportNamed(Vec<(String, String)>),
+    ExportNamed(Vec<(String, String)>, Option<String>),
     AssignPat(Pat, Expr),
     ClassDecl {
         name: String,
@@ -2591,14 +2591,16 @@ impl<'a> Parser<'a> {
                 self.bump();
                 let exported = self.expect_module_export_name()?;
                 pairs.push((String::from("*"), exported));
+            } else {
+                pairs.push((String::from("*"), String::from("*")));
             }
             self.expect_kw_or_ident("from")?;
-            let _src = match self.bump().kind {
+            let src = match self.bump().kind {
                 TokKind::Str(s) => s,
                 other => return Err(format!("SyntaxError: expected module specifier string, got {other:?}")),
             };
             self.eat(&TokKind::Semi);
-            return Ok(Stmt::ExportNamed(pairs));
+            return Ok(Stmt::ExportNamed(pairs, Some(src)));
         }
         if self.eat(&TokKind::LBrace) {
             let mut pairs = Vec::new();
@@ -2616,15 +2618,18 @@ impl<'a> Parser<'a> {
                 }
             }
             self.expect(&TokKind::RBrace)?;
-            if matches!(self.cur(), TokKind::Ident(s) if s == "from") {
+            let from_src = if matches!(self.cur(), TokKind::Ident(s) if s == "from") {
                 self.bump();
-                let _src = match self.bump().kind {
+                let s = match self.bump().kind {
                     TokKind::Str(s) => s,
                     other => return Err(format!("SyntaxError: expected module specifier string, got {other:?}")),
                 };
-            }
+                Some(s)
+            } else {
+                None
+            };
             self.eat(&TokKind::Semi);
-            return Ok(Stmt::ExportNamed(pairs));
+            return Ok(Stmt::ExportNamed(pairs, from_src));
         }
         let decl = self.parse_stmt()?;
         Ok(Stmt::ExportDecl(Box::new(decl)))

@@ -53,8 +53,8 @@ Block #document [x=0.0 y=0.0 w=1280.0 h=11309.8] disp=Block pos=Static op=1.00 c
                               Inline "Foundation" [x=371.6 y=22.2 w=60.5 h=19.7] disp=Inline pos=Static op=1.00 col=(0,0,0,255)
                 Flex <div> [x=436.1 y=12.0 w=40.0 h=40.0] disp=Flex pos=Static op=1.00 col=(0,0,0,255)
                   Flex <button> [x=436.1 y=12.0 w=40.0 h=40.0] disp=Flex pos=Relative op=1.00 col=(0,0,0,153)
-                    Block <svg> [x=452.1 y=32.0 w=8.0 h=0.0] disp=Block pos=Static op=1.00 col=(0,0,0,153) hidden=[height:0]
-                      Inline <use> [x=460.1 y=32.0 w=0.0 h=0.0] disp=Inline pos=Static op=1.00 col=(0,0,0,153)
+                    Block <svg> [x=452.1 y=24.0 w=8.0 h=16.0] disp=Block pos=Static op=1.00 col=(0,0,0,153)
+                      Inline <use> [x=460.1 y=24.0 w=0.0 h=0.0] disp=Inline pos=Static op=1.00 col=(0,0,0,153)
                 Flex <div> [x=1052.2 y=14.0 w=227.8 h=36.0] disp=Flex pos=Static op=1.00 col=(0,0,0,255)
                   Flex <div> [x=1052.2 y=14.0 w=227.8 h=36.0] disp=Flex pos=Static op=1.00 col=(0,0,0,255)
                     Flex <button#radix-_R_9faqnpfedhnknpfivb_> [x=1052.2 y=14.0 w=54.9 h=36.0] disp=Flex pos=Static op=1.00 col=(0,0,0,255)
@@ -116,7 +116,7 @@ Block #document [x=0.0 y=0.0 w=1280.0 h=11309.8] disp=Block pos=Static op=1.00 c
                         Block <div> [x=0.0 y=512.0 w=1280.0 h=720.0] disp=Block pos=Relative op=1.00 col=(0,0,0,255)
                           Block <div> [x=0.0 y=512.0 w=1280.0 h=720.0] disp=Block pos=Static op=1.00 col=(0,0,0,255)
                             Block <div> [x=0.0 y=512.0 w=1280.0 h=720.0] disp=Block pos=Relative op=1.00 col=(0,0,0,255)
-                              Block <img> [x=0.0 y=512.0 w=1280.0 h=0.0] disp=Block pos=Absolute op=1.00 col=(0,0,0,0) hidden=[height:0]
+                              Block <img> [x=0.0 y=512.0 w=1280.0 h=720.0] disp=Block pos=Absolute op=1.00 col=(0,0,0,0)
                       Block <a#mdx-9d62293a-2c41-4545-882c-e572feccec50> [x=0.0 y=1248.0 w=1280.0 h=92.6] disp=Block pos=Static op=1.00 col=(0,0,0,255)
                         Block <div> [x=0.0 y=1248.0 w=1280.0 h=92.6] disp=Block pos=Relative op=1.00 col=(0,0,0,255)
                           Block <div> [x=0.0 y=1248.0 w=1280.0 h=57.0] disp=Block pos=Static op=1.00 col=(0,0,0,255)
@@ -138,8 +138,8 @@ Block #document [x=0.0 y=0.0 w=1280.0 h=11309.8] disp=Block pos=Static op=1.00 c
                               Block <div> [x=0.0 y=1388.6 w=1280.0 h=0.0] disp=Block pos=Static op=1.00 col=(0,0,0,255) hidden=[height:0]
                                 Flex <div> [x=0.0 y=1388.6 w=1280.0 h=0.0] disp=Flex pos=Relative op=1.00 col=(0,0,0,255) hidden=[height:0]
                                   Flex <button> [x=1240.0 y=1404.6 w=24.0 h=24.0] disp=Flex pos=Absolute op=0.00 col=(255,255,255,255) hidden=[opacity:0]
-                                    Block <svg> [x=1248.0 y=1416.6 w=8.0 h=0.0] disp=Block pos=Static op=1.00 col=(255,255,255,255) hidden=[height:0]
-                                      Inline <use> [x=1256.0 y=1416.6 w=0.0 h=0.0] disp=Inline pos=Static op=1.00 col=(255,255,255,255)
+                                    Block <svg> [x=1248.0 y=1408.6 w=8.0 h=16.0] disp=Block pos=Static op=1.00 col=(255,255,255,255)
+                                      Inline <use> [x=1256.0 y=1408.6 w=0.0 h=0.0] disp=Inline pos=Static op=1.00 col=(255,255,255,255)
                       Block <a#2PfyihuApSIekvTMn6buHB> [x=0.0 y=2684.6 w=1280.0 h=60.6] disp=Block pos=Static op=1.00 col=(0,0,0,255)
                         Block <div> [x=0.0 y=2684.6 w=1280.0 h=60.6] disp=Block pos=Relative op=1.00 col=(0,0,0,255)
                           Block <div> [x=0.0 y=2684.6 w=1280.0 h=25.0] disp=Block pos=Static op=1.00 col=(0,0,0,255)
@@ -157,7 +157,7 @@ Block #document [x=0.0 y=0.0 w=1280.0 h=11309.8] disp=Block pos=Static op=1.00 c
                         Block <div> [x=0.0 y=2809.2 w=1280.0 h=1280.0] disp=Block pos=Relative op=1.00 col=(0,0,0,255)
                           Block <div> [x=0.0 y=2809.2 w=1280.0 h=1280.0] disp=Block pos=Static op=1.00 col=(0,0,0,255)
                             Block <div> [x=0.0 y=2809.2 w=1280.0 h=1280.0] disp=Block pos=Relative op=1.00 col=(0,0,0,255)
-                              Block <img> [x=0.0 y=2809.2 w=1280.0 h=0.0] disp=Block pos=Absolute op=1.00 col=(0,0,0,0) hidden=[height:0]
+                              Block <img> [x=0.0 y=2809.2 w=1280.0 h=1280.0] disp=Block pos=Absolute op=1.00 col=(0,0,0,0)
                       Block <a#4Vf9EaWC6Lw3U0vVWojLas> [x=0.0 y=4105.2 w=1280.0 h=60.6] disp=Block pos=Static op=1.00 col=(0,0,0,255)
                         Block <div> [x=0.0 y=4105.2 w=1280.0 h=60.6] disp=Block pos=Relative op=1.00 col=(0,0,0,255)
                           Block <div> [x=0.0 y=4105.2 w=1280.0 h=25.0] disp=Block pos=Static op=1.00 col=(0,0,0,255)
@@ -175,7 +175,7 @@ Block #document [x=0.0 y=0.0 w=1280.0 h=11309.8] disp=Block pos=Static op=1.00 c
                         Block <div> [x=0.0 y=4229.8 w=1280.0 h=1280.0] disp=Block pos=Relative op=1.00 col=(0,0,0,255)
                           Block <div> [x=0.0 y=4229.8 w=1280.0 h=1280.0] disp=Block pos=Static op=1.00 col=(0,0,0,255)
                             Block <div> [x=0.0 y=4229.8 w=1280.0 h=1280.0] disp=Block pos=Relative op=1.00 col=(0,0,0,255)
-                              Block <img> [x=0.0 y=4229.8 w=1280.0 h=0.0] disp=Block pos=Absolute op=1.00 col=(0,0,0,0) hidden=[height:0]
+                              Block <img> [x=0.0 y=4229.8 w=1280.0 h=1280.0] disp=Block pos=Absolute op=1.00 col=(0,0,0,0)
                       Block <a#mdx-53ee3208-92f2-4220-bf6a-045fcc4ed950> [x=0.0 y=5525.8 w=1280.0 h=60.6] disp=Block pos=Static op=1.00 col=(0,0,0,255)
                         Block <div> [x=0.0 y=5525.8 w=1280.0 h=60.6] disp=Block pos=Relative op=1.00 col=(0,0,0,255)
                           Block <div> [x=0.0 y=5525.8 w=1280.0 h=25.0] disp=Block pos=Static op=1.00 col=(0,0,0,255)
@@ -203,7 +203,7 @@ Block #document [x=0.0 y=0.0 w=1280.0 h=11309.8] disp=Block pos=Static op=1.00 c
                         Block <div> [x=0.0 y=5738.4 w=185.0 h=185.0] disp=Block pos=Relative op=1.00 col=(0,0,0,255)
                           Block <div> [x=0.0 y=5738.4 w=185.0 h=185.0] disp=Block pos=Static op=1.00 col=(0,0,0,255)
                             Block <div> [x=0.0 y=5738.4 w=185.0 h=185.0] disp=Block pos=Relative op=1.00 col=(0,0,0,255)
-                              Block <img> [x=0.0 y=5738.4 w=185.0 h=0.0] disp=Block pos=Absolute op=1.00 col=(0,0,0,0) hidden=[height:0]
+                              Block <img> [x=0.0 y=5738.4 w=185.0 h=185.0] disp=Block pos=Absolute op=1.00 col=(0,0,0,0)
                     Inline <a#4LCmn6Il1NdGd0JRCCgFaQ> [x=205.0 y=5800.6 w=1075.0 h=60.6] disp=Inline pos=Static op=1.00 col=(0,0,0,255)
                       Block <div> [x=205.0 y=5800.6 w=1075.0 h=60.6] disp=Block pos=Static op=1.00 col=(0,0,0,255)
                         Block <div> [x=205.0 y=5800.6 w=1075.0 h=25.0] disp=Block pos=Static op=1.00 col=(0,0,0,255)
@@ -222,7 +222,7 @@ Block #document [x=0.0 y=0.0 w=1280.0 h=11309.8] disp=Block pos=Static op=1.00 c
                         Block <div> [x=0.0 y=5947.4 w=185.0 h=185.0] disp=Block pos=Relative op=1.00 col=(0,0,0,255)
                           Block <div> [x=0.0 y=5947.4 w=185.0 h=185.0] disp=Block pos=Static op=1.00 col=(0,0,0,255)
                             Block <div> [x=0.0 y=5947.4 w=185.0 h=185.0] disp=Block pos=Relative op=1.00 col=(0,0,0,255)
-                              Block <img> [x=0.0 y=5947.4 w=185.0 h=0.0] disp=Block pos=Absolute op=1.00 col=(0,0,0,0) hidden=[height:0]
+                              Block <img> [x=0.0 y=5947.4 w=185.0 h=185.0] disp=Block pos=Absolute op=1.00 col=(0,0,0,0)
                     Inline <a#KyhojEGvBJmm1ku1Sh6PP> [x=205.0 y=6009.6 w=1075.0 h=60.6] disp=Inline pos=Static op=1.00 col=(0,0,0,255)
                       Block <div> [x=205.0 y=6009.6 w=1075.0 h=60.6] disp=Block pos=Static op=1.00 col=(0,0,0,255)
                         Block <div> [x=205.0 y=6009.6 w=1075.0 h=25.0] disp=Block pos=Static op=1.00 col=(0,0,0,255)
@@ -241,7 +241,7 @@ Block #document [x=0.0 y=0.0 w=1280.0 h=11309.8] disp=Block pos=Static op=1.00 c
                         Block <div> [x=0.0 y=6156.4 w=185.0 h=185.0] disp=Block pos=Relative op=1.00 col=(0,0,0,255)
                           Block <div> [x=0.0 y=6156.4 w=185.0 h=185.0] disp=Block pos=Static op=1.00 col=(0,0,0,255)
                             Block <div> [x=0.0 y=6156.4 w=185.0 h=185.0] disp=Block pos=Relative op=1.00 col=(0,0,0,255)
-                              Block <img> [x=0.0 y=6156.4 w=185.0 h=0.0] disp=Block pos=Absolute op=1.00 col=(0,0,0,0) hidden=[height:0]
+                              Block <img> [x=0.0 y=6156.4 w=185.0 h=185.0] disp=Block pos=Absolute op=1.00 col=(0,0,0,0)
                     Inline <a#7lx91EGJeYDZOODtdh4tWQ> [x=205.0 y=6218.6 w=1075.0 h=60.6] disp=Inline pos=Static op=1.00 col=(0,0,0,255)
                       Block <div> [x=205.0 y=6218.6 w=1075.0 h=60.6] disp=Block pos=Static op=1.00 col=(0,0,0,255)
                         Block <div> [x=205.0 y=6218.6 w=1075.0 h=25.0] disp=Block pos=Static op=1.00 col=(0,0,0,255)
@@ -260,7 +260,7 @@ Block #document [x=0.0 y=0.0 w=1280.0 h=11309.8] disp=Block pos=Static op=1.00 c
                         Block <div> [x=0.0 y=6365.4 w=185.0 h=185.0] disp=Block pos=Relative op=1.00 col=(0,0,0,255)
                           Block <div> [x=0.0 y=6365.4 w=185.0 h=185.0] disp=Block pos=Static op=1.00 col=(0,0,0,255)
                             Block <div> [x=0.0 y=6365.4 w=185.0 h=185.0] disp=Block pos=Relative op=1.00 col=(0,0,0,255)
-                              Block <img> [x=0.0 y=6365.4 w=185.0 h=0.0] disp=Block pos=Absolute op=1.00 col=(0,0,0,0) hidden=[height:0]
+                              Block <img> [x=0.0 y=6365.4 w=185.0 h=185.0] disp=Block pos=Absolute op=1.00 col=(0,0,0,0)
                     Inline <a#6IyN1fd8FYoEpZyqDqQUMk> [x=205.0 y=6427.6 w=1075.0 h=60.6] disp=Inline pos=Static op=1.00 col=(0,0,0,255)
                       Block <div> [x=205.0 y=6427.6 w=1075.0 h=60.6] disp=Block pos=Static op=1.00 col=(0,0,0,255)
                         Block <div> [x=205.0 y=6427.6 w=1075.0 h=25.0] disp=Block pos=Static op=1.00 col=(0,0,0,255)
@@ -279,7 +279,7 @@ Block #document [x=0.0 y=0.0 w=1280.0 h=11309.8] disp=Block pos=Static op=1.00 c
                         Block <div> [x=0.0 y=6574.4 w=185.0 h=185.0] disp=Block pos=Relative op=1.00 col=(0,0,0,255)
                           Block <div> [x=0.0 y=6574.4 w=185.0 h=185.0] disp=Block pos=Static op=1.00 col=(0,0,0,255)
                             Block <div> [x=0.0 y=6574.4 w=185.0 h=185.0] disp=Block pos=Relative op=1.00 col=(0,0,0,255)
-                              Block <img> [x=0.0 y=6574.4 w=185.0 h=0.0] disp=Block pos=Absolute op=1.00 col=(0,0,0,0) hidden=[height:0]
+                              Block <img> [x=0.0 y=6574.4 w=185.0 h=185.0] disp=Block pos=Absolute op=1.00 col=(0,0,0,0)
                     Inline <a#4dmp2gTvgn9lWI2B9FSkk9> [x=205.0 y=6636.6 w=1075.0 h=60.6] disp=Inline pos=Static op=1.00 col=(0,0,0,255)
                       Block <div> [x=205.0 y=6636.6 w=1075.0 h=60.6] disp=Block pos=Static op=1.00 col=(0,0,0,255)
                         Block <div> [x=205.0 y=6636.6 w=1075.0 h=25.0] disp=Block pos=Static op=1.00 col=(0,0,0,255)
@@ -298,7 +298,7 @@ Block #document [x=0.0 y=0.0 w=1280.0 h=11309.8] disp=Block pos=Static op=1.00 c
                         Block <div> [x=0.0 y=6783.4 w=185.0 h=185.0] disp=Block pos=Relative op=1.00 col=(0,0,0,255)
                           Block <div> [x=0.0 y=6783.4 w=185.0 h=185.0] disp=Block pos=Static op=1.00 col=(0,0,0,255)
                             Block <div> [x=0.0 y=6783.4 w=185.0 h=185.0] disp=Block pos=Relative op=1.00 col=(0,0,0,255)
-                              Block <img> [x=0.0 y=6783.4 w=185.0 h=0.0] disp=Block pos=Absolute op=1.00 col=(0,0,0,0) hidden=[height:0]
+                              Block <img> [x=0.0 y=6783.4 w=185.0 h=185.0] disp=Block pos=Absolute op=1.00 col=(0,0,0,0)
                     Inline <a#1kr4BWtGvjdJweagpLSElA> [x=205.0 y=6845.6 w=1075.0 h=60.6] disp=Inline pos=Static op=1.00 col=(0,0,0,255)
                       Block <div> [x=205.0 y=6845.6 w=1075.0 h=60.6] disp=Block pos=Static op=1.00 col=(0,0,0,255)
                         Block <div> [x=205.0 y=6845.6 w=1075.0 h=25.0] disp=Block pos=Static op=1.00 col=(0,0,0,255)
@@ -326,7 +326,7 @@ Block #document [x=0.0 y=0.0 w=1280.0 h=11309.8] disp=Block pos=Static op=1.00 c
                           Block <div> [x=24.0 y=7120.4 w=394.7 h=394.7] disp=Block pos=Relative op=1.00 col=(0,0,0,255)
                             Block <div> [x=24.0 y=7120.4 w=394.7 h=394.7] disp=Block pos=Static op=1.00 col=(0,0,0,255)
                               Block <div> [x=24.0 y=7120.4 w=394.7 h=394.7] disp=Block pos=Relative op=1.00 col=(0,0,0,255)
-                                Block <img> [x=24.0 y=7120.4 w=394.7 h=0.0] disp=Block pos=Absolute op=1.00 col=(0,0,0,0) hidden=[height:0]
+                                Block <img> [x=24.0 y=7120.4 w=394.7 h=394.7] disp=Block pos=Absolute op=1.00 col=(0,0,0,0)
                         Block <a#2XeWtbjydj92b2p0KzCwx3> [x=24.0 y=7531.1 w=394.7 h=60.6] disp=Block pos=Static op=1.00 col=(0,0,0,255)
                           Block <div> [x=24.0 y=7531.1 w=394.7 h=60.6] disp=Block pos=Relative op=1.00 col=(0,0,0,255)
                             Block <div> [x=24.0 y=7531.1 w=394.7 h=25.0] disp=Block pos=Static op=1.00 col=(0,0,0,255)
@@ -344,7 +344,7 @@ Block #document [x=0.0 y=0.0 w=1280.0 h=11309.8] disp=Block pos=Static op=1.00 c
                           Block <div> [x=442.7 y=7120.4 w=394.7 h=394.7] disp=Block pos=Relative op=1.00 col=(0,0,0,255)
                             Block <div> [x=442.7 y=7120.4 w=394.7 h=394.7] disp=Block pos=Static op=1.00 col=(0,0,0,255)
                               Block <div> [x=442.7 y=7120.4 w=394.7 h=394.7] disp=Block pos=Relative op=1.00 col=(0,0,0,255)
-                                Block <img> [x=442.7 y=7120.4 w=394.7 h=0.0] disp=Block pos=Absolute op=1.00 col=(0,0,0,0) hidden=[height:0]
+                                Block <img> [x=442.7 y=7120.4 w=394.7 h=394.7] disp=Block pos=Absolute op=1.00 col=(0,0,0,0)
                         Block <a#1aObXCC5vDCjQwnq78wIIH> [x=442.7 y=7531.1 w=394.7 h=81.6] disp=Block pos=Static op=1.00 col=(0,0,0,255)
                           Block <div> [x=442.7 y=7531.1 w=394.7 h=81.6] disp=Block pos=Relative op=1.00 col=(0,0,0,255)
                             Block <div> [x=442.7 y=7531.1 w=394.7 h=46.0] disp=Block pos=Static op=1.00 col=(0,0,0,255)
@@ -362,7 +362,7 @@ Block #document [x=0.0 y=0.0 w=1280.0 h=11309.8] disp=Block pos=Static op=1.00 c
                           Block <div> [x=861.3 y=7120.4 w=394.7 h=394.7] disp=Block pos=Relative op=1.00 col=(0,0,0,255)
                             Block <div> [x=861.3 y=7120.4 w=394.7 h=394.7] disp=Block pos=Static op=1.00 col=(0,0,0,255)
                               Block <div> [x=861.3 y=7120.4 w=394.7 h=394.7] disp=Block pos=Relative op=1.00 col=(0,0,0,255)
-                                Block <img> [x=861.3 y=7120.4 w=394.7 h=0.0] disp=Block pos=Absolute op=1.00 col=(0,0,0,0) hidden=[height:0]
+                                Block <img> [x=861.3 y=7120.4 w=394.7 h=394.7] disp=Block pos=Absolute op=1.00 col=(0,0,0,0)
                         Block <a#2WmzuGUPaBGuuxNXe4b1KX> [x=861.3 y=7531.1 w=394.7 h=81.6] disp=Block pos=Static op=1.00 col=(0,0,0,255)
                           Block <div> [x=861.3 y=7531.1 w=394.7 h=81.6] disp=Block pos=Relative op=1.00 col=(0,0,0,255)
                             Block <div> [x=861.3 y=7531.1 w=394.7 h=46.0] disp=Block pos=Static op=1.00 col=(0,0,0,255)
@@ -390,7 +390,7 @@ Block #document [x=0.0 y=0.0 w=1280.0 h=11309.8] disp=Block pos=Static op=1.00 c
                           Block <div> [x=24.0 y=7796.7 w=290.0 h=290.0] disp=Block pos=Relative op=1.00 col=(0,0,0,255)
                             Block <div> [x=24.0 y=7796.7 w=290.0 h=290.0] disp=Block pos=Static op=1.00 col=(0,0,0,255)
                               Block <div> [x=24.0 y=7796.7 w=290.0 h=290.0] disp=Block pos=Relative op=1.00 col=(0,0,0,255)
-                                Block <img> [x=24.0 y=7796.7 w=290.0 h=0.0] disp=Block pos=Absolute op=1.00 col=(0,0,0,0) hidden=[height:0]
+                                Block <img> [x=24.0 y=7796.7 w=290.0 h=290.0] disp=Block pos=Absolute op=1.00 col=(0,0,0,0)
                         Block <a#2uWfXAMa9GLxIA78odtdTy> [x=24.0 y=8102.7 w=290.0 h=60.6] disp=Block pos=Static op=1.00 col=(0,0,0,255)
                           Block <div> [x=24.0 y=8102.7 w=290.0 h=60.6] disp=Block pos=Relative op=1.00 col=(0,0,0,255)
                             Block <div> [x=24.0 y=8102.7 w=290.0 h=25.0] disp=Block pos=Static op=1.00 col=(0,0,0,255)
@@ -408,7 +408,7 @@ Block #document [x=0.0 y=0.0 w=1280.0 h=11309.8] disp=Block pos=Static op=1.00 c
                           Block <div> [x=338.0 y=7796.7 w=290.0 h=290.0] disp=Block pos=Relative op=1.00 col=(0,0,0,255)
                             Block <div> [x=338.0 y=7796.7 w=290.0 h=290.0] disp=Block pos=Static op=1.00 col=(0,0,0,255)
                               Block <div> [x=338.0 y=7796.7 w=290.0 h=290.0] disp=Block pos=Relative op=1.00 col=(0,0,0,255)
-                                Block <img> [x=338.0 y=7796.7 w=290.0 h=0.0] disp=Block pos=Absolute op=1.00 col=(0,0,0,0) hidden=[height:0]
+                                Block <img> [x=338.0 y=7796.7 w=290.0 h=290.0] disp=Block pos=Absolute op=1.00 col=(0,0,0,0)
                         Block <a#JzBuVY6idY5w9RqieHXRk> [x=338.0 y=8102.7 w=290.0 h=81.6] disp=Block pos=Static op=1.00 col=(0,0,0,255)
                           Block <div> [x=338.0 y=8102.7 w=290.0 h=81.6] disp=Block pos=Relative op=1.00 col=(0,0,0,255)
                             Block <div> [x=338.0 y=8102.7 w=290.0 h=46.0] disp=Block pos=Static op=1.00 col=(0,0,0,255)
@@ -426,7 +426,7 @@ Block #document [x=0.0 y=0.0 w=1280.0 h=11309.8] disp=Block pos=Static op=1.00 c
                           Block <div> [x=652.0 y=7796.7 w=290.0 h=290.0] disp=Block pos=Relative op=1.00 col=(0,0,0,255)
                             Block <div> [x=652.0 y=7796.7 w=290.0 h=290.0] disp=Block pos=Static op=1.00 col=(0,0,0,255)
                               Block <div> [x=652.0 y=7796.7 w=290.0 h=290.0] disp=Block pos=Relative op=1.00 col=(0,0,0,255)
-                                Block <img> [x=652.0 y=7796.7 w=290.0 h=0.0] disp=Block pos=Absolute op=1.00 col=(0,0,0,0) hidden=[height:0]
+                                Block <img> [x=652.0 y=7796.7 w=290.0 h=290.0] disp=Block pos=Absolute op=1.00 col=(0,0,0,0)
                         Block <a#5olKUY6k1Jai4jEVaoot2K> [x=652.0 y=8102.7 w=290.0 h=81.6] disp=Block pos=Static op=1.00 col=(0,0,0,255)
                           Block <div> [x=652.0 y=8102.7 w=290.0 h=81.6] disp=Block pos=Relative op=1.00 col=(0,0,0,255)
                             Block <div> [x=652.0 y=8102.7 w=290.0 h=46.0] disp=Block pos=Static op=1.00 col=(0,0,0,255)
@@ -444,7 +444,7 @@ Block #document [x=0.0 y=0.0 w=1280.0 h=11309.8] disp=Block pos=Static op=1.00 c
                           Block <div> [x=966.0 y=7796.7 w=290.0 h=290.0] disp=Block pos=Relative op=1.00 col=(0,0,0,255)
                             Block <div> [x=966.0 y=7796.7 w=290.0 h=290.0] disp=Block pos=Static op=1.00 col=(0,0,0,255)
                               Block <div> [x=966.0 y=7796.7 w=290.0 h=290.0] disp=Block pos=Relative op=1.00 col=(0,0,0,255)
-                                Block <img> [x=966.0 y=7796.7 w=290.0 h=0.0] disp=Block pos=Absolute op=1.00 col=(0,0,0,0) hidden=[height:0]
+                                Block <img> [x=966.0 y=7796.7 w=290.0 h=290.0] disp=Block pos=Absolute op=1.00 col=(0,0,0,0)
                         Block <a#7KnNov9bvH4brBP6hHn2aZ> [x=966.0 y=8102.7 w=290.0 h=81.6] disp=Block pos=Static op=1.00 col=(0,0,0,255)
                           Block <div> [x=966.0 y=8102.7 w=290.0 h=81.6] disp=Block pos=Relative op=1.00 col=(0,0,0,255)
                             Block <div> [x=966.0 y=8102.7 w=290.0 h=46.0] disp=Block pos=Static op=1.00 col=(0,0,0,255)
@@ -472,7 +472,7 @@ Block #document [x=0.0 y=0.0 w=1280.0 h=11309.8] disp=Block pos=Static op=1.00 c
                           Block <div> [x=24.0 y=8368.3 w=394.7 h=394.7] disp=Block pos=Relative op=1.00 col=(0,0,0,255)
                             Block <div> [x=24.0 y=8368.3 w=394.7 h=394.7] disp=Block pos=Static op=1.00 col=(0,0,0,255)
                               Block <div> [x=24.0 y=8368.3 w=394.7 h=394.7] disp=Block pos=Relative op=1.00 col=(0,0,0,255)
-                                Block <img> [x=24.0 y=8368.3 w=394.7 h=0.0] disp=Block pos=Absolute op=1.00 col=(0,0,0,0) hidden=[height:0]
+                                Block <img> [x=24.0 y=8368.3 w=394.7 h=394.7] disp=Block pos=Absolute op=1.00 col=(0,0,0,0)
                         Block <a> [x=24.0 y=8779.0 w=394.7 h=81.6] disp=Block pos=Static op=1.00 col=(0,0,0,255)
                           Block <div> [x=24.0 y=8779.0 w=394.7 h=81.6] disp=Block pos=Relative op=1.00 col=(0,0,0,255)
                             Block <div> [x=24.0 y=8779.0 w=394.7 h=46.0] disp=Block pos=Static op=1.00 col=(0,0,0,255)
@@ -489,7 +489,7 @@ Block #document [x=0.0 y=0.0 w=1280.0 h=11309.8] disp=Block pos=Static op=1.00 c
                           Block <div> [x=442.7 y=8368.3 w=394.7 h=394.7] disp=Block pos=Relative op=1.00 col=(0,0,0,255)
                             Block <div> [x=442.7 y=8368.3 w=394.7 h=394.7] disp=Block pos=Static op=1.00 col=(0,0,0,255)
                               Block <div> [x=442.7 y=8368.3 w=394.7 h=394.7] disp=Block pos=Relative op=1.00 col=(0,0,0,255)
-                                Block <img> [x=442.7 y=8368.3 w=394.7 h=0.0] disp=Block pos=Absolute op=1.00 col=(0,0,0,0) hidden=[height:0]
+                                Block <img> [x=442.7 y=8368.3 w=394.7 h=394.7] disp=Block pos=Absolute op=1.00 col=(0,0,0,0)
                         Block <a> [x=442.7 y=8779.0 w=394.7 h=81.6] disp=Block pos=Static op=1.00 col=(0,0,0,255)
                           Block <div> [x=442.7 y=8779.0 w=394.7 h=81.6] disp=Block pos=Relative op=1.00 col=(0,0,0,255)
                             Block <div> [x=442.7 y=8779.0 w=394.7 h=46.0] disp=Block pos=Static op=1.00 col=(0,0,0,255)
@@ -506,7 +506,7 @@ Block #document [x=0.0 y=0.0 w=1280.0 h=11309.8] disp=Block pos=Static op=1.00 c
                           Block <div> [x=861.3 y=8368.3 w=394.7 h=394.7] disp=Block pos=Relative op=1.00 col=(0,0,0,255)
                             Block <div> [x=861.3 y=8368.3 w=394.7 h=394.7] disp=Block pos=Static op=1.00 col=(0,0,0,255)
                               Block <div> [x=861.3 y=8368.3 w=394.7 h=394.7] disp=Block pos=Relative op=1.00 col=(0,0,0,255)
-                                Block <img> [x=861.3 y=8368.3 w=394.7 h=0.0] disp=Block pos=Absolute op=1.00 col=(0,0,0,0) hidden=[height:0]
+                                Block <img> [x=861.3 y=8368.3 w=394.7 h=394.7] disp=Block pos=Absolute op=1.00 col=(0,0,0,0)
                         Block <a#38v5bGMsCkIC38wSDYQhPb> [x=861.3 y=8779.0 w=394.7 h=81.6] disp=Block pos=Static op=1.00 col=(0,0,0,255)
                           Block <div> [x=861.3 y=8779.0 w=394.7 h=81.6] disp=Block pos=Relative op=1.00 col=(0,0,0,255)
                             Block <div> [x=861.3 y=8779.0 w=394.7 h=46.0] disp=Block pos=Static op=1.00 col=(0,0,0,255)
@@ -810,14 +810,14 @@ Block #document [x=0.0 y=0.0 w=1280.0 h=11309.8] disp=Block pos=Static op=1.00 c
                         Inline "English" [x=589.5 y=11249.0 w=45.9 h=17.5] disp=Inline pos=Static op=1.00 col=(0,0,0,255)
                         Inline <span> [x=643.4 y=11249.0 w=84.0 h=17.5] disp=Inline pos=Static op=1.00 col=(0,0,0,153)
                           Inline "United States" [x=643.4 y=11249.0 w=84.0 h=17.5] disp=Inline pos=Static op=1.00 col=(0,0,0,153)
-                Block <div#locale-search-wrapper> [x=16.0 y=11217.8 w=1248.0 h=40.0] disp=Block pos=Absolute op=0.00 col=(0,0,0,255) hidden=[opacity:0]
-                  Block <div> [x=16.0 y=11217.8 w=1248.0 h=40.0] disp=Block pos=Relative op=1.00 col=(0,0,0,255)
-                    Block <div> [x=16.0 y=11217.8 w=1248.0 h=40.0] disp=Block pos=Relative op=1.00 col=(0,0,0,255)
-                      Block <div> [x=16.0 y=11217.8 w=1248.0 h=40.0] disp=Block pos=Relative op=0.00 col=(0,0,0,255) hidden=[opacity:0]
-                        Inline <label> [x=16.0 y=11217.8 w=1248.0 h=40.0] disp=Inline pos=Static op=1.00 col=(0,0,0,255)
-                          Block <svg> [x=44.0 y=11217.8 w=1248.0 h=0.0] disp=Block pos=Absolute op=1.00 col=(0,0,0,255) hidden=[height:0]
-                            Inline <path> [x=44.0 y=11217.8 w=0.0 h=0.0] disp=Inline pos=Static op=1.00 col=(0,0,0,255)
+                Block <div#locale-search-wrapper> [x=16.0 y=11203.8 w=1248.0 h=54.0] disp=Block pos=Absolute op=0.00 col=(0,0,0,255) hidden=[opacity:0]
+                  Block <div> [x=16.0 y=11203.8 w=1248.0 h=54.0] disp=Block pos=Relative op=1.00 col=(0,0,0,255)
+                    Block <div> [x=16.0 y=11203.8 w=1248.0 h=54.0] disp=Block pos=Relative op=1.00 col=(0,0,0,255)
+                      Block <div> [x=16.0 y=11203.8 w=1248.0 h=54.0] disp=Block pos=Relative op=0.00 col=(0,0,0,255) hidden=[opacity:0]
+                        Inline <label> [x=16.0 y=11203.8 w=1248.0 h=54.0] disp=Inline pos=Static op=1.00 col=(0,0,0,255)
+                          Block <svg> [x=44.0 y=11210.8 w=14.0 h=14.0] disp=Block pos=Absolute op=1.00 col=(0,0,0,255)
+                            Inline <path> [x=44.0 y=11210.8 w=0.0 h=0.0] disp=Inline pos=Static op=1.00 col=(0,0,0,255)
                           Inline <input> [x=68.0 y=11217.8 w=1172.0 h=40.0] disp=InlineBlock pos=Static op=1.00 col=(0,0,0,255)
-                Block <div> [x=0.0 y=111.6 w=1248.0 h=0.0] disp=Block pos=Fixed op=1.00 col=(0,0,0,255) hidden=[height:0]
+                Block <div> [x=0.0 y=111.6 w=1248.0 h=40.0] disp=Block pos=Fixed op=1.00 col=(0,0,0,255)
       Block <div#portal-root> [x=0.0 y=11309.8 w=1280.0 h=0.0] disp=Block pos=Static op=1.00 col=(0,0,0,255) hidden=[height:0]
       Block <iframe> [x=0.0 y=0.0 w=1280.0 h=0.0] disp=Block pos=Absolute op=1.00 col=(0,0,0,255) hidden=[visibility:hidden,height:0]

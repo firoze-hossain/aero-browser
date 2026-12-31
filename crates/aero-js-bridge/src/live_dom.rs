@@ -541,6 +541,31 @@ pub fn install_live_arena(rt: &mut Runtime, state: Rc<RefCell<LiveArenaState>>) 
         }
     });
 
+    let s23c = state.clone();
+    rt.register_host_fn("__aeroLiveContains", move |args| {
+        let Some(p) = args.first().and_then(|v| v.as_i32()).filter(|&i| i >= 0) else {
+            return Ok(Value::from_bool(false));
+        };
+        let Some(c) = args.get(1).and_then(|v| v.as_i32()).filter(|&i| i >= 0) else {
+            return Ok(Value::from_bool(false));
+        };
+        let target = NodeId(p as u32);
+        let mut cur = Some(NodeId(c as u32));
+        let st = s23c.borrow();
+        let mut guard = 0usize;
+        while let Some(nid) = cur {
+            if nid == target {
+                return Ok(Value::from_bool(true));
+            }
+            guard += 1;
+            if guard > 4096 {
+                break;
+            }
+            cur = st.dom.get(nid).and_then(|n| n.parent);
+        }
+        Ok(Value::from_bool(false))
+    });
+
     let s24 = state.clone();
     rt.register_host_str_fn("__aeroLiveQuerySelectorAll", move |args| {
         let sel = args

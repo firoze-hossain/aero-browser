@@ -243,15 +243,15 @@ pub fn evaluate_module(vm: &mut Vm, specifier: &str) -> Result<GcPtr<JsObject>, 
     let mut seen_locals: Vec<String> = vec!["__aero_cur_ns".to_string()];
     let mut live_imports: Vec<(String, String, String)> = Vec::new();
     let mut ns_idx = 0usize;
+    let mut reexport_ns: Vec<String> = Vec::new();
 
     for stmt in &stmts {
-        if let Stmt::Import {
-            specifiers,
-            default_local,
-            ns_local,
-            source: dep_spec,
-        } = stmt
-        {
+        let dep_spec_opt = match stmt {
+            Stmt::Import { source: dep_spec, .. } => Some((dep_spec, true)),
+            Stmt::ExportNamed(_, Some(dep_spec)) => Some((dep_spec, false)),
+            _ => None,
+        };
+        if let Some((dep_spec, is_import)) = dep_spec_opt {
             let resolved_dep = vm
                 .realm
                 .modules
@@ -298,29 +298,42 @@ pub fn evaluate_module(vm: &mut Vm, specifier: &str) -> Result<GcPtr<JsObject>, 
                     false,
                 ));
             }
-            if let Some(def_name) = default_local {
-                live_imports.push((def_name.clone(), ns_param_name.clone(), "default".to_string()));
-            }
-            if let Some(ns_name) = ns_local {
-                if !seen_locals.contains(ns_name) {
-                    let arg_name = format!("__aero_imp_{}", import_values.len());
-                    seen_locals.push(ns_name.clone());
-                    import_params.push(ParamSpec {
-                        pat: Pat::Ident(ns_name.clone()),
-                        default: None,
-                    });
-                    import_values.push(dep_ns.as_value());
-                    import_arg_exprs.push((
-                        Expr::Ident(arg_name, crate::lexer::Span { line: 1, col: 1 }),
-                        false,
-                    ));
+            if is_import {
+                if let Stmt::Import {
+                    specifiers,
+                    default_local,
+                    ns_local,
+                    ..
+                } = stmt
+                {
+                    if let Some(def_name) = default_local {
+                        live_imports.push((def_name.clone(), ns_param_name.clone(), "default".to_string()));
+                    }
+                    if let Some(ns_name) = ns_local {
+                        if !seen_locals.contains(ns_name) {
+                            let arg_name = format!("__aero_imp_{}", import_values.len());
+                            seen_locals.push(ns_name.clone());
+                            import_params.push(ParamSpec {
+                                pat: Pat::Ident(ns_name.clone()),
+                                default: None,
+                            });
+                            import_values.push(dep_ns.as_value());
+                            import_arg_exprs.push((
+                                Expr::Ident(arg_name, crate::lexer::Span { line: 1, col: 1 }),
+                                false,
+                            ));
+                        }
+                    }
+                    for (imported, local) in specifiers {
+                        live_imports.push((local.clone(), ns_param_name.clone(), imported.clone()));
+                    }
                 }
-            }
-            for (imported, local) in specifiers {
-                live_imports.push((local.clone(), ns_param_name.clone(), imported.clone()));
+            } else {
+                reexport_ns.push(ns_param_name);
             }
         }
     }
+    let mut reexport_idx = 0usize;
 
     // 2. Rewrite export statements so live bindings populate `ns` immediately as they execute.
     let mut body_stmts: Vec<Stmt> = Vec::with_capacity(stmts.len() * 2 + 4);
@@ -375,9 +388,63 @@ pub fn evaluate_module(vm: &mut Vm, specifier: &str) -> Result<GcPtr<JsObject>, 
                     Box::new(expr.clone()),
                 )));
             }
-            Stmt::ExportNamed(pairs) => {
+            Stmt::ExportNamed(pairs, from_opt) => {
                 let sp = crate::lexer::Span { line: 1, col: 1 };
+                let ns_param_opt = if from_opt.is_some() {
+                    let p = reexport_ns.get(reexport_idx).cloned();
+                    reexport_idx += 1;
+                    p
+                } else {
+                    None
+                };
                 for (local, exported) in pairs {
+                    if let Some(ref ns_param) = ns_param_opt {
+                        if local == "*" && exported == "*" {
+                            // export * from "..."
+                            let copy_stmt = format!(
+                                "for (const __k of Object.keys({ns_param})) {{ if (__k !== 'default' && !Object.prototype.hasOwnProperty.call(__aero_cur_ns, __k)) {{ Object.defineProperty(__aero_cur_ns, __k, {{ get() {{ return {ns_param}[__k]; }}, enumerable: true, configurable: true }}); }} }}"
+                            );
+                            if let Ok(mut parsed) = parser::parse_module(&copy_stmt) {
+                                body_stmts.append(&mut parsed);
+                            }
+                            continue;
+                        }
+                        let ret_expr = if local == "*" {
+                            Expr::Ident(ns_param.clone(), sp)
+                        } else {
+                            Expr::Member(Box::new(Expr::Ident(ns_param.clone(), sp)), local.clone())
+                        };
+                        let getter = Expr::Func(
+                            None,
+                            FnSig {
+                                params: Vec::new(),
+                                rest: None,
+                                is_async: false,
+                                is_generator: false,
+                                is_arrow: false,
+                                source: None,
+                            },
+                            vec![Stmt::Return(Some(ret_expr))],
+                        );
+                        let desc = Expr::Object(vec![
+                            crate::parser::ObjEntry::Prop("get".to_string(), getter),
+                            crate::parser::ObjEntry::Prop("enumerable".to_string(), Expr::Bool(true)),
+                            crate::parser::ObjEntry::Prop("configurable".to_string(), Expr::Bool(true)),
+                        ]);
+                        let def_call = Expr::Call(
+                            Box::new(Expr::Member(
+                                Box::new(Expr::Ident("Object".to_string(), sp)),
+                                "defineProperty".to_string(),
+                            )),
+                            vec![
+                                (Expr::Ident("__aero_cur_ns".to_string(), sp), false),
+                                (Expr::Str(exported.clone()), false),
+                                (desc, false),
+                            ],
+                        );
+                        body_stmts.push(Stmt::Expr(def_call));
+                        continue;
+                    }
                     let getter = Expr::Func(
                         None,
                         FnSig {

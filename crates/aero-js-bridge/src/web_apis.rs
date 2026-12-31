@@ -1163,7 +1163,11 @@ pub fn install_web_apis(rt: &mut Runtime, http_fn: Option<SharedHttpCallback>) -
         }
 
         let __aeroMutationObservers = [];
+        function __aeroHasMutationObservers() {
+            return __aeroMutationObservers.length > 0;
+        }
         function __aeroNotifyMutation(type, target, extra) {
+            if (__aeroMutationObservers.length === 0) return;
             let attrName = (extra && extra.attributeName) ? extra.attributeName : null;
             let rawOld = (extra && extra.oldValue !== undefined) ? extra.oldValue : null;
             for (let oi = 0; oi < __aeroMutationObservers.length; oi++) {
@@ -1701,27 +1705,44 @@ pub fn install_web_apis(rt: &mut Runtime, http_fn: Option<SharedHttpCallback>) -
                         }
                     }
                 }
-                if (!full.includes('://') && !full.startsWith('data:') && !full.startsWith('blob:') && !full.startsWith('about:')) {
+                let hasScheme = /^[a-zA-Z][a-zA-Z0-9+.-]*:/.test(full);
+                if (!full.includes('://') && !hasScheme) {
                     throw new TypeError('Invalid URL: ' + full);
                 }
                 this.href = full;
                 let protoIdx = full.indexOf('://');
-                this.protocol = protoIdx >= 0 ? full.slice(0, protoIdx + 1) : 'https:';
-                let rest = protoIdx >= 0 ? full.slice(protoIdx + 3) : full;
-                let slashIdx = rest.indexOf('/');
-                this.host = slashIdx >= 0 ? rest.slice(0, slashIdx) : rest;
-                let colonIdx = this.host.indexOf(':');
-                this.hostname = colonIdx >= 0 ? this.host.slice(0, colonIdx) : this.host;
-                this.port = colonIdx >= 0 ? this.host.slice(colonIdx + 1) : '';
-                let pathAndQ = slashIdx >= 0 ? rest.slice(slashIdx) : '/';
-                let hIdx = pathAndQ.indexOf('#');
-                this.hash = (hIdx >= 0 && hIdx < pathAndQ.length - 1) ? pathAndQ.slice(hIdx) : '';
-                let pathNoHash = hIdx >= 0 ? pathAndQ.slice(0, hIdx) : pathAndQ;
-                let qIdx = pathNoHash.indexOf('?');
-                this.pathname = qIdx >= 0 ? pathNoHash.slice(0, qIdx) : pathNoHash;
+                let pathNoHash = '';
+                let qIdx = -1;
+                if (protoIdx >= 0) {
+                    this.protocol = full.slice(0, protoIdx + 1);
+                    let rest = full.slice(protoIdx + 3);
+                    let slashIdx = rest.indexOf('/');
+                    this.host = slashIdx >= 0 ? rest.slice(0, slashIdx) : rest;
+                    let colonIdx = this.host.indexOf(':');
+                    this.hostname = colonIdx >= 0 ? this.host.slice(0, colonIdx) : this.host;
+                    this.port = colonIdx >= 0 ? this.host.slice(colonIdx + 1) : '';
+                    let pathAndQ = slashIdx >= 0 ? rest.slice(slashIdx) : '/';
+                    let hIdx = pathAndQ.indexOf('#');
+                    this.hash = (hIdx >= 0 && hIdx < pathAndQ.length - 1) ? pathAndQ.slice(hIdx) : '';
+                    pathNoHash = hIdx >= 0 ? pathAndQ.slice(0, hIdx) : pathAndQ;
+                    qIdx = pathNoHash.indexOf('?');
+                    this.pathname = qIdx >= 0 ? pathNoHash.slice(0, qIdx) : pathNoHash;
+                } else {
+                    let schemeColon = full.indexOf(':');
+                    this.protocol = full.slice(0, schemeColon + 1).toLowerCase();
+                    this.host = '';
+                    this.hostname = '';
+                    this.port = '';
+                    let afterColon = full.slice(schemeColon + 1);
+                    let hIdx = afterColon.indexOf('#');
+                    this.hash = (hIdx >= 0 && hIdx < afterColon.length - 1) ? afterColon.slice(hIdx) : '';
+                    pathNoHash = hIdx >= 0 ? afterColon.slice(0, hIdx) : afterColon;
+                    qIdx = pathNoHash.indexOf('?');
+                    this.pathname = qIdx >= 0 ? pathNoHash.slice(0, qIdx) : pathNoHash;
+                }
                 this.search = (qIdx >= 0 && qIdx < pathNoHash.length - 1) ? pathNoHash.slice(qIdx) : '';
                 this.searchParams = new URLSearchParams(this.search);
-                this.origin = this.protocol + '//' + this.host;
+                this.origin = protoIdx >= 0 ? (this.protocol + '//' + this.host) : 'null';
             }
             toString() { return this.href; }
             static canParse(url, base) {

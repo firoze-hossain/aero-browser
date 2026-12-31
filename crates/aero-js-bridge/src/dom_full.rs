@@ -743,6 +743,10 @@ pub fn install_full_dom_webidl(rt: &mut Runtime) {
         };
         Node.prototype.contains = function(other) {
             if (!other || typeof other !== 'object') return false;
+            if (this === other) return true;
+            if (this.__nid !== undefined && other.__nid !== undefined && typeof __aeroLiveContains === 'function') {
+                return __aeroLiveContains(this.__nid, other.__nid);
+            }
             let cur = other;
             while (cur) {
                 if (cur === this) return true;
@@ -765,6 +769,34 @@ pub fn install_full_dom_webidl(rt: &mut Runtime) {
             let ia = all.indexOf(this), ib = all.indexOf(other);
             if (ia < 0 || ib < 0) return 35; // DISCONNECTED (1) | IMPLEMENTATION_SPECIFIC (32) | PRECEDING (2)
             return ia < ib ? 4 : 2;
+        };
+        Node.prototype.isSameNode = function(other) {
+            return this === other;
+        };
+        Node.prototype.isEqualNode = function(other) {
+            if (!other || typeof other !== 'object') return false;
+            if (this === other) return true;
+            if (this.nodeType !== other.nodeType) return false;
+            if (this.nodeName !== other.nodeName) return false;
+            if (this.nodeType === 3 || this.nodeType === 8) {
+                if ((this.nodeValue || this.textContent || '') !== (other.nodeValue || other.textContent || '')) return false;
+            } else if (this.nodeType === 1) {
+                let a1 = this.attributes, a2 = other.attributes;
+                let l1 = a1 ? a1.length : 0, l2 = a2 ? a2.length : 0;
+                if (l1 !== l2) return false;
+                for (let i = 0; i < l1; i++) {
+                    let attr = a1[i];
+                    if (!other.hasAttribute || !other.hasAttribute(attr.name) || other.getAttribute(attr.name) !== attr.value) {
+                        return false;
+                    }
+                }
+            }
+            let c1 = this.childNodes || [], c2 = other.childNodes || [];
+            if (c1.length !== c2.length) return false;
+            for (let i = 0; i < c1.length; i++) {
+                if (!c1[i].isEqualNode || !c1[i].isEqualNode(c2[i])) return false;
+            }
+            return true;
         };
         EventTarget.prototype.addEventListener = function(type, fn, opts) {
             let t = '' + type;

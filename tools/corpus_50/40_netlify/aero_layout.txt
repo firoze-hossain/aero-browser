@@ -76,7 +76,7 @@ Block #document [x=0.0 y=0.0 w=1280.0 h=19302.3] disp=Block pos=Static op=1.00 c
                               Inline "→" [x=132.0 y=819.5 w=14.0 h=21.0] disp=Inline pos=Static op=1.00 col=(19,22,25,255) hidden=[visibility:hidden]
                             Inline "" [x=132.0 y=840.5 w=3.9 h=21.0] disp=Inline pos=Static op=1.00 col=(19,22,25,255) hidden=[visibility:hidden]
                     Flex <div> [x=108.0 y=92.0 w=0.0 h=765.5] disp=Flex pos=Relative op=1.00 col=(255,255,255,255) hidden=[visibility:hidden]
-                      Block <img> [x=88.0 y=72.0 w=0.0 h=0.0] disp=Block pos=Absolute op=1.00 col=(255,255,255,255) hidden=[visibility:hidden]
+                      Block <img> [x=88.0 y=72.0 w=0.0 h=461.6] disp=Block pos=Absolute op=1.00 col=(255,255,255,255) hidden=[visibility:hidden]
                       Block <p> [x=108.0 y=92.0 w=0.0 h=54.0] disp=Block pos=Static op=1.00 col=(255,255,255,255) hidden=[visibility:hidden]
                         Inline "Build with AI" [x=108.0 y=92.0 w=36.0 h=54.0] disp=Inline pos=Static op=1.00 col=(255,255,255,255) hidden=[visibility:hidden]
                       Block <p> [x=108.0 y=178.0 w=0.0 h=249.6] disp=Block pos=Static op=1.00 col=(255,255,255,255) hidden=[visibility:hidden]
@@ -129,7 +129,7 @@ Block #document [x=0.0 y=0.0 w=1280.0 h=19302.3] disp=Block pos=Static op=1.00 c
                                 Flex <a#cta-nav-solutions-why-netlify-partner-directory> [x=96.0 y=623.5 w=0.0 h=45.0] disp=Flex pos=Static op=1.00 col=(19,22,25,255) hidden=[visibility:hidden]
                                   Inline "Partner directory" [x=96.0 y=623.5 w=0.0 h=45.0] disp=Inline pos=Static op=1.00 col=(19,22,25,255) hidden=[visibility:hidden]
                     Flex <div> [x=108.0 y=92.0 w=0.0 h=580.5] disp=Flex pos=Relative op=1.00 col=(255,255,255,255) hidden=[visibility:hidden]
-                      Block <img> [x=88.0 y=72.0 w=0.0 h=0.0] disp=Block pos=Absolute op=1.00 col=(255,255,255,255) hidden=[visibility:hidden]
+                      Block <img> [x=88.0 y=72.0 w=0.0 h=492.8] disp=Block pos=Absolute op=1.00 col=(255,255,255,255) hidden=[visibility:hidden]
                       Block <p> [x=108.0 y=92.0 w=0.0 h=54.0] disp=Block pos=Static op=1.00 col=(255,255,255,255) hidden=[visibility:hidden]
                         Inline "Talk to sales" [x=108.0 y=92.0 w=36.0 h=54.0] disp=Inline pos=Static op=1.00 col=(255,255,255,255) hidden=[visibility:hidden]
                       Block <p> [x=108.0 y=178.0 w=0.0 h=280.8] disp=Block pos=Static op=1.00 col=(255,255,255,255) hidden=[visibility:hidden]
@@ -374,15 +374,15 @@ Block #document [x=0.0 y=0.0 w=1280.0 h=19302.3] disp=Block pos=Static op=1.00 c
           Block <div> [x=0.0 y=704.0 w=32.0 h=54.0] disp=Block pos=Static op=1.00 col=(19,22,25,255)
             Flex <ul> [x=0.0 y=720.0 w=32.0 h=22.0] disp=Flex pos=Static op=0.40 col=(19,22,25,255)
               Grid <li> [x=0.0 y=720.0 w=0.0 h=22.0] disp=Grid pos=Static op=1.00 col=(19,22,25,255)
-                Block <img> [x=0.0 y=720.0 w=0.0 h=0.0] disp=Block pos=Static op=1.00 col=(19,22,25,255)
+                Block <img> [x=0.0 y=720.0 w=152.0 h=0.0] disp=Block pos=Static op=1.00 col=(19,22,25,255) hidden=[height:0]
               Grid <li> [x=16.0 y=720.0 w=0.0 h=22.0] disp=Grid pos=Static op=1.00 col=(19,22,25,255)
-                Block <img> [x=16.0 y=720.0 w=0.0 h=0.0] disp=Block pos=Static op=1.00 col=(19,22,25,255)
+                Block <img> [x=16.0 y=720.0 w=150.0 h=0.0] disp=Block pos=Static op=1.00 col=(19,22,25,255) hidden=[height:0]
               Grid <li> [x=32.0 y=720.0 w=0.0 h=22.0] disp=Grid pos=Static op=1.00 col=(19,22,25,255)
-                Block <img> [x=32.0 y=720.0 w=0.0 h=0.0] disp=Block pos=Static op=1.00 col=(19,22,25,255)
+                Block <img> [x=32.0 y=720.0 w=80.0 h=0.0] disp=Block pos=Static op=1.00 col=(19,22,25,255) hidden=[height:0]
               Grid <li> [x=48.0 y=720.0 w=0.0 h=22.0] disp=Grid pos=Static op=1.00 col=(19,22,25,255)
-                Block <img> [x=48.0 y=720.0 w=0.0 h=0.0] disp=Block pos=Static op=1.00 col=(19,22,25,255)
+                Block <img> [x=48.0 y=720.0 w=140.0 h=0.0] disp=Block pos=Static op=1.00 col=(19,22,25,255) hidden=[height:0]
               Grid <li> [x=64.0 y=720.0 w=0.0 h=22.0] disp=Grid pos=Static op=1.00 col=(19,22,25,255)
-                Block <img> [x=64.0 y=720.0 w=0.0 h=0.0] disp=Block pos=Static op=1.00 col=(19,22,25,255)
+                Block <img> [x=64.0 y=720.0 w=291.0 h=0.0] disp=Block pos=Static op=1.00 col=(19,22,25,255) hidden=[height:0]
         Grid <section> [x=0.0 y=758.0 w=1280.0 h=1369.0] disp=Grid pos=Static op=1.00 col=(19,22,25,255)
           Grid <div> [x=32.0 y=822.0 w=0.0 h=1241.0] disp=Grid pos=Static op=1.00 col=(19,22,25,255)
             Flex <div> [x=32.0 y=822.0 w=1216.0 h=207.0] disp=Flex pos=Static op=1.00 col=(19,22,25,255)
@@ -1074,7 +1074,7 @@ Block #document [x=0.0 y=0.0 w=1280.0 h=19302.3] disp=Block pos=Static op=1.00 c
             Grid <n-tabs> [x=32.0 y=10694.2 w=80.0 h=410.0] disp=Grid pos=Static op=1.00 col=(19,22,25,255)
               Block <div> [x=64.0 y=10694.2 w=16.0 h=40.0] disp=Block pos=Static op=1.00 col=(19,22,25,255)
                 Flex <div> [x=64.0 y=10694.2 w=16.0 h=40.0] disp=Flex pos=Static op=1.00 col=(19,22,25,255)
-                  Flex <button#mya6qdt9-tab-0> [x=80.0 y=10696.2 w=36.0 h=36.0] disp=InlineFlex pos=Relative op=1.00 col=(19,22,25,255)
+                  Flex <button#myblrljj-tab-0> [x=80.0 y=10696.2 w=36.0 h=36.0] disp=InlineFlex pos=Relative op=1.00 col=(19,22,25,255)
                     Inline <svg> [x=80.0 y=10704.2 w=4.0 h=16.0] disp=InlineBlock pos=Static op=1.00 col=(1,212,229,255)
                       Inline "" [x=64.0 y=8.0 w=0.0 h=0.0] disp=Inline pos=Static op=1.00 col=(1,212,229,255)
                       Inline <symbol#ai:ph:browser> [x=64.0 y=8.0 w=0.0 h=0.0] disp=Inline pos=Static op=1.00 col=(1,212,229,255)
@@ -1083,7 +1083,7 @@ Block #document [x=0.0 y=0.0 w=1280.0 h=19302.3] disp=Block pos=Static op=1.00 c
                       Inline "" [x=64.0 y=8.0 w=0.0 h=0.0] disp=Inline pos=Static op=1.00 col=(1,212,229,255)
                     Inline <span> [x=92.0 y=10704.5 w=24.0 h=15.4] disp=Inline pos=Static op=1.00 col=(19,22,25,255)
                       Inline "Marketing site" [x=92.0 y=10704.5 w=94.9 h=15.4] disp=Inline pos=Static op=1.00 col=(19,22,25,255)
-                  Flex <button#mya6qdt9-tab-1> [x=148.0 y=10696.2 w=36.0 h=36.0] disp=InlineFlex pos=Relative op=1.00 col=(19,22,25,255)
+                  Flex <button#myblrljj-tab-1> [x=148.0 y=10696.2 w=36.0 h=36.0] disp=InlineFlex pos=Relative op=1.00 col=(19,22,25,255)
                     Inline <svg> [x=148.0 y=10704.2 w=4.6 h=16.0] disp=InlineBlock pos=Static op=1.00 col=(86,83,76,255)
                       Inline "" [x=132.0 y=8.0 w=0.0 h=0.0] disp=Inline pos=Static op=1.00 col=(86,83,76,255)
                       Inline <symbol#ai:ph:robot> [x=132.0 y=8.0 w=0.0 h=0.0] disp=Inline pos=Static op=1.00 col=(86,83,76,255)
@@ -1092,7 +1092,7 @@ Block #document [x=0.0 y=0.0 w=1280.0 h=19302.3] disp=Block pos=Static op=1.00 c
                       Inline "" [x=132.0 y=8.0 w=0.0 h=0.0] disp=Inline pos=Static op=1.00 col=(86,83,76,255)
                     Inline <span> [x=160.6 y=10704.5 w=23.4 h=15.4] disp=Inline pos=Static op=1.00 col=(19,22,25,255)
                       Inline "Sales agent" [x=160.6 y=10704.5 w=81.7 h=15.4] disp=Inline pos=Static op=1.00 col=(19,22,25,255)
-                  Flex <button#mya6qdt9-tab-2> [x=216.0 y=10696.2 w=36.0 h=36.0] disp=InlineFlex pos=Relative op=1.00 col=(19,22,25,255)
+                  Flex <button#myblrljj-tab-2> [x=216.0 y=10696.2 w=36.0 h=36.0] disp=InlineFlex pos=Relative op=1.00 col=(19,22,25,255)
                     Inline <svg> [x=216.0 y=10704.2 w=4.5 h=16.0] disp=InlineBlock pos=Static op=1.00 col=(86,83,76,255)
                       Inline "" [x=200.0 y=8.0 w=0.0 h=0.0] disp=Inline pos=Static op=1.00 col=(86,83,76,255)
                       Inline <symbol#ai:ph:shopping-cart> [x=200.0 y=8.0 w=0.0 h=0.0] disp=Inline pos=Static op=1.00 col=(86,83,76,255)
@@ -1101,7 +1101,7 @@ Block #document [x=0.0 y=0.0 w=1280.0 h=19302.3] disp=Block pos=Static op=1.00 c
                       Inline "" [x=200.0 y=8.0 w=0.0 h=0.0] disp=Inline pos=Static op=1.00 col=(86,83,76,255)
                     Inline <span> [x=228.5 y=10704.5 w=23.5 h=15.4] disp=Inline pos=Static op=1.00 col=(19,22,25,255)
                       Inline "Ecommerce" [x=228.5 y=10704.5 w=82.5 h=15.4] disp=Inline pos=Static op=1.00 col=(19,22,25,255)
-                  Flex <button#mya6qdt9-tab-3> [x=284.0 y=10696.2 w=36.0 h=36.0] disp=InlineFlex pos=Relative op=1.00 col=(19,22,25,255)
+                  Flex <button#myblrljj-tab-3> [x=284.0 y=10696.2 w=36.0 h=36.0] disp=InlineFlex pos=Relative op=1.00 col=(19,22,25,255)
                     Inline <svg> [x=284.0 y=10704.2 w=5.1 h=16.0] disp=InlineBlock pos=Static op=1.00 col=(86,83,76,255)
                       Inline "" [x=268.0 y=8.0 w=0.0 h=0.0] disp=Inline pos=Static op=1.00 col=(86,83,76,255)
                       Inline <symbol#ai:ph:music-notes> [x=268.0 y=8.0 w=0.0 h=0.0] disp=Inline pos=Static op=1.00 col=(86,83,76,255)
@@ -1110,7 +1110,7 @@ Block #document [x=0.0 y=0.0 w=1280.0 h=19302.3] disp=Block pos=Static op=1.00 c
                       Inline "" [x=268.0 y=8.0 w=0.0 h=0.0] disp=Inline pos=Static op=1.00 col=(86,83,76,255)
                     Inline <span> [x=297.1 y=10704.5 w=22.9 h=15.4] disp=Inline pos=Static op=1.00 col=(19,22,25,255)
                       Inline "Music app" [x=297.1 y=10704.5 w=71.6 h=15.4] disp=Inline pos=Static op=1.00 col=(19,22,25,255)
-                  Flex <button#mya6qdt9-tab-4> [x=352.0 y=10696.2 w=36.0 h=36.0] disp=InlineFlex pos=Relative op=1.00 col=(19,22,25,255)
+                  Flex <button#myblrljj-tab-4> [x=352.0 y=10696.2 w=36.0 h=36.0] disp=InlineFlex pos=Relative op=1.00 col=(19,22,25,255)
                     Inline <svg> [x=352.0 y=10704.2 w=3.6 h=16.0] disp=InlineBlock pos=Static op=1.00 col=(86,83,76,255)
                       Inline "" [x=336.0 y=8.0 w=0.0 h=0.0] disp=Inline pos=Static op=1.00 col=(86,83,76,255)
                       Inline <symbol#ai:ph:buildings> [x=336.0 y=8.0 w=0.0 h=0.0] disp=Inline pos=Static op=1.00 col=(86,83,76,255)
@@ -1121,7 +1121,7 @@ Block #document [x=0.0 y=0.0 w=1280.0 h=19302.3] disp=Block pos=Static op=1.00 c
                       Inline "Internal platform" [x=363.6 y=10704.5 w=108.9 h=15.4] disp=Inline pos=Static op=1.00 col=(19,22,25,255)
               Block <div> [x=32.0 y=10766.2 w=80.0 h=338.0] disp=Block pos=Static op=1.00 col=(19,22,25,255)
                 Grid <div> [x=32.0 y=10782.2 w=80.0 h=290.0] disp=Grid pos=Relative op=1.00 col=(19,22,25,255)
-                  Grid <div#mya6qdt9-panel-0> [x=32.0 y=10782.2 w=0.0 h=58.0] disp=Grid pos=Static op=1.00 col=(19,22,25,255)
+                  Grid <div#myblrljj-panel-0> [x=32.0 y=10782.2 w=0.0 h=58.0] disp=Grid pos=Static op=1.00 col=(19,22,25,255)
                     Grid <a#cta-case-studies-marketing-site> [x=32.0 y=10782.2 w=0.0 h=58.0] disp=Grid pos=Relative op=1.00 col=(255,255,255,255)
                       Block <div> [x=32.0 y=10782.2 w=0.0 h=58.0] disp=Block pos=Absolute op=1.00 col=(255,255,255,255)
                         Block <div> [x=32.0 y=10782.2 w=0.0 h=0.0] disp=Block pos=Absolute op=1.00 col=(255,255,255,255)
@@ -1129,7 +1129,7 @@ Block #document [x=0.0 y=0.0 w=1280.0 h=19302.3] disp=Block pos=Static op=1.00 c
                           Block <img> [x=32.0 y=10782.2 w=0.0 h=0.0] disp=Block pos=Absolute op=0.00 col=(255,255,255,255) hidden=[opacity:0]
                       Block <div> [x=40.0 y=10797.2 w=0.0 h=39.7] disp=Block pos=Absolute op=1.00 col=(255,255,255,255)
                         Block <img> [x=40.0 y=10797.2 w=0.0 h=0.0] disp=Block pos=Absolute op=1.00 col=(255,255,255,255)
-                      Block <img> [x=32.0 y=10782.2 w=0.0 h=0.0] disp=Block pos=Static op=1.00 col=(255,255,255,255)
+                      Block <img> [x=32.0 y=10782.2 w=104.0 h=0.0] disp=Block pos=Static op=1.00 col=(255,255,255,255) hidden=[height:0]
                       Flex <span#cta-case-studies-marketing-site-text> [x=48.0 y=10786.2 w=0.0 h=24.0] disp=InlineFlex pos=Static op=1.00 col=(19,22,25,255)
                         Inline "Read the story" [x=48.0 y=10787.7 w=0.0 h=21.0] disp=Inline pos=Static op=1.00 col=(19,22,25,255)
                         Grid <span> [x=56.0 y=10786.2 w=32.0 h=24.0] disp=InlineGrid pos=Static op=1.00 col=(19,22,25,255)
@@ -1151,7 +1151,7 @@ Block #document [x=0.0 y=0.0 w=1280.0 h=19302.3] disp=Block pos=Static op=1.00 c
                       Grid <div> [x=32.0 y=10814.2 w=0.0 h=26.0] disp=Grid pos=Static op=1.00 col=(255,255,255,255)
                         Block <h3#cta-case-studies-marketing-site-title> [x=32.0 y=10814.2 w=0.0 h=26.0] disp=Block pos=Static op=1.00 col=(255,255,255,255)
                           Inline "League of Legends launches to 100 millio" [x=32.0 y=10814.2 w=4.3 h=0.0] disp=Inline pos=Static op=1.00 col=(255,255,255,255) hidden=[height:0]
-                  Grid <div#mya6qdt9-panel-1> [x=32.0 y=10840.2 w=0.0 h=58.0] disp=Grid pos=Static op=1.00 col=(19,22,25,255)
+                  Grid <div#myblrljj-panel-1> [x=32.0 y=10840.2 w=0.0 h=58.0] disp=Grid pos=Static op=1.00 col=(19,22,25,255)
                     Grid <a#cta-case-studies-sales-agent> [x=32.0 y=10840.2 w=0.0 h=58.0] disp=Grid pos=Relative op=1.00 col=(255,255,255,255)
                       Block <div> [x=32.0 y=10840.2 w=0.0 h=58.0] disp=Block pos=Absolute op=1.00 col=(255,255,255,255)
                         Block <div> [x=32.0 y=10840.2 w=0.0 h=0.0] disp=Block pos=Absolute op=1.00 col=(255,255,255,255)
@@ -1159,7 +1159,7 @@ Block #document [x=0.0 y=0.0 w=1280.0 h=19302.3] disp=Block pos=Static op=1.00 c
                           Block <img> [x=32.0 y=10840.2 w=0.0 h=0.0] disp=Block pos=Absolute op=0.00 col=(255,255,255,255) hidden=[opacity:0]
                       Block <div> [x=40.0 y=10855.2 w=0.0 h=39.7] disp=Block pos=Absolute op=0.00 col=(255,255,255,255) hidden=[opacity:0]
                         Block <img> [x=40.0 y=10855.2 w=0.0 h=0.0] disp=Block pos=Absolute op=1.00 col=(255,255,255,255)
-                      Block <img> [x=32.0 y=10840.2 w=0.0 h=0.0] disp=Block pos=Static op=0.00 col=(255,255,255,255) hidden=[opacity:0]
+                      Block <img> [x=32.0 y=10840.2 w=583.0 h=0.0] disp=Block pos=Static op=0.00 col=(255,255,255,255) hidden=[opacity:0,height:0]
                       Flex <span#cta-case-studies-sales-agent-text> [x=48.0 y=10844.2 w=0.0 h=24.0] disp=InlineFlex pos=Static op=0.00 col=(19,22,25,255) hidden=[opacity:0]
                         Inline "Read the story" [x=48.0 y=10845.7 w=0.0 h=21.0] disp=Inline pos=Static op=1.00 col=(19,22,25,255)
                         Grid <span> [x=56.0 y=10844.2 w=32.0 h=24.0] disp=InlineGrid pos=Static op=1.00 col=(19,22,25,255)
@@ -1181,7 +1181,7 @@ Block #document [x=0.0 y=0.0 w=1280.0 h=19302.3] disp=Block pos=Static op=1.00 c
                       Grid <div> [x=32.0 y=10872.2 w=0.0 h=26.0] disp=Grid pos=Static op=0.00 col=(255,255,255,255) hidden=[opacity:0]
                         Block <h3#cta-case-studies-sales-agent-title> [x=32.0 y=10872.2 w=0.0 h=26.0] disp=Block pos=Static op=1.00 col=(255,255,255,255)
                           Inline "Anil built a sales agent in days, not mo" [x=32.0 y=10872.2 w=3.9 h=0.0] disp=Inline pos=Static op=1.00 col=(255,255,255,255) hidden=[height:0]
-                  Grid <div#mya6qdt9-panel-2> [x=32.0 y=10898.2 w=0.0 h=58.0] disp=Grid pos=Static op=1.00 col=(19,22,25,255)
+                  Grid <div#myblrljj-panel-2> [x=32.0 y=10898.2 w=0.0 h=58.0] disp=Grid pos=Static op=1.00 col=(19,22,25,255)
                     Grid <a#cta-case-studies-ecommerce> [x=32.0 y=10898.2 w=0.0 h=58.0] disp=Grid pos=Relative op=1.00 col=(255,255,255,255)
                       Block <div> [x=32.0 y=10898.2 w=0.0 h=58.0] disp=Block pos=Absolute op=0.00 col=(255,255,255,255) hidden=[opacity:0]
                         Block <div> [x=32.0 y=10898.2 w=0.0 h=0.0] disp=Block pos=Absolute op=1.00 col=(255,255,255,255)
@@ -1189,7 +1189,7 @@ Block #document [x=0.0 y=0.0 w=1280.0 h=19302.3] disp=Block pos=Static op=1.00 c
                           Block <img> [x=32.0 y=10898.2 w=0.0 h=0.0] disp=Block pos=Absolute op=0.00 col=(255,255,255,255) hidden=[opacity:0]
                       Block <div> [x=40.0 y=10913.2 w=0.0 h=39.7] disp=Block pos=Absolute op=0.00 col=(255,255,255,255) hidden=[opacity:0]
                         Block <img> [x=40.0 y=10913.2 w=0.0 h=0.0] disp=Block pos=Absolute op=1.00 col=(255,255,255,255)
-                      Block <img> [x=32.0 y=10898.2 w=0.0 h=0.0] disp=Block pos=Static op=0.00 col=(255,255,255,255) hidden=[opacity:0]
+                      Block <img> [x=32.0 y=10898.2 w=800.0 h=0.0] disp=Block pos=Static op=0.00 col=(255,255,255,255) hidden=[opacity:0,height:0]
                       Flex <span#cta-case-studies-ecommerce-text> [x=48.0 y=10902.2 w=0.0 h=24.0] disp=InlineFlex pos=Static op=0.00 col=(19,22,25,255) hidden=[opacity:0]
                         Inline "Read the story" [x=48.0 y=10903.7 w=0.0 h=21.0] disp=Inline pos=Static op=1.00 col=(19,22,25,255)
                         Grid <span> [x=56.0 y=10902.2 w=32.0 h=24.0] disp=InlineGrid pos=Static op=1.00 col=(19,22,25,255)
@@ -1211,7 +1211,7 @@ Block #document [x=0.0 y=0.0 w=1280.0 h=19302.3] disp=Block pos=Static op=1.00 c
                       Grid <div> [x=32.0 y=10930.2 w=0.0 h=26.0] disp=Grid pos=Static op=0.00 col=(255,255,255,255) hidden=[opacity:0]
                         Block <h3#cta-case-studies-ecommerce-title> [x=32.0 y=10930.2 w=0.0 h=26.0] disp=Block pos=Static op=1.00 col=(255,255,255,255)
                           Inline "Rapha’s team ships as often as they want" [x=32.0 y=10930.2 w=5.2 h=0.0] disp=Inline pos=Static op=1.00 col=(255,255,255,255) hidden=[height:0]
-                  Grid <div#mya6qdt9-panel-3> [x=32.0 y=10956.2 w=0.0 h=58.0] disp=Grid pos=Static op=1.00 col=(19,22,25,255)
+                  Grid <div#myblrljj-panel-3> [x=32.0 y=10956.2 w=0.0 h=58.0] disp=Grid pos=Static op=1.00 col=(19,22,25,255)
                     Grid <a#cta-case-studies-music-app> [x=32.0 y=10956.2 w=0.0 h=58.0] disp=Grid pos=Relative op=1.00 col=(255,255,255,255)
                       Block <div> [x=32.0 y=10956.2 w=0.0 h=58.0] disp=Block pos=Absolute op=0.00 col=(255,255,255,255) hidden=[opacity:0]
                         Block <div> [x=32.0 y=10956.2 w=0.0 h=0.0] disp=Block pos=Absolute op=1.00 col=(255,255,255,255)
@@ -1240,7 +1240,7 @@ Block #document [x=0.0 y=0.0 w=1280.0 h=19302.3] disp=Block pos=Static op=1.00 c
                       Grid <div> [x=32.0 y=10988.2 w=0.0 h=26.0] disp=Grid pos=Static op=0.00 col=(255,255,255,255) hidden=[opacity:0]
                         Block <h3#cta-case-studies-music-app-title> [x=32.0 y=10988.2 w=0.0 h=26.0] disp=Block pos=Static op=1.00 col=(255,255,255,255)
                           Inline "Jay turned the 101 freeway into music." [x=32.0 y=10988.2 w=3.7 h=0.0] disp=Inline pos=Static op=1.00 col=(255,255,255,255) hidden=[height:0]
-                  Grid <div#mya6qdt9-panel-4> [x=32.0 y=11014.2 w=0.0 h=58.0] disp=Grid pos=Static op=1.00 col=(19,22,25,255)
+                  Grid <div#myblrljj-panel-4> [x=32.0 y=11014.2 w=0.0 h=58.0] disp=Grid pos=Static op=1.00 col=(19,22,25,255)
                     Grid <a#cta-case-studies-internal-platform> [x=32.0 y=11014.2 w=0.0 h=58.0] disp=Grid pos=Relative op=1.00 col=(255,255,255,255)
                       Block <div> [x=32.0 y=11014.2 w=0.0 h=58.0] disp=Block pos=Absolute op=1.00 col=(255,255,255,255)
                         Block <div> [x=32.0 y=11014.2 w=0.0 h=0.0] disp=Block pos=Absolute op=1.00 col=(255,255,255,255)
@@ -1248,7 +1248,7 @@ Block #document [x=0.0 y=0.0 w=1280.0 h=19302.3] disp=Block pos=Static op=1.00 c
                           Block <img> [x=32.0 y=11014.2 w=0.0 h=0.0] disp=Block pos=Absolute op=0.00 col=(255,255,255,255) hidden=[opacity:0]
                       Block <div> [x=40.0 y=11029.2 w=0.0 h=39.7] disp=Block pos=Absolute op=0.00 col=(255,255,255,255) hidden=[opacity:0]
                         Block <img> [x=40.0 y=11029.2 w=0.0 h=0.0] disp=Block pos=Absolute op=1.00 col=(255,255,255,255)
-                      Block <img> [x=32.0 y=11014.2 w=0.0 h=0.0] disp=Block pos=Static op=0.00 col=(255,255,255,255) hidden=[opacity:0]
+                      Block <img> [x=32.0 y=11014.2 w=200.0 h=0.0] disp=Block pos=Static op=0.00 col=(255,255,255,255) hidden=[opacity:0,height:0]
                       Flex <span#cta-case-studies-internal-platform-text> [x=48.0 y=11018.2 w=0.0 h=24.0] disp=InlineFlex pos=Static op=0.00 col=(19,22,25,255) hidden=[opacity:0]
                         Inline "Read the story" [x=48.0 y=11019.7 w=0.0 h=21.0] disp=Inline pos=Static op=1.00 col=(19,22,25,255)
                         Grid <span> [x=56.0 y=11018.2 w=32.0 h=24.0] disp=InlineGrid pos=Static op=1.00 col=(19,22,25,255)
@@ -1454,7 +1454,7 @@ Block #document [x=0.0 y=0.0 w=1280.0 h=19302.3] disp=Block pos=Static op=1.00 c
           Grid <ul> [x=0.0 y=16726.3 w=32.0 h=967.0] disp=Grid pos=Static op=1.00 col=(19,22,25,255)
             Grid <li> [x=32.0 y=16758.3 w=0.0 h=443.0] disp=Grid pos=Static op=1.00 col=(19,22,25,255)
               Grid <div> [x=32.0 y=16758.3 w=176.0 h=443.0] disp=Grid pos=Relative op=1.00 col=(19,22,25,255)
-                Block <img> [x=32.0 y=16758.3 w=176.0 h=0.0] disp=Block pos=Absolute op=1.00 col=(19,22,25,255) hidden=[height:0]
+                Block <img> [x=32.0 y=16758.3 w=176.0 h=176.0] disp=Block pos=Absolute op=1.00 col=(19,22,25,255)
                 Grid <span> [x=88.0 y=16758.3 w=64.0 h=64.0] disp=InlineGrid pos=Static op=1.00 col=(255,255,255,255)
                   Inline <svg> [x=88.0 y=16758.3 w=64.0 h=64.0] disp=InlineBlock pos=Static op=1.00 col=(255,255,255,255)
                     Inline "" [x=56.0 y=0.0 w=0.0 h=0.0] disp=Inline pos=Static op=1.00 col=(255,255,255,255)
@@ -1485,7 +1485,7 @@ Block #document [x=0.0 y=0.0 w=1280.0 h=19302.3] disp=Block pos=Static op=1.00 c
                     Inline "Connect your agent" [x=309.0 y=17144.3 w=0.0 h=45.0] disp=Inline pos=Static op=1.00 col=(19,22,25,255)
             Grid <li> [x=32.0 y=17281.3 w=0.0 h=380.0] disp=Grid pos=Static op=1.00 col=(19,22,25,255)
               Grid <div> [x=32.0 y=17281.3 w=176.0 h=380.0] disp=Grid pos=Relative op=1.00 col=(19,22,25,255)
-                Block <img> [x=32.0 y=17281.3 w=176.0 h=0.0] disp=Block pos=Absolute op=1.00 col=(19,22,25,255) hidden=[height:0]
+                Block <img> [x=32.0 y=17281.3 w=176.0 h=176.0] disp=Block pos=Absolute op=1.00 col=(19,22,25,255)
                 Grid <span> [x=88.0 y=17281.3 w=64.0 h=64.0] disp=InlineGrid pos=Static op=1.00 col=(255,255,255,255)
                   Inline <svg> [x=88.0 y=17281.3 w=64.0 h=64.0] disp=InlineBlock pos=Static op=1.00 col=(255,255,255,255)
                     Inline "" [x=56.0 y=523.0 w=0.0 h=0.0] disp=Inline pos=Static op=1.00 col=(255,255,255,255)
@@ -1526,7 +1526,7 @@ Block #document [x=0.0 y=0.0 w=1280.0 h=19302.3] disp=Block pos=Static op=1.00 c
               Block <div> [x=24.0 y=17985.3 w=0.0 h=458.0] disp=Block pos=Relative op=1.00 col=(19,22,25,255)
                 Grid <form> [x=41.0 y=18002.3 w=0.0 h=424.0] disp=Grid pos=Relative op=1.00 col=(19,22,25,255)
                   Grid <div> [x=41.0 y=18002.3 w=0.0 h=240.0] disp=Grid pos=Static op=1.00 col=(19,22,25,255)
-                    Block <textarea#prompt-box-59zxd8> [x=49.0 y=18010.3 w=0.0 h=0.0] disp=Block pos=Static op=1.00 col=(19,22,25,255)
+                    Block <textarea#prompt-box-hi8m0g> [x=49.0 y=18010.3 w=0.0 h=0.0] disp=Block pos=Static op=1.00 col=(19,22,25,255)
                     Grid <div> [x=41.0 y=18018.3 w=0.0 h=224.0] disp=Grid pos=Static op=1.00 col=(19,22,25,255)
                       Block <p> [x=49.0 y=18026.3 w=0.0 h=96.0] disp=Block pos=Static op=1.00 col=(86,83,76,255)
                         Inline "Build a portfolio site for my photograph" [x=49.0 y=18026.3 w=89.0 h=168.0] disp=Inline pos=Static op=1.00 col=(86,83,76,255)
@@ -1750,3 +1750,23 @@ Block #document [x=0.0 y=0.0 w=1280.0 h=19302.3] disp=Block pos=Static op=1.00 c
             Inline <use> [x=0.0 y=0.0 w=0.0 h=0.0] disp=Inline pos=Static op=1.00 col=(163,176,181,255)
             Inline "" [x=0.0 y=0.0 w=0.0 h=0.0] disp=Inline pos=Static op=1.00 col=(163,176,181,255)
           Inline "Ask Netlify" [x=331.0 y=79.5 w=78.4 h=15.0] disp=Inline pos=Static op=1.00 col=(163,176,181,255)
+      Block <div#onetrust-consent-sdk> [x=0.0 y=19302.3 w=1280.0 h=0.0] disp=Block pos=Static op=1.00 col=(19,22,25,255) hidden=[height:0]
+        Block <div#onetrust-banner-sdk> [x=37.0 y=595.4 w=310.0 h=87.6] disp=Block pos=Fixed op=1.00 col=(19,22,25,255)
+          Block <div> [x=37.0 y=595.4 w=310.0 h=87.6] disp=Block pos=Relative op=1.00 col=(19,22,25,255)
+            Block <div> [x=37.0 y=595.4 w=310.0 h=87.6] disp=Block pos=Static op=1.00 col=(19,22,25,255)
+              Inline <div#onetrust-group-container> [x=37.0 y=595.4 w=310.0 h=71.0] disp=Inline pos=Static op=1.00 col=(19,22,25,255)
+                Block <div#onetrust-policy> [x=37.0 y=595.4 w=310.0 h=71.0] disp=Block pos=Static op=1.00 col=(19,22,25,255)
+                  Block <div#onetrust-policy-text> [x=37.0 y=595.4 w=286.0 h=71.0] disp=Block pos=Static op=1.00 col=(19,22,25,255)
+                    Inline "We use cookies to improve your browsing " [x=37.0 y=595.4 w=258.9 h=42.0] disp=Inline pos=Static op=1.00 col=(19,22,25,255)
+                    Block <a> [x=37.0 y=645.4 w=148.6 h=21.0] disp=Block pos=Static op=1.00 col=(19,22,25,255)
+                      Inline "Read our Privacy Policy" [x=37.0 y=645.4 w=148.6 h=21.0] disp=Inline pos=Static op=1.00 col=(19,22,25,255)
+              Inline <div#onetrust-button-group-parent> [x=347.0 y=595.4 w=310.0 h=87.6] disp=Inline pos=Static op=1.00 col=(19,22,25,255)
+                Block <div#onetrust-button-group> [x=347.0 y=595.4 w=310.0 h=87.6] disp=Block pos=Static op=1.00 col=(19,22,25,255)
+                  Flex <div> [x=347.0 y=611.4 w=310.0 h=42.8] disp=Flex pos=Static op=1.00 col=(19,22,25,255)
+                    Inline <button#onetrust-reject-all-handler> [x=364.0 y=624.4 w=0.0 h=16.8] disp=InlineBlock pos=Static op=1.00 col=(19,22,25,255)
+                      Inline "Reject All" [x=364.0 y=624.4 w=58.4 h=16.8] disp=Inline pos=Static op=1.00 col=(19,22,25,255)
+                    Inline <button#onetrust-accept-btn-handler> [x=406.0 y=624.4 w=0.0 h=16.8] disp=InlineBlock pos=Static op=1.00 col=(19,22,25,255)
+                      Inline "Accept All" [x=406.0 y=624.4 w=61.5 h=16.8] disp=Inline pos=Static op=1.00 col=(19,22,25,255)
+                  Block <button#onetrust-pc-btn-handler> [x=347.0 y=666.2 w=175.0 h=16.8] disp=Block pos=Static op=1.00 col=(19,22,25,255)
+                    Inline "Cookies Settings" [x=347.0 y=666.2 w=105.1 h=16.8] disp=Inline pos=Static op=1.00 col=(19,22,25,255)
+              Block <div#onetrust-close-btn-container> [x=37.0 y=583.4 w=326.0 h=99.6] disp=Block pos=Absolute op=1.00 col=(19,22,25,255)

@@ -1665,7 +1665,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                     ic,
                 });
             }
-            Stmt::ExportNamed(_) => {
+            Stmt::ExportNamed(_, _) => {
                 // Handled by module::evaluate_module linker after execution.
             }
             Stmt::ClassDecl {

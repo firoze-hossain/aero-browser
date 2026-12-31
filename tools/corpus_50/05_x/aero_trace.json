@@ -1,125 +1,175 @@
 {
   "url": "https://x.com/",
-  "html_fetch_ms": 345.34,
-  "html_first_paint_ms": 345.34,
-  "css_fetch_ms": 542.91,
-  "js_init_ms": 13885.29,
-  "dom_interactive_ms": 14773.53,
-  "load_ms": 14773.54,
-  "total_ready_ms": 14773.54,
+  "html_fetch_ms": 319.59,
+  "html_first_paint_ms": 319.59,
+  "css_fetch_ms": 2220.27,
+  "js_init_ms": 658.85,
+  "dom_interactive_ms": 3198.7,
+  "load_ms": 3198.7,
+  "total_ready_ms": 3198.7,
   "resources": [
     {
       "url": "https://x.com/",
       "kind": "document",
       "status": 200,
       "start_ms": 0.0,
-      "duration_ms": 345.34,
-      "bytes": 29183,
+      "duration_ms": 319.59,
+      "bytes": 38220,
       "from_cache": false,
       "error": null
     },
     {
-      "url": "https://abs.twimg.com/x-web/x-web/assets/styles-c6916cf78cd2b.css",
+      "url": "https://abs.twimg.com/x-web/x-web/assets/styles-c7d247ff861f4.css",
       "kind": "css",
       "status": 200,
-      "start_ms": 369.34,
-      "duration_ms": 511.74,
-      "bytes": 483487,
+      "start_ms": 336.09,
+      "duration_ms": 264.57,
+      "bytes": 450770,
       "from_cache": false,
       "error": null
     },
     {
-      "url": "https://abs.twimg.com/x-web/x-web/entry-client-logged-out-c485892a5085c.js",
+      "url": "https://abs.twimg.com/x-web/x-web/entry-client-logged-out-cb75b352e065c.js",
       "kind": "js",
       "status": 200,
-      "start_ms": 943.92,
-      "duration_ms": 163.25,
-      "bytes": 72290,
+      "start_ms": 2607.4,
+      "duration_ms": 52.92,
+      "bytes": 51713,
       "from_cache": false,
       "error": null
     },
     {
-      "url": "https://abs.twimg.com/x-web/x-web/assets/c9f20275f3069.js",
-      "kind": "js",
-      "status": 200,
-      "start_ms": 1107.63,
-      "duration_ms": 127.8,
-      "bytes": 2031,
+      "url": "//abs.twimg.com/x-web/x-web/assets/df0688c3f-c8a83195f460e.css\":\"https://abs.twimg.com/x-web/x-web/assets/chunk-use-jetfuel-strings-c3ee96caa0509.css",
+      "kind": "css",
+      "status": 0,
+      "start_ms": 2660.58,
+      "duration_ms": 0.02,
+      "bytes": 0,
       "from_cache": false,
-      "error": null
+      "error": "Transport failure"
+    },
+    {
+      "url": "https://abs.twimg.com/x-web/x-web/assets/c1e8a5d20e0fe.js",
+      "kind": "js",
+      "status": 404,
+      "start_ms": 2660.74,
+      "duration_ms": 45.58,
+      "bytes": 3656,
+      "from_cache": false,
+      "error": "HTTP 404"
+    },
+    {
+      "url": "https://abs.twimg.com/x-web/x-web/assets/startup-vendor-cc0cd9e4e467d.js",
+      "kind": "js",
+      "status": 404,
+      "start_ms": 2706.37,
+      "duration_ms": 52.01,
+      "bytes": 3656,
+      "from_cache": false,
+      "error": "HTTP 404"
+    },
+    {
+      "url": "https://abs.twimg.com/x-web/x-web/assets/startup-cca559bd1a47c.js",
+      "kind": "js",
+      "status": 404,
+      "start_ms": 2758.42,
+      "duration_ms": 47.58,
+      "bytes": 3656,
+      "from_cache": false,
+      "error": "HTTP 404"
+    },
+    {
+      "url": "https://abs.twimg.com/x-web/x-web/assets/startup-dynamic-c8251161d74d6.js",
+      "kind": "js",
+      "status": 404,
+      "start_ms": 2806.04,
+      "duration_ms": 50.06,
+      "bytes": 3656,
+      "from_cache": false,
+      "error": "HTTP 404"
     },
     {
       "url": "https://api.x.com/1.1/guest/activate.json",
       "kind": "fetch",
       "status": 200,
-      "start_ms": 942.66,
-      "duration_ms": 333.99,
+      "start_ms": 2605.05,
+      "duration_ms": 311.01,
       "bytes": 37,
       "from_cache": false,
       "error": null
     },
     {
-      "url": "https://abs.twimg.com/x-web/x-web/assets/startup-vendor-c5eefdcbbd55c.js",
+      "url": "https://abs.twimg.com/x-web/x-web/assets/c1e8a5d20e0fe.js",
       "kind": "js",
-      "status": 200,
-      "start_ms": 1235.48,
-      "duration_ms": 3357.43,
-      "bytes": 1157903,
+      "status": 404,
+      "start_ms": 2870.53,
+      "duration_ms": 45.53,
+      "bytes": 3656,
       "from_cache": false,
-      "error": null
+      "error": "HTTP 404"
     },
     {
-      "url": "https://abs.twimg.com/x-web/x-web/assets/startup-cc9f3900c611c.js",
-      "kind": "js",
-      "status": 200,
-      "start_ms": 4596.23,
-      "duration_ms": 4597.83,
-      "bytes": 1075334,
-      "from_cache": false,
-      "error": null
-    },
-    {
-      "url": "https://abs.twimg.com/x-web/x-web/assets/startup-dynamic-ca67ced801e31.js",
-      "kind": "js",
-      "status": 200,
-      "start_ms": 9202.69,
-      "duration_ms": 2770.39,
-      "bytes": 809609,
-      "from_cache": false,
-      "error": null
-    },
-    {
-      "url": "https://api.x.com/1.1/guest/activate.json",
+      "url": "https://api.x.com/1.1/help/settings.json?include_zero_rate=true&feature_set_token=e8bbcb4ea417bee311aa1cb644dc555dedff2eab",
       "kind": "fetch",
       "status": 200,
-      "start_ms": 13527.64,
-      "duration_ms": 328.06,
-      "bytes": 37,
-      "from_cache": false,
-      "error": null
-    },
-    {
-      "url": "https://x.com/sw.js",
-      "kind": "js",
-      "status": 200,
-      "start_ms": 13527.64,
-      "duration_ms": 458.82,
-      "bytes": 42259,
-      "from_cache": false,
-      "error": null
-    },
-    {
-      "url": "https://abs.twimg.com/x-web/x-web/assets/ca0cb9d7eb5e3.js",
-      "kind": "js",
-      "status": 200,
-      "start_ms": 14012.3,
-      "duration_ms": 273.54,
-      "bytes": 30828,
+      "start_ms": 2917.96,
+      "duration_ms": 268.33,
+      "bytes": 1051,
       "from_cache": false,
       "error": null
     }
   ],
   "script_timings": [],
   "boot_checklist": [],
-  "issues": []
+  "issues": [
+    {
+      "severity": "ERROR",
+      "category": "JS",
+      "url": "https://abs.twimg.com/x-web/x-web/entry-client-logged-out-cb75b352e065c.js",
+      "line": 1,
+      "message": "https://abs.twimg.com/x-web/x-web/entry-client-logged-out-cb75b352e065c.js:1: ReferenceError: Module './assets/c1e8a5d20e0fe.js' not found"
+    },
+    {
+      "severity": "ERROR",
+      "category": "NET",
+      "url": "//abs.twimg.com/x-web/x-web/assets/df0688c3f-c8a83195f460e.css\":\"https://abs.twimg.com/x-web/x-web/assets/chunk-use-jetfuel-strings-c3ee96caa0509.css",
+      "line": 0,
+      "message": "Transport error fetching css"
+    },
+    {
+      "severity": "ERROR",
+      "category": "NET",
+      "url": "https://abs.twimg.com/x-web/x-web/assets/c1e8a5d20e0fe.js",
+      "line": 0,
+      "message": "HTTP 404 fetching js | GET https://abs.twimg.com/x-web/x-web/assets/c1e8a5d20e0fe.js | req_hdrs=[] | req_body=[] | resp_hdrs=[perf: 7402827104; content-type: text/html;charset=utf-8; cache-control: no-cache; x-transaction-id: 0ac95219a8f2691a; x-xss-protection: 0; timing-allow-origin: https://twitter.com, https://mobile.twitter.com, https://x.com, https://mobile.x.com, https://lite.x.com; content-security-policy: default-src 'none'; img-src https://abs.twimg.com; script-src https://abs.twimg.com about:; style-src https://abs.twimg.com 'unsafe-inline'; font-src https://abs.twimg.com https://twitter.com; connect-src 'none'; object-src 'none'; media-src 'none'; frame-src 'none'; report-uri https://twitter.com/i/csp_report?a=ORTGK%3D%3D%3D&ro=false; cross-origin-resource-policy: cross-origin; server-timing: x-cache;desc=HIT, x-tw-cdn;desc=FT; x-content-type-options: nosniff; accept-ranges: bytes; date: Thu, 31 Dec 2026 13:27:47 GMT; x-served-by: t4_p, cache-nrt-rjtt7900099-NRT, cache-bom-vanm7210022-BOM; x-cache: HIT, HIT; vary: Origin, Accept-Encoding; strict-transport-security: max-age=300; x-tw-cdn: FT; access-control-allow-origin: *] | resp_body=[<!DOCTYPE html>\n<html lang=\"en\" class=\"dog\">\n  <head>\n    <meta http-equiv=\"Content-Type\" content=\"text/html; charset=utf-8\">\n    <meta name=\"viewport\" content=\"width=device-width, initial-scale=1.0\">\n    <title>X / ?</title>\n    <meta name=\"version\" content=\"1\">\n    <link href=\"https://abs.twimg.com/favicons/twitter.3.ico\" rel=\"shortcut icon\" type=\"image/x-icon\">\n    <link rel=\"stylesheet\" href=\"https://abs.twimg.com/errors/fullscreen_errors-047ca1475a6efac7c9c89a9ff92b7a20.css\">\n  </head>\n  <body dir=\"auto\">\n    <div class=\"top\">\n      <svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 1519 200\">\n        <defs/>\n        <path d=\"M708 103l9-5 13 1 2-2 5 1h8l1-1 42-5h7l7 3v1l12-2a9368 9368 0 0129-6l2-5 12 1 6-2 3 1 2 1v-2l13-2v1l4 2 7-1h1l17-3 1 2 4-1 18-7 3-1 4-1h9l13-1 1-4 3-2 13 1v2l2]"
+    },
+    {
+      "severity": "ERROR",
+      "category": "NET",
+      "url": "https://abs.twimg.com/x-web/x-web/assets/startup-vendor-cc0cd9e4e467d.js",
+      "line": 0,
+      "message": "HTTP 404 fetching js | GET https://abs.twimg.com/x-web/x-web/assets/startup-vendor-cc0cd9e4e467d.js | req_hdrs=[] | req_body=[] | resp_hdrs=[perf: 7402827104; content-type: text/html;charset=utf-8; cache-control: no-cache; x-transaction-id: d478be28709910b5; x-xss-protection: 0; timing-allow-origin: https://twitter.com, https://mobile.twitter.com, https://x.com, https://mobile.x.com, https://lite.x.com; content-security-policy: default-src 'none'; img-src https://abs.twimg.com; script-src https://abs.twimg.com about:; style-src https://abs.twimg.com 'unsafe-inline'; font-src https://abs.twimg.com https://twitter.com; connect-src 'none'; object-src 'none'; media-src 'none'; frame-src 'none'; report-uri https://twitter.com/i/csp_report?a=ORTGK%3D%3D%3D&ro=false; cross-origin-resource-policy: cross-origin; server-timing: x-cache;desc=HIT, x-tw-cdn;desc=FT; x-content-type-options: nosniff; accept-ranges: bytes; date: Thu, 31 Dec 2026 13:27:47 GMT; x-served-by: t4_p, cache-nrt-rjtt7900028-NRT, cache-bom-vanm7210022-BOM; x-cache: HIT, HIT; vary: Accept-Encoding, Available-Dictionary, Origin; strict-transport-security: max-age=300; x-tw-cdn: FT; access-control-allow-origin: *] | resp_body=[<!DOCTYPE html>\n<html lang=\"en\" class=\"dog\">\n  <head>\n    <meta http-equiv=\"Content-Type\" content=\"text/html; charset=utf-8\">\n    <meta name=\"viewport\" content=\"width=device-width, initial-scale=1.0\">\n    <title>X / ?</title>\n    <meta name=\"version\" content=\"1\">\n    <link href=\"https://abs.twimg.com/favicons/twitter.3.ico\" rel=\"shortcut icon\" type=\"image/x-icon\">\n    <link rel=\"stylesheet\" href=\"https://abs.twimg.com/errors/fullscreen_errors-047ca1475a6efac7c9c89a9ff92b7a20.css\">\n  </head>\n  <body dir=\"auto\">\n    <div class=\"top\">\n      <svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 1519 200\">\n        <defs/>\n        <path d=\"M708 103l9-5 13 1 2-2 5 1h8l1-1 42-5h7l7 3v1l12-2a9368 9368 0 0129-6l2-5 12 1 6-2 3 1 2 1v-2l13-2v1l4 2 7-1h1l17-3 1 2 4-1 18-7 3-1 4-1h9l13-1 1-4 3-2 13 1v2l2]"
+    },
+    {
+      "severity": "ERROR",
+      "category": "NET",
+      "url": "https://abs.twimg.com/x-web/x-web/assets/startup-cca559bd1a47c.js",
+      "line": 0,
+      "message": "HTTP 404 fetching js | GET https://abs.twimg.com/x-web/x-web/assets/startup-cca559bd1a47c.js | req_hdrs=[] | req_body=[] | resp_hdrs=[perf: 7402827104; content-type: text/html;charset=utf-8; cache-control: no-cache; x-transaction-id: c737d8db2e3785fb; x-xss-protection: 0; timing-allow-origin: https://twitter.com, https://mobile.twitter.com, https://x.com, https://mobile.x.com, https://lite.x.com; content-security-policy: default-src 'none'; img-src https://abs.twimg.com; script-src https://abs.twimg.com about:; style-src https://abs.twimg.com 'unsafe-inline'; font-src https://abs.twimg.com https://twitter.com; connect-src 'none'; object-src 'none'; media-src 'none'; frame-src 'none'; report-uri https://twitter.com/i/csp_report?a=ORTGK%3D%3D%3D&ro=false; cross-origin-resource-policy: cross-origin; server-timing: x-cache;desc=HIT, x-tw-cdn;desc=FT; x-content-type-options: nosniff; accept-ranges: bytes; date: Thu, 31 Dec 2026 13:27:47 GMT; x-served-by: t4_p, cache-nrt-rjtf7700094-NRT, cache-bom-vanm7210022-BOM; x-cache: HIT, HIT; vary: Accept-Encoding, Available-Dictionary, Origin; strict-transport-security: max-age=300; x-tw-cdn: FT; access-control-allow-origin: *] | resp_body=[<!DOCTYPE html>\n<html lang=\"en\" class=\"dog\">\n  <head>\n    <meta http-equiv=\"Content-Type\" content=\"text/html; charset=utf-8\">\n    <meta name=\"viewport\" content=\"width=device-width, initial-scale=1.0\">\n    <title>X / ?</title>\n    <meta name=\"version\" content=\"1\">\n    <link href=\"https://abs.twimg.com/favicons/twitter.3.ico\" rel=\"shortcut icon\" type=\"image/x-icon\">\n    <link rel=\"stylesheet\" href=\"https://abs.twimg.com/errors/fullscreen_errors-047ca1475a6efac7c9c89a9ff92b7a20.css\">\n  </head>\n  <body dir=\"auto\">\n    <div class=\"top\">\n      <svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 1519 200\">\n        <defs/>\n        <path d=\"M708 103l9-5 13 1 2-2 5 1h8l1-1 42-5h7l7 3v1l12-2a9368 9368 0 0129-6l2-5 12 1 6-2 3 1 2 1v-2l13-2v1l4 2 7-1h1l17-3 1 2 4-1 18-7 3-1 4-1h9l13-1 1-4 3-2 13 1v2l2]"
+    },
+    {
+      "severity": "ERROR",
+      "category": "NET",
+      "url": "https://abs.twimg.com/x-web/x-web/assets/startup-dynamic-c8251161d74d6.js",
+      "line": 0,
+      "message": "HTTP 404 fetching js | GET https://abs.twimg.com/x-web/x-web/assets/startup-dynamic-c8251161d74d6.js | req_hdrs=[] | req_body=[] | resp_hdrs=[perf: 7402827104; content-type: text/html;charset=utf-8; cache-control: no-cache; x-transaction-id: 7ababb1a296b898c; x-xss-protection: 0; timing-allow-origin: https://twitter.com, https://mobile.twitter.com, https://x.com, https://mobile.x.com, https://lite.x.com; content-security-policy: default-src 'none'; img-src https://abs.twimg.com; script-src https://abs.twimg.com about:; style-src https://abs.twimg.com 'unsafe-inline'; font-src https://abs.twimg.com https://twitter.com; connect-src 'none'; object-src 'none'; media-src 'none'; frame-src 'none'; report-uri https://twitter.com/i/csp_report?a=ORTGK%3D%3D%3D&ro=false; cross-origin-resource-policy: cross-origin; server-timing: x-cache;desc=HIT, x-tw-cdn;desc=FT; x-content-type-options: nosniff; accept-ranges: bytes; date: Thu, 31 Dec 2026 13:27:47 GMT; x-served-by: t4_p, cache-nrt-rjtf7700075-NRT, cache-bom-vanm7210022-BOM; x-cache: HIT, HIT; vary: Accept-Encoding, Available-Dictionary, Origin; strict-transport-security: max-age=300; x-tw-cdn: FT; access-control-allow-origin: *] | resp_body=[<!DOCTYPE html>\n<html lang=\"en\" class=\"dog\">\n  <head>\n    <meta http-equiv=\"Content-Type\" content=\"text/html; charset=utf-8\">\n    <meta name=\"viewport\" content=\"width=device-width, initial-scale=1.0\">\n    <title>X / ?</title>\n    <meta name=\"version\" content=\"1\">\n    <link href=\"https://abs.twimg.com/favicons/twitter.3.ico\" rel=\"shortcut icon\" type=\"image/x-icon\">\n    <link rel=\"stylesheet\" href=\"https://abs.twimg.com/errors/fullscreen_errors-047ca1475a6efac7c9c89a9ff92b7a20.css\">\n  </head>\n  <body dir=\"auto\">\n    <div class=\"top\">\n      <svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 1519 200\">\n        <defs/>\n        <path d=\"M708 103l9-5 13 1 2-2 5 1h8l1-1 42-5h7l7 3v1l12-2a9368 9368 0 0129-6l2-5 12 1 6-2 3 1 2 1v-2l13-2v1l4 2 7-1h1l17-3 1 2 4-1 18-7 3-1 4-1h9l13-1 1-4 3-2 13 1v2l2]"
+    },
+    {
+      "severity": "ERROR",
+      "category": "NET",
+      "url": "https://abs.twimg.com/x-web/x-web/assets/c1e8a5d20e0fe.js",
+      "line": 0,
+      "message": "HTTP 404 fetching js | GET https://abs.twimg.com/x-web/x-web/assets/c1e8a5d20e0fe.js | req_hdrs=[] | req_body=[] | resp_hdrs=[perf: 7402827104; content-type: text/html;charset=utf-8; cache-control: no-cache; x-transaction-id: 0ac95219a8f2691a; x-xss-protection: 0; timing-allow-origin: https://twitter.com, https://mobile.twitter.com, https://x.com, https://mobile.x.com, https://lite.x.com; content-security-policy: default-src 'none'; img-src https://abs.twimg.com; script-src https://abs.twimg.com about:; style-src https://abs.twimg.com 'unsafe-inline'; font-src https://abs.twimg.com https://twitter.com; connect-src 'none'; object-src 'none'; media-src 'none'; frame-src 'none'; report-uri https://twitter.com/i/csp_report?a=ORTGK%3D%3D%3D&ro=false; cross-origin-resource-policy: cross-origin; server-timing: x-cache;desc=HIT, x-tw-cdn;desc=FT; x-content-type-options: nosniff; accept-ranges: bytes; date: Thu, 31 Dec 2026 13:27:47 GMT; x-served-by: t4_p, cache-nrt-rjtt7900099-NRT, cache-bom-vanm7210022-BOM; x-cache: HIT, HIT; vary: Origin, Accept-Encoding; strict-transport-security: max-age=300; x-tw-cdn: FT; access-control-allow-origin: *] | resp_body=[<!DOCTYPE html>\n<html lang=\"en\" class=\"dog\">\n  <head>\n    <meta http-equiv=\"Content-Type\" content=\"text/html; charset=utf-8\">\n    <meta name=\"viewport\" content=\"width=device-width, initial-scale=1.0\">\n    <title>X / ?</title>\n    <meta name=\"version\" content=\"1\">\n    <link href=\"https://abs.twimg.com/favicons/twitter.3.ico\" rel=\"shortcut icon\" type=\"image/x-icon\">\n    <link rel=\"stylesheet\" href=\"https://abs.twimg.com/errors/fullscreen_errors-047ca1475a6efac7c9c89a9ff92b7a20.css\">\n  </head>\n  <body dir=\"auto\">\n    <div class=\"top\">\n      <svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 1519 200\">\n        <defs/>\n        <path d=\"M708 103l9-5 13 1 2-2 5 1h8l1-1 42-5h7l7 3v1l12-2a9368 9368 0 0129-6l2-5 12 1 6-2 3 1 2 1v-2l13-2v1l4 2 7-1h1l17-3 1 2 4-1 18-7 3-1 4-1h9l13-1 1-4 3-2 13 1v2l2]"
+    }
+  ]
 }

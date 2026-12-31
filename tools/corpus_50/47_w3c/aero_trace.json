@@ -1,30 +1,30 @@
 {
   "url": "https://www.w3.org/",
-  "html_fetch_ms": 99.54,
-  "html_first_paint_ms": 99.54,
-  "css_fetch_ms": 18.48,
-  "js_init_ms": 593.39,
-  "dom_interactive_ms": 711.41,
-  "load_ms": 711.41,
-  "total_ready_ms": 711.41,
+  "html_fetch_ms": 39.59,
+  "html_first_paint_ms": 39.59,
+  "css_fetch_ms": 17.2,
+  "js_init_ms": 337.21,
+  "dom_interactive_ms": 394.0,
+  "load_ms": 394.0,
+  "total_ready_ms": 394.0,
   "resources": [
     {
       "url": "https://www.w3.org/",
       "kind": "document",
       "status": 200,
       "start_ms": 0.0,
-      "duration_ms": 99.54,
-      "bytes": 5842,
+      "duration_ms": 39.59,
+      "bytes": 5838,
       "from_cache": false,
       "error": null
     },
     {
-      "url": "https://www.w3.org:443/cdn-cgi/challenge-platform/h/g/orchestrate/chl_page/v1?ray=a7217a072d6fdb14",
+      "url": "https://www.w3.org:443/cdn-cgi/challenge-platform/h/g/orchestrate/chl_page/v1?ray=a729a68ebfbe33d3",
       "kind": "fetch",
       "status": 200,
-      "start_ms": 167.45,
-      "duration_ms": 94.19,
-      "bytes": 811884,
+      "start_ms": 104.53,
+      "duration_ms": 87.23,
+      "bytes": 791123,
       "from_cache": false,
       "error": null
     }
@@ -35,9 +35,16 @@
     {
       "severity": "ERROR",
       "category": "JS",
-      "url": "https://www.w3.org:443/cdn-cgi/challenge-platform/h/g/orchestrate/chl_page/v1?ray=a7217a072d6fdb14",
+      "url": "https://www.w3.org:443/cdn-cgi/challenge-platform/h/g/orchestrate/chl_page/v1?ray=a729a68ebfbe33d3",
       "line": 1,
-      "message": "https://www.w3.org:443/cdn-cgi/challenge-platform/h/g/orchestrate/chl_page/v1?ray=a7217a072d6fdb14:1: TypeError: value is not a function in '<anon>' pc=0"
+      "message": "https://www.w3.org:443/cdn-cgi/challenge-platform/h/g/orchestrate/chl_page/v1?ray=a729a68ebfbe33d3:1: TypeError: value is not a function in '<anon>' pc=0"
+    },
+    {
+      "severity": "ERROR",
+      "category": "JS",
+      "url": "https://www.w3.org/",
+      "line": 1,
+      "message": "async timer: TypeError: value is not a function in '<anon>' pc=32"
     }
   ]
 }
