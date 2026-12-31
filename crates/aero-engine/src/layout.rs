@@ -3330,7 +3330,38 @@ impl<'a> LayoutBox<'a> {
                     intrinsic_content.min(max_avail)
                 }
             }
-            _ => (containing_block.content.width - total_non_content).max(0.0),
+            _ => {
+                let mut replaced_w = None;
+                if let Some(s) = style {
+                    if let Some(tag) = s.node.tag_name() {
+                        if matches!(tag, "img" | "svg" | "canvas" | "video") {
+                            let attr_w = s
+                                .node
+                                .element_data()
+                                .and_then(|e| e.get_attr("width"))
+                                .and_then(|v| v.trim().trim_end_matches("px").parse::<f32>().ok());
+                            if let Some(w) = attr_w {
+                                replaced_w = Some(w.max(0.0));
+                            } else if tag == "svg" {
+                                let vb_w = s
+                                    .node
+                                    .element_data()
+                                    .and_then(|e| e.get_attr("viewbox").or_else(|| e.get_attr("viewBox")))
+                                    .and_then(|vb| {
+                                        let nums: Vec<f32> = vb
+                                            .split(|c: char| c.is_ascii_whitespace() || c == ',')
+                                            .filter(|p| !p.is_empty())
+                                            .filter_map(|p| p.parse::<f32>().ok())
+                                            .collect();
+                                        if nums.len() == 4 && nums[2] > 0.0 { Some(nums[2]) } else { None }
+                                    });
+                                replaced_w = Some(vb_w.unwrap_or(300.0));
+                            }
+                        }
+                    }
+                }
+                replaced_w.unwrap_or_else(|| (containing_block.content.width - total_non_content).max(0.0))
+            }
         };
 
         if let Some(min_val) = style.and_then(|s| s.value("min-width")) {
@@ -4027,13 +4058,46 @@ impl<'a> LayoutBox<'a> {
                 }
             } else if !has_explicit_h && self.dimensions.content.height == 0.0 {
                 if let Some(tag) = style.node.tag_name() {
-                    match tag {
-                        "h1" => self.dimensions.content.height = 42.0,
-                        "h2" => self.dimensions.content.height = 32.0,
-                        "h3" => self.dimensions.content.height = 26.0,
-                        "p" | "a" | "span" | "li" => self.dimensions.content.height = 22.0,
-                        "button" => self.dimensions.content.height = 36.0,
-                        _ => {}
+                    if matches!(tag, "img" | "svg" | "canvas" | "video") {
+                        let attr_h = style
+                            .node
+                            .element_data()
+                            .and_then(|e| e.get_attr("height"))
+                            .and_then(|v| v.trim().trim_end_matches("px").parse::<f32>().ok());
+                        if let Some(h) = attr_h {
+                            self.dimensions.content.height = h.max(0.0);
+                        } else if tag == "svg" {
+                            let vb_h = style
+                                .node
+                                .element_data()
+                                .and_then(|e| e.get_attr("viewbox").or_else(|| e.get_attr("viewBox")))
+                                .and_then(|vb| {
+                                    let nums: Vec<f32> = vb
+                                        .split(|c: char| c.is_ascii_whitespace() || c == ',')
+                                        .filter(|p| !p.is_empty())
+                                        .filter_map(|p| p.parse::<f32>().ok())
+                                        .collect();
+                                    if nums.len() == 4 && nums[2] > 0.0 && nums[3] > 0.0 {
+                                        if self.dimensions.content.width > 0.0 {
+                                            Some(self.dimensions.content.width * nums[3] / nums[2])
+                                        } else {
+                                            Some(nums[3])
+                                        }
+                                    } else {
+                                        None
+                                    }
+                                });
+                            self.dimensions.content.height = vb_h.unwrap_or(150.0);
+                        }
+                    } else {
+                        match tag {
+                            "h1" => self.dimensions.content.height = 42.0,
+                            "h2" => self.dimensions.content.height = 32.0,
+                            "h3" => self.dimensions.content.height = 26.0,
+                            "p" | "a" | "span" | "li" => self.dimensions.content.height = 22.0,
+                            "button" => self.dimensions.content.height = 36.0,
+                            _ => {}
+                        }
                     }
                 } else if style.node.is_text() {
                     self.dimensions.content.height = 20.0;
