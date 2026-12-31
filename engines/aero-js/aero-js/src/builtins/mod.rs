@@ -3641,21 +3641,39 @@ fn object_proto_to_string(vm: &mut Vm, this: Value, _args: &[Value]) -> Result<V
                 cur = o.prototype;
             }
         }
+        let mut cur_val = this;
+        let mut cur_obj = obj;
+        loop {
+            if let ObjectKind::Proxy { target, handler } = cur_obj.kind {
+                if handler.is_null() {
+                    return Err(vm.make_type_error("Cannot perform 'Object.prototype.toString' on a proxy that has been revoked"));
+                }
+                if is_callable(cur_val) {
+                    return Ok(JsString::from_str_alloc(&mut vm.heap, "[object Function]").as_value());
+                }
+                if let Some(to) = target.as_object() {
+                    cur_val = target;
+                    cur_obj = to;
+                    continue;
+                }
+            }
+            break;
+        }
         let arg_atom = vm.realm.atoms.intern("__is_arguments__");
-        if vm.realm.get_prop_on(obj, arg_atom).is_some() {
+        if vm.realm.get_prop_on(cur_obj, arg_atom).is_some() {
             return Ok(JsString::from_str_alloc(&mut vm.heap, "[object Arguments]").as_value());
         }
-        if obj == vm.realm.number_proto {
+        if cur_obj == vm.realm.number_proto {
             return Ok(JsString::from_str_alloc(&mut vm.heap, "[object Number]").as_value());
         }
-        if obj == vm.realm.boolean_proto {
+        if cur_obj == vm.realm.boolean_proto {
             return Ok(JsString::from_str_alloc(&mut vm.heap, "[object Boolean]").as_value());
         }
-        if obj == vm.realm.string_proto {
+        if cur_obj == vm.realm.string_proto {
             return Ok(JsString::from_str_alloc(&mut vm.heap, "[object String]").as_value());
         }
         let pa = vm.realm.atoms.intern("__prim__");
-        if let Some(p) = vm.realm.get_prop_on(obj, pa) {
+        if let Some(p) = vm.realm.get_prop_on(cur_obj, pa) {
             if p.is_number() {
                 return Ok(JsString::from_str_alloc(&mut vm.heap, "[object Number]").as_value());
             }
@@ -3666,7 +3684,7 @@ fn object_proto_to_string(vm: &mut Vm, this: Value, _args: &[Value]) -> Result<V
                 return Ok(JsString::from_str_alloc(&mut vm.heap, "[object String]").as_value());
             }
         }
-        let tag = match obj.kind {
+        let tag = match cur_obj.kind {
             ObjectKind::Array => "[object Array]",
             ObjectKind::Function(_) | ObjectKind::Native(_) | ObjectKind::BoundFunction { .. } => "[object Function]",
             ObjectKind::Error => "[object Error]",
@@ -4295,11 +4313,8 @@ fn json_stringify_fn(vm: &mut Vm, _this: Value, args: &[Value]) -> Result<Value,
             } else if let Some(eo) = el.as_object() {
                 let pa = vm.realm.atoms.intern("__prim__");
                 if let Some(prim) = vm.realm.get_prop_on(eo, pa) {
-                    if prim.is_string() {
+                    if prim.is_string() || prim.is_number() {
                         Some(to_string_or_throw(vm, el)?)
-                    } else if prim.is_number() {
-                        let num = to_number_checked(vm, el)?;
-                        Some(vm.format_value(Value::from_f64(num)))
                     } else {
                         None
                     }
@@ -4347,11 +4362,16 @@ fn json_stringify_fn(vm: &mut Vm, _this: Value, args: &[Value]) -> Result<Value,
     } else {
         String::new()
     };
+    let wrapper = vm.heap.alloc(
+        GcKind::Object,
+        JsObject::new(vm.realm.shapes.root(), Some(vm.realm.object_proto), ObjectKind::Ordinary),
+    );
+    vm.realm.define_prop_with_attrs(wrapper, "", Some(v), PropAttrs::DEFAULT);
     let mut seen = Vec::new();
     match stringify_val(
         vm,
         v,
-        Value::UNDEFINED,
+        wrapper.as_value(),
         "",
         replacer,
         property_list.as_deref(),
@@ -4389,7 +4409,7 @@ fn stringify_val(
         }
     } else if v.as_bigint().is_some() {
         let to_json_atom = vm.realm.atoms.intern("toJSON");
-        if let Some(to_json) = get_desc_prop(vm, vm.realm.bigint_proto, to_json_atom)?
+        if let Some(to_json) = get_desc_prop_with_receiver(vm, vm.realm.bigint_proto, v, to_json_atom)?
             && is_callable(to_json)
         {
             let k_val = JsString::from_str_alloc(&mut vm.heap, key_str).as_value();
@@ -4439,7 +4459,7 @@ fn stringify_val(
         return Ok(Some(if n.is_finite() { vm.format_value(v) } else { "null".to_string() }));
     }
     if let Some(s) = v.as_string() {
-        return Ok(Some(json_escape_str(&s.to_rust_string())));
+        return Ok(Some(json_escape_utf16(&s.to_utf16())));
     }
     if v.as_bigint().is_some() {
         return Err(vm.make_type_error("Do not know how to serialize a BigInt"));
@@ -4587,28 +4607,67 @@ fn stringify_val(
 }
 
 fn json_escape_str(s: &str) -> String {
-    let mut out = String::with_capacity(s.len() + 2);
+    let units: Vec<u16> = s.encode_utf16().collect();
+    json_escape_utf16(&units)
+}
+
+fn json_escape_utf16(units: &[u16]) -> String {
+    let mut out = String::with_capacity(units.len() + 2);
     out.push('"');
-    for ch in s.chars() {
-        match ch {
-            '"' => out.push_str("\\\""),
-            '\\' => out.push_str("\\\\"),
-            '\u{0008}' => out.push_str("\\b"),
-            '\u{000C}' => out.push_str("\\f"),
-            '\n' => out.push_str("\\n"),
-            '\r' => out.push_str("\\r"),
-            '\t' => out.push_str("\\t"),
-            c if (c as u32) < 0x20 => {
-                out.push_str(&format!("\\u{:04x}", c as u32));
+    let mut i = 0;
+    while i < units.len() {
+        let u = units[i];
+        match u {
+            0x22 => out.push_str("\\\""),
+            0x5C => out.push_str("\\\\"),
+            0x08 => out.push_str("\\b"),
+            0x0C => out.push_str("\\f"),
+            0x0A => out.push_str("\\n"),
+            0x0D => out.push_str("\\r"),
+            0x09 => out.push_str("\\t"),
+            c if c < 0x20 => {
+                out.push_str(&format!("\\u{:04x}", c));
             }
-            c => out.push(c),
+            c if (0xD800..=0xDBFF).contains(&c) => {
+                if i + 1 < units.len() && (0xDC00..=0xDFFF).contains(&units[i + 1]) {
+                    let hi = (c as u32) - 0xD800;
+                    let lo = (units[i + 1] as u32) - 0xDC00;
+                    if let Some(ch) = char::from_u32(0x10000 + ((hi << 10) | lo)) {
+                        out.push(ch);
+                    }
+                    i += 1;
+                } else {
+                    out.push_str(&format!("\\u{:04x}", c));
+                }
+            }
+            c if (0xDC00..=0xDFFF).contains(&c) => {
+                out.push_str(&format!("\\u{:04x}", c));
+            }
+            c => {
+                if let Some(ch) = char::from_u32(c as u32) {
+                    out.push(ch);
+                }
+            }
         }
+        i += 1;
     }
     out.push('"');
     out
 }
 
-fn json_revive(vm: &mut Vm, reviver: Value, holder: Value, name: &str) -> Result<Value, Value> {
+enum JsonSourceNode {
+    Primitive(String, Value),
+    Array(Vec<JsonSourceNode>),
+    Object(Vec<(String, JsonSourceNode)>),
+}
+
+fn json_revive(
+    vm: &mut Vm,
+    reviver: Value,
+    holder: Value,
+    name: &str,
+    src_node: Option<&JsonSourceNode>,
+) -> Result<Value, Value> {
     let key_val = JsString::from_str_alloc(&mut vm.heap, name).as_value();
     let val = if holder.is_object() {
         vm.get_by_val(holder, key_val)?
@@ -4639,7 +4698,12 @@ fn json_revive(vm: &mut Vm, reviver: Value, holder: Value, name: &str) -> Result
                 Vec::new()
             };
             for ks in keys {
-                let new_el = json_revive(vm, reviver, val, &ks)?;
+                let child_src = match src_node {
+                    Some(JsonSourceNode::Array(arr)) => ks.parse::<usize>().ok().and_then(|i| arr.get(i)),
+                    Some(JsonSourceNode::Object(props)) => props.iter().rfind(|(k, _)| k == &ks).map(|(_, n)| n),
+                    _ => None,
+                };
+                let new_el = json_revive(vm, reviver, val, &ks, child_src)?;
                 let kv = JsString::from_str_alloc(&mut vm.heap, &ks).as_value();
                 if new_el.is_undefined() {
                     let del_atom = vm.realm.atoms.intern("deleteProperty");
@@ -4667,7 +4731,11 @@ fn json_revive(vm: &mut Vm, reviver: Value, holder: Value, name: &str) -> Result
             let len = v_obj.elements.len();
             for i in 0..len {
                 let ks = format!("{i}");
-                let new_el = json_revive(vm, reviver, val, &ks)?;
+                let child_src = match src_node {
+                    Some(JsonSourceNode::Array(arr)) => arr.get(i),
+                    _ => None,
+                };
+                let new_el = json_revive(vm, reviver, val, &ks, child_src)?;
                 let atom = vm.realm.atoms.intern(&ks);
                 let existing = vm.realm.shapes.lookup(v_obj.shape, atom);
                 let configurable = existing.is_none_or(|(_, a)| a.contains(PropAttrs::CONFIGURABLE));
@@ -4706,7 +4774,11 @@ fn json_revive(vm: &mut Vm, reviver: Value, holder: Value, name: &str) -> Result
             idx_keys.sort_by_key(|(idx, _)| *idx);
             let keys: Vec<String> = idx_keys.into_iter().map(|(_, s)| s).chain(str_keys).collect();
             for k in keys {
-                let new_el = json_revive(vm, reviver, val, &k)?;
+                let child_src = match src_node {
+                    Some(JsonSourceNode::Object(props)) => props.iter().rfind(|(pk, _)| pk == &k).map(|(_, n)| n),
+                    _ => None,
+                };
+                let new_el = json_revive(vm, reviver, val, &k, child_src)?;
                 let atom = vm.realm.atoms.intern(&k);
                 let existing = vm.realm.shapes.lookup(v_obj.shape, atom);
                 let configurable = existing.is_none_or(|(_, a)| a.contains(PropAttrs::CONFIGURABLE));
@@ -4730,14 +4802,12 @@ fn json_revive(vm: &mut Vm, reviver: Value, holder: Value, name: &str) -> Result
         JsObject::new(vm.realm.shapes.root(), Some(vm.realm.object_proto), ObjectKind::Ordinary),
     );
     if !val.is_object() {
-        let src_str = vm.format_value(val);
-        let src_val = if val.as_string().is_some() {
-            format!("\"{}\"", src_str.replace('\\', "\\\\").replace('"', "\\\""))
-        } else {
-            src_str
-        };
-        let sv = JsString::from_str_alloc(&mut vm.heap, &src_val).as_value();
-        vm.realm.set_prop_on(ctx, "source", sv);
+        if let Some(JsonSourceNode::Primitive(raw_src, orig_val)) = src_node
+            && same_value_zero(val, *orig_val)
+        {
+            let sv = JsString::from_str_alloc(&mut vm.heap, raw_src).as_value();
+            vm.realm.set_prop_on(ctx, "source", sv);
+        }
     }
     vm.call_value(reviver, holder, &[key_val, val, ctx.as_value()])
 }
@@ -4786,7 +4856,7 @@ fn json_parse_fn(vm: &mut Vm, _this: Value, args: &[Value]) -> Result<Value, Val
         pos: 0,
         depth: 0,
     };
-    let val = p.parse_value(vm).map_err(|e| vm.make_syntax_error(&e))?;
+    let (val, src_node) = p.parse_value_with_src(vm).map_err(|e| vm.make_syntax_error(&e))?;
     p.skip_ws();
     if p.pos < p.bytes.len() {
         return Err(vm.make_syntax_error("Unexpected trailing characters in JSON"));
@@ -4799,7 +4869,7 @@ fn json_parse_fn(vm: &mut Vm, _this: Value, args: &[Value]) -> Result<Value, Val
             JsObject::new(vm.realm.shapes.root(), Some(vm.realm.object_proto), ObjectKind::Ordinary),
         );
         vm.realm.set_prop_on(root, "", val);
-        return json_revive(vm, reviver, root.as_value(), "");
+        return json_revive(vm, reviver, root.as_value(), "", Some(&src_node));
     }
     Ok(val)
 }
@@ -4818,6 +4888,10 @@ impl<'a> JsonParser<'a> {
     }
 
     fn parse_value(&mut self, vm: &mut Vm) -> Result<Value, String> {
+        self.parse_value_with_src(vm).map(|(v, _)| v)
+    }
+
+    fn parse_value_with_src(&mut self, vm: &mut Vm) -> Result<(Value, JsonSourceNode), String> {
         if self.depth >= 512 {
             return Err(String::from("SyntaxError: JSON nesting too deep"));
         }
@@ -4827,14 +4901,15 @@ impl<'a> JsonParser<'a> {
         res
     }
 
-    fn parse_value_inner(&mut self, vm: &mut Vm) -> Result<Value, String> {
+    fn parse_value_inner(&mut self, vm: &mut Vm) -> Result<(Value, JsonSourceNode), String> {
         self.skip_ws();
+        let start_tok = self.pos;
         let &b = self.bytes.get(self.pos).ok_or_else(|| String::from("SyntaxError: Unexpected end of JSON"))?;
         match b {
             b'n' => {
                 if self.bytes[self.pos..].starts_with(b"null") {
                     self.pos += 4;
-                    Ok(Value::NULL)
+                    Ok((Value::NULL, JsonSourceNode::Primitive("null".to_string(), Value::NULL)))
                 } else {
                     Err(String::from("SyntaxError: Unexpected token in JSON"))
                 }
@@ -4842,7 +4917,7 @@ impl<'a> JsonParser<'a> {
             b't' => {
                 if self.bytes[self.pos..].starts_with(b"true") {
                     self.pos += 4;
-                    Ok(Value::TRUE)
+                    Ok((Value::TRUE, JsonSourceNode::Primitive("true".to_string(), Value::TRUE)))
                 } else {
                     Err(String::from("SyntaxError: Unexpected token in JSON"))
                 }
@@ -4850,14 +4925,18 @@ impl<'a> JsonParser<'a> {
             b'f' => {
                 if self.bytes[self.pos..].starts_with(b"false") {
                     self.pos += 5;
-                    Ok(Value::FALSE)
+                    Ok((Value::FALSE, JsonSourceNode::Primitive("false".to_string(), Value::FALSE)))
                 } else {
                     Err(String::from("SyntaxError: Unexpected token in JSON"))
                 }
             }
             b'"' => {
                 let s = self.parse_string()?;
-                Ok(JsString::from_str_alloc(&mut vm.heap, &s).as_value())
+                let raw_slice = core::str::from_utf8(&self.bytes[start_tok..self.pos])
+                    .unwrap_or("")
+                    .to_string();
+                let v = JsString::from_str_alloc(&mut vm.heap, &s).as_value();
+                Ok((v, JsonSourceNode::Primitive(raw_slice, v)))
             }
             b'[' => {
                 self.pos += 1;
@@ -4865,20 +4944,22 @@ impl<'a> JsonParser<'a> {
                     GcKind::Object,
                     JsObject::new(vm.realm.shapes.root(), Some(vm.realm.array_proto), ObjectKind::Array),
                 );
+                let mut src_elems = Vec::new();
                 self.skip_ws();
                 if self.bytes.get(self.pos) == Some(&b']') {
                     self.pos += 1;
-                    return Ok(arr.as_value());
+                    return Ok((arr.as_value(), JsonSourceNode::Array(src_elems)));
                 }
                 loop {
-                    let elem = self.parse_value(vm)?;
+                    let (elem, esrc) = self.parse_value_with_src(vm)?;
                     arr.elements.push(elem);
+                    src_elems.push(esrc);
                     self.skip_ws();
                     match self.bytes.get(self.pos) {
                         Some(&b',') => self.pos += 1,
                         Some(&b']') => {
                             self.pos += 1;
-                            return Ok(arr.as_value());
+                            return Ok((arr.as_value(), JsonSourceNode::Array(src_elems)));
                         }
                         _ => return Err(String::from("SyntaxError: Expected ',' or ']' in JSON array")),
                     }
@@ -4890,10 +4971,11 @@ impl<'a> JsonParser<'a> {
                     GcKind::Object,
                     JsObject::new(vm.realm.shapes.root(), Some(vm.realm.object_proto), ObjectKind::Ordinary),
                 );
+                let mut src_props = Vec::new();
                 self.skip_ws();
                 if self.bytes.get(self.pos) == Some(&b'}') {
                     self.pos += 1;
-                    return Ok(obj.as_value());
+                    return Ok((obj.as_value(), JsonSourceNode::Object(src_props)));
                 }
                 loop {
                     self.skip_ws();
@@ -4903,14 +4985,15 @@ impl<'a> JsonParser<'a> {
                         return Err(String::from("SyntaxError: Expected ':' in JSON object"));
                     }
                     self.pos += 1;
-                    let val = self.parse_value(vm)?;
+                    let (val, vsrc) = self.parse_value_with_src(vm)?;
                     vm.realm.set_prop_on(obj, &key, val);
+                    src_props.push((key, vsrc));
                     self.skip_ws();
                     match self.bytes.get(self.pos) {
                         Some(&b',') => self.pos += 1,
                         Some(&b'}') => {
                             self.pos += 1;
-                            return Ok(obj.as_value());
+                            return Ok((obj.as_value(), JsonSourceNode::Object(src_props)));
                         }
                         _ => return Err(String::from("SyntaxError: Expected ',' or '}' in JSON object")),
                     }
@@ -4940,7 +5023,8 @@ impl<'a> JsonParser<'a> {
                     return Err(String::from("SyntaxError: Invalid number in JSON"));
                 }
                 let n = s.parse::<f64>().map_err(|_| String::from("SyntaxError: Invalid number in JSON"))?;
-                Ok(Value::from_f64(n))
+                let v = Value::from_f64(n);
+                Ok((v, JsonSourceNode::Primitive(s.to_string(), v)))
             }
             _ => Err(String::from("SyntaxError: Unexpected character in JSON")),
         }
@@ -10071,6 +10155,15 @@ pub(crate) fn is_callable(v: Value) -> bool {
 }
 
 fn get_desc_prop(vm: &mut Vm, desc: GcPtr<JsObject>, atom: crate::string::AtomId) -> Result<Option<Value>, Value> {
+    get_desc_prop_with_receiver(vm, desc, desc.as_value(), atom)
+}
+
+fn get_desc_prop_with_receiver(
+    vm: &mut Vm,
+    desc: GcPtr<JsObject>,
+    receiver: Value,
+    atom: crate::string::AtomId,
+) -> Result<Option<Value>, Value> {
     if let ObjectKind::Proxy { target, handler } = desc.kind {
         if handler.is_null() {
             return Err(vm.make_type_error("Cannot perform 'get' on a proxy that has been revoked"));
@@ -10082,10 +10175,10 @@ fn get_desc_prop(vm: &mut Vm, desc: GcPtr<JsObject>, atom: crate::string::AtomId
         {
             let ks = vm.realm.atoms.get(atom).to_string();
             let kv = JsString::from_str_alloc(&mut vm.heap, &ks).as_value();
-            return vm.call_value(trap, handler, &[target, kv, desc.as_value()]).map(Some);
+            return vm.call_value(trap, handler, &[target, kv, receiver]).map(Some);
         }
         if let Some(t_obj) = target.as_object() {
-            return get_desc_prop(vm, t_obj, atom);
+            return get_desc_prop_with_receiver(vm, t_obj, receiver, atom);
         }
         return Ok(None);
     }
@@ -10096,7 +10189,7 @@ fn get_desc_prop(vm: &mut Vm, desc: GcPtr<JsObject>, atom: crate::string::AtomId
             if getter.is_undefined() {
                 return Ok(Some(Value::UNDEFINED));
             }
-            return vm.call_value(getter, desc.as_value(), &[]).map(Some);
+            return vm.call_value(getter, receiver, &[]).map(Some);
         }
         if let Some((slot, _)) = vm.realm.shapes.lookup(o.shape, atom) {
             return Ok(Some(o.slots.get(slot as usize).copied().unwrap_or(Value::UNDEFINED)));
@@ -13546,20 +13639,25 @@ fn object_is(_vm: &mut Vm, _this: Value, args: &[Value]) -> Result<Value, Value>
 }
 
 fn object_from_entries(vm: &mut Vm, _this: Value, args: &[Value]) -> Result<Value, Value> {
+    let iterable = args.first().copied().unwrap_or(Value::UNDEFINED);
+    if iterable.is_nullish() {
+        return Err(vm.make_type_error("Cannot convert undefined or null to object"));
+    }
+    let entries = collect_iterable(vm, iterable)?;
     let out = vm.heap.alloc(
         GcKind::Object,
         JsObject::new(vm.realm.shapes.root(), Some(vm.realm.object_proto), ObjectKind::Ordinary),
     );
-    if let Some(src) = args.first().and_then(|v| v.as_object()) {
-        let pairs = src.elements.clone();
-        for p in pairs {
-            if let Some(po) = p.as_object() {
-                let k_val = po.elements.first().copied().unwrap_or(Value::UNDEFINED);
-                let v_val = po.elements.get(1).copied().unwrap_or(Value::UNDEFINED);
-                let ks = vm.format_value(k_val);
-                vm.realm.set_prop_on(out, &ks, v_val);
-            }
-        }
+    let k0_atom = vm.realm.atoms.intern("0");
+    let k1_atom = vm.realm.atoms.intern("1");
+    for entry in entries {
+        let Some(eo) = entry.as_object() else {
+            return Err(vm.make_type_error("Iterator value is not an entry object"));
+        };
+        let k_val = get_desc_prop(vm, eo, k0_atom)?.unwrap_or(Value::UNDEFINED);
+        let v_val = get_desc_prop(vm, eo, k1_atom)?.unwrap_or(Value::UNDEFINED);
+        let ks = to_string_or_throw(vm, k_val)?;
+        vm.realm.define_prop_with_attrs(out, &ks, Some(v_val), PropAttrs::DEFAULT);
     }
     Ok(out.as_value())
 }

@@ -1034,22 +1034,30 @@ fn render_background(
         }
 
         // Background image: linear-gradient(...), radial-gradient(...), conic-gradient(...), or url(...)
+        // CSS Backgrounds §3.1: comma-separated layers paint back-to-front (last layer on bottom, first on top).
         if let Some(Value::Keyword(bg_img)) = styled.value("background-image") {
-            let lower = bg_img.to_ascii_lowercase();
-            if let Some((top_c, bot_c)) = parse_linear_gradient(&lower) {
-                list.push(DisplayItem::LinearGradient {
-                    rect: border_box,
-                    top_color: top_c,
-                    bottom_color: bot_c,
-                });
-            } else if let Some(kind) = parse_radial_or_conic_gradient(&lower, border_box) {
-                list.push(DisplayItem::GradientRect {
-                    rect: border_box,
-                    kind,
-                });
-            } else if let Some(url_str) = extract_css_url(bg_img) {
-                if let Some(img) = resolve_image_source(url_str, image_resolver) {
-                    emit_background_image(list, styled, border_box, img);
+            let layers = split_top_level_tokens(bg_img, ',');
+            for layer in layers.iter().rev() {
+                let layer_trim = layer.trim();
+                if layer_trim.is_empty() || layer_trim.eq_ignore_ascii_case("none") {
+                    continue;
+                }
+                let lower = layer_trim.to_ascii_lowercase();
+                if let Some((top_c, bot_c)) = parse_linear_gradient(&lower) {
+                    list.push(DisplayItem::LinearGradient {
+                        rect: border_box,
+                        top_color: top_c,
+                        bottom_color: bot_c,
+                    });
+                } else if let Some(kind) = parse_radial_or_conic_gradient(&lower, border_box) {
+                    list.push(DisplayItem::GradientRect {
+                        rect: border_box,
+                        kind,
+                    });
+                } else if let Some(url_str) = extract_css_url(layer_trim) {
+                    if let Some(img) = resolve_image_source(url_str, image_resolver) {
+                        emit_background_image(list, styled, border_box, img);
+                    }
                 }
             }
         }
