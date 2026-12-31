@@ -1188,7 +1188,8 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                     target: 0,
                 });
                 let label = self.pending_label.take();
-                if is_fn || self.scope_idx > 0 {
+                let push_lex = is_fn || self.scope_idx > 0 || matches!(kind, Some(VarKind::Let | VarKind::Const));
+                if push_lex {
                     self.push_block_scope();
                 }
                 match kind {
@@ -1205,7 +1206,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                     finally_depth: self.finally_stack.len(),
                 });
                 self.compile_stmt(body, is_fn)?;
-                if is_fn || self.scope_idx > 0 {
+                if push_lex {
                     self.pop_block_scope_closing_upvals();
                 }
                 self.ops.push(Op::Jump { target: loop_pc });
@@ -1247,7 +1248,8 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                 let val_r = self.alloc_temp();
                 self.ops.push(Op::Await { dst: val_r, src: raw_val_r });
                 let label = self.pending_label.take();
-                if is_fn || self.scope_idx > 0 {
+                let push_lex = is_fn || self.scope_idx > 0 || matches!(kind, Some(VarKind::Let | VarKind::Const));
+                if push_lex {
                     self.push_block_scope();
                 }
                 match kind {
@@ -1264,7 +1266,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                     finally_depth: self.finally_stack.len(),
                 });
                 self.compile_stmt(body, is_fn)?;
-                if is_fn || self.scope_idx > 0 {
+                if push_lex {
                     self.pop_block_scope_closing_upvals();
                 }
                 self.ops.push(Op::Jump { target: loop_pc });
@@ -1296,7 +1298,8 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                     target: 0,
                 });
                 let label = self.pending_label.take();
-                if is_fn || self.scope_idx > 0 {
+                let push_lex = is_fn || self.scope_idx > 0 || matches!(kind, Some(VarKind::Let | VarKind::Const));
+                if push_lex {
                     self.push_block_scope();
                 }
                 match kind {
@@ -1313,7 +1316,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                     finally_depth: self.finally_stack.len(),
                 });
                 self.compile_stmt(body, is_fn)?;
-                if is_fn || self.scope_idx > 0 {
+                if push_lex {
                     self.pop_block_scope_closing_upvals();
                 }
                 self.ops.push(Op::Jump { target: loop_pc });

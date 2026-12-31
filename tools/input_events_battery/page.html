@@ -1,0 +1,11 @@
+<!doctype html><meta charset=utf-8><title>input-events</title>
+<form id=f action="/results" method=get><input id=q name=search_query autocomplete=off><button type=submit id=go>go</button></form>
+<pre id=log></pre>
+<script>
+const L=[];const q=document.getElementById('q');
+for (const t of ['focus','focusin','keydown','keypress','beforeinput','input','keyup','change','blur','compositionstart','compositionend','select'])
+  q.addEventListener(t,e=>{L.push(t+(e.key?':'+e.key:'')+(e.inputType?'/'+e.inputType:'')+(e.data!=null&&e.type!=='keydown'?'['+e.data+']':'')+(t==='input'?'='+q.value+'@'+q.selectionStart:''));});
+document.getElementById('f').addEventListener('submit',e=>{e.preventDefault();L.push('submit');});
+window.__log=L;
+setInterval(()=>{document.getElementById('log').textContent=L.join('\n');document.title='n='+L.length;},50);
+</script>

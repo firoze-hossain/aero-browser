@@ -447,6 +447,8 @@ impl JsEngineBackend for AeroJsBridge {
                     ? document.getElementById({element_id:?})
                     : null;
                 if (!el || typeof el.dispatchEvent !== 'function') return false;
+                if ({event_type:?} === 'focus' && typeof el.focus === 'function') {{ el.focus(); return true; }}
+                if ({event_type:?} === 'blur' && typeof el.blur === 'function') {{ el.blur(); return true; }}
                 const ev = (typeof Event === 'function')
                     ? new Event({event_type:?}, {{ bubbles: true, cancelable: true }})
                     : {{ type: {event_type:?}, bubbles: true, cancelable: true, defaultPrevented: false }};
@@ -2091,5 +2093,28 @@ mod tests {
         b2.step_scripts(100);
         let cs_ok = b2.eval_script("String(!!window.__csOk)").unwrap();
         assert_eq!(cs_ok, "true");
+    }
+
+    #[test]
+    fn p1_input_events_battery_exact_chromium_match() {
+        let root = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../tools/input_events_battery");
+        let html = std::fs::read_to_string(root.join("page.html")).expect("page.html");
+        let expected = std::fs::read_to_string(root.join("chromium_expected.txt")).expect("chromium_expected.txt");
+        let mut b = AeroJsBridge::with_page(
+            "https://example.com/",
+            &html,
+            std::sync::Arc::new(|_, _, _, _| None),
+            None,
+        );
+        b.step_scripts(100);
+        assert!(b.dispatch_dom_event("q", "focus"));
+        b.eval_script("globalThis.__aeroDispatchKey(65, 'a', false, false, false, false);").unwrap();
+        b.eval_script("globalThis.__aeroDispatchKey(66, 'b', false, false, false, false);").unwrap();
+        b.eval_script("globalThis.__aeroDispatchKey(37, '', false, false, false, false);").unwrap();
+        b.eval_script("globalThis.__aeroDispatchKey(88, 'X', false, false, false, false);").unwrap();
+        b.eval_script("globalThis.__aeroDispatchKey(8, '', false, false, false, false);").unwrap();
+        b.eval_script("globalThis.__aeroDispatchKey(13, '', false, false, false, false);").unwrap();
+        let actual = b.eval_script("window.__log.join('\\n')").unwrap();
+        assert_eq!(actual.trim(), expected.trim());
     }
 }

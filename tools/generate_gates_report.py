@@ -105,6 +105,16 @@ def main():
         "details": f"{p1 + p2} passed, {f1 + f2} failed",
     }
 
+    # 3b. P1 input_events_battery (exact Chromium 29-event match)
+    rc_inp, out_inp = run_cmd(["cargo", "test", "--release", "-p", "aero-js-bridge", "--lib", "p1_input_events_battery_exact_chromium_match"], timeout=180)
+    m_inp = re.search(r"test result:\s+(\w+)\.\s+(\d+)\s+passed;\s+(\d+)\s+failed", out_inp)
+    pi, fi = (int(m_inp.group(2)), int(m_inp.group(3))) if m_inp else (0, 1)
+    gates["input_events_battery"] = {
+        "status": "PASS" if (rc_inp == 0 and pi >= 1 and fi == 0) else "FAIL",
+        "passed": bool(rc_inp == 0 and pi >= 1 and fi == 0),
+        "details": f"{pi} passed, {fi} failed (29/29 Chromium events)",
+    }
+
     # 4. 17 real-world JS libs
     libs_sh = os.path.join(ROOT, "engines", "aero-js", "tests", "real_world", "run_real_world_libs.sh")
     if os.path.exists(libs_sh) and os.path.exists(JS_CLI):
@@ -202,6 +212,7 @@ def main():
         f"| `engine_repros.js` | {gates['engine_repros']['status']} | {gates['engine_repros']['details']} | 15/15 PASS |",
         f"| `vite_module_tla` | {gates['vite_module_tla']['status']} | {gates['vite_module_tla']['details']} | `<h1>Hello world</h1>` rendered |",
         f"| `fetch_battery` | {gates['fetch_battery']['status']} | {gates['fetch_battery']['details']} | 0 failed |",
+        f"| `input_events_battery` | {gates.get('input_events_battery', {}).get('status', 'SKIP')} | {gates.get('input_events_battery', {}).get('details', '-')} | 29/29 Chromium events |",
         f"| `real_world_libs` | {gates.get('real_world_libs', {}).get('status', 'SKIP')} | {gates.get('real_world_libs', {}).get('details', '-')} | 17/17 |",
         f"| `test262_sample200` | {gates.get('test262_sample200', {}).get('status', 'SKIP')} | {gates.get('test262_sample200', {}).get('details', '-')} | >= 95.0% |",
         f"| `js_perf` | {gates.get('js_perf', {}).get('status', 'SKIP')} | {gates.get('js_perf', {}).get('details', '-')} | loop3e7_plain <= 150ms |",

@@ -4225,10 +4225,7 @@ impl AeroBrowser {
             #[cfg(feature = "std")]
             {
                 let escaped = clean.replace('\\', "\\\\").replace('\'', "\\'");
-                let script = format!(
-                    "(function(){{var el=document.activeElement;if(!el)return false;el.value=(el.value||'')+'{}';el.dispatchEvent(new Event('input',{{bubbles:true}}));return true;}})()",
-                    escaped
-                );
+                let script = format!("globalThis.__aeroDispatchPaste('{}')", escaped);
                 return self.sync_active_js_session_dom(&script);
             }
         }
@@ -4424,54 +4421,32 @@ impl AeroBrowser {
         }
 
         if self.page_input_focused {
-            match key_code {
-                13 | 10 => {
-                    self.page_input_focused = false;
+            if key_code == 27 {
+                self.page_input_focused = false;
+                if let Some(prev_id) = self.focused_element_id.take() {
                     #[cfg(feature = "std")]
-                    {
-                        self.sync_active_js_session_dom(
-                            "(function(){var el=document.activeElement;if(!el)return false;var kd=new KeyboardEvent('keydown',{key:'Enter',code:'Enter',keyCode:13,which:13,bubbles:true,cancelable:true});el.dispatchEvent(kd);el.dispatchEvent(new KeyboardEvent('keypress',{key:'Enter',code:'Enter',keyCode:13,which:13,bubbles:true,cancelable:true}));el.dispatchEvent(new KeyboardEvent('keyup',{key:'Enter',code:'Enter',keyCode:13,which:13,bubbles:true,cancelable:true}));if(el.form&&el.form.requestSubmit){el.form.requestSubmit();}else if(el.form&&el.form.submit){el.form.submit();}else if(el.form){el.form.dispatchEvent(new Event('submit',{bubbles:true,cancelable:true}));}return true;})()",
-                        );
-                    }
-                    true
+                    self.dispatch_active_js_event(&prev_id, "blur");
+                    let _ = prev_id;
                 }
-                8 | 127 => {
-                    #[cfg(feature = "std")]
-                    {
-                        self.sync_active_js_session_dom(
-                            "(function(){var el=document.activeElement;if(!el)return false;var v=el.value||'';el.value=v.slice(0,-1);el.dispatchEvent(new Event('input',{bubbles:true}));return true;})()",
-                        );
-                    }
-                    true
-                }
-                27 => {
-                    self.page_input_focused = false;
-                    if let Some(prev_id) = self.focused_element_id.take() {
-                        #[cfg(feature = "std")]
-                        self.dispatch_active_js_event(&prev_id, "blur");
-                        let _ = prev_id;
-                    }
-                    true
-                }
-                _ => {
-                    if !ch.is_control() && ch != '\0' {
-                        #[cfg(feature = "std")]
-                        {
-                            let mut buf = [0u8; 4];
-                            let s = ch.encode_utf8(&mut buf);
-                            let escaped = s.replace('\\', "\\\\").replace('\'', "\\'");
-                            let script = format!(
-                                "(function(){{var el=document.activeElement;if(!el)return false;el.value=(el.value||'')+'{}';el.dispatchEvent(new Event('input',{{bubbles:true}}));return true;}})()",
-                                escaped
-                            );
-                            self.sync_active_js_session_dom(&script);
-                        }
-                        true
-                    } else {
-                        false
-                    }
-                }
+                return true;
             }
+            #[cfg(feature = "std")]
+            {
+                let mut buf = [0u8; 4];
+                let ch_str = if !ch.is_control() && ch != '\0' {
+                    ch.encode_utf8(&mut buf)
+                        .replace('\\', "\\\\")
+                        .replace('\'', "\\'")
+                } else {
+                    String::new()
+                };
+                let script = format!(
+                    "globalThis.__aeroDispatchKey({},'{}',{},{},{},{})",
+                    key_code, ch_str, ctrl, false, false, false
+                );
+                self.sync_active_js_session_dom(&script);
+            }
+            return true;
         } else if self.omnibox_focused {
             match key_code {
                 13 | 10 => {
