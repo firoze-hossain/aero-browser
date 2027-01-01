@@ -2297,7 +2297,17 @@ fn array_reduce(vm: &mut Vm, this: Value, args: &[Value]) -> Result<Value, Value
         (init, s)
     };
     while start < len {
-        if let Some(elem) = array_like_get(vm, this, start)? {
+        let fast_elem = this
+            .as_object()
+            .filter(|o| matches!(o.kind, ObjectKind::Array) && o.accessors.is_empty())
+            .and_then(|o| o.elements.get(start).copied())
+            .filter(|v| !v.is_tdz());
+        let elem = if let Some(v) = fast_elem {
+            Some(v)
+        } else {
+            array_like_get(vm, this, start)?
+        };
+        if let Some(elem) = elem {
             acc = vm.call_value(cb, Value::UNDEFINED, &[acc, elem, Value::from_i32(start as i32), this])?;
         }
         start += 1;
@@ -2314,7 +2324,17 @@ fn array_for_each(vm: &mut Vm, this: Value, args: &[Value]) -> Result<Value, Val
     }
     let this_arg = args.get(1).copied().unwrap_or(Value::UNDEFINED);
     for i in 0..len {
-        if let Some(elem) = array_like_get(vm, o_this, i)? {
+        let fast_elem = o_this
+            .as_object()
+            .filter(|o| matches!(o.kind, ObjectKind::Array) && o.accessors.is_empty())
+            .and_then(|o| o.elements.get(i).copied())
+            .filter(|v| !v.is_tdz());
+        let elem = if let Some(v) = fast_elem {
+            Some(v)
+        } else {
+            array_like_get(vm, o_this, i)?
+        };
+        if let Some(elem) = elem {
             vm.call_value(cb, this_arg, &[elem, Value::from_i32(i as i32), o_this])?;
         }
     }

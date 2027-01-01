@@ -2858,14 +2858,14 @@ impl Tab {
             &raw_body,
             Some(&telemetry),
         );
-        std::thread::scope(|s| {
-            let u = &effective_url;
-            let b = &body;
-            s.spawn(move || Self::prefetch_web_fonts_sync(u, b));
-            s.spawn(move || Self::prefetch_page_images_sync(u, b));
-        });
         trace.css_fetch_ms = t_css.elapsed().as_secs_f64() * 1000.0;
         let t_js = std::time::Instant::now();
+        let pf_url = effective_url.clone();
+        let pf_body = body.clone();
+        let font_handle = std::thread::spawn(move || Self::prefetch_web_fonts_sync(&pf_url, &pf_body));
+        let pi_url = effective_url.clone();
+        let pi_body = body.clone();
+        let img_handle = std::thread::spawn(move || Self::prefetch_page_images_sync(&pi_url, &pi_body));
         let http_fn =
             Self::build_tab_http_fn_with_telemetry(eff_host, None, None, Some(telemetry.clone()));
         let trace_url_owned = effective_url.clone();
@@ -2994,9 +2994,13 @@ impl Tab {
             ),
         };
         if let Some(next_url) = pending_redirect {
+            let _ = font_handle.join();
+            let _ = img_handle.join();
             current_url = next_url;
             continue;
         }
+        let _ = font_handle.join();
+        let _ = img_handle.join();
         trace.js_init_ms = t_js.elapsed().as_secs_f64() * 1000.0;
         trace.dom_interactive_ms = trace.html_fetch_ms + trace.css_fetch_ms + trace.js_init_ms;
         trace.load_ms = t_total.elapsed().as_secs_f64() * 1000.0;
