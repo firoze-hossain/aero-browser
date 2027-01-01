@@ -21,7 +21,16 @@ pub trait DomTreeView {
     fn view_is_focused(&self, _id: usize) -> bool {
         false
     }
+    fn view_is_focus_visible(&self, _id: usize) -> bool {
+        false
+    }
     fn view_is_focus_within(&self, _id: usize) -> bool {
+        false
+    }
+    fn view_is_hovered(&self, _id: usize) -> bool {
+        false
+    }
+    fn view_is_active(&self, _id: usize) -> bool {
         false
     }
 }
@@ -247,6 +256,10 @@ pub struct ArenaDom {
     /// Optional DOCTYPE metadata `(name, public_id, system_id)` and child insertion position.
     pub doctype: Option<(String, Option<String>, Option<String>)>,
     pub doctype_pos: usize,
+    pub focused_node: Option<NodeId>,
+    pub focus_visible: bool,
+    pub hovered_node: Option<NodeId>,
+    pub active_node: Option<NodeId>,
 }
 
 impl Default for ArenaDom {
@@ -286,6 +299,62 @@ impl DomTreeView for ArenaDom {
             .get(id)
             .and_then(|n| n.children.get(idx).map(|c| c.0 as usize))
     }
+
+    fn view_is_focused(&self, id: usize) -> bool {
+        self.focused_node.is_some_and(|f| f.0 as usize == id)
+    }
+
+    fn view_is_focus_visible(&self, id: usize) -> bool {
+        self.focus_visible && self.focused_node.is_some_and(|f| f.0 as usize == id)
+    }
+
+    fn view_is_focus_within(&self, id: usize) -> bool {
+        let mut cur = self.focused_node;
+        let mut guard = 0usize;
+        while let Some(nid) = cur {
+            if nid.0 as usize == id {
+                return true;
+            }
+            guard += 1;
+            if guard > 4096 {
+                break;
+            }
+            cur = self.nodes.get(nid.0 as usize).and_then(|n| n.parent);
+        }
+        false
+    }
+
+    fn view_is_hovered(&self, id: usize) -> bool {
+        let mut cur = self.hovered_node;
+        let mut guard = 0usize;
+        while let Some(nid) = cur {
+            if nid.0 as usize == id {
+                return true;
+            }
+            guard += 1;
+            if guard > 4096 {
+                break;
+            }
+            cur = self.nodes.get(nid.0 as usize).and_then(|n| n.parent);
+        }
+        false
+    }
+
+    fn view_is_active(&self, id: usize) -> bool {
+        let mut cur = self.active_node;
+        let mut guard = 0usize;
+        while let Some(nid) = cur {
+            if nid.0 as usize == id {
+                return true;
+            }
+            guard += 1;
+            if guard > 4096 {
+                break;
+            }
+            cur = self.nodes.get(nid.0 as usize).and_then(|n| n.parent);
+        }
+        false
+    }
 }
 
 impl ArenaDom {
@@ -304,6 +373,10 @@ impl ArenaDom {
             quirks_mode: QuirksMode::NoQuirks,
             doctype: None,
             doctype_pos: 0,
+            focused_node: None,
+            focus_visible: false,
+            hovered_node: None,
+            active_node: None,
         }
     }
 

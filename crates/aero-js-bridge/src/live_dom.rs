@@ -748,7 +748,7 @@ pub fn install_live_arena(rt: &mut Runtime, state: Rc<RefCell<LiveArenaState>>) 
         Ok(String::new())
     });
 
-    let s26 = state;
+    let s26 = state.clone();
     rt.register_host_str_fn("__aeroLiveGetRootIds", move |_args| {
         let st = s26.borrow();
         let doc = st.dom.doc_id.0;
@@ -764,5 +764,52 @@ pub fn install_live_arena(rt: &mut Runtime, state: Rc<RefCell<LiveArenaState>>) 
             .map_or(doc, |n| n.0);
         let body = st.body_id.0;
         Ok(format!("{doc},{html},{head},{body}"))
+    });
+
+    let s27 = state.clone();
+    rt.register_host_fn("__aeroLiveSetFocused", move |args| {
+        let nid = args
+            .first()
+            .and_then(|v| v.as_i32())
+            .filter(|&i| i >= 0)
+            .map(|i| NodeId(i as u32));
+        let vis = args.get(1).is_some_and(|v| v.as_bool().unwrap_or(false));
+        let mut st = s27.borrow_mut();
+        if st.dom.focused_node != nid || st.dom.focus_visible != vis {
+            st.dom.focused_node = nid;
+            st.dom.focus_visible = vis;
+            st.dirty = true;
+        }
+        Ok(Value::UNDEFINED)
+    });
+
+    let s28 = state.clone();
+    rt.register_host_fn("__aeroLiveSetHovered", move |args| {
+        let nid = args
+            .first()
+            .and_then(|v| v.as_i32())
+            .filter(|&i| i >= 0)
+            .map(|i| NodeId(i as u32));
+        let mut st = s28.borrow_mut();
+        if st.dom.hovered_node != nid {
+            st.dom.hovered_node = nid;
+            st.dirty = true;
+        }
+        Ok(Value::UNDEFINED)
+    });
+
+    let s29 = state;
+    rt.register_host_fn("__aeroLiveSetActive", move |args| {
+        let nid = args
+            .first()
+            .and_then(|v| v.as_i32())
+            .filter(|&i| i >= 0)
+            .map(|i| NodeId(i as u32));
+        let mut st = s29.borrow_mut();
+        if st.dom.active_node != nid {
+            st.dom.active_node = nid;
+            st.dirty = true;
+        }
+        Ok(Value::UNDEFINED)
     });
 }

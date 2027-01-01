@@ -2117,4 +2117,117 @@ mod tests {
         let actual = b.eval_script("window.__log.join('\\n')").unwrap();
         assert_eq!(actual.trim(), expected.trim());
     }
+
+    #[test]
+    fn p1_mouse_pointer_wheel_ime_shadow_focus_and_contenteditable() {
+        let html = r#"<!doctype html><html><body>
+            <div id="wrap"><button id="btn">Go</button></div>
+            <div id="host"></div>
+            <div id="ed1" contenteditable="true">hi</div>
+            <div id="ed2" contenteditable="plaintext-only">ab</div>
+            <div id="ed3" contenteditable="false">no</div>
+            <input id="inp" type="text" value="">
+            <script>
+                window.__p1EvLog = [];
+                const btn = document.getElementById('btn');
+                for (const t of ['pointerover','mouseover','pointerenter','mouseenter','pointermove','mousemove','pointerout','mouseout','pointerleave','mouseleave','pointerdown','mousedown','pointerup','mouseup','click','dblclick','contextmenu','wheel']) {
+                    btn.addEventListener(t, (e) => window.__p1EvLog.push(e.type + ':' + e.clientX + ',' + e.clientY + ':' + (e.deltaY || 0) + ':' + (e.pointerType || '')));
+                }
+                const host = document.getElementById('host');
+                const sr = host.attachShadow({ mode: 'open' });
+                const sbtn = document.createElement('button');
+                sbtn.id = 'sbtn';
+                sr.appendChild(sbtn);
+                window.__sr = sr;
+                window.__sbtn = sbtn;
+
+                const inp = document.getElementById('inp');
+                window.__ime = [];
+                for (const t of ['compositionstart','compositionupdate','beforeinput','input','compositionend']) {
+                    inp.addEventListener(t, (e) => window.__ime.push(t + ':' + (e.data ?? '') + ':' + !!e.isComposing));
+                }
+            </script>
+        </body></html>"#;
+        let mut b = AeroJsBridge::with_page(
+            "https://example.com/",
+            html,
+            std::sync::Arc::new(|_, _, _, _| None),
+            None,
+        );
+        b.step_scripts(100);
+
+        // 1. Mouse / Pointer / Hover / Wheel
+        let btn_nid = b.eval_script("String(document.getElementById('btn').__nid)").unwrap();
+        let wrap_nid = b.eval_script("String(document.getElementById('wrap').__nid)").unwrap();
+        b.eval_script(&format!("globalThis.__aeroDispatchMouse('mousemove', 10, 20, 0, 0, 0, false, false, false, false, {btn_nid});")).unwrap();
+        b.eval_script(&format!("globalThis.__aeroDispatchMouse('mousedown', 10, 20, 0, 1, 1, false, false, false, false, {btn_nid});")).unwrap();
+        b.eval_script(&format!("globalThis.__aeroDispatchMouse('mouseup', 10, 20, 0, 0, 2, false, false, false, false, {btn_nid});")).unwrap();
+        b.eval_script(&format!("globalThis.__aeroDispatchMouse('mouseup', 10, 20, 2, 0, 1, false, false, false, false, {btn_nid});")).unwrap();
+        b.eval_script(&format!("globalThis.__aeroDispatchWheel(10, 20, 0, 120, 0, false, false, false, false, {btn_nid});")).unwrap();
+        b.eval_script(&format!("globalThis.__aeroDispatchMouse('mousemove', 50, 50, 0, 0, 0, false, false, false, false, {wrap_nid});")).unwrap();
+        let ev_log = b.eval_script("window.__p1EvLog.join('|')").unwrap();
+        for expected_tok in [
+            "pointerover:10,20:0:mouse",
+            "mouseover:10,20:0:",
+            "pointerenter:10,20:0:mouse",
+            "mouseenter:10,20:0:",
+            "pointermove:10,20:0:mouse",
+            "mousemove:10,20:0:",
+            "pointerdown:10,20:0:mouse",
+            "mousedown:10,20:0:",
+            "pointerup:10,20:0:mouse",
+            "mouseup:10,20:0:",
+            "click:10,20:0:",
+            "dblclick:10,20:0:",
+            "contextmenu:10,20:0:",
+            "wheel:10,20:120:",
+            "pointerout:50,50:0:mouse",
+            "mouseout:50,50:0:",
+            "pointerleave:50,50:0:mouse",
+            "mouseleave:50,50:0:",
+        ] {
+            assert!(ev_log.contains(expected_tok), "missing {expected_tok} in {ev_log}");
+        }
+
+        // 2. ShadowRoot activeElement + document.activeElement retargeting
+        let shadow_res = b.eval_script(
+            "(() => { window.__sbtn.focus(); return (document.activeElement === document.getElementById('host')) + ',' + (window.__sr.activeElement === window.__sbtn); })()"
+        ).unwrap();
+        assert_eq!(shadow_res, "true,true");
+
+        // 3. contentEditable / isContentEditable + key/paste editing
+        let ce_res = b.eval_script(
+            "(() => { \
+                const e1 = document.getElementById('ed1'); \
+                const e2 = document.getElementById('ed2'); \
+                const e3 = document.getElementById('ed3'); \
+                const flags = [e1.isContentEditable, e1.contentEditable, e2.isContentEditable, e2.contentEditable, e3.isContentEditable, e3.contentEditable].join(','); \
+                e1.focus(); \
+                globalThis.__aeroDispatchKey(33, '!', false, false, false, false); \
+                globalThis.__aeroDispatchPaste('?'); \
+                e2.focus(); \
+                globalThis.__aeroDispatchKey(8, '', false, false, false, false); \
+                globalThis.__aeroDispatchKey(13, '', false, false, false, false); \
+                globalThis.__aeroDispatchKey(90, 'z', false, false, false, false); \
+                return flags + '|' + e1.textContent + '|' + JSON.stringify(e2.textContent); \
+            })()"
+        ).unwrap();
+        assert_eq!(ce_res, "true,true,true,plaintext-only,false,false|hi!?|\"a\\nz\"");
+
+        // 4. IME compositionstart / compositionupdate / compositionend
+        let ime_res = b.eval_script(
+            "(() => { \
+                const inp = document.getElementById('inp'); \
+                inp.focus(); \
+                globalThis.__aeroDispatchComposition('start', ''); \
+                globalThis.__aeroDispatchComposition('update', 'ni'); \
+                globalThis.__aeroDispatchComposition('end', '你'); \
+                return inp.value + '|' + window.__ime.join(','); \
+            })()"
+        ).unwrap();
+        assert_eq!(
+            ime_res,
+            "你|compositionstart::false,compositionupdate:ni:false,beforeinput:ni:true,input:ni:true,beforeinput:你:false,input:你:false,compositionend:你:false"
+        );
+    }
 }

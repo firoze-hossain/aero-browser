@@ -704,6 +704,7 @@ impl ApplicationHandler for AeroDesktopApp {
             .with_resizable(true);
 
         let win = Rc::new(event_loop.create_window(attrs).expect("create window"));
+        win.set_ime_allowed(true);
         let context = softbuffer::Context::new(win.clone()).expect("softbuffer context");
         let surface = softbuffer::Surface::new(&context, win.clone()).expect("softbuffer surface");
 
@@ -909,6 +910,24 @@ impl ApplicationHandler for AeroDesktopApp {
                     MouseScrollDelta::PixelDelta(pos) => pos.y as f32,
                 };
                 if sy != 0.0 && self.browser.handle_scroll(-sy) {
+                    if let Some(ref win) = self.window {
+                        win.request_redraw();
+                    }
+                }
+            }
+            WindowEvent::Ime(ime) => {
+                let changed = match ime {
+                    winit::event::Ime::Preedit(text, _) => {
+                        if text.is_empty() {
+                            self.browser.handle_ime("start", "")
+                        } else {
+                            self.browser.handle_ime("update", &text)
+                        }
+                    }
+                    winit::event::Ime::Commit(text) => self.browser.handle_ime("end", &text),
+                    _ => false,
+                };
+                if changed {
                     if let Some(ref win) = self.window {
                         win.request_redraw();
                     }

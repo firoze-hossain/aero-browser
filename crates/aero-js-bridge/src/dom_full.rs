@@ -1347,6 +1347,19 @@ pub fn install_full_dom_webidl(rt: &mut Runtime) {
         };
         Object.defineProperty(Element.prototype, 'innerHTML', __innerHtmlDesc);
         Object.defineProperty(ShadowRoot.prototype, 'innerHTML', __innerHtmlDesc);
+        Object.defineProperty(ShadowRoot.prototype, 'activeElement', {
+            configurable: true,
+            get() {
+                let cur = globalThis.__aeroDeepActiveElement || null;
+                while (cur) {
+                    let root = cur.getRootNode ? cur.getRootNode() : null;
+                    if (root === this) return cur;
+                    if (root && root.host) { cur = root.host; continue; }
+                    break;
+                }
+                return null;
+            }
+        });
         Object.defineProperty(Element.prototype, 'outerHTML', {
             configurable: true,
             get() {
@@ -1900,37 +1913,92 @@ pub fn install_full_dom_webidl(rt: &mut Runtime) {
             // cloneNode inherited from Node.prototype
             // getRootNode, contains, compareDocumentPosition inherited from Node.prototype
             // querySelector, querySelectorAll, getElementsByTagName, matches, closest inherited from Element.prototype
-            el.focus = function() {
+            el.focus = function(opts) {
                 if (typeof document !== 'undefined') {
-                    let prev = document.activeElement;
-                    if (prev && prev !== this && typeof prev.blur === 'function') {
-                        prev.blur();
-                    } else if (prev && prev !== this && typeof prev.dispatchEvent === 'function') {
-                        prev.dispatchEvent(new FocusEvent('blur', { bubbles: false, relatedTarget: this }));
-                        prev.dispatchEvent(new FocusEvent('focusout', { bubbles: true, relatedTarget: this }));
+                    let prevDeep = globalThis.__aeroDeepActiveElement || null;
+                    let prevLight = document.activeElement;
+                    if (prevDeep && prevDeep !== this && typeof prevDeep.blur === 'function') {
+                        prevDeep.blur();
+                    } else if (prevDeep && prevDeep !== this && typeof prevDeep.dispatchEvent === 'function') {
+                        prevDeep.dispatchEvent(new FocusEvent('blur', { bubbles: false, relatedTarget: this }));
+                        prevDeep.dispatchEvent(new FocusEvent('focusout', { bubbles: true, relatedTarget: this }));
                     }
-                    document.activeElement = this;
+                    globalThis.__aeroDeepActiveElement = this;
+                    let focusVis = !!(globalThis.__aeroFocusVisiblePending || (opts && opts.focusVisible));
+                    globalThis.__aeroFocusVisiblePending = false;
+                    if (typeof __aeroLiveSetFocused === 'function') {
+                        __aeroLiveSetFocused(this.__nid !== undefined ? this.__nid : -1, focusVis);
+                    }
                     if (this.tagName === 'INPUT' || this.tagName === 'TEXTAREA') {
                         let v = this.value || '';
                         this.__focusVal = v;
                         if (this.__selStart === undefined) this.__selStart = v.length;
                         if (this.__selEnd === undefined) this.__selEnd = v.length;
+                    } else if (this.isContentEditable && this.__ceCaret === undefined) {
+                        this.__ceCaret = (this.textContent || '').length;
+                        this.__ceSelStart = this.__ceCaret;
+                        this.__ceSelEnd = this.__ceCaret;
                     }
-                    this.dispatchEvent(new FocusEvent('focus', { bubbles: false, relatedTarget: prev }));
-                    this.dispatchEvent(new FocusEvent('focusin', { bubbles: true, relatedTarget: prev }));
+                    this.dispatchEvent(new FocusEvent('focus', { bubbles: false, relatedTarget: prevDeep || prevLight }));
+                    this.dispatchEvent(new FocusEvent('focusin', { bubbles: true, relatedTarget: prevDeep || prevLight }));
                 }
             };
             el.blur = function() {
-                if (typeof document !== 'undefined' && document.activeElement === this) {
+                let curDeep = globalThis.__aeroDeepActiveElement || (typeof document !== 'undefined' ? document.activeElement : null);
+                if (typeof document !== 'undefined' && curDeep === this) {
                     if ((this.tagName === 'INPUT' || this.tagName === 'TEXTAREA') && this.__focusVal !== undefined && (this.value || '') !== this.__focusVal) {
                         this.__focusVal = this.value || '';
                         this.dispatchEvent(new Event('change', { bubbles: true }));
                     }
-                    document.activeElement = document.body || null;
+                    globalThis.__aeroDeepActiveElement = document.body || null;
+                    if (typeof __aeroLiveSetFocused === 'function') {
+                        __aeroLiveSetFocused(-1, false);
+                    }
                     this.dispatchEvent(new FocusEvent('blur', { bubbles: false }));
                     this.dispatchEvent(new FocusEvent('focusout', { bubbles: true }));
                 }
             };
+            if (!el.__cePropsInit) {
+                el.__cePropsInit = true;
+                Object.defineProperty(el, 'contentEditable', {
+                    configurable: true,
+                    get() {
+                        let v = this.getAttribute ? this.getAttribute('contenteditable') : null;
+                        if (v === null || v === undefined) return 'inherit';
+                        let l = ('' + v).toLowerCase();
+                        if (l === '' || l === 'true') return 'true';
+                        if (l === 'plaintext-only') return 'plaintext-only';
+                        if (l === 'false') return 'false';
+                        return 'inherit';
+                    },
+                    set(v) {
+                        let s = (v === null || v === undefined) ? 'inherit' : ('' + v).toLowerCase();
+                        if (s === 'inherit') {
+                            if (this.removeAttribute) this.removeAttribute('contenteditable');
+                        } else if (s === '' || s === 'true' || s === 'false' || s === 'plaintext-only') {
+                            if (this.setAttribute) this.setAttribute('contenteditable', s);
+                        } else {
+                            throw new DOMException("The value provided ('" + v + "') is not one of 'true', 'false', 'plaintext-only', or 'inherit'.", 'SyntaxError');
+                        }
+                    }
+                });
+                Object.defineProperty(el, 'isContentEditable', {
+                    configurable: true,
+                    get() {
+                        let cur = this;
+                        while (cur && cur.nodeType === 1) {
+                            let ce = cur.getAttribute ? cur.getAttribute('contenteditable') : null;
+                            if (ce !== null && ce !== undefined) {
+                                let l = ('' + ce).toLowerCase();
+                                if (l === '' || l === 'true' || l === 'plaintext-only') return true;
+                                if (l === 'false') return false;
+                            }
+                            cur = cur.parentNode;
+                        }
+                        return false;
+                    }
+                });
+            }
             if ((el.tagName === 'INPUT' || el.tagName === 'TEXTAREA') && !el.__inputPropsInit) {
                 el.__inputPropsInit = true;
                 Object.defineProperty(el, 'value', {
@@ -2154,7 +2222,24 @@ pub fn install_full_dom_webidl(rt: &mut Runtime) {
                 }
                 return __aeroEnhanceNode({ tagName: '#document-fragment', nodeType: 11, nodeName: '#document-fragment' });
             };
-            document.activeElement = null;
+            globalThis.__aeroDeepActiveElement = null;
+            Object.defineProperty(document, 'activeElement', {
+                configurable: true,
+                get() {
+                    let cur = globalThis.__aeroDeepActiveElement;
+                    if (!cur) return document.body || null;
+                    while (cur) {
+                        let root = cur.getRootNode ? cur.getRootNode() : null;
+                        if (!root || root === document || root === document.documentElement) return cur;
+                        if (root.host) { cur = root.host; continue; }
+                        return cur;
+                    }
+                    return document.body || null;
+                },
+                set(v) {
+                    globalThis.__aeroDeepActiveElement = v || null;
+                }
+            });
             document.createRange = function() { return new Range(); };
             var __aeroSelection = {
                 __ranges: [],
@@ -2349,8 +2434,17 @@ pub fn install_full_dom_webidl(rt: &mut Runtime) {
                     super(type, init);
                     this.clientX = (init && init.clientX) || 0;
                     this.clientY = (init && init.clientY) || 0;
+                    this.pageX = (init && init.pageX !== undefined) ? init.pageX : this.clientX + (typeof window !== 'undefined' ? (window.scrollX || 0) : 0);
+                    this.pageY = (init && init.pageY !== undefined) ? init.pageY : this.clientY + (typeof window !== 'undefined' ? (window.scrollY || 0) : 0);
+                    this.screenX = (init && init.screenX !== undefined) ? init.screenX : this.clientX;
+                    this.screenY = (init && init.screenY !== undefined) ? init.screenY : this.clientY;
+                    this.offsetX = (init && init.offsetX !== undefined) ? init.offsetX : this.clientX;
+                    this.offsetY = (init && init.offsetY !== undefined) ? init.offsetY : this.clientY;
                     this.button = (init && init.button) || 0;
                     this.buttons = (init && init.buttons) || 0;
+                    this.which = (init && init.which !== undefined) ? init.which : (this.button + 1);
+                    this.detail = (init && init.detail) || 0;
+                    this.relatedTarget = (init && init.relatedTarget) || null;
                     this.ctrlKey = !!(init && init.ctrlKey);
                     this.shiftKey = !!(init && init.shiftKey);
                     this.altKey = !!(init && init.altKey);
@@ -2362,6 +2456,11 @@ pub fn install_full_dom_webidl(rt: &mut Runtime) {
                     super(type, init);
                     this.pointerId = (init && init.pointerId) || 1;
                     this.pointerType = (init && init.pointerType) || 'mouse';
+                    this.width = (init && init.width !== undefined) ? init.width : 1;
+                    this.height = (init && init.height !== undefined) ? init.height : 1;
+                    this.pressure = (init && init.pressure !== undefined) ? init.pressure : (this.buttons ? 0.5 : 0);
+                    this.tiltX = (init && init.tiltX) || 0;
+                    this.tiltY = (init && init.tiltY) || 0;
                     this.isPrimary = (init && init.isPrimary !== undefined) ? !!init.isPrimary : true;
                 }
             }
@@ -2371,6 +2470,11 @@ pub fn install_full_dom_webidl(rt: &mut Runtime) {
                     this.key = (init && init.key) || '';
                     this.code = (init && init.code) || '';
                     this.keyCode = (init && init.keyCode) || 0;
+                    this.charCode = (init && init.charCode) || 0;
+                    this.which = (init && init.which !== undefined) ? init.which : this.keyCode;
+                    this.location = (init && init.location) || 0;
+                    this.repeat = !!(init && init.repeat);
+                    this.isComposing = !!(init && init.isComposing);
                     this.ctrlKey = !!(init && init.ctrlKey);
                     this.shiftKey = !!(init && init.shiftKey);
                     this.altKey = !!(init && init.altKey);
@@ -2821,11 +2925,42 @@ pub fn install_full_dom_webidl(rt: &mut Runtime) {
                 }
             }
         }
+        function __aeroEditableGet(el) {
+            if (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA') return el.value || '';
+            return el.textContent || '';
+        }
+        function __aeroEditableSet(el, nv, np) {
+            if (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA') {
+                el.__value = nv;
+                el.__selStart = np; el.__selEnd = np;
+                if (el.setAttribute) el.setAttribute('value', nv);
+            } else {
+                el.textContent = nv;
+                el.__ceCaret = np;
+                el.__ceSelStart = np; el.__ceSelEnd = np;
+                if (typeof Selection !== 'undefined' || (typeof document !== 'undefined' && document.getSelection)) {
+                    let sel = document.getSelection();
+                    if (sel && sel.collapse) sel.collapse(el.firstChild || el, Math.min(np, (el.firstChild ? (el.firstChild.textContent || '').length : 0)));
+                }
+            }
+        }
+        function __aeroEditableSel(el) {
+            if (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA') {
+                return [el.selectionStart | 0, el.selectionEnd | 0];
+            }
+            let len = (el.textContent || '').length;
+            let s = el.__ceSelStart !== undefined ? (el.__ceSelStart | 0) : len;
+            let e = el.__ceSelEnd !== undefined ? (el.__ceSelEnd | 0) : s;
+            return [Math.max(0, Math.min(s, len)), Math.max(0, Math.min(e, len))];
+        }
         globalThis.__aeroDispatchKey = function(keyCode, ch, ctrl, shift, alt, meta) {
             if (typeof document === 'undefined') return false;
-            let el = document.activeElement;
+            let el = globalThis.__aeroDeepActiveElement || document.activeElement;
             if (!el || typeof el.dispatchEvent !== 'function') return false;
             let isInput = (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA');
+            let isCE = !isInput && !!el.isContentEditable;
+            let isEditable = isInput || isCE;
+            let isComposing = !!el.__composing;
             let key = keyCode === 13 || keyCode === 10 ? 'Enter'
                 : keyCode === 8 || keyCode === 127 ? 'Backspace'
                 : keyCode === 46 ? 'Delete'
@@ -2843,46 +2978,46 @@ pub fn install_full_dom_webidl(rt: &mut Runtime) {
                 : key.length === 1 && key >= 'A' && key <= 'Z' ? 'Key' + key
                 : key.length === 1 && key >= '0' && key <= '9' ? 'Digit' + key
                 : key;
-            let mods = { key, code, keyCode, which: keyCode, ctrlKey: !!ctrl, shiftKey: !!shift, altKey: !!alt, metaKey: !!meta, bubbles: true, cancelable: true };
+            let mods = { key, code, keyCode, which: keyCode, isComposing, ctrlKey: !!ctrl, shiftKey: !!shift, altKey: !!alt, metaKey: !!meta, bubbles: true, cancelable: true };
             let kd = new KeyboardEvent('keydown', mods);
             let kdNotCanceled = el.dispatchEvent(kd);
             let isPrintable = (key.length === 1 && !ctrl && !alt && !meta);
-            if (kdNotCanceled) {
-                if (ctrl && (key === 'a' || key === 'A') && isInput && el.setSelectionRange) {
-                    el.setSelectionRange(0, (el.value || '').length);
+            if (kdNotCanceled && !isComposing) {
+                if (ctrl && (key === 'a' || key === 'A') && isEditable) {
+                    let len = __aeroEditableGet(el).length;
+                    if (isInput && el.setSelectionRange) el.setSelectionRange(0, len);
+                    else { el.__ceSelStart = 0; el.__ceSelEnd = len; }
                     el.dispatchEvent(new Event('select', { bubbles: true }));
-                } else if (ctrl && (key === 'x' || key === 'X') && isInput) {
-                    let v = el.value || '';
-                    let s = el.selectionStart | 0, e = el.selectionEnd | 0;
+                } else if (ctrl && (key === 'x' || key === 'X') && isEditable) {
+                    let v = __aeroEditableGet(el);
+                    let [s, e] = __aeroEditableSel(el);
                     if (s < e) {
                         let bi = new InputEvent('beforeinput', { data: null, inputType: 'deleteByCut', bubbles: true, cancelable: true });
                         if (el.dispatchEvent(bi)) {
-                            el.__value = v.slice(0, s) + v.slice(e);
-                            el.__selStart = s; el.__selEnd = s;
-                            if (el.setAttribute) el.setAttribute('value', el.__value);
+                            __aeroEditableSet(el, v.slice(0, s) + v.slice(e), s);
                             el.dispatchEvent(new InputEvent('input', { data: null, inputType: 'deleteByCut', bubbles: true, cancelable: false }));
                         }
                     }
-                } else if (key === 'ArrowLeft' && isInput) {
-                    let s = el.selectionStart | 0, e = el.selectionEnd | 0;
+                } else if (key === 'ArrowLeft' && isEditable) {
+                    let [s, e] = __aeroEditableSel(el);
                     let np = (s !== e) ? s : Math.max(0, s - 1);
-                    el.__selStart = np; el.__selEnd = np;
-                } else if (key === 'ArrowRight' && isInput) {
-                    let v = el.value || '';
-                    let s = el.selectionStart | 0, e = el.selectionEnd | 0;
+                    if (isInput) { el.__selStart = np; el.__selEnd = np; } else { el.__ceSelStart = np; el.__ceSelEnd = np; }
+                } else if (key === 'ArrowRight' && isEditable) {
+                    let v = __aeroEditableGet(el);
+                    let [s, e] = __aeroEditableSel(el);
                     let np = (s !== e) ? e : Math.min(v.length, e + 1);
-                    el.__selStart = np; el.__selEnd = np;
-                } else if (key === 'Home' && isInput) {
-                    el.__selStart = 0; el.__selEnd = 0;
-                } else if (key === 'End' && isInput) {
-                    let len = (el.value || '').length;
-                    el.__selStart = len; el.__selEnd = len;
-                } else if ((key === 'Backspace' || key === 'Delete') && isInput) {
+                    if (isInput) { el.__selStart = np; el.__selEnd = np; } else { el.__ceSelStart = np; el.__ceSelEnd = np; }
+                } else if (key === 'Home' && isEditable) {
+                    if (isInput) { el.__selStart = 0; el.__selEnd = 0; } else { el.__ceSelStart = 0; el.__ceSelEnd = 0; }
+                } else if (key === 'End' && isEditable) {
+                    let len = __aeroEditableGet(el).length;
+                    if (isInput) { el.__selStart = len; el.__selEnd = len; } else { el.__ceSelStart = len; el.__ceSelEnd = len; }
+                } else if ((key === 'Backspace' || key === 'Delete') && isEditable) {
                     let inputType = key === 'Backspace' ? 'deleteContentBackward' : 'deleteContentForward';
                     let bi = new InputEvent('beforeinput', { data: null, inputType, bubbles: true, cancelable: true });
                     if (el.dispatchEvent(bi)) {
-                        let v = el.value || '';
-                        let s = el.selectionStart | 0, e = el.selectionEnd | 0;
+                        let v = __aeroEditableGet(el);
+                        let [s, e] = __aeroEditableSel(el);
                         let nv = v, np = s;
                         if (s !== e) {
                             nv = v.slice(0, s) + v.slice(e);
@@ -2895,9 +3030,7 @@ pub fn install_full_dom_webidl(rt: &mut Runtime) {
                             np = s;
                         }
                         if (nv !== v) {
-                            el.__value = nv;
-                            el.__selStart = np; el.__selEnd = np;
-                            if (el.setAttribute) el.setAttribute('value', nv);
+                            __aeroEditableSet(el, nv, np);
                             el.dispatchEvent(new InputEvent('input', { data: null, inputType, bubbles: true, cancelable: false }));
                         }
                     }
@@ -2906,12 +3039,10 @@ pub fn install_full_dom_webidl(rt: &mut Runtime) {
                     if (el.dispatchEvent(kp)) {
                         let bi = new InputEvent('beforeinput', { data: null, inputType: 'insertLineBreak', bubbles: true, cancelable: true });
                         if (el.dispatchEvent(bi)) {
-                            if (el.tagName === 'TEXTAREA') {
-                                let v = el.value || '';
-                                let s = el.selectionStart | 0, e = el.selectionEnd | 0;
-                                el.__value = v.slice(0, s) + '\n' + v.slice(e);
-                                el.__selStart = s + 1; el.__selEnd = s + 1;
-                                if (el.setAttribute) el.setAttribute('value', el.__value);
+                            if (el.tagName === 'TEXTAREA' || isCE) {
+                                let v = __aeroEditableGet(el);
+                                let [s, e] = __aeroEditableSel(el);
+                                __aeroEditableSet(el, v.slice(0, s) + '\n' + v.slice(e), s + 1);
                                 el.dispatchEvent(new InputEvent('input', { data: null, inputType: 'insertLineBreak', bubbles: true, cancelable: false }));
                             } else if (el.tagName === 'INPUT') {
                                 if (el.__focusVal !== undefined && (el.value || '') !== el.__focusVal) {
@@ -2932,14 +3063,10 @@ pub fn install_full_dom_webidl(rt: &mut Runtime) {
                     let kp = new KeyboardEvent('keypress', { key, code, keyCode: cc, charCode: cc, which: cc, ctrlKey: !!ctrl, shiftKey: !!shift, altKey: !!alt, metaKey: !!meta, bubbles: true, cancelable: true });
                     if (el.dispatchEvent(kp)) {
                         let bi = new InputEvent('beforeinput', { data: key, inputType: 'insertText', bubbles: true, cancelable: true });
-                        if (el.dispatchEvent(bi) && isInput) {
-                            let v = el.value || '';
-                            let s = el.selectionStart | 0, e = el.selectionEnd | 0;
-                            let nv = v.slice(0, s) + key + v.slice(e);
-                            let np = s + key.length;
-                            el.__value = nv;
-                            el.__selStart = np; el.__selEnd = np;
-                            if (el.setAttribute) el.setAttribute('value', nv);
+                        if (el.dispatchEvent(bi) && isEditable) {
+                            let v = __aeroEditableGet(el);
+                            let [s, e] = __aeroEditableSel(el);
+                            __aeroEditableSet(el, v.slice(0, s) + key + v.slice(e), s + key.length);
                             el.dispatchEvent(new InputEvent('input', { data: key, inputType: 'insertText', bubbles: true, cancelable: false }));
                         }
                     }
@@ -2950,21 +3077,153 @@ pub fn install_full_dom_webidl(rt: &mut Runtime) {
         };
         globalThis.__aeroDispatchPaste = function(text) {
             if (typeof document === 'undefined') return false;
-            let el = document.activeElement;
-            if (!el || (el.tagName !== 'INPUT' && el.tagName !== 'TEXTAREA')) return false;
+            let el = globalThis.__aeroDeepActiveElement || document.activeElement;
+            if (!el || (el.tagName !== 'INPUT' && el.tagName !== 'TEXTAREA' && !el.isContentEditable)) return false;
             let str = '' + (text || '');
             let bi = new InputEvent('beforeinput', { data: str, inputType: 'insertFromPaste', bubbles: true, cancelable: true });
             if (el.dispatchEvent(bi)) {
-                let v = el.value || '';
-                let s = el.selectionStart | 0, e = el.selectionEnd | 0;
-                let nv = v.slice(0, s) + str + v.slice(e);
-                let np = s + str.length;
-                el.__value = nv;
-                el.__selStart = np; el.__selEnd = np;
-                if (el.setAttribute) el.setAttribute('value', nv);
+                let v = __aeroEditableGet(el);
+                let [s, e] = __aeroEditableSel(el);
+                __aeroEditableSet(el, v.slice(0, s) + str + v.slice(e), s + str.length);
                 el.dispatchEvent(new InputEvent('input', { data: str, inputType: 'insertFromPaste', bubbles: true, cancelable: false }));
             }
             return true;
+        };
+        globalThis.__aeroDispatchComposition = function(phase, data) {
+            if (typeof document === 'undefined') return false;
+            let el = globalThis.__aeroDeepActiveElement || document.activeElement;
+            if (!el || typeof el.dispatchEvent !== 'function') return false;
+            let str = (data === null || data === undefined) ? '' : '' + data;
+            let isEditable = (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA' || !!el.isContentEditable);
+            if (phase === 'start') {
+                el.__composing = true;
+                el.__compBase = isEditable ? __aeroEditableGet(el) : '';
+                let [s, e] = isEditable ? __aeroEditableSel(el) : [0, 0];
+                el.__compStart = s;
+                el.__compEnd = e;
+                return el.dispatchEvent(new CompositionEvent('compositionstart', { data: str, bubbles: true, cancelable: true }));
+            } else if (phase === 'update') {
+                if (!el.__composing) {
+                    el.__composing = true;
+                    el.__compBase = isEditable ? __aeroEditableGet(el) : '';
+                    let [s, e] = isEditable ? __aeroEditableSel(el) : [0, 0];
+                    el.__compStart = s;
+                    el.__compEnd = e;
+                    el.dispatchEvent(new CompositionEvent('compositionstart', { data: '', bubbles: true, cancelable: true }));
+                }
+                el.dispatchEvent(new CompositionEvent('compositionupdate', { data: str, bubbles: true, cancelable: false }));
+                let bi = new InputEvent('beforeinput', { data: str, inputType: 'insertCompositionText', isComposing: true, bubbles: true, cancelable: true });
+                if (el.dispatchEvent(bi) && isEditable) {
+                    let base = el.__compBase || '';
+                    let s = el.__compStart | 0, e = el.__compEnd | 0;
+                    __aeroEditableSet(el, base.slice(0, s) + str + base.slice(e), s + str.length);
+                    el.dispatchEvent(new InputEvent('input', { data: str, inputType: 'insertCompositionText', isComposing: true, bubbles: true, cancelable: false }));
+                }
+                return true;
+            } else if (phase === 'end') {
+                let base = (el.__composing && el.__compBase !== undefined) ? el.__compBase : (isEditable ? __aeroEditableGet(el) : '');
+                let [cs, ce] = isEditable ? __aeroEditableSel(el) : [0, 0];
+                let s = el.__composing ? (el.__compStart | 0) : cs;
+                let e = el.__composing ? (el.__compEnd | 0) : ce;
+                el.__composing = false;
+                let bi = new InputEvent('beforeinput', { data: str, inputType: 'insertCompositionText', isComposing: false, bubbles: true, cancelable: true });
+                if (el.dispatchEvent(bi) && isEditable) {
+                    __aeroEditableSet(el, base.slice(0, s) + str + base.slice(e), s + str.length);
+                    el.dispatchEvent(new InputEvent('input', { data: str, inputType: 'insertCompositionText', isComposing: false, bubbles: true, cancelable: false }));
+                }
+                el.dispatchEvent(new CompositionEvent('compositionend', { data: str, bubbles: true, cancelable: false }));
+                return true;
+            }
+            return false;
+        };
+        function __aeroAncestors(el) {
+            let list = [];
+            let cur = el;
+            while (cur && cur.nodeType === 1) {
+                list.push(cur);
+                cur = cur.parentNode;
+            }
+            return list;
+        }
+        globalThis.__aeroDispatchMouse = function(type, x, y, button, buttons, detail, ctrl, shift, alt, meta, targetNid) {
+            if (typeof document === 'undefined') return false;
+            let el = (targetNid !== undefined && targetNid !== null && targetNid >= 0 && typeof __aeroWrapNid === 'function')
+                ? __aeroWrapNid(targetNid)
+                : (document.body || document.documentElement);
+            if (!el || typeof el.dispatchEvent !== 'function') return false;
+            let base = { clientX: x || 0, clientY: y || 0, button: button | 0, buttons: buttons | 0, detail: detail | 0, ctrlKey: !!ctrl, shiftKey: !!shift, altKey: !!alt, metaKey: !!meta };
+            if (type === 'mousemove') {
+                let prev = globalThis.__aeroLastHoverEl || null;
+                if (prev !== el) {
+                    if (prev && typeof prev.dispatchEvent === 'function') {
+                        prev.dispatchEvent(new PointerEvent('pointerout', Object.assign({}, base, { bubbles: true, relatedTarget: el })));
+                        prev.dispatchEvent(new MouseEvent('mouseout', Object.assign({}, base, { bubbles: true, relatedTarget: el })));
+                        let newAnc = new Set(__aeroAncestors(el));
+                        for (let a of __aeroAncestors(prev)) {
+                            if (!newAnc.has(a)) {
+                                a.dispatchEvent(new PointerEvent('pointerleave', Object.assign({}, base, { bubbles: false, relatedTarget: el })));
+                                a.dispatchEvent(new MouseEvent('mouseleave', Object.assign({}, base, { bubbles: false, relatedTarget: el })));
+                            }
+                        }
+                    }
+                    globalThis.__aeroLastHoverEl = el;
+                    el.dispatchEvent(new PointerEvent('pointerover', Object.assign({}, base, { bubbles: true, relatedTarget: prev })));
+                    el.dispatchEvent(new MouseEvent('mouseover', Object.assign({}, base, { bubbles: true, relatedTarget: prev })));
+                    let prevAnc = new Set(prev ? __aeroAncestors(prev) : []);
+                    for (let a of __aeroAncestors(el).reverse()) {
+                        if (!prevAnc.has(a)) {
+                            a.dispatchEvent(new PointerEvent('pointerenter', Object.assign({}, base, { bubbles: false, relatedTarget: prev })));
+                            a.dispatchEvent(new MouseEvent('mouseenter', Object.assign({}, base, { bubbles: false, relatedTarget: prev })));
+                        }
+                    }
+                }
+                el.dispatchEvent(new PointerEvent('pointermove', Object.assign({}, base, { bubbles: true })));
+                el.dispatchEvent(new MouseEvent('mousemove', Object.assign({}, base, { bubbles: true })));
+                return true;
+            }
+            if (type === 'mousedown') {
+                el.dispatchEvent(new PointerEvent('pointerdown', Object.assign({}, base, { bubbles: true, cancelable: true })));
+                let notCanceled = el.dispatchEvent(new MouseEvent('mousedown', Object.assign({}, base, { bubbles: true, cancelable: true })));
+                if (notCanceled) {
+                    let f = el;
+                    while (f && f.nodeType === 1) {
+                        let t = f.tagName;
+                        if (t === 'INPUT' || t === 'TEXTAREA' || t === 'SELECT' || t === 'BUTTON' || t === 'A' || f.isContentEditable || (f.hasAttribute && f.hasAttribute('tabindex'))) {
+                            if (typeof f.focus === 'function') f.focus();
+                            break;
+                        }
+                        f = f.parentNode;
+                    }
+                }
+                return true;
+            }
+            if (type === 'mouseup') {
+                el.dispatchEvent(new PointerEvent('pointerup', Object.assign({}, base, { bubbles: true, cancelable: true })));
+                el.dispatchEvent(new MouseEvent('mouseup', Object.assign({}, base, { bubbles: true, cancelable: true })));
+                if ((button | 0) === 0) {
+                    el.dispatchEvent(new MouseEvent('click', Object.assign({}, base, { detail: Math.max(1, detail | 0), bubbles: true, cancelable: true })));
+                    if ((detail | 0) >= 2) {
+                        el.dispatchEvent(new MouseEvent('dblclick', Object.assign({}, base, { detail: detail | 0, bubbles: true, cancelable: true })));
+                    }
+                } else if ((button | 0) === 2) {
+                    el.dispatchEvent(new MouseEvent('contextmenu', Object.assign({}, base, { bubbles: true, cancelable: true })));
+                }
+                return true;
+            }
+            return el.dispatchEvent(new MouseEvent(type, Object.assign({}, base, { bubbles: true, cancelable: true })));
+        };
+        globalThis.__aeroDispatchWheel = function(x, y, deltaX, deltaY, deltaMode, ctrl, shift, alt, meta, targetNid) {
+            if (typeof document === 'undefined') return false;
+            let el = (targetNid !== undefined && targetNid !== null && targetNid >= 0 && typeof __aeroWrapNid === 'function')
+                ? __aeroWrapNid(targetNid)
+                : (globalThis.__aeroLastHoverEl || document.body || document.documentElement);
+            if (!el || typeof el.dispatchEvent !== 'function') return false;
+            return el.dispatchEvent(new WheelEvent('wheel', {
+                clientX: x || 0, clientY: y || 0,
+                deltaX: deltaX || 0, deltaY: deltaY || 0, deltaZ: 0, deltaMode: deltaMode | 0,
+                ctrlKey: !!ctrl, shiftKey: !!shift, altKey: !!alt, metaKey: !!meta,
+                bubbles: true, cancelable: true
+            }));
         };
         if (typeof navigator !== 'undefined' && !navigator.connection) {
             navigator.connection = {

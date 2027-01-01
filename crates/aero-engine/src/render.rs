@@ -141,6 +141,7 @@ pub struct HitRegion {
 pub struct DisplayList {
     pub items: Vec<DisplayItem>,
     pub hit_regions: Vec<HitRegion>,
+    pub node_boxes: Vec<(usize, Rect)>,
 }
 
 impl DisplayList {
@@ -148,6 +149,7 @@ impl DisplayList {
         DisplayList {
             items: Vec::new(),
             hit_regions: Vec::new(),
+            node_boxes: Vec::new(),
         }
     }
 
@@ -160,6 +162,16 @@ impl DisplayList {
         for hr in self.hit_regions.iter().rev() {
             if hr.rect.contains(x, y_doc) {
                 return Some(&hr.action);
+            }
+        }
+        None
+    }
+
+    /// Finds the topmost element `NodeId` at document coordinate `(x, y_doc)`.
+    pub fn hit_test_node(&self, x: f32, y_doc: f32) -> Option<usize> {
+        for &(nid, rect) in self.node_boxes.iter().rev() {
+            if rect.width > 0.0 && rect.height > 0.0 && rect.contains(x, y_doc) {
+                return Some(nid);
             }
         }
         None
@@ -783,6 +795,7 @@ fn render_layout_box(
         if let Some(s) = styled {
         if let Some(elem) = s.node.element_data() {
             let bbox = layout_box.dimensions.border_box();
+            list.node_boxes.push((s.id.0 as usize, bbox));
             if bbox.width > 0.0 && bbox.height > 0.0 {
                 if elem.tag_name == "a" {
                     if let Some(href) = elem.href() {
@@ -1384,6 +1397,54 @@ fn render_borders(list: &mut DisplayList, layout_box: &LayoutBox) {
                 tr,
                 br,
                 bl,
+            });
+        }
+
+        // Paint CSS `outline` or default `:focus-visible` focus ring
+        let outline_none = styled
+            .value("outline-style")
+            .is_some_and(|v| matches!(v, Value::Keyword(k) if k.eq_ignore_ascii_case("none")))
+            || styled
+                .value("outline")
+                .is_some_and(|v| matches!(v, Value::Keyword(k) if k.eq_ignore_ascii_case("none") || k == "0"));
+        let is_focus_vis = styled.arena.focus_visible && styled.arena.focused_node == Some(styled.id);
+        let explicit_ow = styled
+            .value("outline-width")
+            .map(|v| v.to_px())
+            .filter(|&w| w > 0.0);
+        if !outline_none && (explicit_ow.is_some() || is_focus_vis) {
+            let ow = explicit_ow.unwrap_or(2.0);
+            let offset = styled
+                .value("outline-offset")
+                .map(|v| v.to_px())
+                .unwrap_or(1.0);
+            let ocol = match styled.value("outline-color") {
+                Some(Value::ColorValue(c)) => *c,
+                _ => Color::rgba(11, 87, 208, 255),
+            };
+            let bb = layout_box.dimensions.border_box();
+            let pad = ow + offset;
+            let ring_rect = crate::layout::Rect {
+                x: bb.x - pad,
+                y: bb.y - pad,
+                width: bb.width + pad * 2.0,
+                height: bb.height + pad * 2.0,
+            };
+            let r = styled
+                .value("border-radius")
+                .map(|v| (v.to_px() + pad).max(2.0))
+                .unwrap_or(3.0);
+            list.push(DisplayItem::Border {
+                rect: ring_rect,
+                color: ocol,
+                top: ow,
+                right: ow,
+                bottom: ow,
+                left: ow,
+                tl: r,
+                tr: r,
+                br: r,
+                bl: r,
             });
         }
     }

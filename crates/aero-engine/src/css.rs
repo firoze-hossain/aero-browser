@@ -701,12 +701,11 @@ impl SimpleSelector {
                     dom.view_attr(node_id, "placeholder").is_some()
                         && dom.view_attr(node_id, "value").is_none_or(|v| v.is_empty())
                 }
-                PseudoClass::Focus => dom.view_is_focused(node_id),
+                PseudoClass::Focus => dom.view_is_focused(node_id) || dom.view_is_focus_visible(node_id),
                 PseudoClass::FocusWithin => dom.view_is_focus_within(node_id),
-                PseudoClass::Hover
-                | PseudoClass::Active
-                | PseudoClass::Visited
-                | PseudoClass::Unsupported => false,
+                PseudoClass::Hover => dom.view_is_hovered(node_id),
+                PseudoClass::Active => dom.view_is_active(node_id),
+                PseudoClass::Visited | PseudoClass::Unsupported => false,
             };
             if !ok {
                 return false;

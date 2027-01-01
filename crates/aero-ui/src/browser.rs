@@ -1523,6 +1523,36 @@ impl AeroBrowser {
         handled
     }
 
+    /// Dispatches IME composition events (`start`, `update`, `end`) to the active page input.
+    pub fn handle_ime(&mut self, phase: &str, text: &str) -> bool {
+        if self.omnibox_focused {
+            if phase == "end" && !text.is_empty() {
+                let clean: String = text.chars().filter(|&c| c != '\n' && c != '\r').collect();
+                let byte_idx = self
+                    .omnibox_text
+                    .char_indices()
+                    .nth(self.omnibox_cursor)
+                    .map(|(i, _)| i)
+                    .unwrap_or(self.omnibox_text.len());
+                self.omnibox_text.insert_str(byte_idx, &clean);
+                self.omnibox_cursor += clean.chars().count();
+                return true;
+            }
+            return false;
+        }
+        if self.page_input_focused {
+            #[cfg(feature = "std")]
+            {
+                let escaped = text.replace('\\', "\\\\").replace('\'', "\\'");
+                let script = format!(
+                    "globalThis.__aeroDispatchComposition('{phase}', '{escaped}')"
+                );
+                return self.sync_active_js_session_dom(&script);
+            }
+        }
+        false
+    }
+
     /// Calculates the layout geometry for the webpage viewport and DevTools panel based on dock side.
     pub fn layout_geometry(&self, width: usize, height: usize) -> LayoutGeometry {
         let chrome_h = self.chrome_height();
@@ -1750,12 +1780,44 @@ impl AeroBrowser {
         }
     }
 
-    /// Handles mouse button release to finalize dragging.
-    pub fn handle_mouse_up(&mut self, _x: i32, _y: i32, _width: usize, _height: usize) -> bool {
+    /// Handles mouse button release to finalize dragging and dispatch pointerup/mouseup/click.
+    pub fn handle_mouse_up(&mut self, x: i32, y: i32, width: usize, height: usize) -> bool {
         if self.devtools.is_dragging {
             self.devtools.is_dragging = false;
             self.devtools.drag_mode = DevToolsDragMode::None;
             return true;
+        }
+        let chrome_h = self.chrome_height() as i32;
+        if y >= chrome_h {
+            let geo = self.layout_geometry(width, height);
+            let vx = (x - geo.vp_x as i32).max(0) as f32;
+            let vy = (y - chrome_h).max(0) as f32;
+            let scroll_y = self.tab_mgr.active_tab().scroll_y;
+            let nid = self
+                .cached_display_list
+                .as_ref()
+                .and_then(|dl| dl.hit_test_node(vx, vy + scroll_y));
+            let mut changed = false;
+            if let Some(dom) = self.tab_mgr.active_tab_mut().live_dom.as_mut() {
+                if dom.active_node.is_some() {
+                    dom.active_node = None;
+                    changed = true;
+                }
+            }
+            #[cfg(feature = "std")]
+            {
+                let nid_arg = nid.map(|n| n as i64).unwrap_or(-1);
+                let script = format!(
+                    "globalThis.__aeroDispatchMouse('mouseup', {vx}, {vy}, 0, 0, 1, false, false, false, false, {nid_arg})"
+                );
+                if self.sync_active_js_session_dom(&script) {
+                    changed = true;
+                }
+            }
+            if changed {
+                self.refresh_current_page();
+                return true;
+            }
         }
         false
     }
@@ -3006,8 +3068,8 @@ impl AeroBrowser {
         AeroCursor::Default
     }
 
-    /// Updates hover state for chrome buttons (window controls, etc.).
-    pub fn handle_hover(&mut self, x: i32, y: i32, width: usize, _height: usize) -> bool {
+    /// Updates hover state for chrome buttons and webpage `:hover` / `mousemove` / `pointermove`.
+    pub fn handle_hover(&mut self, x: i32, y: i32, width: usize, height: usize) -> bool {
         let target = hit_test_chrome_with_opts(
             x,
             y,
@@ -3022,12 +3084,49 @@ impl AeroBrowser {
             | ChromeClickTarget::WindowClose => target,
             _ => ChromeClickTarget::None,
         };
-        if mapped != self.hovered_chrome_target {
+        let mut changed = if mapped != self.hovered_chrome_target {
             self.hovered_chrome_target = mapped;
             true
         } else {
             false
+        };
+        let chrome_h = self.chrome_height() as i32;
+        if y >= chrome_h {
+            let geo = self.layout_geometry(width, height);
+            let vx = (x - geo.vp_x as i32).max(0) as f32;
+            let vy = (y - chrome_h).max(0) as f32;
+            let scroll_y = self.tab_mgr.active_tab().scroll_y;
+            let nid = self
+                .cached_display_list
+                .as_ref()
+                .and_then(|dl| dl.hit_test_node(vx, vy + scroll_y))
+                .map(|id| aero_engine::dom::NodeId(id as u32));
+            let hover_diff = if let Some(dom) = self.tab_mgr.active_tab_mut().live_dom.as_mut() {
+                if dom.hovered_node != nid {
+                    dom.hovered_node = nid;
+                    true
+                } else {
+                    false
+                }
+            } else {
+                false
+            };
+            if hover_diff {
+                self.refresh_current_page();
+                changed = true;
+            }
+            #[cfg(feature = "std")]
+            {
+                let nid_arg = nid.map(|n| n.0 as i64).unwrap_or(-1);
+                let script = format!(
+                    "globalThis.__aeroDispatchMouse('mousemove', {vx}, {vy}, 0, 0, 0, false, false, false, false, {nid_arg})"
+                );
+                if self.sync_active_js_session_dom(&script) {
+                    changed = true;
+                }
+            }
         }
+        changed
     }
 
     /// Handles right mouse button clicks (e.g. Brave-style Bookmarks Bar link/folder context menu).
@@ -4596,8 +4695,15 @@ impl AeroBrowser {
         }
     }
 
-    /// Handles scroll wheel or key navigation.
+    /// Handles scroll wheel or key navigation and dispatches `wheel` DOM event.
     pub fn handle_scroll(&mut self, delta_y: f32) -> bool {
+        #[cfg(feature = "std")]
+        {
+            let script = format!(
+                "globalThis.__aeroDispatchWheel(0, 0, 0, {delta_y}, 0, false, false, false, false, -1)"
+            );
+            let _ = self.sync_active_js_session_dom(&script);
+        }
         let max_scroll = self.tab_mgr.active_tab().max_scroll;
         let tab = self.tab_mgr.active_tab_mut();
         let new_scroll = (tab.scroll_y + delta_y).clamp(0.0, max_scroll);
