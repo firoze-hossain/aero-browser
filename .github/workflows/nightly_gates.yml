@@ -1,0 +1,52 @@
+name: Nightly Full Gates (Corpus, Test262, Enterprise & E2E)
+
+on:
+  schedule:
+    - cron: "0 3 * * *"
+  workflow_dispatch:
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  nightly-gates:
+    name: Nightly Enterprise, Crash Recovery, Corpus & Test262 Gates
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Linux system dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libxkbcommon-dev libwayland-dev libx11-dev libxcursor-dev libxrandr-dev libxi-dev libasound2-dev pkg-config
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache Cargo & Test262
+        uses: Swatinem/rust-cache@v2
+
+      - name: Run Enterprise & Sandbox / Multi-Process Crash Recovery Tests
+        run: |
+          cargo test --release -p aero-ipc
+          cargo test --release -p aero-enterprise
+          cargo test --release -p aero-ui --lib test_phase8_multiprocess_crash_recovery_and_oopif
+          cargo test --release -p aero-engine --lib test_phase9_mv3_extensions_identity_sync_hunspell_a11y_and_i18n
+          cargo test --release -p aero-engine --lib test_phase6_networking_security_cache_wal_and_shields_v2
+
+      - name: Run Full Gate Suite & E2E Flows
+        run: |
+          bash tools/run_all_gates.sh --build
+          python3 tools/aero_diff_driver.py --all-flows
+          python3 tools/verify_gates_honesty.py
+
+      - name: Upload Nightly Gate Reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: nightly-gates-report
+          path: |
+            docs/GATES_LATEST.md
+            docs/GATES_LATEST.json
+            tools/corpus_50/report.json
