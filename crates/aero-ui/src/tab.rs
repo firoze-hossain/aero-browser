@@ -2562,9 +2562,14 @@ impl Tab {
         let lower = url.to_ascii_lowercase();
         let mut s = String::from(
             "window.dataLayer=window.dataLayer||[];\
+             if(!window.dataLayer.__aeroPatched){window.dataLayer.__aeroPatched=true;\
+             var __origPush=window.dataLayer.push;\
+             window.dataLayer.push=function(){for(var i=0;i<arguments.length;i++){var a=arguments[i];if(a&&typeof a.eventCallback==='function'){try{setTimeout(a.eventCallback,0);}catch(_e){}}}return __origPush.apply(this,arguments);};}\
+             window.google_tag_manager=window.google_tag_manager||{};\
              window.gtag=window.gtag||function(){window.dataLayer.push(arguments);};\
              window.ga=window.ga||function(){};window.ga.q=window.ga.q||[];window.ga.l=+new Date();\
-             window.fbq=window.fbq||function(){};window._fbq=window._fbq||window.fbq;\
+             window.ga.getAll=window.ga.getAll||function(){return[];};window.ga.getByName=window.ga.getByName||function(){return null;};window.ga.create=window.ga.create||function(){};window.ga.remove=window.ga.remove||function(){};\
+             window.fbq=window.fbq||function(){};window.fbq.loaded=true;window.fbq.version='2.0';window.fbq.queue=window.fbq.queue||[];window.fbq.push=window.fbq;window._fbq=window._fbq||window.fbq;\
              window.adsbygoogle=window.adsbygoogle||[];",
         );
         if lower.contains("cookielaw.org") || lower.contains("onetrust") {
@@ -2573,7 +2578,8 @@ impl Tab {
                  IsAlertBoxClosed:function(){return true;},\
                  GetDomainData:function(){return{Groups:[]};},\
                  OnConsentChanged:function(){},ToggleInfoDisplay:function(){},LoadBanner:function(){}\
-                 };window.Optanon=window.OneTrust;window.OptanonWrapper=window.OptanonWrapper||function(){};",
+                 };window.Optanon=window.OneTrust;window.OptanonWrapper=window.OptanonWrapper||function(){};\
+                 window.geofeed=window.geofeed||function(){};",
             );
         }
         if lower.contains("chartbeat") {
