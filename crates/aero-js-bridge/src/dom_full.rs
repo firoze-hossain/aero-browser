@@ -338,6 +338,16 @@ pub fn install_full_dom_webidl(rt: &mut Runtime) {
             }
         });
         if (typeof globalThis.CSSStyleSheet === 'undefined') globalThis.CSSStyleSheet = CSSStyleSheet;
+        class CSSRule {}
+        CSSRule.STYLE_RULE = 1; CSSRule.IMPORT_RULE = 3; CSSRule.MEDIA_RULE = 4; CSSRule.KEYFRAMES_RULE = 7; CSSRule.KEYFRAME_RULE = 8;
+        class CSSStyleRule extends CSSRule {}
+        class CSSMediaRule extends CSSRule {}
+        class CSSKeyframesRule extends CSSRule {}
+        class CSSKeyframeRule extends CSSRule {}
+        class CSSImportRule extends CSSRule {}
+        for (const [k, v] of [['CSSRule', CSSRule], ['CSSStyleRule', CSSStyleRule], ['CSSMediaRule', CSSMediaRule], ['CSSKeyframesRule', CSSKeyframesRule], ['CSSKeyframeRule', CSSKeyframeRule], ['CSSImportRule', CSSImportRule]]) {
+            if (typeof globalThis[k] === 'undefined') globalThis[k] = v;
+        }
         class HTMLFormElement extends HTMLElement {}
         class HTMLInputElement extends HTMLElement {}
         class HTMLButtonElement extends HTMLElement {}
@@ -615,6 +625,16 @@ pub fn install_full_dom_webidl(rt: &mut Runtime) {
             }
         });
         if (typeof globalThis.CSSStyleSheet === 'undefined') globalThis.CSSStyleSheet = CSSStyleSheet;
+        class CSSRule {}
+        CSSRule.STYLE_RULE = 1; CSSRule.IMPORT_RULE = 3; CSSRule.MEDIA_RULE = 4; CSSRule.KEYFRAMES_RULE = 7; CSSRule.KEYFRAME_RULE = 8;
+        class CSSStyleRule extends CSSRule {}
+        class CSSMediaRule extends CSSRule {}
+        class CSSKeyframesRule extends CSSRule {}
+        class CSSKeyframeRule extends CSSRule {}
+        class CSSImportRule extends CSSRule {}
+        for (const [k, v] of [['CSSRule', CSSRule], ['CSSStyleRule', CSSStyleRule], ['CSSMediaRule', CSSMediaRule], ['CSSKeyframesRule', CSSKeyframesRule], ['CSSKeyframeRule', CSSKeyframeRule], ['CSSImportRule', CSSImportRule]]) {
+            if (typeof globalThis[k] === 'undefined') globalThis[k] = v;
+        }
         class HTMLCanvasElement extends HTMLElement {}
         class Document extends Node {}
         class DocumentFragment extends Node {}

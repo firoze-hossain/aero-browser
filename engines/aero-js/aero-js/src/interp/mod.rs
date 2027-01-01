@@ -1505,12 +1505,16 @@ impl Vm {
                     let recv = self.regs[base + obj as usize];
                     if let Some(o) = recv.as_object()
                         && matches!(o.kind, ObjectKind::Ordinary | ObjectKind::Function(_))
+                        && o.accessors.is_empty()
                         && (ic as usize) < code.feedback.len()
                         && let FeedbackSlot::Monomorphic { shape, slot } = code.feedback[ic as usize]
                         && o.shape == shape
                     {
-                        self.regs[base + dst as usize] = o.slots.get(slot as usize).copied().unwrap_or(Value::UNDEFINED);
-                        continue;
+                        let val = o.slots.get(slot as usize).copied().unwrap_or(Value::UNDEFINED);
+                        if !val.is_tdz() {
+                            self.regs[base + dst as usize] = val;
+                            continue;
+                        }
                     }
                     let val = try_op!(self.get_prop_with_ic(recv, name, Some(code), ic));
                     self.regs[base + dst as usize] = val;

@@ -212,6 +212,19 @@ pub fn install_extra_web_apis(rt: &mut Runtime) {
             if (navigator.onLine === undefined) navigator.onLine = true;
             if (navigator.cookieEnabled === undefined) navigator.cookieEnabled = true;
             if (navigator.maxTouchPoints === undefined) navigator.maxTouchPoints = 0;
+            if (!navigator.mimeTypes) {
+                let __mt = [];
+                __mt.item = function(i) { return this[i] || null; };
+                __mt.namedItem = function() { return null; };
+                navigator.mimeTypes = __mt;
+            }
+            if (!navigator.plugins) {
+                let __pl = [];
+                __pl.item = function(i) { return this[i] || null; };
+                __pl.namedItem = function() { return null; };
+                __pl.refresh = function() {};
+                navigator.plugins = __pl;
+            }
             if (!navigator.userAgentData) {
                 navigator.userAgentData = {
                     brands: [
@@ -666,6 +679,19 @@ pub fn install_extra_web_apis(rt: &mut Runtime) {
         if (typeof globalThis.crossOriginIsolated === 'undefined') {
             globalThis.crossOriginIsolated = false;
         }
+
+        class IDBKeyRange {
+            constructor(lower, upper, lowerOpen, upperOpen) {
+                this.lower = lower; this.upper = upper;
+                this.lowerOpen = !!lowerOpen; this.upperOpen = !!upperOpen;
+            }
+            static only(v) { return new IDBKeyRange(v, v, false, false); }
+            static lowerBound(l, o) { return new IDBKeyRange(l, undefined, o, true); }
+            static upperBound(u, o) { return new IDBKeyRange(undefined, u, true, o); }
+            static bound(l, u, lo, uo) { return new IDBKeyRange(l, u, lo, uo); }
+            includes() { return true; }
+        }
+        if (typeof globalThis.IDBKeyRange === 'undefined') globalThis.IDBKeyRange = IDBKeyRange;
 
         var __aeroIdbStores = new Map();
         var indexedDB = {

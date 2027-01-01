@@ -687,15 +687,42 @@ pub fn install_web_apis(rt: &mut Runtime, http_fn: Option<SharedHttpCallback>) -
         class ReadableStream {
             constructor(underlyingSource) {
                 this.__chunks = [];
+                this.__pendingReads = [];
                 this.__closed = false;
+                this.__errored = false;
+                this.__error = undefined;
                 this.__pull = underlyingSource && typeof underlyingSource.pull === 'function' ? underlyingSource.pull : null;
                 this.__cancel = underlyingSource && typeof underlyingSource.cancel === 'function' ? underlyingSource.cancel : null;
                 this.locked = false;
                 let self = this;
                 this.__ctrl = {
-                    enqueue: (c) => { self.__chunks.push(c); },
-                    close: () => { self.__closed = true; },
-                    error: () => { self.__closed = true; }
+                    get desiredSize() { return self.__errored ? null : (self.__closed ? 0 : 1); },
+                    enqueue: (c) => {
+                        if (self.__closed || self.__errored) return;
+                        if (self.__pendingReads.length > 0) {
+                            let p = self.__pendingReads.shift();
+                            p.resolve({ value: c, done: false });
+                        } else {
+                            self.__chunks.push(c);
+                        }
+                    },
+                    close: () => {
+                        if (self.__closed || self.__errored) return;
+                        self.__closed = true;
+                        while (self.__pendingReads.length > 0) {
+                            let p = self.__pendingReads.shift();
+                            p.resolve({ value: undefined, done: true });
+                        }
+                    },
+                    error: (e) => {
+                        if (self.__closed || self.__errored) return;
+                        self.__errored = true;
+                        self.__error = e;
+                        while (self.__pendingReads.length > 0) {
+                            let p = self.__pendingReads.shift();
+                            p.reject(e);
+                        }
+                    }
                 };
                 if (underlyingSource && typeof underlyingSource.start === 'function') {
                     underlyingSource.start(this.__ctrl);
@@ -706,20 +733,38 @@ pub fn install_web_apis(rt: &mut Runtime, http_fn: Option<SharedHttpCallback>) -
                 this.locked = true;
                 let self = this;
                 return {
+                    closed: Promise.resolve(),
                     read() {
-                        if (self.__chunks.length === 0 && !self.__closed && self.__pull) {
-                            try { self.__pull(self.__ctrl); } catch (_) {}
-                        }
+                        if (self.__errored) return Promise.reject(self.__error);
                         if (self.__chunks.length > 0) {
                             return Promise.resolve({ value: self.__chunks.shift(), done: false });
                         }
-                        return Promise.resolve({ value: undefined, done: true });
+                        if (self.__closed) {
+                            return Promise.resolve({ value: undefined, done: true });
+                        }
+                        if (self.__pull) {
+                            try { self.__pull(self.__ctrl); } catch (e) { self.__ctrl.error(e); }
+                            if (self.__errored) return Promise.reject(self.__error);
+                            if (self.__chunks.length > 0) {
+                                return Promise.resolve({ value: self.__chunks.shift(), done: false });
+                            }
+                            if (self.__closed) {
+                                return Promise.resolve({ value: undefined, done: true });
+                            }
+                        }
+                        return new Promise((resolve, reject) => {
+                            self.__pendingReads.push({ resolve, reject });
+                        });
                     },
                     releaseLock() { self.locked = false; },
                     cancel(reason) {
                         self.__chunks = [];
                         self.__closed = true;
                         self.locked = false;
+                        while (self.__pendingReads.length > 0) {
+                            let p = self.__pendingReads.shift();
+                            p.resolve({ value: undefined, done: true });
+                        }
                         if (self.__cancel) try { self.__cancel(reason); } catch (_) {}
                         return Promise.resolve();
                     }
@@ -1978,6 +2023,19 @@ pub fn install_web_apis(rt: &mut Runtime, http_fn: Option<SharedHttpCallback>) -
                 for (let fn of this.__listeners.close) fn(ev);
             }
         }
+
+        class IDBKeyRange {
+            constructor(lower, upper, lowerOpen, upperOpen) {
+                this.lower = lower; this.upper = upper;
+                this.lowerOpen = !!lowerOpen; this.upperOpen = !!upperOpen;
+            }
+            static only(v) { return new IDBKeyRange(v, v, false, false); }
+            static lowerBound(l, o) { return new IDBKeyRange(l, undefined, o, true); }
+            static upperBound(u, o) { return new IDBKeyRange(undefined, u, true, o); }
+            static bound(l, u, lo, uo) { return new IDBKeyRange(l, u, lo, uo); }
+            includes() { return true; }
+        }
+        if (typeof globalThis.IDBKeyRange === 'undefined') globalThis.IDBKeyRange = IDBKeyRange;
 
         let __aeroIdbDbs = new Map();
         var indexedDB = {

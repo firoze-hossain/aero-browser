@@ -46,6 +46,7 @@ pub struct ScriptScheduler {
     pub http_fn: Option<SharedHttpFn>,
     pub pending_scripts: VecDeque<ScriptEntry>,
     pub import_map: std::collections::HashMap<String, String>,
+    pub prefetched_scripts: std::collections::HashMap<String, Option<String>>,
     pub lifecycle_done: bool,
     pub issues: Vec<BrowserIssue>,
     pub pending_navigation: Option<String>,
@@ -70,6 +71,7 @@ impl ScriptScheduler {
             http_fn,
             pending_scripts: queue,
             import_map: std::collections::HashMap::new(),
+            prefetched_scripts: std::collections::HashMap::new(),
             lifecycle_done: false,
             issues: Vec::new(),
             pending_navigation: None,
@@ -149,12 +151,10 @@ impl AeroJsBridge {
             let code = if let Some(ref src_url) = resolved_src {
                 if let Some(decoded) = decode_data_url(src_url) {
                     decoded
-                } else if let Some(ref http) = self.scheduler.http_fn {
-                    match http("GET", src_url, None, &[]) {
-                        Some(resp) if resp.status < 400 => {
-                            String::from_utf8_lossy(&resp.body).into_owned()
-                        }
-                        _ => {
+                } else if let Some(cached) = self.scheduler.prefetched_scripts.remove(src_url) {
+                    match cached {
+                        Some(body) => body,
+                        None => {
                             self.scheduler.issues.push(BrowserIssue {
                                 severity: IssueSeverity::Warning,
                                 category: IssueCategory::NetworkError,
@@ -163,6 +163,80 @@ impl AeroJsBridge {
                                 line: 0,
                             });
                             continue;
+                        }
+                    }
+                } else if let Some(ref http) = self.scheduler.http_fn {
+                    let mut to_fetch = vec![src_url.clone()];
+                    let base_parsed = aero_engine::net::Url::parse(&self.scheduler.page_url);
+                    for pe in &self.scheduler.pending_scripts {
+                        if to_fetch.len() >= 16 {
+                            break;
+                        }
+                        if let Some(ref raw_s) = pe.src {
+                            let res_s = base_parsed
+                                .as_ref()
+                                .and_then(|b| b.resolve(raw_s))
+                                .map(|u| u.raw)
+                                .unwrap_or_else(|| raw_s.clone());
+                            if !res_s.starts_with("data:")
+                                && !self.scheduler.prefetched_scripts.contains_key(&res_s)
+                                && !to_fetch.contains(&res_s)
+                            {
+                                to_fetch.push(res_s);
+                            }
+                        }
+                    }
+                    if to_fetch.len() > 1 {
+                        let results: Vec<(String, Option<String>)> = std::thread::scope(|scope| {
+                            let handles: Vec<_> = to_fetch
+                                .iter()
+                                .map(|u| {
+                                    let http_c = http.clone();
+                                    let u_c = u.clone();
+                                    scope.spawn(move || {
+                                        let body = match http_c("GET", &u_c, None, &[]) {
+                                            Some(resp) if resp.status < 400 => {
+                                                Some(String::from_utf8_lossy(&resp.body).into_owned())
+                                            }
+                                            _ => None,
+                                        };
+                                        (u_c, body)
+                                    })
+                                })
+                                .collect();
+                            handles.into_iter().filter_map(|h| h.join().ok()).collect()
+                        });
+                        for (u, body) in results {
+                            self.scheduler.prefetched_scripts.insert(u, body);
+                        }
+                        match self.scheduler.prefetched_scripts.remove(src_url).flatten() {
+                            Some(body) => body,
+                            None => {
+                                self.scheduler.issues.push(BrowserIssue {
+                                    severity: IssueSeverity::Warning,
+                                    category: IssueCategory::NetworkError,
+                                    message: format!("Failed to load script: {src_url}"),
+                                    url: src_url.clone(),
+                                    line: 0,
+                                });
+                                continue;
+                            }
+                        }
+                    } else {
+                        match http("GET", src_url, None, &[]) {
+                            Some(resp) if resp.status < 400 => {
+                                String::from_utf8_lossy(&resp.body).into_owned()
+                            }
+                            _ => {
+                                self.scheduler.issues.push(BrowserIssue {
+                                    severity: IssueSeverity::Warning,
+                                    category: IssueCategory::NetworkError,
+                                    message: format!("Failed to load script: {src_url}"),
+                                    url: src_url.clone(),
+                                    line: 0,
+                                });
+                                continue;
+                            }
                         }
                     }
                 } else {
@@ -545,30 +619,64 @@ fn preload_esm_deps(
     visited: &mut std::collections::HashSet<String>,
     depth: usize,
 ) {
-    if depth >= 12 || visited.len() >= 256 {
-        return;
-    }
-    for raw_spec in extract_esm_specifiers(code) {
-        let resolved_raw = aero_engine::net::Url::parse(base_url)
-            .and_then(|u| u.resolve(&raw_spec))
-            .map(|u| u.raw)
-            .unwrap_or_else(|| raw_spec.clone());
-        let resolved = normalize_esm_url(&resolved_raw);
-        if !visited.insert(resolved.clone()) {
-            continue;
+    let mut frontier: Vec<(String, String)> = vec![(base_url.to_string(), code.to_string())];
+    for _lvl in depth..12 {
+        if frontier.is_empty() || visited.len() >= 256 {
+            break;
         }
-        if let Some(mod_src) = decode_data_url(&resolved) {
-            runtime.register_module(&resolved, &mod_src);
-            preload_esm_deps(runtime, http, &resolved, &mod_src, visited, depth + 1);
-            continue;
+        let mut to_fetch: Vec<String> = Vec::new();
+        let mut next_frontier: Vec<(String, String)> = Vec::new();
+        for (b_url, src) in frontier {
+            let parsed_base = aero_engine::net::Url::parse(&b_url);
+            for raw_spec in extract_esm_specifiers(&src) {
+                if visited.len() >= 256 {
+                    break;
+                }
+                let resolved_raw = parsed_base
+                    .as_ref()
+                    .and_then(|u| u.resolve(&raw_spec))
+                    .map(|u| u.raw)
+                    .unwrap_or_else(|| raw_spec.clone());
+                let resolved = normalize_esm_url(&resolved_raw);
+                if !visited.insert(resolved.clone()) {
+                    continue;
+                }
+                if let Some(mod_src) = decode_data_url(&resolved) {
+                    runtime.register_module(&resolved, &mod_src);
+                    next_frontier.push((resolved, mod_src));
+                } else {
+                    to_fetch.push(resolved);
+                }
+            }
         }
-        if let Some(resp) = http("GET", &resolved, None, &[])
-            && resp.status < 400
-        {
-            let mod_src = String::from_utf8_lossy(&resp.body).into_owned();
-            runtime.register_module(&resolved, &mod_src);
-            preload_esm_deps(runtime, http, &resolved, &mod_src, visited, depth + 1);
+        for chunk in to_fetch.chunks(8) {
+            let fetched: Vec<(String, Option<String>)> = std::thread::scope(|scope| {
+                let handles: Vec<_> = chunk
+                    .iter()
+                    .map(|u| {
+                        let http_c = http.clone();
+                        let u_c = u.clone();
+                        scope.spawn(move || {
+                            let body = match http_c("GET", &u_c, None, &[]) {
+                                Some(resp) if resp.status < 400 => {
+                                    Some(String::from_utf8_lossy(&resp.body).into_owned())
+                                }
+                                _ => None,
+                            };
+                            (u_c, body)
+                        })
+                    })
+                    .collect();
+                handles.into_iter().filter_map(|h| h.join().ok()).collect()
+            });
+            for (u, body_opt) in fetched {
+                if let Some(mod_src) = body_opt {
+                    runtime.register_module(&u, &mod_src);
+                    next_frontier.push((u, mod_src));
+                }
+            }
         }
+        frontier = next_frontier;
     }
 }
 

@@ -2812,9 +2812,11 @@ impl Tab {
             std::time::Instant::now(),
         )));
         let t_total = std::time::Instant::now();
+        let mut current_url = url.to_string();
+        for _hop in 0..3 {
         let t_html = std::time::Instant::now();
         let Ok((effective_url, eff_host, _, raw_body)) =
-            Self::fetch_html_document(url, &None, None)
+            Self::fetch_html_document(&current_url, &None, None)
         else {
             trace.total_ready_ms = t_total.elapsed().as_secs_f64() * 1000.0;
             let issue = aero_engine::diagnostics::BrowserIssue::new(
@@ -2881,6 +2883,7 @@ impl Tab {
                     .and_then(|v| v.parse::<u64>().ok());
                 let mut iter = 0usize;
                 let mut settled_ticks = 0usize;
+                let mut pending_redirect: Option<String> = None;
                 loop {
                     if dbg {
                         eprintln!(
@@ -2900,6 +2903,17 @@ impl Tab {
                     sess.tick(16);
                     if let Some((nav_url, nav_init)) = sess.take_pending_navigation_with_initiator() {
                         eprintln!("[NAV] trace_pending_nav initiator={nav_init} from={trace_url_owned} to={nav_url}");
+                        if nav_url != trace_url_owned
+                            && !nav_url.starts_with("javascript:")
+                            && !nav_url.starts_with('#')
+                            && matches!(
+                                nav_init.as_str(),
+                                "location.replace" | "location.assign" | "location.href" | "meta-refresh" | "scheduler"
+                            )
+                        {
+                            pending_redirect = Some(nav_url);
+                            break;
+                        }
                     }
                     if dbg {
                         eprintln!(
@@ -2940,9 +2954,10 @@ impl Tab {
                     Vec::new(),
                     Vec::new(),
                     Some(sess.export_dom_tree()),
+                    pending_redirect,
                 )
             });
-        let (mut issues, boot_checklist, script_timings, dom_opt) = match js_handle {
+        let (mut issues, boot_checklist, script_timings, dom_opt, pending_redirect) = match js_handle {
             Ok(h) => h.join().unwrap_or_else(|_| {
                 (
                     vec![aero_engine::diagnostics::BrowserIssue::new(
@@ -2954,6 +2969,7 @@ impl Tab {
                     )],
                     Vec::new(),
                     Vec::new(),
+                    None,
                     None,
                 )
             }),
@@ -2968,8 +2984,13 @@ impl Tab {
                 Vec::new(),
                 Vec::new(),
                 None,
+                None,
             ),
         };
+        if let Some(next_url) = pending_redirect {
+            current_url = next_url;
+            continue;
+        }
         trace.js_init_ms = t_js.elapsed().as_secs_f64() * 1000.0;
         trace.dom_interactive_ms = trace.html_fetch_ms + trace.css_fetch_ms + trace.js_init_ms;
         trace.load_ms = t_total.elapsed().as_secs_f64() * 1000.0;
@@ -2981,7 +3002,9 @@ impl Tab {
             trace.resources = g.1.clone();
         }
         trace.issues = issues.clone();
-        (trace, issues, dom_opt)
+        return (trace, issues, dom_opt);
+        }
+        (trace, Vec::new(), None)
     }
 
     #[cfg(feature = "std")]
