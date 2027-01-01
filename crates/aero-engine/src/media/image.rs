@@ -700,6 +700,108 @@ mod svg_skia {
         inner.strip_prefix('#')
     }
 
+    fn resolve_svg_gradient(
+        arena: &ArenaDom,
+        grad_id: &str,
+        bounds: tiny_skia::Rect,
+        opacity: f32,
+        current_color: Color,
+    ) -> Option<tiny_skia::Shader<'static>> {
+        let gid = arena.get_element_by_id(grad_id)?;
+        let node = arena.get(gid)?;
+        let elem = node.element_data()?;
+        let tag = elem.tag_name.to_ascii_lowercase();
+        if tag != "lineargradient" && tag != "radialgradient" {
+            return None;
+        }
+        let user_space = elem
+            .get_attr("gradientUnits")
+            .or_else(|| elem.get_attr("gradientunits"))
+            .is_some_and(|u| u.eq_ignore_ascii_case("userSpaceOnUse"));
+        let parse_coord = |attr: &str, default: f32, span: f32, origin: f32| -> f32 {
+            let Some(raw) = elem.get_attr(attr) else {
+                return if user_space { default * span + origin } else { origin + default * span };
+            };
+            let t = raw.trim();
+            if let Some(pct) = t.strip_suffix('%').and_then(|s| s.trim().parse::<f32>().ok()) {
+                origin + (pct / 100.0) * span
+            } else if let Ok(v) = t.trim_end_matches("px").parse::<f32>() {
+                if user_space { v } else { origin + v * span }
+            } else {
+                origin + default * span
+            }
+        };
+        let mut stops = Vec::new();
+        for &cid in &node.children {
+            let Some(ce) = arena.get(cid).and_then(|n| n.element_data()) else {
+                continue;
+            };
+            if !ce.tag_name.eq_ignore_ascii_case("stop") {
+                continue;
+            }
+            let pos = ce
+                .get_attr("offset")
+                .map(|o| {
+                    let o = o.trim();
+                    if let Some(p) = o.strip_suffix('%').and_then(|s| s.trim().parse::<f32>().ok()) {
+                        (p / 100.0).clamp(0.0, 1.0)
+                    } else {
+                        o.parse::<f32>().unwrap_or(0.0).clamp(0.0, 1.0)
+                    }
+                })
+                .unwrap_or(0.0);
+            let sc = ce
+                .get_attr("stop-color")
+                .and_then(|c| parse_svg_paint(c, current_color))
+                .unwrap_or(Color::rgba(0, 0, 0, 255));
+            let so = ce
+                .get_attr("stop-opacity")
+                .and_then(|o| o.trim().parse::<f32>().ok())
+                .unwrap_or(1.0)
+                .clamp(0.0, 1.0);
+            let a = ((sc.a as f32) * so * opacity).round().clamp(0.0, 255.0) as u8;
+            stops.push(tiny_skia::GradientStop::new(
+                pos,
+                tiny_skia::Color::from_rgba8(sc.r, sc.g, sc.b, a),
+            ));
+        }
+        if stops.is_empty() {
+            return None;
+        }
+        let spread = match elem.get_attr("spreadMethod").or_else(|| elem.get_attr("spreadmethod")) {
+            Some(s) if s.eq_ignore_ascii_case("reflect") => tiny_skia::SpreadMode::Reflect,
+            Some(s) if s.eq_ignore_ascii_case("repeat") => tiny_skia::SpreadMode::Repeat,
+            _ => tiny_skia::SpreadMode::Pad,
+        };
+        if tag == "lineargradient" {
+            let x1 = parse_coord("x1", 0.0, bounds.width(), bounds.left());
+            let y1 = parse_coord("y1", 0.0, bounds.height(), bounds.top());
+            let x2 = parse_coord("x2", 1.0, bounds.width(), bounds.left());
+            let y2 = parse_coord("y2", 0.0, bounds.height(), bounds.top());
+            tiny_skia::LinearGradient::new(
+                tiny_skia::Point::from_xy(x1, y1),
+                tiny_skia::Point::from_xy(x2, y2),
+                stops,
+                spread,
+                Transform::identity(),
+            )
+        } else {
+            let cx = parse_coord("cx", 0.5, bounds.width(), bounds.left());
+            let cy = parse_coord("cy", 0.5, bounds.height(), bounds.top());
+            let r = parse_coord("r", 0.5, bounds.width().max(bounds.height()), 0.0).max(0.001);
+            let fx = elem.get_attr("fx").map(|_| parse_coord("fx", 0.5, bounds.width(), bounds.left())).unwrap_or(cx);
+            let fy = elem.get_attr("fy").map(|_| parse_coord("fy", 0.5, bounds.height(), bounds.top())).unwrap_or(cy);
+            tiny_skia::RadialGradient::new(
+                tiny_skia::Point::from_xy(fx, fy),
+                tiny_skia::Point::from_xy(cx, cy),
+                r,
+                stops,
+                spread,
+                Transform::identity(),
+            )
+        }
+    }
+
     fn apply_svg_clip(
         off: &mut Pixmap,
         arena: &ArenaDom,
@@ -984,22 +1086,45 @@ mod svg_skia {
         };
 
         if let Some(ref p) = path {
-            if let Some(fc) = fill {
+            let fill_grad_id = elem.get_attr("fill").and_then(extract_url_id);
+            let stroke_grad_id = elem.get_attr("stroke").and_then(extract_url_id);
+            let bounds = p.bounds();
+            let rule = if elem
+                .get_attr("fill-rule")
+                .is_some_and(|r| r.eq_ignore_ascii_case("evenodd"))
+            {
+                FillRule::EvenOdd
+            } else {
+                FillRule::Winding
+            };
+            if let Some(gid) = fill_grad_id {
+                if let Some(shader) = resolve_svg_gradient(arena, gid, bounds, opacity, inh.current_color) {
+                    let mut paint = Paint::default();
+                    paint.shader = shader;
+                    paint.anti_alias = true;
+                    pixmap.fill_path(p, &paint, rule, tx, None);
+                }
+            } else if let Some(fc) = fill {
                 let mut paint = Paint::default();
                 let a = ((fc.a as f32) * opacity).round().clamp(0.0, 255.0) as u8;
                 paint.set_color_rgba8(fc.r, fc.g, fc.b, a);
                 paint.anti_alias = true;
-                let rule = if elem
-                    .get_attr("fill-rule")
-                    .is_some_and(|r| r.eq_ignore_ascii_case("evenodd"))
-                {
-                    FillRule::EvenOdd
-                } else {
-                    FillRule::Winding
-                };
                 pixmap.fill_path(p, &paint, rule, tx, None);
             }
-            if let Some(sc) = stroke {
+            if let Some(gid) = stroke_grad_id {
+                if let Some(shader) = resolve_svg_gradient(arena, gid, bounds, opacity, inh.current_color) {
+                    let mut paint = Paint::default();
+                    paint.shader = shader;
+                    paint.anti_alias = true;
+                    let st = Stroke {
+                        width: stroke_width.max(0.5),
+                        line_cap: LineCap::Round,
+                        line_join: LineJoin::Round,
+                        ..Stroke::default()
+                    };
+                    pixmap.stroke_path(p, &paint, &st, tx, None);
+                }
+            } else if let Some(sc) = stroke {
                 let mut paint = Paint::default();
                 let a = ((sc.a as f32) * opacity).round().clamp(0.0, 255.0) as u8;
                 paint.set_color_rgba8(sc.r, sc.g, sc.b, a);

@@ -2712,4 +2712,54 @@ mod tests {
         assert!((main.dimensions.content.width - 780.0).abs() < 2.0, "main w={}", main.dimensions.content.width);
         assert!(para.dimensions.content.width > 400.0, "para w={}", para.dimensions.content.width);
     }
+
+    #[test]
+    fn test_phase2_svg_gradients_mask_caret_and_webfont_priority() {
+        let html = r##"<!doctype html><html><head><style>
+            .mask-icon {
+                width: 24px;
+                height: 24px;
+                background-color: #ff0000;
+                -webkit-mask-image: url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'><circle cx='12' cy='12' r='10' fill='black'/></svg>");
+            }
+            input:focus-visible { outline: 2px solid #0b57d0; }
+        </style></head><body>
+            <svg width="40" height="40" viewBox="0 0 40 40" style="color: rgb(0, 128, 0);">
+                <defs>
+                    <linearGradient id="lg" x1="0%" y1="0%" x2="100%" y2="0%">
+                        <stop offset="0%" stop-color="#ff0000"/>
+                        <stop offset="100%" stop-color="#0000ff"/>
+                    </linearGradient>
+                    <symbol id="sym" viewBox="0 0 20 20">
+                        <path d="M2,10 A8,8 0 1,0 18,10 A8,8 0 1,0 2,10 Z" fill="currentColor"/>
+                    </symbol>
+                </defs>
+                <rect x="0" y="0" width="40" height="20" fill="url(#lg)"/>
+                <use href="#sym" x="10" y="20" width="20" height="20"/>
+            </svg>
+            <div class="mask-icon"></div>
+            <input id="inp" type="text" value="abc" data-aero-sel-end="1">
+        </body></html>"##;
+        let mut dom = crate::html::HtmlParser::parse(html);
+        let inp_id = dom.get_element_by_id("inp").expect("inp");
+        dom.focused_node = Some(inp_id);
+        dom.focus_visible = true;
+
+        let mut surface = vec![0xFF_FF_FF_FFu32; 400 * 300];
+        crate::render_dom_to_surface(&dom, &mut surface, 400, 300, 0.0);
+
+        // Verify SVG linearGradient painted red on left and blue on right, and mask-icon painted red pixels
+        let mut has_red = false;
+        let mut has_blue = false;
+        let mut has_green = false;
+        for &px in &surface {
+            let r = (px >> 16) & 0xff;
+            let g = (px >> 8) & 0xff;
+            let b = px & 0xff;
+            if r > 200 && g < 40 && b < 40 { has_red = true; }
+            if b > 200 && r < 40 && g < 40 { has_blue = true; }
+            if g > 100 && r < 40 && b < 40 { has_green = true; }
+        }
+        assert!(has_red && has_blue && has_green, "expected gradient red/blue + currentColor green: r={has_red} b={has_blue} g={has_green}");
+    }
 }

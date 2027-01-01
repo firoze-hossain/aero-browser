@@ -1026,7 +1026,42 @@ fn render_background(
             .map(|v| v.to_px())
             .unwrap_or(base_radius);
 
-        if let Some(bg_color) = styled.background_color() {
+        let mask_url = styled
+            .value("mask-image")
+            .or_else(|| styled.value("-webkit-mask-image"))
+            .or_else(|| styled.value("mask"))
+            .and_then(|v| match v {
+                Value::Keyword(s) | Value::Text(s) => extract_css_url(s),
+                _ => None,
+            });
+        let mask_img = mask_url.and_then(|u| resolve_image_source(u, image_resolver));
+
+        if let Some(mimg) = mask_img {
+            let tint = styled
+                .background_color()
+                .filter(|c| c.a > 0)
+                .unwrap_or_else(|| styled.color());
+            let mut tinted_pixels = Vec::with_capacity(mimg.pixels.len());
+            for &px in &mimg.pixels {
+                let ma = (px >> 24) & 0xff;
+                let a = ((ma * tint.a as u32) / 255) as u8;
+                tinted_pixels.push(
+                    ((a as u32) << 24)
+                        | ((tint.r as u32) << 16)
+                        | ((tint.g as u32) << 8)
+                        | (tint.b as u32),
+                );
+            }
+            let tinted = crate::media::ImageSurface {
+                width: mimg.width,
+                height: mimg.height,
+                pixels: tinted_pixels,
+            };
+            list.push(DisplayItem::Image {
+                rect: border_box,
+                surface: tinted,
+            });
+        } else if let Some(bg_color) = styled.background_color() {
             if bg_color.a > 0 {
                 if tl > 0.0 || tr > 0.0 || br > 0.0 || bl > 0.0 {
                     list.push(DisplayItem::RoundedRect {
@@ -1862,12 +1897,33 @@ fn render_content(
                                 });
                             }
                         }
-                        if is_focused && !is_submit {
-                            list.push(DisplayItem::SolidColor {
-                                rect: Rect::new(tx + tw + 1.0, ty, 1.5, th.max(12.0)),
-                                color,
-                            });
-                        }
+                    }
+                    if (is_focused || styled.arena.focused_node == Some(styled.id))
+                        && !is_submit
+                        && !matches!(input_type.as_str(), "checkbox" | "radio" | "file")
+                    {
+                        let actual_val = raw_val.unwrap_or("");
+                        let char_count = actual_val.chars().count();
+                        let caret_pos = elem
+                            .get_attr("data-aero-sel-end")
+                            .and_then(|v| v.parse::<usize>().ok())
+                            .unwrap_or(char_count)
+                            .min(char_count);
+                        let caret_prefix: String = if input_type == "password" {
+                            "•".repeat(caret_pos)
+                        } else {
+                            actual_val.chars().take(caret_pos).collect()
+                        };
+                        let caret_x = layout_box.dimensions.content.x
+                            + 4.0
+                            + crate::font::measure_text(&caret_prefix, font_size).0;
+                        let ch = font_size.max(14.0);
+                        let caret_y = layout_box.dimensions.content.y
+                            + (layout_box.dimensions.content.height - ch).max(0.0) * 0.5;
+                        list.push(DisplayItem::SolidColor {
+                            rect: Rect::new(caret_x, caret_y, 1.5, ch),
+                            color,
+                        });
                     }
                     if input_type == "date" {
                         let bx = layout_box.dimensions.content;

@@ -528,6 +528,7 @@ pub enum GenericFontFamily {
     Sans,
     Serif,
     Mono,
+    WebFont(u16),
 }
 
 pub fn classify_font_family(val: Option<&crate::css::Value>) -> GenericFontFamily {
@@ -535,6 +536,10 @@ pub fn classify_font_family(val: Option<&crate::css::Value>) -> GenericFontFamil
         Some(crate::css::Value::Keyword(k)) | Some(crate::css::Value::Text(k)) => k.as_str(),
         _ => return GenericFontFamily::Sans,
     };
+    #[cfg(feature = "std")]
+    if let Some(wf_idx) = ttf::find_web_font_by_family_list(raw) {
+        return GenericFontFamily::WebFont(wf_idx as u16);
+    }
     for part in raw.split(',') {
         let token = part.trim().trim_matches(|c| c == '"' || c == '\'').to_ascii_lowercase();
         if token.is_empty() {
@@ -993,7 +998,7 @@ mod ttf {
         ot: Option<crate::opentype::OpenTypeTables>,
     }
 
-    const WEB_FONT_BASE_IDX: usize = 2000;
+    const WEB_FONT_BASE_IDX: usize = 10000;
     const MAX_WEB_FONTS: usize = 64;
 
     static WEB_FONTS: OnceLock<Mutex<Vec<(String, LoadedFont)>>> = OnceLock::new();
@@ -1069,6 +1074,22 @@ mod ttf {
         }
         guard.push((key, loaded));
         true
+    }
+
+    pub fn find_web_font_by_family_list(raw: &str) -> Option<usize> {
+        let Ok(guard) = web_fonts_store().lock() else {
+            return None;
+        };
+        for part in raw.split(',') {
+            let key = part.trim().trim_matches(['"', '\'']).to_ascii_lowercase();
+            if key.is_empty() {
+                continue;
+            }
+            if let Some(idx) = guard.iter().position(|(name, _)| name == &key) {
+                return Some(idx);
+            }
+        }
+        None
     }
 
     pub fn web_font_count() -> usize {
@@ -1218,6 +1239,14 @@ mod ttf {
         bold: bool,
         family: super::GenericFontFamily,
     ) -> (usize, &'a LoadedFont, ab_glyph::GlyphId) {
+        if let super::GenericFontFamily::WebFont(wf_idx) = family {
+            if let Some(wf) = web_fonts.get(wf_idx as usize) {
+                let gid = wf.arc.glyph_id(ch);
+                if gid.0 != 0 {
+                    return (WEB_FONT_BASE_IDX + wf_idx as usize, wf, gid);
+                }
+            }
+        }
         let (fam_list, fam_base): (&[LoadedFont], usize) = match (family, bold) {
             (super::GenericFontFamily::Serif, false) if !eng.serif_regular.is_empty() => {
                 (&eng.serif_regular, 2000)
