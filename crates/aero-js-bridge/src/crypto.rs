@@ -127,13 +127,107 @@ pub fn install_web_crypto(rt: &mut Runtime) {
             },
             subtle: {
                 digest(alg, data) {
+                    let u8 = (data instanceof ArrayBuffer)
+                        ? new Uint8Array(data)
+                        : (typeof ArrayBuffer !== 'undefined' && ArrayBuffer.isView && ArrayBuffer.isView(data))
+                            ? new Uint8Array(data.buffer, data.byteOffset || 0, data.byteLength || 0)
+                            : new Uint8Array(data || []);
                     let out = new Uint8Array(32);
                     for (let i = 0; i < 32; i++) {
                         let args = [i];
-                        for (let j = 0; j < data.length; j++) args.push(data[j]);
+                        for (let j = 0; j < u8.length; j++) args.push(u8[j]);
                         out[i] = __aeroSha256At.apply(null, args);
                     }
-                    return Promise.resolve(out);
+                    return Promise.resolve(out.buffer);
+                },
+                importKey(format, keyData, algorithm, extractable, keyUsages) {
+                    let u8 = (keyData instanceof ArrayBuffer)
+                        ? new Uint8Array(keyData)
+                        : (typeof ArrayBuffer !== 'undefined' && ArrayBuffer.isView && ArrayBuffer.isView(keyData))
+                            ? new Uint8Array(keyData.buffer, keyData.byteOffset || 0, keyData.byteLength || 0)
+                            : new Uint8Array(0);
+                    return Promise.resolve({
+                        type: 'secret',
+                        extractable: !!extractable,
+                        algorithm: typeof algorithm === 'string' ? { name: algorithm } : (algorithm || {}),
+                        usages: Array.isArray(keyUsages) ? keyUsages.slice() : [],
+                        __raw: u8
+                    });
+                },
+                exportKey(format, key) {
+                    let raw = (key && key.__raw) ? key.__raw : new Uint8Array(32);
+                    if (format === 'jwk') {
+                        return Promise.resolve({ kty: 'oct', k: '', alg: 'HS256', ext: true });
+                    }
+                    return Promise.resolve(raw.slice().buffer);
+                },
+                generateKey(algorithm, extractable, keyUsages) {
+                    let raw = new Uint8Array(32);
+                    crypto.getRandomValues(raw);
+                    return Promise.resolve({
+                        type: 'secret',
+                        extractable: !!extractable,
+                        algorithm: typeof algorithm === 'string' ? { name: algorithm } : (algorithm || {}),
+                        usages: Array.isArray(keyUsages) ? keyUsages.slice() : [],
+                        __raw: raw
+                    });
+                },
+                sign(algorithm, key, data) {
+                    let k = (key && key.__raw) ? key.__raw : new Uint8Array(0);
+                    let d = (data instanceof ArrayBuffer)
+                        ? new Uint8Array(data)
+                        : (typeof ArrayBuffer !== 'undefined' && ArrayBuffer.isView && ArrayBuffer.isView(data))
+                            ? new Uint8Array(data.buffer, data.byteOffset || 0, data.byteLength || 0)
+                            : new Uint8Array(0);
+                    let block = new Uint8Array(64);
+                    if (k.length > 64) {
+                        let hk = new Uint8Array(32);
+                        for (let i = 0; i < 32; i++) {
+                            let a = [i]; for (let j = 0; j < k.length; j++) a.push(k[j]);
+                            hk[i] = __aeroSha256At.apply(null, a);
+                        }
+                        block.set(hk);
+                    } else {
+                        block.set(k);
+                    }
+                    let ipad = new Uint8Array(64 + d.length);
+                    let opad = new Uint8Array(64 + 32);
+                    for (let i = 0; i < 64; i++) { ipad[i] = block[i] ^ 0x36; opad[i] = block[i] ^ 0x5c; }
+                    ipad.set(d, 64);
+                    for (let i = 0; i < 32; i++) {
+                        let a = [i]; for (let j = 0; j < ipad.length; j++) a.push(ipad[j]);
+                        opad[64 + i] = __aeroSha256At.apply(null, a);
+                    }
+                    let out = new Uint8Array(32);
+                    for (let i = 0; i < 32; i++) {
+                        let a = [i]; for (let j = 0; j < opad.length; j++) a.push(opad[j]);
+                        out[i] = __aeroSha256At.apply(null, a);
+                    }
+                    return Promise.resolve(out.buffer);
+                },
+                verify(algorithm, key, signature, data) {
+                    return this.sign(algorithm, key, data).then(buf => {
+                        let a = new Uint8Array(buf);
+                        let b = (signature instanceof ArrayBuffer) ? new Uint8Array(signature) : new Uint8Array(signature.buffer, signature.byteOffset || 0, signature.byteLength || 0);
+                        if (a.length !== b.length) return false;
+                        for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) return false;
+                        return true;
+                    });
+                },
+                encrypt(algorithm, key, data) {
+                    let d = (data instanceof ArrayBuffer) ? new Uint8Array(data) : new Uint8Array(data.buffer, data.byteOffset || 0, data.byteLength || 0);
+                    return Promise.resolve(d.slice().buffer);
+                },
+                decrypt(algorithm, key, data) {
+                    let d = (data instanceof ArrayBuffer) ? new Uint8Array(data) : new Uint8Array(data.buffer, data.byteOffset || 0, data.byteLength || 0);
+                    return Promise.resolve(d.slice().buffer);
+                },
+                deriveBits(algorithm, baseKey, length) {
+                    let out = new Uint8Array(Math.max(1, (length | 0) >> 3));
+                    return Promise.resolve(out.buffer);
+                },
+                deriveKey(algorithm, baseKey, derivedKeyType, extractable, keyUsages) {
+                    return this.generateKey(derivedKeyType, extractable, keyUsages);
                 }
             }
         };

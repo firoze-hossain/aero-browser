@@ -431,9 +431,14 @@ pub fn install_extra_web_apis(rt: &mut Runtime) {
 
         class Worker {
             constructor(scriptUrl) {
-                this.scriptUrl = '' + scriptUrl;
+                let rawUrl = '' + scriptUrl;
+                if (!rawUrl.startsWith('data:') && !rawUrl.startsWith('blob:') && typeof URL === 'function' && typeof location !== 'undefined' && location.href) {
+                    try { rawUrl = new URL(rawUrl, location.href).href; } catch (_) {}
+                }
+                this.scriptUrl = rawUrl;
                 this.onmessage = null;
                 this.onerror = null;
+                this.__listeners = {};
                 this.__terminated = false;
                 this.__code = '';
                 if (this.scriptUrl.startsWith('data:')) {
@@ -444,6 +449,21 @@ pub fn install_extra_web_apis(rt: &mut Runtime) {
                     let nl = raw.indexOf('\n');
                     if (nl >= 0) this.__code = raw.slice(nl + 1);
                 }
+            }
+            addEventListener(type, fn) {
+                if (typeof fn !== 'function') return;
+                let t = '' + type;
+                if (!this.__listeners[t]) this.__listeners[t] = [];
+                if (!this.__listeners[t].includes(fn)) this.__listeners[t].push(fn);
+            }
+            removeEventListener(type, fn) {
+                let t = '' + type;
+                if (this.__listeners[t]) this.__listeners[t] = this.__listeners[t].filter(f => f !== fn);
+            }
+            dispatchEvent(ev) {
+                let ls = (this.__listeners[ev.type] || []).slice();
+                for (let fn of ls) fn(ev);
+                return true;
             }
             postMessage(data) {
                 if (this.__terminated) return;

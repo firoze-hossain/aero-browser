@@ -2642,6 +2642,47 @@ pub fn install_full_dom_webidl(rt: &mut Runtime) {
             globalThis.MediaQueryListEvent = MediaQueryListEvent;
             globalThis.SubmitEvent = SubmitEvent;
             globalThis.MessageEvent = MessageEvent;
+            if (typeof globalThis.postMessage !== 'function') {
+                globalThis.postMessage = function(data, targetOrigin) {
+                    let ev = new MessageEvent('message', {
+                        data: data,
+                        origin: (typeof location !== 'undefined' && location.origin) ? location.origin : '',
+                        source: globalThis
+                    });
+                    if (typeof setTimeout === 'function') {
+                        setTimeout(() => {
+                            if (typeof globalThis.onmessage === 'function') try { globalThis.onmessage(ev); } catch(_) {}
+                            if (typeof dispatchEvent === 'function') try { dispatchEvent(ev); } catch(_) {}
+                        }, 0);
+                    }
+                };
+            }
+            if (typeof console === 'object' && console) {
+                for (let k of ['debug', 'info', 'trace', 'dir', 'table', 'group', 'groupCollapsed']) {
+                    if (typeof console[k] !== 'function') console[k] = console.log ? console.log.bind(console) : function() {};
+                }
+                for (let k of ['groupEnd', 'time', 'timeEnd', 'timeLog', 'clear', 'count', 'countReset']) {
+                    if (typeof console[k] !== 'function') console[k] = function() {};
+                }
+                if (typeof console.assert !== 'function') console.assert = function(cond) { if (!cond && console.error) console.error('Assertion failed'); };
+            }
+            if (typeof HTMLImageElement !== 'undefined' && HTMLImageElement.prototype && !HTMLImageElement.prototype.decode) {
+                HTMLImageElement.prototype.decode = function() { return Promise.resolve(); };
+            }
+            if (typeof Element !== 'undefined' && Element.prototype) {
+                if (!Element.prototype.getBBox) {
+                    Element.prototype.getBBox = function() {
+                        let r = this.getBoundingClientRect ? this.getBoundingClientRect() : { left: 0, top: 0, width: 0, height: 0 };
+                        return { x: r.left || 0, y: r.top || 0, width: r.width || 0, height: r.height || 0 };
+                    };
+                }
+                if (!Element.prototype.getComputedTextLength) {
+                    Element.prototype.getComputedTextLength = function() {
+                        let txt = this.textContent || '';
+                        return txt.length * 8;
+                    };
+                }
+            }
             document.createEvent = function(type) {
                 let ev = (String(type || '').toLowerCase() === 'customevent')
                     ? new CustomEvent('custom', { detail: null })

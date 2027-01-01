@@ -291,12 +291,13 @@ impl AeroJsBridge {
                 visited.insert(spec.clone());
                 if let Some(ref http) = self.scheduler.http_fn {
                     let http_dyn = http.clone();
-                    let page_base = self.scheduler.page_url.clone();
+                    let mod_base = self.module_base.clone();
                     self.runtime.set_module_fetcher(Box::new(move |target| {
                         let resolved = if target.contains("://") || target.starts_with("data:") {
                             target.to_owned()
                         } else if target.starts_with("./") || target.starts_with("../") || target.starts_with('/') {
-                            aero_engine::net::Url::parse(&page_base)
+                            let base_str = mod_base.borrow().clone();
+                            aero_engine::net::Url::parse(&base_str)
                                 .and_then(|u| u.resolve(target))
                                 .map(|u| u.raw)
                                 .unwrap_or_else(|| target.to_owned())

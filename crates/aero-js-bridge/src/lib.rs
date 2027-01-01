@@ -564,7 +564,7 @@ mod tests {
                  wasmExtra = wValid + ':' + wInvalid + ':' + wExp[0].name + ':' + wInst.exports.add(10, 5) + ':' + wPrevPages + ':' + (wMem.buffer.byteLength === 131072) + ':' + wGlob.value + ':' + wTbl.length;
                  let hashLen = 0;
                  crypto.subtle.digest('SHA-256', new Uint8Array([1, 2, 3])).then(d => {
-                     hashLen = d.length;
+                     hashLen = d.byteLength;
                  });",
             )
             .unwrap();
@@ -2229,5 +2229,56 @@ mod tests {
             ime_res,
             "你|compositionstart::false,compositionupdate:ni:false,beforeinput:ni:true,input:ni:true,beforeinput:你:false,input:你:false,compositionend:你:false"
         );
+    }
+
+    #[test]
+    fn test_phase5_web_api_repros() {
+        let html = r#"<!doctype html><html><body><img id="im"><svg id="sv"><rect/></svg></body></html>"#;
+        let seen_worker_url = std::sync::Arc::new(std::sync::Mutex::new(String::new()));
+        let seen_c = seen_worker_url.clone();
+        let http: aero_engine::js::SharedHttpFn = std::sync::Arc::new(move |_m, url, _b, _h| {
+            *seen_c.lock().unwrap() = url.to_string();
+            Some(aero_engine::js::HttpFetchResponse {
+                status: 200,
+                final_url: url.to_string(),
+                headers: vec![("content-type".to_string(), "application/javascript".to_string())],
+                body: b"self.onmessage = function(e) { self.postMessage(e.data); };".to_vec(),
+            })
+        });
+        let mut b = AeroJsBridge::with_page("https://www.netlify.com/docs/", html, http, None);
+        b.eval_script(
+            r#"
+            window.__p5 = '';
+            const im = document.getElementById('im');
+            const sv = document.getElementById('sv');
+            const w = new Worker('/pagefind/pagefind-worker.js');
+            Promise.all([
+                im.decode().then(() => 'dec'),
+                crypto.subtle.digest('SHA-256', new Uint8Array([1, 2, 3]).buffer).then(b => (b instanceof ArrayBuffer) ? 'dig' : 'bad'),
+                crypto.subtle.importKey('raw', new Uint8Array(16), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']).then(k => crypto.subtle.sign('HMAC', k, new Uint8Array([4, 5]))).then(s => (s instanceof ArrayBuffer && s.byteLength === 32) ? 'sig' : 'bad')
+            ]).then(arr => {
+                const box = sv.getBBox();
+                const kr = IDBKeyRange.only('k');
+                window.__p5 = [
+                    arr.join(','),
+                    typeof console.debug,
+                    typeof postMessage,
+                    typeof CSSStyleRule,
+                    typeof navigator.mimeTypes.length,
+                    typeof navigator.plugins.length,
+                    typeof box.width,
+                    kr.lower,
+                    w.scriptUrl
+                ].join('|');
+            });
+            "#,
+        ).unwrap();
+        b.tick(16);
+        let res = b.eval_script("window.__p5").unwrap();
+        assert_eq!(
+            res,
+            "dec,dig,sig|function|function|function|number|number|number|k|https://www.netlify.com/pagefind/pagefind-worker.js"
+        );
+        assert_eq!(*seen_worker_url.lock().unwrap(), "https://www.netlify.com/pagefind/pagefind-worker.js");
     }
 }
