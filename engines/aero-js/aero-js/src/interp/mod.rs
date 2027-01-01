@@ -1941,8 +1941,14 @@ impl Vm {
                                 let src_snip: String = code.source.as_deref().unwrap_or("").chars().take(160).collect();
                                 let this_v = self.regs.get(base + this_reg as usize).copied().unwrap_or(Value::UNDEFINED);
                                 let this_desc = if let Some(o) = this_v.as_object() {
+                                    let tag_str = self.realm.atoms.intern("tagName");
                                     let keys: Vec<&str> = self.realm.shapes.get(o.shape).slot_order.iter().take(10).map(|&a| self.realm.atoms.get(a)).collect();
-                                    format!("is_promise={} has_proto={} keys={keys:?}", matches!(o.kind, ObjectKind::Promise(_)), o.prototype.is_some())
+                                    let tag_dbg = self.realm.shapes.lookup(o.shape, tag_str)
+                                        .and_then(|slot| o.slots.get(slot.0 as usize))
+                                        .and_then(|v| v.as_string())
+                                        .map(|s| s.to_rust_string())
+                                        .unwrap_or_default();
+                                    format!("is_promise={} has_proto={} tag={tag_dbg:?} keys={keys:?}", matches!(o.kind, ObjectKind::Promise(_)), o.prototype.is_some())
                                 } else {
                                     format!("{:?}", this_v)
                                 };
@@ -2098,6 +2104,11 @@ impl Vm {
                 }
                 Op::Throw { src } => {
                     let err_val = self.regs[base + src as usize];
+                    #[cfg(feature = "std")]
+                    if std::env::var_os("AERO_TRACE_THROWS").is_some() {
+                        let msg = self.format_value(err_val);
+                        std::eprintln!("[JS_THROW] fn={} pc={} err={msg}", code.name, pc);
+                    }
                     Err(err_val)
                 }
                 Op::Await { dst, src } => {

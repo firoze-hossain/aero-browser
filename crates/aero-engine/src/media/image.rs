@@ -1243,62 +1243,110 @@ mod svg_skia {
         tx
     }
 
-    enum PathTok {
-        Cmd(char),
-        Num(f32),
+    struct SvgPathCursor<'a> {
+        src: &'a str,
+        bytes: &'a [u8],
+        pos: usize,
     }
 
-    fn tokenize_path(d: &str) -> Vec<PathTok> {
-        let mut toks = Vec::new();
-        let bytes = d.as_bytes();
-        let mut i = 0;
-        while i < bytes.len() {
-            let b = bytes[i];
-            if b.is_ascii_whitespace() || b == b',' {
-                i += 1;
-                continue;
+    impl<'a> SvgPathCursor<'a> {
+        fn new(src: &'a str) -> Self {
+            Self {
+                src,
+                bytes: src.as_bytes(),
+                pos: 0,
             }
-            if b.is_ascii_alphabetic() {
-                toks.push(PathTok::Cmd(b as char));
-                i += 1;
-                continue;
-            }
-            let start = i;
-            if b == b'-' || b == b'+' {
-                i += 1;
-            }
-            let mut has_dot = false;
-            while i < bytes.len() {
-                let c = bytes[i];
-                if c.is_ascii_digit() {
-                    i += 1;
-                } else if c == b'.' && !has_dot {
-                    has_dot = true;
-                    i += 1;
-                } else if (c == b'e' || c == b'E') && i + 1 < bytes.len() {
-                    i += 1;
-                    if bytes[i] == b'+' || bytes[i] == b'-' {
-                        i += 1;
-                    }
+        }
+
+        fn skip_ws_comma(&mut self) {
+            while self.pos < self.bytes.len() {
+                let b = self.bytes[self.pos];
+                if b.is_ascii_whitespace() || b == b',' {
+                    self.pos += 1;
                 } else {
                     break;
                 }
             }
-            if i > start {
-                if let Ok(v) = d[start..i].parse::<f32>() {
-                    toks.push(PathTok::Num(v));
-                }
+        }
+
+        fn is_eof(&mut self) -> bool {
+            self.skip_ws_comma();
+            self.pos >= self.bytes.len()
+        }
+
+        fn next_cmd(&mut self) -> Option<char> {
+            self.skip_ws_comma();
+            let b = *self.bytes.get(self.pos)?;
+            if b.is_ascii_alphabetic() {
+                self.pos += 1;
+                Some(b as char)
             } else {
-                i += 1;
+                None
             }
         }
-        toks
+
+        fn next_flag(&mut self) -> Option<bool> {
+            self.skip_ws_comma();
+            let b = *self.bytes.get(self.pos)?;
+            if b == b'0' {
+                self.pos += 1;
+                Some(false)
+            } else if b == b'1' {
+                self.pos += 1;
+                Some(true)
+            } else {
+                None
+            }
+        }
+
+        fn next_num(&mut self) -> Option<f32> {
+            self.skip_ws_comma();
+            let start = self.pos;
+            let len = self.bytes.len();
+            if self.pos >= len {
+                return None;
+            }
+            if self.bytes[self.pos] == b'-' || self.bytes[self.pos] == b'+' {
+                self.pos += 1;
+            }
+            let mut has_digit = false;
+            while self.pos < len && self.bytes[self.pos].is_ascii_digit() {
+                has_digit = true;
+                self.pos += 1;
+            }
+            if self.pos < len && self.bytes[self.pos] == b'.' {
+                self.pos += 1;
+                while self.pos < len && self.bytes[self.pos].is_ascii_digit() {
+                    has_digit = true;
+                    self.pos += 1;
+                }
+            }
+            if !has_digit {
+                self.pos = start;
+                return None;
+            }
+            if self.pos < len && (self.bytes[self.pos] == b'e' || self.bytes[self.pos] == b'E') {
+                let exp_pos = self.pos;
+                self.pos += 1;
+                if self.pos < len && (self.bytes[self.pos] == b'+' || self.bytes[self.pos] == b'-') {
+                    self.pos += 1;
+                }
+                let mut exp_digits = false;
+                while self.pos < len && self.bytes[self.pos].is_ascii_digit() {
+                    exp_digits = true;
+                    self.pos += 1;
+                }
+                if !exp_digits {
+                    self.pos = exp_pos;
+                }
+            }
+            self.src[start..self.pos].parse::<f32>().ok()
+        }
     }
 
     fn parse_svg_path(d: &str) -> Option<Path> {
-        let toks = tokenize_path(d);
+        let mut cur = SvgPathCursor::new(d);
         let mut pb = PathBuilder::new();
-        let mut idx = 0usize;
         let mut cmd = ' ';
         let mut cx = 0.0f32;
         let mut cy = 0.0f32;
@@ -1308,20 +1356,9 @@ mod svg_skia {
         let mut last_cp_y = 0.0f32;
         let mut last_cmd = ' ';
 
-        let next_num = |toks: &[PathTok], idx: &mut usize| -> Option<f32> {
-            match toks.get(*idx) {
-                Some(PathTok::Num(v)) => {
-                    *idx += 1;
-                    Some(*v)
-                }
-                _ => None,
-            }
-        };
-
-        while idx < toks.len() {
-            if let Some(PathTok::Cmd(c)) = toks.get(idx) {
-                cmd = *c;
-                idx += 1;
+        while !cur.is_eof() {
+            if let Some(c) = cur.next_cmd() {
+                cmd = c;
                 if cmd == 'Z' || cmd == 'z' {
                     pb.close();
                     cx = sx;
@@ -1339,10 +1376,10 @@ mod svg_skia {
 
             match cmd {
                 'M' | 'm' => {
-                    let Some(x) = next_num(&toks, &mut idx) else {
+                    let Some(x) = cur.next_num() else {
                         break;
                     };
-                    let Some(y) = next_num(&toks, &mut idx) else {
+                    let Some(y) = cur.next_num() else {
                         break;
                     };
                     if cmd == 'm' {
@@ -1357,10 +1394,10 @@ mod svg_skia {
                     pb.move_to(cx, cy);
                 }
                 'L' | 'l' => {
-                    let Some(x) = next_num(&toks, &mut idx) else {
+                    let Some(x) = cur.next_num() else {
                         break;
                     };
-                    let Some(y) = next_num(&toks, &mut idx) else {
+                    let Some(y) = cur.next_num() else {
                         break;
                     };
                     if cmd == 'l' {
@@ -1373,14 +1410,14 @@ mod svg_skia {
                     pb.line_to(cx, cy);
                 }
                 'H' | 'h' => {
-                    let Some(x) = next_num(&toks, &mut idx) else {
+                    let Some(x) = cur.next_num() else {
                         break;
                     };
                     cx = if cmd == 'h' { cx + x } else { x };
                     pb.line_to(cx, cy);
                 }
                 'V' | 'v' => {
-                    let Some(y) = next_num(&toks, &mut idx) else {
+                    let Some(y) = cur.next_num() else {
                         break;
                     };
                     cy = if cmd == 'v' { cy + y } else { y };
@@ -1388,12 +1425,12 @@ mod svg_skia {
                 }
                 'C' | 'c' => {
                     let (Some(x1), Some(y1), Some(x2), Some(y2), Some(x), Some(y)) = (
-                        next_num(&toks, &mut idx),
-                        next_num(&toks, &mut idx),
-                        next_num(&toks, &mut idx),
-                        next_num(&toks, &mut idx),
-                        next_num(&toks, &mut idx),
-                        next_num(&toks, &mut idx),
+                        cur.next_num(),
+                        cur.next_num(),
+                        cur.next_num(),
+                        cur.next_num(),
+                        cur.next_num(),
+                        cur.next_num(),
                     ) else {
                         break;
                     };
@@ -1410,10 +1447,10 @@ mod svg_skia {
                 }
                 'S' | 's' => {
                     let (Some(x2), Some(y2), Some(x), Some(y)) = (
-                        next_num(&toks, &mut idx),
-                        next_num(&toks, &mut idx),
-                        next_num(&toks, &mut idx),
-                        next_num(&toks, &mut idx),
+                        cur.next_num(),
+                        cur.next_num(),
+                        cur.next_num(),
+                        cur.next_num(),
                     ) else {
                         break;
                     };
@@ -1435,10 +1472,10 @@ mod svg_skia {
                 }
                 'Q' | 'q' => {
                     let (Some(x1), Some(y1), Some(x), Some(y)) = (
-                        next_num(&toks, &mut idx),
-                        next_num(&toks, &mut idx),
-                        next_num(&toks, &mut idx),
-                        next_num(&toks, &mut idx),
+                        cur.next_num(),
+                        cur.next_num(),
+                        cur.next_num(),
+                        cur.next_num(),
                     ) else {
                         break;
                     };
@@ -1454,8 +1491,7 @@ mod svg_skia {
                     cy = ay;
                 }
                 'T' | 't' => {
-                    let (Some(x), Some(y)) = (next_num(&toks, &mut idx), next_num(&toks, &mut idx))
-                    else {
+                    let (Some(x), Some(y)) = (cur.next_num(), cur.next_num()) else {
                         break;
                     };
                     let (ax1, ay1) = if matches!(last_cmd, 'Q' | 'q' | 'T' | 't') {
@@ -1471,30 +1507,27 @@ mod svg_skia {
                     cy = ay;
                 }
                 'A' | 'a' => {
-                    let (Some(rx), Some(ry), Some(rot), Some(large), Some(sweep), Some(x), Some(y)) = (
-                        next_num(&toks, &mut idx),
-                        next_num(&toks, &mut idx),
-                        next_num(&toks, &mut idx),
-                        next_num(&toks, &mut idx),
-                        next_num(&toks, &mut idx),
-                        next_num(&toks, &mut idx),
-                        next_num(&toks, &mut idx),
+                    let (
+                        Some(rx),
+                        Some(ry),
+                        Some(rot),
+                        Some(large),
+                        Some(sweep),
+                        Some(x),
+                        Some(y),
+                    ) = (
+                        cur.next_num(),
+                        cur.next_num(),
+                        cur.next_num(),
+                        cur.next_flag(),
+                        cur.next_flag(),
+                        cur.next_num(),
+                        cur.next_num(),
                     ) else {
                         break;
                     };
                     let (ax, ay) = if cmd == 'a' { (cx + x, cy + y) } else { (x, y) };
-                    arc_to_cubic(
-                        &mut pb,
-                        cx,
-                        cy,
-                        rx,
-                        ry,
-                        rot,
-                        large != 0.0,
-                        sweep != 0.0,
-                        ax,
-                        ay,
-                    );
+                    arc_to_cubic(&mut pb, cx, cy, rx, ry, rot, large, sweep, ax, ay);
                     cx = ax;
                     cy = ay;
                 }

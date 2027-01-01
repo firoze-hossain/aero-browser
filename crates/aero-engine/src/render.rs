@@ -981,9 +981,16 @@ fn render_background(
 ) {
     if let Some(styled) = layout_box.get_styled_node() {
         let border_box = layout_box.dimensions.border_box();
+        let radius_ref = border_box.width.min(border_box.height);
+        let resolve_radius = |v: &Value| -> f32 {
+            match v {
+                Value::Length(pct, crate::css::Unit::Percent) => ((*pct / 100.0) * radius_ref).max(0.0),
+                _ => v.to_px().max(0.0),
+            }
+        };
         let base_radius = styled
             .value("border-radius")
-            .map(|v| v.to_px())
+            .map(&resolve_radius)
             .unwrap_or(0.0);
 
         let current_color = styled.color();
@@ -1399,26 +1406,34 @@ fn render_borders(list: &mut DisplayList, layout_box: &LayoutBox) {
                 .and_then(|v| v.to_color())
                 .unwrap_or(Color::BORDER_COLOR);
 
+            let border_box = layout_box.dimensions.border_box();
+            let radius_ref = border_box.width.min(border_box.height);
+            let resolve_radius = |v: &Value| -> f32 {
+                match v {
+                    Value::Length(pct, crate::css::Unit::Percent) => ((*pct / 100.0) * radius_ref).max(0.0),
+                    _ => v.to_px().max(0.0),
+                }
+            };
             let base_radius = styled
                 .value("border-radius")
-                .map(|v| v.to_px())
+                .map(&resolve_radius)
                 .unwrap_or(0.0);
 
             let tl = styled
                 .value("border-top-left-radius")
-                .map(|v| v.to_px())
+                .map(&resolve_radius)
                 .unwrap_or(base_radius);
             let tr = styled
                 .value("border-top-right-radius")
-                .map(|v| v.to_px())
+                .map(&resolve_radius)
                 .unwrap_or(base_radius);
             let br = styled
                 .value("border-bottom-right-radius")
-                .map(|v| v.to_px())
+                .map(&resolve_radius)
                 .unwrap_or(base_radius);
             let bl = styled
                 .value("border-bottom-left-radius")
-                .map(|v| v.to_px())
+                .map(&resolve_radius)
                 .unwrap_or(base_radius);
 
             list.push(DisplayItem::Border {
@@ -1571,7 +1586,10 @@ fn render_content(
                 (layout_box.dimensions.content.width + 1.5).max(1.0)
             };
             let fam = crate::font::classify_font_family(styled.value("font-family"));
-            let lines = if nowrap {
+            let lines = if nowrap
+                || (!text.contains('\n')
+                    && crate::font::measure_text_family(text, font_size, bold, fam).0 <= avail_w)
+            {
                 let mut s = text.to_owned();
                 if ellipsis && crate::font::measure_text_family(&s, font_size, bold, fam).0 > avail_w {
                     while !s.is_empty()

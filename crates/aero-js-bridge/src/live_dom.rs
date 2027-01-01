@@ -15,6 +15,13 @@ fn clone_subtree_into(src: &ArenaDom, src_id: NodeId, dst: &mut ArenaDom) -> Nod
         return dst.new_text("");
     };
     let new_id = dst.alloc(node.node_type.clone(), node.namespace);
+    if std::env::var_os("AERO_DEBUG_TRACE").is_some() {
+        if let NodeType::Element(e) = &node.node_type {
+            if e.tag_name.eq_ignore_ascii_case("ytd-player") {
+                eprintln!("[LIVE_DOM] clone_subtree_into ytd-player -> nid={}", new_id.0);
+            }
+        }
+    }
     let children = node.children.clone();
     for cid in children {
         let new_c = clone_subtree_into(src, cid, dst);
@@ -143,6 +150,9 @@ pub fn install_live_arena(rt: &mut Runtime, state: Rc<RefCell<LiveArenaState>>) 
             .unwrap_or_else(|| "div".to_string());
         let mut st = s1.borrow_mut();
         let id = st.dom.new_element(&tag, vec![]);
+        if std::env::var_os("AERO_DEBUG_TRACE").is_some() && tag == "ytd-player" {
+            eprintln!("[LIVE_DOM] createElement ytd-player -> nid={}", id.0);
+        }
         st.dirty = true;
         st.mutations += 1;
         Ok(Value::from_i32(id.0 as i32))

@@ -732,7 +732,9 @@ pub fn install_full_dom_webidl(rt: &mut Runtime) {
         Node.prototype.cloneNode = function(deep) {
             if (this.__nid !== undefined && typeof __aeroLiveCloneNode === 'function') {
                 let nid = __aeroLiveCloneNode(this.__nid, !!deep);
-                return __aeroWrapNid(nid);
+                let cloned = __aeroWrapNid(nid);
+                if (typeof __aeroCeUpgradeSubtree === 'function') __aeroCeUpgradeSubtree(cloned);
+                return cloned;
             }
             let copy;
             if (this.nodeType === 11) {
@@ -1171,6 +1173,34 @@ pub fn install_full_dom_webidl(rt: &mut Runtime) {
                 return idx > 0 ? c[idx - 1] : null;
             }
         });
+        Object.defineProperty(Node.prototype, 'textContent', {
+            configurable: true,
+            get() {
+                if (this.__nid !== undefined && typeof __aeroLiveGetText === 'function') {
+                    return __aeroLiveGetText(this.__nid);
+                }
+                if (this.__text !== undefined) return this.__text;
+                let s = '';
+                for (let c of this.childNodes) s += c.textContent || '';
+                return s;
+            },
+            set(v) {
+                let oldVal = (this.nodeType === 3 || this.nodeType === 8) ? this.textContent : null;
+                let txt = v === null || v === undefined ? '' : '' + v;
+                this.__text = txt;
+                if (typeof __aeroLiveSetText === 'function' && this.__nid !== undefined) {
+                    __aeroLiveSetText(this.__nid, txt);
+                }
+                if ((this.nodeType === 3 || this.nodeType === 8) && typeof __aeroNotifyMutation === 'function') {
+                    __aeroNotifyMutation('characterData', this, { oldValue: oldVal });
+                }
+            }
+        });
+        Object.defineProperty(Node.prototype, 'nodeValue', {
+            configurable: true,
+            get() { return (this.nodeType === 3 || this.nodeType === 8) ? this.textContent : null; },
+            set(v) { if (this.nodeType === 3 || this.nodeType === 8) this.textContent = v; }
+        });
         Object.defineProperty(Element.prototype, 'nextElementSibling', {
             configurable: true,
             get() {
@@ -1338,6 +1368,11 @@ pub fn install_full_dom_webidl(rt: &mut Runtime) {
             get() { return this.hasAttribute('disabled'); },
             set(v) { if (v) this.setAttribute('disabled', ''); else this.removeAttribute('disabled'); }
         });
+        Object.defineProperty(HTMLElement.prototype, 'hidden', {
+            configurable: true,
+            get() { return this.hasAttribute('hidden'); },
+            set(v) { if (v) this.setAttribute('hidden', ''); else this.removeAttribute('hidden'); }
+        });
         const __innerHtmlDesc = {
             configurable: true,
             get() {
@@ -1361,6 +1396,15 @@ pub fn install_full_dom_webidl(rt: &mut Runtime) {
                     __aeroLiveSetInnerHtml(this.__nid, s);
                     if (typeof __aeroAttachDeclarativeShadowRoots === 'function') {
                         __aeroAttachDeclarativeShadowRoots(this);
+                    }
+                    if (this.isConnected || (this.host && this.host.isConnected)) {
+                        if (typeof __aeroCeConnected === 'function') {
+                            let kids = this.childNodes ? this.childNodes.slice() : [];
+                            for (let c of kids) __aeroCeConnected(c);
+                        }
+                    } else if (typeof __aeroCeUpgradeSubtree === 'function') {
+                        let kids = this.childNodes ? this.childNodes.slice() : [];
+                        for (let c of kids) __aeroCeUpgradeSubtree(c);
                     }
                 }
             }
@@ -2129,34 +2173,6 @@ pub fn install_full_dom_webidl(rt: &mut Runtime) {
                     return this.assignedNodes(opts).filter(n => n.nodeType === 1);
                 };
             }
-            Object.defineProperty(el, 'textContent', {
-                configurable: true,
-                get() {
-                    if (this.__nid !== undefined && typeof __aeroLiveGetText === 'function') {
-                        return __aeroLiveGetText(this.__nid);
-                    }
-                    if (this.__text !== undefined) return this.__text;
-                    let s = '';
-                    for (let c of this.childNodes) s += c.textContent || '';
-                    return s;
-                },
-                set(v) {
-                    let oldVal = (this.nodeType === 3 || this.nodeType === 8) ? this.textContent : null;
-                    let txt = v === null || v === undefined ? '' : '' + v;
-                    this.__text = txt;
-                    if (typeof __aeroLiveSetText === 'function' && this.__nid !== undefined) {
-                        __aeroLiveSetText(this.__nid, txt);
-                    }
-                    if ((this.nodeType === 3 || this.nodeType === 8) && typeof __aeroNotifyMutation === 'function') {
-                        __aeroNotifyMutation('characterData', this, { oldValue: oldVal });
-                    }
-                }
-            });
-            Object.defineProperty(el, 'nodeValue', {
-                configurable: true,
-                get() { return (this.nodeType === 3 || this.nodeType === 8) ? this.textContent : null; },
-                set(v) { if (this.nodeType === 3 || this.nodeType === 8) this.textContent = v; }
-            });
             if (el.nodeType === 3 || el.nodeType === 8) {
                 Object.defineProperty(el, 'data', {
                     configurable: true,

@@ -3048,10 +3048,14 @@ impl<'a> LayoutBox<'a> {
         }
 
         let has_block_children = self.children.iter().any(|c| {
-            matches!(
-                c.box_type,
-                BoxType::BlockNode(_) | BoxType::FlexNode(_) | BoxType::GridNode(_)
-            )
+            let is_inline_level = c.get_styled_node().is_some_and(|s| {
+                matches!(s.display(), Display::InlineFlex | Display::InlineGrid)
+            });
+            !is_inline_level
+                && matches!(
+                    c.box_type,
+                    BoxType::BlockNode(_) | BoxType::FlexNode(_) | BoxType::GridNode(_)
+                )
         });
         let avail_child_w = if explicit_width > 0.0 {
             explicit_width
@@ -3253,6 +3257,17 @@ impl<'a> LayoutBox<'a> {
         if !has_explicit_height {
             self.dimensions.content.height =
                 (cur_y + max_row_h - self.dimensions.content.y).max(0.0);
+        } else if style
+            .and_then(|s| s.node.tag_name())
+            .is_some_and(|t| t.eq_ignore_ascii_case("button"))
+        {
+            let content_h = (cur_y + max_row_h - self.dimensions.content.y).max(0.0);
+            if content_h > 0.0 && self.dimensions.content.height > content_h + 0.5 {
+                let dy = (self.dimensions.content.height - content_h) * 0.5;
+                for c in &mut self.children {
+                    c.translate_y(dy);
+                }
+            }
         }
     }
 

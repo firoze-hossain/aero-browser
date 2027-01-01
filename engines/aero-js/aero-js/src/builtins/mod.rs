@@ -14074,7 +14074,20 @@ fn array_flat(vm: &mut Vm, this: Value, args: &[Value]) -> Result<Value, Value> 
     if this.is_nullish() {
         return Err(vm.make_type_error("Array.prototype.flat called on null or undefined"));
     }
-    let depth = args.first().filter(|v| !v.is_undefined()).map_or(1, |&v| vm.to_i32(v).max(0));
+    let depth = match args.first().copied() {
+        None => 1,
+        Some(v) if v.is_undefined() => 1,
+        Some(v) => {
+            let n = vm.to_number(v);
+            if n.is_nan() || n <= 0.0 {
+                0
+            } else if n.is_infinite() || n >= i32::MAX as f64 {
+                i32::MAX
+            } else {
+                n.trunc() as i32
+            }
+        }
+    };
     let mut out = Vec::new();
     if let Some(obj) = this.as_object() {
         if matches!(obj.kind, ObjectKind::Array) {

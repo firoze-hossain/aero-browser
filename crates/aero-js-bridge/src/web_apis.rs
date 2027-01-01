@@ -141,7 +141,31 @@ pub fn install_web_apis(rt: &mut Runtime, http_fn: Option<SharedHttpCallback>) -
             .map(|s| s.to_rust_string().to_lowercase())
             .unwrap_or_default();
         let ctor = args.get(1).copied().unwrap_or(Value::UNDEFINED);
+        if std::env::var_os("AERO_DEBUG_TRACE").is_some() {
+            eprintln!("[CE_DEF] {tag}");
+        }
         ce_def.borrow_mut().insert(tag, ctor);
+        Ok(Value::UNDEFINED)
+    });
+
+    rt.register_host_fn("__aeroDbgLog", |args| {
+        if std::env::var_os("AERO_DEBUG_TRACE").is_some() {
+            let msg: Vec<String> = args
+                .iter()
+                .map(|v| {
+                    if let Some(s) = v.as_string() {
+                        s.to_rust_string()
+                    } else if let Some(i) = v.as_i32() {
+                        i.to_string()
+                    } else if let Some(b) = v.as_bool() {
+                        b.to_string()
+                    } else {
+                        format!("{:?}", v)
+                    }
+                })
+                .collect();
+            eprintln!("[JS_DBG] {}", msg.join(" "));
+        }
         Ok(Value::UNDEFINED)
     });
 
@@ -1489,8 +1513,14 @@ pub fn install_web_apis(rt: &mut Runtime, http_fn: Option<SharedHttpCallback>) -
             if (e && !e.extendsTag) return e;
             return null;
         }
-        function __aeroCeUpgradeNode(el) {
-            if (!el || el.nodeType !== 1 || el.__ceUpgraded) return;
+        function __aeroCeUpgradeNodeOnly(el, pendingConnected) {
+            if (!el || el.nodeType !== 1) return;
+            if (el.__ceUpgraded) {
+                if (el.isConnected && typeof el.connectedCallback === 'function') {
+                    pendingConnected.push(el);
+                }
+                return;
+            }
             let entry = __aeroCeLookup(el);
             if (!entry) return;
             el.__ceUpgraded = true;
@@ -1513,14 +1543,40 @@ pub fn install_web_apis(rt: &mut Runtime, http_fn: Option<SharedHttpCallback>) -
                 }
             }
             if (el.isConnected && typeof el.connectedCallback === 'function') {
-                el.connectedCallback();
+                pendingConnected.push(el);
             }
         }
-        function __aeroCeConnected(node) {
-            if (!node || node.nodeType !== 1) return;
+        function __aeroCeUpgradeNode(el) {
+            let pending = [];
+            __aeroCeUpgradeNodeOnly(el, pending);
+            for (let n of pending) {
+                if (n.isConnected && typeof n.connectedCallback === 'function') {
+                    n.connectedCallback();
+                }
+            }
+        }
+        function __aeroCeUpgradeSubtree(node) {
+            if (!node) return;
+            if (node.nodeType === 1) {
+                let dummy = [];
+                __aeroCeUpgradeNodeOnly(node, dummy);
+                if (node.shadowRoot) __aeroCeUpgradeSubtree(node.shadowRoot);
+            }
+            if (node.nodeType === 1 || node.nodeType === 11) {
+                let kids = node.childNodes ? node.childNodes.slice() : [];
+                for (let c of kids) __aeroCeUpgradeSubtree(c);
+            }
+        }
+        function __aeroCeCollectConnected(node, pending) {
+            if (!node) return;
+            if (node.nodeType === 11) {
+                let kids = node.childNodes ? node.childNodes.slice() : [];
+                for (let c of kids) __aeroCeCollectConnected(c, pending);
+                return;
+            }
+            if (node.nodeType !== 1) return;
             let kids = node.childNodes ? node.childNodes.slice() : [];
-            let wasUpgraded = !!node.__ceUpgraded;
-            __aeroCeUpgradeNode(node);
+            __aeroCeUpgradeNodeOnly(node, pending);
             if (!node.__ceUpgraded && globalThis.__aeroCeInitialIndex) {
                 const tn = node.tagName ? String(node.tagName).toLowerCase() : '';
                 const isAttr = node.getAttribute ? node.getAttribute('is') : null;
@@ -1528,13 +1584,20 @@ pub fn install_web_apis(rt: &mut Runtime, http_fn: Option<SharedHttpCallback>) -
                 if ((isAttr || tn.indexOf('-') !== -1) && !__aeroCeRegistry.has(key)) {
                     let bucket = globalThis.__aeroCeInitialIndex.get(key);
                     if (!bucket) { bucket = []; globalThis.__aeroCeInitialIndex.set(key, bucket); }
-                    bucket.push(node);
+                    if (!bucket.includes(node)) bucket.push(node);
                 }
             }
-            if (wasUpgraded && node.__ceUpgraded && node.isConnected && typeof node.connectedCallback === 'function') {
-                node.connectedCallback();
+            if (node.shadowRoot) __aeroCeCollectConnected(node.shadowRoot, pending);
+            for (let c of kids) __aeroCeCollectConnected(c, pending);
+        }
+        function __aeroCeConnected(node) {
+            let pending = [];
+            __aeroCeCollectConnected(node, pending);
+            for (let n of pending) {
+                if (n.isConnected && typeof n.connectedCallback === 'function') {
+                    n.connectedCallback();
+                }
             }
-            for (let c of kids) __aeroCeConnected(c);
         }
         function __aeroCeDisconnected(node) {
             if (!node || node.nodeType !== 1) return;
