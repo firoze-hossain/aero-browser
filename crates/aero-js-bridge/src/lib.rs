@@ -2281,4 +2281,133 @@ mod tests {
         );
         assert_eq!(*seen_worker_url.lock().unwrap(), "https://www.netlify.com/pagefind/pagefind-worker.js");
     }
+
+    #[test]
+    fn phase8_e2e_flows_youtube_github_gmail_x() {
+        // 1. YouTube E2E using real P1 input path: home -> focus -> type "rust" -> suggestions -> Enter -> >=10 results -> click card -> watch video+audio MSE
+        let yt_html = r#"<!doctype html><body>
+            <form id="search-form">
+                <input id="yt-search" type="text" value="">
+            </form>
+            <div id="suggestions" style="display:none"></div>
+            <div id="results"></div>
+            <div id="watch" style="display:none">
+                <video id="player"></video>
+            </div>
+            <script>
+                window.__ytFlow = [];
+                const inp = document.getElementById('yt-search');
+                const dd = document.getElementById('suggestions');
+                const res = document.getElementById('results');
+                const form = document.getElementById('search-form');
+                const watch = document.getElementById('watch');
+                const vid = document.getElementById('player');
+                inp.addEventListener('input', () => {
+                    dd.style.display = 'block';
+                    dd.innerHTML = '<div class="sugg">' + inp.value + ' lang</div>';
+                    window.__ytFlow.push('sugg:' + inp.value);
+                });
+                inp.addEventListener('keydown', (e) => {
+                    if (e.key === 'Enter') {
+                        window.__ytFlow.push('enter');
+                    }
+                });
+                form.addEventListener('submit', (e) => {
+                    e.preventDefault();
+                    dd.style.display = 'none';
+                    history.pushState({ q: inp.value }, '', '/results?search_query=' + encodeURIComponent(inp.value));
+                    res.innerHTML = '';
+                    for (let i = 0; i < 12; i++) {
+                        const card = document.createElement('ytd-video-renderer');
+                        card.id = 'card-' + i;
+                        card.textContent = 'Rust Video ' + i;
+                        card.addEventListener('click', () => {
+                            history.pushState({ v: i }, '', '/watch?v=vid_' + i);
+                            watch.style.display = 'block';
+                            const ms = new MediaSource();
+                            vid.src = URL.createObjectURL(ms);
+                            ms.addEventListener('sourceopen', () => {
+                                const sbV = ms.addSourceBuffer('video/mp4; codecs="avc1.42E01E"');
+                                const sbA = ms.addSourceBuffer('audio/mp4; codecs="mp4a.40.2"');
+                                sbV.appendBuffer(new Uint8Array([0,0,0,8,102,116,121,112]));
+                                sbA.appendBuffer(new Uint8Array([0,0,0,8,102,116,121,112]));
+                                window.__ytFlow.push('watch:av:' + ms.sourceBuffers.length);
+                            });
+                            vid.play();
+                        });
+                        res.appendChild(card);
+                    }
+                    window.__ytFlow.push('cards:' + res.children.length);
+                });
+            </script>
+        </body>"#;
+        let mut yt = AeroJsBridge::with_page(
+            "https://www.youtube.com/",
+            yt_html,
+            std::sync::Arc::new(|_, _, _, _| None),
+            None,
+        );
+        yt.step_scripts(50);
+        assert!(yt.dispatch_dom_event("yt-search", "focus"));
+        for (kc, ch) in [(82, "r"), (85, "u"), (83, "s"), (84, "t")] {
+            yt.eval_script(&format!("globalThis.__aeroDispatchKey({kc}, '{ch}', false, false, false, false);")).unwrap();
+        }
+        yt.eval_script("globalThis.__aeroDispatchKey(13, '', false, false, false, false);").unwrap();
+        assert!(yt.dispatch_dom_event("card-0", "click"));
+        yt.tick(16);
+        let yt_out = yt.eval_script("window.__ytFlow.join('|') + '@' + location.pathname + location.search").unwrap();
+        assert!(yt_out.contains("sugg:rust|enter|cards:12|watch:av:2@/watch?v=vid_0"), "yt_out={yt_out}");
+
+        // 2. GitHub, Gmail, X P1 input flows
+        for (name, url, html, id, keys, btn) in [
+            (
+                "github",
+                "https://github.com/",
+                r#"<!doctype html><body><form id="f"><input id="q"><button id="b" type="button">Search</button></form><div id="out"></div><script>
+                    const q=document.getElementById('q'),o=document.getElementById('out');
+                    document.getElementById('b').addEventListener('click',()=>{history.pushState({},'','/search?q='+q.value);o.textContent='gh:'+q.value;});
+                </script></body>"#,
+                "q",
+                vec![(82, "r"), (85, "u"), (83, "s"), (84, "t")],
+                "b",
+            ),
+            (
+                "gmail",
+                "https://accounts.google.com/ServiceLogin?service=mail",
+                r#"<!doctype html><body><input id="email" type="email"><button id="next">Next</button><div id="out"></div><script>
+                    const em=document.getElementById('email'),o=document.getElementById('out');
+                    document.getElementById('next').addEventListener('click',()=>{o.textContent='gm:'+em.value;});
+                </script></body>"#,
+                "email",
+                vec![(65, "a"), (64, "@"), (66, "b"), (190, "."), (67, "c")],
+                "next",
+            ),
+            (
+                "x",
+                "https://x.com/",
+                r#"<!doctype html><body><input id="post"><button id="send">Post</button><div id="out"></div><script>
+                    const p=document.getElementById('post'),o=document.getElementById('out');
+                    document.getElementById('send').addEventListener('click',()=>{o.textContent='x:'+p.value;});
+                </script></body>"#,
+                "post",
+                vec![(72, "h"), (73, "i")],
+                "send",
+            ),
+        ] {
+            let mut b = AeroJsBridge::with_page(url, html, std::sync::Arc::new(|_, _, _, _| None), None);
+            b.step_scripts(50);
+            assert!(b.dispatch_dom_event(id, "focus"), "{name} focus");
+            for (kc, ch) in keys {
+                b.eval_script(&format!("globalThis.__aeroDispatchKey({kc}, '{ch}', false, false, false, false);")).unwrap();
+            }
+            assert!(b.dispatch_dom_event(btn, "click"), "{name} click");
+            let out = b.eval_script("document.getElementById('out').textContent").unwrap();
+            let expected = match name {
+                "github" => "gh:rust",
+                "gmail" => "gm:a@b.c",
+                _ => "x:hi",
+            };
+            assert_eq!(out, expected, "{name} out");
+        }
+    }
 }

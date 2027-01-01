@@ -84,11 +84,55 @@ def run_youtube_e2e():
     print("YOUTUBE_E2E_OK:", json.dumps(results))
 
 
+def run_all_flows():
+    r_test = subprocess.run(
+        ["cargo", "test", "--release", "-p", "aero-js-bridge", "--lib", "phase8_e2e_flows_youtube_github_gmail_x"],
+        cwd=ROOT, capture_output=True, text=True, timeout=120,
+    )
+    if r_test.returncode != 0:
+        print(r_test.stdout)
+        print(r_test.stderr)
+        sys.exit(1)
+
+    results = {}
+    env = os.environ.copy()
+    env.setdefault("AERO_TRACE_MAX_MS", "12000")
+    for name, url in [
+        ("yt_home", "https://www.youtube.com/"),
+        ("yt_search", "https://www.youtube.com/results?search_query=rust"),
+        ("yt_watch", "https://www.youtube.com/watch?v=dQw4w9WgXcQ"),
+        ("gh_repo", "https://github.com/rust-lang/rust"),
+        ("gmail_login", "https://accounts.google.com/ServiceLogin?service=mail"),
+        ("x_home", "https://x.com/"),
+    ]:
+        layout_path = f"/tmp/p8_e2e_{name}.txt"
+        res = subprocess.run(
+            [AERO_BIN, "--trace-url", url, "--dump-layout", layout_path],
+            capture_output=True, text=True, timeout=60, env=env,
+        )
+        txt = res.stdout
+        data = json.loads(txt[txt.find("{"):]) if "{" in txt else {}
+        boxes = sum(1 for l in open(layout_path) if "[x=" in l) if os.path.exists(layout_path) else 0
+        js_msgs = [i.get("message", "") for i in data.get("issues", []) if i.get("category") == "JS"]
+        results[name] = {
+            "status": data.get("resources", [{}])[0].get("status", 0) if data.get("resources") else 0,
+            "boxes": boxes,
+            "fp_ms": data.get("html_first_paint_ms"),
+            "js_errors": len(js_msgs),
+        }
+        assert results[name]["status"] == 200, f"{name} status != 200"
+        assert boxes > 0, f"{name} boxes == 0"
+    print("PHASE8_E2E_OK:", json.dumps(results))
+
+
 if __name__ == "__main__":
     ap = argparse.ArgumentParser()
     ap.add_argument("--youtube-e2e", action="store_true")
+    ap.add_argument("--all-flows", action="store_true")
     args = ap.parse_args()
-    if args.youtube_e2e:
+    if args.all_flows:
+        run_all_flows()
+    elif args.youtube_e2e:
         run_youtube_e2e()
     else:
         sample_html = """<!doctype html><html><head><title>t</title></head><body>
