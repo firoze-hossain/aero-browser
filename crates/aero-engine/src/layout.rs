@@ -4054,10 +4054,8 @@ impl<'a> LayoutBox<'a> {
                 !matches!(v, Value::Keyword(k) if k.eq_ignore_ascii_case("auto"))
                     && !matches!(v, Value::Length(_, Unit::Percent))
             });
-            if let Some(h_val) = style.value("height") {
-                if !matches!(h_val, Value::Length(_, Unit::Percent))
-                    && !matches!(h_val, Value::Keyword(k) if k.eq_ignore_ascii_case("auto"))
-                {
+            if has_explicit_h {
+                if let Some(h_val) = style.value("height") {
                     let h = h_val.to_px_with_context(16.0, viewport.0, viewport.1, 0.0);
                     if h > 0.0 {
                         self.dimensions.content.height = h;
