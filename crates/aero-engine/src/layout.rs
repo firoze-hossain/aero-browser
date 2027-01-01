@@ -118,6 +118,7 @@ pub struct LayoutBox<'a> {
     pub subgrid_cols: Vec<f32>,
     pub subgrid_rows: Vec<f32>,
     pub fragment_text: Option<String>,
+    pub forced_width: Option<f32>,
 }
 
 impl<'a> LayoutBox<'a> {
@@ -129,6 +130,7 @@ impl<'a> LayoutBox<'a> {
             subgrid_cols: Vec::new(),
             subgrid_rows: Vec::new(),
             fragment_text: None,
+            forced_width: None,
         }
     }
 
@@ -1054,6 +1056,7 @@ impl<'a> LayoutBox<'a> {
                     if is_row {
                         let mut cb = self.dimensions;
                         cb.content.width = it.target_main + it.main_edges;
+                        self.children[idx].forced_width = Some(it.target_main);
                         self.children[idx].layout_with_viewport(cb, viewport);
                         self.children[idx].dimensions.content.width = it.target_main;
                     } else {
@@ -2865,7 +2868,7 @@ impl<'a> LayoutBox<'a> {
                                 let (lw, lh) = crate::font::measure_text(lbl, 14.0);
                                 (lw + 24.0, (lh + 12.0).max(32.0))
                             } else {
-                                (240.0, 16.0)
+                                (168.0, 21.0)
                             }
                         }
                         "select" => {
@@ -2905,7 +2908,15 @@ impl<'a> LayoutBox<'a> {
                                 .and_then(|e| e.get_attr("src"))
                                 .map(str::trim)
                                 .unwrap_or("");
-                            if !alt.is_empty() && !src.starts_with("data:") {
+                            let srcset = s
+                                .node
+                                .element_data()
+                                .and_then(|e| e.get_attr("srcset"))
+                                .map(str::trim)
+                                .unwrap_or("");
+                            if src.is_empty() && srcset.is_empty() && alt.is_empty() {
+                                (0.0, 0.0)
+                            } else if !alt.is_empty() && !src.starts_with("data:") {
                                 let fs = s
                                     .value("font-size")
                                     .map(|v| v.to_px_with_context(16.0, viewport.0, viewport.1, 16.0))
@@ -3070,16 +3081,63 @@ impl<'a> LayoutBox<'a> {
             }
         };
         if has_block_children {
+            let is_collapsible_ws = |b: &LayoutBox| -> bool {
+                matches!(b.box_type, BoxType::InlineNode(_))
+                    && b.get_styled_node().is_some_and(|s| {
+                        matches!(s.node.node_type, NodeType::Text(ref t) if t.trim().is_empty())
+                            && !matches!(
+                                s.value("white-space"),
+                                Some(Value::Keyword(ref k))
+                                    if matches!(k.to_ascii_lowercase().as_str(), "pre" | "pre-wrap" | "break-spaces")
+                            )
+                    })
+            };
             let mut cur_y = self.dimensions.content.y;
             let mut max_w = explicit_width;
-            for child in &mut self.children {
+            let n_children = self.children.len();
+            for idx in 0..n_children {
+                if self.children[idx]
+                    .get_styled_node()
+                    .is_some_and(|s| matches!(s.position(), Position::Absolute | Position::Fixed))
+                {
+                    let mut child_cb = self.dimensions;
+                    child_cb.content.x = self.dimensions.content.x;
+                    child_cb.content.y = cur_y;
+                    child_cb.content.width = avail_child_w;
+                    self.children[idx].layout_with_viewport(child_cb, viewport);
+                    continue;
+                }
+                if is_collapsible_ws(&self.children[idx]) {
+                    let prev_is_block_or_start = self.children[..idx]
+                        .iter()
+                        .rev()
+                        .find(|c| {
+                            !c.get_styled_node().is_some_and(|s| matches!(s.position(), Position::Absolute | Position::Fixed))
+                                && !is_collapsible_ws(c)
+                        })
+                        .is_none_or(|c| !matches!(c.box_type, BoxType::InlineNode(_)));
+                    let next_is_block_or_end = self.children[idx + 1..]
+                        .iter()
+                        .find(|c| {
+                            !c.get_styled_node().is_some_and(|s| matches!(s.position(), Position::Absolute | Position::Fixed))
+                                && !is_collapsible_ws(c)
+                        })
+                        .is_none_or(|c| !matches!(c.box_type, BoxType::InlineNode(_)));
+                    if prev_is_block_or_start || next_is_block_or_end {
+                        self.children[idx].dimensions.content.x = self.dimensions.content.x;
+                        self.children[idx].dimensions.content.y = cur_y;
+                        self.children[idx].dimensions.content.width = 0.0;
+                        self.children[idx].dimensions.content.height = 0.0;
+                        continue;
+                    }
+                }
                 let mut child_cb = self.dimensions;
                 child_cb.content.x = self.dimensions.content.x;
                 child_cb.content.y = cur_y;
                 child_cb.content.width = avail_child_w;
-                child.layout_with_viewport(child_cb, viewport);
+                self.children[idx].layout_with_viewport(child_cb, viewport);
 
-                let mb = child.dimensions.margin_box();
+                let mb = self.children[idx].dimensions.margin_box();
                 cur_y += mb.height;
                 max_w = max_w.max(mb.width);
             }
@@ -3204,6 +3262,10 @@ impl<'a> LayoutBox<'a> {
         viewport: (f32, f32),
     ) {
         let style = self.get_styled_node();
+        let em_px = style
+            .and_then(|s| s.value("font-size"))
+            .map(|v| v.to_px_with_context(16.0, viewport.0, viewport.1, 16.0))
+            .unwrap_or(16.0);
 
         let auto = Value::Keyword("auto".to_owned());
         let zero = Value::Length(0.0, Unit::Px);
@@ -3215,14 +3277,14 @@ impl<'a> LayoutBox<'a> {
             .or_else(|| style.and_then(|s| s.value("margin-inline-start")))
             .or_else(|| style.and_then(|s| s.value("margin")))
             .unwrap_or(&zero)
-            .to_px_with_context(16.0, viewport.0, viewport.1, containing_block.content.width);
+            .to_px_with_context(em_px, viewport.0, viewport.1, containing_block.content.width);
 
         let mut margin_right = style
             .and_then(|s| s.value("margin-right"))
             .or_else(|| style.and_then(|s| s.value("margin-inline-end")))
             .or_else(|| style.and_then(|s| s.value("margin")))
             .unwrap_or(&zero)
-            .to_px_with_context(16.0, viewport.0, viewport.1, containing_block.content.width);
+            .to_px_with_context(em_px, viewport.0, viewport.1, containing_block.content.width);
 
         let border_left = style
             .and_then(|s| s.value("border-left-width"))
@@ -3240,13 +3302,13 @@ impl<'a> LayoutBox<'a> {
             .and_then(|s| s.value("padding-left"))
             .or_else(|| style.and_then(|s| s.value("padding")))
             .unwrap_or(&zero)
-            .to_px_with_context(16.0, viewport.0, viewport.1, containing_block.content.width);
+            .to_px_with_context(em_px, viewport.0, viewport.1, containing_block.content.width);
 
         let padding_right = style
             .and_then(|s| s.value("padding-right"))
             .or_else(|| style.and_then(|s| s.value("padding")))
             .unwrap_or(&zero)
-            .to_px_with_context(16.0, viewport.0, viewport.1, containing_block.content.width);
+            .to_px_with_context(em_px, viewport.0, viewport.1, containing_block.content.width);
 
         let total_non_content =
             margin_left + margin_right + border_left + border_right + padding_left + padding_right;
@@ -3273,7 +3335,7 @@ impl<'a> LayoutBox<'a> {
             }
             Value::Length(_, _) => {
                 let raw = width.to_px_with_context(
-                    16.0,
+                    em_px,
                     viewport.0,
                     viewport.1,
                     containing_block.content.width,
@@ -3379,7 +3441,7 @@ impl<'a> LayoutBox<'a> {
 
         if let Some(min_val) = style.and_then(|s| s.value("min-width")) {
             let min_w = min_val.to_px_with_context(
-                16.0,
+                em_px,
                 viewport.0,
                 viewport.1,
                 containing_block.content.width,
@@ -3390,7 +3452,7 @@ impl<'a> LayoutBox<'a> {
         }
         if let Some(max_val) = style.and_then(|s| s.value("max-width")) {
             let max_w = max_val.to_px_with_context(
-                16.0,
+                em_px,
                 viewport.0,
                 viewport.1,
                 containing_block.content.width,
@@ -3403,6 +3465,10 @@ impl<'a> LayoutBox<'a> {
             if adj_max > 0.0 && content_width > adj_max {
                 content_width = adj_max;
             }
+        }
+
+        if let Some(fw) = self.forced_width.take() {
+            content_width = fw;
         }
 
         let underflow = containing_block.content.width - (content_width + total_non_content);
@@ -3758,6 +3824,35 @@ impl<'a> LayoutBox<'a> {
                 row_h = 0.0;
                 idx += 1;
                 continue;
+            }
+
+            let is_collapsible_ws = |b: &LayoutBox| -> bool {
+                matches!(b.box_type, BoxType::InlineNode(_))
+                    && b.get_styled_node().is_some_and(|s| {
+                        matches!(s.node.node_type, NodeType::Text(ref t) if t.trim().is_empty())
+                            && !matches!(
+                                s.value("white-space"),
+                                Some(Value::Keyword(ref k))
+                                    if matches!(k.to_ascii_lowercase().as_str(), "pre" | "pre-wrap" | "break-spaces")
+                            )
+                    })
+            };
+            if is_collapsible_ws(&self.children[idx]) {
+                let next_is_block_or_end = self.children[idx + 1..]
+                    .iter()
+                    .find(|c| {
+                        !c.get_styled_node().is_some_and(|s| matches!(s.position(), Position::Absolute | Position::Fixed))
+                            && !is_collapsible_ws(c)
+                    })
+                    .is_none_or(|c| !matches!(c.box_type, BoxType::InlineNode(_)));
+                if row_indices.is_empty() || next_is_block_or_end {
+                    self.children[idx].dimensions.content.x = cur_x;
+                    self.children[idx].dimensions.content.y = cur_y;
+                    self.children[idx].dimensions.content.width = 0.0;
+                    self.children[idx].dimensions.content.height = 0.0;
+                    idx += 1;
+                    continue;
+                }
             }
 
             let is_inline_flow = matches!(self.children[idx].box_type, BoxType::InlineNode(_));
@@ -4228,7 +4323,15 @@ impl<'a> LayoutBox<'a> {
                         .and_then(|v| v.trim_end_matches("px").parse::<f32>().ok());
                     let def = match tag {
                         "svg" => 300.0,
-                        "input" => 220.0,
+                        "img" => {
+                            let has_src = s.node.element_data().is_some_and(|e| {
+                                e.get_attr("src").is_some_and(|v| !v.trim().is_empty())
+                                    || e.get_attr("srcset").is_some_and(|v| !v.trim().is_empty())
+                                    || e.get_attr("alt").is_some_and(|v| !v.trim().is_empty())
+                            });
+                            if has_src { 300.0 } else { 0.0 }
+                        }
+                        "input" => 168.0,
                         "select" => {
                             let fs = s
                                 .value("font-size")

@@ -434,9 +434,10 @@ pub fn dump_dom_layout(dom_root: &ArenaDom, viewport_w: usize, viewport_h: usize
         } else {
             String::new()
         };
+        let bb = lb.dimensions.border_box();
         out.push_str(&format!(
-            "{} {} [x={:.1} y={:.1} w={:.1} h={:.1}]{}\n",
-            kind, label, c.x, c.y, c.width, c.height, style_info
+            "{} {} [x={:.1} y={:.1} w={:.1} h={:.1}] bbox=[x={:.1} y={:.1} w={:.1} h={:.1}]{}\n",
+            kind, label, c.x, c.y, c.width, c.height, bb.x, bb.y, bb.width, bb.height, style_info
         ));
         for ch in &lb.children {
             fmt_box(ch, depth + 1, out);
