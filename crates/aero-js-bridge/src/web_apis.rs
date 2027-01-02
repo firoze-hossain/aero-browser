@@ -1949,6 +1949,13 @@ pub fn install_web_apis(rt: &mut Runtime, http_fn: Option<SharedHttpCallback>) -
         }
         PerformanceObserver.supportedEntryTypes = ['mark', 'measure', 'navigation', 'resource', 'paint', 'longtask'];
 
+        class ReportingObserver {
+            constructor(cb, opts) { this.__cb = cb; this.__opts = opts || {}; }
+            observe() {}
+            disconnect() {}
+            takeRecords() { return []; }
+        }
+
         class URLSearchParams {
             constructor(init) {
                 this.__pairs = [];

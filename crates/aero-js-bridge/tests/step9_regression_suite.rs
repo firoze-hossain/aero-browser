@@ -230,7 +230,8 @@ fn step9_offline_layout_geometry_and_cache_regression() {
         bridge.eval_script("(() => { const r1 = document.getElementById('b1').getBoundingClientRect(); const r3 = document.getElementById('b3').getBoundingClientRect(); return Math.round(r1.height) + ',' + Math.round(r3.top); })()").unwrap(),
         "52,62"
     );
-    // Non-CSS attribute mutation keeps layout rev unchanged
+    // Non-CSS attribute mutation keeps layout rev unchanged (after stylesheet_cache is warm)
+    let _ = bridge.eval_script("getComputedStyle(document.getElementById('b1')).display");
     let rev0 = bridge.eval_script("__aeroLiveLayoutRev()").unwrap();
     let rev1 = bridge
         .eval_script("document.getElementById('b2').setAttribute('aria-label', 'box2'); __aeroLiveLayoutRev()")

@@ -249,11 +249,11 @@ pub fn install_live_arena(rt: &mut Runtime, state: Rc<RefCell<LiveArenaState>>) 
             false
         };
         if changed && connected {
-            st.mutations += 1;
             if style_node {
                 st.style_mutations += 1;
             }
             if style_node || attr_affects_layout(&k, &st.stylesheet_cache) {
+                st.mutations += 1;
                 st.dirty = true;
                 st.layout_mutations += 1;
             }
@@ -577,11 +577,11 @@ pub fn install_live_arena(rt: &mut Runtime, state: Rc<RefCell<LiveArenaState>>) 
             false
         };
         if changed && connected {
-            st.mutations += 1;
             if style_node {
                 st.style_mutations += 1;
             }
             if style_node || attr_affects_layout(&k, &st.stylesheet_cache) {
+                st.mutations += 1;
                 st.dirty = true;
                 st.layout_mutations += 1;
             }
@@ -932,7 +932,10 @@ pub fn install_live_arena(rt: &mut Runtime, state: Rc<RefCell<LiveArenaState>>) 
     let s31 = state.clone();
     rt.register_host_fn("__aeroLiveLayoutRev", move |_args| {
         let st = s31.borrow();
-        let rev = st.layout_mutations.wrapping_add(st.style_mutations);
+        let rev = st
+            .mutations
+            .wrapping_add(st.layout_mutations)
+            .wrapping_add(st.style_mutations);
         Ok(Value::from_i32((rev & 0x7fff_ffff) as i32))
     });
 

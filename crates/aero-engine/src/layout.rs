@@ -538,7 +538,7 @@ impl<'a> LayoutBox<'a> {
                         }
                     }
                 } else if let Some(Value::Length(pct, Unit::Percent)) = style.value("height") {
-                    if pb.height > 0.0 && self.dimensions.content.height == 0.0 {
+                    if pb.height > 0.0 {
                         let resolved = (pb.height * (*pct / 100.0)).max(0.0);
                         if resolved > 0.0 {
                             self.dimensions.content.height = resolved;
@@ -660,7 +660,22 @@ impl<'a> LayoutBox<'a> {
     fn layout_block_with_viewport(&mut self, containing_block: Dimensions, viewport: (f32, f32)) {
         self.calculate_block_width_with_viewport(containing_block, viewport);
         self.calculate_block_position_with_viewport(containing_block, viewport);
+        let mut explicit_pct_h: Option<f32> = None;
         if let Some(style) = self.get_styled_node() {
+            if let Some(Value::Length(pct, Unit::Percent)) = style.value("height") {
+                let basis = if style.position() == Position::Fixed {
+                    viewport.1.max(0.0)
+                } else {
+                    containing_block.content.height
+                };
+                if basis > 0.0 {
+                    let resolved = (basis * (*pct / 100.0)).max(0.0);
+                    if resolved > 0.0 {
+                        self.dimensions.content.height = resolved;
+                        explicit_pct_h = Some(resolved);
+                    }
+                }
+            }
             if matches!(style.position(), Position::Absolute | Position::Fixed) {
                 let is_auto_h = style.value("height").is_none_or(|v| {
                     matches!(v, Value::Keyword(k) if k.eq_ignore_ascii_case("auto"))
@@ -686,6 +701,7 @@ impl<'a> LayoutBox<'a> {
                             .max(0.0);
                         if span > 0.0 {
                             self.dimensions.content.height = span;
+                            explicit_pct_h = Some(span);
                         }
                     }
                 }
@@ -707,6 +723,9 @@ impl<'a> LayoutBox<'a> {
         }
         let abs_children = self.layout_block_children_with_viewport(viewport);
         self.calculate_block_height_with_viewport(viewport);
+        if let Some(h) = explicit_pct_h {
+            self.dimensions.content.height = h;
+        }
         let final_pos_cb = if self
             .get_styled_node()
             .is_some_and(|s| !matches!(s.position(), Position::Static))
@@ -3122,7 +3141,7 @@ impl<'a> LayoutBox<'a> {
                                 .unwrap_or("");
                             if src.is_empty() && srcset.is_empty() && alt.is_empty() {
                                 (0.0, 0.0)
-                            } else if !alt.is_empty() && !src.starts_with("data:") {
+                            } else if src.is_empty() && srcset.is_empty() && !alt.is_empty() {
                                 let fs = s
                                     .value("font-size")
                                     .map(|v| v.to_px_with_context(16.0, viewport.0, viewport.1, 16.0))
