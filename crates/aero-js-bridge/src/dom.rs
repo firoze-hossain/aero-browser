@@ -196,10 +196,14 @@ pub fn install_webidl_runtime(rt: &mut Runtime, arena: Rc<RefCell<DomArena>>) {
     );
 
     let nav = rt.new_object();
-    let ua = rt.new_string("Mozilla/5.0 (X11; Linux x86_64) AeroBrowser/1.0 (AeroJS)");
+    let ua = rt.new_string(aero_engine::net::default_user_agent());
     rt.set_prop(nav, "userAgent", ua);
     let lang = rt.new_string("en-US");
     rt.set_prop(nav, "language", lang);
+    let hc = std::thread::available_parallelism()
+        .map(|n| n.get().min(8) as i32)
+        .unwrap_or(2);
+    rt.set_prop(nav, "hardwareConcurrency", Value::from_i32(hc));
     rt.set_global("navigator", nav);
 
     // 2. Timers: setTimeout, clearTimeout, setInterval, clearInterval, queueMicrotask, requestAnimationFrame, cancelAnimationFrame

@@ -4267,11 +4267,23 @@ impl<'a> LayoutBox<'a> {
                 !matches!(v, Value::Keyword(k) if k.eq_ignore_ascii_case("auto"))
                     && !matches!(v, Value::Length(_, Unit::Percent))
             });
+            let is_border_box = matches!(
+                style.value("box-sizing"),
+                Some(Value::Keyword(k)) if k.eq_ignore_ascii_case("border-box")
+            );
+            let v_pad_border = self.dimensions.padding.top
+                + self.dimensions.padding.bottom
+                + self.dimensions.border.top
+                + self.dimensions.border.bottom;
             if has_explicit_h {
                 if let Some(h_val) = style.value("height") {
                     let h = h_val.to_px_with_context(16.0, viewport.0, viewport.1, 0.0);
                     if h > 0.0 {
-                        self.dimensions.content.height = h;
+                        self.dimensions.content.height = if is_border_box {
+                            (h - v_pad_border).max(0.0)
+                        } else {
+                            h
+                        };
                     }
                 }
             } else if let Some(ar) = parse_aspect_ratio(style).or(style.pseudo_aspect_ratio) {
@@ -4330,7 +4342,12 @@ impl<'a> LayoutBox<'a> {
             }
             if let Some(min_h) = style.value("min-height") {
                 if !matches!(min_h, Value::Length(_, Unit::Percent)) {
-                    let mh = min_h.to_px_with_context(16.0, viewport.0, viewport.1, 0.0);
+                    let raw_mh = min_h.to_px_with_context(16.0, viewport.0, viewport.1, 0.0);
+                    let mh = if is_border_box {
+                        (raw_mh - v_pad_border).max(0.0)
+                    } else {
+                        raw_mh
+                    };
                     if self.dimensions.content.height < mh {
                         self.dimensions.content.height = mh;
                     }
@@ -4338,7 +4355,12 @@ impl<'a> LayoutBox<'a> {
             }
             if let Some(max_h) = style.value("max-height") {
                 if !matches!(max_h, Value::Length(_, Unit::Percent)) {
-                    let mh = max_h.to_px_with_context(16.0, viewport.0, viewport.1, 0.0);
+                    let raw_mh = max_h.to_px_with_context(16.0, viewport.0, viewport.1, 0.0);
+                    let mh = if is_border_box {
+                        (raw_mh - v_pad_border).max(0.0)
+                    } else {
+                        raw_mh
+                    };
                     if mh > 0.0 && self.dimensions.content.height > mh {
                         self.dimensions.content.height = mh;
                     }

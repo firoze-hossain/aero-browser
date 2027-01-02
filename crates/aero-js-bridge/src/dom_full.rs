@@ -185,6 +185,11 @@ pub fn install_full_dom_webidl(rt: &mut Runtime) {
         class Element extends Node {
             constructor() {
                 super();
+                if (typeof globalThis !== 'undefined' && globalThis.__aeroCeUpgradingEl) {
+                    let up = globalThis.__aeroCeUpgradingEl;
+                    globalThis.__aeroCeUpgradingEl = null;
+                    return up;
+                }
                 if (typeof __aeroEnhanceNode === 'function' && !this.__attrs) {
                     __aeroEnhanceNode(this);
                 }
@@ -994,11 +999,21 @@ pub fn install_full_dom_webidl(rt: &mut Runtime) {
             let list = this.__listeners ? this.__listeners.get(t) : null;
             if (list) this.__listeners.set(t, list.filter(x => x.fn !== fn));
         };
-        if (typeof globalThis !== 'undefined' && globalThis.innerWidth === undefined) {
-            globalThis.innerWidth = 1280;
-            globalThis.innerHeight = 720;
+        if (typeof globalThis !== 'undefined') {
+            if (globalThis.innerWidth === undefined) {
+                globalThis.innerWidth = 1280;
+                globalThis.innerHeight = 720;
+            }
+            if (globalThis.devicePixelRatio === undefined) globalThis.devicePixelRatio = 1;
+            if (globalThis.outerWidth === undefined) globalThis.outerWidth = 0;
+            if (globalThis.outerHeight === undefined) globalThis.outerHeight = 0;
+            if (globalThis.screenX === undefined) globalThis.screenX = 0;
+            if (globalThis.screenY === undefined) globalThis.screenY = 0;
+            if (globalThis.screenLeft === undefined) globalThis.screenLeft = 0;
+            if (globalThis.screenTop === undefined) globalThis.screenTop = 0;
         }
         if (typeof document !== 'undefined') {
+            if (document.readyState === undefined) document.readyState = 'loading';
             try { delete document.addEventListener; delete document.removeEventListener; delete document.dispatchEvent; } catch (_) {}
         }
         EventTarget.prototype.dispatchEvent = function(ev) {
@@ -1225,6 +1240,7 @@ pub fn install_full_dom_webidl(rt: &mut Runtime) {
         Object.defineProperty(Node.prototype, 'parentNode', {
             configurable: true,
             get() {
+                if (this.nodeType === 11 && this.host) return null;
                 if (this.__nid !== undefined && __aeroHasLive()) {
                     let pid = __aeroLiveGetParent(this.__nid);
                     if (pid !== null && pid !== undefined) return __aeroWrapNid(pid);
@@ -1610,32 +1626,52 @@ pub fn install_full_dom_webidl(rt: &mut Runtime) {
                 return this.innerHTML;
             }
         });
+        let __aeroShadowSeq = 0;
         Element.prototype.attachShadow = function(init) {
-            let srObj = {
-                nodeType: 11,
-                nodeName: '#document-fragment',
-                tagName: '#shadow-root',
-                mode: (init && init.mode) || 'open',
-                host: this,
-                adoptedStyleSheets: [],
-                setAttribute() {}
+            if (this.shadowRoot) return this.shadowRoot;
+            let sid = String(++__aeroShadowSeq);
+            let srObj = null;
+            if (this.__nid !== undefined && typeof __aeroLiveCreateElement === 'function' && typeof __aeroLiveAppendChild === 'function') {
+                let srNid = __aeroLiveCreateElement('aero-shadow-root');
+                if (typeof __aeroLiveSetAttr === 'function') {
+                    __aeroLiveSetAttr(srNid, 'data-aero-shadow', sid);
+                    __aeroLiveSetAttr(this.__nid, 'data-aero-host', sid);
+                }
+                __aeroLiveAppendChild(this.__nid, srNid);
+                srObj = __aeroWrapNid(srNid);
+                srObj.nodeType = 11;
+                srObj.nodeName = '#document-fragment';
+                srObj.tagName = '#shadow-root';
+            } else {
+                srObj = {
+                    nodeType: 11,
+                    nodeName: '#document-fragment',
+                    tagName: '#shadow-root',
+                    setAttribute() {}
+                };
+                if (typeof __aeroLiveCreateFragment === 'function') {
+                    srObj.__nid = __aeroLiveCreateFragment();
+                }
+                srObj = __aeroEnhanceNode(srObj);
+                if (srObj.__nid !== undefined && typeof __aeroNodeCache !== 'undefined') {
+                    __aeroNodeCache.set(srObj.__nid, srObj);
+                }
+            }
+            srObj.mode = (init && init.mode) || 'open';
+            srObj.host = this;
+            srObj.adoptedStyleSheets = srObj.adoptedStyleSheets || [];
+            Object.setPrototypeOf(srObj, ShadowRoot.prototype);
+            srObj.getElementById = function(id) {
+                return this.querySelector ? this.querySelector('#' + id) : null;
             };
-            if (typeof __aeroLiveCreateFragment === 'function') {
-                srObj.__nid = __aeroLiveCreateFragment();
-            }
-            let sr = __aeroEnhanceNode(srObj);
-            if (sr.__nid !== undefined && typeof __aeroNodeCache !== 'undefined') {
-                __aeroNodeCache.set(sr.__nid, sr);
-            }
-            Object.setPrototypeOf(sr, ShadowRoot.prototype);
-            sr.__notifySlotChange = function() {
-                let slots = sr.querySelectorAll('slot');
+            srObj.__notifySlotChange = function() {
+                let slots = srObj.querySelectorAll('slot');
                 for (let s of slots) {
                     if (typeof s.dispatchEvent === 'function') s.dispatchEvent(new CustomEvent('slotchange', { bubbles: true }));
                 }
             };
-            if (!init || init.mode !== 'closed') this.shadowRoot = sr;
-            return sr;
+            if (!init || init.mode !== 'closed') this.shadowRoot = srObj;
+            return srObj;
         };
         Element.prototype.attachInternals = function() {
             if (this.__aeroInternals) return this.__aeroInternals;
@@ -2126,17 +2162,65 @@ pub fn install_full_dom_webidl(rt: &mut Runtime) {
                         if (raw) return raw.split(',').map(v => parseFloat(v) || 0);
                     }
                     let r = node && node.getBoundingClientRect ? node.getBoundingClientRect() : { left: 0, top: 0, width: 0, height: 0 };
-                    return [r.left, r.top, r.width, r.height, r.width, r.height];
+                    return [r.left, r.top, r.width, r.height, r.width, r.height, r.width, r.height];
                 };
+                const _computeOffsetParent = (node) => {
+                    if (!node || !node.isConnected) return null;
+                    if (typeof document !== 'undefined' && (node === document.body || node === document.documentElement)) return null;
+                    let csSelf = typeof getComputedStyle === 'function' ? getComputedStyle(node) : null;
+                    if (csSelf && (csSelf.display === 'none' || csSelf.position === 'fixed')) return null;
+                    let cur = node.parentElement;
+                    while (cur) {
+                        if (typeof document !== 'undefined' && cur === document.documentElement) return null;
+                        if (typeof document !== 'undefined' && cur === document.body) return cur;
+                        let cs = typeof getComputedStyle === 'function' ? getComputedStyle(cur) : null;
+                        if (cs && cs.display === 'none') return null;
+                        if (cs && cs.position && cs.position !== 'static') return cur;
+                        let tn = (cur.tagName || '').toUpperCase();
+                        if (tn === 'TD' || tn === 'TH' || tn === 'TABLE') return cur;
+                        cur = cur.parentElement;
+                    }
+                    return (typeof document !== 'undefined' && document.body) ? document.body : null;
+                };
+                Object.defineProperty(el, 'offsetParent', {
+                    configurable: true,
+                    get() { return _computeOffsetParent(this); }
+                });
                 Object.defineProperty(el, 'offsetWidth', { configurable: true, get() { return Math.round(_getRectParts(this)[2]); } });
                 Object.defineProperty(el, 'offsetHeight', { configurable: true, get() { return Math.round(_getRectParts(this)[3]); } });
-                Object.defineProperty(el, 'offsetLeft', { configurable: true, get() { return Math.round(_getRectParts(this)[0]); } });
-                Object.defineProperty(el, 'offsetTop', { configurable: true, get() { return Math.round(_getRectParts(this)[1]); } });
+                Object.defineProperty(el, 'offsetLeft', {
+                    configurable: true,
+                    get() {
+                        let p = _getRectParts(this);
+                        let op = this.offsetParent;
+                        if (op && typeof document !== 'undefined' && op !== document.body && op !== document.documentElement) {
+                            let opP = _getRectParts(op);
+                            let cs = typeof getComputedStyle === 'function' ? getComputedStyle(op) : null;
+                            let bl = cs ? (parseFloat(cs.borderLeftWidth) || 0) : 0;
+                            return Math.round(p[0] - (opP[0] + bl));
+                        }
+                        return Math.round(p[0]);
+                    }
+                });
+                Object.defineProperty(el, 'offsetTop', {
+                    configurable: true,
+                    get() {
+                        let p = _getRectParts(this);
+                        let op = this.offsetParent;
+                        if (op && typeof document !== 'undefined' && op !== document.body && op !== document.documentElement) {
+                            let opP = _getRectParts(op);
+                            let cs = typeof getComputedStyle === 'function' ? getComputedStyle(op) : null;
+                            let bt = cs ? (parseFloat(cs.borderTopWidth) || 0) : 0;
+                            return Math.round(p[1] - (opP[1] + bt));
+                        }
+                        return Math.round(p[1]);
+                    }
+                });
                 Object.defineProperty(el, 'clientWidth', {
                     configurable: true,
                     get() {
                         if (typeof document !== 'undefined' && this === document.documentElement && typeof window !== 'undefined') {
-                            return Math.round(_getRectParts(this)[4]) || window.innerWidth || 1280;
+                            return window.innerWidth || 1280;
                         }
                         return Math.round(_getRectParts(this)[4]);
                     }
@@ -2145,13 +2229,25 @@ pub fn install_full_dom_webidl(rt: &mut Runtime) {
                     configurable: true,
                     get() {
                         if (typeof document !== 'undefined' && this === document.documentElement && typeof window !== 'undefined') {
-                            return Math.round(_getRectParts(this)[5]) || window.innerHeight || 720;
+                            return window.innerHeight || 720;
                         }
                         return Math.round(_getRectParts(this)[5]);
                     }
                 });
-                Object.defineProperty(el, 'scrollWidth', { configurable: true, get() { return this.clientWidth; } });
-                Object.defineProperty(el, 'scrollHeight', { configurable: true, get() { return this.clientHeight; } });
+                Object.defineProperty(el, 'scrollWidth', {
+                    configurable: true,
+                    get() {
+                        let sw = _getRectParts(this)[6];
+                        return Math.max(this.clientWidth, Math.round(sw || 0));
+                    }
+                });
+                Object.defineProperty(el, 'scrollHeight', {
+                    configurable: true,
+                    get() {
+                        let sh = _getRectParts(this)[7];
+                        return Math.max(this.clientHeight, Math.round(sh || 0));
+                    }
+                });
             }
             el.getClientRects = function() {
                 if (!this.isConnected) return [];
@@ -3586,6 +3682,29 @@ pub fn install_full_dom_webidl(rt: &mut Runtime) {
                 bubbles: true, cancelable: true
             }));
         };
+        if (typeof HTMLElement !== 'undefined') {
+            if (!HTMLElement.prototype.showPopover) {
+                HTMLElement.prototype.showPopover = function() {
+                    this.__popoverOpen = true;
+                    if (this.setAttribute) this.setAttribute('data-aero-popover-open', 'true');
+                    this.dispatchEvent(new Event('toggle'));
+                };
+            }
+            if (!HTMLElement.prototype.hidePopover) {
+                HTMLElement.prototype.hidePopover = function() {
+                    this.__popoverOpen = false;
+                    if (this.removeAttribute) this.removeAttribute('data-aero-popover-open');
+                    this.dispatchEvent(new Event('toggle'));
+                };
+            }
+            if (!HTMLElement.prototype.togglePopover) {
+                HTMLElement.prototype.togglePopover = function(force) {
+                    let open = force === undefined ? !this.__popoverOpen : !!force;
+                    if (open) { this.showPopover(); } else { this.hidePopover(); }
+                    return open;
+                };
+            }
+        }
         if (typeof navigator !== 'undefined' && !navigator.connection) {
             navigator.connection = {
                 effectiveType: '4g', rtt: 50, downlink: 10, saveData: false,

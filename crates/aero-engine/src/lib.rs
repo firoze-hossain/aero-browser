@@ -99,19 +99,32 @@ fn extract_embedded_styles_scoped(
             }
         }
         if elem.tag_name.eq_ignore_ascii_case("style") {
-            let css_text = arena.text_content(node_id);
+            let mut css_text = arena.text_content(node_id);
+            if let Some(ref sc) = next_scope {
+                // Rewrite :host / :host(...) / ::slotted(...) in shadow-root <style>
+                // so :host targets [data-aero-host="sc"] while other rules scope under [data-aero-shadow="sc"].
+                if css_text.contains(":host") {
+                    css_text = rewrite_shadow_host_css(&css_text, sc);
+                }
+            }
             let mut parsed = CssParser::parse_with_viewport(&css_text, viewport_w, viewport_h);
             if let Some(ref sc) = next_scope {
                 let scope_sels =
                     CssParser::parse_selector_list(&format!("[data-aero-shadow=\"{}\"]", sc));
+                let host_attr = format!("data-aero-host");
                 if let Some(scope_cs) = scope_sels.first() {
                     if let Some((scope_simple, _)) = scope_cs.parts.first() {
                         for rule in &mut parsed.rules {
                             for cs in &mut rule.complex_selectors {
-                                cs.parts.insert(
-                                    0,
-                                    (scope_simple.clone(), Some(css::Combinator::Descendant)),
-                                );
+                                let targets_host = cs.parts.first().is_some_and(|(s, _)| {
+                                    s.attributes.iter().any(|a| matches!(a, css::AttributeSelector::Equals(k, _) if k == &host_attr))
+                                });
+                                if !targets_host {
+                                    cs.parts.insert(
+                                        0,
+                                        (scope_simple.clone(), Some(css::Combinator::Descendant)),
+                                    );
+                                }
                             }
                         }
                     }
@@ -136,11 +149,57 @@ pub(crate) fn extract_embedded_styles(arena: &ArenaDom, stylesheet: &mut StyleSh
     extract_embedded_styles_with_viewport(arena, stylesheet, 0.0, 0.0);
 }
 
+fn rewrite_shadow_host_css(css_text: &str, sc: &str) -> String {
+    #[cfg(not(feature = "std"))]
+    use alloc::format;
+    let host_sel = format!("[data-aero-host=\"{sc}\"]");
+    let mut out = String::with_capacity(css_text.len() + 32);
+    let bytes = css_text.as_bytes();
+    let mut i = 0usize;
+    while i < bytes.len() {
+        if css_text[i..].starts_with(":host(") {
+            i += 6;
+            let start = i;
+            let mut depth = 1usize;
+            while i < bytes.len() && depth > 0 {
+                if bytes[i] == b'(' {
+                    depth += 1;
+                } else if bytes[i] == b')' {
+                    depth -= 1;
+                    if depth == 0 {
+                        break;
+                    }
+                }
+                i += 1;
+            }
+            let inner = css_text[start..i].trim();
+            if i < bytes.len() && bytes[i] == b')' {
+                i += 1;
+            }
+            out.push_str(&host_sel);
+            out.push_str(inner);
+        } else if css_text[i..].starts_with(":host")
+            && !bytes
+                .get(i + 5)
+                .is_some_and(|b| b.is_ascii_alphanumeric() || *b == b'-' || *b == b'_')
+        {
+            out.push_str(&host_sel);
+            i += 5;
+        } else {
+            let ch = css_text[i..].chars().next().unwrap_or('\0');
+            out.push(ch);
+            i += ch.len_utf8();
+        }
+    }
+    out
+}
+
 #[cfg(feature = "std")]
 #[derive(Debug, Clone, Copy)]
 pub struct ComputedLayoutRect {
     pub border: (f64, f64, f64, f64),
     pub padding_wh: (f64, f64),
+    pub scroll_wh: (f64, f64),
 }
 
 #[cfg(feature = "std")]
@@ -218,6 +277,24 @@ pub fn compute_dom_layout_and_styles_with_sheet(
         dom_root.quirks_mode,
     );
 
+    fn compute_scroll_bounds(lb: &LayoutBox<'_>) -> (f32, f32) {
+        let pb = lb.dimensions.padding_box();
+        let mut max_r = pb.width;
+        let mut max_b = pb.height;
+        fn walk_desc(node: &LayoutBox<'_>, origin_x: f32, origin_y: f32, max_r: &mut f32, max_b: &mut f32) {
+            let bb = node.dimensions.border_box();
+            *max_r = max_r.max(bb.x + bb.width - origin_x);
+            *max_b = max_b.max(bb.y + bb.height - origin_y);
+            for c in &node.children {
+                walk_desc(c, origin_x, origin_y, max_r, max_b);
+            }
+        }
+        for c in &lb.children {
+            walk_desc(c, pb.x, pb.y, &mut max_r, &mut max_b);
+        }
+        (max_r.max(0.0), max_b.max(0.0))
+    }
+
     let mut rects_map: BTreeMap<NodeId, ComputedLayoutRect> = BTreeMap::new();
     fn collect_rects(
         lb: &LayoutBox<'_>,
@@ -228,14 +305,20 @@ pub fn compute_dom_layout_and_styles_with_sheet(
             let bb = lb.dimensions.border_box();
             let pb = lb.dimensions.padding_box();
             let cb = lb.dimensions.content;
+            let (sw, sh) = compute_scroll_bounds(lb);
             rects.entry(sn.id).or_insert(ComputedLayoutRect {
                 border: (bb.x as f64, bb.y as f64, bb.width as f64, bb.height as f64),
                 padding_wh: (pb.width as f64, pb.height as f64),
+                scroll_wh: (sw as f64, sh as f64),
             });
             if let Some(props) = styles.get_mut(&sn.id) {
                 if sn.display() != Display::None {
                     props.insert("width".to_owned(), format!("{}px", cb.width));
                     props.insert("height".to_owned(), format!("{}px", cb.height));
+                    if !matches!(sn.position(), Position::Static) {
+                        props.insert("left".to_owned(), format!("{}px", bb.x));
+                        props.insert("top".to_owned(), format!("{}px", bb.y));
+                    }
                 }
             }
         }
@@ -270,14 +353,34 @@ pub fn compute_dom_layout_rects_with_sheet(
         dom_root.quirks_mode,
     );
 
+    fn compute_scroll_bounds_rect(lb: &LayoutBox<'_>) -> (f32, f32) {
+        let pb = lb.dimensions.padding_box();
+        let mut max_r = pb.width;
+        let mut max_b = pb.height;
+        fn walk_desc(node: &LayoutBox<'_>, origin_x: f32, origin_y: f32, max_r: &mut f32, max_b: &mut f32) {
+            let bb = node.dimensions.border_box();
+            *max_r = max_r.max(bb.x + bb.width - origin_x);
+            *max_b = max_b.max(bb.y + bb.height - origin_y);
+            for c in &node.children {
+                walk_desc(c, origin_x, origin_y, max_r, max_b);
+            }
+        }
+        for c in &lb.children {
+            walk_desc(c, pb.x, pb.y, &mut max_r, &mut max_b);
+        }
+        (max_r.max(0.0), max_b.max(0.0))
+    }
+
     let mut rects_map: BTreeMap<NodeId, ComputedLayoutRect> = BTreeMap::new();
     fn collect_rects(lb: &LayoutBox<'_>, rects: &mut BTreeMap<NodeId, ComputedLayoutRect>) {
         if let Some(sn) = lb.get_styled_node() {
             let bb = lb.dimensions.border_box();
             let pb = lb.dimensions.padding_box();
+            let (sw, sh) = compute_scroll_bounds_rect(lb);
             rects.entry(sn.id).or_insert(ComputedLayoutRect {
                 border: (bb.x as f64, bb.y as f64, bb.width as f64, bb.height as f64),
                 padding_wh: (pb.width as f64, pb.height as f64),
+                scroll_wh: (sw as f64, sh as f64),
             });
         }
         for c in &lb.children {
@@ -290,6 +393,7 @@ pub fn compute_dom_layout_rects_with_sheet(
         rects.entry(sn.id).or_insert(ComputedLayoutRect {
             border: (0.0, 0.0, 0.0, 0.0),
             padding_wh: (0.0, 0.0),
+            scroll_wh: (0.0, 0.0),
         });
         for c in &sn.children {
             mark_hidden(c, rects);

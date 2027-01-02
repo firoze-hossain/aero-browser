@@ -181,13 +181,8 @@ pub fn install_live_arena(rt: &mut Runtime, state: Rc<RefCell<LiveArenaState>>) 
             st.mutations += 1;
             if is_style_node(&st.dom, nid) {
                 st.style_mutations += 1;
-                st.layout_mutations += 1;
-            } else if matches!(
-                k.to_ascii_lowercase().as_str(),
-                "style" | "class" | "hidden" | "width" | "height" | "open" | "opened"
-            ) {
-                st.layout_mutations += 1;
             }
+            st.layout_mutations += 1;
         }
         Ok(Value::UNDEFINED)
     });
@@ -445,6 +440,12 @@ pub fn install_live_arena(rt: &mut Runtime, state: Rc<RefCell<LiveArenaState>>) 
             .map(|n| {
                 n.children
                     .iter()
+                    .filter(|&&c| {
+                        !st.dom
+                            .get(c)
+                            .and_then(|cn| cn.element_data())
+                            .is_some_and(|e| e.tag_name.eq_ignore_ascii_case("aero-shadow-root"))
+                    })
                     .map(|c| c.0.to_string())
                     .collect::<Vec<_>>()
                     .join(",")
@@ -495,13 +496,8 @@ pub fn install_live_arena(rt: &mut Runtime, state: Rc<RefCell<LiveArenaState>>) 
             st.mutations += 1;
             if is_style_node(&st.dom, nid) {
                 st.style_mutations += 1;
-                st.layout_mutations += 1;
-            } else if matches!(
-                k.to_ascii_lowercase().as_str(),
-                "style" | "class" | "hidden" | "width" | "height" | "open" | "opened"
-            ) {
-                st.layout_mutations += 1;
             }
+            st.layout_mutations += 1;
         }
         Ok(Value::UNDEFINED)
     });
@@ -534,8 +530,24 @@ pub fn install_live_arena(rt: &mut Runtime, state: Rc<RefCell<LiveArenaState>>) 
             .map(|b| b.children.clone())
             .unwrap_or_default();
         let mut st = s22.borrow_mut();
+        let preserved_shadows: Vec<NodeId> = st
+            .dom
+            .get(nid)
+            .map(|pn| {
+                pn.children
+                    .iter()
+                    .copied()
+                    .filter(|&c| {
+                        st.dom
+                            .get(c)
+                            .and_then(|cn| cn.element_data())
+                            .is_some_and(|e| e.tag_name.eq_ignore_ascii_case("aero-shadow-root"))
+                    })
+                    .collect()
+            })
+            .unwrap_or_default();
         if let Some(pn) = st.dom.get_mut(nid) {
-            pn.children.clear();
+            pn.children = preserved_shadows;
         }
         for cid in body_kids {
             let imported = clone_subtree_into(&parsed, cid, &mut st.dom);
@@ -543,6 +555,10 @@ pub fn install_live_arena(rt: &mut Runtime, state: Rc<RefCell<LiveArenaState>>) 
         }
         st.dirty = true;
         st.mutations += 1;
+        if html.to_ascii_lowercase().contains("<style") {
+            st.style_mutations += 1;
+        }
+        st.layout_mutations += 1;
         Ok(Value::UNDEFINED)
     });
 
@@ -758,12 +774,73 @@ pub fn install_live_arena(rt: &mut Runtime, state: Rc<RefCell<LiveArenaState>>) 
         if let Some((_, _, _, _, ref rects)) = st.layout_cache {
             if let Some(r) = rects.get(&key_id) {
                 return Ok(format!(
-                    "{},{},{},{},{},{}",
-                    r.border.0, r.border.1, r.border.2, r.border.3, r.padding_wh.0, r.padding_wh.1
+                    "{},{},{},{},{},{},{},{}",
+                    r.border.0,
+                    r.border.1,
+                    r.border.2,
+                    r.border.3,
+                    r.padding_wh.0,
+                    r.padding_wh.1,
+                    r.scroll_wh.0,
+                    r.scroll_wh.1
                 ));
             }
         }
         Ok(String::new())
+    });
+
+    let s30 = state.clone();
+    rt.register_host_str_fn("__aeroLiveGetComputedStyle", move |args| {
+        let Some(nid) = args.first().and_then(|v| v.as_i32()).filter(|&n| n >= 0) else {
+            return Ok(String::new());
+        };
+        let vp_w = args
+            .get(1)
+            .and_then(|v| v.as_i32())
+            .filter(|&w| w > 0)
+            .map(|w| w as usize)
+            .unwrap_or(1280);
+        let vp_h = args
+            .get(2)
+            .and_then(|v| v.as_i32())
+            .filter(|&h| h > 0)
+            .map(|h| h as usize)
+            .unwrap_or(720);
+        let mut st = s30.borrow_mut();
+        let key_id = NodeId(nid as u32);
+        let need_sheet = match &st.stylesheet_cache {
+            Some((sm, cw, ch, _)) => *sm != st.style_mutations || *cw != vp_w || *ch != vp_h,
+            None => true,
+        };
+        if need_sheet {
+            let mut sheet = aero_engine::css::default_user_agent_stylesheet();
+            aero_engine::extract_embedded_styles_with_viewport(
+                &st.dom,
+                &mut sheet,
+                vp_w as f32,
+                vp_h as f32,
+            );
+            st.stylesheet_cache = Some((st.style_mutations, vp_w, vp_h, sheet));
+        }
+        let Some((_, _, _, ref sheet)) = st.stylesheet_cache else {
+            return Ok(String::new());
+        };
+        let (_, styles_map) =
+            aero_engine::compute_dom_layout_and_styles_with_sheet(&st.dom, vp_w, vp_h, sheet);
+        let Some(props) = styles_map.get(&key_id) else {
+            return Ok(String::new());
+        };
+        let mut out = String::from("{");
+        let mut first = true;
+        for (k, v) in props {
+            if !first {
+                out.push(',');
+            }
+            first = false;
+            out.push_str(&format!("{:?}:{:?}", k, v));
+        }
+        out.push('}');
+        Ok(out)
     });
 
     let s26 = state.clone();

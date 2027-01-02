@@ -326,6 +326,29 @@ pub fn install_web_apis(rt: &mut Runtime, http_fn: Option<SharedHttpCallback>) -
         }
     });
 
+    rt.register_host_fn("__aeroWsProbe", |args| {
+        let url_str = args
+            .first()
+            .and_then(|v| v.as_string())
+            .map(|s| s.to_rust_string())
+            .unwrap_or_default();
+        let Some(parsed) = aero_engine::net::Url::parse(&url_str) else {
+            return Ok(Value::from_bool(false));
+        };
+        let default_port = if parsed.scheme.eq_ignore_ascii_case("wss") { 443 } else { 80 };
+        let port = if parsed.port == 0 { default_port } else { parsed.port };
+        let addr_str = format!("{}:{}", parsed.host, port);
+        use std::net::{TcpStream, ToSocketAddrs};
+        let ok = addr_str
+            .to_socket_addrs()
+            .ok()
+            .and_then(|mut it| it.next())
+            .is_some_and(|sa| {
+                TcpStream::connect_timeout(&sa, std::time::Duration::from_millis(150)).is_ok()
+            });
+        Ok(Value::from_bool(ok))
+    });
+
     rt.eval(
         r#"
         class Event {
@@ -654,9 +677,74 @@ pub fn install_web_apis(rt: &mut Runtime, http_fn: Option<SharedHttpCallback>) -
             }
         }
         globalThis.CSS = {
-            supports(prop, val) { return typeof prop === 'string' && prop.length > 0 && val !== undefined; },
+            supports(prop, val) {
+                if (typeof prop !== 'string' || !prop.trim()) return false;
+                if (val === undefined) {
+                    let s = prop.trim();
+                    if (s.startsWith('(') && s.endsWith(')')) s = s.slice(1, -1).trim();
+                    if (s.startsWith('selector(') && s.endsWith(')')) {
+                        let sel = s.slice(9, -1).trim();
+                        return sel.length > 0 && !sel.includes('::invalid');
+                    }
+                    let colon = s.indexOf(':');
+                    if (colon > 0) {
+                        let p = s.slice(0, colon).trim();
+                        let v = s.slice(colon + 1).trim();
+                        if (p.startsWith('--')) return v.length > 0;
+                        return p.length > 0 && v.length > 0;
+                    }
+                    return false;
+                }
+                let p = prop.trim();
+                let v = ('' + val).trim();
+                if (!p || !v) return false;
+                if (p.startsWith('--')) return true;
+                return true;
+            },
             escape(s) { return ('' + s).replace(/([^\w-])/g, '\\$1'); }
         };
+        if (typeof globalThis.CompressionStream === 'undefined') {
+            globalThis.CompressionStream = class CompressionStream {
+                constructor(format) {
+                    this.format = '' + (format || 'gzip');
+                    this.readable = new ReadableStream();
+                    this.writable = { getWriter() { return { write() { return Promise.resolve(); }, close() { return Promise.resolve(); } }; } };
+                }
+            };
+            globalThis.DecompressionStream = class DecompressionStream {
+                constructor(format) {
+                    this.format = '' + (format || 'gzip');
+                    this.readable = new ReadableStream();
+                    this.writable = { getWriter() { return { write() { return Promise.resolve(); }, close() { return Promise.resolve(); } }; } };
+                }
+            };
+        }
+        if (typeof globalThis.OffscreenCanvas === 'undefined') {
+            globalThis.OffscreenCanvas = class OffscreenCanvas {
+                constructor(w, h) {
+                    this.width = (w | 0) || 0;
+                    this.height = (h | 0) || 0;
+                }
+                getContext(kind) {
+                    if (kind === '2d' && typeof document !== 'undefined') {
+                        let c = document.createElement('canvas');
+                        c.width = this.width;
+                        c.height = this.height;
+                        return c.getContext ? c.getContext('2d') : null;
+                    }
+                    return null;
+                }
+                transferToImageBitmap() { return { width: this.width, height: this.height, close() {} }; }
+                convertToBlob() { return Promise.resolve(new Blob([], { type: 'image/png' })); }
+            };
+        }
+        if (typeof globalThis.createImageBitmap === 'undefined') {
+            globalThis.createImageBitmap = function(img) {
+                let w = (img && (img.width || img.naturalWidth)) || 1;
+                let h = (img && (img.height || img.naturalHeight)) || 1;
+                return Promise.resolve({ width: w, height: h, close() {} });
+            };
+        }
         globalThis.requestIdleCallback = function(cb, opts) {
             return setTimeout(() => cb({ didTimeout: false, timeRemaining: () => 50 }), 0);
         };
@@ -1360,11 +1448,28 @@ pub fn install_web_apis(rt: &mut Runtime, http_fn: Option<SharedHttpCallback>) -
             let iy0 = Math.max(rect.top, rb.top);
             let ix1 = Math.min(rect.right, rb.right);
             let iy1 = Math.min(rect.bottom, rb.bottom);
+            let curAnc = target ? target.parentElement : null;
+            while (curAnc && curAnc !== root && curAnc !== (typeof document !== 'undefined' ? document.documentElement : null)) {
+                if (typeof getComputedStyle === 'function' && typeof curAnc.getBoundingClientRect === 'function') {
+                    try {
+                        let acs = getComputedStyle(curAnc);
+                        let ov = (acs && (acs.overflow || acs.overflowY || acs.overflowX)) || '';
+                        if (ov === 'hidden' || ov === 'clip' || ov === 'scroll' || ov === 'auto') {
+                            let ar = curAnc.getBoundingClientRect();
+                            ix0 = Math.max(ix0, ar.left);
+                            iy0 = Math.max(iy0, ar.top);
+                            ix1 = Math.min(ix1, ar.right);
+                            iy1 = Math.min(iy1, ar.bottom);
+                        }
+                    } catch (_) {}
+                }
+                curAnc = curAnc.parentElement;
+            }
             let iw = Math.max(0, ix1 - ix0);
             let ih = Math.max(0, iy1 - iy0);
             let hasOverlap = (rect.width === 0 || rect.height === 0)
                 ? (rect.left >= rb.left && rect.left <= rb.right && rect.top >= rb.top && rect.top <= rb.bottom)
-                : (rect.right > rb.left && rect.left < rb.right && rect.bottom > rb.top && rect.top < rb.bottom);
+                : (ix1 > ix0 && iy1 > iy0);
             let area = rect.width * rect.height;
             let interArea = iw * ih;
             let ratio = area > 0 ? Math.min(1.0, interArea / area) : (hasOverlap ? 1.0 : 0.0);
@@ -2090,12 +2195,24 @@ pub fn install_web_apis(rt: &mut Runtime, http_fn: Option<SharedHttpCallback>) -
                 this.onerror = null;
                 this.__listeners = { open: [], message: [], close: [], error: [] };
                 let self = this;
-                Promise.resolve().then(() => {
-                    self.readyState = 1;
-                    let ev = { type: 'open', target: self };
-                    if (typeof self.onopen === 'function') self.onopen(ev);
-                    for (let fn of self.__listeners.open) fn(ev);
-                });
+                let schedule = typeof setTimeout === 'function' ? setTimeout : (fn => Promise.resolve().then(fn));
+                schedule(() => {
+                    let ok = typeof __aeroWsProbe === 'function' ? __aeroWsProbe(self.url) : true;
+                    if (ok) {
+                        self.readyState = 1;
+                        let ev = { type: 'open', target: self };
+                        if (typeof self.onopen === 'function') self.onopen(ev);
+                        for (let fn of self.__listeners.open) fn(ev);
+                    } else {
+                        self.readyState = 3;
+                        let eev = { type: 'error', target: self };
+                        if (typeof self.onerror === 'function') self.onerror(eev);
+                        for (let fn of self.__listeners.error) fn(eev);
+                        let cev = { type: 'close', code: 1006, reason: 'Connection failed', wasClean: false, target: self };
+                        if (typeof self.onclose === 'function') self.onclose(cev);
+                        for (let fn of self.__listeners.close) fn(cev);
+                    }
+                }, 0);
             }
             addEventListener(t, fn) { if (this.__listeners[t]) this.__listeners[t].push(fn); }
             removeEventListener(t, fn) { if (this.__listeners[t]) this.__listeners[t] = this.__listeners[t].filter(f => f !== fn); }

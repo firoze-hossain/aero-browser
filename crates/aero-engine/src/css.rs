@@ -2871,6 +2871,9 @@ pub fn default_user_agent_stylesheet() -> StyleSheet {
 head, title, meta, link, style, script, template, option, optgroup, datalist, [hidden], input[type=\"hidden\"], dialog:not([open]), [popover]:not(:popover-open), details:not([open]) > :not(summary) {
     display: none;
 }
+slot, aero-shadow-root {
+    display: contents;
+}
 .sr-only, .visually-hidden {
     display: none;
 }

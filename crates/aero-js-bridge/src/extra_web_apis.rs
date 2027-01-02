@@ -265,11 +265,34 @@ pub fn install_extra_web_apis(rt: &mut Runtime) {
                 flexDirection: 'row',
                 flexWrap: 'nowrap'
             };
-            let out = Object.assign({}, defaults, st);
+            let out = Object.assign({}, defaults);
+            if (el && el.__nid !== undefined && typeof __aeroLiveGetComputedStyle === 'function') {
+                try {
+                    let vpW = (typeof window !== 'undefined' && window.innerWidth) ? window.innerWidth : 1280;
+                    let vpH = (typeof window !== 'undefined' && window.innerHeight) ? window.innerHeight : 720;
+                    let rawCs = __aeroLiveGetComputedStyle(el.__nid, vpW, vpH);
+                    if (rawCs) {
+                        let parsedCs = JSON.parse(rawCs);
+                        for (let k in parsedCs) {
+                            let v = parsedCs[k];
+                            if ((k === 'width' || k === 'height' || k === 'left' || k === 'top') && typeof v === 'string' && v.endsWith('px')) {
+                                let num = parseFloat(v);
+                                if (!isNaN(num)) v = (Math.round(num * 1000) / 1000) + 'px';
+                            }
+                            out[k] = v;
+                            let camel = ('' + k).replace(/-([a-z])/g, function(_, c) { return c.toUpperCase(); });
+                            out[camel] = v;
+                        }
+                    }
+                } catch (_) {}
+            }
             if (st && typeof st._ensureInit === 'function') st._ensureInit();
             if (st && st.__props) {
                 for (let kv of st.__props) {
                     let k = kv[0], v = kv[1];
+                    if ((k === 'width' || k === 'height' || k === 'left' || k === 'top') && out[k] && out[k] !== 'auto') {
+                        continue;
+                    }
                     out[k] = v;
                     let camel = ('' + k).replace(/-([a-z])/g, function(_, c) { return c.toUpperCase(); });
                     out[camel] = v;
@@ -278,13 +301,13 @@ pub fn install_extra_web_apis(rt: &mut Runtime) {
             if (el && el.hidden) out.display = 'none';
             out.getPropertyValue = function(prop) {
                 let k = String(prop || '');
+                let camel = k.replace(/-([a-z])/g, function(_, c) { return c.toUpperCase(); });
+                if (this[k] !== undefined && this[k] !== '') return String(this[k]);
+                if (this[camel] !== undefined && this[camel] !== '') return String(this[camel]);
                 if (st && typeof st.getPropertyValue === 'function') {
                     let sv = st.getPropertyValue(k);
                     if (sv !== undefined && sv !== null && sv !== '') return String(sv);
                 }
-                let camel = k.replace(/-([a-z])/g, function(_, c) { return c.toUpperCase(); });
-                if (this[k] !== undefined && this[k] !== '') return String(this[k]);
-                if (this[camel] !== undefined && this[camel] !== '') return String(this[camel]);
                 return '';
             };
             if (typeof Proxy === 'function') {
@@ -618,14 +641,39 @@ pub fn install_extra_web_apis(rt: &mut Runtime) {
                 this.onerror = null;
                 this.__listeners = {};
                 this.__terminated = false;
+                this.__didInitPost = false;
                 this.__code = '';
                 if (this.scriptUrl.startsWith('data:')) {
                     let comma = this.scriptUrl.indexOf(',');
                     if (comma >= 0) this.__code = decodeURIComponent(this.scriptUrl.slice(comma + 1));
+                } else if (this.scriptUrl.startsWith('blob:')) {
+                    let obj = (typeof __aeroObjectUrls !== 'undefined' && __aeroObjectUrls.get(this.scriptUrl)) || null;
+                    if (obj) {
+                        this.__code = obj.__bytes ? new TextDecoder().decode(obj.__bytes) : (obj.__data || '');
+                    }
                 } else if (typeof __aeroFetchSync === 'function') {
                     let raw = __aeroFetchSync(this.scriptUrl, 'GET');
                     let nl = raw.indexOf('\n');
                     if (nl >= 0) this.__code = raw.slice(nl + 1);
+                }
+                if (this.__code && typeof setTimeout === 'function') {
+                    setTimeout(() => {
+                        if (this.__terminated || this.__didInitPost) return;
+                        this.__didInitPost = true;
+                        try {
+                            let outJson = __aeroWorkerEval(this.__code, 'null');
+                            let msgs = JSON.parse(outJson || '[]');
+                            for (let m of msgs) {
+                                let ev = { type: 'message', data: JSON.parse(m), target: this };
+                                if (typeof this.onmessage === 'function') this.onmessage(ev);
+                                this.dispatchEvent(ev);
+                            }
+                        } catch (e) {
+                            let ev = { type: 'error', message: '' + e, error: e, target: this };
+                            if (typeof this.onerror === 'function') this.onerror(ev);
+                            this.dispatchEvent(ev);
+                        }
+                    }, 0);
                 }
             }
             addEventListener(type, fn) {
@@ -645,6 +693,7 @@ pub fn install_extra_web_apis(rt: &mut Runtime) {
             }
             postMessage(data) {
                 if (this.__terminated) return;
+                this.__didInitPost = true;
                 try {
                     let outJson = __aeroWorkerEval(this.__code, JSON.stringify(data === undefined ? null : data));
                     let msgs = JSON.parse(outJson || '[]');
