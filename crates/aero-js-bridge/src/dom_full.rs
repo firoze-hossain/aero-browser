@@ -1839,8 +1839,37 @@ pub fn install_full_dom_webidl(rt: &mut Runtime) {
                         if (!raw) return '';
                         try { return new URL(raw, (typeof document !== 'undefined' && document.baseURI) || (typeof location !== 'undefined' && location.href) || 'about:blank').href; } catch (_) { return raw; }
                     },
-                    set(v) { this.setAttribute('src', '' + v); }
+                    set(v) {
+                        this.setAttribute('src', '' + v);
+                        if (this.tagName === 'IMG' && v) {
+                            this.__imgLoaded = true;
+                            let selfImg = this;
+                            if (typeof queueMicrotask === 'function') {
+                                queueMicrotask(() => {
+                                    if (typeof selfImg.dispatchEvent === 'function') {
+                                        selfImg.dispatchEvent(new Event('load'));
+                                    }
+                                });
+                            }
+                        }
+                    }
                 });
+            }
+            if (el.tagName === 'IMG' && !el.__imgPropsInit) {
+                el.__imgPropsInit = true;
+                Object.defineProperty(el, 'complete', {
+                    configurable: true,
+                    get() { return !!(this.__imgLoaded || this.getAttribute('src')); }
+                });
+                Object.defineProperty(el, 'naturalWidth', {
+                    configurable: true,
+                    get() { return (this.getAttribute('src')) ? (parseInt(this.getAttribute('width'), 10) || 360) : 0; }
+                });
+                Object.defineProperty(el, 'naturalHeight', {
+                    configurable: true,
+                    get() { return (this.getAttribute('src')) ? (parseInt(this.getAttribute('height'), 10) || 202) : 0; }
+                });
+                el.decode = function() { return Promise.resolve(); };
             }
             if (!('href' in el) && (el.tagName === 'A' || el.tagName === 'LINK' || el.tagName === 'AREA' || el.tagName === 'BASE')) {
                 Object.defineProperty(el, 'href', {
@@ -2164,11 +2193,37 @@ pub fn install_full_dom_webidl(rt: &mut Runtime) {
             }
             if (el.tagName === 'FORM' && !el.__formPropsInit) {
                 el.__formPropsInit = true;
+                const __doFormSubmit = function(formEl) {
+                    let method = (formEl.getAttribute('method') || 'GET').toUpperCase();
+                    let action = formEl.getAttribute('action') || (typeof location !== 'undefined' ? location.pathname : '');
+                    let params = [];
+                    if (typeof formEl.querySelectorAll === 'function') {
+                        let controls = formEl.querySelectorAll('input, select, textarea');
+                        for (let i = 0; i < controls.length; i++) {
+                            let c = controls[i];
+                            let n = c.getAttribute && c.getAttribute('name');
+                            if (!n || c.disabled) continue;
+                            let t = ((c.getAttribute && c.getAttribute('type')) || '').toLowerCase();
+                            if ((t === 'checkbox' || t === 'radio') && !c.checked) continue;
+                            params.push(encodeURIComponent(n) + '=' + encodeURIComponent(c.value || ''));
+                        }
+                    }
+                    if (method === 'GET' && typeof location !== 'undefined' && typeof location.assign === 'function') {
+                        let base = action.split('#')[0];
+                        let sep = base.indexOf('?') >= 0 ? '&' : '?';
+                        let target = params.length > 0 ? (base + sep + params.join('&')) : base;
+                        location.assign(target);
+                    }
+                };
                 el.requestSubmit = function(_submitter) {
-                    return this.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+                    let ok = this.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+                    if (ok) __doFormSubmit(this);
+                    return ok;
                 };
                 el.submit = function() {
-                    return this.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+                    let ok = this.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+                    if (ok) __doFormSubmit(this);
+                    return ok;
                 };
             }
             el.scrollIntoView = function() {
@@ -3090,24 +3145,25 @@ pub fn install_full_dom_webidl(rt: &mut Runtime) {
             let isCE = !isInput && !!el.isContentEditable;
             let isEditable = isInput || isCE;
             let isComposing = !!el.__composing;
-            let key = keyCode === 13 || keyCode === 10 ? 'Enter'
-                : keyCode === 8 || keyCode === 127 ? 'Backspace'
-                : keyCode === 46 ? 'Delete'
-                : keyCode === 37 ? 'ArrowLeft'
-                : keyCode === 39 ? 'ArrowRight'
-                : keyCode === 38 ? 'ArrowUp'
-                : keyCode === 40 ? 'ArrowDown'
-                : keyCode === 36 ? 'Home'
-                : keyCode === 35 ? 'End'
-                : keyCode === 27 ? 'Escape'
-                : keyCode === 9 ? 'Tab'
+            let normCode = keyCode === 10 ? 13 : keyCode;
+            let key = normCode === 13 ? 'Enter'
+                : normCode === 8 || normCode === 127 ? 'Backspace'
+                : normCode === 46 ? 'Delete'
+                : normCode === 37 ? 'ArrowLeft'
+                : normCode === 39 ? 'ArrowRight'
+                : normCode === 38 ? 'ArrowUp'
+                : normCode === 40 ? 'ArrowDown'
+                : normCode === 36 ? 'Home'
+                : normCode === 35 ? 'End'
+                : normCode === 27 ? 'Escape'
+                : normCode === 9 ? 'Tab'
                 : (ch && ch !== '\0') ? ch : '';
             if (!key) return false;
             let code = key.length === 1 && key >= 'a' && key <= 'z' ? 'Key' + key.toUpperCase()
                 : key.length === 1 && key >= 'A' && key <= 'Z' ? 'Key' + key
                 : key.length === 1 && key >= '0' && key <= '9' ? 'Digit' + key
                 : key;
-            let mods = { key, code, keyCode, which: keyCode, isComposing, ctrlKey: !!ctrl, shiftKey: !!shift, altKey: !!alt, metaKey: !!meta, bubbles: true, cancelable: true };
+            let mods = { key, code, keyCode: normCode, which: normCode, isComposing, ctrlKey: !!ctrl, shiftKey: !!shift, altKey: !!alt, metaKey: !!meta, bubbles: true, cancelable: true };
             let kd = new KeyboardEvent('keydown', mods);
             let kdNotCanceled = el.dispatchEvent(kd);
             let isPrintable = (key.length === 1 && !ctrl && !alt && !meta);
@@ -3329,15 +3385,29 @@ pub fn install_full_dom_webidl(rt: &mut Runtime) {
             if (type === 'mouseup') {
                 el.dispatchEvent(new PointerEvent('pointerup', Object.assign({}, base, { bubbles: true, cancelable: true })));
                 el.dispatchEvent(new MouseEvent('mouseup', Object.assign({}, base, { bubbles: true, cancelable: true })));
+                let notCanceled = true;
                 if ((button | 0) === 0) {
-                    el.dispatchEvent(new MouseEvent('click', Object.assign({}, base, { detail: Math.max(1, detail | 0), bubbles: true, cancelable: true })));
+                    notCanceled = el.dispatchEvent(new MouseEvent('click', Object.assign({}, base, { detail: Math.max(1, detail | 0), bubbles: true, cancelable: true })));
+                    if (notCanceled && typeof location !== 'undefined' && typeof location.assign === 'function') {
+                        let a = el;
+                        while (a && a.nodeType === 1) {
+                            if (a.tagName === 'A' || a.tagName === 'AREA') {
+                                let rawHref = a.getAttribute && a.getAttribute('href');
+                                if (rawHref && rawHref !== '#' && !rawHref.startsWith('javascript:')) {
+                                    location.assign(a.href || rawHref);
+                                }
+                                break;
+                            }
+                            a = a.parentNode;
+                        }
+                    }
                     if ((detail | 0) >= 2) {
                         el.dispatchEvent(new MouseEvent('dblclick', Object.assign({}, base, { detail: detail | 0, bubbles: true, cancelable: true })));
                     }
                 } else if ((button | 0) === 2) {
-                    el.dispatchEvent(new MouseEvent('contextmenu', Object.assign({}, base, { bubbles: true, cancelable: true })));
+                    notCanceled = el.dispatchEvent(new MouseEvent('contextmenu', Object.assign({}, base, { bubbles: true, cancelable: true })));
                 }
-                return true;
+                return notCanceled;
             }
             return el.dispatchEvent(new MouseEvent(type, Object.assign({}, base, { bubbles: true, cancelable: true })));
         };

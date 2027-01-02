@@ -105,6 +105,63 @@ impl Runtime {
     }
 
     /// Registers a host function taking `(handle_id: i64, bytes: &[u8])` with zero-copy
+    /// extraction from `ArrayBuffer` or `TypedArray` (`Uint8Array`, etc.) and returning a `String`.
+    pub fn register_host_bytes_to_str_fn<F>(&mut self, name: &str, mut func: F)
+    where
+        F: FnMut(i64, &[u8]) -> Result<String, String> + 'static,
+    {
+        let obj = self.vm.realm.register_host(&mut self.vm.heap, move |vm, _this, args| {
+            let handle = args
+                .first()
+                .and_then(|v| v.as_f64())
+                .unwrap_or(0.0) as i64;
+            let val = args.get(1).copied().unwrap_or(Value::UNDEFINED);
+            let owned: Vec<u8>;
+            let slice: &[u8] = if let Some(o) = val.as_object() {
+                match o.kind {
+                    ObjectKind::ArrayBuffer(buf_id) => vm
+                        .realm
+                        .buffers
+                        .get(buf_id as usize)
+                        .map(|v| v.as_slice())
+                        .unwrap_or(&[]),
+                    ObjectKind::TypedArray {
+                        buf_id,
+                        kind,
+                        byte_offset,
+                        len,
+                    } => {
+                        let byte_len = len.saturating_mul(kind.elem_size());
+                        vm.realm
+                            .buffers
+                            .get(buf_id as usize)
+                            .and_then(|v| v.get(byte_offset..byte_offset.saturating_add(byte_len)))
+                            .unwrap_or(&[])
+                    }
+                    ObjectKind::Array => {
+                        owned = o
+                            .elements
+                            .iter()
+                            .map(|e| e.as_i32().unwrap_or(0) as u8)
+                            .collect();
+                        &owned
+                    }
+                    _ => &[],
+                }
+            } else {
+                &[]
+            };
+            match func(handle, slice) {
+                Ok(s) => Ok(JsString::from_str_alloc(&mut vm.heap, &s).as_value()),
+                Err(msg) => Err(vm.make_error(&msg)),
+            }
+        });
+        let realm = &mut self.vm.realm;
+        let global = realm.global;
+        realm.set_prop_on(global, name, obj.as_value());
+    }
+
+    /// Registers a host function taking `(handle_id: i64, bytes: &[u8])` with zero-copy
     /// extraction from `ArrayBuffer` or `TypedArray` (`Uint8Array`, etc.).
     pub fn register_host_bytes_fn<F>(&mut self, name: &str, mut func: F)
     where

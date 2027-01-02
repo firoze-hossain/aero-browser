@@ -177,7 +177,48 @@ pub fn install_extra_web_apis(rt: &mut Runtime) {
                 fontSize: '16px',
                 fontFamily: 'sans-serif',
                 pointerEvents: 'auto',
-                zIndex: 'auto'
+                zIndex: 'auto',
+                direction: 'ltr',
+                boxSizing: 'content-box',
+                overflow: 'visible',
+                overflowX: 'visible',
+                overflowY: 'visible',
+                transform: 'none',
+                transition: 'all 0s ease 0s',
+                transitionDuration: '0s',
+                transitionDelay: '0s',
+                transitionProperty: 'all',
+                transitionTimingFunction: 'ease',
+                animation: 'none 0s ease 0s 1 normal none running',
+                animationDuration: '0s',
+                animationDelay: '0s',
+                animationName: 'none',
+                width: 'auto',
+                height: 'auto',
+                minWidth: '0px',
+                minHeight: '0px',
+                maxWidth: 'none',
+                maxHeight: 'none',
+                top: 'auto',
+                right: 'auto',
+                bottom: 'auto',
+                left: 'auto',
+                marginTop: '0px',
+                marginRight: '0px',
+                marginBottom: '0px',
+                marginLeft: '0px',
+                paddingTop: '0px',
+                paddingRight: '0px',
+                paddingBottom: '0px',
+                paddingLeft: '0px',
+                borderTopWidth: '0px',
+                borderRightWidth: '0px',
+                borderBottomWidth: '0px',
+                borderLeftWidth: '0px',
+                lineHeight: 'normal',
+                whiteSpace: 'normal',
+                flexDirection: 'row',
+                flexWrap: 'nowrap'
             };
             let out = Object.assign({}, defaults, st);
             if (st && typeof st._ensureInit === 'function') st._ensureInit();
@@ -201,6 +242,15 @@ pub fn install_extra_web_apis(rt: &mut Runtime) {
                 if (this[camel] !== undefined && this[camel] !== '') return String(this[camel]);
                 return '';
             };
+            if (typeof Proxy === 'function') {
+                return new Proxy(out, {
+                    get(target, prop) {
+                        if (prop in target) return target[prop];
+                        if (typeof prop === 'string') return '';
+                        return undefined;
+                    }
+                });
+            }
             return out;
         }
         var __aeroClipboardText = '';
@@ -298,7 +348,90 @@ pub fn install_extra_web_apis(rt: &mut Runtime) {
             };
             window.scrollBy = function(dx, dy) { window.scrollX += (+dx || 0); window.scrollY += (+dy || 0); };
         }
-        function matchMedia(q) { return { matches: false, media: '' + q, onchange: null, addListener() {}, removeListener() {}, addEventListener() {}, removeEventListener() {}, dispatchEvent() { return true; } }; }
+        function __aeroEvalMediaFeature(expr, w, h, dpr) {
+            let s = expr.trim().toLowerCase();
+            if (!s) return true;
+            if (s.startsWith('(') && s.endsWith(')')) s = s.slice(1, -1).trim();
+            let colon = s.indexOf(':');
+            if (colon < 0) {
+                if (s === 'all' || s === 'screen' || s === 'color' || s === 'hover') return true;
+                if (s === 'print' || s === 'speech' || s === 'monochrome') return false;
+                return false;
+            }
+            let feat = s.slice(0, colon).trim();
+            let val = s.slice(colon + 1).trim();
+            const toPx = (v) => {
+                let n = parseFloat(v);
+                if (isNaN(n)) return NaN;
+                if (v.endsWith('rem') || v.endsWith('em')) return n * 16;
+                return n;
+            };
+            if (feat === 'min-width') return w >= toPx(val);
+            if (feat === 'max-width') return w <= toPx(val);
+            if (feat === 'width') return Math.abs(w - toPx(val)) < 0.5;
+            if (feat === 'min-height') return h >= toPx(val);
+            if (feat === 'max-height') return h <= toPx(val);
+            if (feat === 'height') return Math.abs(h - toPx(val)) < 0.5;
+            if (feat === 'orientation') return val === (w >= h ? 'landscape' : 'portrait');
+            if (feat === 'prefers-color-scheme') return val === (globalThis.__aeroPrefersDark ? 'dark' : 'light');
+            if (feat === 'prefers-reduced-motion') return val === 'no-preference';
+            if (feat === 'pointer' || feat === 'any-pointer') return val === 'fine';
+            if (feat === 'hover' || feat === 'any-hover') return val === 'hover';
+            if (feat === 'min-resolution' || feat === 'min-device-pixel-ratio' || feat === '-webkit-min-device-pixel-ratio') {
+                return (dpr || 1) >= (parseFloat(val) || 1);
+            }
+            if (feat === 'max-resolution' || feat === 'max-device-pixel-ratio') {
+                return (dpr || 1) <= (parseFloat(val) || 1);
+            }
+            return false;
+        }
+        function __aeroEvalMediaQuery(q) {
+            let w = (typeof window !== 'undefined' && window.innerWidth) ? window.innerWidth : 1280;
+            let h = (typeof window !== 'undefined' && window.innerHeight) ? window.innerHeight : 720;
+            let dpr = (typeof window !== 'undefined' && window.devicePixelRatio) ? window.devicePixelRatio : 1;
+            let raw = ('' + (q || '')).trim();
+            if (!raw) return false;
+            return raw.split(',').some((branch) => {
+                let b = branch.trim();
+                let neg = false;
+                if (/^not\s+/i.test(b)) { neg = true; b = b.replace(/^not\s+/i, '').trim(); }
+                else if (/^only\s+/i.test(b)) { b = b.replace(/^only\s+/i, '').trim(); }
+                let parts = b.split(/\s+and\s+/i);
+                let ok = parts.every((p) => __aeroEvalMediaFeature(p, w, h, dpr));
+                return neg ? !ok : ok;
+            });
+        }
+        const __aeroMqlList = [];
+        globalThis.__aeroNotifyMediaChange = function() {
+            for (let i = 0; i < __aeroMqlList.length; i++) {
+                let mql = __aeroMqlList[i];
+                let next = __aeroEvalMediaQuery(mql.media);
+                if (next !== mql.matches) {
+                    mql.matches = next;
+                    let ev = { matches: next, media: mql.media, type: 'change', target: mql, currentTarget: mql };
+                    if (typeof mql.onchange === 'function') { try { mql.onchange.call(mql, ev); } catch (_) {} }
+                    for (let j = 0; j < mql.__listeners.length; j++) {
+                        try { mql.__listeners[j].call(mql, ev); } catch (_) {}
+                    }
+                }
+            }
+        };
+        function matchMedia(q) {
+            let media = '' + q;
+            let mql = {
+                matches: __aeroEvalMediaQuery(media),
+                media,
+                onchange: null,
+                __listeners: [],
+                addListener(fn) { if (typeof fn === 'function' && this.__listeners.indexOf(fn) < 0) this.__listeners.push(fn); },
+                removeListener(fn) { let idx = this.__listeners.indexOf(fn); if (idx >= 0) this.__listeners.splice(idx, 1); },
+                addEventListener(type, fn) { if (type === 'change' && typeof fn === 'function' && this.__listeners.indexOf(fn) < 0) this.__listeners.push(fn); },
+                removeEventListener(type, fn) { if (type === 'change') { let idx = this.__listeners.indexOf(fn); if (idx >= 0) this.__listeners.splice(idx, 1); } },
+                dispatchEvent() { return true; }
+            };
+            __aeroMqlList.push(mql);
+            return mql;
+        }
 
         class XMLHttpRequest {
             constructor() {

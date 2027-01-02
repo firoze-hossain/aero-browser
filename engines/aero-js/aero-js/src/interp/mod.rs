@@ -5796,6 +5796,22 @@ impl Vm {
         if self.limits.max_heap_bytes > 0 && self.heap.approx_bytes > self.limits.max_heap_bytes {
             self.collect_gc();
             if self.heap.approx_bytes > self.limits.max_heap_bytes {
+                #[cfg(feature = "std")]
+                if std::env::var_os("AERO_DEBUG_TRACE").is_some() {
+                    let stack: Vec<String> = self.frames.iter().rev().take(12).map(|f| {
+                        let fpc = f.pc.saturating_sub(1);
+                        let fln = f.closure.code.line_table.get(fpc).copied().unwrap_or(0);
+                        let sn: String = f.closure.code.source.as_deref().unwrap_or("").chars().take(80).collect();
+                        format!("{}:{}:{}({sn:?})", f.closure.code.name, fln, fpc)
+                    }).collect();
+                    std::eprintln!(
+                        "[OOM_TRACE] approx_bytes={} live={} roots={} gc={} stack={stack:?}",
+                        self.heap.approx_bytes,
+                        self.heap.live_count(),
+                        self.heap.roots.len(),
+                        self.heap.collections()
+                    );
+                }
                 return Err(self.make_range_error("Out of memory: heap limit exceeded"));
             }
         }

@@ -142,6 +142,9 @@ pub struct DisplayList {
     pub items: Vec<DisplayItem>,
     pub hit_regions: Vec<HitRegion>,
     pub node_boxes: Vec<(usize, Rect)>,
+    pub hit_fixed: Vec<bool>,
+    pub node_fixed: Vec<bool>,
+    fixed_depth: u32,
 }
 
 impl DisplayList {
@@ -150,10 +153,18 @@ impl DisplayList {
             items: Vec::new(),
             hit_regions: Vec::new(),
             node_boxes: Vec::new(),
+            hit_fixed: Vec::new(),
+            node_fixed: Vec::new(),
+            fixed_depth: 0,
         }
     }
 
     pub fn push(&mut self, item: DisplayItem) {
+        match item {
+            DisplayItem::PushFixed => self.fixed_depth = self.fixed_depth.saturating_add(1),
+            DisplayItem::PopFixed => self.fixed_depth = self.fixed_depth.saturating_sub(1),
+            _ => {}
+        }
         self.items.push(item);
     }
 
@@ -167,10 +178,34 @@ impl DisplayList {
         None
     }
 
+    /// Finds the topmost interactive hit action at viewport coordinate `(x, y_vp)` accounting for `position: fixed`.
+    pub fn hit_test_action_vp(&self, x: f32, y_vp: f32, scroll_y: f32) -> Option<&HitAction> {
+        for (idx, hr) in self.hit_regions.iter().enumerate().rev() {
+            let is_fixed = self.hit_fixed.get(idx).copied().unwrap_or(false);
+            let test_y = if is_fixed { y_vp } else { y_vp + scroll_y };
+            if hr.rect.contains(x, test_y) {
+                return Some(&hr.action);
+            }
+        }
+        None
+    }
+
     /// Finds the topmost element `NodeId` at document coordinate `(x, y_doc)`.
     pub fn hit_test_node(&self, x: f32, y_doc: f32) -> Option<usize> {
         for &(nid, rect) in self.node_boxes.iter().rev() {
             if rect.width > 0.0 && rect.height > 0.0 && rect.contains(x, y_doc) {
+                return Some(nid);
+            }
+        }
+        None
+    }
+
+    /// Finds the topmost element `NodeId` at viewport coordinate `(x, y_vp)` accounting for `position: fixed`.
+    pub fn hit_test_node_vp(&self, x: f32, y_vp: f32, scroll_y: f32) -> Option<usize> {
+        for (idx, &(nid, rect)) in self.node_boxes.iter().enumerate().rev() {
+            let is_fixed = self.node_fixed.get(idx).copied().unwrap_or(false);
+            let test_y = if is_fixed { y_vp } else { y_vp + scroll_y };
+            if rect.width > 0.0 && rect.height > 0.0 && rect.contains(x, test_y) {
                 return Some(nid);
             }
         }
@@ -790,12 +825,19 @@ fn render_layout_box(
         }
     }
 
+    let pos_mode = styled
+        .map(|s| s.position())
+        .unwrap_or(crate::style::Position::Static);
+    let is_fixed = pos_mode == crate::style::Position::Fixed;
+    let is_elem_fixed = is_fixed || list.fixed_depth > 0;
+
     // Record interactive hit region for links, inputs, textareas, and buttons
     if !is_vis_hidden {
         if let Some(s) = styled {
         if let Some(elem) = s.node.element_data() {
             let bbox = layout_box.dimensions.border_box();
             list.node_boxes.push((s.id.0 as usize, bbox));
+            list.node_fixed.push(is_elem_fixed);
             if bbox.width > 0.0 && bbox.height > 0.0 {
                 if elem.tag_name == "a" {
                     if let Some(href) = elem.href() {
@@ -804,6 +846,7 @@ fn render_layout_box(
                                 rect: bbox,
                                 action: HitAction::Link(href.to_owned()),
                             });
+                            list.hit_fixed.push(is_elem_fixed);
                         }
                     }
                 } else if elem.tag_name == "input"
@@ -816,6 +859,7 @@ fn render_layout_box(
                             rect: bbox,
                             action: HitAction::SubmitButton { form_action: None },
                         });
+                        list.hit_fixed.push(is_elem_fixed);
                     } else if itype != "hidden" {
                         list.hit_regions.push(HitRegion {
                             rect: bbox,
@@ -829,22 +873,20 @@ fn render_layout_box(
                                 value: elem.get_attr("value").unwrap_or("").to_owned(),
                             },
                         });
+                        list.hit_fixed.push(is_elem_fixed);
                     }
                 } else if elem.tag_name == "button" {
                     list.hit_regions.push(HitRegion {
                         rect: bbox,
                         action: HitAction::SubmitButton { form_action: None },
                     });
+                    list.hit_fixed.push(is_elem_fixed);
                 }
             }
         }
         }
     }
 
-    let pos_mode = styled
-        .map(|s| s.position())
-        .unwrap_or(crate::style::Position::Static);
-    let is_fixed = pos_mode == crate::style::Position::Fixed;
     let is_sticky = pos_mode == crate::style::Position::Sticky;
     if is_fixed {
         list.push(DisplayItem::PushFixed);
@@ -2028,6 +2070,25 @@ fn render_content(
                     rect: layout_box.dimensions.content,
                     surface: svg_surf,
                 });
+            } else if tag == "video" {
+                let mut rendered = false;
+                if let Some(img) = resolve_image_source("__aero_mse_video__", image_resolver) {
+                    emit_object_fit_image(list, styled, layout_box.dimensions.content, img);
+                    rendered = true;
+                } else if let Some(elem) = styled.node.element_data() {
+                    if let Some(poster) = elem.get_attr("poster").map(str::trim).filter(|s| !s.is_empty()) {
+                        if let Some(img) = resolve_image_source(poster, image_resolver) {
+                            emit_object_fit_image(list, styled, layout_box.dimensions.content, img);
+                            rendered = true;
+                        }
+                    }
+                }
+                if !rendered && layout_box.dimensions.content.width > 0.0 && layout_box.dimensions.content.height > 0.0 {
+                    list.push(DisplayItem::SolidColor {
+                        rect: layout_box.dimensions.content,
+                        color: Color::rgb(15, 15, 15),
+                    });
+                }
             } else if tag == "img" {
                 if let Some(elem) = styled.node.element_data() {
                     let is_lazy_offscreen = elem

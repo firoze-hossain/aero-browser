@@ -568,6 +568,37 @@ impl<'a> LayoutBox<'a> {
     fn layout_block_with_viewport(&mut self, containing_block: Dimensions, viewport: (f32, f32)) {
         self.calculate_block_width_with_viewport(containing_block, viewport);
         self.calculate_block_position_with_viewport(containing_block, viewport);
+        if let Some(style) = self.get_styled_node() {
+            if matches!(style.position(), Position::Absolute | Position::Fixed) {
+                let is_auto_h = style.value("height").is_none_or(|v| {
+                    matches!(v, Value::Keyword(k) if k.eq_ignore_ascii_case("auto"))
+                });
+                let anchor_h = if style.position() == Position::Fixed {
+                    viewport.1.max(1.0)
+                } else {
+                    containing_block.padding_box().height
+                };
+                if is_auto_h && anchor_h > 0.0 {
+                    if let (Some(t), Some(b)) = (style.value("top"), style.value("bottom")) {
+                        let tp = t.to_px_with_context(16.0, viewport.0, viewport.1, anchor_h);
+                        let bp = b.to_px_with_context(16.0, viewport.0, viewport.1, anchor_h);
+                        let span = (anchor_h
+                            - tp
+                            - bp
+                            - self.dimensions.margin.top
+                            - self.dimensions.margin.bottom
+                            - self.dimensions.border.top
+                            - self.dimensions.border.bottom
+                            - self.dimensions.padding.top
+                            - self.dimensions.padding.bottom)
+                            .max(0.0);
+                        if span > 0.0 {
+                            self.dimensions.content.height = span;
+                        }
+                    }
+                }
+            }
+        }
         let abs_children = self.layout_block_children_with_viewport(viewport);
         self.calculate_block_height_with_viewport(viewport);
         for abs_idx in abs_children {
@@ -744,7 +775,22 @@ impl<'a> LayoutBox<'a> {
         }
 
         let is_definite_kw = |v: &Value| -> bool {
-            !matches!(v, Value::Keyword(k) if matches!(k.trim().to_ascii_lowercase().as_str(), "auto" | "content" | "fit-content" | "max-content" | "min-content"))
+            !matches!(
+                v,
+                Value::Keyword(k)
+                    if matches!(
+                        k.trim().to_ascii_lowercase().as_str(),
+                        "auto"
+                            | "none"
+                            | "content"
+                            | "fit-content"
+                            | "max-content"
+                            | "min-content"
+                            | "initial"
+                            | "inherit"
+                            | "unset"
+                    )
+            )
         };
 
         let mut items: Vec<FlexItemInfo> = Vec::with_capacity(order_indices.len());
@@ -3091,7 +3137,16 @@ impl<'a> LayoutBox<'a> {
                 - self.dimensions.padding.left
                 - self.dimensions.padding.right)
                 .max(0.0);
-            if style.is_some_and(|s| s.display() == Display::InlineBlock) && has_block_children {
+            let is_shrink_inline = style.is_some_and(|s| {
+                s.display() == Display::InlineBlock
+                    || (matches!(s.position(), Position::Absolute | Position::Fixed)
+                        && !(s.value("left").is_some_and(|v| {
+                            !matches!(v, Value::Keyword(k) if k.eq_ignore_ascii_case("auto"))
+                        }) && s.value("right").is_some_and(|v| {
+                            !matches!(v, Value::Keyword(k) if k.eq_ignore_ascii_case("auto"))
+                        })))
+            });
+            if is_shrink_inline && has_block_children {
                 let child_max = self
                     .children
                     .iter()
@@ -3473,7 +3528,32 @@ impl<'a> LayoutBox<'a> {
                         }
                     }
                 }
-                replaced_w.unwrap_or_else(|| (containing_block.content.width - total_non_content).max(0.0))
+                replaced_w.unwrap_or_else(|| {
+                    let is_abs_or_fixed = style
+                        .is_some_and(|s| matches!(s.position(), Position::Absolute | Position::Fixed));
+                    let has_both_lr = style.is_some_and(|s| {
+                        let has_l = s.value("left").is_some_and(|v| {
+                            !matches!(v, Value::Keyword(k) if k.eq_ignore_ascii_case("auto"))
+                        });
+                        let has_r = s.value("right").is_some_and(|v| {
+                            !matches!(v, Value::Keyword(k) if k.eq_ignore_ascii_case("auto"))
+                        });
+                        has_l && has_r
+                    });
+                    if is_abs_or_fixed && !has_both_lr && self.forced_width.is_none() {
+                        let cb_w = if style.is_some_and(|s| s.position() == Position::Fixed) {
+                            viewport.0.max(1.0)
+                        } else {
+                            containing_block.content.width
+                        };
+                        let max_avail = (cb_w - total_non_content).max(0.0);
+                        let intrinsic_outer =
+                            self.estimate_intrinsic_width_with_viewport(max_avail, viewport);
+                        (intrinsic_outer - box_non_content).max(0.0).min(max_avail)
+                    } else {
+                        (containing_block.content.width - total_non_content).max(0.0)
+                    }
+                })
             }
         };
 
@@ -4194,7 +4274,7 @@ impl<'a> LayoutBox<'a> {
                         self.dimensions.content.height = h;
                     }
                 }
-            } else if let Some(ar) = parse_aspect_ratio(style) {
+            } else if let Some(ar) = parse_aspect_ratio(style).or(style.pseudo_aspect_ratio) {
                 if ar > 0.0 && self.dimensions.content.width > 0.0 {
                     let ar_h = self.dimensions.content.width / ar;
                     if self.dimensions.content.height < ar_h {

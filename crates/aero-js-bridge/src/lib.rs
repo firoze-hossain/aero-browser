@@ -472,7 +472,7 @@ impl JsEngineBackend for AeroJsBridge {
 
     fn set_viewport(&mut self, viewport_w: usize, viewport_h: usize, dpr: f64) {
         let _ = self.runtime.eval(&format!(
-            "globalThis.innerWidth = {viewport_w}; globalThis.innerHeight = {viewport_h}; globalThis.devicePixelRatio = {dpr}; if (typeof __aeroNotifyLayoutReflow === 'function') {{ __aeroNotifyLayoutReflow({viewport_w}, {viewport_h}); }}"
+            "globalThis.innerWidth = {viewport_w}; globalThis.innerHeight = {viewport_h}; globalThis.devicePixelRatio = {dpr}; if (typeof __aeroNotifyMediaChange === 'function') {{ __aeroNotifyMediaChange(); }} if (typeof __aeroNotifyLayoutReflow === 'function') {{ __aeroNotifyLayoutReflow({viewport_w}, {viewport_h}); }} if (typeof window !== 'undefined' && typeof window.dispatchEvent === 'function' && typeof Event === 'function') {{ window.dispatchEvent(new Event('resize')); }}"
         ));
         self.runtime.run_microtasks();
     }

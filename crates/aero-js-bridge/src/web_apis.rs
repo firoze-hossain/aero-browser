@@ -133,6 +133,23 @@ pub fn install_web_apis(rt: &mut Runtime, http_fn: Option<SharedHttpCallback>) -
     let async_state: SharedAsyncFetchState = Rc::new(RefCell::new(AsyncFetchState::default()));
     let custom_elems: Rc<RefCell<HashMap<String, Value>>> = Rc::new(RefCell::new(HashMap::new()));
 
+    rt.register_host_bytes_to_str_fn("__aeroTextDecode", |flags, bytes| {
+        let ignore_bom = (flags & 1) != 0;
+        let fatal = (flags & 2) != 0;
+        let slice = if !ignore_bom && bytes.starts_with(&[0xEF, 0xBB, 0xBF]) {
+            &bytes[3..]
+        } else {
+            bytes
+        };
+        if fatal {
+            core::str::from_utf8(slice)
+                .map(|s| s.to_owned())
+                .map_err(|_| String::from("TypeError: The encoded data was not valid."))
+        } else {
+            Ok(String::from_utf8_lossy(slice).into_owned())
+        }
+    });
+
     let ce_def = custom_elems.clone();
     rt.register_host_fn("__aeroCustomElDefine", move |args| {
         let tag = args
@@ -1911,6 +1928,10 @@ pub fn install_web_apis(rt: &mut Runtime, http_fn: Option<SharedHttpCallback>) -
                     bytes = new Uint8Array(bytes);
                 } else if (typeof ArrayBuffer !== 'undefined' && ArrayBuffer.isView && ArrayBuffer.isView(bytes) && !(bytes instanceof Uint8Array)) {
                     bytes = new Uint8Array(bytes.buffer, bytes.byteOffset || 0, bytes.byteLength || 0);
+                }
+                if (typeof __aeroTextDecode === 'function' && (this.encoding === 'utf-8' || this.encoding === 'utf8' || this.encoding === 'unicode-1-1-utf-8')) {
+                    let flags = (this.ignoreBOM ? 1 : 0) | (this.fatal ? 2 : 0);
+                    return __aeroTextDecode(flags, bytes);
                 }
                 let out = '';
                 let i = 0;

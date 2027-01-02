@@ -88,6 +88,7 @@ pub struct StyledNode<'a> {
     pub node: &'a ArenaNode,
     pub specified_values: Vec<(String, Value)>,
     pub custom_props: Rc<CustomPropsChain>,
+    pub pseudo_aspect_ratio: Option<f32>,
     pub children: Vec<StyledNode<'a>>,
 }
 
@@ -570,12 +571,18 @@ fn build_style_tree_inner<'a>(
         }
     }
 
+    let pseudo_aspect_ratio = match &node.node_type {
+        NodeType::Element(_) => match_pseudo_aspect_ratio(arena, node_id, index),
+        _ => None,
+    };
+
     let mut current_styled = StyledNode {
         arena,
         id: node_id,
         node,
         specified_values,
         custom_props,
+        pseudo_aspect_ratio,
         children: Vec::new(),
     };
 
@@ -808,6 +815,71 @@ fn resolve_var_expr_recursive(
         }
     }
     Some(out)
+}
+
+fn match_pseudo_aspect_ratio(
+    arena: &ArenaDom,
+    node_id: NodeId,
+    index: &RuleIndex<'_>,
+) -> Option<f32> {
+    let elem = arena.element_data(node_id)?;
+    let cand_orders = index.candidate_orders(elem);
+    let mut best_spec: Option<Specificity> = None;
+    let mut best_ar: Option<f32> = None;
+    for order in cand_orders {
+        let rule = &index.stylesheet.rules[order];
+        let mut matched_spec: Option<Specificity> = None;
+        if !rule.complex_selectors.is_empty() {
+            for sel in &rule.complex_selectors {
+                if let Some((rightmost, _)) = sel.parts.last() {
+                    if !matches!(rightmost.pseudo_element.as_deref(), Some("before" | "after")) {
+                        continue;
+                    }
+                    let mut stripped = rightmost.clone();
+                    stripped.pseudo_element = None;
+                    if stripped.matches(elem) {
+                        let spec = sel.specificity();
+                        if matched_spec.is_none_or(|b| spec > b) {
+                            matched_spec = Some(spec);
+                        }
+                    }
+                }
+            }
+        } else {
+            for sel in &rule.selectors {
+                if !matches!(sel.pseudo_element.as_deref(), Some("before" | "after")) {
+                    continue;
+                }
+                let mut stripped = sel.clone();
+                stripped.pseudo_element = None;
+                if stripped.matches(elem) {
+                    let spec = sel.specificity();
+                    if matched_spec.is_none_or(|b| spec > b) {
+                        matched_spec = Some(spec);
+                    }
+                }
+            }
+        }
+        if let Some(spec) = matched_spec {
+            let mut pad_pct: Option<f32> = None;
+            for decl in &rule.declarations {
+                if matches!(decl.name.as_str(), "padding-top" | "padding-bottom") {
+                    if let Value::Length(pct, crate::css::Unit::Percent) = decl.value {
+                        if pct > 0.0 {
+                            pad_pct = Some(pct);
+                        }
+                    }
+                }
+            }
+            if let Some(pct) = pad_pct {
+                if best_spec.is_none_or(|b| spec >= b) {
+                    best_spec = Some(spec);
+                    best_ar = Some(100.0 / pct);
+                }
+            }
+        }
+    }
+    best_ar
 }
 
 fn match_rules_in_tree(

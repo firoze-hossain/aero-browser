@@ -57,6 +57,7 @@ impl std::fmt::Debug for SharedJsSession {
 #[cfg(feature = "std")]
 pub enum JsWorkerCmd {
     Eval(String),
+    SetViewport(usize, usize, f64),
     Shutdown,
 }
 
@@ -166,6 +167,9 @@ impl JsWorkerHandle {
                                 busy_clone.store(epoch_ms_now(), std::sync::atomic::Ordering::Relaxed);
                                 let _ = sess.eval(&js);
                                 busy_clone.store(0, std::sync::atomic::Ordering::Relaxed);
+                            }
+                            JsWorkerCmd::SetViewport(w, h, dpr) => {
+                                aero_engine::js::JsEngineBackend::set_viewport(&mut sess, w, h, dpr);
                             }
                             JsWorkerCmd::Shutdown => return,
                         }
@@ -1486,21 +1490,64 @@ impl Tab {
             cpos = start + end_rel + 1;
         }
 
+        Self::fetch_missing_images(base_url, urls, blocking);
+    }
+
+    #[cfg(feature = "std")]
+    pub fn prefetch_dom_images(base_url: &str, dom: &aero_engine::dom::ArenaDom) {
+        let mut urls: Vec<String> = Vec::new();
+        for node in &dom.nodes {
+            if let aero_engine::dom::NodeType::Element(ref elem) = node.node_type {
+                if elem.tag_name.eq_ignore_ascii_case("img") {
+                    let src_raw = elem
+                        .get_attr("src")
+                        .or_else(|| elem.get_attr("data-src"))
+                        .or_else(|| {
+                            elem.get_attr("srcset")
+                                .and_then(|ss| ss.split(',').next())
+                                .and_then(|first| first.split_whitespace().next())
+                        });
+                    if let Some(raw) = src_raw {
+                        let src = raw.trim();
+                        if !src.is_empty() && !src.starts_with("data:") {
+                            let abs = Self::resolve_web_url(base_url, src);
+                            if !urls.contains(&abs) {
+                                urls.push(abs);
+                            }
+                        }
+                    }
+                    if urls.len() >= 48 {
+                        break;
+                    }
+                }
+            }
+        }
+        if !urls.is_empty() {
+            Self::fetch_missing_images(base_url, urls, false);
+        }
+    }
+
+    #[cfg(feature = "std")]
+    fn fetch_missing_images(base_url: &str, urls: Vec<String>, blocking: bool) {
         let missing: Vec<String> = {
-            let Ok(guard) = Self::image_cache().lock() else {
+            let Ok(mut guard) = Self::image_cache().lock() else {
                 return;
             };
             let shields = Self::shields_v2_engine();
-            urls.into_iter()
-                .filter(|u| {
-                    !guard.contains_key(u)
-                        && !shields.should_block(
-                            u,
-                            "",
-                            aero_engine::shields::RequestResourceType::Image,
-                        )
-                })
-                .collect()
+            let mut out = Vec::new();
+            for u in urls {
+                if !guard.contains_key(&u)
+                    && !shields.should_block(
+                        &u,
+                        "",
+                        aero_engine::shields::RequestResourceType::Image,
+                    )
+                {
+                    guard.insert(u.clone(), None);
+                    out.push(u);
+                }
+            }
+            out
         };
         if missing.is_empty() {
             return;

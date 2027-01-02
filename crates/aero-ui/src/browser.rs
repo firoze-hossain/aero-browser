@@ -218,6 +218,7 @@ pub struct AeroBrowser {
     // Interactive in-page input focus & generic media state
     pub page_input_focused: bool,
     pub focused_element_id: Option<String>,
+    pub pending_link_href: Option<String>,
     pub video_playing: bool,
     pub playback_sec: u32,
     pub playback_total_sec: u32,
@@ -557,6 +558,7 @@ impl AeroBrowser {
             last_image_epoch,
             page_input_focused: false,
             focused_element_id: None,
+            pending_link_href: None,
             video_playing: false,
             playback_sec: 0,
             playback_total_sec: 240,
@@ -652,10 +654,16 @@ impl AeroBrowser {
             self.cached_display_list = None;
             self.cached_dl_meta = None;
             #[cfg(feature = "std")]
-            if let Some(js_sess) = self.tab_mgr.active_tab().js_session.clone() {
-                if let Ok(mut s) = js_sess.0.try_borrow_mut() {
-                    let geo = self.layout_geometry(nw, nh);
-                    s.set_viewport(geo.vp_w, geo.vp_h, ndpr);
+            {
+                let geo = self.layout_geometry(nw, nh);
+                if let Some(worker) = self.tab_mgr.active_tab().js_worker.clone() {
+                    let _ = worker
+                        .cmd_tx
+                        .send(crate::tab::JsWorkerCmd::SetViewport(geo.vp_w, geo.vp_h, ndpr));
+                } else if let Some(js_sess) = self.tab_mgr.active_tab().js_session.clone() {
+                    if let Ok(mut s) = js_sess.0.try_borrow_mut() {
+                        s.set_viewport(geo.vp_w, geo.vp_h, ndpr);
+                    }
                 }
             }
         }
@@ -1361,6 +1369,7 @@ impl AeroBrowser {
                 }
                 if let Some(snap) = latest_snap {
                     let tab = self.tab_mgr.active_tab_mut();
+                    Tab::prefetch_dom_images(&tab.url, &snap.dom);
                     tab.live_dom = Some(snap.dom);
                     if let Some(t) = snap.title {
                         tab.title = t;
@@ -1412,6 +1421,7 @@ impl AeroBrowser {
                     }
                 }
                 if self.poll_mse_video_frame() {
+                    self.cached_vp_pixels = None;
                     changed = true;
                 }
             } else if let Some(js_sess) = self.tab_mgr.active_tab().js_session.clone() {
@@ -1436,6 +1446,7 @@ impl AeroBrowser {
                     changed = true;
                 }
                 if self.poll_mse_video_frame() {
+                    self.cached_vp_pixels = None;
                     changed = true;
                 }
             }
@@ -1796,7 +1807,12 @@ impl AeroBrowser {
             let nid = self
                 .cached_display_list
                 .as_ref()
-                .and_then(|dl| dl.hit_test_node(vx, vy + scroll_y));
+                .and_then(|dl| dl.hit_test_node_vp(vx, vy, scroll_y));
+            let target_action = self
+                .cached_display_list
+                .as_ref()
+                .and_then(|dl| dl.hit_test_action_vp(vx, vy, scroll_y))
+                .cloned();
             let mut changed = false;
             if let Some(dom) = self.tab_mgr.active_tab_mut().live_dom.as_mut() {
                 if dom.active_node.is_some() {
@@ -1804,6 +1820,8 @@ impl AeroBrowser {
                     changed = true;
                 }
             }
+            let pending_href = self.pending_link_href.take();
+            let mut link_handled_by_js = false;
             #[cfg(feature = "std")]
             {
                 let nid_arg = nid.map(|n| n as i64).unwrap_or(-1);
@@ -1812,7 +1830,22 @@ impl AeroBrowser {
                 );
                 if self.sync_active_js_session_dom(&script) {
                     changed = true;
+                    link_handled_by_js = true;
                 }
+            }
+            if !matches!(target_action, Some(HitAction::Input { .. })) {
+                self.page_input_focused = false;
+            }
+            if let Some(resolved) = pending_href {
+                if !link_handled_by_js || self.tab_mgr.active_tab().js_worker.is_none() && self.tab_mgr.active_tab().js_session.is_none() {
+                    self.navigate(&resolved);
+                    return true;
+                }
+                // Even with JS active, if it's a standard link and JS didn't call preventDefault(),
+                // we still let JS handle it via SPA router or pending_nav; if JS doesn't, fallback?
+                // Wait: in async js_worker mode, sync_active_js_session_dom only queues Eval;
+                // if we want normal <a href> links to ALWAYS navigate when not SPA-intercepted,
+                // we check if the active page has no js_worker/js_session OR let JS <a href> default click navigate!
             }
             if changed {
                 self.refresh_current_page();
@@ -4174,16 +4207,26 @@ impl AeroBrowser {
                 let vy = y - TOTAL_CHROME_HEIGHT;
                 if vy >= 0 {
                     let scroll_y = self.active_tab().scroll_y;
+                    let vx = (x - geo.vp_x as i32).max(0) as f32;
+                    let vy_f = vy as f32;
+                    let nid = self
+                        .cached_display_list
+                        .as_ref()
+                        .and_then(|dl| dl.hit_test_node_vp(vx, vy_f, scroll_y));
                     let target_action = self
                         .cached_display_list
                         .as_ref()
-                        .and_then(|dl| {
-                            dl.hit_test_action(
-                                (x - geo.vp_x as i32).max(0) as f32,
-                                vy as f32 + scroll_y,
-                            )
-                        })
+                        .and_then(|dl| dl.hit_test_action_vp(vx, vy_f, scroll_y))
                         .cloned();
+                    self.pending_link_href = None;
+                    #[cfg(feature = "std")]
+                    {
+                        let nid_arg = nid.map(|n| n as i64).unwrap_or(-1);
+                        let script = format!(
+                            "globalThis.__aeroDispatchMouse('mousedown', {vx}, {vy_f}, 0, 1, 1, false, false, false, false, {nid_arg})"
+                        );
+                        self.sync_active_js_session_dom(&script);
+                    }
                     match target_action {
                         Some(HitAction::Link(href)) => {
                             self.page_input_focused = false;
@@ -4192,7 +4235,13 @@ impl AeroBrowser {
                                 .and_then(|base| base.resolve(&href))
                                 .map(|u| u.display_string())
                                 .unwrap_or(href);
-                            self.navigate(&resolved);
+                            if self.tab_mgr.active_tab().js_worker.is_none()
+                                && self.tab_mgr.active_tab().js_session.is_none()
+                            {
+                                self.navigate(&resolved);
+                            } else {
+                                self.pending_link_href = Some(resolved);
+                            }
                             return true;
                         }
                         Some(HitAction::Input {
@@ -4208,7 +4257,6 @@ impl AeroBrowser {
                                 #[cfg(feature = "std")]
                                 {
                                     self.dispatch_active_js_event(&name, "focus");
-                                    self.dispatch_active_js_event(&name, "click");
                                 }
                             }
                             if input_type == "checkbox" || input_type == "radio" {
@@ -4217,45 +4265,10 @@ impl AeroBrowser {
                             return true;
                         }
                         Some(HitAction::SubmitButton { .. }) => {
-                            #[cfg(feature = "std")]
-                            if let Some(worker) = self.tab_mgr.active_tab().js_worker.clone() {
-                                let _ = worker.cmd_tx.send(crate::tab::JsWorkerCmd::Eval(
-                                    "document.activeElement && document.activeElement.click && document.activeElement.click()".to_owned(),
-                                ));
-                            } else if let Some(js_sess) =
-                                self.tab_mgr.active_tab().js_session.clone()
-                            {
-                                let updated_dom = if let Ok(mut s) = js_sess.0.try_borrow_mut() {
-                                    let prev_mut = s.dom_mutations();
-                                    let _ = s.eval_script("document.activeElement && document.activeElement.click && document.activeElement.click()");
-                                    s.tick(16);
-                                    if s.dom_mutations() != prev_mut {
-                                        Some(s.export_dom_tree())
-                                    } else {
-                                        None
-                                    }
-                                } else {
-                                    None
-                                };
-                                if let Some(dom) = updated_dom {
-                                    let tab = self.tab_mgr.active_tab_mut();
-                                    tab.live_dom = Some(dom);
-                                    tab.dom_version = tab.dom_version.wrapping_add(1);
-                                    self.cached_dom = None;
-                                    self.cached_vp_pixels = None;
-                                }
-                            }
                             return true;
                         }
                         None => {
-                            if self.page_input_focused {
-                                self.page_input_focused = false;
-                                if let Some(prev_id) = self.focused_element_id.take() {
-                                    #[cfg(feature = "std")]
-                                    self.dispatch_active_js_event(&prev_id, "blur");
-                                    let _ = prev_id;
-                                }
-                            }
+                            return nid.is_some();
                         }
                     }
                 }
@@ -4867,6 +4880,23 @@ impl AeroBrowser {
             let active_tab = self.tab_mgr.active_tab();
             #[cfg(feature = "std")]
             {
+                let mse_frame = self.live_stream_frame.as_ref().and_then(|f| f.lock().ok().and_then(|g| g.clone()));
+                let mse_dims = self.live_stream_dims.as_ref().and_then(|d| d.lock().ok().map(|g| *g));
+                let resolve_img = |src: &str| -> Option<aero_engine::media::ImageSurface> {
+                    if src == "__aero_mse_video__" {
+                        if let (Some(pixels), Some((w, h))) = (&mse_frame, mse_dims) {
+                            if w > 0 && h > 0 && pixels.len() >= w * h {
+                                return Some(aero_engine::media::ImageSurface {
+                                    width: w,
+                                    height: h,
+                                    pixels: pixels.clone(),
+                                });
+                            }
+                        }
+                        return None;
+                    }
+                    Tab::resolve_cached_image_for_base(&cur_url, src)
+                };
                 if let Some(ref dom) = active_tab.live_dom {
                     render_dom_to_surface_with_images(
                         dom,
@@ -4874,7 +4904,7 @@ impl AeroBrowser {
                         vp_w,
                         vp_h,
                         cur_scroll_y,
-                        Some(&|src: &str| Tab::resolve_cached_image_for_base(&cur_url, src)),
+                        Some(&resolve_img),
                     )
                 } else {
                     render_html_to_surface_with_images(
@@ -4883,7 +4913,7 @@ impl AeroBrowser {
                         vp_w,
                         vp_h,
                         cur_scroll_y,
-                        Some(&|src: &str| Tab::resolve_cached_image_for_base(&cur_url, src)),
+                        Some(&resolve_img),
                     )
                 }
             }

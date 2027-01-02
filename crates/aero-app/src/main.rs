@@ -18,8 +18,8 @@ use winit::event_loop::{ActiveEventLoop, ControlFlow, EventLoop};
 use winit::keyboard::{Key, ModifiersState, NamedKey};
 use winit::window::{ResizeDirection, Window, WindowAttributes, WindowId};
 
-const DEFAULT_WIDTH: usize = 1200;
-const DEFAULT_HEIGHT: usize = 780;
+const DEFAULT_WIDTH: usize = 1360;
+const DEFAULT_HEIGHT: usize = 840;
 
 fn print_banner() {
     println!("============================================================");
@@ -984,7 +984,7 @@ impl ApplicationHandler for AeroDesktopApp {
                 } else {
                     match event.logical_key {
                         Key::Named(NamedKey::Enter) => {
-                            changed = self.browser.handle_key_with_mods(10, '\n', false)
+                            changed = self.browser.handle_key_with_mods(13, '\n', false)
                         }
                         Key::Named(NamedKey::Backspace) => {
                             changed = self.browser.handle_key_with_mods(8, '\x08', false)
