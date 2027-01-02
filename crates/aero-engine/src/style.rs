@@ -469,9 +469,23 @@ fn build_style_tree_inner<'a>(
     parent_font_size: f32,
 ) -> StyledNode<'a> {
     let node = arena.node(node_id);
-    let mut specified_values = match &node.node_type {
-        NodeType::Element(_) => match_rules_in_tree(arena, node_id, index),
-        _ => Vec::new(),
+    let is_inert_tag = node.element_data().is_some_and(|e| {
+        e.tag_name.eq_ignore_ascii_case("script")
+            || e.tag_name.eq_ignore_ascii_case("style")
+            || e.tag_name.eq_ignore_ascii_case("meta")
+            || e.tag_name.eq_ignore_ascii_case("link")
+            || e.tag_name.eq_ignore_ascii_case("title")
+            || e.tag_name.eq_ignore_ascii_case("base")
+            || e.tag_name.eq_ignore_ascii_case("noscript")
+            || e.tag_name.eq_ignore_ascii_case("template")
+    });
+    let mut specified_values = if is_inert_tag {
+        vec![("display".to_owned(), Value::Keyword("none".to_owned()))]
+    } else {
+        match &node.node_type {
+            NodeType::Element(_) => match_rules_in_tree(arena, node_id, index),
+            _ => Vec::new(),
+        }
     };
 
     // Presentational hints + inline style="..." attribute (beats normal author rules)
