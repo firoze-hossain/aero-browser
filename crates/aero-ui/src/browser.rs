@@ -1775,7 +1775,7 @@ impl AeroBrowser {
             return false;
         }
 
-        let chrome_h = TOTAL_CHROME_HEIGHT;
+        let chrome_h = self.chrome_height() as i32;
 
         match self.devtools.drag_mode {
             DevToolsDragMode::ResizeBottom => {
@@ -4125,7 +4125,7 @@ impl AeroBrowser {
                     || active_url.contains("bing.com/search?")
                     || active_url.starts_with("about:search?")
                 {
-                    let vy = y - TOTAL_CHROME_HEIGHT + self.active_tab().scroll_y as i32;
+                    let vy = y - self.chrome_height() as i32 + self.active_tab().scroll_y as i32;
                     let links: Vec<String> = {
                         let dom = self
                             .cached_dom
@@ -4151,7 +4151,7 @@ impl AeroBrowser {
                 if active_url.starts_with("about:settings")
                     || active_url.starts_with("brave://settings")
                 {
-                    let vy = y - TOTAL_CHROME_HEIGHT;
+                    let vy = y - self.chrome_height() as i32;
                     if (20..=270).contains(&x) && (56..=56 + (17 * 32)).contains(&vy) {
                         let cat_idx = ((vy - 56) / 32) as usize;
                         let categories = [
@@ -4231,7 +4231,7 @@ impl AeroBrowser {
                 }
 
                 // Generic interactive hit-testing for ALL websites (<a href>, <button>, <input>)
-                let vy = y - TOTAL_CHROME_HEIGHT;
+                let vy = y - self.chrome_height() as i32;
                 if vy >= 0 {
                     let scroll_y = self.active_tab().scroll_y;
                     let vx = (x - geo.vp_x as i32).max(0) as f32;
@@ -4712,6 +4712,22 @@ impl AeroBrowser {
                 }
             }
 
+            #[cfg(feature = "std")]
+            {
+                let mut buf = [0u8; 4];
+                let ch_str = if !ch.is_control() && ch != '\0' {
+                    ch.encode_utf8(&mut buf)
+                        .replace('\\', "\\\\")
+                        .replace('\'', "\\'")
+                } else {
+                    String::new()
+                };
+                let script = format!(
+                    "globalThis.__aeroDispatchKey({},'{}',{},{},{},{})",
+                    key_code, ch_str, ctrl, false, false, false
+                );
+                let _ = self.sync_active_js_session_dom(&script);
+            }
             // Viewport scrolling hotkeys
             match key_code {
                 38 | b'k' => {
@@ -4735,7 +4751,7 @@ impl AeroBrowser {
         }
     }
 
-    /// Handles scroll wheel or key navigation and dispatches `wheel` DOM event.
+    /// Handles scroll wheel or key navigation and dispatches `wheel` and `scroll` DOM events.
     pub fn handle_scroll(&mut self, delta_y: f32) -> bool {
         #[cfg(feature = "std")]
         {
@@ -4749,6 +4765,13 @@ impl AeroBrowser {
         let new_scroll = (tab.scroll_y + delta_y).clamp(0.0, max_scroll);
         if (new_scroll - tab.scroll_y).abs() > 0.01 {
             tab.scroll_y = new_scroll;
+            #[cfg(feature = "std")]
+            {
+                let sync_script = format!(
+                    "if (typeof globalThis.__aeroSyncScroll === 'function') globalThis.__aeroSyncScroll(window.scrollX || 0, {new_scroll});"
+                );
+                let _ = self.sync_active_js_session_dom(&sync_script);
+            }
             true
         } else {
             false

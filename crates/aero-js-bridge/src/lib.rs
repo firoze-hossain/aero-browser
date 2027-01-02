@@ -2426,4 +2426,74 @@ mod tests {
             assert_eq!(out, expected, "{name} out");
         }
     }
+
+    #[test]
+    fn step5_smooth_scroll_infinite_feed_and_keyboard_shortcuts() {
+        let html = r#"<!doctype html><html><body style="margin:0;">
+            <div style="position:fixed;top:0;left:0;width:1280px;height:56px;">
+                <input id="q" type="text">
+            </div>
+            <div id="feed" style="padding-top:60px;">
+                <div style="height:2400px;">Spacer</div>
+                <div id="sentinel" style="height:40px;">Load more</div>
+            </div>
+            <script>
+                window.__events = [];
+                window.addEventListener('scroll', () => {
+                    window.__events.push('scroll:' + window.scrollY + ':' + document.documentElement.scrollTop);
+                });
+                document.addEventListener('keydown', (e) => {
+                    if (e.key === '/' && document.activeElement !== document.getElementById('q')) {
+                        e.preventDefault();
+                        document.getElementById('q').focus();
+                    }
+                });
+                const sentinel = document.getElementById('sentinel');
+                const io = new IntersectionObserver((entries) => {
+                    for (const en of entries) {
+                        if (en.isIntersecting) {
+                            window.__events.push('io:hit:' + Math.round(en.boundingClientRect.top));
+                            for (let i = 0; i < 4; i++) {
+                                const card = document.createElement('div');
+                                card.className = 'card';
+                                card.textContent = 'item-' + i;
+                                document.getElementById('feed').appendChild(card);
+                            }
+                        }
+                    }
+                });
+                io.observe(sentinel);
+            </script>
+        </body></html>"#;
+
+        let mut b = AeroJsBridge::with_page(
+            "https://example.invalid/",
+            html,
+            std::sync::Arc::new(|_, _, _, _| None),
+            None,
+        );
+        b.step_scripts(50);
+
+        // Before scroll: sentinel is offscreen (~2460px), so no cards appended yet
+        let before_cards = b.eval_script("document.querySelectorAll('.card').length").unwrap();
+        assert_eq!(before_cards, "0");
+
+        // Scroll down 2100px: fires scroll event, shifts getBoundingClientRect, triggers IntersectionObserver
+        b.eval_script("window.scrollTo(0, 2100);").unwrap();
+        b.step_scripts(50);
+        let after_cards = b.eval_script("document.querySelectorAll('.card').length").unwrap();
+        assert_eq!(after_cards, "4", "IntersectionObserver should load 4 cards on scroll");
+        let events = b.eval_script("window.__events.join(',')").unwrap();
+        assert!(events.contains("scroll:1780:1780"), "missing scroll event: {events}");
+        assert!(events.contains("io:hit:"), "missing intersection hit: {events}");
+
+        // Global shortcut '/' focuses #q, then typing + Enter works
+        b.eval_script("globalThis.__aeroDispatchKey(191, '/', false, false, false, false);").unwrap();
+        let active_id = b.eval_script("document.activeElement && document.activeElement.id").unwrap();
+        assert_eq!(active_id, "q");
+        b.eval_script("globalThis.__aeroDispatchKey(82, 'r', false, false, false, false);").unwrap();
+        b.eval_script("globalThis.__aeroDispatchKey(85, 'u', false, false, false, false);").unwrap();
+        let val = b.eval_script("document.getElementById('q').value").unwrap();
+        assert_eq!(val, "ru");
+    }
 }

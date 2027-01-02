@@ -410,11 +410,42 @@ pub fn install_extra_web_apis(rt: &mut Runtime) {
         if (typeof window === 'object' && window) {
             window.scrollX = 0;
             window.scrollY = 0;
-            window.scrollTo = function(x, y) {
-                if (typeof x === 'object' && x) { window.scrollX = x.left || 0; window.scrollY = x.top || 0; }
-                else { window.scrollX = +x || 0; window.scrollY = +y || 0; }
+            globalThis.__aeroSyncScroll = function(sx, sy) {
+                let nextX = Math.max(0, +sx || 0);
+                let nextY = Math.max(0, +sy || 0);
+                let maxH = (typeof document !== 'undefined' && document.documentElement)
+                    ? Math.max(0, (document.documentElement.scrollHeight || 0) - (window.innerHeight || 720))
+                    : nextY;
+                if (maxH > 0) nextY = Math.min(nextY, maxH);
+                let changed = (nextX !== window.scrollX) || (nextY !== window.scrollY);
+                window.scrollX = nextX;
+                window.scrollY = nextY;
+                if (typeof document !== 'undefined' && document.documentElement) {
+                    document.documentElement.__scrollTop = nextY;
+                    document.documentElement.__scrollLeft = nextX;
+                }
+                if (changed) {
+                    try {
+                        let ev = new Event('scroll', { bubbles: false });
+                        window.dispatchEvent(ev);
+                        if (typeof document !== 'undefined') document.dispatchEvent(new Event('scroll', { bubbles: false }));
+                    } catch (_) {}
+                    if (typeof globalThis.__aeroNotifyLayoutReflow === 'function') {
+                        globalThis.__aeroNotifyLayoutReflow(window.innerWidth || 1280, window.innerHeight || 720);
+                    }
+                }
             };
-            window.scrollBy = function(dx, dy) { window.scrollX += (+dx || 0); window.scrollY += (+dy || 0); };
+            window.scrollTo = function(x, y) {
+                let tx = (typeof x === 'object' && x) ? (x.left !== undefined ? x.left : window.scrollX) : x;
+                let ty = (typeof x === 'object' && x) ? (x.top !== undefined ? x.top : window.scrollY) : y;
+                globalThis.__aeroSyncScroll(tx, ty);
+            };
+            window.scroll = window.scrollTo;
+            window.scrollBy = function(dx, dy) {
+                let ox = (typeof dx === 'object' && dx) ? (dx.left || 0) : (+dx || 0);
+                let oy = (typeof dx === 'object' && dx) ? (dx.top || 0) : (+dy || 0);
+                globalThis.__aeroSyncScroll((window.scrollX || 0) + ox, (window.scrollY || 0) + oy);
+            };
         }
         function __aeroEvalMediaFeature(expr, w, h, dpr) {
             let s = expr.trim().toLowerCase();

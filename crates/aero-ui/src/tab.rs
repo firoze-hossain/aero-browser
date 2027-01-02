@@ -164,7 +164,9 @@ impl JsWorkerHandle {
                 let mut last_mut = usize::MAX;
                 let mut last_issue_len = usize::MAX;
                 loop {
+                    let mut had_cmd = false;
                     while let Ok(cmd) = cmd_rx.try_recv() {
+                        had_cmd = true;
                         match cmd {
                             JsWorkerCmd::Eval(js) => {
                                 busy_clone.store(epoch_ms_now(), std::sync::atomic::Ordering::Relaxed);
@@ -183,8 +185,8 @@ impl JsWorkerHandle {
                         }
                     }
                     busy_clone.store(epoch_ms_now(), std::sync::atomic::Ordering::Relaxed);
-                    let ran = sess.step_scripts_sliced(8);
-                    aero_engine::js::JsEngineBackend::tick(&mut sess, 8);
+                    let ran = sess.step_scripts_sliced(if had_cmd { 2 } else { 8 });
+                    aero_engine::js::JsEngineBackend::tick(&mut sess, if had_cmd { 2 } else { 8 });
                     busy_clone.store(0, std::sync::atomic::Ordering::Relaxed);
                     let cur_mut = sess.dom_mutations();
                     let issues = sess.issues();

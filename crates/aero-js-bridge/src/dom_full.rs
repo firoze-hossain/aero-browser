@@ -2138,10 +2138,30 @@ pub fn install_full_dom_webidl(rt: &mut Runtime) {
                     let raw = __aeroLiveGetLayoutRect(this.__nid, vpW, vpH);
                     if (raw) {
                         let p = raw.split(',');
-                        let x = parseFloat(p[0]) || 0;
-                        let y = parseFloat(p[1]) || 0;
+                        let mut x = parseFloat(p[0]) || 0;
+                        let mut y = parseFloat(p[1]) || 0;
                         let w = parseFloat(p[2]) || 0;
                         let h = parseFloat(p[3]) || 0;
+                        let isFixed = false;
+                        let cur = this;
+                        while (cur && cur.nodeType === 1) {
+                            if (cur.style && cur.style.position === 'fixed') { isFixed = true; break; }
+                            if (typeof getComputedStyle === 'function') {
+                                try { if (getComputedStyle(cur).position === 'fixed') { isFixed = true; break; } } catch (_) {}
+                            }
+                            if (cur === document.documentElement) break;
+                            cur = cur.parentNode;
+                        }
+                        if (!isFixed && typeof window !== 'undefined') {
+                            x -= (window.scrollX || 0);
+                            y -= (window.scrollY || 0);
+                        }
+                        let anc = this.parentNode;
+                        while (anc && anc.nodeType === 1 && anc !== document.documentElement) {
+                            if (anc.__scrollLeft) x -= anc.__scrollLeft;
+                            if (anc.__scrollTop) y -= anc.__scrollTop;
+                            anc = anc.parentNode;
+                        }
                         return { x, y, left: x, top: y, width: w, height: h, right: x + w, bottom: y + h };
                     }
                 }
@@ -2464,16 +2484,82 @@ pub fn install_full_dom_webidl(rt: &mut Runtime) {
             el.scrollIntoView = function() {
                 if (typeof this.getBoundingClientRect === 'function' && typeof window !== 'undefined') {
                     let r = this.getBoundingClientRect();
-                    window.scrollY = Math.max(0, r.top || 0);
+                    let targetY = Math.max(0, (window.scrollY || 0) + (r.top || 0));
+                    if (typeof window.scrollTo === 'function') window.scrollTo(window.scrollX || 0, targetY);
+                    else window.scrollY = targetY;
                 }
             };
+            if (!Object.getOwnPropertyDescriptor(el, 'scrollTop')) {
+                Object.defineProperty(el, 'scrollTop', {
+                    configurable: true,
+                    get() {
+                        if (typeof document !== 'undefined' && this === document.documentElement && typeof window !== 'undefined') {
+                            return window.scrollY || 0;
+                        }
+                        return this.__scrollTop || 0;
+                    },
+                    set(v) {
+                        let nv = Math.max(0, +v || 0);
+                        if (typeof document !== 'undefined' && this === document.documentElement && typeof window !== 'undefined' && typeof window.scrollTo === 'function') {
+                            window.scrollTo(window.scrollX || 0, nv);
+                            return;
+                        }
+                        let maxT = Math.max(0, (this.scrollHeight || 0) - (this.clientHeight || 0));
+                        if (maxT > 0) nv = Math.min(nv, maxT);
+                        let changed = nv !== (this.__scrollTop || 0);
+                        this.__scrollTop = nv;
+                        if (changed) {
+                            try { this.dispatchEvent(new Event('scroll', { bubbles: false })); } catch (_) {}
+                            if (typeof globalThis.__aeroNotifyLayoutReflow === 'function' && typeof window !== 'undefined') {
+                                globalThis.__aeroNotifyLayoutReflow(window.innerWidth || 1280, window.innerHeight || 720);
+                            }
+                        }
+                    }
+                });
+            }
+            if (!Object.getOwnPropertyDescriptor(el, 'scrollLeft')) {
+                Object.defineProperty(el, 'scrollLeft', {
+                    configurable: true,
+                    get() {
+                        if (typeof document !== 'undefined' && this === document.documentElement && typeof window !== 'undefined') {
+                            return window.scrollX || 0;
+                        }
+                        return this.__scrollLeft || 0;
+                    },
+                    set(v) {
+                        let nv = Math.max(0, +v || 0);
+                        if (typeof document !== 'undefined' && this === document.documentElement && typeof window !== 'undefined' && typeof window.scrollTo === 'function') {
+                            window.scrollTo(nv, window.scrollY || 0);
+                            return;
+                        }
+                        let maxL = Math.max(0, (this.scrollWidth || 0) - (this.clientWidth || 0));
+                        if (maxL > 0) nv = Math.min(nv, maxL);
+                        let changed = nv !== (this.__scrollLeft || 0);
+                        this.__scrollLeft = nv;
+                        if (changed) {
+                            try { this.dispatchEvent(new Event('scroll', { bubbles: false })); } catch (_) {}
+                            if (typeof globalThis.__aeroNotifyLayoutReflow === 'function' && typeof window !== 'undefined') {
+                                globalThis.__aeroNotifyLayoutReflow(window.innerWidth || 1280, window.innerHeight || 720);
+                            }
+                        }
+                    }
+                });
+            }
             el.scrollTo = function(x, y) {
-                if (typeof x === 'object' && x) { this.scrollLeft = x.left || 0; this.scrollTop = x.top || 0; }
-                else { this.scrollLeft = +x || 0; this.scrollTop = +y || 0; }
+                if (typeof x === 'object' && x) {
+                    if (x.left !== undefined) this.scrollLeft = x.left;
+                    if (x.top !== undefined) this.scrollTop = x.top;
+                } else {
+                    if (x !== undefined) this.scrollLeft = +x || 0;
+                    if (y !== undefined) this.scrollTop = +y || 0;
+                }
             };
+            el.scroll = el.scrollTo;
             el.scrollBy = function(dx, dy) {
-                this.scrollLeft = (this.scrollLeft || 0) + (+dx || 0);
-                this.scrollTop = (this.scrollTop || 0) + (+dy || 0);
+                let ox = (typeof dx === 'object' && dx) ? (dx.left || 0) : (+dx || 0);
+                let oy = (typeof dx === 'object' && dx) ? (dx.top || 0) : (+dy || 0);
+                this.scrollLeft = (this.scrollLeft || 0) + ox;
+                this.scrollTop = (this.scrollTop || 0) + oy;
             };
             el.click = function() { this.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true })); };
             // addEventListener, removeEventListener, dispatchEvent inherited from EventTarget.prototype
@@ -3417,6 +3503,9 @@ pub fn install_full_dom_webidl(rt: &mut Runtime) {
                 : normCode === 9 ? 'Tab'
                 : (ch && ch !== '\0') ? ch : '';
             if (!key) return false;
+            if (normCode === 0 && key.length === 1) {
+                normCode = key.toUpperCase().charCodeAt(0);
+            }
             let code = key.length === 1 && key >= 'a' && key <= 'z' ? 'Key' + key.toUpperCase()
                 : key.length === 1 && key >= 'A' && key <= 'Z' ? 'Key' + key
                 : key.length === 1 && key >= '0' && key <= '9' ? 'Digit' + key
