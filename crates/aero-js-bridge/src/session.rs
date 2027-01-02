@@ -4,7 +4,7 @@
 
 use std::collections::VecDeque;
 
-use aero_engine::diagnostics::{BrowserIssue, IssueCategory, IssueSeverity};
+use aero_engine::diagnostics::{BrowserIssue, IssueCategory, IssueSeverity, ScriptTimingEntry};
 use aero_engine::dom::ArenaDom;
 use aero_engine::js::SharedHttpFn;
 
@@ -49,6 +49,7 @@ pub struct ScriptScheduler {
     pub prefetched_scripts: std::collections::HashMap<String, Option<String>>,
     pub lifecycle_done: bool,
     pub issues: Vec<BrowserIssue>,
+    pub script_timings: Vec<ScriptTimingEntry>,
     pub pending_navigation: Option<String>,
 }
 
@@ -74,6 +75,7 @@ impl ScriptScheduler {
             prefetched_scripts: std::collections::HashMap::new(),
             lifecycle_done: false,
             issues: Vec::new(),
+            script_timings: Vec::new(),
             pending_navigation: None,
         }
     }
@@ -264,7 +266,9 @@ impl AeroJsBridge {
                 cur_src_js, cur_src_js, cur_src_js, cur_src_js, cur_src_js, cur_src_js, entry.is_defer
             ));
 
-            let res = if entry.script_type == "module" {
+            let is_module = entry.script_type == "module";
+            let t_script = std::time::Instant::now();
+            let res = if is_module {
                 let spec = normalize_esm_url(
                     &resolved_src
                         .clone()
@@ -336,6 +340,22 @@ impl AeroJsBridge {
                 }
                 r
             };
+            self.scheduler.script_timings.push(ScriptTimingEntry {
+                url: resolved_src
+                    .clone()
+                    .unwrap_or_else(|| self.scheduler.page_url.clone()),
+                kind: if is_module {
+                    "module".to_owned()
+                } else if resolved_src.is_some() {
+                    "external".to_owned()
+                } else {
+                    "inline".to_owned()
+                },
+                bytes: code.len(),
+                exec_ms: t_script.elapsed().as_secs_f64() * 1000.0,
+                ok: res.is_ok(),
+                error: res.as_ref().err().cloned(),
+            });
             let _ = self
                 .runtime
                 .eval_formatted(&format!(
@@ -437,6 +457,10 @@ impl AeroJsBridge {
     pub fn has_pending_scripts(&self) -> bool {
         !self.scheduler.pending_scripts.is_empty()
             || !self.live_arena.borrow().pending_dynamic_scripts.is_empty()
+    }
+
+    pub fn drain_script_timings(&mut self) -> Vec<ScriptTimingEntry> {
+        std::mem::take(&mut self.scheduler.script_timings)
     }
 
     pub fn take_dom_dirty(&mut self) -> bool {

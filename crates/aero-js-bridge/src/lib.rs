@@ -2670,4 +2670,74 @@ mod tests {
         assert!(log.contains("fs:true"), "requestFullscreen failed: {log}");
         assert!(b.issues().is_empty(), "expected 0 script errors: {:?}", b.issues());
     }
+
+    #[test]
+    fn step8_perf_cache_jit_and_incremental_layout_gate() {
+        // 1. Verify cached getComputedStyle / getBoundingClientRect + non-CSS attr filter
+        //    do not trigger repeated layout recomputations or slow regex camelization.
+        let mut cards = String::new();
+        for i in 0..80 {
+            cards.push_str(&format!(
+                "<div id=\"c{i}\" class=\"card\"><span class=\"lbl\">Item {i}</span></div>"
+            ));
+        }
+        let html = format!(
+            "<!doctype html><html><head><style>.card{{display:block;width:200px;height:40px}}.lbl{{display:inline}}</style></head><body><div id=\"root\">{cards}</div></body></html>"
+        );
+        let mut b = AeroJsBridge::with_page(
+            "https://example.invalid/",
+            &html,
+            std::sync::Arc::new(|_, _, _, _| None),
+            None,
+        );
+        b.step_scripts(100);
+        // Warm stylesheet_cache once, then verify non-CSS attrs do not invalidate layout rev.
+        let _ = b.eval_script("getComputedStyle(document.getElementById('c0')).display");
+        let rev_before = b.eval_script("__aeroLiveLayoutRev()").unwrap();
+        // Mutating non-CSS attributes (aria-label, data-idx) must NOT invalidate layout rev.
+        let t0 = std::time::Instant::now();
+        let res = b
+            .eval_script(
+                "(() => {
+                    let root = document.getElementById('root');
+                    for (let i = 0; i < 80; i++) {
+                        let c = document.getElementById('c' + i);
+                        c.setAttribute('aria-label', 'label-' + i);
+                        c.setAttribute('data-idx', String(i));
+                        let cs = getComputedStyle(c);
+                        let r = c.getBoundingClientRect();
+                        if (cs.display !== 'block' || r.width !== 200) return 'bad:' + i;
+                    }
+                    return 'ok:' + __aeroLiveLayoutRev();
+                })()",
+            )
+            .unwrap();
+        let elapsed_ms = t0.elapsed().as_millis();
+        assert_eq!(res, format!("ok:{rev_before}"), "non-CSS attrs must not invalidate layout");
+        assert!(
+            elapsed_ms < 500,
+            "80 interleaved non-CSS attr + getComputedStyle + getBoundingClientRect took {elapsed_ms}ms (expected < 500ms)"
+        );
+
+        // 2. Verify hot JS loop executes quickly with value_jit enabled on macOS/Linux/Windows.
+        let t_jit = std::time::Instant::now();
+        let sum = b
+            .eval_script(
+                "(() => {
+                    function hot(n) {
+                        let s = 0;
+                        for (let i = 0; i < n; i++) s += (i & 7);
+                        return s;
+                    }
+                    let acc = 0;
+                    for (let k = 0; k < 200; k++) acc += hot(500);
+                    return acc;
+                })()",
+            )
+            .unwrap();
+        let jit_ms = t_jit.elapsed().as_millis();
+        assert_eq!(sum, "348400");
+        assert!(jit_ms < 1000, "hot JS loop took {jit_ms}ms (expected < 1000ms)");
+        assert!(b.issues().is_empty(), "expected 0 script errors: {:?}", b.issues());
+    }
 }

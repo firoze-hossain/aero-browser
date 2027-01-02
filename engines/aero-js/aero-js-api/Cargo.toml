@@ -5,8 +5,9 @@ edition.workspace = true
 license.workspace = true
 
 [features]
-default = ["std"]
+default = ["std", "jit"]
 std = ["aero-js/std"]
+jit = ["aero-js/jit"]
 
 [dependencies]
 aero-js = { path = "../aero-js", default-features = false }

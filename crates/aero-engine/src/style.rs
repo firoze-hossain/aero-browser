@@ -405,6 +405,26 @@ impl<'a> RuleIndex<'a> {
     }
 }
 
+/// Returns the lowercase set of attribute names referenced by `[attr]` selectors in `stylesheet`.
+pub fn stylesheet_attr_names(stylesheet: &StyleSheet) -> std::collections::HashSet<String> {
+    let mut out = std::collections::HashSet::new();
+    for rule in &stylesheet.rules {
+        for sel in &rule.complex_selectors {
+            for (part, _) in &sel.parts {
+                for attr in &part.attributes {
+                    out.insert(attr.attr_name().to_ascii_lowercase());
+                }
+            }
+        }
+        for sel in &rule.selectors {
+            for attr in &sel.attributes {
+                out.insert(attr.attr_name().to_ascii_lowercase());
+            }
+        }
+    }
+    out
+}
+
 /// Builds a styled tree from an `ArenaDom` and a stylesheet with full cascade & inheritance.
 pub fn build_style_tree<'a>(
     arena: &'a ArenaDom,

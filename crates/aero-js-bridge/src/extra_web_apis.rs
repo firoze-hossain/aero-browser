@@ -204,6 +204,84 @@ pub fn install_extra_web_apis(rt: &mut Runtime) {
             back() { this.go(-1); },
             forward() { this.go(1); }
         };
+        const __aeroCamelCache = new Map();
+        function __aeroCamelCase(k) {
+            let cached = __aeroCamelCache.get(k);
+            if (cached !== undefined) return cached;
+            if (k.indexOf('-') === -1) {
+                __aeroCamelCache.set(k, k);
+                return k;
+            }
+            let res = '';
+            let up = false;
+            for (let i = 0; i < k.length; i++) {
+                let ch = k[i];
+                if (ch === '-') {
+                    up = true;
+                } else if (up) {
+                    res += ch.toUpperCase();
+                    up = false;
+                } else {
+                    res += ch;
+                }
+            }
+            __aeroCamelCache.set(k, res);
+            return res;
+        }
+        let __aeroCsCache = new Map();
+        let __aeroCsCacheKey = '';
+        let __aeroCsDefaults = {
+            visibility: 'visible',
+            opacity: '1',
+            position: 'static',
+            color: 'rgb(0, 0, 0)',
+            backgroundColor: 'rgba(0, 0, 0, 0)',
+            fontSize: '16px',
+            fontFamily: 'sans-serif',
+            pointerEvents: 'auto',
+            zIndex: 'auto',
+            direction: 'ltr',
+            boxSizing: 'content-box',
+            overflow: 'visible',
+            overflowX: 'visible',
+            overflowY: 'visible',
+            transform: 'none',
+            transition: 'all 0s ease 0s',
+            transitionDuration: '0s',
+            transitionDelay: '0s',
+            transitionProperty: 'all',
+            transitionTimingFunction: 'ease',
+            animation: 'none 0s ease 0s 1 normal none running',
+            animationDuration: '0s',
+            animationDelay: '0s',
+            animationName: 'none',
+            width: 'auto',
+            height: 'auto',
+            minWidth: '0px',
+            minHeight: '0px',
+            maxWidth: 'none',
+            maxHeight: 'none',
+            top: 'auto',
+            right: 'auto',
+            bottom: 'auto',
+            left: 'auto',
+            marginTop: '0px',
+            marginRight: '0px',
+            marginBottom: '0px',
+            marginLeft: '0px',
+            paddingTop: '0px',
+            paddingRight: '0px',
+            paddingBottom: '0px',
+            paddingLeft: '0px',
+            borderTopWidth: '0px',
+            borderRightWidth: '0px',
+            borderBottomWidth: '0px',
+            borderLeftWidth: '0px',
+            lineHeight: 'normal',
+            whiteSpace: 'normal',
+            flexDirection: 'row',
+            flexWrap: 'nowrap'
+        };
         function getComputedStyle(el) {
             let st = (el && el.style) ? el.style : {};
             let tag = (el && el.tagName) ? String(el.tagName).toLowerCase() : 'div';
@@ -212,112 +290,84 @@ pub fn install_extra_web_apis(rt: &mut Runtime) {
                 : (tag === 'script' || tag === 'style' || tag === 'head' || tag === 'meta' || tag === 'link')
                     ? 'none'
                     : 'block';
-            let defaults = {
-                display: defaultDisplay,
-                visibility: 'visible',
-                opacity: '1',
-                position: 'static',
-                color: 'rgb(0, 0, 0)',
-                backgroundColor: 'rgba(0, 0, 0, 0)',
-                fontSize: '16px',
-                fontFamily: 'sans-serif',
-                pointerEvents: 'auto',
-                zIndex: 'auto',
-                direction: 'ltr',
-                boxSizing: 'content-box',
-                overflow: 'visible',
-                overflowX: 'visible',
-                overflowY: 'visible',
-                transform: 'none',
-                transition: 'all 0s ease 0s',
-                transitionDuration: '0s',
-                transitionDelay: '0s',
-                transitionProperty: 'all',
-                transitionTimingFunction: 'ease',
-                animation: 'none 0s ease 0s 1 normal none running',
-                animationDuration: '0s',
-                animationDelay: '0s',
-                animationName: 'none',
-                width: 'auto',
-                height: 'auto',
-                minWidth: '0px',
-                minHeight: '0px',
-                maxWidth: 'none',
-                maxHeight: 'none',
-                top: 'auto',
-                right: 'auto',
-                bottom: 'auto',
-                left: 'auto',
-                marginTop: '0px',
-                marginRight: '0px',
-                marginBottom: '0px',
-                marginLeft: '0px',
-                paddingTop: '0px',
-                paddingRight: '0px',
-                paddingBottom: '0px',
-                paddingLeft: '0px',
-                borderTopWidth: '0px',
-                borderRightWidth: '0px',
-                borderBottomWidth: '0px',
-                borderLeftWidth: '0px',
-                lineHeight: 'normal',
-                whiteSpace: 'normal',
-                flexDirection: 'row',
-                flexWrap: 'nowrap'
-            };
-            let out = Object.assign({}, defaults);
+            let vpW = (typeof window !== 'undefined' && window.innerWidth) ? window.innerWidth : 1280;
+            let vpH = (typeof window !== 'undefined' && window.innerHeight) ? window.innerHeight : 720;
+            let rev = (typeof __aeroLiveLayoutRev === 'function') ? __aeroLiveLayoutRev() : 0;
+            let cacheKey = rev + ':' + vpW + ':' + vpH;
+            if (__aeroCsCacheKey !== cacheKey) {
+                __aeroCsCache.clear();
+                __aeroCsCacheKey = cacheKey;
+            }
+            let baseObj = null;
             if (el && el.__nid !== undefined && typeof __aeroLiveGetComputedStyle === 'function') {
-                try {
-                    let vpW = (typeof window !== 'undefined' && window.innerWidth) ? window.innerWidth : 1280;
-                    let vpH = (typeof window !== 'undefined' && window.innerHeight) ? window.innerHeight : 720;
-                    let rawCs = __aeroLiveGetComputedStyle(el.__nid, vpW, vpH);
-                    if (rawCs) {
-                        let parsedCs = JSON.parse(rawCs);
-                        for (let k in parsedCs) {
-                            let v = parsedCs[k];
-                            if ((k === 'width' || k === 'height' || k === 'left' || k === 'top') && typeof v === 'string' && v.endsWith('px')) {
-                                let num = parseFloat(v);
-                                if (!isNaN(num)) v = (Math.round(num * 1000) / 1000) + 'px';
+                baseObj = __aeroCsCache.get(el.__nid);
+                if (!baseObj) {
+                    baseObj = Object.assign({ display: defaultDisplay }, __aeroCsDefaults);
+                    try {
+                        let rawCs = __aeroLiveGetComputedStyle(el.__nid, vpW, vpH);
+                        if (rawCs) {
+                            let parsedCs = JSON.parse(rawCs);
+                            for (let k in parsedCs) {
+                                let v = parsedCs[k];
+                                if ((k === 'width' || k === 'height' || k === 'left' || k === 'top') && typeof v === 'string' && v.endsWith('px')) {
+                                    let num = parseFloat(v);
+                                    if (!isNaN(num)) v = (Math.round(num * 1000) / 1000) + 'px';
+                                }
+                                baseObj[k] = v;
+                                baseObj[__aeroCamelCase(k)] = v;
                             }
-                            out[k] = v;
-                            let camel = ('' + k).replace(/-([a-z])/g, function(_, c) { return c.toUpperCase(); });
-                            out[camel] = v;
                         }
-                    }
-                } catch (_) {}
+                    } catch (_) {}
+                    __aeroCsCache.set(el.__nid, baseObj);
+                }
             }
             if (st && typeof st._ensureInit === 'function') st._ensureInit();
-            if (st && st.__props) {
-                for (let kv of st.__props) {
-                    let k = kv[0], v = kv[1];
-                    if ((k === 'width' || k === 'height' || k === 'left' || k === 'top') && out[k] && out[k] !== 'auto') {
-                        continue;
+            let hasInline = !!(st && st.__props && st.__props.length > 0);
+            let out;
+            if (baseObj && !hasInline && !(el && el.hidden)) {
+                out = baseObj;
+            } else {
+                out = baseObj ? Object.assign({}, baseObj) : Object.assign({ display: defaultDisplay }, __aeroCsDefaults);
+                if (hasInline) {
+                    for (let kv of st.__props) {
+                        let k = kv[0], v = kv[1];
+                        if ((k === 'width' || k === 'height' || k === 'left' || k === 'top') && out[k] && out[k] !== 'auto') {
+                            continue;
+                        }
+                        out[k] = v;
+                        out[__aeroCamelCase(k)] = v;
                     }
-                    out[k] = v;
-                    let camel = ('' + k).replace(/-([a-z])/g, function(_, c) { return c.toUpperCase(); });
-                    out[camel] = v;
                 }
+                if (el && el.hidden) out.display = 'none';
             }
-            if (el && el.hidden) out.display = 'none';
-            out.getPropertyValue = function(prop) {
-                let k = String(prop || '');
-                let camel = k.replace(/-([a-z])/g, function(_, c) { return c.toUpperCase(); });
-                if (this[k] !== undefined && this[k] !== '') return String(this[k]);
-                if (this[camel] !== undefined && this[camel] !== '') return String(this[camel]);
-                if (st && typeof st.getPropertyValue === 'function') {
-                    let sv = st.getPropertyValue(k);
-                    if (sv !== undefined && sv !== null && sv !== '') return String(sv);
-                }
-                return '';
-            };
+            if (!out.getPropertyValue) {
+                out.getPropertyValue = function(prop) {
+                    let k = String(prop || '');
+                    let camel = __aeroCamelCase(k);
+                    if (this[k] !== undefined && this[k] !== '') return String(this[k]);
+                    if (this[camel] !== undefined && this[camel] !== '') return String(this[camel]);
+                    if (st && typeof st.getPropertyValue === 'function') {
+                        let sv = st.getPropertyValue(k);
+                        if (sv !== undefined && sv !== null && sv !== '') return String(sv);
+                    }
+                    return '';
+                };
+            }
+            if (out === baseObj && out.__aeroProxy) {
+                return out.__aeroProxy;
+            }
             if (typeof Proxy === 'function') {
-                return new Proxy(out, {
+                let px = new Proxy(out, {
                     get(target, prop) {
                         if (prop in target) return target[prop];
                         if (typeof prop === 'string') return '';
                         return undefined;
                     }
                 });
+                if (out === baseObj) {
+                    Object.defineProperty(out, '__aeroProxy', { value: px, enumerable: false });
+                }
+                return px;
             }
             return out;
         }

@@ -1038,7 +1038,12 @@ pub fn try_compile_tier(code: &CodeBlock, tier: JitTier) -> Option<CompiledJit> 
     compile_x86_64(ops, code.arity, tier)
 }
 
-#[cfg(all(feature = "jit", feature = "std"))]
+#[cfg(all(
+    feature = "jit",
+    feature = "std",
+    any(target_arch = "x86_64", target_arch = "aarch64"),
+    target_os = "linux"
+))]
 fn reads_r0_before_write(ops: &[Op]) -> bool {
     let mut r0_written = false;
     for &op in ops {
@@ -2120,6 +2125,20 @@ fn compile_aarch64(ops: &[Op], arity: u16, tier: JitTier) -> Option<CompiledJit>
     target_os = "linux"
 )))]
 pub fn try_compile_tier(_code: &CodeBlock, _tier: JitTier) -> Option<CompiledJit> {
+    None
+}
+
+#[cfg(not(all(
+    feature = "jit",
+    feature = "std",
+    any(target_arch = "x86_64", target_arch = "aarch64"),
+    target_os = "linux"
+)))]
+pub fn try_compile_tier_checked(
+    _code: &CodeBlock,
+    _tier: JitTier,
+    _atoms: &crate::string::AtomTable,
+) -> Option<CompiledJit> {
     None
 }
 

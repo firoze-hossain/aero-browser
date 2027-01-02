@@ -3203,7 +3203,7 @@ impl Tab {
                 (
                     sess.drain_issues(),
                     Vec::new(),
-                    Vec::new(),
+                    sess.drain_script_timings(),
                     Some(sess.export_dom_tree()),
                     pending_redirect,
                 )

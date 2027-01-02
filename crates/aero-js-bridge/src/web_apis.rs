@@ -1534,14 +1534,13 @@ pub fn install_web_apis(rt: &mut Runtime, http_fn: Option<SharedHttpCallback>) -
             unobserve(target) { this.__targets = this.__targets.filter(t => t !== target); }
             disconnect() { this.__targets = []; }
         }
-        function __aeroComputeIntersectionEntry(io, target, vpW, vpH) {
+        function __aeroComputeIntersectionEntry(io, target, vpW, vpH, rectFn) {
             let zeroRect = { x: 0, y: 0, width: 0, height: 0, top: 0, right: 0, bottom: 0, left: 0 };
-            let rect = (target && typeof target.getBoundingClientRect === 'function')
-                ? target.getBoundingClientRect()
-                : zeroRect;
+            let getR = rectFn || (n => (n && typeof n.getBoundingClientRect === 'function') ? n.getBoundingClientRect() : zeroRect);
+            let rect = target ? getR(target) : zeroRect;
             let root = io.__opts && io.__opts.root;
-            let rb = (root && typeof root.getBoundingClientRect === 'function')
-                ? root.getBoundingClientRect()
+            let rb = root
+                ? getR(root)
                 : { x: 0, y: 0, width: vpW, height: vpH, top: 0, right: vpW, bottom: vpH, left: 0 };
             let hidden = false;
             if (typeof getComputedStyle === 'function' && target && target.nodeType === 1) {
@@ -1572,7 +1571,7 @@ pub fn install_web_apis(rt: &mut Runtime, http_fn: Option<SharedHttpCallback>) -
                         let acs = getComputedStyle(curAnc);
                         let ov = (acs && (acs.overflow || acs.overflowY || acs.overflowX)) || '';
                         if (ov === 'hidden' || ov === 'clip' || ov === 'scroll' || ov === 'auto') {
-                            let ar = curAnc.getBoundingClientRect();
+                            let ar = getR(curAnc);
                             ix0 = Math.max(ix0, ar.left);
                             iy0 = Math.max(iy0, ar.top);
                             ix1 = Math.min(ix1, ar.right);
@@ -1654,24 +1653,42 @@ pub fn install_web_apis(rt: &mut Runtime, http_fn: Option<SharedHttpCallback>) -
                 try { Object.defineProperty(proto, k, { enumerable: true }); } catch (_) {}
             }
         }
+        let __aeroLastReflowSig = '';
         function __aeroNotifyLayoutReflow(vpW, vpH) {
             let __hasRo = false;
+            let __targetCount = 0;
             for (let ro of __aeroResizeObservers) {
-                if (ro.__targets.length > 0 && typeof ro.__cb === 'function') { __hasRo = true; break; }
+                __targetCount += ro.__targets.length;
+                if (ro.__targets.length > 0 && typeof ro.__cb === 'function') { __hasRo = true; }
             }
             let __hasIo = false;
             for (let io of __aeroIntersectionObservers) {
-                if (io.__targets.length > 0 && typeof io.__cb === 'function') { __hasIo = true; break; }
+                __targetCount += io.__targets.length;
+                if (io.__targets.length > 0 && typeof io.__cb === 'function') { __hasIo = true; }
             }
             if (!__hasRo && !__hasIo) return;
+            let __rev = (typeof __aeroLiveLayoutRev === 'function') ? __aeroLiveLayoutRev() : 0;
+            let __sx = (typeof window !== 'undefined' && window.scrollX) ? window.scrollX : 0;
+            let __sy = (typeof window !== 'undefined' && window.scrollY) ? window.scrollY : 0;
+            let __sig = __rev + ':' + vpW + ':' + vpH + ':' + __sx + ':' + __sy + ':' + __targetCount;
+            if (__aeroLastReflowSig === __sig) return;
+            __aeroLastReflowSig = __sig;
+            let __rectCache = new Map();
+            let __getRect = (node) => {
+                let c = __rectCache.get(node);
+                if (c) return c;
+                let r = (node && typeof node.getBoundingClientRect === 'function')
+                    ? node.getBoundingClientRect()
+                    : { x: 0, y: 0, width: vpW, height: vpH, top: 0, right: vpW, bottom: vpH, left: 0 };
+                __rectCache.set(node, r);
+                return r;
+            };
             for (let ro of __aeroResizeObservers) {
                 if (ro.__targets.length === 0 || typeof ro.__cb !== 'function') continue;
                 if (!ro.__lastSize) ro.__lastSize = new WeakMap();
                 let changed = [];
                 for (let t of ro.__targets) {
-                    let rect = t && typeof t.getBoundingClientRect === 'function'
-                        ? t.getBoundingClientRect()
-                        : { x: 0, y: 0, width: vpW, height: vpH, top: 0, right: vpW, bottom: vpH, left: 0 };
+                    let rect = __getRect(t);
                     let sig = Math.round(rect.width) + 'x' + Math.round(rect.height);
                     if (ro.__lastSize.get(t) !== sig) {
                         ro.__lastSize.set(t, sig);
@@ -1687,7 +1704,7 @@ pub fn install_web_apis(rt: &mut Runtime, http_fn: Option<SharedHttpCallback>) -
                 if (io.__targets.length === 0 || typeof io.__cb !== 'function') continue;
                 let changed = [];
                 for (let t of io.__targets) {
-                    let entry = __aeroComputeIntersectionEntry(io, t, vpW, vpH);
+                    let entry = __aeroComputeIntersectionEntry(io, t, vpW, vpH, __getRect);
                     let sig = entry.isIntersecting + ':' + entry.intersectionRatio;
                     if (io.__lastState.get(t) !== sig) {
                         io.__lastState.set(t, sig);

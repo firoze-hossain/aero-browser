@@ -168,7 +168,7 @@ impl GcHeap {
             approx_bytes: 0,
             nursery_count: 0,
             total_collections: 0,
-            threshold: 4096,
+            threshold: 32768,
             stress_mode: false,
             roots: Vec::new(),
             #[cfg(feature = "std")]
@@ -285,7 +285,7 @@ impl GcHeap {
             }
         }
         self.total_collections += 1;
-        self.threshold = (self.alloc_count * 2).max(4096);
+        self.threshold = (self.alloc_count * 2).max(32768);
         #[cfg(feature = "std")]
         self.pause_us.push(t0.elapsed().as_micros() as u64);
         freed

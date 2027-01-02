@@ -248,7 +248,6 @@ pub fn compute_dom_layout_and_styles_with_sheet(
             return;
         }
         let mut props = BTreeMap::new();
-        sn.custom_props.collect_into(&mut props);
         for (k, v) in &sn.specified_values {
             props.insert(k.clone(), style::value_to_css_string(v));
         }
@@ -341,6 +340,18 @@ pub fn compute_dom_layout_and_styles_with_sheet(
     }
     collect_rects(&layout_root, &mut rects_map, &mut styles_map);
 
+    fn mark_hidden_both(sn: &StyledNode<'_>, rects: &mut BTreeMap<NodeId, ComputedLayoutRect>) {
+        rects.entry(sn.id).or_insert(ComputedLayoutRect {
+            border: (0.0, 0.0, 0.0, 0.0),
+            padding_wh: (0.0, 0.0),
+            scroll_wh: (0.0, 0.0),
+        });
+        for c in &sn.children {
+            mark_hidden_both(c, rects);
+        }
+    }
+    mark_hidden_both(&styled_root, &mut rects_map);
+
     (rects_map, styles_map)
 }
 
@@ -355,8 +366,12 @@ pub fn compute_dom_layout_rects_with_sheet(
 ) -> std::collections::BTreeMap<NodeId, ComputedLayoutRect> {
     use std::collections::BTreeMap;
 
+    let prof = std::env::var_os("AERO_PROFILE_RENDER").is_some();
+    let t0 = std::time::Instant::now();
     let styled_root = build_style_tree(dom_root, stylesheet, None);
+    let t1 = std::time::Instant::now();
     let mut layout_root = build_layout_tree(&styled_root);
+    let t2 = std::time::Instant::now();
     let mut viewport_dims = Dimensions::default();
     viewport_dims.content.width = viewport_w as f32;
     viewport_dims.content.height = viewport_h as f32;
@@ -365,6 +380,14 @@ pub fn compute_dom_layout_rects_with_sheet(
         (viewport_w as f32, viewport_h as f32),
         dom_root.quirks_mode,
     );
+    if prof {
+        eprintln!(
+            "[prof] rect_pass: style={:.1}ms tree={:.1}ms layout={:.1}ms",
+            t1.duration_since(t0).as_secs_f64() * 1000.0,
+            t2.duration_since(t1).as_secs_f64() * 1000.0,
+            t2.elapsed().as_secs_f64() * 1000.0,
+        );
+    }
 
     fn compute_scroll_bounds_rect(lb: &LayoutBox<'_>) -> (f32, f32) {
         let pb = lb.dimensions.padding_box();
