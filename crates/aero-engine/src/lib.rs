@@ -237,6 +237,9 @@ pub fn compute_dom_layout_and_styles_with_sheet(
 
     let mut styles_map: BTreeMap<NodeId, BTreeMap<String, String>> = BTreeMap::new();
     fn collect_styles(sn: &StyledNode<'_>, out: &mut BTreeMap<NodeId, BTreeMap<String, String>>) {
+        if sn.is_pseudo {
+            return;
+        }
         let mut props = BTreeMap::new();
         sn.custom_props.collect_into(&mut props);
         for (k, v) in &sn.specified_values {
@@ -302,6 +305,9 @@ pub fn compute_dom_layout_and_styles_with_sheet(
         styles: &mut BTreeMap<NodeId, BTreeMap<String, String>>,
     ) {
         if let Some(sn) = lb.get_styled_node() {
+            if sn.is_pseudo {
+                return;
+            }
             let bb = lb.dimensions.border_box();
             let pb = lb.dimensions.padding_box();
             let cb = lb.dimensions.content;
@@ -374,6 +380,9 @@ pub fn compute_dom_layout_rects_with_sheet(
     let mut rects_map: BTreeMap<NodeId, ComputedLayoutRect> = BTreeMap::new();
     fn collect_rects(lb: &LayoutBox<'_>, rects: &mut BTreeMap<NodeId, ComputedLayoutRect>) {
         if let Some(sn) = lb.get_styled_node() {
+            if sn.is_pseudo {
+                return;
+            }
             let bb = lb.dimensions.border_box();
             let pb = lb.dimensions.padding_box();
             let (sw, sh) = compute_scroll_bounds_rect(lb);
@@ -2866,5 +2875,98 @@ mod tests {
             if g > 100 && r < 40 && b < 40 { has_green = true; }
         }
         assert!(has_red && has_blue && has_green, "expected gradient red/blue + currentColor green: r={has_red} b={has_blue} g={has_green}");
+    }
+
+    #[test]
+    fn test_step3_responsive_layout_box_tree_parity() {
+        let html = r#"<!DOCTYPE html><html><head><style>
+            * { box-sizing: border-box; margin: 0; padding: 0; }
+            @media (hover: hover) and (min-height: 600px) {
+                #hover-ok { width: 120px; height: 20px; }
+            }
+            @media (hover: none) {
+                #hover-ok { width: 10px; }
+            }
+            .meta-item::after {
+                content: "•";
+                display: inline-block;
+                margin: 0 4px;
+            }
+            .clamp {
+                width: 120px;
+                display: -webkit-box;
+                -webkit-box-orient: vertical;
+                -webkit-line-clamp: 2;
+                line-height: 20px;
+                overflow: hidden;
+                text-overflow: ellipsis;
+            }
+            .rel { position: relative; width: 200px; height: 100px; }
+            .static-wrap { overflow: hidden; height: 0px; }
+            .abs-badge { position: absolute; right: 4px; bottom: 4px; width: 40px; height: 20px; }
+            .flex-col { display: flex; flex-direction: column; justify-content: center; height: 300px; }
+            .fixed-bar { position: fixed; top: 56px; left: 72px; width: 100px; height: 30px; }
+            .ar { width: 160px; aspect-ratio: 16 / 9; }
+            .glass { width: 80px; height: 40px; backdrop-filter: blur(4px); clip-path: inset(4px 8px); }
+        </style></head><body>
+            <div id="hover-ok"></div>
+            <div id="meta"><span id="m1" class="meta-item">202M views</span><span id="m2">5 months ago</span></div>
+            <div id="clamp" class="clamp">This is a very long video title that definitely wraps across more than two lines</div>
+            <div class="rel"><div class="static-wrap"><div id="badge" class="abs-badge">1:23</div></div></div>
+            <div class="flex-col"><div><div id="fbar" class="fixed-bar"></div></div></div>
+            <div id="ar" class="ar"></div>
+            <div id="glass" class="glass"></div>
+        </body></html>"#;
+
+        let dom = crate::html::HtmlParser::parse(html);
+        let (rects, _) = crate::compute_dom_layout_and_styles(&dom, 1280, 720);
+
+        let hover_id = dom.get_element_by_id("hover-ok").unwrap();
+        assert!((rects[&hover_id].border.2 - 120.0).abs() < 0.5, "hover media query failed");
+
+        let clamp_id = dom.get_element_by_id("clamp").unwrap();
+        assert!(rects[&clamp_id].border.3 <= 40.5, "-webkit-line-clamp height={}", rects[&clamp_id].border.3);
+
+        let badge_id = dom.get_element_by_id("badge").unwrap();
+        assert!(
+            (rects[&badge_id].border.0 - 156.0).abs() < 1.0 && rects[&badge_id].border.1 > 50.0,
+            "position:absolute inside static overflow:hidden failed: {:?}",
+            rects[&badge_id].border
+        );
+
+        let fbar_id = dom.get_element_by_id("fbar").unwrap();
+        assert!(
+            (rects[&fbar_id].border.0 - 72.0).abs() < 0.5 && (rects[&fbar_id].border.1 - 56.0).abs() < 0.5,
+            "position:fixed shifted by ancestor flex centering: {:?}",
+            rects[&fbar_id].border
+        );
+
+        let ar_id = dom.get_element_by_id("ar").unwrap();
+        assert!((rects[&ar_id].border.3 - 90.0).abs() < 0.5, "aspect-ratio 16/9 failed");
+
+        let mut sheet = crate::css::default_user_agent_stylesheet();
+        crate::extract_embedded_styles_with_viewport(&dom, &mut sheet, 1280.0, 720.0);
+        let styled = crate::style::build_style_tree(&dom, &sheet, None);
+        let lb = crate::layout::build_layout_tree(&styled);
+        let mut lb_mut = lb;
+        let mut vp = crate::layout::Dimensions::default();
+        vp.content.width = 1280.0;
+        vp.content.height = 720.0;
+        lb_mut.layout_with_viewport(vp, (1280.0, 720.0));
+        let dl = crate::render::build_display_list(&lb_mut);
+        let texts: Vec<&str> = dl
+            .items
+            .iter()
+            .filter_map(|it| match it {
+                crate::render::DisplayItem::TextRun { text, .. } => Some(text.as_str()),
+                _ => None,
+            })
+            .collect();
+        assert!(texts.iter().any(|t| t.contains('•')), "::after content bullet missing: {texts:?}");
+        assert!(texts.iter().any(|t| t.ends_with("...")), "-webkit-line-clamp ellipsis missing: {texts:?}");
+        assert!(
+            dl.items.iter().any(|it| matches!(it, crate::render::DisplayItem::BackdropFilter { .. })),
+            "backdrop-filter DisplayItem missing"
+        );
     }
 }

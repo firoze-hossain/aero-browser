@@ -1234,7 +1234,35 @@ impl CssParser {
         {
             return false;
         }
-        // Check all min-width / max-width constraints in this branch
+        if q.contains("prefers-contrast: more")
+            || q.contains("prefers-contrast:more")
+            || q.contains("prefers-contrast: high")
+            || q.contains("prefers-contrast:high")
+            || q.contains("prefers-contrast: custom")
+            || q.contains("prefers-contrast:custom")
+        {
+            return false;
+        }
+        if q.contains("prefers-reduced-transparency: reduce")
+            || q.contains("prefers-reduced-transparency:reduce")
+        {
+            return false;
+        }
+        if q.contains("forced-colors: active") || q.contains("forced-colors:active") {
+            return false;
+        }
+        let compact = q.replace(' ', "");
+        if compact.contains("hover:none") || compact.contains("any-hover:none") {
+            return false;
+        }
+        if compact.contains("pointer:coarse")
+            || compact.contains("pointer:none")
+            || compact.contains("any-pointer:coarse")
+            || compact.contains("any-pointer:none")
+        {
+            return false;
+        }
+        // Check all min-width / max-width / min-height / max-height constraints in this branch
         let mut scan = q;
         while let Some(idx) = scan.find("min-width") {
             let after = scan[idx + 9..].trim_start();
@@ -1259,7 +1287,30 @@ impl CssParser {
             }
             scan = &scan[idx + 9..];
         }
-        let compact = q.replace(' ', "");
+        let mut scan = q;
+        while let Some(idx) = scan.find("min-height") {
+            let after = scan[idx + 10..].trim_start();
+            if let Some(rest) = after.strip_prefix(':') {
+                if let Some(px) = extract_first_px(rest) {
+                    if self.viewport_h < px {
+                        return false;
+                    }
+                }
+            }
+            scan = &scan[idx + 10..];
+        }
+        let mut scan = q;
+        while let Some(idx) = scan.find("max-height") {
+            let after = scan[idx + 10..].trim_start();
+            if let Some(rest) = after.strip_prefix(':') {
+                if let Some(px) = extract_first_px(rest) {
+                    if self.viewport_h > px {
+                        return false;
+                    }
+                }
+            }
+            scan = &scan[idx + 10..];
+        }
         let mut s = compact.as_str();
         while let Some(idx) = s.find("width<=") {
             if let Some(px) = extract_first_px(&s[idx + 7..]) {
@@ -1299,6 +1350,46 @@ impl CssParser {
                 }
             }
             s = &s[idx + 7..];
+        }
+        let mut s = compact.as_str();
+        while let Some(idx) = s.find("height<=") {
+            if let Some(px) = extract_first_px(&s[idx + 8..]) {
+                if self.viewport_h > px {
+                    return false;
+                }
+            }
+            s = &s[idx + 8..];
+        }
+        let mut s = compact.as_str();
+        while let Some(idx) = s.find("height>=") {
+            if let Some(px) = extract_first_px(&s[idx + 8..]) {
+                if self.viewport_h < px {
+                    return false;
+                }
+            }
+            s = &s[idx + 8..];
+        }
+        let mut s = compact.as_str();
+        while let Some(idx) = s.find("(height<") {
+            if !s[idx..].starts_with("(height<=") {
+                if let Some(px) = extract_first_px(&s[idx + 8..]) {
+                    if self.viewport_h >= px {
+                        return false;
+                    }
+                }
+            }
+            s = &s[idx + 8..];
+        }
+        let mut s = compact.as_str();
+        while let Some(idx) = s.find("(height>") {
+            if !s[idx..].starts_with("(height>=") {
+                if let Some(px) = extract_first_px(&s[idx + 8..]) {
+                    if self.viewport_h <= px {
+                        return false;
+                    }
+                }
+            }
+            s = &s[idx + 8..];
         }
         true
     }

@@ -113,6 +113,11 @@ pub enum DisplayItem {
     },
     /// Restore parent scroll offset after a sticky subtree.
     PopSticky,
+    /// Apply CSS `backdrop-filter` to the destination surface under `rect`.
+    BackdropFilter {
+        rect: Rect,
+        ops: Vec<aero_gfx::FilterOp>,
+    },
 }
 
 /// Interactive hit target recorded during display list construction.
@@ -279,6 +284,7 @@ impl DisplayList {
                 | DisplayItem::LinearGradient { rect, .. }
                 | DisplayItem::GradientRect { rect, .. }
                 | DisplayItem::ApplyFilter { rect, .. }
+                | DisplayItem::BackdropFilter { rect, .. }
                 | DisplayItem::Image { rect, .. } => {
                     if depth > 0 {
                         let y0 = round_i32(rect.y - eff_scroll_y);
@@ -370,6 +376,7 @@ impl DisplayList {
                 | DisplayItem::BoxShadow { rect, .. }
                 | DisplayItem::GradientRect { rect, .. }
                 | DisplayItem::ApplyFilter { rect, .. }
+                | DisplayItem::BackdropFilter { rect, .. }
                 | DisplayItem::Image { rect, .. } => {
                     let sy = rect.y - eff_scroll_y;
                     sy + rect.height >= 0.0 && sy <= sh_f
@@ -714,6 +721,37 @@ impl DisplayList {
                         *bottom_color,
                     );
                 }
+                DisplayItem::BackdropFilter { rect, ops } => {
+                    let rx = round_i32(rect.x);
+                    let ry = round_i32(rect.y - eff_scroll_y);
+                    let rw = round_i32(rect.width).max(0);
+                    let rh = round_i32(rect.height).max(0);
+                    let (ax, ay, aw, ah) = apply_clip(rx, ry, rw, rh, active_clip);
+                    if aw > 0 && ah > 0 && !ops.is_empty() {
+                        let w_u = aw as usize;
+                        let h_u = ah as usize;
+                        let x0 = ax.max(0) as usize;
+                        let y0 = ay.max(0) as usize;
+                        let copy_w = w_u.min(surface_w.saturating_sub(x0));
+                        let copy_h = h_u.min(surface_h.saturating_sub(y0));
+                        if copy_w > 0 && copy_h > 0 {
+                            let mut region = vec![0u32; copy_w * copy_h];
+                            for row in 0..copy_h {
+                                let src_off = (y0 + row) * surface_w + x0;
+                                let dst_off = row * copy_w;
+                                region[dst_off..dst_off + copy_w]
+                                    .copy_from_slice(&surface[src_off..src_off + copy_w]);
+                            }
+                            aero_gfx::apply_filters_rgba(&mut region, copy_w, copy_h, ops);
+                            for row in 0..copy_h {
+                                let src_off = row * copy_w;
+                                let dst_off = (y0 + row) * surface_w + x0;
+                                surface[dst_off..dst_off + copy_w]
+                                    .copy_from_slice(&region[src_off..src_off + copy_w]);
+                            }
+                        }
+                    }
+                }
             }
         }
     }
@@ -752,33 +790,32 @@ fn parse_clip_box(styled: &crate::style::StyledNode<'_>, bbox: Rect) -> Option<R
     if let Some(Value::Keyword(cp)) = styled.value("clip-path") {
         let cpl = cp.trim().to_ascii_lowercase();
         if let Some(inner) = cpl.strip_prefix("inset(").and_then(|s| s.strip_suffix(')')) {
-            let parts: Vec<f32> = inner
-                .split_whitespace()
-                .take(4)
-                .filter_map(|p| {
-                    let p = p.trim();
-                    if let Some(pct) = p.strip_suffix('%') {
-                        pct.parse::<f32>().ok().map(|v| v / 100.0)
-                    } else {
-                        None
-                    }
-                })
-                .collect();
-            if !parts.is_empty() {
-                let top = parts[0] * bbox.height;
-                let right = parts.get(1).copied().unwrap_or(parts[0]) * bbox.width;
-                let bottom = parts.get(2).copied().unwrap_or(parts[0]) * bbox.height;
-                let left = parts
-                    .get(3)
-                    .copied()
-                    .unwrap_or_else(|| parts.get(1).copied().unwrap_or(parts[0]))
-                    * bbox.width;
-                return Some(Rect::new(
-                    bbox.x + left,
-                    bbox.y + top,
-                    (bbox.width - left - right).max(0.0),
-                    (bbox.height - top - bottom).max(0.0),
-                ));
+            let before_round = inner.split("round").next().unwrap_or(inner).trim();
+            let parse_edge = |tok: &str, dim: f32| -> Option<f32> {
+                let t = tok.trim();
+                if let Some(pct) = t.strip_suffix('%') {
+                    pct.parse::<f32>().ok().map(|v| (v / 100.0) * dim)
+                } else if let Some(px) = t.strip_suffix("px") {
+                    px.parse::<f32>().ok()
+                } else if t == "0" {
+                    Some(0.0)
+                } else {
+                    None
+                }
+            };
+            let toks: Vec<&str> = before_round.split_whitespace().take(4).collect();
+            if !toks.is_empty() {
+                if let Some(top) = parse_edge(toks[0], bbox.height) {
+                    let right = toks.get(1).and_then(|t| parse_edge(t, bbox.width)).unwrap_or_else(|| parse_edge(toks[0], bbox.width).unwrap_or(top));
+                    let bottom = toks.get(2).and_then(|t| parse_edge(t, bbox.height)).unwrap_or(top);
+                    let left = toks.get(3).and_then(|t| parse_edge(t, bbox.width)).unwrap_or(right);
+                    return Some(Rect::new(
+                        bbox.x + left,
+                        bbox.y + top,
+                        (bbox.width - left - right).max(0.0),
+                        (bbox.height - top - bottom).max(0.0),
+                    ));
+                }
             }
         }
     }
@@ -925,6 +962,17 @@ fn render_layout_box(
         });
 
     if !is_vis_hidden {
+        if let Some(s) = styled {
+            if let Some(Value::Keyword(bf)) = s
+                .value("backdrop-filter")
+                .or_else(|| s.value("-webkit-backdrop-filter"))
+            {
+                let ops = parse_css_filter(bf);
+                if !ops.is_empty() {
+                    list.push(DisplayItem::BackdropFilter { rect: bbox, ops });
+                }
+            }
+        }
         render_background(list, layout_box, image_resolver);
         render_borders(list, layout_box);
     }
@@ -1556,9 +1604,9 @@ fn render_content(
             _ => false,
         });
 
-        // If this node has direct text content
-        if let crate::dom::NodeType::Text(ref node_text) = styled.node.node_type {
-            let raw_text = layout_box.fragment_text.as_deref().unwrap_or(node_text.as_str());
+        // If this node has direct text content (including ::before / ::after pseudo-element content)
+        if let Some(node_text) = styled.text_str() {
+            let raw_text = layout_box.fragment_text.as_deref().unwrap_or(node_text);
             if raw_text.trim().is_empty() {
                 return;
             }
@@ -1628,7 +1676,15 @@ fn render_content(
                 (layout_box.dimensions.content.width + 1.5).max(1.0)
             };
             let fam = crate::font::classify_font_family(styled.value("font-family"));
-            let lines = if nowrap
+            let clamp_n = styled
+                .value("-webkit-line-clamp")
+                .or_else(|| styled.value("line-clamp"))
+                .and_then(|v| match v {
+                    Value::Number(n) if *n >= 1.0 => Some(*n as usize),
+                    Value::Keyword(k) => k.trim().parse::<usize>().ok().filter(|n| *n >= 1),
+                    _ => None,
+                });
+            let mut lines = if nowrap
                 || (!text.contains('\n')
                     && crate::font::measure_text_family(text, font_size, bold, fam).0 <= avail_w)
             {
@@ -1646,6 +1702,20 @@ fn render_content(
             } else {
                 crate::font::wrap_text_family(text, font_size, avail_w, bold, fam)
             };
+            if let Some(n) = clamp_n {
+                if lines.len() > n {
+                    lines.truncate(n);
+                    if let Some(last) = lines.last_mut() {
+                        while !last.is_empty()
+                            && crate::font::measure_text_family(&format!("{}...", last), font_size, bold, fam).0
+                                > avail_w
+                        {
+                            last.pop();
+                        }
+                        last.push_str("...");
+                    }
+                }
+            }
             let default_lh = crate::font::font_cell_size(font_size).1;
             let line_h = styled.explicit_line_height(font_size).unwrap_or(default_lh);
             let half_leading = ((line_h - default_lh) * 0.5).max(0.0);

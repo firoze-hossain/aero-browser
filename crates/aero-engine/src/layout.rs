@@ -113,6 +113,7 @@ pub enum BoxType<'a> {
 #[derive(Debug, Clone)]
 pub struct LayoutBox<'a> {
     pub dimensions: Dimensions,
+    pub positioned_cb: Dimensions,
     pub box_type: BoxType<'a>,
     pub children: Vec<LayoutBox<'a>>,
     pub subgrid_cols: Vec<f32>,
@@ -126,6 +127,7 @@ impl<'a> LayoutBox<'a> {
     pub fn new(box_type: BoxType<'a>) -> Self {
         LayoutBox {
             dimensions: Dimensions::default(),
+            positioned_cb: Dimensions::default(),
             box_type,
             children: Vec::new(),
             subgrid_cols: Vec::new(),
@@ -152,7 +154,7 @@ impl<'a> LayoutBox<'a> {
     /// Recursively translates this box and all its children along the X axis.
     fn estimate_min_intrinsic_width_with_viewport(&self, viewport: (f32, f32)) -> f32 {
         if let Some(s) = self.get_styled_node() {
-            if let NodeType::Text(ref text) = s.node.node_type {
+            if let Some(text) = s.text_str() {
                 let fs = s
                     .value("font-size")
                     .map(|v| v.to_px_with_context(16.0, viewport.0, viewport.1, 16.0))
@@ -178,7 +180,12 @@ impl<'a> LayoutBox<'a> {
     pub fn translate_x(&mut self, dx: f32) {
         self.dimensions.content.x += dx;
         for child in &mut self.children {
-            child.translate_x(dx);
+            if !child
+                .get_styled_node()
+                .is_some_and(|s| s.position() == Position::Fixed)
+            {
+                child.translate_x(dx);
+            }
         }
     }
 
@@ -186,7 +193,12 @@ impl<'a> LayoutBox<'a> {
     pub fn translate_y(&mut self, dy: f32) {
         self.dimensions.content.y += dy;
         for child in &mut self.children {
-            child.translate_y(dy);
+            if !child
+                .get_styled_node()
+                .is_some_and(|s| s.position() == Position::Fixed)
+            {
+                child.translate_y(dy);
+            }
         }
     }
 
@@ -215,7 +227,7 @@ impl<'a> LayoutBox<'a> {
     fn apply_quirks_line_height(&mut self) {
         if matches!(self.box_type, BoxType::InlineNode(_)) {
             if let Some(s) = self.get_styled_node() {
-                let is_text = matches!(s.node.node_type, NodeType::Text(_));
+                let is_text = s.text_str().is_some();
                 let is_replaced = s.node.tag_name().is_some_and(|t| {
                     matches!(
                         t.to_ascii_lowercase().as_str(),
@@ -288,20 +300,27 @@ impl<'a> LayoutBox<'a> {
     /// Recursively computes layout geometry using an explicit `(viewport_w, viewport_h)`
     /// for viewport-relative CSS units (`vw`, `vh`, `vmin`, `vmax`).
     pub fn layout_with_viewport(&mut self, containing_block: Dimensions, viewport: (f32, f32)) {
+        let eff_cb = if self
+            .get_styled_node()
+            .is_some_and(|s| s.position() == Position::Absolute)
+            && (self.positioned_cb.content.width > 0.0 || self.positioned_cb.content.height > 0.0)
+        {
+            self.positioned_cb
+        } else {
+            containing_block
+        };
         match self.box_type {
             BoxType::BlockNode(_) | BoxType::AnonymousBlock => {
-                self.layout_block_with_viewport(containing_block, viewport)
+                self.layout_block_with_viewport(eff_cb, viewport)
             }
-            BoxType::InlineNode(_) => self.layout_inline_with_viewport(containing_block, viewport),
-            BoxType::FlexNode(_) => self.layout_flex_with_viewport(containing_block, viewport),
-            BoxType::GridNode(_) => self.layout_grid_with_viewport(containing_block, viewport),
-            BoxType::TableNode(_) => self.layout_table_with_viewport(containing_block, viewport),
-            BoxType::TableRowNode(_) => self.layout_block_with_viewport(containing_block, viewport),
-            BoxType::TableCellNode(_) => {
-                self.layout_block_with_viewport(containing_block, viewport)
-            }
+            BoxType::InlineNode(_) => self.layout_inline_with_viewport(eff_cb, viewport),
+            BoxType::FlexNode(_) => self.layout_flex_with_viewport(eff_cb, viewport),
+            BoxType::GridNode(_) => self.layout_grid_with_viewport(eff_cb, viewport),
+            BoxType::TableNode(_) => self.layout_table_with_viewport(eff_cb, viewport),
+            BoxType::TableRowNode(_) => self.layout_block_with_viewport(eff_cb, viewport),
+            BoxType::TableCellNode(_) => self.layout_block_with_viewport(eff_cb, viewport),
         }
-        self.apply_positioning(containing_block, viewport);
+        self.apply_positioning(eff_cb, viewport);
     }
 
     fn apply_positioning(&mut self, containing_block: Dimensions, viewport: (f32, f32)) {
@@ -599,11 +618,33 @@ impl<'a> LayoutBox<'a> {
                 }
             }
         }
+        let child_pos_cb = if self
+            .get_styled_node()
+            .is_some_and(|s| !matches!(s.position(), Position::Static))
+        {
+            self.dimensions
+        } else if self.positioned_cb.content.width > 0.0 || self.positioned_cb.content.height > 0.0
+        {
+            self.positioned_cb
+        } else {
+            containing_block
+        };
+        for c in &mut self.children {
+            c.positioned_cb = child_pos_cb;
+        }
         let abs_children = self.layout_block_children_with_viewport(viewport);
         self.calculate_block_height_with_viewport(viewport);
+        let final_pos_cb = if self
+            .get_styled_node()
+            .is_some_and(|s| !matches!(s.position(), Position::Static))
+        {
+            self.dimensions
+        } else {
+            child_pos_cb
+        };
         for abs_idx in abs_children {
-            let child_cb = self.dimensions;
-            self.children[abs_idx].layout_with_viewport(child_cb, viewport);
+            self.children[abs_idx].positioned_cb = final_pos_cb;
+            self.children[abs_idx].layout_with_viewport(final_pos_cb, viewport);
         }
     }
 
@@ -730,6 +771,18 @@ impl<'a> LayoutBox<'a> {
             .unwrap_or(0.0);
         let main_gap = if is_row { col_gap } else { row_gap };
         let cross_gap = if is_row { row_gap } else { col_gap };
+
+        let child_pos_cb = if style.is_some_and(|s| !matches!(s.position(), Position::Static)) {
+            self.dimensions
+        } else if self.positioned_cb.content.width > 0.0 || self.positioned_cb.content.height > 0.0
+        {
+            self.positioned_cb
+        } else {
+            containing_block
+        };
+        for c in &mut self.children {
+            c.positioned_cb = child_pos_cb;
+        }
 
         // Partition in-flow vs out-of-flow (absolute/fixed) children; sort in-flow by CSS `order`.
         let mut order_indices: Vec<usize> = Vec::new();
@@ -1647,6 +1700,17 @@ impl<'a> LayoutBox<'a> {
         self.calculate_block_position_with_viewport(containing_block, viewport);
 
         let style = self.get_styled_node();
+        let child_pos_cb = if style.is_some_and(|s| !matches!(s.position(), Position::Static)) {
+            self.dimensions
+        } else if self.positioned_cb.content.width > 0.0 || self.positioned_cb.content.height > 0.0
+        {
+            self.positioned_cb
+        } else {
+            containing_block
+        };
+        for c in &mut self.children {
+            c.positioned_cb = child_pos_cb;
+        }
         let container_w = self.dimensions.content.width;
         let container_h_opt = style
             .and_then(|s| s.value("height"))
@@ -2836,8 +2900,8 @@ impl<'a> LayoutBox<'a> {
             + self.dimensions.padding.top;
 
         if let Some(s) = style {
-            if let NodeType::Text(ref raw_text) = s.node.node_type {
-                let text = self.fragment_text.as_deref().unwrap_or(raw_text.as_str());
+            if let Some(raw_text) = s.text_str() {
+                let text = self.fragment_text.as_deref().unwrap_or(raw_text);
                 let font_size = s
                     .value("font-size")
                     .map(|v| v.to_px_with_context(16.0, viewport.0, viewport.1, 16.0))
@@ -4015,9 +4079,9 @@ impl<'a> LayoutBox<'a> {
                             text_st.and_then(|(is_direct, st, frag_opt)| {
                                 let nowrap = matches!(st.value("white-space"), Some(Value::Keyword(k)) if k.eq_ignore_ascii_case("nowrap"));
                                 if nowrap { return None; }
-                                let raw = match st.node.node_type {
-                                    NodeType::Text(ref t) => frag_opt.unwrap_or(t.as_str()),
-                                    _ => return None,
+                                let raw = match st.text_str() {
+                                    Some(t) => frag_opt.unwrap_or(t),
+                                    None => return None,
                                 };
                                 let norm = crate::font::collapse_html_whitespace(raw);
                                 let font_size = st.value("font-size")
@@ -4109,8 +4173,8 @@ impl<'a> LayoutBox<'a> {
                 row_indices.push(idx);
                 let mut advanced_multiline = false;
                 if let Some(st) = self.children[idx].get_styled_node() {
-                    if let NodeType::Text(ref text) = st.node.node_type {
-                        let frag_text = self.children[idx].fragment_text.as_deref().unwrap_or(text.as_str());
+                    if let Some(text) = st.text_str() {
+                        let frag_text = self.children[idx].fragment_text.as_deref().unwrap_or(text);
                         let nowrap = matches!(st.value("white-space"), Some(Value::Keyword(k)) if k.eq_ignore_ascii_case("nowrap"));
                         if !nowrap && !frag_text.trim().is_empty() {
                             let font_size = st
@@ -4340,6 +4404,28 @@ impl<'a> LayoutBox<'a> {
                     self.dimensions.content.height = 20.0;
                 }
             }
+            if !has_explicit_h {
+                let clamp_n = style
+                    .value("-webkit-line-clamp")
+                    .or_else(|| style.value("line-clamp"))
+                    .and_then(|v| match v {
+                        Value::Number(n) if *n >= 1.0 => Some(*n),
+                        Value::Keyword(k) => k.trim().parse::<f32>().ok().filter(|n| *n >= 1.0),
+                        _ => None,
+                    });
+                if let Some(n) = clamp_n {
+                    let fs = style
+                        .value("font-size")
+                        .map(|v| v.to_px_with_context(16.0, viewport.0, viewport.1, 16.0))
+                        .unwrap_or(16.0);
+                    let default_lh = crate::font::font_cell_size(fs).1;
+                    let lh = style.explicit_line_height(fs).unwrap_or(default_lh);
+                    let max_clamp_h = n * lh;
+                    if self.dimensions.content.height > max_clamp_h {
+                        self.dimensions.content.height = max_clamp_h;
+                    }
+                }
+            }
             if let Some(min_h) = style.value("min-height") {
                 if !matches!(min_h, Value::Length(_, Unit::Percent)) {
                     let raw_mh = min_h.to_px_with_context(16.0, viewport.0, viewport.1, 0.0);
@@ -4439,7 +4525,7 @@ impl<'a> LayoutBox<'a> {
                     return w.to_px_with_context(16.0, viewport.0, viewport.1, max_w) + pad_border;
                 }
             }
-            if let NodeType::Text(ref text) = s.node.node_type {
+            if let Some(text) = s.text_str() {
                 let fs = s
                     .value("font-size")
                     .map(|v| v.to_px_with_context(16.0, viewport.0, viewport.1, 16.0))
@@ -4949,6 +5035,13 @@ pub fn build_layout_tree<'a>(root: &'a StyledNode<'a>) -> LayoutBox<'a> {
     };
 
     let mut root_box = LayoutBox::new(box_type);
+    if root
+        .node
+        .tag_name()
+        .is_some_and(|t| t.eq_ignore_ascii_case("svg"))
+    {
+        return root_box;
+    }
     let always_skip_ws = matches!(
         root.display(),
         Display::Flex

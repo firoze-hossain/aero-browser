@@ -89,10 +89,23 @@ pub struct StyledNode<'a> {
     pub specified_values: Vec<(String, Value)>,
     pub custom_props: Rc<CustomPropsChain>,
     pub pseudo_aspect_ratio: Option<f32>,
+    pub is_pseudo: bool,
+    pub pseudo_text: Option<String>,
     pub children: Vec<StyledNode<'a>>,
 }
 
 impl<'a> StyledNode<'a> {
+    /// Returns the text string for a `NodeType::Text` or pseudo-element node.
+    pub fn text_str(&self) -> Option<&str> {
+        if let Some(ref pt) = self.pseudo_text {
+            return Some(pt.as_str());
+        }
+        if let NodeType::Text(ref t) = self.node.node_type {
+            return Some(t.as_str());
+        }
+        None
+    }
+
     pub fn value(&self, name: &str) -> Option<&Value> {
         for (k, v) in &self.specified_values {
             if k == name {
@@ -118,6 +131,17 @@ impl<'a> StyledNode<'a> {
         match self.value("display") {
             Some(Value::Keyword(k)) => match k.to_lowercase().as_str() {
                 "block" | "list-item" => Display::Block,
+                "-webkit-box" => {
+                    if matches!(
+                        self.value("-webkit-box-orient"),
+                        Some(Value::Keyword(o)) if o.eq_ignore_ascii_case("horizontal")
+                    ) {
+                        Display::Flex
+                    } else {
+                        Display::Block
+                    }
+                }
+                "-webkit-inline-box" => Display::InlineBlock,
                 "inline-block" => Display::InlineBlock,
                 "flex" => Display::Flex,
                 "inline-flex" => Display::InlineFlex,
@@ -468,6 +492,8 @@ fn build_style_tree_inner<'a>(
             "text-decoration",
             "text-overflow",
             "text-transform",
+            "-webkit-line-clamp",
+            "line-clamp",
             "letter-spacing",
             "white-space",
             "visibility",
@@ -583,10 +609,26 @@ fn build_style_tree_inner<'a>(
         specified_values,
         custom_props,
         pseudo_aspect_ratio,
+        is_pseudo: false,
+        pseudo_text: None,
         children: Vec::new(),
     };
 
-    let mut children = Vec::with_capacity(node.children.len());
+    let mut children = Vec::with_capacity(node.children.len() + 2);
+    if matches!(node.node_type, NodeType::Element(_)) {
+        if let Some(before) = build_pseudo_node(
+            arena,
+            node_id,
+            node,
+            &current_styled,
+            index,
+            "before",
+            next_root_font_size,
+            elem_font_size,
+        ) {
+            children.push(before);
+        }
+    }
     for &cid in &node.children {
         children.push(build_style_tree_inner(
             arena,
@@ -596,6 +638,20 @@ fn build_style_tree_inner<'a>(
             next_root_font_size,
             elem_font_size,
         ));
+    }
+    if matches!(node.node_type, NodeType::Element(_)) {
+        if let Some(after) = build_pseudo_node(
+            arena,
+            node_id,
+            node,
+            &current_styled,
+            index,
+            "after",
+            next_root_font_size,
+            elem_font_size,
+        ) {
+            children.push(after);
+        }
     }
 
     current_styled.children = children;
@@ -882,10 +938,164 @@ fn match_pseudo_aspect_ratio(
     best_ar
 }
 
+fn extract_pseudo_content(val: &Value, elem: Option<&crate::dom::ElementData>) -> Option<String> {
+    let raw = match val {
+        Value::Text(s) => return Some(s.clone()),
+        Value::Keyword(s) => s.trim(),
+        _ => return None,
+    };
+    if raw.eq_ignore_ascii_case("none") || raw.eq_ignore_ascii_case("normal") {
+        return None;
+    }
+    if let Some(attr_name) = raw
+        .strip_prefix("attr(")
+        .and_then(|s| s.strip_suffix(')'))
+        .map(str::trim)
+    {
+        return Some(
+            elem.and_then(|e| e.get_attr(attr_name))
+                .unwrap_or("")
+                .to_owned(),
+        );
+    }
+    let unquoted = if (raw.starts_with('"') && raw.ends_with('"') && raw.len() >= 2)
+        || (raw.starts_with('\'') && raw.ends_with('\'') && raw.len() >= 2)
+    {
+        &raw[1..raw.len() - 1]
+    } else {
+        raw
+    };
+    // Decode common CSS string escapes (e.g. \00b7, \2022, \A)
+    let mut out = String::with_capacity(unquoted.len());
+    let mut chars = unquoted.chars().peekable();
+    while let Some(c) = chars.next() {
+        if c == '\\' {
+            let mut hex = String::new();
+            while hex.len() < 6 {
+                if let Some(&nc) = chars.peek() {
+                    if nc.is_ascii_hexdigit() {
+                        hex.push(nc);
+                        chars.next();
+                        continue;
+                    }
+                }
+                break;
+            }
+            if !hex.is_empty() {
+                if matches!(chars.peek(), Some(&' ')) {
+                    chars.next();
+                }
+                if let Some(decoded) = u32::from_str_radix(&hex, 16).ok().and_then(char::from_u32) {
+                    out.push(decoded);
+                    continue;
+                }
+            }
+            if let Some(nc) = chars.next() {
+                out.push(nc);
+            }
+        } else {
+            out.push(c);
+        }
+    }
+    Some(out)
+}
+
+#[allow(clippy::too_many_arguments)]
+fn build_pseudo_node<'a>(
+    arena: &'a ArenaDom,
+    node_id: NodeId,
+    node: &'a ArenaNode,
+    parent_styled: &StyledNode<'a>,
+    index: &RuleIndex<'_>,
+    which: &str,
+    root_font_size: f32,
+    parent_font_size: f32,
+) -> Option<StyledNode<'a>> {
+    let mut specified_values = match_rules_in_tree_impl(arena, node_id, index, Some(which));
+    if specified_values.is_empty() {
+        return None;
+    }
+    resolve_variables_and_keywords(
+        &mut specified_values,
+        &parent_styled.custom_props,
+        Some(parent_styled),
+    );
+    let content_val = specified_values
+        .iter()
+        .find(|(k, _)| k == "content")
+        .map(|(_, v)| v)?;
+    let text = extract_pseudo_content(content_val, node.element_data())?;
+
+    const INHERITED: &[&str] = &[
+        "color",
+        "direction",
+        "font-size",
+        "font-weight",
+        "font-family",
+        "font-style",
+        "line-height",
+        "text-align",
+        "text-decoration",
+        "text-transform",
+        "letter-spacing",
+        "white-space",
+        "visibility",
+        "cursor",
+    ];
+    for prop in INHERITED {
+        inherit_property(&mut specified_values, parent_styled, prop);
+    }
+    let mut elem_font_size = parent_font_size;
+    if let Some((_, fs_val)) = specified_values.iter_mut().find(|(k, _)| k == "font-size") {
+        let resolved_opt = match fs_val {
+            Value::Length(n, crate::css::Unit::Px) => Some(*n),
+            Value::Length(n, crate::css::Unit::Em) => Some(*n * parent_font_size),
+            Value::Length(n, crate::css::Unit::Percent) => Some(parent_font_size * (*n / 100.0)),
+            Value::Length(n, crate::css::Unit::Rem) => Some(*n * root_font_size),
+            _ => None,
+        };
+        if let Some(px) = resolved_opt {
+            if px > 0.0 {
+                elem_font_size = px;
+                *fs_val = Value::Length(px, crate::css::Unit::Px);
+            }
+        }
+    }
+    if (root_font_size - 16.0).abs() > f32::EPSILON {
+        for (k, v) in specified_values.iter_mut() {
+            if k != "font-size" {
+                resolve_rem_in_value(v, root_font_size);
+            }
+        }
+    }
+    let _ = elem_font_size;
+
+    Some(StyledNode {
+        arena,
+        id: node_id,
+        node,
+        specified_values,
+        custom_props: Rc::clone(&parent_styled.custom_props),
+        pseudo_aspect_ratio: None,
+        is_pseudo: true,
+        pseudo_text: Some(text),
+        children: Vec::new(),
+    })
+}
+
 fn match_rules_in_tree(
     arena: &ArenaDom,
     node_id: NodeId,
     index: &RuleIndex<'_>,
+) -> Vec<(String, Value)> {
+    match_rules_in_tree_impl(arena, node_id, index, None)
+}
+
+fn match_rules_in_tree_impl(
+    arena: &ArenaDom,
+    node_id: NodeId,
+    index: &RuleIndex<'_>,
+    pseudo_target: Option<&str>,
 ) -> Vec<(String, Value)> {
     let Some(elem) = arena.element_data(node_id) else {
         return Vec::new();
@@ -901,6 +1111,9 @@ fn match_rules_in_tree(
         if !rule.complex_selectors.is_empty() {
             for sel in &rule.complex_selectors {
                 if let Some((rightmost, _)) = sel.parts.last() {
+                    if rightmost.pseudo_element.as_deref() != pseudo_target {
+                        continue;
+                    }
                     if let Some(ref tag) = rightmost.tag_name {
                         if tag != "*" && !elem.tag_name.eq_ignore_ascii_case(tag) {
                             continue;
@@ -916,8 +1129,19 @@ fn match_rules_in_tree(
                             continue;
                         }
                     }
+                } else if pseudo_target.is_some() {
+                    continue;
                 }
-                if sel.matches_in_dom(arena, node_id.0 as usize) {
+                let matched = if pseudo_target.is_some() {
+                    let mut stripped = sel.clone();
+                    if let Some((rm, _)) = stripped.parts.last_mut() {
+                        rm.pseudo_element = None;
+                    }
+                    stripped.matches_in_dom(arena, node_id.0 as usize)
+                } else {
+                    sel.matches_in_dom(arena, node_id.0 as usize)
+                };
+                if matched {
                     let spec = sel.specificity();
                     if best_spec.is_none_or(|b| spec > b) {
                         best_spec = Some(spec);
@@ -926,7 +1150,17 @@ fn match_rules_in_tree(
             }
         } else {
             for sel in &rule.selectors {
-                if sel.matches(elem) {
+                if sel.pseudo_element.as_deref() != pseudo_target {
+                    continue;
+                }
+                let matched = if pseudo_target.is_some() {
+                    let mut stripped = sel.clone();
+                    stripped.pseudo_element = None;
+                    stripped.matches(elem)
+                } else {
+                    sel.matches(elem)
+                };
+                if matched {
                     let spec = sel.specificity();
                     if best_spec.is_none_or(|b| spec > b) {
                         best_spec = Some(spec);
@@ -993,7 +1227,9 @@ fn match_rules_in_tree(
     }
 
     // 2. HTML Standard §15 presentational hints (beat UA defaults, lose to author CSS)
-    apply_presentational_hints(arena, node_id, elem, &mut normal_values);
+    if pseudo_target.is_none() {
+        apply_presentational_hints(arena, node_id, elem, &mut normal_values);
+    }
 
     // 3. Author normal rules (and collect all `!important` rules)
     for matched in matched_rules {
