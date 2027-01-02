@@ -74,9 +74,14 @@ impl PureAv1Decoder {
             }
 
             let mut pic = Dav1dPicture::default();
-            let get_rc = dav1d_get_picture(Some(ctx), NonNull::new(&mut pic));
+            let mut get_rc = dav1d_get_picture(Some(ctx), NonNull::new(&mut pic));
             if get_rc.0 != 0 {
-                return None;
+                // Drain buffered single-frame payloads (e.g. AVIF still images)
+                let _ = dav1d_send_data(Some(ctx), None);
+                get_rc = dav1d_get_picture(Some(ctx), NonNull::new(&mut pic));
+                if get_rc.0 != 0 {
+                    return None;
+                }
             }
             let frame = dav1d_picture_to_argb(&pic);
             dav1d_picture_unref(NonNull::new(&mut pic));
@@ -89,9 +94,14 @@ impl PureAv1Decoder {
         let ctx = self.ctx?;
         unsafe {
             let mut pic = Dav1dPicture::default();
-            let get_rc = dav1d_get_picture(Some(ctx), NonNull::new(&mut pic));
+            let mut get_rc = dav1d_get_picture(Some(ctx), NonNull::new(&mut pic));
             if get_rc.0 != 0 {
-                return None;
+                // Drain buffered single-frame payloads (e.g. AVIF still images)
+                let _ = dav1d_send_data(Some(ctx), None);
+                get_rc = dav1d_get_picture(Some(ctx), NonNull::new(&mut pic));
+                if get_rc.0 != 0 {
+                    return None;
+                }
             }
             let frame = dav1d_picture_to_argb(&pic);
             dav1d_picture_unref(NonNull::new(&mut pic));

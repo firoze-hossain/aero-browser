@@ -118,6 +118,13 @@ pub enum DisplayItem {
         rect: Rect,
         ops: Vec<aero_gfx::FilterOp>,
     },
+    /// Push a rounded-rectangle clip (for `border-radius` + `overflow: hidden` or rounded images).
+    PushRoundedClip {
+        rect: Rect,
+        radii: [f32; 4],
+    },
+    /// Pop the active rounded-rectangle clip.
+    PopRoundedClip,
 }
 
 /// Interactive hit target recorded during display list construction.
@@ -316,7 +323,10 @@ impl DisplayList {
                         max_y = max_y.max(y1);
                     }
                 }
-                DisplayItem::PushClip { .. } | DisplayItem::PopClip => {}
+                DisplayItem::PushClip { .. }
+                | DisplayItem::PopClip
+                | DisplayItem::PushRoundedClip { .. }
+                | DisplayItem::PopRoundedClip => {}
             }
         }
         let y0 = min_y.clamp(0, viewport_h as i32) as usize;
@@ -361,6 +371,7 @@ impl DisplayList {
         layer_mode: u8,
     ) {
         let mut clip_stack: Vec<(i32, i32, i32, i32)> = Vec::new();
+        let mut rounded_clip_stack: Vec<(Rect, [f32; 4])> = Vec::new();
         let mut scroll_stack: Vec<f32> = vec![scroll_y];
         let mut fixed_depth = 0usize;
         let sh_f = surface_h as f32;
@@ -387,6 +398,8 @@ impl DisplayList {
                 }
                 DisplayItem::PushClip { .. }
                 | DisplayItem::PopClip
+                | DisplayItem::PushRoundedClip { .. }
+                | DisplayItem::PopRoundedClip
                 | DisplayItem::PushFixed
                 | DisplayItem::PopFixed
                 | DisplayItem::PushSticky { .. }
@@ -458,18 +471,69 @@ impl DisplayList {
                 DisplayItem::PopClip => {
                     clip_stack.pop();
                 }
+                DisplayItem::PushRoundedClip { rect, radii } => {
+                    let srect = Rect::new(rect.x, rect.y - eff_scroll_y, rect.width, rect.height);
+                    rounded_clip_stack.push((srect, *radii));
+                }
+                DisplayItem::PopRoundedClip => {
+                    rounded_clip_stack.pop();
+                }
                 _ if skip_for_layer => {}
                 DisplayItem::Image { rect, surface: img } => {
                     let rx = round_i32(rect.x);
                     let ry = round_i32(rect.y - eff_scroll_y);
                     let rw = round_i32(rect.width).max(0);
                     let rh = round_i32(rect.height).max(0);
-                    if let Some((cx0, cy0, cx1, cy1)) = active_clip {
-                        if rx + rw > cx0 && rx < cx1 && ry + rh > cy0 && ry < cy1 {
+                    let (ax, ay, aw, ah) = apply_clip(rx, ry, rw, rh, active_clip);
+                    if aw > 0 && ah > 0 && img.width > 0 && img.height > 0 && rw > 0 && rh > 0 {
+                        if active_clip.is_none() && rounded_clip_stack.is_empty() {
                             img.blit_scaled(surface, surface_w, surface_h, rx, ry, rw, rh);
+                        } else {
+                            let rclip = rounded_clip_stack.last().copied();
+                            let x0 = ax.max(0) as usize;
+                            let y0 = ay.max(0) as usize;
+                            let x1 = ((ax + aw) as usize).min(surface_w);
+                            let y1 = ((ay + ah) as usize).min(surface_h);
+                            let iw = img.width as f32;
+                            let ih = img.height as f32;
+                            let rw_f = rw as f32;
+                            let rh_f = rh as f32;
+                            for py in y0..y1 {
+                                let sy = (((py as i32 - ry) as f32 + 0.5) * ih / rh_f) as usize;
+                                if sy >= img.height {
+                                    continue;
+                                }
+                                for px in x0..x1 {
+                                    if let Some((rrect, radii)) = rclip {
+                                        if !point_in_rounded_rect(px as f32 + 0.5, py as f32 + 0.5, rrect, radii) {
+                                            continue;
+                                        }
+                                    }
+                                    let sx = (((px as i32 - rx) as f32 + 0.5) * iw / rw_f) as usize;
+                                    if sx >= img.width {
+                                        continue;
+                                    }
+                                    let src = img.pixels[sy * img.width + sx];
+                                    let sa = ((src >> 24) & 0xff) as u8;
+                                    if sa == 255 {
+                                        surface[py * surface_w + px] = src;
+                                    } else if sa > 0 {
+                                        let fg = aero_gfx::Rgba8::new(
+                                            ((src >> 16) & 0xff) as u8,
+                                            ((src >> 8) & 0xff) as u8,
+                                            (src & 0xff) as u8,
+                                            sa,
+                                        );
+                                        surface[py * surface_w + px] = aero_gfx::blend_pixel_mode(
+                                            surface[py * surface_w + px],
+                                            fg,
+                                            1.0,
+                                            aero_gfx::BlendMode::Normal,
+                                        );
+                                    }
+                                }
+                            }
                         }
-                    } else {
-                        img.blit_scaled(surface, surface_w, surface_h, rx, ry, rw, rh);
                     }
                 }
                 DisplayItem::GradientRect { rect, kind } => {
@@ -977,10 +1041,17 @@ fn render_layout_box(
         render_borders(list, layout_box);
     }
 
+    let mut pushed_rounded_clip = false;
     if clips {
-        list.push(DisplayItem::PushClip {
-            rect: layout_box.dimensions.padding_box(),
-        });
+        let pbox = layout_box.dimensions.padding_box();
+        list.push(DisplayItem::PushClip { rect: pbox });
+        if let Some(s) = styled {
+            let radii = resolve_border_radii(s, pbox);
+            if radii.iter().any(|&r| r > 0.5) {
+                list.push(DisplayItem::PushRoundedClip { rect: pbox, radii });
+                pushed_rounded_clip = true;
+            }
+        }
     }
 
     if !is_vis_hidden {
@@ -1039,6 +1110,9 @@ fn render_layout_box(
                 });
             }
         }
+        if pushed_rounded_clip {
+            list.push(DisplayItem::PopRoundedClip);
+        }
         list.push(DisplayItem::PopClip);
     }
 
@@ -1055,6 +1129,9 @@ fn render_layout_box(
     }
 
     if css_clip.is_some() {
+        if pushed_rounded_clip {
+            list.push(DisplayItem::PopRoundedClip);
+        }
         list.push(DisplayItem::PopClip);
     }
     if is_fixed {
@@ -2604,11 +2681,22 @@ fn emit_object_fit_image(
         width: dw,
         height: dh,
     };
+    let radii = resolve_border_radii(styled, box_rect);
+    let pushed_rounded_clip = radii.iter().any(|&r| r > 0.5);
     let needs_clip = dw > box_rect.width + 0.5 || dh > box_rect.height + 0.5;
     if needs_clip {
         list.push(DisplayItem::PushClip { rect: box_rect });
     }
+    if pushed_rounded_clip {
+        list.push(DisplayItem::PushRoundedClip {
+            rect: box_rect,
+            radii,
+        });
+    }
     list.push(DisplayItem::Image { rect: dst, surface: img });
+    if pushed_rounded_clip {
+        list.push(DisplayItem::PopRoundedClip);
+    }
     if needs_clip {
         list.push(DisplayItem::PopClip);
     }
@@ -2688,4 +2776,60 @@ fn emit_background_image(
         surface: img,
     });
     list.push(DisplayItem::PopClip);
+}
+
+fn resolve_border_radii(styled: &crate::style::StyledNode<'_>, rect: Rect) -> [f32; 4] {
+    let basis = rect.width.min(rect.height).max(0.0);
+    let base = styled
+        .value("border-radius")
+        .map(|v| match v {
+            Value::Length(pct, crate::css::Unit::Percent) => basis * (*pct / 100.0),
+            _ => v.to_px(),
+        })
+        .unwrap_or(0.0);
+    let corner = |prop: &str| -> f32 {
+        styled
+            .value(prop)
+            .map(|v| match v {
+                Value::Length(pct, crate::css::Unit::Percent) => basis * (*pct / 100.0),
+                _ => v.to_px(),
+            })
+            .unwrap_or(base)
+            .max(0.0)
+            .min(basis * 0.5)
+    };
+    [
+        corner("border-top-left-radius"),
+        corner("border-top-right-radius"),
+        corner("border-bottom-right-radius"),
+        corner("border-bottom-left-radius"),
+    ]
+}
+
+fn point_in_rounded_rect(px: f32, py: f32, rect: Rect, radii: [f32; 4]) -> bool {
+    if px < rect.x || px > rect.x + rect.width || py < rect.y || py > rect.y + rect.height {
+        return false;
+    }
+    let [tl, tr, br, bl] = radii;
+    if tl > 0.0 && px < rect.x + tl && py < rect.y + tl {
+        let dx = (rect.x + tl) - px;
+        let dy = (rect.y + tl) - py;
+        return dx * dx + dy * dy <= tl * tl;
+    }
+    if tr > 0.0 && px > rect.x + rect.width - tr && py < rect.y + tr {
+        let dx = px - (rect.x + rect.width - tr);
+        let dy = (rect.y + tr) - py;
+        return dx * dx + dy * dy <= tr * tr;
+    }
+    if br > 0.0 && px > rect.x + rect.width - br && py > rect.y + rect.height - br {
+        let dx = px - (rect.x + rect.width - br);
+        let dy = py - (rect.y + rect.height - br);
+        return dx * dx + dy * dy <= br * br;
+    }
+    if bl > 0.0 && px < rect.x + bl && py > rect.y + rect.height - bl {
+        let dx = (rect.x + bl) - px;
+        let dy = py - (rect.y + rect.height - bl);
+        return dx * dx + dy * dy <= bl * bl;
+    }
+    true
 }

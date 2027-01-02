@@ -1580,14 +1580,14 @@ impl Tab {
                 }
             }
             pos = end;
-            if urls.len() >= 48 {
+            if urls.len() >= 128 {
                 break;
             }
         }
 
         // Also scan CSS url(...) image assets
         let mut cpos = 0usize;
-        while urls.len() < 48 {
+        while urls.len() < 128 {
             let Some(rel) = lower[cpos..].find("url(") else {
                 break;
             };
@@ -1643,7 +1643,7 @@ impl Tab {
                             }
                         }
                     }
-                    if urls.len() >= 48 {
+                    if urls.len() >= 128 {
                         break;
                     }
                 }
@@ -2140,7 +2140,13 @@ impl Tab {
             if let (Some(jar_arc), Some(parsed)) = (cookie_jar, Url::parse(url)) {
                 if let Ok(jar) = jar_arc.lock() {
                     if let Some(hdr) = jar.header_for_url(&parsed) {
-                        merged_headers.push(("Cookie".to_owned(), hdr));
+                        let clean: String = hdr
+                            .chars()
+                            .filter(|c| *c >= ' ' && *c != '\x7f' && c.is_ascii())
+                            .collect();
+                        if !clean.is_empty() {
+                            merged_headers.push(("Cookie".to_owned(), clean));
+                        }
                     }
                 }
             }
@@ -2381,7 +2387,30 @@ impl Tab {
             if let Some(b) = body {
                 rreq = rreq.body(b.to_vec());
             }
-            if let Ok(resp) = rreq.send() {
+            if let Ok(mut resp) = rreq.send() {
+                if resp.status().as_u16() == 400
+                    && (is_static_asset || has_cookie || method_up == "POST")
+                {
+                    if let Ok(rmethod_retry) = reqwest::Method::from_bytes(method_up.as_bytes()) {
+                        let fresh = Self::build_network_client(None);
+                        let mut retry = fresh.request(rmethod_retry, url);
+                        for (k, v) in headers {
+                            if !k.eq_ignore_ascii_case("cookie") {
+                                retry = retry.header(k.as_str(), v.as_str());
+                            }
+                        }
+                        retry = retry
+                            .header("User-Agent", default_user_agent())
+                            .header("Accept-Encoding", "gzip, deflate, br, zstd")
+                            .header("Accept-Language", "en-US,en;q=0.9");
+                        if let Some(b) = body {
+                            retry = retry.body(b.to_vec());
+                        }
+                        if let Ok(retry_resp) = retry.send() {
+                            resp = retry_resp;
+                        }
+                    }
+                }
                 let status = resp.status().as_u16();
                 let final_url = resp.url().as_str().to_owned();
                 let cc_hdr = resp
@@ -2577,15 +2606,41 @@ impl Tab {
                 req = req.header("If-None-Match", et.as_str());
             }
 
+            let mut sent_cookie = false;
             if let (Some(ref jar_arc), Some(parsed)) = (cookie_jar, Url::parse(&target)) {
                 if let Ok(jar) = jar_arc.lock() {
                     if let Some(hdr) = jar.header_for_url(&parsed) {
-                        req = req.header("Cookie", hdr);
+                        let clean: String = hdr
+                            .chars()
+                            .filter(|c| *c >= ' ' && *c != '\x7f' && c.is_ascii())
+                            .collect();
+                        if !clean.is_empty() {
+                            req = req.header("Cookie", clean);
+                            sent_cookie = true;
+                        }
                     }
                 }
             }
 
-            match req.send() {
+            let send_res = match req.send() {
+                Ok(resp) if resp.status().as_u16() == 400 && sent_cookie => {
+                    Self::build_network_client(None)
+                        .get(&target)
+                        .header("sec-ch-ua", default_sec_ch_ua())
+                        .header("sec-ch-ua-mobile", "?0")
+                        .header("sec-ch-ua-platform", default_sec_ch_ua_platform_header())
+                        .header("sec-ch-ua-full-version-list", default_sec_ch_ua_full_version_list())
+                        .header("Upgrade-Insecure-Requests", "1")
+                        .header("User-Agent", default_user_agent())
+                        .header("Accept", "text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,image/apng,*/*;q=0.8,application/signed-exchange;v=b3;q=0.7")
+                        .header("Accept-Encoding", "gzip, deflate, br, zstd")
+                        .header("Accept-Language", "en-US,en;q=0.9")
+                        .send()
+                }
+                other => other,
+            };
+
+            match send_res {
                 Ok(resp) => {
                     let st = resp.status().as_u16();
                     let final_url = resp.url().as_str().to_owned();

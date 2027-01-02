@@ -150,6 +150,48 @@ pub fn install_web_apis(rt: &mut Runtime, http_fn: Option<SharedHttpCallback>) -
         }
     });
 
+    rt.register_host_bytes_to_str_fn("__aeroCompressBytes", |flags, bytes| {
+        use std::io::Write;
+        let mut out = Vec::new();
+        let res = match flags {
+            1 => {
+                let mut enc = flate2::write::ZlibEncoder::new(&mut out, flate2::Compression::default());
+                enc.write_all(bytes).and_then(|_| enc.finish().map(|_| ()))
+            }
+            2 => {
+                let mut enc = flate2::write::DeflateEncoder::new(&mut out, flate2::Compression::default());
+                enc.write_all(bytes).and_then(|_| enc.finish().map(|_| ()))
+            }
+            _ => {
+                let mut enc = flate2::write::GzEncoder::new(&mut out, flate2::Compression::default());
+                enc.write_all(bytes).and_then(|_| enc.finish().map(|_| ()))
+            }
+        };
+        res.map(|_| encode_base64(&out))
+            .map_err(|e| format!("TypeError: compression failed: {e}"))
+    });
+
+    rt.register_host_bytes_to_str_fn("__aeroDecompressBytes", |flags, bytes| {
+        use std::io::Read;
+        let mut out = Vec::new();
+        let res = match flags {
+            1 => {
+                let mut dec = flate2::read::ZlibDecoder::new(bytes);
+                dec.read_to_end(&mut out)
+            }
+            2 => {
+                let mut dec = flate2::read::DeflateDecoder::new(bytes);
+                dec.read_to_end(&mut out)
+            }
+            _ => {
+                let mut dec = flate2::read::GzDecoder::new(bytes);
+                dec.read_to_end(&mut out)
+            }
+        };
+        res.map(|_| encode_base64(&out))
+            .map_err(|e| format!("TypeError: decompression failed: {e}"))
+    });
+
     let ce_def = custom_elems.clone();
     rt.register_host_fn("__aeroCustomElDefine", move |args| {
         let tag = args
@@ -567,6 +609,15 @@ pub fn install_web_apis(rt: &mut Runtime, http_fn: Option<SharedHttpCallback>) -
                 this.size = merged.length;
                 this.type = (opts && opts.type) ? ('' + opts.type).toLowerCase() : '';
             }
+            stream() {
+                let bytes = this.__bytes ? this.__bytes.slice() : new TextEncoder().encode(this.__data || '');
+                return new ReadableStream({
+                    start(c) {
+                        if (bytes.length > 0) c.enqueue(bytes);
+                        c.close();
+                    }
+                });
+            }
             text() { return Promise.resolve(new TextDecoder().decode(this.__bytes)); }
             bytes() { return Promise.resolve(this.__bytes.slice()); }
             arrayBuffer() { return Promise.resolve(this.__bytes.slice().buffer); }
@@ -704,18 +755,84 @@ pub fn install_web_apis(rt: &mut Runtime, http_fn: Option<SharedHttpCallback>) -
             escape(s) { return ('' + s).replace(/([^\w-])/g, '\\$1'); }
         };
         if (typeof globalThis.CompressionStream === 'undefined') {
+            function __aeroMakeCodecStream(format, isDecompress) {
+                let fmt = String(format || 'gzip').toLowerCase();
+                let flag = fmt === 'deflate' ? 1 : (fmt === 'deflate-raw' ? 2 : 0);
+                let chunks = [];
+                let ctrl = null;
+                let closed = false;
+                let readable = new ReadableStream({
+                    start(c) { ctrl = c; }
+                });
+                let toU8 = (c) => {
+                    if (c instanceof Uint8Array) return c;
+                    if (ArrayBuffer.isView(c)) return new Uint8Array(c.buffer, c.byteOffset, c.byteLength);
+                    if (c instanceof ArrayBuffer) return new Uint8Array(c);
+                    return new TextEncoder().encode(String(c));
+                };
+                let writable = {
+                    getWriter() {
+                        return {
+                            ready: Promise.resolve(),
+                            closed: Promise.resolve(),
+                            write(chunk) {
+                                if (chunk != null) chunks.push(toU8(chunk));
+                                return Promise.resolve();
+                            },
+                            close() {
+                                if (closed) return Promise.resolve();
+                                closed = true;
+                                try {
+                                    let total = 0;
+                                    for (let i = 0; i < chunks.length; i++) total += chunks[i].byteLength;
+                                    let merged = new Uint8Array(total);
+                                    let off = 0;
+                                    for (let i = 0; i < chunks.length; i++) {
+                                        merged.set(chunks[i], off);
+                                        off += chunks[i].byteLength;
+                                    }
+                                    let b64 = isDecompress
+                                        ? __aeroDecompressBytes(flag, merged)
+                                        : __aeroCompressBytes(flag, merged);
+                                    let bin = atob(b64);
+                                    let out = new Uint8Array(bin.length);
+                                    for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+                                    if (ctrl) {
+                                        if (out.byteLength > 0) ctrl.enqueue(out);
+                                        ctrl.close();
+                                    }
+                                    return Promise.resolve();
+                                } catch (e) {
+                                    if (ctrl) ctrl.error(e);
+                                    return Promise.reject(e);
+                                }
+                            },
+                            abort(reason) {
+                                if (ctrl) ctrl.error(reason);
+                                return Promise.resolve();
+                            },
+                            releaseLock() {}
+                        };
+                    },
+                    close() { return this.getWriter().close(); },
+                    abort(r) { return this.getWriter().abort(r); }
+                };
+                return { readable, writable };
+            }
             globalThis.CompressionStream = class CompressionStream {
                 constructor(format) {
-                    this.format = '' + (format || 'gzip');
-                    this.readable = new ReadableStream();
-                    this.writable = { getWriter() { return { write() { return Promise.resolve(); }, close() { return Promise.resolve(); } }; } };
+                    let s = __aeroMakeCodecStream(format, false);
+                    this.format = String(format || 'gzip');
+                    this.readable = s.readable;
+                    this.writable = s.writable;
                 }
             };
             globalThis.DecompressionStream = class DecompressionStream {
                 constructor(format) {
-                    this.format = '' + (format || 'gzip');
-                    this.readable = new ReadableStream();
-                    this.writable = { getWriter() { return { write() { return Promise.resolve(); }, close() { return Promise.resolve(); } }; } };
+                    let s = __aeroMakeCodecStream(format, true);
+                    this.format = String(format || 'gzip');
+                    this.readable = s.readable;
+                    this.writable = s.writable;
                 }
             };
         }

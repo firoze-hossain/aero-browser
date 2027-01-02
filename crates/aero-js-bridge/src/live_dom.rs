@@ -80,6 +80,12 @@ pub struct LiveArenaState {
         usize,
         std::collections::BTreeMap<NodeId, aero_engine::ComputedLayoutRect>,
     )>,
+    pub styles_cache: Option<(
+        usize,
+        usize,
+        usize,
+        std::collections::BTreeMap<NodeId, std::collections::BTreeMap<String, String>>,
+    )>,
 }
 
 fn is_style_node(dom: &ArenaDom, id: NodeId) -> bool {
@@ -124,6 +130,7 @@ impl LiveArenaState {
             pending_dynamic_scripts: Vec::new(),
             stylesheet_cache: None,
             layout_cache: None,
+            styles_cache: None,
         }
     }
 
@@ -808,25 +815,36 @@ pub fn install_live_arena(rt: &mut Runtime, state: Rc<RefCell<LiveArenaState>>) 
             .unwrap_or(720);
         let mut st = s30.borrow_mut();
         let key_id = NodeId(nid as u32);
-        let need_sheet = match &st.stylesheet_cache {
-            Some((sm, cw, ch, _)) => *sm != st.style_mutations || *cw != vp_w || *ch != vp_h,
+        let need_styles = match &st.styles_cache {
+            Some((lm, cw, ch, _)) => *lm != st.layout_mutations || *cw != vp_w || *ch != vp_h,
             None => true,
         };
-        if need_sheet {
-            let mut sheet = aero_engine::css::default_user_agent_stylesheet();
-            aero_engine::extract_embedded_styles_with_viewport(
-                &st.dom,
-                &mut sheet,
-                vp_w as f32,
-                vp_h as f32,
-            );
-            st.stylesheet_cache = Some((st.style_mutations, vp_w, vp_h, sheet));
+        if need_styles {
+            let need_sheet = match &st.stylesheet_cache {
+                Some((sm, cw, ch, _)) => *sm != st.style_mutations || *cw != vp_w || *ch != vp_h,
+                None => true,
+            };
+            if need_sheet {
+                let mut sheet = aero_engine::css::default_user_agent_stylesheet();
+                aero_engine::extract_embedded_styles_with_viewport(
+                    &st.dom,
+                    &mut sheet,
+                    vp_w as f32,
+                    vp_h as f32,
+                );
+                st.stylesheet_cache = Some((st.style_mutations, vp_w, vp_h, sheet));
+            }
+            let Some((_, _, _, ref sheet)) = st.stylesheet_cache else {
+                return Ok(String::new());
+            };
+            let (rects, styles_map) =
+                aero_engine::compute_dom_layout_and_styles_with_sheet(&st.dom, vp_w, vp_h, sheet);
+            st.layout_cache = Some((st.mutations, st.layout_mutations, vp_w, vp_h, rects));
+            st.styles_cache = Some((st.layout_mutations, vp_w, vp_h, styles_map));
         }
-        let Some((_, _, _, ref sheet)) = st.stylesheet_cache else {
+        let Some((_, _, _, ref styles_map)) = st.styles_cache else {
             return Ok(String::new());
         };
-        let (_, styles_map) =
-            aero_engine::compute_dom_layout_and_styles_with_sheet(&st.dom, vp_w, vp_h, sheet);
         let Some(props) = styles_map.get(&key_id) else {
             return Ok(String::new());
         };

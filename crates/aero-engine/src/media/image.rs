@@ -2304,7 +2304,30 @@ fn idct_8x8(coeffs: &[i32; 64]) -> [i32; 64] {
 
 #[cfg(feature = "std")]
 fn decode_avif_isobmff(data: &[u8]) -> Option<ImageSurface> {
-    // Walk top-level ISOBMFF boxes to locate `mdat` AV1 OBU payload
+    fn find_av1c_config_obus(box_data: &[u8]) -> Option<&[u8]> {
+        let mut p = 0usize;
+        while p + 8 <= box_data.len() {
+            let sz = u32::from_be_bytes([box_data[p], box_data[p + 1], box_data[p + 2], box_data[p + 3]]) as usize;
+            let tp = &box_data[p + 4..p + 8];
+            if sz < 8 || p + sz > box_data.len() {
+                break;
+            }
+            let inner = &box_data[p + 8..p + sz];
+            if tp == b"av1C" {
+                return (inner.len() > 4).then_some(&inner[4..]);
+            }
+            if matches!(tp, b"iprp" | b"ipco") {
+                if let Some(found) = find_av1c_config_obus(inner) {
+                    return Some(found);
+                }
+            }
+            p += sz;
+        }
+        None
+    }
+
+    let mut config_obus: Option<&[u8]> = None;
+    let mut mdat_payload: Option<&[u8]> = None;
     let mut pos = 0usize;
     while pos + 8 <= data.len() {
         let mut box_size = u32::from_be_bytes([data[pos], data[pos + 1], data[pos + 2], data[pos + 3]]) as usize;
@@ -2322,21 +2345,30 @@ fn decode_avif_isobmff(data: &[u8]) -> Option<ImageSurface> {
         if box_size < hdr_len || pos + box_size > data.len() {
             break;
         }
-        if box_type == b"mdat" {
-            let payload = &data[pos + hdr_len..pos + box_size];
-            if !payload.is_empty() {
-                if let Some(mut dec) = super::video_codecs::PureAv1Decoder::new() {
-                    if let Some(frame) = dec.decode_obu_to_argb(payload) {
-                        return Some(ImageSurface {
-                            width: frame.width as usize,
-                            height: frame.height as usize,
-                            pixels: frame.argb,
-                        });
-                    }
-                }
-            }
+        let body = &data[pos + hdr_len..pos + box_size];
+        if box_type == b"meta" && body.len() > 4 {
+            // `meta` is a FullBox (4 bytes version + flags before child boxes)
+            config_obus = find_av1c_config_obus(&body[4..]);
+        } else if box_type == b"mdat" && !body.is_empty() {
+            mdat_payload = Some(body);
         }
         pos += box_size;
     }
-    None
+
+    let payload = mdat_payload?;
+    let mut dec = super::video_codecs::PureAv1Decoder::new()?;
+    let frame = if let Some(cfg) = config_obus.filter(|c| !c.is_empty()) {
+        let mut combined = Vec::with_capacity(cfg.len() + payload.len());
+        combined.extend_from_slice(cfg);
+        combined.extend_from_slice(payload);
+        dec.decode_obu_to_argb(&combined)
+            .or_else(|| dec.decode_obu_to_argb(payload))
+    } else {
+        dec.decode_obu_to_argb(payload)
+    }?;
+    Some(ImageSurface {
+        width: frame.width as usize,
+        height: frame.height as usize,
+        pixels: frame.argb,
+    })
 }

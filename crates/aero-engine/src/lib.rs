@@ -131,6 +131,13 @@ fn extract_embedded_styles_scoped(
                 }
             }
             stylesheet.rules.extend(parsed.rules);
+            stylesheet.font_faces.extend(parsed.font_faces);
+            stylesheet.keyframes.extend(parsed.keyframes);
+            for layer in parsed.layer_order {
+                if !stylesheet.layer_order.contains(&layer) {
+                    stylesheet.layer_order.push(layer);
+                }
+            }
         }
     }
     for &cid in &node.children {
@@ -2968,5 +2975,58 @@ mod tests {
             dl.items.iter().any(|it| matches!(it, crate::render::DisplayItem::BackdropFilter { .. })),
             "backdrop-filter DisplayItem missing"
         );
+    }
+
+    #[test]
+    fn test_step4_icons_images_avatars_and_webfonts() {
+        let html = r##"<!DOCTYPE html><html><head><style>
+            @font-face { font-family: "YouTube Sans"; font-weight: 500; src: url("yt.woff2"); }
+            body { margin: 0; font-family: "Roboto", "YouTube Sans", sans-serif; }
+            .avatar-wrap { width: 40px; height: 40px; border-radius: 50%; overflow: hidden; }
+            .avatar-img { width: 40px; height: 40px; object-fit: cover; border-radius: 50%; }
+        </style></head><body>
+            <svg width="24" height="24" viewBox="0 0 24 24" style="color: #00aa00;">
+                <defs>
+                    <symbol id="ic-home" viewBox="0 0 24 24">
+                        <path d="M4,4 L20,4 L20,20 L4,20 Z" fill="currentColor"/>
+                    </symbol>
+                </defs>
+                <use href="#ic-home" x="0" y="0" width="24" height="24"/>
+            </svg>
+            <div class="avatar-wrap">
+                <img class="avatar-img" src="https://example.invalid/a.png" srcset="https://example.invalid/a1.png 1x, https://example.invalid/a2.png 2x">
+            </div>
+        </body></html>"##;
+
+        let dom = crate::html::HtmlParser::parse(html);
+        let mut sheet = crate::css::default_user_agent_stylesheet();
+        crate::extract_embedded_styles_with_viewport(&dom, &mut sheet, 400.0, 300.0);
+        assert!(!sheet.font_faces.is_empty(), "@font-face rule should be parsed");
+
+        // Solid red 40x40 image to verify circular border-radius: 50% clips corners to white
+        let red_img = crate::media::ImageSurface {
+            width: 40,
+            height: 40,
+            pixels: vec![0xFF_FF_00_00u32; 40 * 40],
+        };
+        let mut surface = vec![0xFF_FF_FF_FFu32; 200 * 120];
+        crate::render_dom_to_surface_with_images(
+            &dom,
+            &mut surface,
+            200,
+            120,
+            0.0,
+            Some(&|_src: &str| Some(red_img.clone())),
+        );
+
+        // SVG <use href="#ic-home"> should paint green at (12, 12)
+        let svg_px = surface[12 * 200 + 12];
+        assert!(((svg_px >> 8) & 0xff) > 120 && ((svg_px >> 16) & 0xff) < 40, "SVG <use> green missing: 0x{svg_px:08x}");
+
+        // Avatar center (20, 44) should be red, while corner (0, 24) must remain white due to border-radius: 50%
+        let center_px = surface[44 * 200 + 20];
+        let corner_px = surface[24 * 200 + 0];
+        assert_eq!(center_px & 0x00_FF_FF_FF, 0x00_FF_00_00, "avatar center should be red");
+        assert_eq!(corner_px & 0x00_FF_FF_FF, 0x00_FF_FF_FF, "avatar corner should be clipped circularly to white");
     }
 }
