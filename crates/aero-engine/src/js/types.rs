@@ -134,6 +134,26 @@ pub fn change_mse_type(id: u64, mime: &str) {
     }
 }
 
+/// Returns the `(min_pts_sec, max_pts_sec)` buffered range of a registered `MseMediaPipeline`.
+pub fn buffered_mse_range(id: u64) -> Option<(f64, f64)> {
+    let map = MSE_PIPELINES.get()?;
+    let guard = map.lock().ok()?;
+    let pipe = guard.get(&id)?;
+    let mut min_ms: Option<u64> = None;
+    let mut max_ms: Option<u64> = None;
+    for &(pts, _) in &pipe.buffered_video_frames {
+        min_ms = Some(min_ms.map_or(pts, |m| m.min(pts)));
+        max_ms = Some(max_ms.map_or(pts, |m| m.max(pts)));
+    }
+    for &(pts, _) in &pipe.buffered_audio_pcm_s16le {
+        min_ms = Some(min_ms.map_or(pts, |m| m.min(pts)));
+        max_ms = Some(max_ms.map_or(pts, |m| m.max(pts)));
+    }
+    let s = min_ms? as f64 / 1000.0;
+    let e = (max_ms? as f64 / 1000.0).max(s + 0.04);
+    Some((s, e))
+}
+
 /// Returns the latest decoded `(width, height, argb_pixels)` video frame at `target_ms`
 /// from any active MSE `SourceBuffer` pipeline.
 pub fn latest_mse_video_frame(target_ms: u64) -> Option<(u32, u32, Vec<u32>)> {

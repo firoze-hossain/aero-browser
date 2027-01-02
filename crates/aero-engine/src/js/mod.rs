@@ -13,7 +13,8 @@ pub mod web_crypto;
 
 #[cfg(feature = "std")]
 pub use types::{
-    active_mse_pipeline_count, append_mse_pipeline, change_mse_type, clear_all_ephemeral_storage,
+    active_mse_pipeline_count, append_mse_pipeline, buffered_mse_range, change_mse_type,
+    clear_all_ephemeral_storage,
     clear_ephemeral_storage_for_site, latest_mse_video_frame, register_mse_pipeline,
     unregister_mse_pipeline,
     remove_mse_range, HttpFetchResponse, SharedCookieJar, SharedHttpFn,

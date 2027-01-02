@@ -574,11 +574,44 @@ pub fn install_full_dom_webidl(rt: &mut Runtime) {
             get readyState() { return this.__readyState || 0; }
             get networkState() { return this.__networkState || 0; }
             get volume() { return this.__volume !== undefined ? this.__volume : 1.0; }
-            set volume(v) { this.__volume = Math.max(0, Math.min(1, +v || 0)); }
+            set volume(v) {
+                this.__volume = Math.max(0, Math.min(1, +v || 0));
+                if (typeof __aeroMediaSetVolume === 'function') __aeroMediaSetVolume(this.__volume, !!this.__muted);
+                this.dispatchEvent({ type: 'volumechange', target: this });
+            }
             get muted() { return !!this.__muted; }
-            set muted(v) { this.__muted = !!v; }
+            set muted(v) {
+                this.__muted = !!v;
+                if (typeof __aeroMediaSetVolume === 'function') __aeroMediaSetVolume(this.volume, this.__muted);
+                this.dispatchEvent({ type: 'volumechange', target: this });
+            }
             get playbackRate() { return this.__playbackRate || 1.0; }
-            set playbackRate(v) { this.__playbackRate = +v || 1.0; }
+            set playbackRate(v) {
+                this.__playbackRate = +v || 1.0;
+                if (typeof __aeroMediaSetPlaybackRate === 'function') __aeroMediaSetPlaybackRate(this.__playbackRate);
+                this.dispatchEvent({ type: 'ratechange', target: this });
+            }
+            get textTracks() {
+                if (!this.__textTracks) this.__textTracks = [];
+                return this.__textTracks;
+            }
+            addTextTrack(kind, label, language) {
+                let cues = [];
+                let tt = {
+                    kind: '' + (kind || 'subtitles'),
+                    label: '' + (label || ''),
+                    language: '' + (language || ''),
+                    mode: 'showing',
+                    cues,
+                    activeCues: [],
+                    addCue(c) { if (c) cues.push(c); },
+                    removeCue(c) { let i = cues.indexOf(c); if (i >= 0) cues.splice(i, 1); },
+                    addEventListener() {},
+                    removeEventListener() {}
+                };
+                this.textTracks.push(tt);
+                return tt;
+            }
             get buffered() {
                 if (this.__srcObject && this.__srcObject.sourceBuffers && this.__srcObject.sourceBuffers.length > 0) {
                     return this.__srcObject.sourceBuffers[0].buffered;
@@ -609,6 +642,55 @@ pub fn install_full_dom_webidl(rt: &mut Runtime) {
         class HTMLVideoElement extends HTMLMediaElement {
             get videoWidth() { return typeof __aeroMseVideoWidth === 'function' ? __aeroMseVideoWidth() : 0; }
             get videoHeight() { return typeof __aeroMseVideoHeight === 'function' ? __aeroMseVideoHeight() : 0; }
+            getVideoPlaybackQuality() {
+                return {
+                    creationTime: (typeof performance !== 'undefined' && performance.now) ? performance.now() : 0,
+                    totalVideoFrames: this.__presentedFrames || 0,
+                    droppedVideoFrames: 0,
+                    corruptedVideoFrames: 0
+                };
+            }
+            requestVideoFrameCallback(cb) {
+                if (typeof cb !== 'function') return 0;
+                if (!this.__rvfcTimers) this.__rvfcTimers = new Map();
+                let id = (globalThis.__aeroRvfcSeq = (globalThis.__aeroRvfcSeq || 0) + 1);
+                let self = this;
+                let tid = setTimeout(() => {
+                    self.__rvfcTimers.delete(id);
+                    let now = (typeof performance !== 'undefined' && performance.now) ? performance.now() : Date.now();
+                    self.__presentedFrames = (self.__presentedFrames || 0) + 1;
+                    cb(now, {
+                        presentationTime: now,
+                        expectedDisplayTime: now + 16.67,
+                        width: self.videoWidth,
+                        height: self.videoHeight,
+                        mediaTime: self.currentTime,
+                        presentedFrames: self.__presentedFrames,
+                        processingDuration: 1.0
+                    });
+                }, 16);
+                this.__rvfcTimers.set(id, tid);
+                return id;
+            }
+            cancelVideoFrameCallback(id) {
+                if (this.__rvfcTimers && this.__rvfcTimers.has(id)) {
+                    clearTimeout(this.__rvfcTimers.get(id));
+                    this.__rvfcTimers.delete(id);
+                }
+            }
+            requestPictureInPicture() {
+                if (typeof document !== 'undefined') document.pictureInPictureElement = this;
+                return Promise.resolve({ width: this.videoWidth || 320, height: this.videoHeight || 180 });
+            }
+        }
+        if (typeof globalThis.VTTCue === 'undefined') {
+            globalThis.VTTCue = class VTTCue {
+                constructor(startTime, endTime, text) {
+                    this.startTime = +startTime || 0;
+                    this.endTime = +endTime || 0;
+                    this.text = '' + (text || '');
+                }
+            };
         }
         class HTMLAudioElement extends HTMLMediaElement {}
         class HTMLDivElement extends HTMLElement {}
@@ -1162,6 +1244,32 @@ pub fn install_full_dom_webidl(rt: &mut Runtime) {
         }
         Element.prototype.querySelectorAll = function(sel) { return __aeroProtoQuerySelectorAll(this, sel); };
         Element.prototype.querySelector = function(sel) { let l = this.querySelectorAll ? this.querySelectorAll(sel) : __aeroProtoQuerySelectorAll(this, sel); return l.length ? l[0] : null; };
+        Element.prototype.requestFullscreen = function() {
+            if (typeof document !== 'undefined') {
+                document.fullscreenElement = this;
+                document.dispatchEvent(new Event('fullscreenchange', { bubbles: true }));
+            }
+            return Promise.resolve();
+        };
+        if (typeof document !== 'undefined') {
+            if (document.fullscreenEnabled === undefined) document.fullscreenEnabled = true;
+            if (document.fullscreenElement === undefined) document.fullscreenElement = null;
+            if (!document.exitFullscreen) {
+                document.exitFullscreen = function() {
+                    document.fullscreenElement = null;
+                    document.dispatchEvent(new Event('fullscreenchange', { bubbles: true }));
+                    return Promise.resolve();
+                };
+            }
+            if (document.pictureInPictureEnabled === undefined) document.pictureInPictureEnabled = true;
+            if (document.pictureInPictureElement === undefined) document.pictureInPictureElement = null;
+            if (!document.exitPictureInPicture) {
+                document.exitPictureInPicture = function() {
+                    document.pictureInPictureElement = null;
+                    return Promise.resolve();
+                };
+            }
+        }
         Element.prototype.animate = function(keyframes, options) {
             let listeners = { finish: [], cancel: [] };
             let anim = {

@@ -5,7 +5,8 @@ use std::cell::RefCell;
 use std::rc::Rc;
 
 use aero_engine::js::{
-    append_mse_pipeline, change_mse_type, register_mse_pipeline, remove_mse_range,
+    append_mse_pipeline, buffered_mse_range, change_mse_type, register_mse_pipeline,
+    remove_mse_range,
 };
 use aero_engine::media::{MediaPlayer, MseMediaPipeline, PlaybackState};
 use aero_js_api::{Runtime, Value};
@@ -135,6 +136,37 @@ pub fn install_mse_and_webaudio(rt: &mut Runtime) -> Rc<RefCell<MseAndAudioState
         Ok(Value::from_i32(s_dims2.borrow().last_video_height as i32))
     });
 
+    rt.register_host_str_fn("__aeroMseBufferedRange", move |args| {
+        let id = args.first().and_then(|v| v.as_f64()).unwrap_or(0.0) as u64;
+        if let Some((s, e)) = buffered_mse_range(id) {
+            Ok(format!("{s},{e}"))
+        } else {
+            Ok(String::new())
+        }
+    });
+
+    let s_vol = state.clone();
+    rt.register_host_fn("__aeroMediaSetVolume", move |args| {
+        let vol = args.first().and_then(|v| v.as_f64()).unwrap_or(1.0).clamp(0.0, 1.0) as f32;
+        let muted = args.get(1).is_some_and(|v| v.to_boolean());
+        let mut st = s_vol.borrow_mut();
+        st.player.volume = vol;
+        st.player.muted = muted;
+        Ok(Value::UNDEFINED)
+    });
+
+    let s_rate = state.clone();
+    rt.register_host_fn("__aeroMediaSetPlaybackRate", move |args| {
+        let rate = args.first().and_then(|v| v.as_f64()).unwrap_or(1.0).clamp(0.0625, 16.0);
+        s_rate.borrow_mut().player.playback_rate = rate;
+        Ok(Value::UNDEFINED)
+    });
+
+    let s_ct = state.clone();
+    rt.register_host_fn("__aeroMediaCurrentTime", move |_args| {
+        Ok(Value::from_f64(s_ct.borrow().player.current_time_sec))
+    });
+
     let s2 = state.clone();
     rt.register_host_fn("__aeroMediaPlay", move |_args| {
         s2.borrow_mut().player.play();
@@ -217,15 +249,31 @@ pub fn install_mse_and_webaudio(rt: &mut Runtime) -> Rc<RefCell<MseAndAudioState
             }
             get buffered() { return new TimeRanges(this.__ranges); }
             appendBuffer(bytes) {
+                if (this.updating) throw new Error('InvalidStateError: SourceBuffer is updating');
                 let buf = (bytes instanceof ArrayBuffer || ArrayBuffer.isView(bytes))
                     ? bytes
                     : new Uint8Array(bytes || []);
                 this.updating = true;
-                __aeroMseAppendBytes(this.__pipeId, buf);
-                if (this.__ranges.length === 0) {
-                    this.__ranges.push([0, 10]);
-                } else {
-                    this.__ranges[0][1] += 10;
+                this.dispatchEvent({ type: 'updatestart', target: this });
+                let decoded = __aeroMseAppendBytes(this.__pipeId, buf);
+                let realRange = (typeof __aeroMseBufferedRange === 'function')
+                    ? __aeroMseBufferedRange(this.__pipeId)
+                    : '';
+                let off = +this.timestampOffset || 0;
+                if (realRange) {
+                    let parts = realRange.split(',');
+                    let rs = (parseFloat(parts[0]) || 0) + off;
+                    let re = (parseFloat(parts[1]) || 0) + off;
+                    if (re > rs) {
+                        if (this.__ranges.length === 0) this.__ranges.push([rs, re]);
+                        else {
+                            this.__ranges[0][0] = Math.min(this.__ranges[0][0], rs);
+                            this.__ranges[this.__ranges.length - 1][1] = Math.max(this.__ranges[this.__ranges.length - 1][1], re);
+                        }
+                    }
+                } else if (decoded > 0) {
+                    if (this.__ranges.length === 0) this.__ranges.push([off, off + 10]);
+                    else this.__ranges[this.__ranges.length - 1][1] += 10;
                 }
                 let self = this;
                 Promise.resolve().then(() => {
@@ -235,9 +283,25 @@ pub fn install_mse_and_webaudio(rt: &mut Runtime) -> Rc<RefCell<MseAndAudioState
                 });
             }
             remove(start, end) {
-                __aeroMseRemoveRange(this.__pipeId, +start || 0, +end || 0);
+                let s = Math.max(0, +start || 0);
+                let e = Math.max(s, +end || 0);
+                this.updating = true;
+                this.dispatchEvent({ type: 'updatestart', target: this });
+                __aeroMseRemoveRange(this.__pipeId, s, e);
+                let next = [];
+                for (let r of this.__ranges) {
+                    if (e <= r[0] || s >= r[1]) {
+                        next.push(r);
+                    } else {
+                        if (r[0] < s) next.push([r[0], s]);
+                        if (e < r[1]) next.push([e, r[1]]);
+                    }
+                }
+                this.__ranges = next;
                 let self = this;
                 Promise.resolve().then(() => {
+                    self.updating = false;
+                    self.dispatchEvent({ type: 'update', target: self });
                     self.dispatchEvent({ type: 'updateend', target: self });
                 });
             }
@@ -247,17 +311,57 @@ pub fn install_mse_and_webaudio(rt: &mut Runtime) -> Rc<RefCell<MseAndAudioState
             }
             abort() { this.updating = false; }
         }
+        class SourceBufferList extends Array {
+            constructor() {
+                super();
+                this.__listeners = {};
+            }
+            item(i) { return this[i] || null; }
+            addEventListener(type, fn) {
+                if (typeof fn !== 'function') return;
+                let t = '' + type;
+                if (!this.__listeners[t]) this.__listeners[t] = [];
+                if (!this.__listeners[t].includes(fn)) this.__listeners[t].push(fn);
+            }
+            removeEventListener(type, fn) {
+                let t = '' + type;
+                if (this.__listeners[t]) this.__listeners[t] = this.__listeners[t].filter(f => f !== fn);
+            }
+            dispatchEvent(ev) {
+                let t = ev && ev.type ? '' + ev.type : '';
+                for (let fn of (this.__listeners[t] || []).slice()) fn.call(this, ev);
+                return true;
+            }
+        }
         MediaSource = class extends __AeroMediaEventTarget {
             constructor() {
                 super();
                 this.readyState = 'open';
                 this.duration = NaN;
-                this.sourceBuffers = [];
-                this.activeSourceBuffers = [];
+                this.sourceBuffers = new SourceBufferList();
+                this.activeSourceBuffers = new SourceBufferList();
             }
             static isTypeSupported(mime) {
-                let m = ('' + (mime || '')).toLowerCase();
-                return m.includes('mp4') || m.includes('webm') || m.includes('avc1') || m.includes('vp9') || m.includes('vp09') || m.includes('av01') || m.includes('opus') || m.includes('mp4a');
+                let m = ('' + (mime || '')).trim().toLowerCase();
+                if (!m) return false;
+                let semi = m.indexOf(';');
+                let base = (semi >= 0 ? m.slice(0, semi) : m).trim();
+                if (!['video/mp4', 'audio/mp4', 'video/webm', 'audio/webm'].includes(base)) {
+                    return false;
+                }
+                let cm = m.match(/codecs\s*=\s*["']?([^"';]+)/);
+                if (!cm) return true;
+                let codecs = cm[1].split(',').map(c => c.trim()).filter(Boolean);
+                if (!codecs.length) return false;
+                return codecs.every(c => {
+                    if (base.endsWith('mp4')) {
+                        return c.startsWith('avc1') || c.startsWith('avc3') || c.startsWith('av01')
+                            || c.startsWith('vp09') || c.startsWith('vp9')
+                            || c.startsWith('mp4a') || c === 'opus';
+                    }
+                    return c.startsWith('vp8') || c.startsWith('vp9') || c.startsWith('vp09')
+                        || c.startsWith('av01') || c === 'opus' || c === 'vorbis';
+                });
             }
             addSourceBuffer(mime) {
                 let m = '' + (mime || 'video/mp4');
@@ -266,12 +370,18 @@ pub fn install_mse_and_webaudio(rt: &mut Runtime) -> Rc<RefCell<MseAndAudioState
                 let sb = new SourceBuffer(m, pipeId);
                 this.sourceBuffers.push(sb);
                 this.activeSourceBuffers.push(sb);
+                this.sourceBuffers.dispatchEvent({ type: 'addsourcebuffer', target: this.sourceBuffers });
                 return sb;
             }
             removeSourceBuffer(sb) {
-                this.sourceBuffers = this.sourceBuffers.filter(x => x !== sb);
-                this.activeSourceBuffers = this.activeSourceBuffers.filter(x => x !== sb);
+                for (let list of [this.sourceBuffers, this.activeSourceBuffers]) {
+                    let idx = list.indexOf(sb);
+                    if (idx >= 0) list.splice(idx, 1);
+                }
+                this.sourceBuffers.dispatchEvent({ type: 'removesourcebuffer', target: this.sourceBuffers });
             }
+            setLiveSeekableRange(_start, _end) {}
+            clearLiveSeekableRange() {}
             endOfStream() {
                 this.readyState = 'ended';
                 this.dispatchEvent({ type: 'sourceended', target: this });

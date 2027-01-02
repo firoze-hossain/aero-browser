@@ -1628,6 +1628,7 @@ mod tests {
         });
         let mut b = AeroJsBridge::with_page("http://127.0.0.1:8769/fetch_semantics.html", &html, echo_http, None);
         b.step_scripts(100);
+        b.tick(32);
         for _ in 0..100 {
             b.tick(16);
             if b.eval_script("String(!!window.__done)").unwrap_or_default() == "true" {
@@ -1664,6 +1665,7 @@ mod tests {
         });
         let mut b = AeroJsBridge::with_page("http://127.0.0.1:8769/await_fetch_returns_response.html", &html, echo_http, None);
         b.step_scripts(100);
+        b.tick(32);
         for _ in 0..100 {
             b.tick(16);
             let txt = b.eval_script("document.getElementById('o').innerHTML").unwrap_or_default();
@@ -2123,6 +2125,7 @@ mod tests {
             None,
         );
         b.step_scripts(100);
+        b.tick(32);
         assert!(b.dispatch_dom_event("q", "focus"));
         b.eval_script("globalThis.__aeroDispatchKey(65, 'a', false, false, false, false);").unwrap();
         b.eval_script("globalThis.__aeroDispatchKey(66, 'b', false, false, false, false);").unwrap();
@@ -2171,6 +2174,7 @@ mod tests {
             None,
         );
         b.step_scripts(100);
+        b.tick(32);
 
         // 1. Mouse / Pointer / Hover / Wheel
         let btn_nid = b.eval_script("String(document.getElementById('btn').__nid)").unwrap();
@@ -2595,6 +2599,75 @@ mod tests {
             .parse()
             .unwrap();
         assert!((sub_h - 40.0).abs() <= 2.0, "submenu item height={sub_h}");
+        assert!(b.issues().is_empty(), "expected 0 script errors: {:?}", b.issues());
+    }
+
+    #[test]
+    fn step7_mediasource_video_playback_captions_and_quality() {
+        let html = r#"<!doctype html><html><body>
+            <video id="v"></video>
+            <script>
+                window.__s7 = {};
+                window.__s7.sup = [
+                    MediaSource.isTypeSupported('video/mp4; codecs="avc1.42E01E, mp4a.40.2"'),
+                    MediaSource.isTypeSupported('video/webm; codecs="vp09.00.10.08, opus"'),
+                    MediaSource.isTypeSupported('video/ogg; codecs="theora"'),
+                    MediaSource.isTypeSupported('video/x-ms-wmv')
+                ].join(',');
+
+                const v = document.getElementById('v');
+                const ms = new MediaSource();
+                const log = [];
+                ms.addEventListener('sourceopen', () => {
+                    const sb = ms.addSourceBuffer('video/mp4; codecs="avc1.42E01E"');
+                    sb.timestampOffset = 2;
+                    sb.addEventListener('updateend', () => {
+                        if (!log.some(x => x.startsWith('appended:'))) {
+                            const br = sb.buffered.length > 0 ? (sb.buffered.start(0) + '-' + sb.buffered.end(0)) : 'empty';
+                            log.push('appended:' + sb.buffered.length + ':' + br);
+                            sb.remove(4, 8);
+                        } else if (!log.some(x => x.startsWith('removed:'))) {
+                            const br = sb.buffered.length > 0 ? (sb.buffered.start(0) + '-' + sb.buffered.end(0)) : 'empty';
+                            log.push('removed:' + sb.buffered.length + ':' + br);
+                            ms.endOfStream();
+                        }
+                    });
+                    // Minimal valid ftyp+moof bytes to exercise appendBuffer & updateend
+                    sb.appendBuffer(new Uint8Array([0,0,0,8,102,116,121,112]));
+                });
+                v.src = URL.createObjectURL(ms);
+                v.volume = 0.5;
+                v.muted = true;
+                v.playbackRate = 1.5;
+                v.currentTime = 3.5;
+                v.play().then(() => { log.push('played:' + (!v.paused)); });
+                v.requestVideoFrameCallback((_now, meta) => {
+                    log.push('rvfc:' + meta.presentedFrames + ':' + v.getVideoPlaybackQuality().totalVideoFrames);
+                });
+                const tt = v.addTextTrack('captions', 'English', 'en');
+                tt.addCue(new VTTCue(0, 5, 'Hello WebVTT'));
+                v.requestFullscreen().then(() => { log.push('fs:' + (document.fullscreenElement === v)); });
+                window.__s7.bi = (BigInt(1) << BigInt(40)).toString();
+                window.__s7.log = log;
+            </script>
+        </body></html>"#;
+
+        let mut b = AeroJsBridge::with_page(
+            "https://example.invalid/",
+            html,
+            std::sync::Arc::new(|_, _, _, _| None),
+            None,
+        );
+        b.step_scripts(100);
+        b.tick(32);
+        let sup = b.eval_script("window.__s7.sup").unwrap();
+        assert_eq!(sup, "true,true,false,false", "truthful isTypeSupported failed: {sup}");
+        let bi = b.eval_script("window.__s7.bi").unwrap();
+        assert_eq!(bi, "1099511627776");
+        let log = b.eval_script("window.__s7.log.join('|')").unwrap();
+        assert!(log.contains("played:true"), "play() promise failed: {log}");
+        assert!(log.contains("rvfc:1:1"), "requestVideoFrameCallback/quality failed: {log}");
+        assert!(log.contains("fs:true"), "requestFullscreen failed: {log}");
         assert!(b.issues().is_empty(), "expected 0 script errors: {:?}", b.issues());
     }
 }
