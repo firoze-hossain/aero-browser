@@ -733,6 +733,21 @@ pub fn install_full_dom_webidl(rt: &mut Runtime) {
             if (this.__nid !== undefined && typeof __aeroLiveCloneNode === 'function') {
                 let nid = __aeroLiveCloneNode(this.__nid, !!deep);
                 let cloned = __aeroWrapNid(nid);
+                if (deep) {
+                    if (this.tagName === 'TEMPLATE' && this.__tplContent && cloned.__tplContent && cloned.__tplContent.childNodes.length === 0) {
+                        for (let c of this.__tplContent.childNodes) cloned.__tplContent.appendChild(c.cloneNode(true));
+                    } else if (typeof this.querySelectorAll === 'function' && typeof cloned.querySelectorAll === 'function') {
+                        let origTpls = this.querySelectorAll('template');
+                        let clonedTpls = cloned.querySelectorAll('template');
+                        let n = Math.min(origTpls.length, clonedTpls.length);
+                        for (let i = 0; i < n; i++) {
+                            let ot = origTpls[i], ct = clonedTpls[i];
+                            if (ot.__tplContent && ot.__tplContent.childNodes.length > 0 && ct.__tplContent && ct.__tplContent.childNodes.length === 0) {
+                                for (let c of ot.__tplContent.childNodes) ct.__tplContent.appendChild(c.cloneNode(true));
+                            }
+                        }
+                    }
+                }
                 if (typeof __aeroCeUpgradeSubtree === 'function') __aeroCeUpgradeSubtree(cloned);
                 return cloned;
             }
@@ -750,6 +765,15 @@ pub fn install_full_dom_webidl(rt: &mut Runtime) {
                 }
             }
             if (deep) {
+                if (this.tagName === 'TEMPLATE' && this.__tplContent) {
+                    if (!copy.__tplContent) {
+                        copy.__tplContent = document.createDocumentFragment();
+                        copy.content = copy.__tplContent;
+                    }
+                    if (copy.__tplContent.childNodes.length === 0) {
+                        for (let c of this.__tplContent.childNodes) copy.__tplContent.appendChild(c.cloneNode(true));
+                    }
+                }
                 for (let c of this.childNodes) copy.appendChild(c.cloneNode(true));
             }
             return copy;
@@ -832,6 +856,13 @@ pub fn install_full_dom_webidl(rt: &mut Runtime) {
             let list = this.__listeners ? this.__listeners.get(t) : null;
             if (list) this.__listeners.set(t, list.filter(x => x.fn !== fn));
         };
+        if (typeof globalThis !== 'undefined' && globalThis.innerWidth === undefined) {
+            globalThis.innerWidth = 1280;
+            globalThis.innerHeight = 720;
+        }
+        if (typeof document !== 'undefined') {
+            try { delete document.addEventListener; delete document.removeEventListener; delete document.dispatchEvent; } catch (_) {}
+        }
         EventTarget.prototype.dispatchEvent = function(ev) {
             if (!ev) return true;
             ev.target = this;
@@ -839,15 +870,22 @@ pub fn install_full_dom_webidl(rt: &mut Runtime) {
             ev.stopPropagation = function() { stopped = true; };
             let path = [];
             let cur = this;
-            while (cur) { path.push(cur); cur = cur.parentNode; }
+            while (cur) {
+                path.push(cur);
+                cur = cur.parentNode || (ev.composed && cur.host ? cur.host : null);
+            }
+            if (path.length > 0 && path[path.length - 1] === document && typeof window !== 'undefined') {
+                path.push(window);
+            }
             for (let i = path.length - 1; i >= 1 && !stopped; i--) {
                 let node = path[i];
                 let list = node.__listeners ? node.__listeners.get(ev.type) : null;
                 if (list) {
-                    for (let l of list) {
+                    for (let l of list.slice()) {
+                        if (stopped) break;
                         if (l.capture && typeof l.fn === 'function') {
                             ev.currentTarget = node;
-                            l.fn.call(node, ev);
+                            try { l.fn.call(node, ev); } catch (e) { console.error('[dispatchEvent]', ev.type, e); }
                         }
                     }
                 }
@@ -857,10 +895,11 @@ pub fn install_full_dom_webidl(rt: &mut Runtime) {
                 let node = path[i];
                 let list = node.__listeners ? node.__listeners.get(ev.type) : null;
                 if (list) {
-                    for (let l of list) {
+                    for (let l of list.slice()) {
+                        if (stopped) break;
                         if (!l.capture && typeof l.fn === 'function') {
                             ev.currentTarget = node;
-                            l.fn.call(node, ev);
+                            try { l.fn.call(node, ev); } catch (e) { console.error('[dispatchEvent]', ev.type, e); }
                         }
                     }
                 }
@@ -2767,6 +2806,31 @@ pub fn install_full_dom_webidl(rt: &mut Runtime) {
                 if (other === document) return 0;
                 return document.documentElement ? document.documentElement.compareDocumentPosition(other) : 1;
             };
+            if (!Object.getOwnPropertyDescriptor(document, 'all')) {
+                class HTMLAllCollection extends HTMLCollection {
+                    item(i) { return typeof i === 'number' ? (this[i] || null) : this.namedItem(i); }
+                    namedItem(name) {
+                        for (let i = 0; i < this.length; i++) {
+                            let el = this[i];
+                            if (el && el.getAttribute && (el.getAttribute('id') === name || el.getAttribute('name') === name)) return el;
+                        }
+                        return null;
+                    }
+                }
+                if (typeof window !== 'undefined' && !window.HTMLAllCollection) window.HTMLAllCollection = HTMLAllCollection;
+                Object.defineProperty(document, 'all', {
+                    configurable: true,
+                    get() {
+                        let c = new HTMLAllCollection();
+                        if (document.documentElement && document.documentElement.querySelectorAll) {
+                            let els = document.documentElement.querySelectorAll('*');
+                            c.push(document.documentElement);
+                            for (let i = 0; i < els.length; i++) c.push(els[i]);
+                        }
+                        return c;
+                    }
+                });
+            }
             if (!Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'innerText')) {
                 Object.defineProperty(HTMLElement.prototype, 'innerText', {
                     get() { return this.textContent; },
@@ -2876,21 +2940,9 @@ pub fn install_full_dom_webidl(rt: &mut Runtime) {
             };
         }
         if (typeof window !== 'undefined' && !window.addEventListener) {
-            let winListeners = new Map();
-            window.addEventListener = function(t, fn) {
-                let l = winListeners.get(t) || [];
-                if (!l.includes(fn)) l.push(fn);
-                winListeners.set(t, l);
-            };
-            window.removeEventListener = function(t, fn) {
-                let l = winListeners.get(t);
-                if (l) winListeners.set(t, l.filter(x => x !== fn));
-            };
-            window.dispatchEvent = function(ev) {
-                let l = winListeners.get(ev.type) || [];
-                for (let fn of l) fn(ev);
-                return true;
-            };
+            window.addEventListener = EventTarget.prototype.addEventListener;
+            window.removeEventListener = EventTarget.prototype.removeEventListener;
+            window.dispatchEvent = EventTarget.prototype.dispatchEvent;
         }
         if (typeof window !== 'undefined') {
             if (window.top === undefined) window.top = window;

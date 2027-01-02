@@ -10,7 +10,7 @@ use crate::heap::{GcHeap, GcKind, GcPtr};
 use crate::string::{AtomTable, JsString};
 use crate::value::Value;
 
-const MAGIC: &[u8; 8] = b"AEROBC01";
+const MAGIC: &[u8; 8] = b"AEROBC02";
 
 struct Writer {
     buf: Vec<u8>,

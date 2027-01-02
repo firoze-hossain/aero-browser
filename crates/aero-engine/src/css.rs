@@ -2884,7 +2884,6 @@ body {
     margin: 8px;
     padding: 0;
     color: #111827;
-    font-size: 16px;
 }
 nav, header, footer, main, section, article, aside, figure, figcaption, details, summary, form {
     display: block;

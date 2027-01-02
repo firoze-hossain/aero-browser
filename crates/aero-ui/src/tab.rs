@@ -2947,6 +2947,14 @@ impl Tab {
                         }
                     }
                 }
+                if let Ok(eval_js) = std::env::var("AERO_TRACE_EVAL") {
+                    let res = sess.eval(&eval_js);
+                    for _ in 0..40 {
+                        if !sess.has_in_flight_work() { break; }
+                        sess.tick(50);
+                    }
+                    eprintln!("[TRACE_EVAL] {:?}", res);
+                }
                 if std::env::var_os("AERO_DEBUG_TRACE").is_some() {
                     eprintln!("[DEBUG_TRACE] remaining={} mut={}", sess.pending_script_count(), sess.dom_mutations());
                     let (ops, steps, top) = sess.dump_native_prof();

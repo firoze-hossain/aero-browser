@@ -119,6 +119,7 @@ pub struct LayoutBox<'a> {
     pub subgrid_rows: Vec<f32>,
     pub fragment_text: Option<String>,
     pub forced_width: Option<f32>,
+    pub forced_height: Option<f32>,
 }
 
 impl<'a> LayoutBox<'a> {
@@ -131,6 +132,7 @@ impl<'a> LayoutBox<'a> {
             subgrid_rows: Vec::new(),
             fragment_text: None,
             forced_width: None,
+            forced_height: None,
         }
     }
 
@@ -648,6 +650,8 @@ impl<'a> LayoutBox<'a> {
                     containing_block.content.height,
                 )
             });
+        let forced_h = self.forced_height.take();
+        let container_h_opt = forced_h.or(container_h_opt);
         let container_h = container_h_opt.unwrap_or(0.0);
         let box_pad_border_v = self.dimensions.padding.top
             + self.dimensions.padding.bottom
@@ -661,7 +665,9 @@ impl<'a> LayoutBox<'a> {
             .filter(|v| !matches!(v, Value::Length(_, Unit::Percent)))
             .map(|v| v.to_px())
             .unwrap_or(0.0);
-        let eff_container_h = if let Some(ch) = container_h_opt {
+        let eff_container_h = if let Some(fh) = forced_h {
+            fh.max(0.0)
+        } else if let Some(ch) = container_h_opt {
             if is_border_box {
                 (ch - box_pad_border_v).max(0.0)
             } else {
@@ -1377,6 +1383,23 @@ impl<'a> LayoutBox<'a> {
                     let extra_c = line_cross - item_cross;
                     if is_row {
                         self.children[idx].dimensions.content.height += extra_c;
+                        if extra_c > 0.5
+                            && matches!(
+                                self.children[idx].box_type,
+                                BoxType::FlexNode(_) | BoxType::GridNode(_)
+                            )
+                        {
+                            let mut cb = self.dimensions;
+                            cb.content.width = self.children[idx].dimensions.margin_box().width;
+                            cb.content.height = self.children[idx].dimensions.margin_box().height;
+                            let saved_w = self.children[idx].dimensions.content.width;
+                            let saved_h = self.children[idx].dimensions.content.height;
+                            self.children[idx].forced_width = Some(saved_w);
+                            self.children[idx].forced_height = Some(saved_h);
+                            self.children[idx].layout_with_viewport(cb, viewport);
+                            self.children[idx].dimensions.content.width = saved_w;
+                            self.children[idx].dimensions.content.height = saved_h;
+                        }
                     } else {
                         self.children[idx].dimensions.content.width += extra_c;
                     }

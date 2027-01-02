@@ -2180,28 +2180,47 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                 let ir = self.compile_expr(inner)?;
                 let it_r = self.alloc_temp();
                 self.ops.push(Op::GetIter { dst: it_r, src: ir });
-                let val_r = self.alloc_temp();
+                let next_atom = self.ctx.atoms.intern("next");
+                let done_atom = self.ctx.atoms.intern("done");
+                let val_atom = self.ctx.atoms.intern("value");
+                let next_ic = self.alloc_ic();
+                let next_fn_r = self.alloc_temp();
+                self.ops.push(Op::GetById { dst: next_fn_r, obj: it_r, name: next_atom, ic: next_ic });
+                let recv_r = self.alloc_temp();
+                self.ops.push(Op::LoadUndef { dst: recv_r });
+                let has_recv_r = self.alloc_temp();
+                self.ops.push(Op::LoadBool { dst: has_recv_r, val: false });
+                let step_r = self.alloc_temp();
                 let done_r = self.alloc_temp();
+                let val_r = self.alloc_temp();
+
                 let loop_pc = self.ops.len() as u32;
-                self.ops.push(Op::IterNext {
-                    dst_val: val_r,
-                    dst_done: done_r,
-                    iter: it_r,
-                });
+                let j_first = self.ops.len();
+                self.ops.push(Op::JumpIfFalse { cond: has_recv_r, target: 0 });
+                let arg0 = self.alloc_temp();
+                self.ops.push(Op::Move { dst: arg0, src: recv_r });
+                self.ops.push(Op::Call { dst: step_r, callee: next_fn_r, this_reg: it_r, arg_start: arg0, argc: 1 });
+                let j_after_call = self.ops.len();
+                self.ops.push(Op::Jump { target: 0 });
+
+                let first_pc = self.ops.len() as u32;
+                self.ops[j_first] = Op::JumpIfFalse { cond: has_recv_r, target: first_pc };
+                self.ops.push(Op::LoadBool { dst: has_recv_r, val: true });
+                let arg_empty = self.alloc_temp();
+                self.ops.push(Op::Call { dst: step_r, callee: next_fn_r, this_reg: it_r, arg_start: arg_empty, argc: 0 });
+
+                let after_call_pc = self.ops.len() as u32;
+                self.ops[j_after_call] = Op::Jump { target: after_call_pc };
+                let done_ic = self.alloc_ic();
+                self.ops.push(Op::GetById { dst: done_r, obj: step_r, name: done_atom, ic: done_ic });
+                let val_ic = self.alloc_ic();
+                self.ops.push(Op::GetById { dst: val_r, obj: step_r, name: val_atom, ic: val_ic });
                 let j_exit = self.ops.len();
-                self.ops.push(Op::JumpIfTrue {
-                    cond: done_r,
-                    target: 0,
-                });
-                let y_dst = self.alloc_temp();
-                self.ops.push(Op::Yield { dst: y_dst, src: val_r });
-                self.ops.push(Op::Move { dst, src: y_dst });
+                self.ops.push(Op::JumpIfTrue { cond: done_r, target: 0 });
+                self.ops.push(Op::Yield { dst: recv_r, src: val_r });
                 self.ops.push(Op::Jump { target: loop_pc });
                 let exit_pc = self.ops.len() as u32;
-                self.ops[j_exit] = Op::JumpIfTrue {
-                    cond: done_r,
-                    target: exit_pc,
-                };
+                self.ops[j_exit] = Op::JumpIfTrue { cond: done_r, target: exit_pc };
                 self.ops.push(Op::Move { dst, src: val_r });
             }
             Expr::Str(s) => {

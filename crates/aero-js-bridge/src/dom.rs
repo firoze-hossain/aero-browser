@@ -418,8 +418,7 @@ pub fn install_webidl_runtime(rt: &mut Runtime, arena: Rc<RefCell<DomArena>>) {
             createTextNode(txt) { return __aeroWrapNode(__aeroCreateText(txt)); },
             getElementById(id) { return __aeroWrapNode(__aeroQuerySelector('#' + id)); },
             querySelector(sel) { return __aeroWrapNode(__aeroQuerySelector(sel)); },
-            querySelectorAll(sel) { let r = __aeroQuerySelector(sel); return r !== null ? [__aeroWrapNode(r)] : []; },
-            addEventListener() {}
+            querySelectorAll(sel) { let r = __aeroQuerySelector(sel); return r !== null ? [__aeroWrapNode(r)] : []; }
         };
         "#,
     );

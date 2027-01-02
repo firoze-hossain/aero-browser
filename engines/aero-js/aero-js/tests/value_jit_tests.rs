@@ -265,3 +265,74 @@ fn opt_call_computed_this_class_strict_and_jit_iter_next() {
     .unwrap();
     assert_eq!(res.as_bool(), Some(true), "got {:?}", res);
 }
+
+#[test]
+fn yield_star_try_finally_forwarding() {
+    let mut vm = Vm::new();
+    let res = eval_in_vm(
+        &mut vm,
+        r#"
+            function J(x) { return x; }
+            class Xi {
+                constructor(fn) {
+                    this.internalState = "pending";
+                    this.onFulfillCallbacks = [];
+                    this.onRejectedCallbacks = [];
+                    fn(v => { this.internalState = "fulfilled"; this.result = v; for (let cb of this.onFulfillCallbacks) cb(v); },
+                       e => { this.internalState = "rejected"; this.error = e; for (let cb of this.onRejectedCallbacks) cb(e); });
+                }
+            }
+            function KI(v) { return v instanceof Xi ? v : new Xi(r => r(v)); }
+            function IJ7(n, g, w) {
+                let res, rej;
+                let e = new Xi((a, b) => { res = a; rej = b; });
+                n.onFulfillCallbacks.push(b => { try { res(g ? g(b) : b); } catch (c) { rej(c); } });
+                if (n.internalState === "fulfilled") { for (let cb of n.onFulfillCallbacks.splice(0)) cb(n.result); }
+                return e;
+            }
+            function Yjb(N, g) {
+                return g.done ? KI(g.value) : IJ7(g.value.future, w => Yjb(N, N.next(w)));
+            }
+            function Ec(self, fn) {
+                let gen = fn.call(self);
+                return Yjb(gen, gen.next());
+            }
+            function fI(N) {
+                var g = J, w = J;
+                return function*() {
+                    w();
+                    try { return yield g({ future: KI(N) }); }
+                    finally { g(); }
+                }();
+            }
+            function runYuD(N) {
+                return Ec(null, function() {
+                    var g = this, w = J, e = J;
+                    return function*() {
+                        e();
+                        try {
+                            let h;
+                            try { h = e(yield* w(fI(KI(N)))); }
+                            catch (b) { return e(), { failed: b }; }
+                            return { ok: h.v };
+                        } finally { w(); }
+                    }();
+                });
+            }
+            let zcd = Ec(null, function() {
+                var e = J, h = J;
+                return function*() {
+                    h();
+                    try {
+                        let p = h(yield* e(fI(runYuD({ v: 123 }))));
+                        return p;
+                    } finally { e(); }
+                }();
+            });
+            let ok = zcd.result && zcd.result.result && zcd.result.result.ok === 123;
+            ok;
+            "#,
+        )
+        .unwrap();
+    assert_eq!(res.as_bool(), Some(true), "got {:?}", res);
+}
