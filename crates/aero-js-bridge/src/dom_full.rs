@@ -1163,9 +1163,10 @@ pub fn install_full_dom_webidl(rt: &mut Runtime) {
         Element.prototype.querySelectorAll = function(sel) { return __aeroProtoQuerySelectorAll(this, sel); };
         Element.prototype.querySelector = function(sel) { let l = this.querySelectorAll ? this.querySelectorAll(sel) : __aeroProtoQuerySelectorAll(this, sel); return l.length ? l[0] : null; };
         Element.prototype.animate = function(keyframes, options) {
+            let listeners = { finish: [], cancel: [] };
             let anim = {
                 id: (options && options.id) || '',
-                playState: 'finished',
+                playState: 'running',
                 pending: false,
                 currentTime: 0,
                 playbackRate: 1,
@@ -1175,17 +1176,37 @@ pub fn install_full_dom_webidl(rt: &mut Runtime) {
                 ready: null,
                 play() { this.playState = 'running'; },
                 pause() { this.playState = 'paused'; },
-                finish() { this.playState = 'finished'; if (typeof this.onfinish === 'function') this.onfinish({ type: 'finish', target: this }); },
-                cancel() { this.playState = 'idle'; if (typeof this.oncancel === 'function') this.oncancel({ type: 'cancel', target: this }); },
+                finish() {
+                    if (this.playState === 'finished') return;
+                    this.playState = 'finished';
+                    let ev = { type: 'finish', target: this };
+                    if (typeof this.onfinish === 'function') this.onfinish(ev);
+                    for (let fn of listeners.finish.slice()) { try { fn.call(this, ev); } catch (_) {} }
+                },
+                cancel() {
+                    this.playState = 'idle';
+                    let ev = { type: 'cancel', target: this };
+                    if (typeof this.oncancel === 'function') this.oncancel(ev);
+                    for (let fn of listeners.cancel.slice()) { try { fn.call(this, ev); } catch (_) {} }
+                },
                 reverse() {},
                 persist() {},
                 commitStyles() {},
-                addEventListener() {},
-                removeEventListener() {},
-                dispatchEvent() { return true; }
+                addEventListener(type, fn) {
+                    if (typeof fn === 'function' && listeners[type]) listeners[type].push(fn);
+                },
+                removeEventListener(type, fn) {
+                    if (listeners[type]) listeners[type] = listeners[type].filter(f => f !== fn);
+                },
+                dispatchEvent(ev) {
+                    if (ev && listeners[ev.type]) {
+                        for (let fn of listeners[ev.type].slice()) { try { fn.call(this, ev); } catch (_) {} }
+                    }
+                    return true;
+                }
             };
             anim.ready = Promise.resolve(anim);
-            anim.finished = Promise.resolve(anim);
+            anim.finished = Promise.resolve().then(() => { anim.finish(); return anim; });
             return anim;
         };
         Element.prototype.getAnimations = function() { return []; };

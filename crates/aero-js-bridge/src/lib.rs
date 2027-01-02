@@ -2496,4 +2496,105 @@ mod tests {
         let val = b.eval_script("document.getElementById('q').value").unwrap();
         assert_eq!(val, "ru");
     }
+
+    #[test]
+    fn step6_drawer_and_right_aligned_popup_menus() {
+        let html = r#"<!doctype html><html><head><style>
+            * { box-sizing: border-box; margin: 0; padding: 0; }
+            #hdr { position: fixed; top: 0; left: 0; right: 0; height: 56px; display: flex; align-items: center; justify-content: space-between; padding: 0 16px; }
+            #ham { width: 40px; height: 40px; }
+            #dots { width: 40px; height: 40px; }
+            #drawer { position: fixed; top: 56px; left: 0; width: 240px; height: 664px; transform: translate3d(-100%, 0, 0); visibility: hidden; }
+            #drawer[opened] { transform: none; visibility: visible; }
+            #dropdown { position: fixed; display: none; }
+            #dropdown[opened] { display: block; }
+            #menu { width: 300px; }
+            .menu-item { height: 40px; }
+        </style></head><body>
+            <header id="hdr">
+                <button id="ham">M</button>
+                <button id="dots">:</button>
+            </header>
+            <aside id="drawer">
+                <div class="guide-item">Home</div>
+                <div class="guide-item">Shorts</div>
+                <div class="guide-item">More</div>
+            </aside>
+            <div id="dropdown">
+                <div id="menu">
+                    <div id="appearance" class="menu-item">Appearance: Light</div>
+                    <div id="sub-dark" class="menu-item" style="display:none;">Dark theme</div>
+                </div>
+            </div>
+            <script>
+                const drawer = document.getElementById('drawer');
+                document.getElementById('ham').addEventListener('click', () => {
+                    if (drawer.hasAttribute('opened')) drawer.removeAttribute('opened');
+                    else drawer.setAttribute('opened', '');
+                });
+                const dd = document.getElementById('dropdown');
+                const dots = document.getElementById('dots');
+                dots.addEventListener('click', () => {
+                    dd.setAttribute('opened', '');
+                    const tr = dots.getBoundingClientRect();
+                    const mr = document.getElementById('menu').getBoundingClientRect();
+                    dd.style.left = (tr.right - mr.width) + 'px';
+                    dd.style.top = tr.bottom + 'px';
+                });
+                document.getElementById('appearance').addEventListener('click', () => {
+                    document.getElementById('sub-dark').style.display = 'block';
+                });
+            </script>
+        </body></html>"#;
+
+        let mut b = AeroJsBridge::with_page(
+            "https://example.invalid/",
+            html,
+            std::sync::Arc::new(|_, _, _, _| None),
+            None,
+        );
+        b.step_scripts(50);
+
+        // Closed drawer sits offscreen via transform: translate3d(-100%, 0, 0)
+        let closed_left: f64 = b
+            .eval_script("document.getElementById('drawer').getBoundingClientRect().left")
+            .unwrap()
+            .parse()
+            .unwrap();
+        assert!((closed_left + 240.0).abs() <= 2.0, "closed drawer left={closed_left}");
+
+        // Hamburger click opens drawer at x=0, width=240
+        assert!(b.dispatch_dom_event("ham", "click"));
+        let opened_rect = b
+            .eval_script("(() => { const r = document.getElementById('drawer').getBoundingClientRect(); return r.left + ',' + r.top + ',' + r.width; })()")
+            .unwrap();
+        assert_eq!(opened_rect, "0,56,240", "opened drawer rect={opened_rect}");
+
+        // Hamburger click collapses drawer back to -240
+        assert!(b.dispatch_dom_event("ham", "click"));
+        let collapsed_left: f64 = b
+            .eval_script("document.getElementById('drawer').getBoundingClientRect().left")
+            .unwrap()
+            .parse()
+            .unwrap();
+        assert!((collapsed_left + 240.0).abs() <= 2.0, "collapsed drawer left={collapsed_left}");
+
+        // Three-dot click opens right-aligned popup under trigger button
+        assert!(b.dispatch_dom_event("dots", "click"));
+        let dd_rect = b
+            .eval_script("(() => { const tr = document.getElementById('dots').getBoundingClientRect(); const dr = document.getElementById('dropdown').getBoundingClientRect(); return Math.abs(dr.right - tr.right) + ',' + Math.abs(dr.top - tr.bottom) + ',' + dr.width; })()")
+            .unwrap();
+        let parts: Vec<f64> = dd_rect.split(',').map(|s| s.parse().unwrap()).collect();
+        assert!(parts[0] <= 2.0 && parts[1] <= 2.0 && (parts[2] - 300.0).abs() <= 2.0, "popup alignment={dd_rect}");
+
+        // Clicking submenu item opens submenu with 0 script errors
+        assert!(b.dispatch_dom_event("appearance", "click"));
+        let sub_h: f64 = b
+            .eval_script("document.getElementById('sub-dark').getBoundingClientRect().height")
+            .unwrap()
+            .parse()
+            .unwrap();
+        assert!((sub_h - 40.0).abs() <= 2.0, "submenu item height={sub_h}");
+        assert!(b.issues().is_empty(), "expected 0 script errors: {:?}", b.issues());
+    }
 }

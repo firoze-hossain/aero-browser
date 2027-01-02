@@ -321,6 +321,79 @@ impl<'a> LayoutBox<'a> {
             BoxType::TableCellNode(_) => self.layout_block_with_viewport(eff_cb, viewport),
         }
         self.apply_positioning(eff_cb, viewport);
+        self.apply_transform_translation(viewport);
+    }
+
+    fn apply_transform_translation(&mut self, viewport: (f32, f32)) {
+        let Some(style) = self.get_styled_node() else {
+            return;
+        };
+        let Some(Value::Keyword(raw)) = style.value("transform") else {
+            return;
+        };
+        let t = raw.trim();
+        if t.is_empty() || t.eq_ignore_ascii_case("none") {
+            return;
+        }
+        let bb = self.dimensions.border_box();
+        let parse_len = |tok: &str, basis: f32| -> f32 {
+            let s = tok.trim();
+            if let Some(pct) = s.strip_suffix('%') {
+                pct.trim().parse::<f32>().unwrap_or(0.0) * 0.01 * basis
+            } else {
+                crate::css::CssParser::try_parse_length(s)
+                    .map(|v| v.to_px_with_context(16.0, viewport.0, viewport.1, basis))
+                    .unwrap_or(0.0)
+            }
+        };
+        let mut tx = 0.0f32;
+        let mut ty = 0.0f32;
+        let mut rest = t;
+        while let Some(open) = rest.find('(') {
+            let fname = rest[..open]
+                .trim()
+                .rsplit(|c: char| c.is_whitespace() || c == ')')
+                .next()
+                .unwrap_or("")
+                .to_ascii_lowercase();
+            let after = &rest[open + 1..];
+            let Some(close) = after.find(')') else {
+                break;
+            };
+            let args: Vec<&str> = after[..close].split(',').collect();
+            match fname.as_str() {
+                "translate" | "translate3d" => {
+                    if let Some(a0) = args.first() {
+                        tx += parse_len(a0, bb.width);
+                    }
+                    if let Some(a1) = args.get(1) {
+                        ty += parse_len(a1, bb.height);
+                    }
+                }
+                "translatex" => {
+                    if let Some(a0) = args.first() {
+                        tx += parse_len(a0, bb.width);
+                    }
+                }
+                "translatey" => {
+                    if let Some(a0) = args.first() {
+                        ty += parse_len(a0, bb.height);
+                    }
+                }
+                "matrix" if args.len() >= 6 => {
+                    tx += args[4].trim().parse::<f32>().unwrap_or(0.0);
+                    ty += args[5].trim().parse::<f32>().unwrap_or(0.0);
+                }
+                _ => {}
+            }
+            rest = &after[close + 1..];
+        }
+        if tx.abs() > 0.01 {
+            self.translate_x(tx);
+        }
+        if ty.abs() > 0.01 {
+            self.translate_y(ty);
+        }
     }
 
     fn apply_positioning(&mut self, containing_block: Dimensions, viewport: (f32, f32)) {
