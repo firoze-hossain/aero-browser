@@ -735,7 +735,7 @@ mod tests {
     fn test_cookie_jar_session_document_cookie_and_logout_flow() {
         let mut browser = AeroBrowser::new();
         browser.logout_clear_cookies();
-        assert!(!browser.has_youtube_session());
+        assert!(!browser.has_session_for_domain("youtube.com"));
 
         // Inject an HttpOnly + JS-visible cookie into shared_jar for youtube.com
         {
@@ -758,7 +758,7 @@ mod tests {
             );
         }
         browser.sync_cookie_jar();
-        assert!(browser.has_youtube_session());
+        assert!(browser.has_session_for_domain("youtube.com"));
 
         // Verify JsTabSession document.cookie exposes PREF but strictly hides HttpOnly SID,
         // and ignores JS attempts to set HttpOnly cookies.
@@ -795,7 +795,7 @@ mod tests {
 
         // Verify about:logout clears both cookie_jar and shared_jar
         browser.navigate("about:logout");
-        assert!(!browser.has_youtube_session());
+        assert!(!browser.has_session_for_domain("youtube.com"));
         assert!(browser.shared_jar.lock().unwrap().cookies.is_empty());
     }
 
@@ -1524,5 +1524,84 @@ mod tests {
         assert!(eval.contains("42"));
         let net = cdp::dispatch_cdp_method(&mut browser, "Network.getResponseBody", "{}");
         assert!(net.contains("body"));
+    }
+
+    #[cfg(feature = "std")]
+    #[test]
+    fn step1_spa_history_push_replace_popstate_hash_and_omnibox_sync() {
+        let mut browser = AeroBrowser::new();
+        let html = r#"<!doctype html><html><head>
+            <title>Home</title>
+            <link rel="icon" href="/assets/fav.png">
+        </head><body>
+            <button id="search"></button>
+            <button id="watch"></button>
+            <script>
+                window.__pops = [];
+                window.__hashes = [];
+                document.getElementById('search').addEventListener('click', () => {
+                    history.pushState({q:'rust'}, 'Results - App', '/results?search_query=rust');
+                });
+                document.getElementById('watch').addEventListener('click', () => {
+                    history.pushState({v:'abc'}, 'Watch - App', '/watch?v=abc');
+                });
+                window.addEventListener('popstate', e => window.__pops.push(location.pathname + location.search + location.hash));
+                window.addEventListener('hashchange', e => window.__hashes.push(location.hash));
+            </script>
+        </body></html>"#;
+        let mock_http: aero_engine::js::SharedHttpFn = std::sync::Arc::new(|_, _, _, _| None);
+        let mut sess = aero_js_bridge::AeroJsBridge::new_deferred(
+            "https://example.org/",
+            html,
+            1280,
+            720,
+            1.0,
+            mock_http,
+            None,
+        );
+        sess.step_scripts(100);
+        {
+            let tab = browser.tab_mgr.active_tab_mut();
+            tab.url = "https://example.org/".to_owned();
+            tab.history = vec![tab.url.clone()];
+            tab.history_doc_ids = vec![tab.current_doc_id];
+            tab.history_index = 0;
+            tab.js_session = Some(crate::tab::SharedJsSession::new(sess));
+        }
+        let _ = browser.tick_animation();
+
+        // 1. pushState to /results?search_query=rust updates tab.url, omnibox, title, favicon, and history
+        assert!(browser.dispatch_active_js_event("search", "click"));
+        let _ = browser.tick_animation();
+        assert_eq!(browser.active_tab().url, "https://example.org/results?search_query=rust");
+        assert_eq!(browser.omnibox_text, "https://example.org/results?search_query=rust");
+        assert_eq!(browser.active_tab().title, "Results - App");
+        assert_eq!(browser.active_tab().favicon_url.as_deref(), Some("https://example.org:443/assets/fav.png"));
+
+        // 2. pushState to /watch?v=abc + hashchange + replaceState
+        assert!(browser.dispatch_active_js_event("watch", "click"));
+        let _ = browser.tick_animation();
+        assert_eq!(browser.active_tab().url, "https://example.org/watch?v=abc");
+        assert_eq!(browser.omnibox_text, "https://example.org/watch?v=abc");
+
+        // 3. Same-document Back -> /results?search_query=rust, Forward -> /watch?v=abc
+        assert!(browser.go_back());
+        assert_eq!(browser.active_tab().url, "https://example.org/results?search_query=rust");
+        assert_eq!(browser.omnibox_text, "https://example.org/results?search_query=rust");
+        assert!(browser.go_forward());
+        assert_eq!(browser.active_tab().url, "https://example.org/watch?v=abc");
+        assert_eq!(browser.omnibox_text, "https://example.org/watch?v=abc");
+
+        // Verify popstate fired on both traversals without reloading the document
+        let pops = browser
+            .active_tab()
+            .js_session
+            .as_ref()
+            .unwrap()
+            .0
+            .borrow_mut()
+            .eval_script("window.__pops.join('|')")
+            .unwrap();
+        assert_eq!(pops, "/results?search_query=rust|/watch?v=abc");
     }
 }

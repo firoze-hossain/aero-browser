@@ -1,0 +1,31 @@
+<!doctype html><meta charset=utf-8><body style="margin:0"><div id=box style="width:200px;height:100px;overflow:auto"><div id=tall style="height:500px">t</div></div><div id=out></div>
+<script>
+const o={};const add=(k,v)=>{o[k]=String(v)};const S=(k,f)=>{try{add(k,f())}catch(e){add(k,'THROW '+String(e.message||e).slice(0,40))}};
+const mm=q=>{try{return matchMedia(q).matches}catch(e){return 'ERR'}};
+S('mm_min1312',()=>mm('(min-width:1312px)'));S('mm_min1000',()=>mm('(min-width:1000px)'));S('mm_max800',()=>mm('(max-width:800px)'));
+S('mm_dark',()=>mm('(prefers-color-scheme:dark)'));S('mm_reduce',()=>mm('(prefers-reduced-motion:reduce)'));S('mm_hover',()=>mm('(hover:hover)'));S('mm_pointer',()=>mm('(pointer:fine)'));
+S('mm_orient',()=>mm('(orientation:landscape)'));S('mm_dppx',()=>mm('(min-resolution:2dppx)'));S('mm_any',()=>mm('(any-hover:hover)'));
+S('dpr',()=>devicePixelRatio);S('screen',()=>screen.width+','+screen.height+','+screen.availWidth+','+screen.colorDepth);S('outer',()=>outerWidth+','+outerHeight);
+S('css_sup',()=>[CSS.supports('display','grid'),CSS.supports('(--a:1)'),CSS.supports('selector(:has(a))'),CSS.supports('container-type','inline-size'),CSS.supports('aspect-ratio','1/1')].join());
+S('scroll',()=>(()=>{const b=document.getElementById('box');b.scrollTop=50;return b.scrollTop+','+b.scrollHeight+','+b.clientHeight})());
+S('ce',()=>typeof customElements.whenDefined+typeof CSSStyleSheet.prototype.replaceSync+typeof ResizeObserver+typeof IntersectionObserver+typeof MutationObserver+typeof PerformanceObserver);
+S('adopted',()=>(()=>{try{const s=new CSSStyleSheet();s.replaceSync('p{color:red}');document.adoptedStyleSheets=[s];return document.adoptedStyleSheets.length}catch(e){return 'ERR '+e.message}})());
+S('anim',()=>(()=>{try{const a=document.getElementById('tall').animate([{opacity:0},{opacity:1}],{duration:100});return typeof a.finished+typeof a.cancel}catch(e){return 'ERR '+e.message}})());
+S('dialog',()=>typeof HTMLDialogElement+typeof HTMLElement.prototype.showPopover+typeof HTMLTemplateElement);
+S('ua',()=>navigator.userAgent.slice(0,40)+'|'+navigator.language+'|'+navigator.languages+'|'+navigator.platform+'|'+(navigator.userAgentData?navigator.userAgentData.mobile:'noUAD')+'|'+navigator.hardwareConcurrency+'|'+navigator.cookieEnabled);
+S('vis',()=>document.visibilityState+','+document.hasFocus()+','+document.readyState);
+const put=()=>{document.getElementById('out').innerHTML=Object.keys(o).map(k=>'<p>'+k+'='+o[k]+'</p>').join('')};
+let n=0;
+new ResizeObserver(e=>{S('ro',()=>e.length+':'+Math.round(e[0].contentRect.width));put()}).observe(document.getElementById('box'));
+new IntersectionObserver(e=>{S('io',()=>e[0].isIntersecting+':'+Math.round(e[0].intersectionRatio*100));put()}).observe(document.getElementById('tall'));
+requestAnimationFrame(t=>{S('raf',()=>typeof t);put()});
+requestIdleCallback(d=>{S('ric',()=>typeof d.timeRemaining);put()});
+new MutationObserver(m=>{S('mo',()=>m.length);put()}).observe(document.getElementById('tall'),{attributes:true});document.getElementById('tall').setAttribute('x','1');
+fetch(location.href).then(r=>{S('fetch',()=>r.status+','+r.headers.get('content-type'));put()});
+try{const w=new Worker(URL.createObjectURL(new Blob(['postMessage(1)'])));w.onmessage=e=>{S('worker',()=>'ok');put()};w.onerror=e=>{S('worker',()=>'err');put()}}catch(e){add('worker','ERR '+e.message)}
+try{crypto.subtle.digest('SHA-256',new Uint8Array([1])).then(b=>{S('subtle',()=>b.byteLength);put()},e=>{add('subtle','rej')})}catch(e){add('subtle','ERR')}
+try{const ws=new WebSocket('ws://127.0.0.1:1');ws.onerror=()=>{S('ws',()=>'err-event');put()}}catch(e){add('ws','ERR '+e.message)}
+S('idb',()=>typeof indexedDB+typeof IDBKeyRange+typeof caches+typeof localStorage+typeof BroadcastChannel+typeof MessageChannel+typeof TextDecoder+typeof structuredClone+typeof AbortSignal.timeout);
+S('wasm',()=>typeof WebAssembly+typeof MediaSource+typeof ReadableStream+typeof CompressionStream+typeof OffscreenCanvas+typeof createImageBitmap+typeof Intl.Segmenter);
+put();
+</script>

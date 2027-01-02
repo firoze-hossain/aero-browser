@@ -112,49 +112,94 @@ pub fn install_extra_web_apis(rt: &mut Runtime) {
     rt.eval(
         r#"
         var location = new URL('https://aero.local/');
+        globalThis.__aeroSpaEvents = globalThis.__aeroSpaEvents || [];
+        globalThis.__aeroRecordSpaEvent = function(kind, url) {
+            let t = (typeof document !== 'undefined' && typeof document.title === 'string') ? document.title : '';
+            globalThis.__aeroSpaEvents.push({ kind: kind, url: '' + url, title: t });
+        };
         var history = {
             __entries: [{ state: null, href: 'https://aero.local/' }],
             __idx: 0,
             get length() { return this.__entries.length; },
             get state() { return this.__entries[this.__idx] ? this.__entries[this.__idx].state : null; },
             __applyUrl(url) {
-                if (!url) return;
+                if (url === undefined || url === null) return location.href;
                 let u = new URL('' + url, location.href);
-                let s = '' + url;
-                let qIdx = s.indexOf('?');
-                let hIdx = s.indexOf('#');
                 globalThis.__aeroSuppressNav = true;
                 try {
                     location.href = u.href;
-                    location.pathname = qIdx >= 0 ? s.slice(0, qIdx) : (hIdx >= 0 ? s.slice(0, hIdx) : u.pathname);
-                    location.search = qIdx >= 0 ? (hIdx >= 0 ? s.slice(qIdx, hIdx) : s.slice(qIdx)) : '';
-                    location.hash = hIdx >= 0 ? s.slice(hIdx) : '';
+                    if (location.pathname !== u.pathname) {
+                        location.pathname = u.pathname;
+                        location.search = u.search;
+                        location.hash = u.hash;
+                    }
                 } finally {
                     globalThis.__aeroSuppressNav = false;
                 }
+                return u.href;
             },
-            pushState(state, _t, url) {
-                this.__applyUrl(url);
+            pushState(state, title, url) {
+                let targetHref = (url !== undefined && url !== null)
+                    ? new URL('' + url, location.href).href
+                    : location.href;
+                if (new URL(targetHref).origin !== location.origin) {
+                    throw new DOMException("Failed to execute 'pushState' on 'History': cross-origin URL", 'SecurityError');
+                }
+                this.__applyUrl(targetHref);
+                if (typeof title === 'string' && title.length > 0 && typeof document !== 'undefined') {
+                    try { document.title = title; } catch (_) {}
+                }
                 this.__entries = this.__entries.slice(0, this.__idx + 1);
                 this.__entries.push({ state: state === undefined ? null : state, href: location.href });
                 this.__idx = this.__entries.length - 1;
+                globalThis.__aeroRecordSpaEvent('push', location.href);
             },
-            replaceState(state, _t, url) {
-                this.__applyUrl(url);
+            replaceState(state, title, url) {
+                let targetHref = (url !== undefined && url !== null)
+                    ? new URL('' + url, location.href).href
+                    : location.href;
+                if (new URL(targetHref).origin !== location.origin) {
+                    throw new DOMException("Failed to execute 'replaceState' on 'History': cross-origin URL", 'SecurityError');
+                }
+                this.__applyUrl(targetHref);
+                if (typeof title === 'string' && title.length > 0 && typeof document !== 'undefined') {
+                    try { document.title = title; } catch (_) {}
+                }
                 this.__entries[this.__idx] = { state: state === undefined ? null : state, href: location.href };
+                globalThis.__aeroRecordSpaEvent('replace', location.href);
             },
-            go(delta) {
-                let d = delta | 0;
-                let next = this.__idx + d;
-                if (next < 0 || next >= this.__entries.length || d === 0) return;
-                this.__idx = next;
-                let entry = this.__entries[next];
+            __traverseTo(nextIdx, emitToHost) {
+                if (nextIdx < 0 || nextIdx >= this.__entries.length) return false;
+                let prevHref = location.href;
+                this.__idx = nextIdx;
+                let entry = this.__entries[nextIdx];
                 this.__applyUrl(entry.href);
                 if (typeof globalThis.dispatchEvent === 'function' && typeof CustomEvent === 'function') {
                     let ev = new CustomEvent('popstate', { detail: entry.state });
                     ev.state = entry.state;
                     globalThis.dispatchEvent(ev);
+                    let pNoHash = prevHref.split('#')[0];
+                    let nNoHash = entry.href.split('#')[0];
+                    if (pNoHash === nNoHash && prevHref !== entry.href) {
+                        let hev = new CustomEvent('hashchange', { detail: { oldURL: prevHref, newURL: entry.href } });
+                        hev.oldURL = prevHref;
+                        hev.newURL = entry.href;
+                        globalThis.dispatchEvent(hev);
+                    }
                 }
+                if (emitToHost) {
+                    globalThis.__aeroRecordSpaEvent('sync', entry.href);
+                }
+                return true;
+            },
+            go(delta) {
+                let d = delta | 0;
+                if (d === 0) {
+                    location.reload();
+                    return;
+                }
+                let next = this.__idx + d;
+                this.__traverseTo(next, true);
             },
             back() { this.go(-1); },
             forward() { this.go(1); }

@@ -451,11 +451,19 @@ impl AeroJsBridge {
     }
 
     pub fn document_title(&self) -> Option<String> {
-        let dom = &self.live_arena.borrow().dom;
-        dom.get_elements_by_tag_name("title")
-            .first()
-            .map(|&id| dom.text_content(id))
-            .filter(|t| !t.trim().is_empty())
+        dom_title(&self.live_arena.borrow().dom)
+    }
+
+    pub fn document_favicon(&self) -> Option<String> {
+        dom_favicon(&self.live_arena.borrow().dom, &self.scheduler.page_url)
+    }
+
+    pub fn take_spa_nav_events(&mut self) -> Vec<(String, String, String)> {
+        runtime_take_spa_nav_events(&mut self.runtime)
+    }
+
+    pub fn traverse_spa_history(&mut self, delta: i32, target_url: &str) -> bool {
+        runtime_traverse_spa_history(&mut self.runtime, delta, target_url)
     }
 
     pub fn take_pending_navigation(&mut self) -> Option<String> {
@@ -752,4 +760,88 @@ fn hex_val(b: u8) -> Option<u8> {
         b'A'..=b'F' => Some(b - b'A' + 10),
         _ => None,
     }
+}
+
+pub(crate) fn dom_title(dom: &ArenaDom) -> Option<String> {
+    dom.get_elements_by_tag_name("title")
+        .first()
+        .map(|&id| dom.text_content(id))
+        .filter(|t| !t.trim().is_empty())
+}
+
+pub(crate) fn dom_favicon(dom: &ArenaDom, base: &str) -> Option<String> {
+    for id in dom.get_elements_by_tag_name("link") {
+        let Some(el) = dom.get(id).and_then(|n| n.element_data()) else {
+            continue;
+        };
+        let rel = el.get_attr("rel").unwrap_or("").to_ascii_lowercase();
+        if rel.split_whitespace().any(|r| r == "icon" || r == "shortcut") {
+            if let Some(href) = el.get_attr("href").map(str::trim).filter(|s| !s.is_empty()) {
+                if let Some(base_url) = aero_engine::net::Url::parse(base) {
+                    if let Some(resolved) = base_url.resolve(href) {
+                        return Some(resolved.raw);
+                    }
+                }
+                return Some(href.to_owned());
+            }
+        }
+    }
+    None
+}
+
+pub(crate) fn runtime_take_spa_nav_events(rt: &mut aero_js_api::Runtime) -> Vec<(String, String, String)> {
+    let Ok(v) = rt.eval(
+        "(() => {
+            let evs = globalThis.__aeroSpaEvents;
+            if (!Array.isArray(evs) || evs.length === 0) return '';
+            globalThis.__aeroSpaEvents = [];
+            return evs.map(e => (e.kind || 'push') + '\\t' + (e.url || '') + '\\t' + (e.title || '')).join('\\n');
+        })()",
+    ) else {
+        return Vec::new();
+    };
+    let Some(s) = v.as_string() else {
+        return Vec::new();
+    };
+    s.to_rust_string()
+        .lines()
+        .filter(|l| !l.is_empty())
+        .filter_map(|line| {
+            let mut parts = line.splitn(3, '\t');
+            let kind = parts.next()?.to_owned();
+            let url = parts.next()?.to_owned();
+            let title = parts.next().unwrap_or("").to_owned();
+            (!url.is_empty()).then_some((kind, url, title))
+        })
+        .collect()
+}
+
+pub(crate) fn runtime_traverse_spa_history(rt: &mut aero_js_api::Runtime, delta: i32, target_url: &str) -> bool {
+    let url_json = format!("{:?}", target_url);
+    let script = format!(
+        "(() => {{
+            if (typeof history !== 'undefined' && typeof history.__traverseTo === 'function') {{
+                let nextIdx = history.__idx + ({delta});
+                if (nextIdx >= 0 && nextIdx < history.__entries.length) {{
+                    return history.__traverseTo(nextIdx, false) ? '1' : '0';
+                }}
+                let target = {url_json};
+                let idx = history.__entries.findIndex(e => e && e.href === target);
+                if (idx >= 0) {{
+                    return history.__traverseTo(idx, false) ? '1' : '0';
+                }}
+                if (typeof history.__applyUrl === 'function') {{
+                    history.__applyUrl(target);
+                    if (typeof globalThis.dispatchEvent === 'function' && typeof CustomEvent === 'function') {{
+                        let ev = new CustomEvent('popstate', {{ detail: null }});
+                        ev.state = null;
+                        globalThis.dispatchEvent(ev);
+                    }}
+                    return '1';
+                }}
+            }}
+            return '0';
+        }})()"
+    );
+    matches!(rt.eval(&script), Ok(v) if v.as_string().is_some_and(|s| s.to_rust_string() == "1"))
 }

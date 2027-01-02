@@ -82,6 +82,15 @@ pub fn register_mse_pipeline(pipe: crate::media::MseMediaPipeline) -> u64 {
     id
 }
 
+/// Unregisters an MSE `SourceBuffer` pipeline by handle id.
+pub fn unregister_mse_pipeline(id: u64) {
+    if let Some(map) = MSE_PIPELINES.get() {
+        if let Ok(mut guard) = map.lock() {
+            guard.remove(&id);
+        }
+    }
+}
+
 /// Appends a media segment to a registered `MseMediaPipeline`, returning
 /// `(decoded_video_frames, decoded_audio_chunks, latest_width, latest_height)`.
 pub fn append_mse_pipeline(id: u64, bytes: &[u8]) -> (usize, usize, u32, u32) {

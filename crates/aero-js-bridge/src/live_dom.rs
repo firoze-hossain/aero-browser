@@ -15,13 +15,6 @@ fn clone_subtree_into(src: &ArenaDom, src_id: NodeId, dst: &mut ArenaDom) -> Nod
         return dst.new_text("");
     };
     let new_id = dst.alloc(node.node_type.clone(), node.namespace);
-    if std::env::var_os("AERO_DEBUG_TRACE").is_some() {
-        if let NodeType::Element(e) = &node.node_type {
-            if e.tag_name.eq_ignore_ascii_case("ytd-player") {
-                eprintln!("[LIVE_DOM] clone_subtree_into ytd-player -> nid={}", new_id.0);
-            }
-        }
-    }
     let children = node.children.clone();
     for cid in children {
         let new_c = clone_subtree_into(src, cid, dst);
@@ -77,6 +70,7 @@ pub struct LiveArenaState {
     pub dirty: bool,
     pub mutations: usize,
     pub style_mutations: usize,
+    pub layout_mutations: usize,
     pub pending_dynamic_scripts: Vec<(String, Option<String>, String)>,
     pub stylesheet_cache: Option<(usize, usize, usize, StyleSheet)>,
     pub layout_cache: Option<(
@@ -126,6 +120,7 @@ impl LiveArenaState {
             dirty: true,
             mutations: 0,
             style_mutations: 0,
+            layout_mutations: 0,
             pending_dynamic_scripts: Vec::new(),
             stylesheet_cache: None,
             layout_cache: None,
@@ -150,9 +145,6 @@ pub fn install_live_arena(rt: &mut Runtime, state: Rc<RefCell<LiveArenaState>>) 
             .unwrap_or_else(|| "div".to_string());
         let mut st = s1.borrow_mut();
         let id = st.dom.new_element(&tag, vec![]);
-        if std::env::var_os("AERO_DEBUG_TRACE").is_some() && tag == "ytd-player" {
-            eprintln!("[LIVE_DOM] createElement ytd-player -> nid={}", id.0);
-        }
         st.dirty = true;
         st.mutations += 1;
         Ok(Value::from_i32(id.0 as i32))
@@ -189,6 +181,12 @@ pub fn install_live_arena(rt: &mut Runtime, state: Rc<RefCell<LiveArenaState>>) 
             st.mutations += 1;
             if is_style_node(&st.dom, nid) {
                 st.style_mutations += 1;
+                st.layout_mutations += 1;
+            } else if matches!(
+                k.to_ascii_lowercase().as_str(),
+                "style" | "class" | "hidden" | "width" | "height" | "open" | "opened"
+            ) {
+                st.layout_mutations += 1;
             }
         }
         Ok(Value::UNDEFINED)
@@ -494,6 +492,16 @@ pub fn install_live_arena(rt: &mut Runtime, state: Rc<RefCell<LiveArenaState>>) 
         if let Some(el) = st.dom.get_mut(nid).and_then(|n| n.element_data_mut()) {
             el.remove_attr(&k);
             st.dirty = true;
+            st.mutations += 1;
+            if is_style_node(&st.dom, nid) {
+                st.style_mutations += 1;
+                st.layout_mutations += 1;
+            } else if matches!(
+                k.to_ascii_lowercase().as_str(),
+                "style" | "class" | "hidden" | "width" | "height" | "open" | "opened"
+            ) {
+                st.layout_mutations += 1;
+            }
         }
         Ok(Value::UNDEFINED)
     });
@@ -711,7 +719,7 @@ pub fn install_live_arena(rt: &mut Runtime, state: Rc<RefCell<LiveArenaState>>) 
         }
         let reason = match &st.layout_cache {
             Some((m, sm, cw, ch, rects)) => {
-                if *sm != st.style_mutations {
+                if *sm != st.layout_mutations {
                     Some("sm")
                 } else if *cw != vp_w || *ch != vp_h {
                     Some("vp")
@@ -745,7 +753,7 @@ pub fn install_live_arena(rt: &mut Runtime, state: Rc<RefCell<LiveArenaState>>) 
             } else {
                 std::collections::BTreeMap::new()
             };
-            st.layout_cache = Some((st.mutations, st.style_mutations, vp_w, vp_h, rects));
+            st.layout_cache = Some((st.mutations, st.layout_mutations, vp_w, vp_h, rects));
         }
         if let Some((_, _, _, _, ref rects)) = st.layout_cache {
             if let Some(r) = rects.get(&key_id) {

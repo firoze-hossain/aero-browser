@@ -58,6 +58,7 @@ impl std::fmt::Debug for SharedJsSession {
 pub enum JsWorkerCmd {
     Eval(String),
     SetViewport(usize, usize, f64),
+    SpaTraverse(i32, String),
     Shutdown,
 }
 
@@ -65,8 +66,10 @@ pub enum JsWorkerCmd {
 pub struct JsWorkerSnapshot {
     pub dom: aero_engine::dom::ArenaDom,
     pub title: Option<String>,
+    pub favicon: Option<String>,
     pub issues: Vec<aero_engine::diagnostics::BrowserIssue>,
     pub pending_nav: Option<String>,
+    pub spa_events: Vec<(String, String, String)>,
 }
 
 #[cfg(feature = "std")]
@@ -171,6 +174,11 @@ impl JsWorkerHandle {
                             JsWorkerCmd::SetViewport(w, h, dpr) => {
                                 aero_engine::js::JsEngineBackend::set_viewport(&mut sess, w, h, dpr);
                             }
+                            JsWorkerCmd::SpaTraverse(delta, target_url) => {
+                                busy_clone.store(epoch_ms_now(), std::sync::atomic::Ordering::Relaxed);
+                                let _ = sess.traverse_spa_history(delta, &target_url);
+                                busy_clone.store(0, std::sync::atomic::Ordering::Relaxed);
+                            }
                             JsWorkerCmd::Shutdown => return,
                         }
                     }
@@ -181,20 +189,25 @@ impl JsWorkerHandle {
                     let cur_mut = sess.dom_mutations();
                     let issues = sess.issues();
                     let pending_nav = sess.take_pending_navigation();
+                    let spa_events = sess.take_spa_nav_events();
                     if cur_mut != last_mut
                         || issues.len() != last_issue_len
                         || pending_nav.is_some()
+                        || !spa_events.is_empty()
                     {
                         last_mut = cur_mut;
                         last_issue_len = issues.len();
                         let dom = sess.export_dom_tree();
                         let title = dom.title().filter(|t| !t.is_empty());
+                        let favicon = sess.document_favicon();
                         if snap_tx
                             .send(JsWorkerSnapshot {
                                 dom,
                                 title,
+                                favicon,
                                 issues,
                                 pending_nav,
+                                spa_events,
                             })
                             .is_err()
                         {
@@ -270,7 +283,11 @@ pub struct Tab {
     pub max_scroll: f32,
     pub is_loading: bool,
     pub history: Vec<String>,
+    pub history_doc_ids: Vec<u64>,
     pub history_index: usize,
+    pub current_doc_id: u64,
+    pub next_doc_id: u64,
+    pub favicon_url: Option<String>,
     pub reader_mode: bool,
     pub reader_theme: aero_engine::reader::ReaderTheme,
     pub reader_font_size_px: usize,
@@ -325,7 +342,11 @@ impl Tab {
             max_scroll: 0.0,
             is_loading: false,
             history: vec![url.to_owned()],
+            history_doc_ids: vec![1],
             history_index: 0,
+            current_doc_id: 1,
+            next_doc_id: 2,
+            favicon_url: None,
             reader_mode: false,
             reader_theme: aero_engine::reader::ReaderTheme::Light,
             reader_font_size_px: 18,
@@ -422,8 +443,12 @@ impl Tab {
             self.reader_mode = false;
             if self.history_index + 1 < self.history.len() {
                 self.history.truncate(self.history_index + 1);
+                self.history_doc_ids.truncate(self.history_index + 1);
             }
+            self.next_doc_id += 1;
+            self.current_doc_id = self.next_doc_id;
             self.history.push(url.to_owned());
+            self.history_doc_ids.push(self.current_doc_id);
             self.history_index = self.history.len() - 1;
         }
     }
@@ -474,9 +499,14 @@ impl Tab {
         // Truncate forward history if navigating to new URL
         if self.history_index + 1 < self.history.len() {
             self.history.truncate(self.history_index + 1);
+            self.history_doc_ids.truncate(self.history_index + 1);
         }
+        self.next_doc_id += 1;
+        self.current_doc_id = self.next_doc_id;
         self.history.push(url.to_owned());
+        self.history_doc_ids.push(self.current_doc_id);
         self.history_index = self.history.len() - 1;
+        self.favicon_url = None;
     }
 
     pub fn can_go_back(&self) -> bool {
@@ -527,10 +557,26 @@ impl Tab {
         dpr: f64,
     ) -> bool {
         if self.can_go_back() {
-            self.history_index -= 1;
-            let url = self.history[self.history_index].clone();
+            let next_idx = self.history_index - 1;
+            let target_url = self.history[next_idx].clone();
+            let target_doc_id = self.history_doc_ids.get(next_idx).copied().unwrap_or(0);
+            if target_doc_id == self.current_doc_id
+                && (self.js_worker.is_some() || self.js_session.is_some())
+            {
+                self.history_index = next_idx;
+                self.url = target_url.clone();
+                if let Some(ref w) = self.js_worker {
+                    let _ = w.cmd_tx.send(JsWorkerCmd::SpaTraverse(-1, target_url));
+                } else if let Some(ref s) = self.js_session {
+                    if let Ok(mut g) = s.0.try_borrow_mut() {
+                        let _ = g.traverse_spa_history(-1, &target_url);
+                    }
+                }
+                return true;
+            }
+            self.history_index = next_idx;
             let (title, html, js_session) = Self::load_page_with_session(
-                &url,
+                &target_url,
                 stats,
                 cookie_jar,
                 cookies_path,
@@ -538,11 +584,13 @@ impl Tab {
                 viewport_h,
                 dpr,
             );
-            self.url = url;
+            self.url = target_url;
             self.title = title;
             self.html_source = html;
             self.scroll_y = 0.0;
             self.reader_mode = false;
+            self.current_doc_id = target_doc_id;
+            self.favicon_url = None;
             self.live_dom = js_session.as_ref().map(|s| s.0.borrow().export_dom_tree());
             self.dom_version = self.dom_version.wrapping_add(1);
             self.js_session = js_session;
@@ -592,10 +640,26 @@ impl Tab {
         dpr: f64,
     ) -> bool {
         if self.can_go_forward() {
-            self.history_index += 1;
-            let url = self.history[self.history_index].clone();
+            let next_idx = self.history_index + 1;
+            let target_url = self.history[next_idx].clone();
+            let target_doc_id = self.history_doc_ids.get(next_idx).copied().unwrap_or(0);
+            if target_doc_id == self.current_doc_id
+                && (self.js_worker.is_some() || self.js_session.is_some())
+            {
+                self.history_index = next_idx;
+                self.url = target_url.clone();
+                if let Some(ref w) = self.js_worker {
+                    let _ = w.cmd_tx.send(JsWorkerCmd::SpaTraverse(1, target_url));
+                } else if let Some(ref s) = self.js_session {
+                    if let Ok(mut g) = s.0.try_borrow_mut() {
+                        let _ = g.traverse_spa_history(1, &target_url);
+                    }
+                }
+                return true;
+            }
+            self.history_index = next_idx;
             let (title, html, js_session) = Self::load_page_with_session(
-                &url,
+                &target_url,
                 stats,
                 cookie_jar,
                 cookies_path,
@@ -603,11 +667,13 @@ impl Tab {
                 viewport_h,
                 dpr,
             );
-            self.url = url;
+            self.url = target_url;
             self.title = title;
             self.html_source = html;
             self.scroll_y = 0.0;
             self.reader_mode = false;
+            self.current_doc_id = target_doc_id;
+            self.favicon_url = None;
             self.live_dom = js_session.as_ref().map(|s| s.0.borrow().export_dom_tree());
             self.dom_version = self.dom_version.wrapping_add(1);
             self.js_session = js_session;
@@ -659,9 +725,70 @@ impl Tab {
         );
         self.title = title;
         self.html_source = html;
+        self.next_doc_id += 1;
+        self.current_doc_id = self.next_doc_id;
+        if let Some(slot) = self.history_doc_ids.get_mut(self.history_index) {
+            *slot = self.current_doc_id;
+        }
+        self.favicon_url = None;
         self.live_dom = js_session.as_ref().map(|s| s.0.borrow().export_dom_tree());
         self.dom_version = self.dom_version.wrapping_add(1);
         self.js_session = js_session;
+    }
+
+    /// Applies same-document SPA history events (`pushState`, `replaceState`,
+    /// JS `history.back`/`forward`, and `hashchange`) to `Tab::url`, `history`,
+    /// `history_index`, and `title`. Returns `true` if `self.url` changed.
+    pub fn apply_spa_nav_events(&mut self, events: &[(String, String, String)]) -> bool {
+        let mut url_changed = false;
+        for (kind, url, title) in events {
+            if url.is_empty() {
+                continue;
+            }
+            match kind.as_str() {
+                "push" => {
+                    if self.history_index + 1 < self.history.len() {
+                        self.history.truncate(self.history_index + 1);
+                        self.history_doc_ids.truncate(self.history_index + 1);
+                    }
+                    self.history.push(url.clone());
+                    self.history_doc_ids.push(self.current_doc_id);
+                    self.history_index = self.history.len() - 1;
+                    if self.url != *url {
+                        self.url = url.clone();
+                        url_changed = true;
+                    }
+                }
+                "replace" => {
+                    if let Some(slot) = self.history.get_mut(self.history_index) {
+                        *slot = url.clone();
+                    }
+                    if self.url != *url {
+                        self.url = url.clone();
+                        url_changed = true;
+                    }
+                }
+                "sync" => {
+                    if let Some(pos) = self
+                        .history
+                        .iter()
+                        .enumerate()
+                        .position(|(i, u)| u == url && self.history_doc_ids.get(i).copied() == Some(self.current_doc_id))
+                    {
+                        self.history_index = pos;
+                    }
+                    if self.url != *url {
+                        self.url = url.clone();
+                        url_changed = true;
+                    }
+                }
+                _ => {}
+            }
+            if !title.trim().is_empty() {
+                self.title = title.clone();
+            }
+        }
+        url_changed
     }
 
     pub fn toggle_reader_mode(&mut self) {
@@ -2099,8 +2226,14 @@ impl Tab {
         let has_cookie = headers
             .iter()
             .any(|(k, _)| k.eq_ignore_ascii_case("cookie"));
-        let cacheable_get =
-            method_up == "GET" && body.is_none() && !has_auth && (is_static_asset || !has_cookie);
+        let has_range = headers
+            .iter()
+            .any(|(k, _)| k.eq_ignore_ascii_case("range"));
+        let cacheable_get = method_up == "GET"
+            && body.is_none()
+            && !has_auth
+            && !has_range
+            && (is_static_asset || !has_cookie);
         if cacheable_get {
             if let Ok(cache) = Self::partitioned_http_cache().lock() {
                 if let aero_engine::net::CacheLookup::Hit(resp) =
@@ -2274,7 +2407,7 @@ impl Tab {
                     .collect();
                 if let Ok(bytes) = resp.bytes() {
                     let raw_bytes = bytes.to_vec();
-                    if cacheable_get && (200..400).contains(&status) {
+                    if cacheable_get && status != 206 && (200..400).contains(&status) {
                         if let Ok(mut cache) = Self::partitioned_http_cache().lock() {
                             cache.store(
                                 &site_key,
@@ -2381,7 +2514,7 @@ impl Tab {
     }
 
     #[cfg(feature = "std")]
-    fn fetch_html_document(
+    pub(crate) fn fetch_html_document(
         url: &str,
         cookie_jar: &Option<aero_engine::js::SharedCookieJar>,
         cookies_path: Option<&std::path::Path>,
@@ -2651,7 +2784,7 @@ impl Tab {
     }
 
     #[cfg(feature = "std")]
-    fn inject_cosmetic_and_css_with_telemetry(
+    pub(crate) fn inject_cosmetic_and_css_with_telemetry(
         effective_url: &str,
         eff_host: &str,
         raw_body: &str,
@@ -2828,7 +2961,7 @@ impl Tab {
     }
 
     #[cfg(feature = "std")]
-    fn build_tab_http_fn(
+    pub(crate) fn build_tab_http_fn(
         eff_host: String,
         cookie_jar: Option<aero_engine::js::SharedCookieJar>,
         cookies_path: Option<std::path::PathBuf>,
@@ -3120,9 +3253,14 @@ impl Tab {
         self.dom_version = self.dom_version.wrapping_add(1);
         if self.history_index + 1 < self.history.len() {
             self.history.truncate(self.history_index + 1);
+            self.history_doc_ids.truncate(self.history_index + 1);
         }
+        self.next_doc_id += 1;
+        self.current_doc_id = self.next_doc_id;
         self.history.push(url_owned.clone());
+        self.history_doc_ids.push(self.current_doc_id);
         self.history_index = self.history.len() - 1;
+        self.favicon_url = None;
 
         let (tx, rx) = std::sync::mpsc::channel();
         self.pending_nav = Some(std::sync::Arc::new(std::sync::Mutex::new(

@@ -15,6 +15,7 @@ pub mod web_crypto;
 pub use types::{
     active_mse_pipeline_count, append_mse_pipeline, change_mse_type, clear_all_ephemeral_storage,
     clear_ephemeral_storage_for_site, latest_mse_video_frame, register_mse_pipeline,
+    unregister_mse_pipeline,
     remove_mse_range, HttpFetchResponse, SharedCookieJar, SharedHttpFn,
 };
 
@@ -39,6 +40,18 @@ pub trait JsEngineBackend {
     }
     fn dom_mutations(&self) -> usize {
         0
+    }
+    fn document_title(&self) -> Option<String> {
+        None
+    }
+    fn document_favicon(&self) -> Option<String> {
+        None
+    }
+    fn take_spa_nav_events(&mut self) -> Vec<(String, String, String)> {
+        Vec::new()
+    }
+    fn traverse_spa_history(&mut self, _delta: i32, _target_url: &str) -> bool {
+        false
     }
 }
 

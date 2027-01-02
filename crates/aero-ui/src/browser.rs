@@ -400,12 +400,12 @@ impl AeroBrowser {
         }
     }
 
-    /// Returns `true` if `cookie_jar` holds at least one session cookie for YouTube or Google.
-    pub fn has_youtube_session(&self) -> bool {
+    /// Returns `true` if `cookie_jar` holds at least one session cookie for `domain` (or subdomains).
+    pub fn has_session_for_domain(&self, domain: &str) -> bool {
         self.cookie_jar
             .cookies
             .iter()
-            .any(|c| c.domain.ends_with("youtube.com") || c.domain.ends_with("google.com"))
+            .any(|c| c.domain == domain || c.domain.ends_with(&format!(".{domain}")))
     }
 
     /// Clears all persisted session cookies (logout / privacy reset).
@@ -1369,15 +1369,24 @@ impl AeroBrowser {
                 }
                 if let Some(snap) = latest_snap {
                     let tab = self.tab_mgr.active_tab_mut();
+                    let spa_url_changed = tab.apply_spa_nav_events(&snap.spa_events);
                     Tab::prefetch_dom_images(&tab.url, &snap.dom);
                     tab.live_dom = Some(snap.dom);
                     if let Some(t) = snap.title {
                         tab.title = t;
                     }
+                    if let Some(fav) = snap.favicon {
+                        tab.favicon_url = Some(fav);
+                    }
                     tab.record_issues(&snap.issues);
                     tab.dom_version = tab.dom_version.wrapping_add(1);
+                    let active_url = tab.url.clone();
                     self.devtools.issues = tab.issues.clone();
                     self.devtools.nav_trace = Some(tab.nav_trace.clone());
+                    if spa_url_changed && !self.omnibox_focused {
+                        self.omnibox_text = active_url;
+                        self.omnibox_cursor = self.omnibox_text.chars().count();
+                    }
                     self.cached_dom = None;
                     self.cached_vp_pixels = None;
                     changed = true;
@@ -1425,22 +1434,40 @@ impl AeroBrowser {
                     changed = true;
                 }
             } else if let Some(js_sess) = self.tab_mgr.active_tab().js_session.clone() {
-                let updated_dom = if let Ok(mut s) = js_sess.0.try_borrow_mut() {
+                let (updated_dom, spa_events, new_title, new_favicon) = if let Ok(mut s) = js_sess.0.try_borrow_mut() {
                     let prev_mut = s.dom_mutations();
                     let _ = s.step_scripts(8);
                     s.tick(8);
-                    if s.dom_mutations() != prev_mut {
+                    let spa_events = s.take_spa_nav_events();
+                    let dom_opt = if s.dom_mutations() != prev_mut {
                         Some(s.export_dom_tree())
                     } else {
                         None
-                    }
+                    };
+                    let title = s.document_title();
+                    let fav = s.document_favicon();
+                    (dom_opt, spa_events, title, fav)
                 } else {
-                    None
+                    (None, Vec::new(), None, None)
                 };
-                if let Some(dom) = updated_dom {
+                if updated_dom.is_some() || !spa_events.is_empty() {
                     let tab = self.tab_mgr.active_tab_mut();
-                    tab.live_dom = Some(dom);
-                    tab.dom_version = tab.dom_version.wrapping_add(1);
+                    let spa_url_changed = tab.apply_spa_nav_events(&spa_events);
+                    if let Some(dom) = updated_dom {
+                        tab.live_dom = Some(dom);
+                        tab.dom_version = tab.dom_version.wrapping_add(1);
+                    }
+                    if let Some(t) = new_title {
+                        tab.title = t;
+                    }
+                    if let Some(fav) = new_favicon {
+                        tab.favicon_url = Some(fav);
+                    }
+                    let active_url = tab.url.clone();
+                    if spa_url_changed && !self.omnibox_focused {
+                        self.omnibox_text = active_url;
+                        self.omnibox_cursor = self.omnibox_text.chars().count();
+                    }
                     self.cached_dom = None;
                     self.cached_vp_pixels = None;
                     changed = true;

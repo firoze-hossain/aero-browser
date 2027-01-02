@@ -452,6 +452,7 @@ pub fn install_builtins(realm: &mut Realm, heap: &mut GcHeap) {
         ("codePointAt", string_code_point_at),
         ("isWellFormed", string_is_well_formed),
         ("toWellFormed", string_to_well_formed),
+        ("localeCompare", string_locale_compare),
         ("toLocaleUpperCase", string_to_locale_upper_case),
         ("toLocaleLowerCase", string_to_lower),
         ("valueOf", box_prim_value_of),
@@ -14395,6 +14396,21 @@ fn string_trim_end(vm: &mut Vm, this: Value, _args: &[Value]) -> Result<Value, V
     }
     let s = to_string_or_throw(vm, this)?;
     Ok(JsString::from_str_alloc(&mut vm.heap, s.trim_end_matches(is_es_ws)).as_value())
+}
+
+fn string_locale_compare(vm: &mut Vm, this: Value, args: &[Value]) -> Result<Value, Value> {
+    if this.is_nullish() {
+        return Err(vm.make_type_error("String.prototype.localeCompare called on null or undefined"));
+    }
+    let s = to_string_or_throw(vm, this)?;
+    let that_val = args.first().copied().unwrap_or(Value::UNDEFINED);
+    let that = to_string_or_throw(vm, that_val)?;
+    let cmp = match s.cmp(&that) {
+        core::cmp::Ordering::Less => -1,
+        core::cmp::Ordering::Equal => 0,
+        core::cmp::Ordering::Greater => 1,
+    };
+    Ok(Value::from_i32(cmp))
 }
 
 fn string_code_point_at(vm: &mut Vm, this: Value, args: &[Value]) -> Result<Value, Value> {

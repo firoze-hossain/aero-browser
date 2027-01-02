@@ -126,7 +126,7 @@ impl AeroJsBridge {
                 });",
             );
         }
-        let _ = bridge.runtime.eval(&format!("location = typeof __aeroMakeLocation === 'function' ? __aeroMakeLocation({page_url:?}) : new URL({page_url:?});"));
+        let _ = bridge.runtime.eval(&format!("location = typeof __aeroMakeLocation === 'function' ? __aeroMakeLocation({page_url:?}) : new URL({page_url:?}); if (typeof history !== 'undefined' && Array.isArray(history.__entries) && history.__entries.length > 0) {{ history.__entries[0].href = location.href; history.__idx = 0; }}"));
         bridge
     }
 
@@ -490,6 +490,22 @@ impl JsEngineBackend for AeroJsBridge {
 
     fn dom_mutations(&self) -> usize {
         self.live_arena.borrow().mutations
+    }
+
+    fn document_title(&self) -> Option<String> {
+        crate::session::dom_title(&self.live_arena.borrow().dom)
+    }
+
+    fn document_favicon(&self) -> Option<String> {
+        crate::session::dom_favicon(&self.live_arena.borrow().dom, &self.scheduler.page_url)
+    }
+
+    fn take_spa_nav_events(&mut self) -> Vec<(String, String, String)> {
+        crate::session::runtime_take_spa_nav_events(&mut self.runtime)
+    }
+
+    fn traverse_spa_history(&mut self, delta: i32, target_url: &str) -> bool {
+        crate::session::runtime_traverse_spa_history(&mut self.runtime, delta, target_url)
     }
 }
 
@@ -1689,16 +1705,16 @@ mod tests {
     }
 
     #[test]
-    fn step5_youtube_e2e_spa_and_apis() {
+    fn custom_elements_shadow_dom_spa_and_web_apis() {
         let html = r#"<!doctype html><body>
-            <ytd-app>
-                <ytd-searchbox id="sb"></ytd-searchbox>
-                <tp-yt-iron-dropdown id="dd"></tp-yt-iron-dropdown>
+            <x-app>
+                <x-searchbox id="sb"></x-searchbox>
+                <x-dropdown id="dd"></x-dropdown>
                 <div id="results"></div>
-            </ytd-app>
+            </x-app>
             <script>
                 window.__events = [];
-                class YtdSearchbox extends HTMLElement {
+                class XSearchbox extends HTMLElement {
                     connectedCallback() {
                         const shadow = this.attachShadow({ mode: 'open' });
                         const form = document.createElement('form');
@@ -1714,26 +1730,26 @@ mod tests {
                             history.pushState({ q: inp.value }, '', '/results?search_query=' + encodeURIComponent(inp.value));
                             const res = document.getElementById('results');
                             for (let i = 0; i < 12; i++) {
-                                const card = document.createElement('ytd-video-renderer');
-                                card.textContent = 'Rust Video ' + i;
+                                const card = document.createElement('x-result-card');
+                                card.textContent = 'Rust Item ' + i;
                                 res.appendChild(card);
                             }
                         });
                     }
                 }
-                class TpIronDropdown extends HTMLElement {
+                class XDropdown extends HTMLElement {
                     connectedCallback() { this.__upgraded = true; }
                 }
-                customElements.define('ytd-searchbox', YtdSearchbox);
-                customElements.define('tp-yt-iron-dropdown', TpIronDropdown);
+                customElements.define('x-searchbox', XSearchbox);
+                customElements.define('x-dropdown', XDropdown);
 
                 // Also test dynamic custom element inserted after define()
-                const dyn = document.createElement('ytd-video-renderer');
+                const dyn = document.createElement('x-result-card');
                 document.body.appendChild(dyn);
-                class YtdVideoRenderer extends HTMLElement {
+                class XResultCard extends HTMLElement {
                     connectedCallback() { this.setAttribute('data-upgraded', '1'); }
                 }
-                customElements.define('ytd-video-renderer', YtdVideoRenderer);
+                customElements.define('x-result-card', XResultCard);
 
                 // Observers + requestIdleCallback
                 const ro = new ResizeObserver((entries) => { window.__ro = entries.length; });
@@ -1742,7 +1758,7 @@ mod tests {
                 io.observe(document.getElementById('results'));
                 requestIdleCallback(() => { window.__idle = true; });
 
-                // WebAssembly (BotGuard-style minimal module: (func (export "bg") (param i32) (result i32) local.get 0 i32.const 1 i32.add))
+                // WebAssembly minimal module: (func (export "bg") (param i32) (result i32) local.get 0 i32.const 1 i32.add)
                 const wasmBytes = new Uint8Array([
                     0x00,0x61,0x73,0x6d, 0x01,0x00,0x00,0x00,
                     0x01,0x06,0x01,0x60,0x01,0x7f,0x01,0x7f,
@@ -1759,28 +1775,28 @@ mod tests {
                     window.__sha = new Uint8Array(buf).length;
                 });
 
-                // /youtubei/v1/player fetch
-                fetch('/youtubei/v1/player', {
+                // POST JSON fetch
+                fetch('/api/v1/player', {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({ videoId: 'dQw4w9WgXcQ' })
+                    body: JSON.stringify({ id: 'sample123' })
                 }).then(r => { window.__playerStatus = r.status; });
             </script>
         </body>"#;
         let http_fn: SharedHttpFn = std::sync::Arc::new(|method, url, body, _hdrs| {
-            if method == "POST" && url.ends_with("/youtubei/v1/player") && body.is_some() {
+            if method == "POST" && url.ends_with("/api/v1/player") && body.is_some() {
                 return Some(aero_engine::js::HttpFetchResponse {
                     status: 200,
                     headers: vec![("content-type".into(), "application/json".into())],
-                    body: br#"{"playabilityStatus":{"status":"OK"}}"#.to_vec(),
+                    body: br#"{"status":"OK"}"#.to_vec(),
                     final_url: url.to_string(),
                 });
             }
             None
         });
-        let mut b = AeroJsBridge::new_deferred("https://www.youtube.com/", html, 1280, 720, 1.0, http_fn, None);
+        let mut b = AeroJsBridge::new_deferred("https://example.org/", html, 1280, 720, 1.0, http_fn, None);
         b.step_scripts_sliced(50);
-        // Type "rust" + Enter in ytd-searchbox shadow input
+        // Type "rust" + Enter in x-searchbox shadow input
         let typed = b.eval_script(
             "(() => {
                 const sb = document.getElementById('sb');
@@ -1801,8 +1817,8 @@ mod tests {
             }
         }
         assert_eq!(b.eval_script("String(document.getElementById('dd').__upgraded)").unwrap(), "true");
-        assert_eq!(b.eval_script("String(document.querySelectorAll('#results ytd-video-renderer').length >= 10)").unwrap(), "true");
-        assert_eq!(b.eval_script("String(document.querySelector('ytd-video-renderer').getAttribute('data-upgraded'))").unwrap(), "1");
+        assert_eq!(b.eval_script("String(document.querySelectorAll('#results x-result-card').length >= 10)").unwrap(), "true");
+        assert_eq!(b.eval_script("String(document.querySelector('x-result-card').getAttribute('data-upgraded'))").unwrap(), "1");
         assert_eq!(b.eval_script("window.__events.join('|')").unwrap(), "input:rust|key:Enter|submit:rust");
         assert_eq!(b.eval_script("String(window.__idle)").unwrap(), "true");
         assert_eq!(b.eval_script("String(window.__wasm)").unwrap(), "42");
@@ -2283,11 +2299,11 @@ mod tests {
     }
 
     #[test]
-    fn phase8_e2e_flows_youtube_github_gmail_x() {
-        // 1. YouTube E2E using real P1 input path: home -> focus -> type "rust" -> suggestions -> Enter -> >=10 results -> click card -> watch video+audio MSE
-        let yt_html = r#"<!doctype html><body>
+    fn phase8_synthetic_spa_input_and_mse_flows() {
+        // 1. Synthetic SPA flow using real P1 input path: focus -> type "rust" -> suggestions -> Enter -> >=10 results -> click card -> watch video+audio MSE
+        let spa_html = r#"<!doctype html><body>
             <form id="search-form">
-                <input id="yt-search" type="text" value="">
+                <input id="spa-search" type="text" value="">
             </form>
             <div id="suggestions" style="display:none"></div>
             <div id="results"></div>
@@ -2295,8 +2311,8 @@ mod tests {
                 <video id="player"></video>
             </div>
             <script>
-                window.__ytFlow = [];
-                const inp = document.getElementById('yt-search');
+                window.__spaFlow = [];
+                const inp = document.getElementById('spa-search');
                 const dd = document.getElementById('suggestions');
                 const res = document.getElementById('results');
                 const form = document.getElementById('search-form');
@@ -2305,11 +2321,11 @@ mod tests {
                 inp.addEventListener('input', () => {
                     dd.style.display = 'block';
                     dd.innerHTML = '<div class="sugg">' + inp.value + ' lang</div>';
-                    window.__ytFlow.push('sugg:' + inp.value);
+                    window.__spaFlow.push('sugg:' + inp.value);
                 });
                 inp.addEventListener('keydown', (e) => {
                     if (e.key === 'Enter') {
-                        window.__ytFlow.push('enter');
+                        window.__spaFlow.push('enter');
                     }
                 });
                 form.addEventListener('submit', (e) => {
@@ -2318,7 +2334,7 @@ mod tests {
                     history.pushState({ q: inp.value }, '', '/results?search_query=' + encodeURIComponent(inp.value));
                     res.innerHTML = '';
                     for (let i = 0; i < 12; i++) {
-                        const card = document.createElement('ytd-video-renderer');
+                        const card = document.createElement('x-media-card');
                         card.id = 'card-' + i;
                         card.textContent = 'Rust Video ' + i;
                         card.addEventListener('click', () => {
@@ -2331,32 +2347,32 @@ mod tests {
                                 const sbA = ms.addSourceBuffer('audio/mp4; codecs="mp4a.40.2"');
                                 sbV.appendBuffer(new Uint8Array([0,0,0,8,102,116,121,112]));
                                 sbA.appendBuffer(new Uint8Array([0,0,0,8,102,116,121,112]));
-                                window.__ytFlow.push('watch:av:' + ms.sourceBuffers.length);
+                                window.__spaFlow.push('watch:av:' + ms.sourceBuffers.length);
                             });
                             vid.play();
                         });
                         res.appendChild(card);
                     }
-                    window.__ytFlow.push('cards:' + res.children.length);
+                    window.__spaFlow.push('cards:' + res.children.length);
                 });
             </script>
         </body>"#;
-        let mut yt = AeroJsBridge::with_page(
-            "https://www.youtube.com/",
-            yt_html,
+        let mut spa = AeroJsBridge::with_page(
+            "https://example.org/",
+            spa_html,
             std::sync::Arc::new(|_, _, _, _| None),
             None,
         );
-        yt.step_scripts(50);
-        assert!(yt.dispatch_dom_event("yt-search", "focus"));
+        spa.step_scripts(50);
+        assert!(spa.dispatch_dom_event("spa-search", "focus"));
         for (kc, ch) in [(82, "r"), (85, "u"), (83, "s"), (84, "t")] {
-            yt.eval_script(&format!("globalThis.__aeroDispatchKey({kc}, '{ch}', false, false, false, false);")).unwrap();
+            spa.eval_script(&format!("globalThis.__aeroDispatchKey({kc}, '{ch}', false, false, false, false);")).unwrap();
         }
-        yt.eval_script("globalThis.__aeroDispatchKey(13, '', false, false, false, false);").unwrap();
-        assert!(yt.dispatch_dom_event("card-0", "click"));
-        yt.tick(16);
-        let yt_out = yt.eval_script("window.__ytFlow.join('|') + '@' + location.pathname + location.search").unwrap();
-        assert!(yt_out.contains("sugg:rust|enter|cards:12|watch:av:2@/watch?v=vid_0"), "yt_out={yt_out}");
+        spa.eval_script("globalThis.__aeroDispatchKey(13, '', false, false, false, false);").unwrap();
+        assert!(spa.dispatch_dom_event("card-0", "click"));
+        spa.tick(16);
+        let spa_out = spa.eval_script("window.__spaFlow.join('|') + '@' + location.pathname + location.search").unwrap();
+        assert!(spa_out.contains("sugg:rust|enter|cards:12|watch:av:2@/watch?v=vid_0"), "spa_out={spa_out}");
 
         // 2. GitHub, Gmail, X P1 input flows
         for (name, url, html, id, keys, btn) in [

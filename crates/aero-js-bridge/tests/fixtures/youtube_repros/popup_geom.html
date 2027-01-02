@@ -1,0 +1,35 @@
+<!doctype html><meta charset=utf-8><style>
+body{margin:0;font:14px sans-serif}
+#hdr{display:flex;align-items:center;justify-content:space-between;height:56px;padding:0 16px;position:fixed;top:0;left:0;right:0;background:#fff}
+#start{display:flex;gap:8px}#end{display:flex;gap:8px;align-items:center}
+.btn{width:40px;height:40px;display:inline-flex;align-items:center;justify-content:center;border:1px solid #ccc;box-sizing:border-box}
+#popup{position:fixed;width:300px;height:200px;background:#eef;border:1px solid #99c}
+#main{padding-top:56px}
+.host{display:block;width:120px;height:40px}
+</style>
+<div id=hdr><div id=start><span class=btn>m</span><span class=btn>logo</span></div><div id=mid style="width:500px;height:40px;background:#fee"></div>
+<div id=end><span class=btn id=more>⋮</span><a id=signin href="#" style="display:inline-flex;height:36px;padding:0 15px;border:1px solid #06f;align-items:center">Sign in</a></div></div>
+<div id=main><x-host id=h></x-host><div id=pp></div></div>
+<div id=popup></div><div id=out style="position:absolute;top:400px"></div>
+<script>
+class H extends HTMLElement{constructor(){super();const s=this.attachShadow({mode:'open'});s.innerHTML='<style>:host{display:block;width:120px;height:40px}button{margin-left:17px;width:50px;height:20px}</style><div style="padding:3px"><button id=b>x</button><slot></slot></div>';}}
+customElements.define('x-host',H);
+function R(e){const r=e.getBoundingClientRect();return [r.x,r.y,r.width,r.height].map(v=>Math.round(v*10)/10).join(',')}
+const a=document.getElementById('more'), p=document.getElementById('popup');
+const tr=a.getBoundingClientRect();
+// iron-dropdown style: align right/top of popup to anchor
+p.style.left=(tr.right-p.offsetWidth)+'px'; p.style.top=(tr.bottom+4)+'px';
+const o={};
+o.more=R(a);o.signin=R(document.getElementById('signin'));o.popup=R(p);
+o.iw=innerWidth+','+innerHeight;o.ow=[a.offsetLeft,a.offsetTop,a.offsetWidth,a.offsetHeight,a.offsetParent&&a.offsetParent.id].join(',');
+o.shadowbtn=R(document.getElementById('h').shadowRoot.getElementById('b'));
+o.host=R(document.getElementById('h'));
+o.cw=document.documentElement.clientWidth+','+document.documentElement.clientHeight;
+o.vv=(window.visualViewport?visualViewport.width+','+visualViewport.height:'none');
+o.sb=(innerWidth-document.documentElement.clientWidth);
+o.dsw=document.documentElement.scrollWidth+','+document.documentElement.scrollHeight;
+o.cr=a.getClientRects().length;
+o.rel=R(document.getElementById('mid'));
+o.cs=getComputedStyle(p).left+','+getComputedStyle(p).top+','+getComputedStyle(p).width;
+document.getElementById('out').innerHTML=Object.keys(o).map(k=>'<p>'+k+'='+o[k]+'</p>').join('');
+</script>

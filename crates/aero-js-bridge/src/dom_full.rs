@@ -194,7 +194,28 @@ pub fn install_full_dom_webidl(rt: &mut Runtime) {
         class SVGElement extends Element {}
         class MathMLElement extends Element {}
         class HTMLTemplateElement extends HTMLElement {}
-        class HTMLSlotElement extends HTMLElement {}
+        class HTMLSlotElement extends HTMLElement {
+            get name() { return this.getAttribute ? (this.getAttribute('name') || '') : ''; }
+            set name(v) { if (this.setAttribute) this.setAttribute('name', '' + v); }
+            assignedNodes(opts) {
+                let root = this.getRootNode ? this.getRootNode() : null;
+                let host = root && root.host;
+                if (!host) return [];
+                let slotName = this.getAttribute ? (this.getAttribute('name') || '') : '';
+                let out = [];
+                for (let c of host.childNodes) {
+                    let cSlot = (c.nodeType === 1 && c.getAttribute) ? (c.getAttribute('slot') || '') : '';
+                    if (cSlot === slotName) out.push(c);
+                }
+                if (out.length === 0 && opts && opts.flatten) {
+                    return Array.from(this.childNodes);
+                }
+                return out;
+            }
+            assignedElements(opts) {
+                return this.assignedNodes(opts).filter(n => n.nodeType === 1);
+            }
+        }
         class HTMLDivElement extends HTMLElement {}
         class HTMLSpanElement extends HTMLElement {}
         class HTMLAnchorElement extends HTMLElement {}
@@ -353,7 +374,115 @@ pub fn install_full_dom_webidl(rt: &mut Runtime) {
         class HTMLButtonElement extends HTMLElement {}
         class HTMLSelectElement extends HTMLElement {}
         class HTMLTextAreaElement extends HTMLElement {}
-        class HTMLIFrameElement extends HTMLElement {}
+        function __aeroEnsureIframeFrame(iframe) {
+            if (!iframe || !iframe.isConnected) return null;
+            let rawSrc = iframe.getAttribute ? (iframe.getAttribute('src') || '') : '';
+            let isCrossOrigin = false;
+            if (rawSrc && rawSrc !== 'about:blank' && !rawSrc.startsWith('javascript:') && !rawSrc.startsWith('data:') && !rawSrc.startsWith('blob:')) {
+                try {
+                    if (typeof location !== 'undefined' && location.origin) {
+                        let u = new URL(rawSrc, location.href);
+                        isCrossOrigin = (u.origin !== location.origin);
+                    }
+                } catch (_) {}
+            }
+            if (!iframe.__contentWin) {
+                if (isCrossOrigin) {
+                    let xwin = {
+                        closed: false,
+                        parent: globalThis,
+                        top: globalThis.top || globalThis,
+                        frames: null,
+                        length: 0,
+                        postMessage(msg, targetOrigin, transfer) {
+                            if (typeof globalThis.postMessage === 'function') {
+                                globalThis.postMessage(msg, targetOrigin, transfer);
+                            }
+                        },
+                        focus() {},
+                        blur() {},
+                        close() {}
+                    };
+                    xwin.window = xwin;
+                    xwin.self = xwin;
+                    xwin.frames = xwin;
+                    iframe.__contentWin = xwin;
+                    iframe.__contentDoc = null;
+                } else {
+                    let doc = (typeof document !== 'undefined' && document.implementation && document.implementation.createHTMLDocument)
+                        ? document.implementation.createHTMLDocument('')
+                        : null;
+                    if (doc) {
+                        doc.open = function() { return doc; };
+                        doc.close = function() {};
+                        doc.write = function(html) {
+                            if (doc.body && typeof html === 'string') {
+                                doc.body.innerHTML += html;
+                            }
+                        };
+                        doc.writeln = function(html) { doc.write((html || '') + '\n'); };
+                    }
+                    let localScope = {
+                        document: doc,
+                        parent: globalThis,
+                        top: globalThis.top || globalThis,
+                        frameElement: iframe,
+                        closed: false,
+                        length: 0,
+                        name: (iframe.getAttribute && iframe.getAttribute('name')) || ''
+                    };
+                    let winProxy = new Proxy(localScope, {
+                        get(target, prop) {
+                            if (prop === 'window' || prop === 'self' || prop === 'frames' || prop === 'globalThis') return winProxy;
+                            if (prop in target) return target[prop];
+                            let v = globalThis[prop];
+                            if (typeof v === 'function' && prop !== 'Function' && prop !== 'Object' && prop !== 'Array' && prop !== 'String' && prop !== 'Number' && prop !== 'Boolean' && prop !== 'RegExp' && prop !== 'Date' && prop !== 'Error' && prop !== 'TypeError' && prop !== 'Promise' && prop !== 'Map' && prop !== 'Set' && prop !== 'Uint8Array' && prop !== 'Int8Array' && prop !== 'Uint16Array' && prop !== 'Int16Array' && prop !== 'Uint32Array' && prop !== 'Int32Array' && prop !== 'Float32Array' && prop !== 'Float64Array' && prop !== 'ArrayBuffer' && prop !== 'DataView' && prop !== 'Proxy' && prop !== 'URL' && prop !== 'Blob' && prop !== 'Headers' && prop !== 'Request' && prop !== 'Response' && prop !== 'TextEncoder' && prop !== 'TextDecoder' && prop !== 'AbortController' && prop !== 'MessageChannel' && prop !== 'Worker' && prop !== 'Event' && prop !== 'CustomEvent' && prop !== 'MutationObserver' && prop !== 'ResizeObserver' && prop !== 'IntersectionObserver') {
+                                return v.bind(globalThis);
+                            }
+                            return v;
+                        },
+                        set(target, prop, val) {
+                            target[prop] = val;
+                            return true;
+                        },
+                        has(target, prop) {
+                            return (prop in target) || (prop in globalThis);
+                        }
+                    });
+                    if (doc) doc.defaultView = winProxy;
+                    iframe.__contentDoc = doc;
+                    iframe.__contentWin = winProxy;
+                }
+            }
+            return { win: iframe.__contentWin, doc: isCrossOrigin ? null : iframe.__contentDoc };
+        }
+        class HTMLIFrameElement extends HTMLElement {
+            get src() { return this.getAttribute ? (this.getAttribute('src') || '') : ''; }
+            set src(v) {
+                if (this.setAttribute) this.setAttribute('src', '' + v);
+                if (this.isConnected && typeof setTimeout === 'function') {
+                    let self = this;
+                    setTimeout(() => {
+                        __aeroEnsureIframeFrame(self);
+                        if (typeof self.dispatchEvent === 'function') {
+                            self.dispatchEvent(new Event('load'));
+                        }
+                    }, 0);
+                }
+            }
+            get srcdoc() { return this.getAttribute ? (this.getAttribute('srcdoc') || '') : ''; }
+            set srcdoc(v) { if (this.setAttribute) this.setAttribute('srcdoc', '' + v); }
+            get name() { return this.getAttribute ? (this.getAttribute('name') || '') : ''; }
+            set name(v) { if (this.setAttribute) this.setAttribute('name', '' + v); }
+            get contentWindow() {
+                let f = __aeroEnsureIframeFrame(this);
+                return f ? f.win : null;
+            }
+            get contentDocument() {
+                let f = __aeroEnsureIframeFrame(this);
+                return f ? f.doc : null;
+            }
+        }
         class Document extends Node {}
         class XMLDocument extends Document {}
         class CustomElementRegistry {
@@ -668,6 +797,15 @@ pub fn install_full_dom_webidl(rt: &mut Runtime) {
                     } catch (_) {}
                 }
                 __aeroLiveQueueScript(child.getAttribute('type') || 'text/javascript', sSrc, child.textContent || '');
+            }
+            if (child.tagName === 'IFRAME' && this.isConnected && typeof setTimeout === 'function' && !child.__aeroLoadScheduled) {
+                child.__aeroLoadScheduled = true;
+                setTimeout(() => {
+                    __aeroEnsureIframeFrame(child);
+                    if (typeof child.dispatchEvent === 'function') {
+                        child.dispatchEvent(new Event('load'));
+                    }
+                }, 0);
             }
             if (typeof __aeroCeConnected === 'function' && this.isConnected) __aeroCeConnected(child);
             if (this.shadowRoot && typeof this.shadowRoot.__notifySlotChange === 'function') this.shadowRoot.__notifySlotChange();
@@ -1776,6 +1914,7 @@ pub fn install_full_dom_webidl(rt: &mut Runtime) {
                 : nt === 9 ? Document.prototype
                 : nt === 11 ? DocumentFragment.prototype
                 : nm === 'TEMPLATE' ? HTMLTemplateElement.prototype
+                : nm === 'SLOT' ? HTMLSlotElement.prototype
                 : nm === 'IFRAME' ? HTMLIFrameElement.prototype
                 : nm === 'VIDEO' ? HTMLVideoElement.prototype
                 : nm === 'AUDIO' ? HTMLAudioElement.prototype
@@ -2242,31 +2381,6 @@ pub fn install_full_dom_webidl(rt: &mut Runtime) {
             };
             el.click = function() { this.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true })); };
             // addEventListener, removeEventListener, dispatchEvent inherited from EventTarget.prototype
-            if (el.tagName === 'SLOT') {
-                Object.defineProperty(el, 'name', {
-                    configurable: true,
-                    get() { return this.getAttribute('name') || ''; },
-                    set(v) { this.setAttribute('name', '' + v); }
-                });
-                el.assignedNodes = function(opts) {
-                    let root = this.getRootNode ? this.getRootNode() : null;
-                    let host = root && root.host;
-                    if (!host) return [];
-                    let slotName = this.getAttribute('name') || '';
-                    let out = [];
-                    for (let c of host.childNodes) {
-                        let cSlot = (c.nodeType === 1 && c.getAttribute) ? (c.getAttribute('slot') || '') : '';
-                        if (cSlot === slotName) out.push(c);
-                    }
-                    if (out.length === 0 && opts && opts.flatten) {
-                        return Array.from(this.childNodes);
-                    }
-                    return out;
-                };
-                el.assignedElements = function(opts) {
-                    return this.assignedNodes(opts).filter(n => n.nodeType === 1);
-                };
-            }
             if (el.nodeType === 3 || el.nodeType === 8) {
                 Object.defineProperty(el, 'data', {
                     configurable: true,
@@ -2910,14 +3024,62 @@ pub fn install_full_dom_webidl(rt: &mut Runtime) {
                         set(v) {
                             if (k === 'href') {
                                 try {
-                                    u = new URL('' + v, u.href);
+                                    let prevHref = u.href;
+                                    let nextU = new URL('' + v, u.href);
+                                    let prevNoHash = prevHref.split('#')[0];
+                                    let nextNoHash = nextU.href.split('#')[0];
+                                    u = nextU;
                                     if (!globalThis.__aeroSuppressNav) {
-                                        globalThis.__aeroPendingNav = u.href;
-                                        globalThis.__aeroNavInitiator = 'location.href';
+                                        if (prevNoHash === nextNoHash && nextU.hash !== '' && prevHref !== nextU.href) {
+                                            if (typeof history !== 'undefined' && Array.isArray(history.__entries)) {
+                                                history.__entries = history.__entries.slice(0, history.__idx + 1);
+                                                history.__entries.push({ state: null, href: u.href });
+                                                history.__idx = history.__entries.length - 1;
+                                            }
+                                            if (typeof globalThis.__aeroRecordSpaEvent === 'function') {
+                                                globalThis.__aeroRecordSpaEvent('push', u.href);
+                                            }
+                                            if (typeof globalThis.dispatchEvent === 'function' && typeof CustomEvent === 'function') {
+                                                let hev = new CustomEvent('hashchange', { detail: { oldURL: prevHref, newURL: u.href } });
+                                                hev.oldURL = prevHref;
+                                                hev.newURL = u.href;
+                                                globalThis.dispatchEvent(hev);
+                                            }
+                                        } else {
+                                            globalThis.__aeroPendingNav = u.href;
+                                            globalThis.__aeroNavInitiator = 'location.href';
+                                        }
+                                    }
+                                } catch (_) {}
+                            } else if (k === 'hash') {
+                                try {
+                                    let prevHref = u.href;
+                                    u.hash = v;
+                                    if (!globalThis.__aeroSuppressNav && prevHref !== u.href) {
+                                        if (typeof history !== 'undefined' && Array.isArray(history.__entries)) {
+                                            history.__entries = history.__entries.slice(0, history.__idx + 1);
+                                            history.__entries.push({ state: null, href: u.href });
+                                            history.__idx = history.__entries.length - 1;
+                                        }
+                                        if (typeof globalThis.__aeroRecordSpaEvent === 'function') {
+                                            globalThis.__aeroRecordSpaEvent('push', u.href);
+                                        }
+                                        if (typeof globalThis.dispatchEvent === 'function' && typeof CustomEvent === 'function') {
+                                            let hev = new CustomEvent('hashchange', { detail: { oldURL: prevHref, newURL: u.href } });
+                                            hev.oldURL = prevHref;
+                                            hev.newURL = u.href;
+                                            globalThis.dispatchEvent(hev);
+                                        }
                                     }
                                 } catch (_) {}
                             } else {
-                                u[k] = v;
+                                try {
+                                    u[k] = v;
+                                    if (!globalThis.__aeroSuppressNav) {
+                                        globalThis.__aeroPendingNav = u.href;
+                                        globalThis.__aeroNavInitiator = 'location.' + k;
+                                    }
+                                } catch (_) {}
                             }
                         }
                     });
